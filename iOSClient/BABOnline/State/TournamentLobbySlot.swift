@@ -4,8 +4,15 @@ import SwiftUI
 /// The tournament lobby's one action slot at the bottom (owner 2026-11-26: "one primary action"):
 /// Ready, then Unready; for the host, once Begin is allowed (`TournamentBegin.canBegin`, the
 /// server's rule: every connected member ready, or between rounds past the ready deadline), the
-/// same slot is Begin Tournament / Begin Next Round / Start with ready players with the host's
-/// own Ready / Unready as a small text button under it. Pure: phase x role x ready x canBegin.
+/// same slot is Begin Tournament / Begin Next Round / Start with ready players. Pure: phase x role
+/// x ready x canBegin.
+///
+/// The button is a fixed anchor (owner 2026-11-28 on the open Duo: Begin moved up when Ready
+/// turned into it, since "Mark me not ready" sat under it): it keeps exactly the same frame in
+/// every state, only its words and style change, and nothing is ever laid out below it. Its
+/// height is the tallest of the phase's labels (`anchorLabels`), and the caption sits above it.
+/// The host's own ready flag under Begin went with it: wherever there is a slot, my own row's
+/// ready mark in the player list is the button for my flag, host and member alike (`MyMark`).
 struct TournamentLobbySlot: Equatable {
     enum Primary: Equatable {
         /// Primary style; sends tournamentReady.
@@ -17,12 +24,8 @@ struct TournamentLobbySlot: Equatable {
         case begin(String)
     }
 
-    /// The small text button under Begin: the host's own ready flag.
-    enum Toggle: Equatable { case ready, unready }
-
     var primary: Primary
-    var toggle: Toggle?
-    /// One line under the slot saying what it waits for (nil: nothing to wait for).
+    /// One line above the button saying what it waits for (nil: nothing to wait for).
     var caption: String?
 
     /// nil: no slot (a round in play, the cut, the results, a spectator, an unknown phase).
@@ -30,11 +33,8 @@ struct TournamentLobbySlot: Equatable {
     /// re-entry waits); `me` my username.
     ///
     /// My own row is read with `isReady` (review of PR #430): a tap flips the local flag at once
-    /// while the server's row only changes with tournamentReadyUpdate, so the host's Unready under
-    /// Begin left Begin up (and the toggle reading Ready) until the server answered.
-    ///
-    /// Past the ready deadline between rounds the host's own flag gates nothing (pressing Begin
-    /// puts the host in the round, `TournamentBegin.sitsOut`), so Begin has no toggle under it.
+    /// while the server's row only changes with tournamentReadyUpdate, so the host's unready (now
+    /// a tap on my own check) takes Begin away at once, before the server answers.
     static func of(phase: String, isCreator: Bool, isSpectator: Bool, isReady: Bool,
                    deadlinePassed: Bool, players: [TournamentPlayer], me: String?, host: String?) -> TournamentLobbySlot? {
         guard phase == "lobby" || phase == "between_rounds", !isSpectator else { return nil }
@@ -47,9 +47,7 @@ struct TournamentLobbySlot: Equatable {
         if isCreator && TournamentBegin.canBegin(phase: phase, deadlinePassed: deadlinePassed, players: players) {
             let label = TournamentBegin.label(phase: phase, deadlinePassed: deadlinePassed, players: players)
             let sitOut = TournamentBegin.startsWithReadyOnly(phase: phase, deadlinePassed: deadlinePassed, players: players)
-            let flagMatters = !(phase == "between_rounds" && deadlinePassed)
-            return TournamentLobbySlot(primary: .begin(label), toggle: flagMatters ? (isReady ? .unready : .ready) : nil,
-                                       caption: sitOut ? Copy.sitOutNote : nil)
+            return TournamentLobbySlot(primary: .begin(label), caption: sitOut ? Copy.sitOutNote : nil)
         }
         guard isReady else { return TournamentLobbySlot(primary: .ready) }
         let waiting = players.filter { $0.connected && !$0.isReady && $0.username != me }.count
@@ -64,19 +62,56 @@ struct TournamentLobbySlot: Equatable {
         return TournamentLobbySlot(primary: .unready, caption: caption)
     }
 
-    init(primary: Primary, toggle: Toggle? = nil, caption: String? = nil) {
+    init(primary: Primary, caption: String? = nil) {
         self.primary = primary
-        self.toggle = toggle
         self.caption = caption
+    }
+
+    /// Every label the button can show in this phase, whoever holds the host role (a hand-off
+    /// mid-screen is a state too): the button's height is the tallest of them, so a label that
+    /// wraps at the accessibility sizes ("Start with ready players" at AX5) never moves it.
+    static func anchorLabels(phase: String) -> [String] {
+        switch phase {
+        case "lobby":
+            return [Copy.ready, Copy.unready, TournamentBegin.label(phase: phase, deadlinePassed: false, players: [])]
+        case "between_rounds":
+            return [Copy.ready, Copy.unready, Copy.beginNextRound, Copy.startWithReady]
+        default:
+            return []
+        }
+    }
+
+    /// My own row's ready mark in the player list (owner 2026-11-28): wherever there is a slot it
+    /// is a button for my flag, host and member alike, sending tournamentReady / tournamentUnready
+    /// exactly as Ready / Unready do (the lobby's toggleReady, the local flag `showsReady`). Where
+    /// there is no slot (a round in play, the cut, the results, a spectator) it is status only, as
+    /// every other player's mark always is.
+    struct MyMark: Equatable {
+        var isReady: Bool
+
+        static let identifier = "tournament.myReady"
+
+        /// VoiceOver's label: the status, as the other rows' marks read.
+        var label: String { isReady ? "Ready" : "Not ready" }
+
+        /// VoiceOver's hint: what a tap does (the slot buttons' hints, the same action).
+        var hint: String { isReady ? Copy.unreadyHint : Copy.readyHint }
+    }
+
+    /// My mark as a button, or nil (status only): exactly where there is a slot.
+    static func myMark(slot: TournamentLobbySlot?, isReady: Bool) -> MyMark? {
+        slot == nil ? nil : MyMark(isReady: isReady)
     }
 
     enum Copy {
         static let ready = "Ready"
         static let unready = "Unready"
-        /// The small text button under Begin (a button, not a status: "Ready" under Begin read
-        /// as "you are ready").
-        static let markReady = "Mark me ready"
-        static let markNotReady = "Mark me not ready"
+        /// TournamentBegin.label's between-rounds words (`anchorLabels`).
+        static let beginNextRound = "Begin Next Round"
+        static let startWithReady = "Start with ready players"
+        /// The VoiceOver hints of Ready / Unready and of my own mark.
+        static let readyHint = "Marks you ready for the round"
+        static let unreadyHint = "Marks you not ready"
         static let sitOutNote = "Players who aren't ready sit this round out."
 
         static func players(_ n: Int) -> String { n == 1 ? "1 player" : "\(n) players" }

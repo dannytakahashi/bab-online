@@ -1,7 +1,8 @@
 import XCTest
 
 /// The tournament lobby's layout (owner 2026-11-26): one action slot at the bottom (Ready ->
-/// Unready; the host's Begin once allowed, with Unready under it), the host's Rounds picker in the
+/// Unready; the host's Begin once allowed; the button never moves and nothing is under it, my own
+/// check in the player list unreadies me, owner 2026-11-28), the host's Rounds picker in the
 /// header, Leave / Stop Watching as the game lobby's back chevron with its word (owner 2026-11-27) on
 /// the header's leading side before the title, the host's End Tournament an icon on the trailing
 /// side (owner 2026-11-26: one action = one icon; the "…" menu only where an accessibility controls
@@ -78,7 +79,8 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     // MARK: - The slot
 
     /// Host, lobby phase: Ready (primary), then Unready with what Begin waits for; once everyone
-    /// is ready Begin Tournament with a small Unready under it, which sends beginTournament.
+    /// is ready Begin Tournament, which sends beginTournament, with nothing under it: the host
+    /// unreadies with the check on their own row (owner 2026-11-28).
     func testTheHostsSlotFromReadyToBegin() {
         var app = lobby("tournament-rounds")
         let slot = element(app, "tournament.ready")
@@ -103,17 +105,101 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let begin = element(app, "tournament.begin")
         XCTAssertTrue(begin.waitForExistence(timeout: 5))
         XCTAssertEqual(begin.label, "Begin Tournament")
-        let toggle = element(app, "tournament.readyToggle")
-        XCTAssertEqual(toggle.label, "Mark me not ready", "the host can still take it back (a button, not a status)")
-        XCTAssertLessThan(begin.frame.maxY, toggle.frame.minY + 1, "the small Unready under Begin")
+        // the host takes it back with the check on their own row (owner 2026-11-28): nothing under Begin
+        XCTAssertFalse(element(app, "tournament.readyToggle").exists, "no text toggle under Begin")
+        XCTAssertFalse(app.buttons["Mark me not ready"].exists, "no text toggle under Begin")
+        let mine = element(app, "tournament.myReady")
+        XCTAssertEqual(mine.label, "Ready")
+        XCTAssertTrue(mine.elementType == .button, "my check is a button")
         XCTAssertFalse(element(app, "tournament.ready").exists)
         shot("lobby-host-canbegin")
         begin.tap()
         waitFor("beginTournament sent") { sent(app) == "beginTournament" }
-        toggle.tap()
-        waitFor("Unready from the toggle") { sent(app) == "beginTournament|tournamentUnready" }
+        mine.tap()
+        waitFor("Unready from my check") { sent(app) == "beginTournament|tournamentUnready" }
         waitFor("back to the Ready slot") { element(app, "tournament.ready").label == "Ready" }
+        XCTAssertEqual(mine.label, "Not ready")
         app.terminate()
+    }
+
+    /// The frame of `e` once it stops moving (the slot animates its changes over 0.2 s).
+    private func settledFrame(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        var last = e.frame
+        let end = Date().addingTimeInterval(5)
+        while Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+            let now = e.frame
+            if now == last { return now }
+            last = now
+        }
+        XCTFail("\(e) never settled", file: file, line: line)
+        return last
+    }
+
+    /// Nothing of the slot under the button (its caption above it, no second control).
+    private func assertNothingBelow(_ app: XCUIApplication, _ button: CGRect, _ what: String,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(element(app, "tournament.readyToggle").exists, "\(what): no toggle", file: file, line: line)
+        let caption = element(app, "tournament.slotCaption")
+        if caption.exists {
+            XCTAssertLessThanOrEqual(caption.frame.maxY, button.minY + 0.5,
+                                     "\(what): the caption above the button, \(caption.frame) \(button)", file: file, line: line)
+        }
+    }
+
+    /// The bottom button is a fixed anchor (owner 2026-11-28 on the open Duo: Begin moved up when
+    /// Ready turned into it, since "Mark me not ready" sat under it): exactly the same frame as
+    /// Ready, Begin Tournament, Unready and Ready again, at the default size and AX5; my own check
+    /// in the player list is the button for my flag (the host's unready: Begin goes back to Ready).
+    func testTheBottomButtonStaysPut() {
+        for (tag, size) in [("default", [String]()), ("ax5", Self.ax5)] {
+            // the host, everyone else ready: Ready -> Begin Tournament -> (my check) Ready -> (my check) Begin
+            var app = lobby("tournament-rounds", size + ["-uiAllReady", "YES", "-uiMeReady", "NO"])
+            let ready = element(app, "tournament.ready"), begin = element(app, "tournament.begin")
+            let mine = element(app, "tournament.myReady")
+            XCTAssertTrue(ready.waitForExistence(timeout: 5), "\(tag) host: Ready")
+            XCTAssertEqual(ready.label, "Ready")
+            let anchor = settledFrame(ready)
+            assertOnScreen(app, ready, "\(tag) host Ready")
+            assertNothingBelow(app, anchor, "\(tag) host Ready")
+            ready.tap()
+            waitFor("\(tag) host: Begin after Ready") { begin.exists }
+            XCTAssertEqual(settledFrame(begin), anchor, "\(tag) host: Begin Tournament where Ready was")
+            assertNothingBelow(app, anchor, "\(tag) host Begin")
+            XCTAssertTrue(mine.waitForExistence(timeout: 5), "\(tag) host: my check")
+            XCTAssertEqual(mine.label, "Ready", "\(tag) host: my check reads ready")
+            XCTAssertGreaterThanOrEqual(mine.frame.width, 43.5, "\(tag): a 44 pt target")
+            XCTAssertGreaterThanOrEqual(mine.frame.height, 43.5, "\(tag): a 44 pt target")
+            mine.tap()
+            waitFor("\(tag) host: Ready again after my check") { ready.exists && ready.label == "Ready" }
+            XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready")
+            XCTAssertFalse(begin.exists, "\(tag) host: no Begin once unready")
+            XCTAssertEqual(mine.label, "Not ready")
+            XCTAssertEqual(settledFrame(ready), anchor, "\(tag) host: Ready where Begin was")
+            mine.tap()
+            waitFor("\(tag) host: Begin from my check") { begin.exists }
+            XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready|tournamentReady")
+            XCTAssertEqual(settledFrame(begin), anchor, "\(tag) host: Begin again in the same place")
+            app.terminate()
+
+            // a member: Ready -> Unready (with its caption above) -> (my check) Ready
+            app = lobby("tournament-lobby", size)
+            let mReady = element(app, "tournament.ready"), mMine = element(app, "tournament.myReady")
+            XCTAssertTrue(mReady.waitForExistence(timeout: 5), "\(tag) member: Ready")
+            XCTAssertEqual(mReady.label, "Ready")
+            let mAnchor = settledFrame(mReady)
+            mReady.tap()
+            waitFor("\(tag) member: Unready") { mReady.label == "Unready" }
+            XCTAssertEqual(settledFrame(mReady), mAnchor, "\(tag) member: Unready where Ready was")
+            XCTAssertTrue(element(app, "tournament.slotCaption").exists, "\(tag) member: the caption")
+            assertNothingBelow(app, mAnchor, "\(tag) member Unready")
+            XCTAssertEqual(mMine.label, "Ready")
+            mMine.tap()
+            waitFor("\(tag) member: Ready after my check") { mReady.label == "Ready" }
+            XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready")
+            XCTAssertEqual(settledFrame(mReady), mAnchor, "\(tag) member: Ready again in the same place")
+            app.terminate()
+        }
     }
 
     /// Member, lobby phase: no picker, the count in the round line; Ready -> Unready, waiting.

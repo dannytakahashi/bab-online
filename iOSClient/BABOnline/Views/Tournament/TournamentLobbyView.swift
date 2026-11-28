@@ -199,7 +199,7 @@ private struct TournamentLobbyScreen: View {
                 finalButtons
             } else {
                 ScrollView {
-                    TournamentPlayerListView()
+                    TournamentPlayerListView(myMark: myMark)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -253,6 +253,10 @@ private struct TournamentLobbyScreen: View {
     @State private var visibleHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     @State private var buttonsHeight: CGFloat = 0
+    /// The slot's button alone (without its caption): whether the slot is pinned is decided by the
+    /// button, so a caption that comes with Unready never unpins it (the button would jump into
+    /// the scrolling players; owner 2026-11-28, the button stays put).
+    @State private var anchorHeight: CGFloat = 0
 
     /// Header, then the players, scoreboard and active tables (sized to their
     /// content, scrolling once that would leave the chat less than its minimum),
@@ -267,7 +271,8 @@ private struct TournamentLobbyScreen: View {
     /// rule unpinned Begin / Ready, which then scrolled in a strip one row tall).
     private func compactLayout(height: CGFloat) -> some View {
         // pinned until measured, so the first frame does not move them
-        let pinned = headerHeight == 0 || height - headerHeight - buttonsHeight >= Self.compactMinMiddle
+        let slotHeight = slot == nil ? buttonsHeight : anchorHeight + 2 * Theme.Space.s2
+        let pinned = headerHeight == 0 || height - headerHeight - slotHeight >= Self.compactMinMiddle
         let keyboard = visibleHeight > 0 ? max(0, height - visibleHeight) : 0
         let detailsScroll = typeSize.isAccessibilitySize
         if showsCut { return AnyView(compactCut) }
@@ -282,7 +287,7 @@ private struct TournamentLobbyScreen: View {
             CappedAboveChat(chatMin: Self.compactChatMin) {
                 VStack(spacing: Theme.Space.s4) {
                     if detailsScroll { headerDetails }
-                    TournamentPlayerListView()
+                    TournamentPlayerListView(myMark: myMark)
                     TournamentScoreboardView()
                     TournamentPairingsView()
                     TournamentActiveGamesView()
@@ -852,27 +857,17 @@ private struct TournamentLobbyScreen: View {
                                host: tournamentState.creatorUsername)
     }
 
-    /// The bottom: one full-width button (Ready, Unready, or the host's Begin with a small
-    /// Ready / Unready under it) and a caption saying what it waits for. Nothing (zero height,
-    /// still measured) where there is no slot.
+    /// The bottom: a caption saying what the slot waits for, then one full-width button (Ready,
+    /// Unready, or the host's Begin). The button is a fixed anchor (owner 2026-11-28): the last
+    /// thing in the slot, nothing under it, its height the tallest of the phase's labels
+    /// (`TournamentLobbySlot.anchorLabels`), so every state draws it in exactly the same frame; a
+    /// caption that comes or goes grows the slot upwards. My own ready flag (the host's too) is my
+    /// row's check in the player list (`myMark`). Nothing (zero height, still measured) where
+    /// there is no slot.
     @ViewBuilder
     private var bottomButtons: some View {
         if let slot {
             VStack(spacing: Theme.Space.s1) {
-                primaryButton(slot.primary)
-                if let toggle = slot.toggle {
-                    Button(action: toggleReady) {
-                        Text(toggle == .ready ? TournamentLobbySlot.Copy.markReady : TournamentLobbySlot.Copy.markNotReady)
-                            .font(.subheadline.bold())
-                            .foregroundColor(Theme.primary)
-                            .frame(minWidth: Theme.hitTarget * 2, minHeight: Theme.hitTarget)
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(!canSendTournamentActions)
-                    .opacity(canSendTournamentActions ? 1 : 0.5)
-                    .accessibilityHint(toggle == .ready ? "Marks you ready for the round" : "Marks you not ready")
-                    .accessibilityIdentifier("tournament.readyToggle")
-                }
                 if let caption = slot.caption {
                     Text(caption)
                         .font(.caption)
@@ -884,6 +879,8 @@ private struct TournamentLobbyScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("tournament.slotCaption")
                 }
+                primaryButton(slot.primary)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { anchorHeight = $0 }
             }
             .padding(.horizontal, Theme.Space.s3)
             .padding(.vertical, Theme.Space.s2)
@@ -893,18 +890,25 @@ private struct TournamentLobbyScreen: View {
         }
     }
 
+    /// My own row's check as a button (wherever there is a slot), sending what Ready / Unready
+    /// send through the same toggleReady and read with the same local flag.
+    private var myMark: TournamentPlayerListView.MyMarkButton? {
+        guard let mark = TournamentLobbySlot.myMark(slot: slot, isReady: showsReady) else { return nil }
+        return .init(mark: mark, enabled: canSendTournamentActions, action: toggleReady)
+    }
+
     @ViewBuilder
     private func primaryButton(_ primary: TournamentLobbySlot.Primary) -> some View {
         switch primary {
         case .ready:
             slotButton(TournamentLobbySlot.Copy.ready, fill: Theme.buttonBackground, text: Theme.buttonForeground,
                        action: toggleReady)
-                .accessibilityHint("Marks you ready for the round")
+                .accessibilityHint(TournamentLobbySlot.Copy.readyHint)
                 .accessibilityIdentifier("tournament.ready")
         case .unready:
             slotButton(TournamentLobbySlot.Copy.unready, fill: Theme.surface, text: Theme.textPrimary, edge: true,
                        action: toggleReady)
-                .accessibilityHint("Marks you not ready")
+                .accessibilityHint(TournamentLobbySlot.Copy.unreadyHint)
                 .accessibilityIdentifier("tournament.ready")
         case .begin(let label):
             slotButton(label, fill: Theme.warning, text: Theme.warningForeground, action: beginRound)
@@ -912,24 +916,31 @@ private struct TournamentLobbyScreen: View {
         }
     }
 
-    /// Full width, grows with the text size (wraps, never cut).
+    /// Full width, grows with the text size (wraps, never cut). Its height is the tallest of the
+    /// phase's labels (hidden copies under the shown one), so it never changes with the state.
     private func slotButton(_ title: String, fill: Color, text: Color, edge: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.title3.bold())
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: Theme.hitTarget)
-                .padding(.vertical, 10)
-                .background(fill)
-                .foregroundColor(text)
-                .cornerRadius(Theme.Radius.md)
-                .overlay {
-                    if edge {
-                        RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.inputBorder, lineWidth: 1)
-                    }
+            ZStack {
+                ForEach(TournamentLobbySlot.anchorLabels(phase: tournamentState.phase), id: \.self) { reserve in
+                    Text(reserve).hidden().accessibilityHidden(true)
                 }
+                Text(title)
+            }
+            .font(.title3.bold())
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: Theme.hitTarget)
+            .padding(.vertical, 10)
+            .background(fill)
+            .foregroundColor(text)
+            .cornerRadius(Theme.Radius.md)
+            .overlay {
+                if edge {
+                    RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.inputBorder, lineWidth: 1)
+                }
+            }
         }
+        .accessibilityLabel(Text(title))
         .disabled(!canSendTournamentActions)
         .opacity(canSendTournamentActions ? 1 : 0.5)  // custom fills do not dim by themselves
     }
