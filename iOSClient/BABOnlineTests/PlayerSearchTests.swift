@@ -288,7 +288,9 @@ final class PlayerSearchTests: XCTestCase {
     func testTheOnlineListAndMyOwnName() {
         let rows = PlayerSearchState.onlineRows(["ivy", "kim", "", "kim", "ora"], me: "ivy")
         XCTAssertEqual(rows.map(\.username), ["ivy", "kim", "ora"])
-        XCTAssertEqual(rows.map(\.isMe), [true, false, false], "my own name is not a button")
+        XCTAssertEqual(rows.map(\.isMe), [true, false, false], "my own name, marked as mine")
+        XCTAssertEqual(rows.map(\.profileHint), ["Opens your profile", "Opens their profile", "Opens their profile"],
+                       "my own row opens my profile too (owner 2026-11-28)")
         XCTAssertTrue(rows.allSatisfy(\.isOnline))
         XCTAssertTrue(rows.allSatisfy { $0.pictureKey == nil }, "names only, as the server sends the list")
         XCTAssertEqual(rows[1].spokenLabel, "kim, online")
@@ -597,7 +599,21 @@ final class PlayerSearchTests: XCTestCase {
             ["username": "kim", "gamesPlayed": 3], ["username": "ivy", "gamesPlayed": 5],
             ["username": "Population", "isPopulation": true],
         ] as [Any]]) ?? []
-        XCTAssertEqual(rows.map { $0.offersProfile(me: "ivy") }, [true, false, false], "not my own row, never the population row")
-        XCTAssertEqual(rows.map { $0.offersProfile(me: "") }, [true, true, false], "signed out (no name): every player")
+        XCTAssertEqual(rows.map(\.offersProfile), [true, true, false], "my own row (ivy) too (owner 2026-11-28), never the population row")
+    }
+
+    /// A chat line's long-press menu (SafetyMenus): View Profile for anyone's line, my own
+    /// included (owner 2026-11-28), Report and Block only for others'; nothing on a system line.
+    func testMyOwnChatLineOffersViewProfileOnly() {
+        typealias M = ReportBlockMenuModifier
+        let kim = ChatMessage(username: "kim", message: "rematch?"), mine = ChatMessage(username: "ivy", message: "gg")
+        XCTAssertEqual(M.items(for: kim, currentUsername: "ivy", canViewProfile: true), [.viewProfile, .report, .block])
+        XCTAssertEqual(M.items(for: mine, currentUsername: "ivy", canViewProfile: true), [.viewProfile], "never Report or Block myself")
+        XCTAssertEqual(M.items(for: mine, currentUsername: "ivy", canViewProfile: false), [], "no profile host: nothing on my own line")
+        XCTAssertEqual(M.items(for: kim, currentUsername: "ivy", canViewProfile: false), [.report, .block])
+        XCTAssertEqual(M.items(for: ChatMessage(username: "System", message: "kim joined", type: .system), currentUsername: "ivy",
+                               canViewProfile: true), [], "a system line: nothing")
+        XCTAssertEqual(M.items(for: ChatMessage(username: "", message: "?"), currentUsername: "ivy", canViewProfile: true), [])
+        XCTAssertEqual(M.items(for: kim, currentUsername: "", canViewProfile: true), [.viewProfile, .report, .block], "no name of my own")
     }
 }

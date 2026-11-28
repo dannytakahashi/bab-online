@@ -27,12 +27,13 @@ afterEach(() => {
 });
 
 describe('the Players page from the main room', () => {
-  it('opens on who is online, my own name not a button', () => {
+  it('opens on who is online, my own name a row like the others (owner 2026-11-28), marked "You"', () => {
     byText('Players').click();
     expect(heading()).toBe('Online now · 3');
     expect(listed()).toEqual(['Owner', 'Bea', 'Cy']);
     const buttons = [...document.querySelectorAll('#playerSearchResults button.search-result')].map((b) => b.dataset.username);
-    expect(buttons).toEqual(['Bea', 'Cy']);
+    expect(buttons).toEqual(['Owner', 'Bea', 'Cy']);
+    expect(document.querySelector('#playerSearchResults .search-result--me').getAttribute('aria-label')).toBe('Owner, you, online');
     expect(document.activeElement.id).toBe('playerSearchInput'); // the kit's focus: the box
   });
 

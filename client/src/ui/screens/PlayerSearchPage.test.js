@@ -98,19 +98,28 @@ describe('the empty box lists who is online (2026-11-27)', () => {
     input = document.getElementById('playerSearchInput');
   });
 
-  it('opens on the online players under "Online now · N", my own name not a button', () => {
+  it('opens on the online players under "Online now · N", my own name a row like the others, marked "You"', () => {
     expect(heading().textContent).toBe('Online now · 3');
     expect(heading().getAttribute('role')).toBe('heading');
     expect(names()).toEqual(['ivy', 'kim', 'ora']);
-    expect(onlineButtons().map((b) => b.dataset.username)).toEqual(['kim', 'ora']);
-    expect(onlineButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['kim, online', 'ora, online']);
-    expect(document.querySelector('.search-result--me').tagName).toBe('DIV');
+    expect(onlineButtons().map((b) => b.dataset.username)).toEqual(['ivy', 'kim', 'ora']);
+    expect(onlineButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['ivy, you, online', 'kim, online', 'ora, online']);
+    const me = document.querySelector('.search-result--me');
+    expect(me.tagName).toBe('BUTTON');
+    expect(me.textContent).toContain('You');
     expect(results()).not.toMatch(/Search for a player/);
   });
 
   it('a row opens that profile and closes the page', () => {
-    onlineButtons()[1].click();
+    onlineButtons()[2].click();
     expect(socket.emit).toHaveBeenCalledWith('getPlayerProfile', expect.objectContaining({ username: 'ora' }));
+    expect(document.getElementById('playerSearchPageOverlay')).toBeNull();
+  });
+
+  it('my own row opens my profile, through the player profile request (owner 2026-11-28)', () => {
+    onlineButtons()[0].click();
+    expect(socket.emit).toHaveBeenCalledWith('getPlayerProfile', expect.objectContaining({ username: 'ivy' }));
+    expect(socket.emit).not.toHaveBeenCalledWith('getProfile', expect.anything());
     expect(document.getElementById('playerSearchPageOverlay')).toBeNull();
   });
 
@@ -128,7 +137,7 @@ describe('the empty box lists who is online (2026-11-27)', () => {
 
   it('follows the main room list while the box is empty, keeping focus on a row still there', async () => {
     const { refreshPlayerSearchOnline } = await import('./PlayerSearchPage.js');
-    onlineButtons()[1].focus();
+    onlineButtons()[2].focus();
     online = ['ivy', 'ora', 'pat', 'kim'];
     refreshPlayerSearchOnline();
     expect(heading().textContent).toBe('Online now · 4');
@@ -218,9 +227,9 @@ describe('the online list shows pictures (playerCards, 2026-11-27)', () => {
     expect(pic('kim').getAttribute('src')).toBe('assets/avatars/v1/profile12.webp');
     expect(pic('kim').getAttribute('alt')).toBe('');
     expect(pic('ora').getAttribute('src')).toBe('/avatar/ora?v=00000000000000aa');
-    // my own row too, still not a button and still "You"
+    // my own row too, a button like the others and still "You"
     expect(pic('ivy').getAttribute('src')).toBe('assets/avatars/v1/profile31.webp');
-    expect(rowOf('ivy').tagName).toBe('DIV');
+    expect(rowOf('ivy').tagName).toBe('BUTTON');
     expect(rowOf('ivy').textContent).toContain('You');
     // the same markup as a result row: an <img> then the info
     expect([...kim.children].map((c) => c.className || c.tagName)).toEqual(['IMG', 'search-result__info']);

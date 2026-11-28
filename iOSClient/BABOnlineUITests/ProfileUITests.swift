@@ -4,7 +4,8 @@ import XCTest
 /// picks them): my own profile in the Account sheet (picture, the twelve stats, the scope),
 /// Choose Avatar and Upload Photo with their confirmations and errors, and another player's
 /// profile sheet (stats, Report, Block / Unblock) opened from a chat line's long-press menu,
-/// the online list and a seat's avatar at the table. Runs on any device.
+/// the online list and a seat's avatar at the table; my own name opens my profile there too,
+/// with no Report or Block. Runs on any device.
 ///
 /// With `TEST_RUNNER_BAB_SHOTS=<folder>` every `shot` is also written there as a PNG, and with
 /// `TEST_RUNNER_BAB_AVATARS=<repo>/client/assets` the stock avatars show their art.
@@ -382,7 +383,7 @@ final class ProfileUITests: XCTestCase {
         }
     }
 
-    /// The online list: a name opens the profile; my own name is not a button.
+    /// The online list: a name opens the profile (my own included: the next test).
     func testOnlineListOpensProfile() {
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
@@ -390,13 +391,71 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
         XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, "online.ivy").exists, "my own row is just my name")
         let row = element(app, "online.ora")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         row.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5))
         XCTAssertEqual(element(app, "profile.name").label, "ora")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
+        app.terminate()
+    }
+
+    /// My own online row opens my profile as others see it (owner 2026-11-28: "players will
+    /// expect that"): my name and stats, no Report or Block. The Account sheet's own profile
+    /// afterwards is still mine, with my own numbers.
+    func testMyOwnOnlineRowOpensMyProfileAndAccountStaysMine() {
+        let app = Fixture.launch("main-room", env: env)
+        XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
+        let online = app.buttons.matching(NSPredicate(format: "label == %@", "7 online")).firstMatch
+        XCTAssertTrue(online.waitForExistence(timeout: 5))
+        online.tap()
+        XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 5))
+        let me = element(app, "online.ivy")
+        XCTAssertTrue(me.waitForExistence(timeout: 3), "my own row is a button")
+        me.tap()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
+        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "my stats load")
+        XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
+        XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
+        shot("own-player-profile")
+        element(app, "profile.close").tap()
+        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
+        app.buttons["players.done"].tap()
+        XCTAssertFalse(app.navigationBars["Players"].waitForExistence(timeout: 2))
+
+        // the Account sheet: still my own profile, my own numbers and controls
+        let gear = app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        gear.tap()
+        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
+        let hero = element(app, "profile.hero")
+        XCTAssertTrue(hero.waitForExistence(timeout: 5))
+        XCTAssertTrue(hero.label.contains("ivy"), hero.label)
+        XCTAssertTrue(element(app, "profile.chooseAvatar").exists)
+        XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"), "my own human games: \(stat(app, "gamesPlayed"))")
+        app.terminate()
+    }
+
+    /// My own chat line's long-press menu has View Profile only (owner 2026-11-28): never
+    /// Report or Block myself.
+    func testMyOwnChatLineOffersViewProfileOnly() {
+        let app = Fixture.launch("main-room", env: env)
+        XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
+        let text = app.staticTexts["that 4B was wild"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "my chat line")
+        text.press(forDuration: 1.2)
+        let view = app.buttons["View Profile"].firstMatch
+        XCTAssertTrue(view.waitForExistence(timeout: 5), "my own line's menu has View Profile")
+        XCTAssertFalse(app.buttons["Report User"].exists, "never Report myself")
+        XCTAssertFalse(app.buttons["Block User"].exists, "never Block myself")
+        shot("own-chat-menu")
+        view.tap()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my profile")
+        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "profile.report").exists)
+        XCTAssertFalse(element(app, "profile.block").exists)
         app.terminate()
     }
 

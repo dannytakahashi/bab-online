@@ -763,7 +763,10 @@ export function openBlockDialog(username, onConfirm) {
  * @param {Object} [socket] - Socket instance (enables report/block actions)
  * @param {Object} [options] - { isBlocked } current block state for the toggle,
  *   { scope } the stats scope `profile.stats` is for (default: the device's choice),
- *   { badges } the badges that player has earned (below the statistics)
+ *   { badges } the badges that player has earned (below the statistics),
+ *   { me } the signed-in player: my own name (the Players page, my seat's
+ *   avatar) shows my profile as others see it, with no Report or Block
+ *   (owner 2026-11-28); the Profile page stays my own, with its controls
  */
 export function showPlayerProfilePage(profile, socket, options = {}) {
   socket = socket || currentSocket;
@@ -779,8 +782,8 @@ export function showPlayerProfilePage(profile, socket, options = {}) {
 
   const body = [hero];
 
-  // Report / Block actions (App Store Guideline 1.2 — UGC safety)
-  if (socket) {
+  // Report / Block actions (App Store Guideline 1.2 — UGC safety), never on my own
+  if (socket && !(options.me && profile.username === options.me)) {
     const reportBtn = createButton({
       label: 'Report',
       variant: 'secondary',

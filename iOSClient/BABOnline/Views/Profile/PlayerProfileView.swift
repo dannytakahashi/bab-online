@@ -5,7 +5,10 @@ import Combine
 /// and Block / Unblock, and the same statistics as my own, for the games the Stats sheet
 /// counts, then their tournament history and the badges they have earned. Opened from a chat line's long-press menu
 /// ("View Profile"), a seat's avatar at the table and the online list (`playerProfileHost`).
-/// A name with no account (a bot's) says so.
+/// My own name opens it too (owner 2026-11-28: my profile as others see it), with no Report or
+/// Block (`safetyRow` is only for another account); the Account sheet keeps my own profile and
+/// its controls (ProfileState's own fields, untouched by `viewed`). A name with no account (a
+/// bot's) says so.
 struct PlayerProfileView: View {
     /// The name asked for.
     let username: String

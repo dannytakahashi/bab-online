@@ -3,7 +3,8 @@ import SwiftUI
 /// Shared report/block affordances for chat surfaces (App Store Guideline 1.2).
 extension View {
     /// Long-press context menu offering View Profile / Report / Block on chat rows from other
-    /// users. Shows nothing for system messages or the current user's own messages.
+    /// users, and View Profile alone on my own (owner 2026-11-28). Shows nothing for system
+    /// messages.
     func reportBlockMenu(for message: ChatMessage, currentUsername: String, reportTarget: Binding<String?>) -> some View {
         modifier(ReportBlockMenuModifier(message: message, currentUsername: currentUsername, reportTarget: reportTarget))
     }
@@ -18,27 +19,41 @@ extension View {
 
 /// The chat rows' long-press menu. "View Profile" (iOS 1.2.2, the web's tap on a name) opens
 /// the player's profile on the surface's host (`safetyAlerts`); it is left out where there is none.
+/// My own lines offer View Profile only (owner 2026-11-28): never Report or Block myself.
 struct ReportBlockMenuModifier: ViewModifier {
     let message: ChatMessage
     let currentUsername: String
     @Binding var reportTarget: String?
     @Environment(\.viewPlayerProfile) private var viewProfile
 
+    enum Item: Equatable { case viewProfile, report, block }
+
+    /// What the menu offers for `message`: nothing for a system line or one with no name; View
+    /// Profile (with a profile host) for anyone's, my own included; Report and Block for others'.
+    static func items(for message: ChatMessage, currentUsername: String, canViewProfile: Bool) -> [Item] {
+        guard message.type != .system, !message.username.isEmpty else { return [] }
+        let mine = !currentUsername.isEmpty && message.username == currentUsername
+        return (canViewProfile ? [.viewProfile] : []) + (mine ? [] : [.report, .block])
+    }
+
     func body(content: Content) -> some View {
         content.contextMenu {
-            if message.type != .system, !message.username.isEmpty, message.username != currentUsername {
-                if let viewProfile {
-                    Button {
-                        viewProfile(message.username)
-                    } label: {
-                        Label("View Profile", systemImage: "person.crop.circle")
-                    }
+            let items = Self.items(for: message, currentUsername: currentUsername, canViewProfile: viewProfile != nil)
+            if items.contains(.viewProfile), let viewProfile {
+                Button {
+                    viewProfile(message.username)
+                } label: {
+                    Label("View Profile", systemImage: "person.crop.circle")
                 }
+            }
+            if items.contains(.report) {
                 Button {
                     reportTarget = message.username
                 } label: {
                     Label("Report User", systemImage: "exclamationmark.bubble")
                 }
+            }
+            if items.contains(.block) {
                 Button(role: .destructive) {
                     SafetyEmitter.blockUser(username: message.username)
                 } label: {

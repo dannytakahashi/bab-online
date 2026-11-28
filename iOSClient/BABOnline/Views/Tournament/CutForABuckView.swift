@@ -651,7 +651,7 @@ struct CutSeatView: View {
             Text(cards.isEmpty ? "No cards yet this deck" : "Cards this deck: \(cards.map(CutCopy.cardShort).joined(separator: ", "))")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
-            if let viewProfile, username != me {
+            if let viewProfile {  // my own too (owner 2026-11-28)
                 Button("View Profile") {
                     showsCards = false
                     viewProfile(username)
