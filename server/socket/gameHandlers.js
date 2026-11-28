@@ -907,7 +907,7 @@ async function playerBid(socket, io, data) {
  * been emitted synchronously and `done` settles once handlePostBid has.
  */
 function placeBid(io, game, position, rawBid, { timedOut = false } = {}) {
-    const result = game.applyBid(position, rawBid);
+    const result = game.applyBid(position, rawBid, { auto: timedOut });
     if (!result.ok) return result;
     return { ...result, done: bidAccepted(io, game, position, result.bid, timedOut) };
 }

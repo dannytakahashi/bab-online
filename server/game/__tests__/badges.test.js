@@ -29,9 +29,9 @@ function game({ score = [0, 0], sets = [0, 0], tricks = [10, 10, 10, 10], track 
 }
 
 describe('the catalog', () => {
-    test('twenty badges, each id once, each with a name and a sentence', () => {
-        expect(badges.BADGES).toHaveLength(20);
-        expect(new Set(badges.BADGE_IDS).size).toBe(20);
+    test('24 badges, each id once, each with a name and a sentence', () => {
+        expect(badges.BADGES).toHaveLength(24);
+        expect(new Set(badges.BADGE_IDS).size).toBe(24);
         for (const b of badges.BADGES) {
             expect(b.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
             expect(b.name.length).toBeGreaterThan(0);
@@ -311,5 +311,171 @@ describe('gameBadges', () => {
     test('the lifetime badges are never a game\'s own', () => {
         const all = Object.values(badges.gameBadges(game({ score: [600, -50], sets: [9, 9] }))).flat();
         for (const id of ['century', 'chemistry', 'child-labor']) expect(all).not.toContain(id);
+    });
+});
+
+describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
+    const HUMAN = (n) => ({ controller: 'human', presence: 'connected', ownerUsername: n });
+    /** A finished game with seats, /help-and-tutorial records and fault counts. */
+    function full({ track = badges.newTrack(), faults = [0, 0, 0, 0], tutorial = [], seats = {}, mode } = {}) {
+        const g = game({ track });
+        g.mode = mode;
+        g.seats = {};
+        g.assist = {};
+        for (const pos of [1, 2, 3, 4]) {
+            g.seats[pos] = { ...HUMAN(`u${pos}`), ...(seats[pos] || {}) };
+            g.assist[pos] = { user: `u${pos}`, help: 0, tutorial: tutorial.includes(pos) };
+            g.playerStats[pos].setsCaused = faults[pos - 1];
+        }
+        return g;
+    }
+    /** One move per seat (a bid, then a card), each human and with the tutorial as given. */
+    function moves(track, { tutorial = [], bots = [] } = {}) {
+        for (const pos of [1, 2, 3, 4]) {
+            const human = !bots.includes(pos);
+            badges.noteBid(track, pos, human, { key: `b${pos}`, tutorial: tutorial.includes(pos), bid: '1' });
+            badges.notePlay(track, pos, human, { key: `p${pos}`, tutorial: tutorial.includes(pos), card: card('2h') });
+        }
+    }
+    const of = (g, pos) => badges.gameBadges(g)[pos];
+
+    test('the catalog: names and sentences, and only Graduate in any bucket', () => {
+        expect(badges.BADGE_IDS.slice(-4)).toEqual(['graduate', 'teachers-pet', 'contrarian', 'faultless']);
+        expect(badges.publicBadge('teachers-pet')).toEqual({ id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice.' });
+        expect(badges.publicBadge('contrarian').description).toBe('Asked for /help and did something else.');
+        expect(badges.publicBadge('graduate').description).toBe('Finished a game with the tutorial on.');
+        expect(badges.publicBadge('faultless').description).toBe('Finished a game without a single fault.');
+        expect(badges.ANY_BUCKET_BADGES).toEqual(['graduate']);
+        expect(badges.BADGE_IDS.filter(badges.anyBucket)).toEqual(['graduate']);
+    });
+
+    test('Teacher\'s Pet / Contrarian: the human\'s next move for that decision against the suggestion', () => {
+        const t = badges.newTrack();
+        badges.noteHelpSuggestion(t, 1, 'k1', { bid: 3 });
+        expect(t.byPos[1].sg).toEqual({ key: 'k1', bid: '3' });
+        badges.noteBid(t, 1, true, { key: 'k1', bid: '3' });
+        expect(t.byPos[1]).toMatchObject({ pet: 1, contra: 0, sg: null });
+        // a bore suggestion, any case
+        badges.noteHelpSuggestion(t, 2, 'k2', { bid: 'b' });
+        badges.noteBid(t, 2, true, { key: 'k2', bid: 'B' });
+        expect(t.byPos[2]).toMatchObject({ pet: 1, contra: 0 });
+        // a card, not followed
+        badges.noteHelpSuggestion(t, 3, 'k3', { card: card('Qs') });
+        badges.notePlay(t, 3, true, { key: 'k3', card: card('2s') });
+        expect(t.byPos[3]).toMatchObject({ pet: 0, contra: 1, sg: null });
+        // a card, followed: a player can hold both
+        badges.noteHelpSuggestion(t, 3, 'k4', { card: card('Kh') });
+        badges.notePlay(t, 3, true, { key: 'k4', card: card('Kh') });
+        expect(t.byPos[3]).toMatchObject({ pet: 1, contra: 1 });
+        const g = full({ track: t });
+        expect(of(g, 1)).toContain('teachers-pet');
+        expect(of(g, 3)).toEqual(expect.arrayContaining(['teachers-pet', 'contrarian']));
+        expect(of(g, 4)).not.toContain('teachers-pet');
+        expect(of(g, 4)).not.toContain('contrarian');
+    });
+
+    test('a second /help on the same decision: compared with the latest suggestion', () => {
+        const t = badges.newTrack();
+        badges.noteHelpSuggestion(t, 1, 'k', { card: card('Qs') });
+        badges.noteHelpSuggestion(t, 1, 'k', { card: card('3s') });
+        badges.notePlay(t, 1, true, { key: 'k', card: card('3s') });
+        expect(t.byPos[1]).toMatchObject({ pet: 1, contra: 0 });
+        badges.noteHelpSuggestion(t, 2, 'k', { bid: '2' });
+        badges.noteHelpSuggestion(t, 2, 'k', { bid: '1' });
+        badges.noteBid(t, 2, true, { key: 'k', bid: '2' });
+        expect(t.byPos[2]).toMatchObject({ pet: 0, contra: 1 });
+    });
+
+    test('neither: a bot\'s move (lazy, AFK, resign), the timeout bid, another decision\'s move, a card for a bid suggestion', () => {
+        const t = badges.newTrack();
+        badges.noteHelpSuggestion(t, 1, 'k', { bid: '0' });
+        badges.noteBid(t, 1, false, { key: 'k', bid: '0' });
+        badges.noteHelpSuggestion(t, 2, 'k', { bid: '0' });
+        badges.noteBid(t, 2, true, { key: 'k', bid: '0', auto: true });
+        badges.noteHelpSuggestion(t, 3, 'old', { card: card('2h') });
+        badges.notePlay(t, 3, true, { key: 'new', card: card('2h') });
+        badges.noteHelpSuggestion(t, 4, 'k', { bid: '2' });
+        badges.notePlay(t, 4, true, { key: 'k', card: card('2h') });
+        for (const pos of [1, 2, 3, 4]) expect(t.byPos[pos]).toMatchObject({ pet: 0, contra: 0, sg: null });
+        // nothing to note: no suggestion, a malformed one
+        expect(badges.noteHelpSuggestion(t, 1, 'k', null)).toBe(false);
+        expect(badges.noteHelpSuggestion(t, 1, 'k', { card: { suit: 3 } })).toBe(false);
+        expect(t.byPos[1].sg).toBeNull();
+        expect(badges.noteHelpSuggestion(null, 1, 'k', { bid: '1' })).toBe(false);
+    });
+
+    test('Faultless: no fault and every bid and card the human\'s; a fault, one bot turn or a tracker without the marks loses it', () => {
+        const t = badges.newTrack();
+        moves(t, { bots: [3] });
+        const g = full({ track: t, faults: [0, 1, 0, 0] });
+        expect(of(g, 1)).toContain('faultless');
+        expect(of(g, 2)).not.toContain('faultless');
+        expect(of(g, 3)).not.toContain('faultless');
+        expect(of(g, 4)).toContain('faultless');
+        // a seat with no moves noted, a count that is not a number
+        expect(of(full({ track: badges.newTrack() }), 1)).not.toContain('faultless');
+        const h = full({ track: t });
+        h.playerStats[1].setsCaused = undefined;
+        expect(of(h, 1)).not.toContain('faultless');
+        // a doc from a process without the marks: none
+        const old = JSON.parse(JSON.stringify(t));
+        delete old.marks;
+        expect(of(full({ track: badges.normalizeTrack(old) }), 1)).not.toContain('faultless');
+    });
+
+    test('Graduate: on at every bid and card and at the end; off once, off at the end, resigned or left: none', () => {
+        const t = badges.newTrack();
+        moves(t, { tutorial: [1, 2, 3, 4] });
+        // seat 2 turned it off for one card
+        badges.notePlay(t, 2, true, { key: 'x', tutorial: false, card: card('3h') });
+        const g = full({
+            track: t,
+            tutorial: [1, 2, 4],
+            seats: { 4: { controller: 'resignBot', presence: 'away' } }
+        });
+        expect(of(g, 1)).toContain('graduate');
+        expect(of(g, 2)).not.toContain('graduate');
+        expect(of(g, 3)).not.toContain('graduate'); // off at the end
+        expect(of(g, 4)).not.toContain('graduate'); // resigned
+        // a /leave (gone) and a record that is another player's
+        const gone = full({ track: t, tutorial: [1], seats: { 1: { controller: 'lazyBot', presence: 'gone' } } });
+        expect(of(gone, 1)).not.toContain('graduate');
+        const other = full({ track: t, tutorial: [1] });
+        other.assist[1].user = 'someone_else';
+        expect(of(other, 1)).not.toContain('graduate');
+        // a lazy owner still at the table keeps it (the record was on throughout)
+        const lazy = full({ track: t, tutorial: [1], seats: { 1: { controller: 'lazyBot', presence: 'connected' } } });
+        expect(of(lazy, 1)).toContain('graduate');
+        // no moves noted, no marks
+        expect(of(full({ track: badges.newTrack(), tutorial: [1] }), 1)).not.toContain('graduate');
+        const old = JSON.parse(JSON.stringify(t));
+        delete old.marks;
+        expect(of(full({ track: badges.normalizeTrack(old), tutorial: [1] }), 1)).not.toContain('graduate');
+    });
+
+    test('Get Your Bid earns none of them (nor anything else)', () => {
+        const t = badges.newTrack();
+        moves(t, { tutorial: [1] });
+        badges.noteHelpSuggestion(t, 2, 'k', { bid: '1' });
+        badges.noteBid(t, 2, true, { key: 'k', bid: '1' });
+        const g = full({ track: t, tutorial: [1], mode: 'gyb' });
+        g.score = { team1: 500, team2: 0 };
+        expect(badges.gameBadges(g)).toEqual({ 1: [], 2: [], 3: [], 4: [] });
+    });
+
+    test('the new fields round-trip; anything malformed is dropped (a doc without them: no marks)', () => {
+        const t = badges.newTrack();
+        moves(t, { tutorial: [1], bots: [2] });
+        badges.noteHelpSuggestion(t, 3, 'k|1', { card: card('10d') });
+        t.byPos[4].pet = 1;
+        const back = badges.normalizeTrack(JSON.parse(JSON.stringify(t)));
+        expect(back).toEqual(t);
+        expect(back.byPos[3].sg).toEqual({ key: 'k|1', card: { suit: 'diamonds', rank: '10' } });
+        const bad = JSON.parse(JSON.stringify(t));
+        bad.byPos[3].sg = { key: 'k', card: { suit: {}, rank: '2' } };
+        bad.byPos[1].bot = 'no';
+        expect(badges.normalizeTrack(bad).byPos[3].sg).toBeNull();
+        expect(badges.normalizeTrack(bad).byPos[1].bot).toBe(1);
+        expect(badges.normalizeTrack({ byPos: {} })).toMatchObject({ marks: 0, byPos: { 1: { mv: 0, bot: 1, untut: 1, pet: 0, contra: 0, sg: null } } });
     });
 });

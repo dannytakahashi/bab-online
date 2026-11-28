@@ -69,12 +69,27 @@ const BADGES = Object.freeze([
     { id: 'spectator', name: 'Spectator', description: 'Bid zero five times in a row.' },
     { id: 'chemistry', name: 'Chemistry', description: 'Played 20 games with the same partner.' },
     { id: 'exact-tie', name: 'Exact Tie', description: 'Ended a game in a tie.' },
-    { id: 'hammer-time', name: 'Hammer Time', description: 'Held the HI joker 5 times in a game.' }
+    { id: 'hammer-time', name: 'Hammer Time', description: 'Held the HI joker 5 times in a game.' },
+    // Owner 2026-11-28: the tutorial, /help and Faultless (rules: gameBadges)
+    { id: 'graduate', name: 'Graduate', description: 'Finished a game with the tutorial on.' },
+    { id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice.' },
+    { id: 'contrarian', name: 'Contrarian', description: 'Asked for /help and did something else.' },
+    { id: 'faultless', name: 'Faultless', description: 'Finished a game without a single fault.' }
 ].map(Object.freeze));
 
 const BY_ID = new Map(BADGES.map((b) => [b.id, b]));
 const BADGE_IDS = Object.freeze(BADGES.map((b) => b.id));
 const isBadgeId = (id) => typeof id === 'string' && BY_ID.has(id);
+
+/**
+ * The badges a seat may earn in ANY stats bucket (owner 2026-11-28): every
+ * other badge needs a seat whose stats go to the human bucket, but a
+ * tutorial game is bot-assisted by design (its winning seat goes to the
+ * bot-game stats, and a new account's first game is often a game with bot
+ * seats), so Graduate is the one exception.
+ */
+const ANY_BUCKET_BADGES = Object.freeze(['graduate']);
+const anyBucket = (id) => ANY_BUCKET_BADGES.includes(id);
 
 /** Thresholds (the owner's numbers). */
 const LIMITS = Object.freeze({
@@ -105,14 +120,45 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
  * One seat's counts. `hb` / `hp`: the seat's bid of this hand / card of
  * this trick was made by a HUMAN controller (1) or not (0; also a tracker
  * restored from a doc without them, so it under-awards, never wrongly).
+ * Since 2026-11-28 (read only while the tracker's `marks` is 1, below):
+ * `mv` the seat's bids and cards noted (Faultless and Graduate need some),
+ * `bot` 1 once any bid or card of the seat was made by a controller that
+ * is not human (Faultless), `untut` 1 once any was made while the seat's
+ * tutorial was off (Graduate); `pet` / `contra` 1 once the seat's human
+ * took / did not take a /help suggestion (Teacher's Pet / Contrarian), and
+ * `sg` the seat's pending suggestion: {key: the decision's turnKey, bid}
+ * or {key, card: {suit, rank}} (noteHelpSuggestion), null once that seat
+ * bids or plays.
  */
 function newSeatTrack() {
-    return { ot: 0, zeros: 0, zeroBest: 0, bigBid: 0, hi: 0, dbl: 0, hb: 0, hp: 0 };
+    return { ot: 0, zeros: 0, zeroBest: 0, bigBid: 0, hi: 0, dbl: 0, hb: 0, hp: 0, mv: 0, bot: 0, untut: 0, pet: 0, contra: 0, sg: null };
 }
 
-/** A new game's tracker (GameState starts with one). */
+/**
+ * A pending /help suggestion as saved / restored, or null: {key, bid} or
+ * {key, card: {suit, rank}}, strings only.
+ */
+function normalizeSuggestion(v) {
+    if (!isPlainObject(v) || typeof v.key !== 'string' || v.key.length === 0 || v.key.length > 200) return null;
+    if (typeof v.bid === 'string' && v.bid.length > 0 && v.bid.length <= 4) return { key: v.key, bid: v.bid };
+    const c = v.card;
+    if (isPlainObject(c) && typeof c.suit === 'string' && typeof c.rank === 'string' && c.suit.length <= 10 && c.rank.length <= 3) {
+        return { key: v.key, card: { suit: c.suit, rank: c.rank } };
+    }
+    return null;
+}
+
+/**
+ * A new game's tracker (GameState starts with one). `marks` 1: the move
+ * marks of 2026-11-28 (`bot`, `untut`) were kept from the first deal, so
+ * Faultless and Graduate may be read from them. A tracker without it (a doc
+ * saved by a process from before them, or one that went through such a
+ * process, whose normalizeTrack drops the fields) earns neither: it
+ * under-awards, never wrongly.
+ */
 function newTrack() {
     return {
+        marks: 1,
         low: { team1: 0, team2: 0 },        // the lowest score reached
         lead: { team1: 0, team2: 0 },       // the largest lead held (own - other)
         bestHand: { team1: 0, team2: 0 },   // the most points from one hand
@@ -135,6 +181,7 @@ function normalizeTrack(v) {
         bestHand: pair(v.bestHand, int),
         quadWon: pair(v.quadWon, count),
         quadLost: pair(v.quadLost, count),
+        marks: v.marks === 1 ? 1 : 0,
         byPos: {}
     };
     for (const pos of POSITIONS) {
@@ -142,7 +189,10 @@ function normalizeTrack(v) {
         out.byPos[pos] = {
             ot: count(s.ot), zeros: count(s.zeros), zeroBest: count(s.zeroBest),
             bigBid: count(s.bigBid), hi: count(s.hi), dbl: count(s.dbl),
-            hb: s.hb === 1 ? 1 : 0, hp: s.hp === 1 ? 1 : 0
+            hb: s.hb === 1 ? 1 : 0, hp: s.hp === 1 ? 1 : 0,
+            mv: count(s.mv), bot: s.bot === 0 ? 0 : 1, untut: s.untut === 0 ? 0 : 1,
+            pet: s.pet === 1 ? 1 : 0, contra: s.contra === 1 ? 1 : 0,
+            sg: normalizeSuggestion(s.sg)
         };
     }
     return out;
@@ -191,21 +241,74 @@ function overTrumps(lead, cards, trump) {
 }
 
 /**
+ * The seat moved (a bid or a card): the 2026-11-28 marks, and its pending
+ * /help suggestion settled. Only the human's own move for the decision the
+ * suggestion was for counts (`key`, the turnKey before the move): a bot's
+ * (lazy, AFK, idle-replaced, resign), the server's timeout bid (`auto`) or
+ * a move for another decision credits neither badge. Either way the
+ * suggestion is gone.
+ */
+function noteMove(seat, human, { key = null, tutorial = false, auto = false } = {}, same) {
+    seat.mv = count(seat.mv) + 1;
+    if (!human) seat.bot = 1;
+    if (!tutorial) seat.untut = 1;
+    const sg = seat.sg;
+    seat.sg = null;
+    if (!sg || !human || auto || typeof key !== 'string' || sg.key !== key) return;
+    const took = same(sg);
+    if (took === true) seat.pet = 1;
+    else if (took === false) seat.contra = 1;
+}
+
+/**
  * A bid went in (GameState.applyBid, every bid path: the player's socket
  * and every bot): was the seat's controller HUMAN when it was made.
  * @param {Object|null} track
  * @param {number} pos
  * @param {boolean} human
+ * @param {{key?: string, tutorial?: boolean, auto?: boolean, bid?: string}} [move]
+ *   key: game.turnKey() before the bid; tutorial: the seat's tutorial was
+ *   on (its owner's record); auto: the server bid for the seat (the bid
+ *   clock's timeout); bid: the bid as recorded
  */
-function noteBid(track, pos, human) {
+function noteBid(track, pos, human, move = {}) {
     const seat = track?.byPos?.[pos];
-    if (seat) seat.hb = human ? 1 : 0;
+    if (!seat) return;
+    seat.hb = human ? 1 : 0;
+    noteMove(seat, human, move, (sg) => (typeof sg.bid === 'string' ? sg.bid.toUpperCase() === String(move.bid).toUpperCase() : null));
 }
 
-/** A card went on the table (GameState.applyPlay): played by a HUMAN controller or not. */
-function notePlay(track, pos, human) {
+/**
+ * A card went on the table (GameState.applyPlay): played by a HUMAN
+ * controller or not (`move` as noteBid's, with `card` the card played).
+ */
+function notePlay(track, pos, human, move = {}) {
     const seat = track?.byPos?.[pos];
-    if (seat) seat.hp = human ? 1 : 0;
+    if (!seat) return;
+    seat.hp = human ? 1 : 0;
+    noteMove(seat, human, move, (sg) => (sg.card ? sg.card.suit === move.card?.suit && sg.card.rank === move.card?.rank : null));
+}
+
+/**
+ * /help answered the seat's own open decision with a concrete suggestion
+ * (assistHandlers.help: a bid or a card, never a forced move, never the
+ * off-turn status line). A second ask on the same decision replaces it:
+ * the move is compared with the latest suggestion.
+ * @param {Object|null} track
+ * @param {number} pos
+ * @param {string} key - game.turnKey() of the decision
+ * @param {{bid?: string|number}|{card?: {suit, rank}}} suggest - explain()'s suggest
+ * @returns {boolean} whether it was noted
+ */
+function noteHelpSuggestion(track, pos, key, suggest) {
+    const seat = track?.byPos?.[pos];
+    if (!seat || !isPlainObject(suggest)) return false;
+    const raw = suggest.bid !== undefined && suggest.bid !== null
+        ? { key, bid: String(suggest.bid).toUpperCase() }
+        : { key, card: suggest.card };
+    const sg = normalizeSuggestion(raw);
+    seat.sg = sg;
+    return sg !== null;
 }
 
 /**
@@ -290,6 +393,11 @@ function gameBadges(game) {
     const track = normalizeTrack(game?.badgeTrack);
     const score = { team1: int(game?.score?.team1), team2: int(game?.score?.team2) };
     const out = {};
+    // Get Your Bid records nothing (no teams, faults, /help or tutorial)
+    if (game?.mode === 'gyb') {
+        for (const pos of POSITIONS) out[pos] = [];
+        return out;
+    }
     for (const pos of POSITIONS) {
         const team = teamKey(pos);
         const opp = otherTeam(team);
@@ -318,10 +426,33 @@ function gameBadges(game) {
             if (seat.bigBid) ids.push('go-big-or-go-home');
             if (seat.zeroBest >= LIMITS.zeroRun) ids.push('spectator');
             if (seat.hi >= LIMITS.hiJokers) ids.push('hammer-time');
+            const marked = track.marks === 1 && seat.mv > 0;
+            if (marked && seat.untut === 0 && tutorialAtEnd(game, pos)) ids.push('graduate');
+            if (seat.pet) ids.push('teachers-pet');
+            if (seat.contra) ids.push('contrarian');
+            if (marked && seat.bot === 0 && noFaults(game, pos)) ids.push('faultless');
         }
         out[pos] = ids;
     }
     return out;
+}
+
+/**
+ * Graduate's end check: the seat's owner still has the tutorial on (their
+ * own record, assistState) and finished the game at the table (not a seat
+ * they resigned or left for good). The moves were checked by `untut`.
+ */
+function tutorialAtEnd(game, pos) {
+    const seat = typeof game?.seat === 'function' ? game.seat(pos) : game?.seats?.[pos];
+    const a = game?.assist?.[pos];
+    if (!seat || !seat.ownerUsername || !a || a.tutorial !== true || a.user !== seat.ownerUsername) return false;
+    return seat.controller !== 'resignBot' && seat.presence !== 'gone';
+}
+
+/** Faultless's count: the seat's faults (rules.handFaults, the profile's Faults/Game) were 0. */
+function noFaults(game, pos) {
+    const ps = game?.playerStats?.[pos];
+    return isPlainObject(ps) && ps.setsCaused === 0 && int(game?.handStats?.totalHands) > 0;
 }
 
 /** Each seat's over-trumped count of the game ({} without a tracker). */
@@ -382,8 +513,10 @@ function publicBadges(stored) {
 module.exports = {
     BADGES,
     BADGE_IDS,
+    ANY_BUCKET_BADGES,
     LIMITS,
     isBadgeId,
+    anyBucket,
     partnerOf,
     newTrack,
     normalizeTrack,
@@ -393,6 +526,7 @@ module.exports = {
     noteHandKept,
     noteTrick,
     noteHandScored,
+    noteHelpSuggestion,
     gameBadges,
     overTrumpedByPos,
     recordSeatCounts,
