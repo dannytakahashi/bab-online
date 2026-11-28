@@ -767,7 +767,10 @@ const defs = {
         // by name (startDraw.teams), present from its startDraw until the
         // deal; always 2 x 2 complete entries
         teams: arr(arr(ref('plannedTeamPlayer'), { minItems: 2, maxItems: 2 }), { minItems: 2, maxItems: 2 }),
-    }, { optional: ['teams'] }),
+        // additive 2026-11-28, optional: true when those teams came from a
+        // lobby's "Rotate partners" (startDraw.rotate), not a tournament round
+        rotate: bool(),
+    }, { optional: ['teams', 'rotate'] }),
     tournamentV2: obj({
         tournamentId: str(),
         name: str(),

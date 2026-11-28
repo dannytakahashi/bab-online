@@ -214,6 +214,10 @@ class GameState {
         // startDraw.teams / snapshot draw.teams sent them (beginDraw)
         this.drawTeams = null;
         this.drawTeamsWire = null;
+        // The planned teams came from a lobby's "Rotate partners"
+        // (socket/lobbyRotation.planTable), not a tournament round:
+        // startDraw / snapshot draw carry `rotate: true`
+        this.drawRotate = false;
 
         // Seat records (SeatState.js): position -> who controls the seat and
         // whether its owner is present. `players` / `positions` above are the

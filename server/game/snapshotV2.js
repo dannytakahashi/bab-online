@@ -206,6 +206,8 @@ function buildSnapshotV2(game, viewerSid, { tournament = null, now = Date.now(),
         // complete entries, which build 41's strict decode needs)
         if (Array.isArray(game.drawTeamsWire)) {
             draw.teams = game.drawTeamsWire.map((t) => t.map((p) => ({ username: p.username, isBot: p.isBot })));
+            // a lobby's "Rotate partners" teams (additive 2026-11-28)
+            if (game.drawRotate === true) draw.rotate = true;
         }
     }
 

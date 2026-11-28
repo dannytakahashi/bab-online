@@ -15,7 +15,9 @@ extension TableReducer {
                 s.table.mode = mode
             }
             // drawResults start empty (stale-results fix); a tournament table's planned teams
-            s.table.phase = .draw(DrawState(stage: .drawing, plannedTeams: PlannedTeams.valid(p.teams)))
+            // (a regular lobby's "Rotate partners" teams: startDraw.rotate)
+            let planned = PlannedTeams.valid(p.teams)
+            s.table.phase = .draw(DrawState(stage: .drawing, plannedTeams: planned, rotatesPartners: planned != nil && p.rotate))
         case .youDrew(let p):
             mutateDraw(&s) { d in
                 d.hasDrawn = true

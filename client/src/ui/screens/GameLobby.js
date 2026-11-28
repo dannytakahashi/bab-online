@@ -26,10 +26,17 @@
  * (`members[].onResults`: no Return to Lobby yet) reads "Still on the
  * results" in the same style, never on one's own row and with no "Don't
  * wait" (they are present and connected, and voice reaches them).
+ *
+ * Rotate partners (owner 2026-11-28; server/socket/lobbyRotation.js): in a
+ * regular lobby the host has a "Rotate partners" switch under the seats
+ * (setRotatePartners {on}); everyone else sees its state, read-only. The
+ * payload's `rotatePartners: true` means on (absent: off). With it on, each
+ * game after the first gets the pairing played least recently here; the
+ * draw then names the partners ("Partners rotate each game.").
  */
 
 import { generateDistinctColor } from '../../utils/colors.js';
-import { createChip, el, createButton, createIconButton, createPanel } from '../kit/index.js';
+import { createChip, el, createButton, createIconButton, createPanel, createSwitch, setSwitch } from '../kit/index.js';
 import { GYB_MODE, GYB_SEATS, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
 import { chatLine, chatForm, setButtonVariant, appendChatLine, scrollChatToEnd, followChatOnResize } from './common.js';
 
@@ -66,6 +73,11 @@ let onResults = new Set();
 // without them, drawn as before): capacity, host, settings, and the counts
 // the Ready button reads
 let lobbyView = null;
+// Rotate partners: the lobby's option (payload rotatePartners), the socket
+// the host's switch sends on, and the send waiting for the server's list
+let rotatePartners = false;
+let lobbySocket = null;
+let rotatePending = null;
 let lastMemberCount = 0;
 let tableFullForMe = false;
 
@@ -126,10 +138,13 @@ function membersOf(players, lobby) {
     };
     // present only while one stands: absent means none
     expected = Array.isArray(lobby.expected) ? lobby.expected.filter((n) => typeof n === 'string' && n) : [];
+    // present (true) only while the host has it on
+    rotatePartners = lobby.rotatePartners === true;
     return lobby.members;
   }
   lobbyView = null;
   expected = [];
+  rotatePartners = false;
   return Array.isArray(players) ? players : [];
 }
 
@@ -300,6 +315,57 @@ export function updateLobbyPlayersList(container, players, currentUsername, { re
   if (addBotBtn) addBotBtn.hidden = members.length + saved.length >= tableSize();
 
   renderVoiceSettings();
+  renderRotatePartners(currentUsername);
+}
+
+/** The words under the "Rotate partners" switch. */
+export const ROTATE_LABEL = 'Rotate partners';
+export const ROTATE_HINT = 'New partners each game: the pairing played least recently here.';
+export const ROTATE_HINT_READONLY = 'The host picks. New partners each game: the pairing played least recently here.';
+
+/**
+ * The "Rotate partners" switch (a regular lobby on a server that sends the
+ * family keys): the host's to change, read-only for everyone else.
+ */
+function renderRotatePartners(currentUsername) {
+  const section = document.getElementById('lobbyRotatePartners');
+  if (!section) return;
+  if (!lobbyView || lobbyMode === GYB_MODE) {
+    section.hidden = true;
+    section.replaceChildren();
+    return;
+  }
+  section.hidden = false;
+  const isHost = !!currentUsername && lobbyView.host === currentUsername;
+  let sw = section.querySelector('#lobbyRotateSwitch');
+  if (!sw) {
+    sw = createSwitch({
+      label: ROTATE_LABEL,
+      id: 'lobbyRotateSwitch',
+      onChange: (on) => {
+        if (!lobbySocket || sw.classList.contains('is-readonly')) return;
+        lobbySocket.emit('setRotatePartners', { on });
+        // until the server's list answers (or 5 s: a refusal sends none)
+        setSwitch(sw, { checked: on, disabled: true });
+        clearTimeout(rotatePending);
+        rotatePending = setTimeout(() => {
+          rotatePending = null;
+          setSwitch(sw, { checked: rotatePartners, disabled: !sw.classList.contains('is-host') });
+        }, 5000);
+      },
+    });
+    const hint = el('p', { className: 'lobby-rotate-hint', attrs: { id: 'lobbyRotateHint' } });
+    sw.setAttribute('aria-describedby', 'lobbyRotateHint');
+    section.replaceChildren(sw, hint);
+  }
+  clearTimeout(rotatePending);
+  rotatePending = null;
+  sw.classList.toggle('is-host', isHost);
+  sw.classList.toggle('is-readonly', !isHost);
+  setSwitch(sw, { checked: rotatePartners, disabled: !isHost });
+  if (!isHost) sw.title = 'Only the host can change this';
+  else sw.removeAttribute('title');
+  section.querySelector('#lobbyRotateHint').textContent = isHost ? ROTATE_HINT : ROTATE_HINT_READONLY;
 }
 
 /**
@@ -333,6 +399,7 @@ export function showGameLobby(lobbyData, socket, username) {
   console.log('Showing game lobby...', lobbyData);
   currentLobbyId = lobbyData.lobbyId;
   isPlayerReady = false;
+  lobbySocket = socket;
   // the lobby's game mode (fixed for the lobby's life; absent: the base game)
   lobbyMode = lobbyData.mode === GYB_MODE ? GYB_MODE : null;
 
@@ -395,6 +462,10 @@ export function showGameLobby(lobbyData, socket, username) {
   });
   mainColumn.appendChild(playersDiv);
   mainColumn.appendChild(voiceSettings);
+  // The host's "Rotate partners" switch (a regular lobby; hidden otherwise)
+  const rotateSection = el('div', { className: 'screen-section lobby-rotate', attrs: { id: 'lobbyRotatePartners', role: 'group', 'aria-label': 'Partners' } });
+  rotateSection.hidden = true;
+  mainColumn.appendChild(rotateSection);
 
   // Right column - the lobby chat
   const chatPanel = el('section', { className: 'screen-chat screen-section', attrs: { 'aria-label': 'Lobby chat' } });
@@ -528,6 +599,10 @@ export function removeGameLobby() {
   onResults = new Set();
   expected = [];
   lobbyView = null;
+  rotatePartners = false;
+  lobbySocket = null;
+  clearTimeout(rotatePending);
+  rotatePending = null;
   lastMemberCount = 0;
   tableFullForMe = false;
 }

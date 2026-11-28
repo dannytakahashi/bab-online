@@ -54,6 +54,13 @@ enum LobbyEmitter {
         socket.emit(SocketEvents.Client.releaseLobbyHold, ["username": username])
     }
 
+    /// Rotate partners (the build after 1.2.8 (54)): the lobby host turns the option on or off
+    /// (`setRotatePartners {on}`); the server answers every member with the lobby's list
+    /// (`rotatePartners: true` while on), a refusal with serverError.
+    static func setRotatePartners(on: Bool) {
+        socket.emit(SocketEvents.Client.setRotatePartners, ["on": on])
+    }
+
     /// Play again (1.2.2 (12)): the person left the last game's results for the lobby the server
     /// moved this socket into at the game's end (`LobbyReturn.enter`). No reply. An empty
     /// payload, so fixture mode records it ("fixture.sent").

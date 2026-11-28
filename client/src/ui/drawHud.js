@@ -171,23 +171,27 @@ export function fitTeamsLine(node = drawHud()?.querySelector('.hud-draw__teams')
  * @param {boolean} [opts.spectator] - no prompt and no button (a spectator never draws)
  * @param {Function} [opts.onDraw] - the button's action (my draw)
  * @param {Array|null} [opts.teams] - a tournament table's planned teams (startDraw.teams): the draw for first deal
+ * @param {boolean} [opts.rotate] - those teams came from the lobby's "Rotate partners" (startDraw.rotate)
  * @param {string|null} [opts.me] - my username (my team first, as "You")
  * @returns {HTMLElement}
  */
-export function showDrawHud({ spectator = false, onDraw = null, slots = 4, rules = null, teams = null, me = null } = {}) {
+export function showDrawHud({ spectator = false, onDraw = null, slots = 4, rules = null, teams = null, rotate = false, me = null } = {}) {
   clearDrawHud();
   const planned = drawCopy.validTeams(teams);
+  // the lobby's "Rotate partners" set the teams (2026-11-28), not a tournament round
+  const kind = planned ? (rotate === true ? 'rotate' : true) : false;
   const layer = el('div', 'hud-draw');
   layer.classList.toggle('is-spectator', !!spectator);
   layer.classList.toggle('is-planned', !!planned);
-  const title = el('h2', 'hud-draw__title', drawCopy.title(!!planned));
+  layer.classList.toggle('is-rotated', kind === 'rotate');
+  const title = el('h2', 'hud-draw__title', drawCopy.title(kind));
   title.id = 'hud-draw-title';
   layer.setAttribute('role', 'region');
   layer.setAttribute('aria-labelledby', title.id);
   layer.appendChild(title);
   if (planned) layer.appendChild(teamsLineNode(planned, spectator ? null : me));
   // (a Get Your Bid table passes its own rule: no partners there)
-  layer.appendChild(el('p', 'hud-draw__rules', planned ? drawCopy.rules(true) : (rules ?? drawCopy.rules(false))));
+  layer.appendChild(el('p', 'hud-draw__rules', planned ? drawCopy.rules(kind) : (rules ?? drawCopy.rules(false))));
 
   const row = el('ol', 'hud-draw__slots');
   // (three at a Get Your Bid table: the layout's draw has as many slots)

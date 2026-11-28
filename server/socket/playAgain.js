@@ -134,6 +134,9 @@ function originOf(lobby, io, extras = [], onTable = null) {
         extras: new Set(extras),
         // A Get Your Bid lobby reopens as one (gameMode.js; absent otherwise)
         ...(lobby.mode ? { mode: lobby.mode } : {}),
+        // Rotate partners (lobbyRotation.js): the option, the pairing
+        // history (handleDrawComplete adds this game) and the table bots' keys
+        rotation: require('./lobbyRotation').originRotation(lobby, onTable),
     };
 }
 
@@ -289,6 +292,8 @@ function openLobby(io, p) {
     const botPersonalities = new Map();
     const holds = [];
     const takenBotNames = new Set();
+    // old bot socket id -> new (rotate partners keeps each bot's key)
+    const botIds = new Map();
     for (const key of origin.order) {
         if (origin.bots.has(key)) {
             const personality = origin.bots.get(key);
@@ -297,6 +302,7 @@ function openLobby(io, p) {
             const bot = botController.createBot(name, personality);
             rows.push({ socketId: bot.socketId, username: bot.username, ready: false, isBot: true });
             botPersonalities.set(bot.socketId, personality);
+            botIds.set(key, bot.socketId);
             continue;
         }
         const who = people.get(key);
@@ -342,6 +348,8 @@ function openLobby(io, p) {
     };
     if (lobby.createdBy === undefined) delete lobby.createdBy;
     if (origin.mode) lobby.mode = origin.mode;
+    // Rotate partners: the option and the history come back with the lobby
+    require('./lobbyRotation').reopen(lobby, origin, botIds);
 
     // One claim per username: an older reservation elsewhere goes
     for (const U of people.keys()) dropReservations(U, { notify: true });

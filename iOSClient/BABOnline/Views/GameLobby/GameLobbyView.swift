@@ -71,6 +71,50 @@ private struct GameLobbyScreen: View {
             .accessibilityIdentifier("lobby.voiceHint")
     }
 
+    /// Rotate partners: the host's switch sent, until the server's list answers (or 5 s).
+    @State private var rotateSent: Bool?
+
+    private var isHost: Bool { lobbyState.isHost(authState.username) }
+
+    /// Rotate partners (owner 2026-11-28): the host's switch, read-only for everyone else, under
+    /// the voice line (the web's "Rotate partners" switch, GameLobby.js).
+    private var rotateSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s1) {
+            Toggle(isOn: Binding(get: { rotateSent ?? lobbyState.rotatePartners }, set: { setRotate($0) })) {
+                Text(RotatePartnersCopy.label)
+                    .font(.callout.weight(.medium))
+                    .foregroundColor(Theme.textPrimary)
+            }
+            .tint(Theme.primary)
+            .disabled(!isHost || !canSendLobbyActions || rotateSent != nil)
+            .accessibilityHint(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
+            .accessibilityIdentifier("lobby.rotatePartners")
+            Text(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
+                .font(.caption)
+                .foregroundColor(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)  // the switch's hint says it
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Space.s4)
+        .padding(.vertical, Theme.Space.s3)
+        .background(Theme.surface)
+        .cornerRadius(Theme.Radius.md)
+        .padding(.horizontal)
+        .padding(.bottom, Theme.Space.s2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("lobby.rotate")
+    }
+
+    private func setRotate(_ on: Bool) {
+        guard isHost, rotateSent == nil, on != lobbyState.rotatePartners else { return }
+        rotateSent = on
+        LobbyEmitter.setRotatePartners(on: on)
+        HapticManager.lightImpact()
+        // a refusal changes no list: show the lobby's state again
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { rotateSent = nil }
+    }
+
     /// Play again (1.2.2 (12)): "Don't wait for <name>" sent, until the server's list answers (or 5 s).
     @State private var releasing: Set<String> = []
 
@@ -200,6 +244,7 @@ private struct GameLobbyScreen: View {
                 .accessibilityIdentifier("lobby.players")
 
                 if lobbyState.hasSettings { voiceSection }
+                if lobbyState.offersRotatePartners { rotateSection }
 
                 // Bot button (not over a place saved for the last game's players: play again)
                 if lobbyState.canAddBot {
@@ -284,6 +329,8 @@ private struct GameLobbyScreen: View {
             syncReady()
         }
         .onChange(of: lobbyState.expected) { _, _ in releasing = [] }
+        // the server's list answers the switch (on or off: the same value is answered too)
+        .onChange(of: lobbyState.rotatePartners) { _, _ in rotateSent = nil }
         // no voice alone (owner 2026-11-19): voice runs while another human member is here
         .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
             VoiceChatManager.shared.setCompany(company, from: .lobby)

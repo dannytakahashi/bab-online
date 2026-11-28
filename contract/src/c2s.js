@@ -128,6 +128,12 @@ const c2s = {
         invalid: [{}, { username: '' }, { username: 'x'.repeat(33) }, { username: 7 }],
         notes: 'New (2026-11-16, play again). Web sends it (GameLobby: "Don\'t wait" on a row marked members[].returning or an expected name, shown to the host, or to anyone present while the host is away); iOS from 1.2.2 (build 12): "Don\'t wait for <name>" on a returning row or an expected name of the lobby (GameLobbyView; LobbyEmitter.releaseLobbyHold), shown to the host, or to anyone present while the host is held. "Don\'t wait for <name>" in a lobby reopened after a game (server/socket/playAgain.js): releases that user\'s hold (a row marked members[].returning) or reservation (expected) at once, as its expiry would: a leave that keeps everyone\'s ready flags. The lobby host only; while the host is away (held), any present member. Anyone else, a socket in no lobby, or a name with nothing held: serverError {code: \'rejected\'}. Wrapper limit 10 / 30 s per socket.',
     },
+    setRotatePartners: {
+        payload: open({ on: bool() }), status: 'active', joi: 'setRotatePartners', rateLimit: 'setRotatePartners', sentBy: both,
+        examples: [{ on: true }, { on: false }],
+        invalid: [{}, { on: 'yes' }, { on: 1 }],
+        notes: 'New (2026-11-28, owner): the lobby host turns "Rotate partners" on or off in a regular (base-game) lobby (server/socket/lobbyRotation.js). Off by default. With it on, each game from the lobby gets the pairing of its four players played least recently there (never played counts as least recent; ties at random), shown in the draw as planned teams (startDraw.teams with rotate: true); the draw still decides the seats and who deals first. No history yet (the first game, or a change of the four players) is a normal draw. Accepted: playerReadyUpdate (the plain variant) to every member, rotatePartners: true on the capable copies while it is on; the same value again: that list to the sender only. Refused with serverError: \'Not in a lobby\', \'Only the host can change the partners option\', \'Rotate partners is only for a regular game\' (Get Your Bid). Ready flags are kept; it counts as acting in the lobby (play again). Web sends it (GameLobby\'s "Rotate partners" switch, host only); iOS from the build after 1.2.8 (54) (GameLobbyView, LobbyEmitter.setRotatePartners). Wrapper limit 10 / 30 s per socket.',
+    },
     lobbyReturnSeen: {
         ...noPayload, status: 'active', joi: null, rateLimit: 'lobbyReturnSeen', sentBy: both,
         examples: [{}],

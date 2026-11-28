@@ -29,9 +29,15 @@ enum DrawCopy {
 
     static let casual = Words(title: "Draw for Deal", rules: "The two highest cards are partners; the highest deals.")
     static let planned = Words(title: "Draw for First Deal", rules: "Partners are set for this round. The highest card deals first.")
+    /// A regular lobby's draw with "Rotate partners" on (owner 2026-11-28; startDraw.rotate): the
+    /// lobby set this game's partners, the draw is for first deal (the web's ROTATED).
+    static let rotated = Words(title: "Draw for First Deal", rules: "Partners rotate each game. The highest card deals first.")
 
-    static func title(planned isPlanned: Bool) -> String { isPlanned ? planned.title : casual.title }
-    static func rules(planned isPlanned: Bool) -> String { isPlanned ? planned.rules : casual.rules }
+    static func words(planned isPlanned: Bool, rotated isRotated: Bool = false) -> Words {
+        isPlanned ? (isRotated ? rotated : planned) : casual
+    }
+    static func title(planned isPlanned: Bool, rotated isRotated: Bool = false) -> String { words(planned: isPlanned, rotated: isRotated).title }
+    static func rules(planned isPlanned: Bool, rotated isRotated: Bool = false) -> String { words(planned: isPlanned, rotated: isRotated).rules }
 
     /// One player in display order: `mine` is the viewer.
     struct Person: Equatable { let name: String; let mine: Bool }
@@ -131,4 +137,12 @@ enum DrawCopy {
         guard ordered.count == 2 else { return "" }
         return "Partners: " + ordered.map { $0.map { $0.mine ? "you" : $0.name }.joined(separator: " and ") }.joined(separator: " versus ")
     }
+}
+
+/// The lobby's "Rotate partners" switch (owner 2026-11-28), the web's GameLobby.js words
+/// (ROTATE_LABEL / ROTATE_HINT / ROTATE_HINT_READONLY; RotatePartnersTests reads that file).
+enum RotatePartnersCopy {
+    static let label = "Rotate partners"
+    static let hint = "New partners each game: the pairing played least recently here."
+    static let readOnlyHint = "The host picks. New partners each game: the pairing played least recently here."
 }

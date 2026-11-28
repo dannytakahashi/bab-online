@@ -479,6 +479,7 @@ struct TableSnapshot: Codable, Equatable {
         var drawn: [DrawnCard]
         var viewerDrawOrder: Int?
         var teams: [[PlannedTeamPlayer]]?
+        var rotate: Bool?
     }
 
     struct DrawnCard: Codable, Equatable {

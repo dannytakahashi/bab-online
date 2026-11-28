@@ -659,6 +659,26 @@
     font-size: var(--type-xs);
 }
 
+/* the host's "Rotate partners" switch (read-only for everyone else) */
+.lobby-rotate {
+    flex-shrink: 0;
+    margin-bottom: var(--space-5);
+    text-align: left;
+}
+
+.lobby-rotate[hidden] { display: none; }
+
+.lobby-rotate .kit-switch.is-readonly:disabled {
+    cursor: default;
+    opacity: 1;
+}
+
+.lobby-rotate-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-xs);
+}
+
 .seat-row--compact {
     min-height: 32px;
     font-size: var(--type-sm);

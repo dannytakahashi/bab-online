@@ -547,6 +547,7 @@ function setLobbySpectatorsCanTalk(socket, io) {
 }
 
 module.exports = {
+    sendLobbyState,
     setLobbySpectatorsCanTalk,
     tableBotsReadied,
     playerReady,

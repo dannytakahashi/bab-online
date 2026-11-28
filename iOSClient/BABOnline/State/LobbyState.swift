@@ -37,6 +37,12 @@ final class LobbyState: ObservableObject {
     @Published var spectatorsCanTalk: Bool = true
     /// A server that sends the family keys (`settings`): the lobby shows its voice line.
     @Published var hasSettings = false
+    /// Rotate partners (owner 2026-11-28; server/socket/lobbyRotation.js): the host's option,
+    /// `rotatePartners: true` on every lobby event while it is on (absent: off). Read only from
+    /// an event with the family keys (`settings`), which always carries it when on.
+    @Published var rotatePartners = false
+    /// The lobby offers the option: a regular lobby on a server that sends the family keys.
+    var offersRotatePartners: Bool { hasSettings && mode != .gyb }
 
     // Play again (1.2.2, build 12; server/socket/playAgain.js; `LobbyReturn`)
     /// The last game's older-app players whose place is saved without a row (`expected`, sent
@@ -84,6 +90,7 @@ final class LobbyState: ObservableObject {
         host = nil
         spectatorsCanTalk = true
         hasSettings = false
+        rotatePartners = false
         expected = []
         returnFromGameId = nil
         carriesVoice = false
@@ -137,6 +144,9 @@ final class LobbyState: ObservableObject {
         if let settings = dict["settings"] as? [String: Any] {
             if !hasSettings { hasSettings = true }
             if let talk = settings["spectatorsCanTalk"] as? Bool, talk != spectatorsCanTalk { spectatorsCanTalk = talk }
+            // rides with the family keys: present (true) only while on
+            let rotate = dict["rotatePartners"] as? Bool == true
+            if rotate != rotatePartners { rotatePartners = rotate }
         }
     }
 

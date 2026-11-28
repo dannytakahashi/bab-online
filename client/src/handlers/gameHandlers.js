@@ -153,8 +153,9 @@ export function registerGameHandlers(socketManager, callbacks = {}) {
     console.log('🎴 Start draw:', data);
     state.setPhase(PHASE.DRAW);
     state.stage = 'DRAWING';
-    // a tournament table's planned teams (2026-11-25): the draw is for first deal
-    state.beginDraw(validTeams(data?.teams));
+    // a tournament table's planned teams (2026-11-25): the draw is for first
+    // deal; rotate (2026-11-28): the lobby's "Rotate partners" set them
+    state.beginDraw(validTeams(data?.teams), data?.rotate === true);
     onStartDraw?.(data);
   });
 

@@ -25,6 +25,8 @@ Partners sit across from each other at the table (positions 1 & 3 vs positions 2
 
 **In a tournament**, partners are set by the round's plan and shown before the draw (partners rotate from round to round); the draw decides seats and who deals first. The player with the highest card deals first and sits with their partner at positions 1 & 3; of the other team, the player with the higher card sits at position 2 (and bids first), their partner at position 4.
 
+**Rotate partners** (a lobby option the host can turn on; off by default): when the same four players play again in the same lobby, each game's partners are the pairing they have played least recently there (four players have exactly three pairings, so the partners cycle; a tie is picked at random). The draw still happens and decides seats and who deals first exactly as in a tournament, and the partners are shown before it ("Partners rotate: Ann & Bo vs Cy & Di"). The first game of a lobby, and the first game after a player leaves or joins, is a normal draw. Turning the option off goes back to the normal draw. Not in tournaments (they plan their own partners) or Get Your Bid (no partners).
+
 ---
 
 ## Hand Progression

@@ -333,6 +333,23 @@ describe('a tournament table\'s draw for first deal (startDraw.teams)', () => {
     expect(L().draw.teams).toBeNull();
   });
 
+  it('Rotate partners (startDraw.rotate): the teams line and "Partners rotate each game."', () => {
+    page.socket.fire('startDraw', { start: true, teams: TEAMS, rotate: true });
+    replay.advance(50);
+    expect(draw().querySelector('.hud-draw__title').textContent).toBe('Draw for First Deal');
+    expect(draw().querySelector('.hud-draw__rules').textContent).toBe('Partners rotate each game. The highest card deals first.');
+    expect(draw().classList.contains('is-planned')).toBe(true);
+    expect(draw().classList.contains('is-rotated')).toBe(true);
+    expect([...teamsLine().querySelectorAll('.hud-draw__tname')].map((n) => n.textContent)).toEqual(['You', '🤖 Mary', 'hannah', 'danny']);
+    expect(teamsLine().querySelector('.hud-draw__teams-spoken').textContent).toBe('Partners: you and 🤖 Mary versus hannah and danny');
+    expect(draw().textContent).not.toMatch(/Team [12]|Your Team|Opponents/);
+    // rotate without teams is a casual draw
+    page.socket.fire('startDraw', { start: true, rotate: true });
+    replay.advance(50);
+    expect(draw().querySelector('.hud-draw__title').textContent).toBe('Draw for Deal');
+    expect(draw().classList.contains('is-rotated')).toBe(false);
+  });
+
   it('a casual table after a planned one goes back to the casual words', () => {
     startPlanned();
     startDraw();
