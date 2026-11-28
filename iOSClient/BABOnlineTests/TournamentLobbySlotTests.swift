@@ -47,11 +47,11 @@ final class TournamentLobbySlotTests: XCTestCase {
         // readied, others not: the slot still lets the host take it back, and says what Begin waits for
         XCTAssertEqual(slot("lobby", host: "ivy", ready: true, others: waiting),
                        TournamentLobbySlot(primary: .unready, caption: "Waiting for 1 player to ready up, then you can begin"))
-        // everyone ready: Begin, with the host's Unready under it
+        // everyone ready: Begin, nothing under it (the host's own flag is the check on my row)
         XCTAssertEqual(slot("lobby", host: "ivy", ready: true, others: allReadyOthers),
-                       TournamentLobbySlot(primary: .begin("Begin Tournament"), toggle: .unready))
+                       TournamentLobbySlot(primary: .begin("Begin Tournament")))
         XCTAssertEqual(slot("between_rounds", host: "ivy", ready: true, others: allReadyOthers),
-                       TournamentLobbySlot(primary: .begin("Begin Next Round"), toggle: .unready))
+                       TournamentLobbySlot(primary: .begin("Begin Next Round")))
     }
 
     /// In the lobby phase the host must be ready too (the server's allConnectedReady), so a host
@@ -61,15 +61,15 @@ final class TournamentLobbySlotTests: XCTestCase {
     }
 
     /// Between rounds past the ready deadline the host may start with the ready players, ready or
-    /// not (pressing Begin puts the host in the round): Begin, and no Ready toggle under it, since
-    /// the host's flag gates nothing there (review of PR #430: a grey "Ready" under "Start with
-    /// ready players" read as "you are ready").
+    /// not (pressing Begin puts the host in the round): Begin, whatever the host's own flag.
     func testPastTheDeadlineTheHostStartsWithTheReadyPlayers() {
         let some = [p("kim", ready: true), p("hal", ready: false)]
         XCTAssertEqual(slot("between_rounds", host: "ivy", ready: false, others: some, deadline: true),
                        TournamentLobbySlot(primary: .begin("Start with ready players"),
                                            caption: "Players who aren't ready sit this round out."))
-        XCTAssertNil(slot("between_rounds", host: "ivy", ready: true, others: some, deadline: true)?.toggle)
+        XCTAssertEqual(slot("between_rounds", host: "ivy", ready: true, others: some, deadline: true),
+                       TournamentLobbySlot(primary: .begin("Start with ready players"),
+                                           caption: "Players who aren't ready sit this round out."))
         XCTAssertEqual(slot("between_rounds", host: "ivy", ready: true, others: allReadyOthers, deadline: true),
                        TournamentLobbySlot(primary: .begin("Begin Next Round")))
         // the deadline means nothing in the lobby phase
@@ -90,13 +90,15 @@ final class TournamentLobbySlotTests: XCTestCase {
                                                        deadlinePassed: deadline, players: players, me: "ivy", host: "ivy")
                         let ctx = "\(phase) deadline=\(deadline) ready=\(meReady) mask=\(mask)"
                         if can {
-                            XCTAssertEqual(s?.primary, .begin(TournamentBegin.label(phase: phase, deadlinePassed: deadline, players: players)), ctx)
-                            let flagMatters = !(phase == "between_rounds" && deadline)
-                            XCTAssertEqual(s?.toggle, flagMatters ? (meReady ? .unready : .ready) : nil, ctx)
+                            let label = TournamentBegin.label(phase: phase, deadlinePassed: deadline, players: players)
+                            XCTAssertEqual(s?.primary, .begin(label), ctx)
+                            XCTAssertTrue(TournamentLobbySlot.anchorLabels(phase: phase).contains(label), "\(ctx): reserved")
                         } else {
                             XCTAssertEqual(s?.primary, meReady ? .unready : .ready, ctx)
-                            XCTAssertNil(s?.toggle, ctx)
                         }
+                        // my own check is the button for my flag wherever there is a slot
+                        XCTAssertEqual(TournamentLobbySlot.myMark(slot: s, isReady: meReady),
+                                       TournamentLobbySlot.MyMark(isReady: meReady), ctx)
                     }
                 }
             }
@@ -116,16 +118,17 @@ final class TournamentLobbySlotTests: XCTestCase {
 
     /// The host's tap flips the local flag at once; the server's row follows with
     /// tournamentReadyUpdate. The slot reads my row with the local flag (review of PR #430), so
-    /// Unready under Begin takes Begin away at once and a quick second tap cannot ready again.
+    /// a tap on my own check takes Begin away at once and a quick second tap cannot
+    /// ready again.
     func testMyOwnRowFollowsTheLocalFlagBeforeTheServerAnswers() {
         let serverSaysReady = [p("ivy", ready: true, host: true)] + allReadyOthers
         let afterUnready = TournamentLobbySlot.of(phase: "lobby", isCreator: true, isSpectator: false, isReady: false,
                                                   deadlinePassed: false, players: serverSaysReady, me: "ivy", host: "ivy")
-        XCTAssertEqual(afterUnready, TournamentLobbySlot(primary: .ready), "no Begin, no toggle reading Ready")
+        XCTAssertEqual(afterUnready, TournamentLobbySlot(primary: .ready), "no Begin once my check is tapped")
         let serverSaysNotReady = [p("ivy", ready: false, host: true)] + allReadyOthers
         let afterReady = TournamentLobbySlot.of(phase: "lobby", isCreator: true, isSpectator: false, isReady: true,
                                                 deadlinePassed: false, players: serverSaysNotReady, me: "ivy", host: "ivy")
-        XCTAssertEqual(afterReady, TournamentLobbySlot(primary: .begin("Begin Tournament"), toggle: .unready))
+        XCTAssertEqual(afterReady, TournamentLobbySlot(primary: .begin("Begin Tournament")))
         // a member's count of who it waits for never includes me either way
         let member = TournamentLobbySlot.of(phase: "lobby", isCreator: false, isSpectator: false, isReady: true,
                                             deadlinePassed: false, players: [p("ivy", ready: false)] + [p("kim", ready: true, host: true)],
@@ -133,9 +136,72 @@ final class TournamentLobbySlotTests: XCTestCase {
         XCTAssertEqual(member?.caption, "Waiting for kim to begin")
     }
 
-    func testTheToggleReadsAsAButton() {
-        XCTAssertEqual(TournamentLobbySlot.Copy.markReady, "Mark me ready")
-        XCTAssertEqual(TournamentLobbySlot.Copy.markNotReady, "Mark me not ready")
+    /// The button is a fixed anchor (owner 2026-11-28): its height is the tallest of every label
+    /// it can show in the phase, the host's and a member's alike (a hand-off is a state too).
+    func testTheAnchorReservesEveryLabelOfThePhase() {
+        XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: "lobby"), ["Ready", "Unready", "Begin Tournament"])
+        XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: "between_rounds"),
+                       ["Ready", "Unready", "Begin Next Round", "Start with ready players"])
+        for phase in ["round_active", CutForABuck.phase, "complete", ""] {
+            XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: phase), [], phase)
+        }
+        // every label a slot of the phase shows is reserved, for every role and mix
+        for phase in ["lobby", "between_rounds"] {
+            for deadline in [false, true] {
+                for host in ["ivy", "kim"] {
+                    for meReady in [false, true] {
+                        for othersReady in [false, true] {
+                            let s = slot(phase, host: host, ready: meReady,
+                                         others: [p("kim", ready: othersReady, host: host == "kim"), p("hal", ready: true)],
+                                         deadline: deadline)
+                            let words: String
+                            switch s?.primary {
+                            case .ready: words = TournamentLobbySlot.Copy.ready
+                            case .unready: words = TournamentLobbySlot.Copy.unready
+                            case .begin(let label): words = label
+                            case nil: XCTFail("a slot in \(phase)"); continue
+                            }
+                            XCTAssertTrue(TournamentLobbySlot.anchorLabels(phase: phase).contains(words), "\(phase) \(words)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// My own check (owner 2026-11-28): a button for my flag exactly where there is a slot, read
+    /// as its status with what a tap does; status only in a round, the cut, the results and for a
+    /// spectator.
+    func testMyOwnCheckIsTheButtonForMyFlag() {
+        let ready = TournamentLobbySlot.MyMark(isReady: true), notReady = TournamentLobbySlot.MyMark(isReady: false)
+        XCTAssertEqual(ready.label, "Ready")
+        XCTAssertEqual(notReady.label, "Not ready")
+        XCTAssertEqual(ready.hint, "Marks you not ready")
+        XCTAssertEqual(notReady.hint, "Marks you ready for the round")
+        XCTAssertEqual(TournamentLobbySlot.MyMark.identifier, "tournament.myReady")
+        for host in ["ivy", "kim"] {
+            for meReady in [false, true] {
+                for phase in ["lobby", "between_rounds"] {
+                    let s = slot(phase, host: host, ready: meReady, others: allReadyOthers)
+                    XCTAssertEqual(TournamentLobbySlot.myMark(slot: s, isReady: meReady)?.isReady, meReady, "\(phase) \(host)")
+                }
+                for phase in ["round_active", CutForABuck.phase, "complete"] {
+                    let s = slot(phase, host: host, ready: meReady, others: allReadyOthers)
+                    XCTAssertNil(TournamentLobbySlot.myMark(slot: s, isReady: meReady), "\(phase): status only")
+                }
+            }
+        }
+        let watching = slot("lobby", me: "lou", ready: false, others: allReadyOthers, spectator: true)
+        XCTAssertNil(TournamentLobbySlot.myMark(slot: watching, isReady: false), "a spectator has no flag")
+    }
+
+    /// Nothing under the button: the slot has no second control (no "Mark me not ready").
+    func testTheSlotHasOneControl() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("BABOnline/Views/Tournament/TournamentLobbyView.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(source.contains("tournament.readyToggle"), "no text toggle under Begin")
+        XCTAssertFalse(source.contains("Mark me"), "no text toggle under Begin")
     }
 
     // MARK: - No slot

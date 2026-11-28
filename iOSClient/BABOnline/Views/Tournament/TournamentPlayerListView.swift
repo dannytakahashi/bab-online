@@ -1,8 +1,24 @@
 import SwiftUI
 
+/// The tournament lobby's players. Every ready mark is a status (a green check when ready, an
+/// empty circle when not), except my own wherever the lobby shows its slot (the lobby phase and
+/// between rounds, not a spectator; owner 2026-11-28): there my mark is the button for my own
+/// ready flag, host and member alike (`TournamentLobbySlot.MyMark`), so nothing sits under the
+/// slot's button.
 struct TournamentPlayerListView: View {
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var tournamentState: TournamentState
+
+    /// My own mark as a button: what it shows (the lobby's local flag, so a tap shows at once,
+    /// before tournamentReadyUpdate), whether it can send now, and the lobby's toggleReady.
+    struct MyMarkButton {
+        var mark: TournamentLobbySlot.MyMark
+        var enabled: Bool
+        var action: () -> Void
+    }
+
+    /// nil: my mark is status only (no slot: a round in play, the cut, the results, a spectator).
+    var myMark: MyMarkButton? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,8 +44,12 @@ struct TournamentPlayerListView: View {
         .accessibilityIdentifier("tournament.players")
     }
 
-    private func playerRow(_ player: TournamentPlayer) -> some View {
-        let isCurrentUser = player.username == authState.username
+    private func playerRow(_ row: TournamentPlayer) -> some View {
+        let isCurrentUser = row.username == authState.username
+        let myButton = isCurrentUser ? myMark : nil
+        // my row reads the local flag where it is a button, as the slot does
+        var player = row
+        if let myButton { player.isReady = myButton.mark.isReady }
         // past the ready deadline a member who is not ready sits the next round out
         let sitsOut = TournamentBegin.sitsOut(player, phase: tournamentState.phase,
                                               deadlinePassed: tournamentState.readyDeadlinePassed)
@@ -83,23 +103,37 @@ struct TournamentPlayerListView: View {
 
             Spacer()
 
-            // Ready indicator
-            if player.isReady {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundColor(Theme.success)
-                    .font(.title3)
-                    .accessibilityLabel("Ready")
+            // Ready indicator: a status, or my own flag's button
+            if let myButton {
+                Button(action: myButton.action) {
+                    readyMark(player.isReady)
+                }
+                .disabled(!myButton.enabled)
+                .opacity(myButton.enabled ? 1 : 0.5)
+                .accessibilityLabel(myButton.mark.label)
+                .accessibilityHint(myButton.mark.hint)
+                .accessibilityIdentifier(TournamentLobbySlot.MyMark.identifier)
             } else {
-                Image(systemName: "circle")
-                    .foregroundColor(Theme.textDim)
-                    .font(.title3)
-                    .accessibilityLabel("Not ready")
+                readyMark(player.isReady)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(player.isReady ? "Ready" : "Not ready")
             }
         }
         .padding(.horizontal)
-        .padding(.vertical, 10)
+        // 8, not 10: the 44 pt mark (40 pt avatar) keeps the row 60 pt tall, as before
+        .padding(.vertical, 8)
         .background(Theme.surface)
         .cornerRadius(Theme.Radius.md)
         .opacity(player.connected ? 1.0 : 0.5)
+    }
+
+    /// The check or the empty circle, in a 44 pt square on every row (my button's hit target; the
+    /// other rows' marks line up with it, and every row is the same height).
+    private func readyMark(_ ready: Bool) -> some View {
+        Image(systemName: ready ? "checkmark.circle.fill" : "circle")
+            .foregroundColor(ready ? Theme.success : Theme.textDim)
+            .font(.title3)
+            .frame(minWidth: Theme.hitTarget, minHeight: Theme.hitTarget)
+            .contentShape(Rectangle())
     }
 }
