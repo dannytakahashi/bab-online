@@ -5,7 +5,8 @@ import SwiftUI
 /// (PlayerSearchState: search as you type, as the web's PlayerSearchPage); with nothing typed
 /// it lists who is online, as the old Online Players sheet did, each row with its picture
 /// (PlayerSearchState's player cards; the initial until a card is known). A row opens that
-/// player's profile (`playerProfileHost`); my own name is just my name (my profile is in Account).
+/// player's profile (`playerProfileHost`); my own row opens mine, as others see it (owner
+/// 2026-11-28; the Account sheet keeps my own profile and its controls).
 struct PlayersSheet: View {
     @EnvironmentObject var mainRoomState: MainRoomState
     @EnvironmentObject var authState: AuthState
@@ -111,7 +112,7 @@ struct PlayersSheet: View {
 }
 
 /// One player: avatar, name and (a search result) a small online dot; a button that opens their
-/// profile, except my own name, which is marked "You" (as the web's Players page). An online
+/// profile, my own too, which is marked "You" (as the web's Players page). An online
 /// row is laid out as a result row, its avatar the name's initial until the player's card is
 /// known (the same size, so nothing moves when the picture comes). At accessibility sizes the
 /// avatar goes above the name, so a long name has the row's width and is never cut.
@@ -123,7 +124,7 @@ private struct PlayerRow: View {
     @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 8
 
     var body: some View {
-        if row.isMe || viewProfile == nil {
+        if viewProfile == nil {
             label(chevron: false)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.spokenLabel)
@@ -135,7 +136,7 @@ private struct PlayerRow: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(row.spokenLabel)
-            .accessibilityHint("Opens their profile")
+            .accessibilityHint(row.profileHint)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(row.inOnlineList ? "online.\(row.username)" : "players.result.\(row.username)")
         }

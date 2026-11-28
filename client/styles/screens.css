@@ -2105,18 +2105,10 @@
     background: var(--surface-3);
 }
 
-/* the empty box's online list (2026-11-27): the heading, and my own row,
-   which is not a button */
+/* the empty box's online list (2026-11-27): the heading (my own row is a
+   button like the others since 2026-11-28, marked "You") */
 .search-results__heading {
     margin: 0;
-}
-
-.search-result--me {
-    cursor: default;
-}
-
-.search-result--me:hover {
-    background: var(--surface-2);
 }
 
 .search-result img {

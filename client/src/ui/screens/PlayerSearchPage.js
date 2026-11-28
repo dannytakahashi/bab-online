@@ -5,7 +5,8 @@
  * for finding players; a result is a button that opens that player's
  * profile. With the box empty it lists who is online (the main room's list,
  * owner 2026-11-27, as the iOS Players sheet), each a button that opens the
- * profile too; your own name is just your name. The online rows show each
+ * profile too; your own name, marked "You", opens your profile as others see
+ * it (owner 2026-11-28; no Report or Block there). The online rows show each
  * player's picture as a result row does: the online list is names only, so
  * the page asks for the shown names' cards (c2s playerCards ->
  * playerCardsResponse, the search rows of those players) and draws the
@@ -122,22 +123,20 @@ function syncOnlineAvatar(row) {
   }
 }
 
-/** A new online row: avatar, name ("You" under mine, which is not a button). */
+/**
+ * A new online row: avatar, name ("You" under mine). Every row is a button
+ * that opens that profile, mine included (owner 2026-11-28: my profile as
+ * others see it, through the same getPlayerProfile).
+ */
 function onlineRow(username) {
-  const name = el('div', { className: 'search-result__name', text: username });
-  if (username === onlineSource.me) {
-    // my own profile is the Profile page: my name is just my name
-    return el('div', {
-      className: 'search-result search-result--me',
-      dataset: { username },
-      children: [onlineAvatar(username), el('div', { className: 'search-result__info', children: [name, el('div', { className: 'search-result__stats', text: 'You' })] })],
-    });
-  }
+  const mine = !!onlineSource.me && username === onlineSource.me;
+  const info = [el('div', { className: 'search-result__name', text: username })];
+  if (mine) info.push(el('div', { className: 'search-result__stats', text: 'You' }));
   const row = el('button', {
-    className: 'search-result',
-    attrs: { type: 'button', 'aria-label': `${username}, online` },
+    className: mine ? 'search-result search-result--me' : 'search-result',
+    attrs: { type: 'button', 'aria-label': mine ? `${username}, you, online` : `${username}, online` },
     dataset: { username },
-    children: [onlineAvatar(username), el('div', { className: 'search-result__info', children: [name] })],
+    children: [onlineAvatar(username), el('div', { className: 'search-result__info', children: info })],
   });
   row.addEventListener('click', () => openProfile(username));
   return row;

@@ -256,6 +256,21 @@ describe('every dialog is a kit Modal', () => {
     expect(injected()).toEqual([]);
   });
 
+  it('my own player profile (my name in the Players page, my seat) has no Report or Block (owner 2026-11-28)', () => {
+    showPlayerProfilePage({ username: 'bob', profilePic: 2, stats: { gamesPlayed: 3 } }, socket, { me: 'bob' });
+    const modal = document.getElementById('playerProfilePageModal');
+    expect(modal).not.toBeNull();
+    expect(modal.querySelector('.profile-hero__name').textContent).toBe('bob');
+    expect(modal.querySelector('.safety-row')).toBeNull();
+    expect(document.getElementById('playerBlockButton')).toBeNull();
+    expect([...modal.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Report');
+    expect(document.getElementById('playerProfileStatsRegion')).not.toBeNull();
+    // another player's still has both
+    showPlayerProfilePage({ username: 'ann', profilePic: 2, stats: {} }, socket, { me: 'bob' });
+    expect(document.getElementById('playerBlockButton')).not.toBeNull();
+    expect(document.querySelector('#playerProfilePageModal .safety-row')).not.toBeNull();
+  });
+
   it('block asks first (kit Modal; Escape keeps them), unblock does not', () => {
     showPlayerProfilePage({ username: 'bob', profilePic: 2, stats: {} }, socket, { isBlocked: false });
     const block = document.getElementById('playerBlockButton');

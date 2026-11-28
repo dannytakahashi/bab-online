@@ -2,7 +2,7 @@ import XCTest
 
 /// The main room's Players sheet (owner 2026-11-27; fixture mode: UIFixture+PlayerSearch answers
 /// searchPlayers, `-uiPlayerSearch` picks how): an empty field lists who is online; typing shows
-/// matches with their avatar and an online dot, and a row opens that player's profile; nothing
+/// matches with their avatar and an online dot, and a row (my own too) opens that player's profile; nothing
 /// found and offline are quiet lines. And the leaderboard: a tap on a row's avatar opens that
 /// player's profile while a tap on the rest of the row still expands it. Runs on any device,
 /// at any text size (`-UIPreferredContentSizeCategoryName`, or the `TEST_RUNNER_BAB_TYPE_SIZE`
@@ -104,8 +104,8 @@ final class PlayersSearchUITests: XCTestCase {
             reveal(app, row)
             XCTAssertTrue(row.exists, name)
         }
-        XCTAssertFalse(element(app, "online.ivy").exists, "my own row is just my name")
-        XCTAssertTrue(app.staticTexts["ivy"].exists || app.descendants(matching: .any)["ivy, you, online"].exists, "my name is listed")
+        // my own row is a row like the others (owner 2026-11-28), still marked as mine
+        XCTAssertEqual(element(app, "online.ivy").label, "ivy, you, online", "my own row opens my profile too")
         // the last row (in view after the walk down the list)
         let pat = element(app, "online.pat")
         XCTAssertEqual(pat.label, "pat, online")
@@ -146,8 +146,7 @@ final class PlayersSearchUITests: XCTestCase {
         let kim = element(app, "online.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 3))
         XCTAssertEqual(kim.label, "kim, online")
-        XCTAssertFalse(element(app, "online.ivy").exists, "my own row is still not a button")
-        XCTAssertTrue(app.descendants(matching: .any)["ivy, you, online"].exists)
+        XCTAssertEqual(element(app, "online.ivy").label, "ivy, you, online", "my own row, marked as mine")
         // the same row height with a picture (kim) or an initial (pat, the last row)
         let kimHeight = kim.frame.height
         let pat = element(app, "online.pat")
@@ -239,12 +238,38 @@ final class PlayersSearchUITests: XCTestCase {
         app.terminate()
     }
 
-    func testMyOwnResultIsNotAButton() {
+    /// My own result opens my profile, as anyone's (owner 2026-11-28), with no Report or Block.
+    func testMyOwnResultOpensMyProfile() {
         let app = openPlayers()
         type(app, "ivy")
-        let me = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "ivy, you, online")).firstMatch
-        XCTAssertTrue(me.waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, "players.result.ivy").exists, "my profile lives in Account")
+        let me = element(app, "players.result.ivy")
+        XCTAssertTrue(me.waitForExistence(timeout: 5), "my own result is a row like the others")
+        XCTAssertEqual(me.label, "ivy, you, online")
+        if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+        reveal(app, me)
+        me.tap()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my result opens my profile")
+        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
+        XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
+        XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
+        shot("players-own-result-profile")
+        app.terminate()
+    }
+
+    /// My own online row opens my profile (owner 2026-11-28), with no Report or Block.
+    func testMyOwnOnlineRowOpensMyProfile() {
+        let app = openPlayers()
+        let me = element(app, "online.ivy")
+        XCTAssertTrue(me.waitForExistence(timeout: 5), "my own row is a row like the others")
+        reveal(app, me)
+        me.tap()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
+        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
+        XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
+        XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
+        shot("players-own-row-profile")
         app.terminate()
     }
 
@@ -312,7 +337,7 @@ final class PlayersSearchUITests: XCTestCase {
         let row = element(app, "leaderboard.row.kim")
         let targets = avatarTargets(app)
         guard let kim = targets["kim"] else { return XCTFail("no avatar target for kim: \(targets)") }
-        XCTAssertNil(targets["ivy"], "my own row offers no profile")
+        XCTAssertNotNil(targets["ivy"], "my own row offers my profile too")
         XCTAssertNil(targets["Population"], "nor the population row")
         XCTAssertGreaterThanOrEqual(kim.width, 44, "a 44 pt target")
         XCTAssertGreaterThanOrEqual(kim.height, 44)
@@ -348,11 +373,16 @@ final class PlayersSearchUITests: XCTestCase {
             sleep(1)
             XCTAssertFalse(element(app, "leaderboard.details.kim").exists, "folds again")
         }
-        // a tap on my own row's avatar spot opens nothing
+        // my own row's avatar opens my profile (owner 2026-11-28), with no Report or Block
         let me = element(app, "leaderboard.row.ivy")
         reveal(app, me, in: element(app, "leaderboard.list"))
-        tap(me, at: CGPoint(x: kim.midX, y: me.frame.height / 2))
-        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "no profile from my own row")
+        guard let mine = avatarTargets(app)["ivy"] else { return XCTFail("no avatar target for my row") }
+        tap(me, at: CGPoint(x: mine.midX, y: mine.midY))
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my own avatar opens my profile")
+        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
+        XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
+        XCTAssertFalse(element(app, "leaderboard.details.ivy").exists, "the avatar tap did not expand my row")
         app.terminate()
     }
 
