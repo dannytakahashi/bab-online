@@ -37,6 +37,7 @@ const { MODE, normalizeMode, GYB_SEATS, CLASSIC_SEATS, isGyb } = require('./game
 const persistHooks = require('./persist/hooks');
 const { defaultAssist, normalizeAssist } = require('./assistState');
 const { normalizeScorecard } = require('./scorecard');
+const playHistory = require('./playHistory');
 const { newTrack: newBadgeTrack, normalizeTrack: normalizeBadgeTrack, noteBid: noteBadgeBid, notePlay: noteBadgePlay } = require('./badges');
 
 /** game.resume.kind values (snapshot v2 resume.kind) */
@@ -194,6 +195,12 @@ class GameState {
         // without it restores [] and that game's card starts at the
         // restore)
         this.scorecard = [];
+        // The play history (owner 2026-11-28; game/playHistory.js): every
+        // trick's cards and who really made each bid and play, kept on the
+        // record for the hand history viewer. Saved like the scorecard
+        // (still v3, optional both ways: a doc without it restores null
+        // and that game keeps no history)
+        this.playHistory = playHistory.newTrack();
 
         // Per-hand trick tracking (reset each hand) for determining set responsibility
         this.handTricks = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -1456,6 +1463,7 @@ class GameState {
             this.seatExact = normalizeSeatCounter(state.seatExact);
             this.badgeTrack = normalizeBadgeTrack(state.badgeTrack);
             this.scorecard = normalizeScorecard(state.scorecard);
+            this.playHistory = playHistory.normalizeTrack(state.playHistory);
             this.handTricks = clone(state.handTricks);
             this.hsiValues = clone(state.hsiValues) || {};
             // A CODEC_V 1 doc has none: every seat starts with no /help use
@@ -2338,6 +2346,8 @@ class GameState {
         // Badges: only a bid the seat's human made counts (game/badges.js)
         noteBadgeBid(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN,
             { key, tutorial: this._tutorialRecordOn(position), auto, bid: bidStr });
+        // The play history: who really made this bid (game/playHistory.js)
+        playHistory.noteBid(this.playHistory, position, this.seats[position]?.controller === Controller.HUMAN, { auto });
         return { ok: true, bid: bidStr };
     }
 
@@ -2425,6 +2435,8 @@ class GameState {
         // Badges: only a card the seat's human played counts (game/badges.js)
         noteBadgePlay(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN,
             { key, tutorial: this._tutorialRecordOn(position), card: { suit: card.suit, rank: card.rank } });
+        // The play history: who really played this card (game/playHistory.js)
+        playHistory.notePlay(this.playHistory, position, this.seats[position]?.controller === Controller.HUMAN);
         if (card.suit === this.trump.suit || card.suit === 'joker') {
             this.isTrumpBroken = true;
         }

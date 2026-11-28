@@ -100,6 +100,8 @@ export function registerAllHandlers(socketManager, callbacks = {}) {
     onCustomProfilePicUploadError,
     onSearchPlayersResult,
     onPlayerCards,
+    onGameHistory,
+    onGameDetail,
     onPlayerProfileReceived,
     onBadgesAwarded,
     // Leaderboard callbacks
@@ -210,6 +212,8 @@ export function registerAllHandlers(socketManager, callbacks = {}) {
     onCustomProfilePicUploadError,
     onSearchPlayersResult,
     onPlayerCards,
+    onGameHistory,
+    onGameDetail,
     onPlayerProfileReceived,
     onBadgesAwarded,
   });

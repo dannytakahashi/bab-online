@@ -69,6 +69,7 @@ import { removeTournamentLobby, addTournamentChatMessage, updateTournamentPlayer
 import { applyCutEvent, restoreCut, clearCut, getCutState, getCutTournamentId } from './ui/cut/cutStore.js';
 import { STAGE as CUT_STAGE, winnerLine as cutWinnerLine } from './state/cutForABuck.js';
 import { updatePlayerSearchResults, updatePlayerCards, playerCardsRefused } from './ui/screens/PlayerSearchPage.js';
+import { updateGameHistory, updateGameDetail, gameHistoryRequestFailed } from './ui/screens/GameHistoryPage.js';
 import { showTournamentResultsOverlay } from './ui/components/TournamentScoreboard.js';
 import { showResignationDialog, dismissResignationDialog } from './ui/components/ResignationDialog.js';
 import { SCREENS, initializeUIManager } from './ui/UIManager.js';
@@ -1404,6 +1405,9 @@ function initializeApp() {
       playerCardsRefused();
       return;
     }
+    // the Game history page says a refused request itself (and the usual
+    // toast still shows below)
+    if (failure.handler === 'getGameHistory' || failure.handler === 'getGameDetail') gameHistoryRequestFailed(failure.handler);
     routeTableError(failure);
     // A restore finding its place gone (e.g. after a server restart) is
     // expected: logged, not reported as an error
@@ -2628,6 +2632,8 @@ function initializeApp() {
     onPlayerCards: (players) => {
       updatePlayerCards(players);
     },
+    onGameHistory: (data) => updateGameHistory(data),
+    onGameDetail: (data) => updateGameDetail(data),
     onPlayerProfileReceived: (profile, scope, badges) => {
       if (isStaleScopeReply(scope)) return;
       if (updatePlayerProfileStats(profile, scope)) return;

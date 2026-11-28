@@ -642,6 +642,34 @@ describe('identity and errors', () => {
     }
   });
 
+  it('Game History, on the page: the nav button asks, the server\'s replies draw the list, a game and a hand (the whole wiring)', async () => {
+    const { closeGameHistoryPage } = await import('./ui/screens/GameHistoryPage.js');
+    const { historyGame, historyRow } = await import('./testing/historyGame.js');
+    await signIn();
+    socket.fire('mainRoomJoined', mainRoomPayload({ onlineCount: 1, onlineUsers: ['me'] }));
+    socket.clearEmits();
+    try {
+      [...document.querySelectorAll('nav.screen-nav button')].find((b) => b.textContent === 'Game History').click();
+      expect(socket.emitted('getGameHistory')).toEqual([{}]);
+      expect(document.querySelector('.history-note').textContent).toBe('Loading…');
+      socket.fire('gameHistoryResponse', { success: true, games: [historyRow()], more: false });
+      expect(document.querySelectorAll('.history-game')).toHaveLength(1);
+      document.querySelector('.history-game').click();
+      expect(socket.emitted('getGameDetail')).toEqual([{ gameId: 'g-1' }]);
+      socket.fire('gameDetailResponse', { success: true, gameId: 'g-1', game: historyGame() });
+      expect(document.querySelectorAll('.history-sheet__row:not(.is-redeal)')).toHaveLength(2);
+      document.querySelector('.history-sheet__open').click();
+      expect(document.querySelectorAll('.history-tricks__row')).toHaveLength(2);
+      // a refused request shows in the page
+      document.querySelector('.history-back').click();
+      document.querySelector('.history-back').click();
+      socket.fire('serverError', { code: 'rateLimit', message: 'Too many requests, please slow down', handler: 'getGameHistory' });
+      expect(document.querySelector('.history-note.is-error')).not.toBeNull();
+    } finally {
+      closeGameHistoryPage();
+    }
+  });
+
   it('a block list the server pushes after an admin rename (silent) updates without a toast; a player\'s own block still toasts', async () => {
     const { clearToasts } = await import('./ui/kit/toast.js');
     const { isUserBlocked } = await import('./main.js');

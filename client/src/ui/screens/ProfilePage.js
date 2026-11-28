@@ -17,6 +17,7 @@ import { showError } from '../components/Toast.js';
 import { createStatsScopeControl } from '../components/StatsScopeControl.js';
 import { createBadgesSection } from '../components/Badges.js';
 import { createTournamentHistorySection } from '../components/TournamentHistory.js';
+import { showGameHistoryPage } from './GameHistoryPage.js';
 import {
   getStatsScope, setStatsScope, isStatsScope, createScopeRequester, scopePayload, BOT_STATS_EMPTY_NOTE,
 } from '../../state/statsScope.js';
@@ -352,7 +353,7 @@ export function showProfilePage(profile, socket, scope = getStatsScope(), badges
     id: 'profilePageOverlay',
     dialogId: 'profilePageModal',
     className: 'page-modal',
-    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createSignOutButton(), createPasswordChange(socket), createDangerZone(socket)],
+    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createGameHistorySection(socket), createSignOutButton(), createPasswordChange(socket), createDangerZone(socket)],
     onClose: () => {
       profileModal = null;
       removePictureSelector();
@@ -373,6 +374,24 @@ export function updateProfileStats(profile, scope) {
   if (!profileModal || !ownStats || !profile || profile.username !== currentProfile?.username) return false;
   ownStats.update(profile.stats, scope);
   return true;
+}
+
+/**
+ * Game history (owner 2026-11-28): the own profile's way into the player's
+ * finished games, read back hand by hand (GameHistoryPage.js). Own profile
+ * only: a game is shown to the players who were in it.
+ *
+ * @param {Object} socket
+ * @returns {HTMLElement}
+ */
+export function createGameHistorySection(socket) {
+  const btn = createButton({ label: 'View Game History', variant: 'secondary', onClick: () => showGameHistoryPage(socket) });
+  btn.id = 'profileGameHistoryButton';
+  return el('section', {
+    className: 'profile-history',
+    attrs: { id: 'profileGameHistory', 'aria-label': 'Game History' },
+    children: [btn],
+  });
 }
 
 /**

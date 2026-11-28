@@ -994,6 +994,390 @@
     font-size: var(--type-xs);
 }
 
+/* profile: the way into the Game history page (ProfilePage createGameHistorySection) */
+.profile-history {
+    margin-top: var(--space-6);
+}
+
+/* ---------- Game history (ui/screens/GameHistoryPage.js) ----------
+   A plain page: the list of games, one game's score sheet, one hand's
+   tricks. Colours by meaning, as the scorecard: red a fault or a set,
+   green outline a bore, gold the trick's winner */
+.history-modal .kit-modal__body {
+    overflow-y: auto;
+}
+
+.history-body {
+    min-width: 0;
+    /* room for the focus rings inside the scrolling body's clip */
+    padding: var(--space-1);
+    font-variant-numeric: tabular-nums;
+}
+
+.history-note {
+    margin: var(--space-5) 0;
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+.history-note.is-error {
+    color: var(--danger-text);
+}
+
+.history-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.history-game {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: 110px 52px 110px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 48px;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.history-game:hover {
+    border-color: var(--text-dim);
+}
+
+.history-game__date {
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+.history-game__result {
+    font-weight: var(--weight-bold);
+}
+
+.history-game__result.is-won { color: var(--success); }
+.history-game__result.is-lost { color: var(--danger-text); }
+.history-game__result.is-tied { color: var(--text-secondary); }
+
+.history-game__score {
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+}
+
+.history-game__who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+    overflow-wrap: anywhere;
+}
+
+.history-game__with {
+    color: var(--text-primary);
+}
+
+.history-more {
+    margin-top: var(--space-4);
+}
+
+.history-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-4);
+}
+
+.history-title {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.history-title__main {
+    margin: 0;
+    font-size: var(--type-lg);
+}
+
+.history-title__sub {
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+    overflow-wrap: anywhere;
+}
+
+.history-nav {
+    display: flex;
+    gap: var(--space-2);
+}
+
+.history-scroll {
+    overflow-x: auto;
+}
+
+.history-legend {
+    margin: var(--space-3) 0 0;
+    color: var(--text-dim);
+    font-size: var(--type-xs);
+}
+
+.history-legend__won {
+    color: var(--gold);
+    font-weight: var(--weight-semibold);
+}
+
+/* the score sheet */
+.history-sheet,
+.history-tricks {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--type-sm);
+}
+
+.history-sheet {
+    min-width: 760px;
+}
+
+.history-sheet th,
+.history-tricks th {
+    padding: 3px var(--space-2);
+    color: var(--text-dim);
+    font-size: var(--type-xs);
+    font-weight: var(--weight-semibold);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.history-sheet__head th,
+.history-tricks th {
+    padding-bottom: var(--space-1);
+    border-bottom: 1px solid var(--line-subtle);
+}
+
+.history-sheet th.history-sheet__name,
+.history-tricks th.history-tricks__name {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.history-sheet__group {
+    border-bottom: 2px solid currentColor;
+}
+
+.history-sheet th.is-mine { color: var(--team-a); }
+.history-sheet th.is-theirs { color: var(--team-b); }
+
+.history-sheet td,
+.history-tricks td {
+    padding: 6px var(--space-2);
+    border-top: 1px solid var(--line-subtle);
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.history-sheet__row {
+    cursor: pointer;
+}
+
+.history-sheet__row:hover td {
+    background: rgb(var(--text-primary-rgb) / 0.05);
+}
+
+.history-sheet__row.is-redeal {
+    color: var(--text-dim);
+    cursor: default;
+}
+
+.history-sheet__row.is-redeal:hover td {
+    background: none;
+}
+
+.history-sheet__redealt {
+    font-size: var(--type-xs);
+    font-style: italic;
+}
+
+.history-sheet__open {
+    min-width: 40px;
+    min-height: 32px;
+    padding: 0 var(--space-2);
+    background: var(--surface-2);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+}
+
+.history-sheet td.history-sheet__dealer {
+    max-width: 96px;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: var(--type-xs);
+    text-overflow: ellipsis;
+}
+
+.history-sheet__pts {
+    font-weight: var(--weight-semibold);
+}
+
+.history-sheet__pts.is-set {
+    color: var(--danger-text);
+}
+
+.history-sheet__score {
+    font-weight: var(--weight-semibold);
+}
+
+.history-suit { font-size: var(--type-md); }
+.history-score.is-mine { color: var(--team-a); }
+.history-score.is-theirs { color: var(--team-b); }
+.history-score__sep { color: var(--text-dim); }
+.history-suit.is-joker { font-size: var(--type-xs); font-weight: var(--weight-bold); }
+
+/* a bid, coloured as on the scorecard */
+.history-bid {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    padding: 1px 5px;
+    border: 1.5px solid transparent;
+    border-radius: 7px;
+}
+
+.history-bid.is-fault { background: rgb(var(--danger-text-rgb) / 0.18); color: var(--danger-text); }
+.history-bid.is-bore { border-color: var(--primary-base); color: var(--primary-base); font-weight: var(--weight-semibold); }
+.history-bid.is-bore.is-fault { border-color: var(--danger-text); color: var(--danger-text); }
+
+/* "bot" / "time": the seat's player did not make this bid or play this card */
+.history-mark {
+    padding: 0 4px;
+    border: 1px solid var(--line-subtle);
+    border-radius: 6px;
+    color: var(--text-dim);
+    font-size: 10px;
+    font-weight: var(--weight-semibold);
+    line-height: 1.4;
+    text-transform: uppercase;
+}
+
+/* a card: its index and suit mark */
+.history-card {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 1px;
+    min-width: 30px;
+    padding: 1px 4px;
+    justify-content: center;
+    background: var(--surface-2);
+    border: 1px solid var(--line-subtle);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+    line-height: 1.3;
+}
+
+.history-card.is-joker .history-card__rank { font-size: var(--type-xs); }
+
+/* a four-colour deck (owner 2026-11-28): spades and the jokers keep the
+   text colour, hearts red, diamonds blue, clubs green */
+.history-card.is-hearts, .history-suit.is-hearts { color: var(--danger-text); }
+.history-card.is-diamonds, .history-suit.is-diamonds { color: var(--team-a); }
+.history-card.is-clubs, .history-suit.is-clubs { color: var(--primary-base); }
+
+/* the four hands as dealt */
+.history-dealt {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+}
+
+.history-dealt__row {
+    display: grid;
+    grid-template-columns: 120px 110px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.history-dealt__name {
+    overflow: hidden;
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.history-dealt__bid {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+.history-dealt__cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+
+.history-fault {
+    margin: 0 0 var(--space-2);
+    color: var(--danger-text);
+    font-size: var(--type-sm);
+}
+
+/* a row per trick */
+.history-tricks {
+    min-width: 520px;
+}
+
+.history-tricks td.history-tricks__no {
+    width: 36px;
+    color: var(--text-dim);
+}
+
+.history-tricks__cell.is-won .history-card {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 1px var(--gold);
+}
+
+.history-tricks__led {
+    margin-right: 3px;
+    color: var(--text-secondary);
+}
+
+.history-tricks__cell .history-mark {
+    margin-left: 4px;
+}
+
+.history-tricks td.history-tricks__note {
+    color: var(--text-dim);
+    font-size: var(--type-xs);
+    text-align: left;
+}
+
+@media (max-width: 640px) {
+    .history-game { grid-template-columns: 1fr auto; }
+    .history-game__who { grid-column: 1 / -1; }
+    .history-dealt__row { grid-template-columns: 1fr auto; }
+    .history-dealt__cards { grid-column: 1 / -1; }
+}
+
 .profile-signout {
     margin-top: var(--space-6);
 }

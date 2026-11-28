@@ -4,6 +4,7 @@
  */
 
 const { scorecardWire } = require('../game/scorecard');
+const { recordPlays } = require('../game/playHistory');
 const database = require('../database');
 const { getUsersCollection, getGameRecordsCollection } = database;
 const gameManager = require('../game/GameManager');
@@ -759,6 +760,11 @@ function buildGameEndRecord(game) {
     // tricks, faults and points, kept for a later history view. Left out
     // for a game without one (a doc restored from before it)
     if (Array.isArray(game.scorecard) && game.scorecard.length > 0) doc.scorecard = scorecardWire(game);
+    // The play history (2026-11-28, game/playHistory.js): every trick's
+    // cards, for the hand history viewer. Only a game that started with
+    // four people and whose tracker saw every hand (else left out)
+    const plays = recordPlays(game);
+    if (plays) doc.plays = plays;
     doc.statsDeltas = { bucket, byPosition, names };
     if (Object.keys(bags).length > 0) doc.statsDeltas.bags = bags;
     if (Object.keys(exact).length > 0) doc.statsDeltas.exact = exact;

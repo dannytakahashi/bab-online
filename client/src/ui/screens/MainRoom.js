@@ -12,6 +12,7 @@ import { GYB_MODE, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
 import { chatLine, chatForm, appendChatLine, scrollChatToEnd, followChatOnResize } from './common.js';
 import { showPlayerSearchPage, refreshPlayerSearchOnline } from './PlayerSearchPage.js';
 import { showAdminPanel, removeAdminPanel } from './AdminPanel.js';
+import { showGameHistoryPage } from './GameHistoryPage.js';
 import { isAdmin, onAdminChange } from '../../admin/adminApi.js';
 import { scopePayload } from '../../state/statsScope.js';
 import { createSoundToggle } from '../components/SoundToggle.js';
@@ -318,6 +319,8 @@ export function showMainRoom(data, socket, username = null) {
   // Stats pages ask for the device's stats scope (state/statsScope.js)
   navButton('Leaderboard', () => socket.emit('getLeaderboard', scopePayload()));
   navButton('Records', () => socket.emit('getRecords', scopePayload()));
+  // The player's own finished games, hand by hand (owner 2026-11-28)
+  navButton('Game History', () => showGameHistoryPage(socket));
   // Players: search, and who is online while the box is empty
   navButton('Players', () => showPlayerSearchPage(socket, { getOnlineUsers: () => currentOnlineUsers, me: currentUsername }));
   navButton('Profile', () => socket.emit('getProfile', scopePayload()));

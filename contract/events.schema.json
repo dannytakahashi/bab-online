@@ -1814,6 +1814,229 @@
       ],
       "additionalProperties": false
     },
+    "historyGame": {
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string"
+        },
+        "completedAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scores": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "gameId",
+        "completedAt",
+        "names",
+        "position",
+        "scores"
+      ],
+      "additionalProperties": false
+    },
+    "historyTrick": {
+      "type": "object",
+      "properties": {
+        "lead": {
+          "$ref": "#/$defs/position"
+        },
+        "winner": {
+          "$ref": "#/$defs/position"
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/card"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "auto": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "lead",
+        "winner",
+        "cards",
+        "auto"
+      ],
+      "additionalProperties": false
+    },
+    "historyRedeal": {
+      "type": "object",
+      "properties": {
+        "bids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bidString"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "botBids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "maxItems": 4
+        },
+        "timeoutBids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "bids",
+        "botBids",
+        "timeoutBids"
+      ],
+      "additionalProperties": false
+    },
+    "historyHand": {
+      "type": "object",
+      "properties": {
+        "handNo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 13
+        },
+        "tricks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/historyTrick"
+          },
+          "minItems": 1,
+          "maxItems": 13
+        },
+        "botBids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "maxItems": 4
+        },
+        "timeoutBids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position"
+          },
+          "maxItems": 4
+        },
+        "redeals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/historyRedeal"
+          },
+          "maxItems": 50
+        }
+      },
+      "required": [
+        "handNo",
+        "tricks",
+        "botBids",
+        "timeoutBids",
+        "redeals"
+      ],
+      "additionalProperties": false
+    },
+    "historyGameDetail": {
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string"
+        },
+        "completedAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scores": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "scorecard": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scorecardHand"
+          },
+          "minItems": 1,
+          "maxItems": 13
+        },
+        "hands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/historyHand"
+          },
+          "minItems": 1,
+          "maxItems": 13
+        }
+      },
+      "required": [
+        "gameId",
+        "completedAt",
+        "names",
+        "position",
+        "scores",
+        "scorecard",
+        "hands"
+      ],
+      "additionalProperties": false
+    },
     "gybEnd": {
       "type": "object",
       "properties": {
@@ -5009,6 +5232,84 @@
         }
       ],
       "notes": "New (2026-11-27): the pictures of the Players page's online list (web PlayerSearchPage, iOS from the build after 1.2.8 (49): the Players sheet), whose names come from the presence events (onlineUsers, names only). Sent while the list shows (an empty search box): once when the page opens for every listed name, then (debounced 300 ms) for the names a change of the list adds; at most 100 names a request (more go in further requests), each name asked at most once per opening of the page, so a server that never answers (one before this event) costs one request per change and nothing else. Answered by playerCardsResponse to this socket only. Repeats are answered once; an unknown name is simply absent. No clientHello cap: a client that never sends it never gets the reply."
+    },
+    "getGameHistory": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "getGameHistory",
+      "rateLimit": "getGameHistory",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {},
+        {
+          "before": 1795000000000
+        }
+      ],
+      "invalid": [
+        {
+          "before": "x"
+        },
+        {
+          "before": 0
+        },
+        {
+          "before": 1.5
+        }
+      ],
+      "notes": "New (2026-11-28, the hand history viewer; web only for now): the asker's own finished games that kept their plays (gameRecords with `plays`: a base game that started with four people, never one with a native bot seat, never Get Your Bid, never an aborted game), newest first, 20 at a time. `before` (the last listed game's completedAt, ms) asks for the next page. Answered by gameHistoryResponse to this socket only. The profile's Game history button sends it. No clientHello cap: a client that never sends it never gets the reply."
+    },
+    "getGameDetail": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "gameId"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "getGameDetail",
+      "rateLimit": "getGameDetail",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {
+          "gameId": "a1b2"
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "gameId": ""
+        },
+        {
+          "gameId": 5
+        },
+        {
+          "gameId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "notes": "New (2026-11-28, the hand history viewer; web only for now): one game of the asker's history, with every hand's tricks. Answered by gameDetailResponse to this socket only; a game the asker did not play in answers exactly as one that does not exist (Game not found)."
     },
     "getPlayerProfile": {
       "payload": {
@@ -11242,6 +11543,134 @@
       },
       "emittedFrom": [
         "server/socket/profileHandlers.js:playerCards"
+      ]
+    },
+    "gameHistoryResponse": {
+      "payload": {
+        "anyOf": [
+          {
+            "variant": "success",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": true
+              },
+              "games": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/historyGame"
+                },
+                "maxItems": 20
+              },
+              "more": {
+                "type": "boolean"
+              },
+              "before": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "success",
+              "games",
+              "more"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "variant": "failure",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": false
+              },
+              "message": {
+                "type": "string"
+              },
+              "before": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "success",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "status": "active",
+      "to": "self",
+      "notes": "New (2026-11-28, the hand history viewer): the answer to getGameHistory, to the asking socket only: the asker's games that kept their plays, newest first, at most 20; `more` when older ones exist (ask again with `before` = the last row's completedAt); `before` echoes the request's, so the page tells a first page from a later one. Each game: the four seats' names by position - 1 (a deleted account's is [deleted]), the asker's own position (null if the record's seat names no longer show it) and the final scores [team1, team2] (team1 = positions 1 and 3). Web: ui/screens/GameHistoryPage.js.",
+      "clientReads": {
+        "web": [
+          "client/src/handlers/profileHandlers.js:registerProfileHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/historyHandlers.js:getGameHistory"
+      ]
+    },
+    "gameDetailResponse": {
+      "payload": {
+        "anyOf": [
+          {
+            "variant": "success",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": true
+              },
+              "gameId": {
+                "type": "string"
+              },
+              "game": {
+                "$ref": "#/$defs/historyGameDetail"
+              }
+            },
+            "required": [
+              "success",
+              "gameId",
+              "game"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "variant": "failure",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": false
+              },
+              "message": {
+                "type": "string"
+              },
+              "gameId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "success",
+              "message",
+              "gameId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "status": "active",
+      "to": "self",
+      "notes": "New (2026-11-28, the hand history viewer): the answer to getGameDetail, to the asking socket only, `gameId` echoed on both variants. `game` is the list row plus `scorecard` (the scorecard rows, $defs.scorecardHand: trump, dealer, bids, tricks taken, points, running scores, faults) and `hands` (one per scorecard row, the same order and handNo: every trick's lead, winner and the four cards by position - 1; `auto` lists the positions whose card the seat's human did not play (a lazy, AFK or resign bot); botBids / timeoutBids the positions whose bid a bot made or the bid clock's timeout made; `redeals` the bids of the all-zero deals thrown away before the hand). The dealt hands are not sent: every dealt card is played, so each seat's hand is its cards in `tricks`.",
+      "clientReads": {
+        "web": [
+          "client/src/handlers/profileHandlers.js:registerProfileHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/historyHandlers.js:getGameDetail"
       ]
     },
     "playerProfileResponse": {

@@ -942,6 +942,26 @@ const s2c = {
         clientReads: reads(W.profile, I.profile),
         emittedFrom: ['server/socket/profileHandlers.js:playerCards'],
     },
+    gameHistoryResponse: {
+        payload: anyOf(
+            variant('success', obj({ success: konst(true), games: arr(ref('historyGame'), { maxItems: 20 }), more: bool(), before: int({ minimum: 1 }) }, { optional: ['before'] })),
+            fail({ before: int({ minimum: 1 }) }, { optional: ['before'] }),
+        ),
+        status: 'active', to: 'self',
+        notes: 'New (2026-11-28, the hand history viewer): the answer to getGameHistory, to the asking socket only: the asker\'s games that kept their plays, newest first, at most 20; `more` when older ones exist (ask again with `before` = the last row\'s completedAt); `before` echoes the request\'s, so the page tells a first page from a later one. Each game: the four seats\' names by position - 1 (a deleted account\'s is [deleted]), the asker\'s own position (null if the record\'s seat names no longer show it) and the final scores [team1, team2] (team1 = positions 1 and 3). Web: ui/screens/GameHistoryPage.js.',
+        clientReads: reads(W.profile, []),
+        emittedFrom: ['server/socket/historyHandlers.js:getGameHistory'],
+    },
+    gameDetailResponse: {
+        payload: anyOf(
+            variant('success', obj({ success: konst(true), gameId: str(), game: ref('historyGameDetail') })),
+            fail({ gameId: str() }),
+        ),
+        status: 'active', to: 'self',
+        notes: 'New (2026-11-28, the hand history viewer): the answer to getGameDetail, to the asking socket only, `gameId` echoed on both variants. `game` is the list row plus `scorecard` (the scorecard rows, $defs.scorecardHand: trump, dealer, bids, tricks taken, points, running scores, faults) and `hands` (one per scorecard row, the same order and handNo: every trick\'s lead, winner and the four cards by position - 1; `auto` lists the positions whose card the seat\'s human did not play (a lazy, AFK or resign bot); botBids / timeoutBids the positions whose bid a bot made or the bid clock\'s timeout made; `redeals` the bids of the all-zero deals thrown away before the hand). The dealt hands are not sent: every dealt card is played, so each seat\'s hand is its cards in `tricks`.',
+        clientReads: reads(W.profile, []),
+        emittedFrom: ['server/socket/historyHandlers.js:getGameDetail'],
+    },
     playerProfileResponse: {
         payload: okFail({ profile: ref('profile'), avatarUrl: ref('avatarUrl'), scope: statsScope, badges: arr(ref('earnedBadge')) }, { optional: ['avatarUrl', 'scope', 'badges'] }),
         status: 'active', to: 'self',

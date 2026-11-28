@@ -66,6 +66,8 @@ export const CLIENT_EVENTS = {
   PLAYER_CARDS: 'playerCards',
   GET_PLAYER_PROFILE: 'getPlayerProfile',
   UPLOAD_PROFILE_PIC: 'uploadProfilePic',
+  GET_GAME_HISTORY: 'getGameHistory',
+  GET_GAME_DETAIL: 'getGameDetail',
 
   // Leaderboard
   GET_LEADERBOARD: 'getLeaderboard',
@@ -195,6 +197,8 @@ export const SERVER_EVENTS = {
   PROFILE_PIC_UPDATE_RESPONSE: 'profilePicUpdateResponse',
   PROFILE_PIC_UPLOAD_RESPONSE: 'profilePicUploadResponse',
   BADGES_AWARDED: 'badgesAwarded',
+  GAME_HISTORY_RESPONSE: 'gameHistoryResponse',
+  GAME_DETAIL_RESPONSE: 'gameDetailResponse',
 
   // Player Search & Profile Lookup
   SEARCH_PLAYERS_RESPONSE: 'searchPlayersResponse',

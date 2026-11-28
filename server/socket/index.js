@@ -11,6 +11,7 @@ const gameHandlers = require('./gameHandlers');
 const chatHandlers = require('./chatHandlers');
 const reconnectHandlers = require('./reconnectHandlers');
 const profileHandlers = require('./profileHandlers');
+const historyHandlers = require('./historyHandlers');
 const tournamentHandlers = require('./tournamentHandlers');
 const voiceHandlers = require('./voiceHandlers');
 const sfuHandlers = require('./sfuHandlers');
@@ -180,6 +181,14 @@ function setupSocketHandlers(io) {
         // rows of the named players, to this socket only
         socket.on('playerCards', (data) =>
             asyncHandler('playerCards', profileHandlers.playerCards)(socket, io, data)
+        );
+        // The hand history viewer (2026-11-28): the asker's own games and
+        // one game's tricks, to this socket only
+        socket.on('getGameHistory', (data) =>
+            asyncHandler('getGameHistory', historyHandlers.getGameHistory)(socket, io, data)
+        );
+        socket.on('getGameDetail', (data) =>
+            asyncHandler('getGameDetail', historyHandlers.getGameDetail)(socket, io, data)
         );
         socket.on('getPlayerProfile', (data) =>
             asyncHandler('getPlayerProfile', profileHandlers.getPlayerProfile)(socket, io, data)
