@@ -132,6 +132,69 @@ describe('the record', () => {
     });
 });
 
+describe('Graduate in any bucket (owner 2026-11-28)', () => {
+    /** Seat 1 kept the tutorial on through every move (Ann). */
+    const tutorialSeat = (t) => {
+        badges.noteBid(t, 1, true, { key: 'k', tutorial: true, bid: '1' });
+        t.byPos[1].ot = 4;
+        t.byPos[1].bigBid = 1;
+    };
+    const withTutorial = (g) => {
+        Object.assign(g.assist[1], { user: 'Ann', tutorial: true, tutorialEver: true });
+        return g;
+    };
+
+    test('a bot game: Graduate only, nothing else, no over-trumps', () => {
+        const r = profile.buildGameEndRecord(withTutorial(finishedGame({ score: { team1: 510, team2: -30 }, bots: [2, 4], track: tutorialSeat })));
+        expect(r.statsDeltas.bucket).toBe('botStats');
+        expect(r.statsDeltas.badges).toEqual({ 1: ['graduate'] });
+        expect(r.statsDeltas).not.toHaveProperty('overtrumped');
+    });
+
+    test('a human game the tutorial seat won (moved to the bot stats): Graduate only for it; the others keep theirs', () => {
+        const r = profile.buildGameEndRecord(withTutorial(finishedGame({ score: { team1: 510, team2: -30 }, track: tutorialSeat })));
+        expect(r.statsDeltas.bucketByPosition).toEqual({ 1: 'botStats' });
+        expect(r.statsDeltas.badges).toEqual({ 1: ['graduate'], 2: ['felted'], 3: ['five-hundred', 'four-hundred'], 4: ['felted'] });
+        expect(r.statsDeltas).not.toHaveProperty('overtrumped');
+    });
+
+    test('a human game the tutorial seat lost: everything it earned, Graduate included', () => {
+        const r = profile.buildGameEndRecord(withTutorial(finishedGame({ score: { team1: -30, team2: 200 }, track: tutorialSeat })));
+        expect(r.statsDeltas.bucketByPosition).toBeUndefined();
+        // (one human bid noted and no fault: Faultless too)
+        expect(r.statsDeltas.badges[1]).toEqual(['felted', 'go-big-or-go-home', 'graduate', 'faultless']);
+        expect(r.statsDeltas.overtrumped).toEqual({ 1: 4 });
+    });
+
+    test('the award: a bot-bucket seat gets its Graduate and never a lifetime badge or another badge on its record', async () => {
+        await users().updateOne({ username: 'Ann' }, { $set: { stats: { gamesPlayed: 120 }, botStats: { gamesPlayed: 5 }, badgeProgress: { overtrumped: 80 } } });
+        const socket = online('Ann');
+        const record = {
+            gameId: 'g-grad',
+            completedAt: new Date('2026-11-28T10:00:00Z'),
+            statsDeltas: { bucket: 'botStats', byPosition: {}, names: { 1: 'Ann', 3: 'Cat' }, badges: { 1: ['felted', 'graduate'], 3: ['five-hundred'] } }
+        };
+        const out = await badgeAwards.awardRecord(record, { users: users(), gameRecords: records() });
+        expect(out).toEqual({ awards: [{ username: 'Ann', badges: ['graduate'] }], failed: [] });
+        expect(badgeIds('Ann')).toEqual(['graduate']);
+        expect(badgeIds('Cat')).toEqual([]);
+        badgeAwards.notify(out.awards, record.gameId);
+        expect(awardedTo(socket)).toEqual([{ gameId: 'g-grad', badges: [{ id: 'graduate', name: 'Graduate', description: 'Finished a game with the tutorial on.' }] }]);
+        // a replay awards nothing
+        expect(await badgeAwards.awardRecord(record, { users: users(), gameRecords: records() })).toEqual({ awards: [], failed: [] });
+    });
+
+    test('the whole chain for a bot game: the stats go to botStats and Graduate is awarded once', async () => {
+        const game = withTutorial(finishedGame({ bots: [2, 4], track: tutorialSeat }));
+        await profile.recordGameStats(game);
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(1);
+        expect(badgeIds('Ann')).toEqual(['graduate']);
+        expect(records().docs.find((d) => d.gameId === game.gameId).statsPending).toBeUndefined();
+        await profile.recordGameStats(game);
+        expect(badgeIds('Ann')).toEqual(['graduate']);
+    });
+});
+
 describe('the award', () => {
     test('a game end awards each seat once, tells who is online with the cap, and a replay awards nothing', async () => {
         const ann = online('Ann');

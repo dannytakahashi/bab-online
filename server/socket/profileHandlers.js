@@ -769,16 +769,19 @@ function buildGameEndRecord(game) {
     // Badges (game/badges.js; socket/badgeAwards.js awards them once the
     // stats are in): what each seat earned in this game and how often it
     // was over-trumped, only for a seat whose stats count as a human game
-    // (not a bot game, not a seat /help or the tutorial moved)
-    if (bucket !== 'botStats') {
+    // (not a bot game, not a seat /help or the tutorial moved), except the
+    // badges of badges.ANY_BUCKET_BADGES (Graduate, owner 2026-11-28: a
+    // tutorial game is bot-assisted by design), which any seat may earn
+    {
         const earned = badgeRules.gameBadges(game);
-        const overtrumpedByPos = badgeRules.overTrumpedByPos(game);
+        const overtrumpedByPos = bucket !== 'botStats' ? badgeRules.overTrumpedByPos(game) : {};
         const seatBadges = {};
         const overtrumped = {};
         for (const { position } of players) {
-            if (assisted.includes(position)) continue;
-            if (earned[position]?.length > 0) seatBadges[position] = earned[position];
-            if (overtrumpedByPos[position] > 0) overtrumped[position] = overtrumpedByPos[position];
+            const human = bucket !== 'botStats' && !assisted.includes(position);
+            const ids = (earned[position] || []).filter((id) => human || badgeRules.anyBucket(id));
+            if (ids.length > 0) seatBadges[position] = ids;
+            if (human && overtrumpedByPos[position] > 0) overtrumped[position] = overtrumpedByPos[position];
         }
         if (Object.keys(seatBadges).length > 0) doc.statsDeltas.badges = seatBadges;
         if (Object.keys(overtrumped).length > 0) doc.statsDeltas.overtrumped = overtrumped;
