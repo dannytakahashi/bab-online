@@ -754,6 +754,9 @@ function turnOff(io, game, pos, sid) {
     const wasAuto = a.auto;
     a.tutorial = false;
     a.auto = false;
+    // Graduate is gone for the game, even if it goes back on before the
+    // seat's next move (persisted with the room line below)
+    badges.noteTutorialOff(game.badgeTrack, pos);
     sendStatus(io, game, sid, pos, TEXT.tutorialOff, 'tutorial');
     roomLine(io, game, TEXT.tutorialOffNotice(owner), { tutorial: { position: pos, on: false } });
     sendAssistState(io, game, pos);

@@ -16,6 +16,8 @@
  *    keeps it on to the end graduates (in a bot game: the one exception),
  *    the one who turns it off mid-game does not, and neither gets any
  *    other badge there
+ *  - a tutorial turned off and on again on a bot's turn (no move of the
+ *    seat's own while off) still loses Graduate (review 2026-11-28)
  */
 
 const { createMemoryDb } = require('../../testUtils/memoryDb');
@@ -251,5 +253,42 @@ test('a bot game with the tutorial: kept on to the end graduates, turned off mid
     expect((t.userDoc(game.seat(ann).ownerUsername).badges || []).map((b) => b.id)).toEqual(['graduate']);
     expect(t.userDoc(game.seat(bob).ownerUsername).badges || []).toEqual([]);
     expect(awardedTo(t, t.owner(ann).id)).toEqual([['graduate']]);
+    expect(errorLog).toEqual([]);
+});
+
+test('a /tutorial off and back on between the seat\'s own moves (no move of its own while off) still loses Graduate', async () => {
+    const t = await lobbyGame('bt', { seed: 21, bots: 2 });
+    const { game } = t;
+    const [ann, bob] = t.socks.map((s) => game.seatByOwnerSocket(s.id));
+    t.say(ann, '/tutorial on');
+    t.say(bob, '/tutorial on');
+    let toggled = false;
+    let guard = 0;
+    while (!game.isTerminal() && guard++ < 20000) {
+        const pos = game.currentTurn;
+        // in hand 3, on a bot's turn: ann goes off, then on again
+        if (!toggled && game.currentHand >= 3 && game.acceptsTurnInput() && pos !== ann && pos !== bob) {
+            const before = game.badgeTrack.byPos[ann].mv;
+            t.say(ann, '/tutorial off');
+            expect(game.assist[ann].tutorial).toBe(false);
+            t.say(ann, '/tutorial on');
+            expect(game.assist[ann].tutorial).toBe(true);
+            expect(game.badgeTrack.byPos[ann].mv).toBe(before);
+            toggled = true;
+        }
+        if (t.myTurn(pos) && (pos === ann || pos === bob)) {
+            await t.move(pos);
+            await flush();
+        } else {
+            await jest.advanceTimersByTimeAsync(250);
+        }
+    }
+    expect(toggled).toBe(true);
+    expect(game.stage).toBe(Phase.ENDED);
+    expect(game.assist[ann].tutorial && game.assist[bob].tutorial).toBe(true);
+    expect(game.badgeTrack.byPos[ann].untut).toBe(1);
+    expect(game.badgeTrack.byPos[bob].untut).toBe(0);
+    const record = profile.buildGameEndRecord(game);
+    expect(record.statsDeltas.badges).toEqual({ [bob]: ['graduate'] });
     expect(errorLog).toEqual([]);
 });

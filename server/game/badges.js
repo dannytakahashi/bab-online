@@ -124,8 +124,9 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
  * `mv` the seat's bids and cards noted (Faultless and Graduate need some),
  * `bot` 1 once any bid or card of the seat was made by a controller that
  * is not human (Faultless), `untut` 1 once any was made while the seat's
- * tutorial was off (Graduate); `pet` / `contra` 1 once the seat's human
- * took / did not take a /help suggestion (Teacher's Pet / Contrarian), and
+ * tutorial was off, or once it was turned off at all (Graduate;
+ * noteTutorialOff); `pet` / `contra` 1 once the seat's human took / did
+ * not take a /help suggestion (Teacher's Pet / Contrarian), and
  * `sg` the seat's pending suggestion: {key: the decision's turnKey, bid}
  * or {key, card: {suit, rank}} (noteHelpSuggestion), null once that seat
  * bids or plays.
@@ -309,6 +310,18 @@ function noteHelpSuggestion(track, pos, key, suggest) {
     const sg = normalizeSuggestion(raw);
     seat.sg = sg;
     return sg !== null;
+}
+
+/**
+ * The seat's tutorial went off (assistHandlers.turnOff): Graduate is lost
+ * for the game, even if it goes back on before the seat's next bid or
+ * card (noteMove only sees the tutorial at the seat's own moves).
+ * @param {Object|null} track
+ * @param {number} pos
+ */
+function noteTutorialOff(track, pos) {
+    const seat = track?.byPos?.[pos];
+    if (seat) seat.untut = 1;
 }
 
 /**
@@ -527,6 +540,7 @@ module.exports = {
     noteTrick,
     noteHandScored,
     noteHelpSuggestion,
+    noteTutorialOff,
     gameBadges,
     overTrumpedByPos,
     recordSeatCounts,

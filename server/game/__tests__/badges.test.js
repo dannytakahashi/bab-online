@@ -453,6 +453,21 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
         expect(of(full({ track: badges.normalizeTrack(old), tutorial: [1] }), 1)).not.toContain('graduate');
     });
 
+    test('Graduate: a /tutorial off between the seat\'s own moves loses it, even when it goes back on before the next one', () => {
+        const t = badges.newTrack();
+        moves(t, { tutorial: [1, 2] });
+        // seat 2: off and on again while other seats moved (no move of its own in between)
+        badges.noteTutorialOff(t, 2);
+        expect(t.byPos[2].untut).toBe(1);
+        expect(t.byPos[1].untut).toBe(0);
+        const g = full({ track: t, tutorial: [1, 2] });
+        expect(of(g, 1)).toContain('graduate');
+        expect(of(g, 2)).not.toContain('graduate');
+        // no tracker or seat: a no-op
+        expect(() => badges.noteTutorialOff(null, 1)).not.toThrow();
+        expect(() => badges.noteTutorialOff(badges.newTrack(), 9)).not.toThrow();
+    });
+
     test('Get Your Bid earns none of them (nor anything else)', () => {
         const t = badges.newTrack();
         moves(t, { tutorial: [1] });
