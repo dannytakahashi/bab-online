@@ -28,6 +28,7 @@ const WIDE_LOBBY = 8;
 const gameVoice = () => require('../voice/gameVoice');
 /** Play again (after a lobby-born casual game), loaded lazily (it requires this one). */
 const playAgain = () => require('../socket/playAgain');
+const lobbyRotation = () => require('../socket/lobbyRotation');
 /**
  * The live persist store (deploy survival; persist/liveStore.js), loaded
  * lazily. With LIVE_PERSIST off every call on it is a no-op.
@@ -895,6 +896,8 @@ class GameManager {
             lobby.host = null;
             lobby.hostProvisional = false;
         }
+        // Rotate partners: off under a host whose app has no switch
+        lobbyRotation().settleHost(lobby);
     }
 
     /**
@@ -1030,6 +1033,9 @@ class GameManager {
         // saved (a reservation, no row)
         const expected = [...(lobby.afterGame?.reserved?.keys() || [])];
         if (expected.length > 0) out.expected = expected.slice(0, TABLE_SIZE);
+        // Rotate partners (2026-11-28, the host's option; lobbyRotation.js):
+        // present only while on, so every lobby without it is unchanged
+        if (lobbyRotation().isOn(lobby)) out.rotatePartners = true;
         return out;
     }
 
@@ -1272,6 +1278,10 @@ class GameManager {
         // Create the actual game
         const game = this.createGame(playerSocketIds, { mode: lobby.mode });
         game.lobbyOrigin = lobbyOrigin;
+        // Rotate partners: the least recent pairing of these four, when the
+        // host has it on (planned teams, an honest draw for first deal)
+        const rowOf = new Map(lobby.players.map(p => [p.socketId, p]));
+        lobbyRotation().planTable(io, game, lobby, playerSocketIds.map(sid => rowOf.get(sid)));
 
         // A casual game's voice room (players + spectators; never a
         // tournament table or the ambient demo: they never come through here)
@@ -1380,6 +1390,8 @@ class GameManager {
         lobby.players.splice(botIndex, 1);
         lobby.readyPlayers.delete(botSocketId);
         lobby.botPersonalities?.delete(botSocketId);
+        // (rotate partners: a bot added later is another player)
+        lobby.botKeys?.delete(botSocketId);
 
         // The lobby is no longer full: the remaining bots wait again (they
         // are readied when it fills up with every human ready). The humans

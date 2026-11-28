@@ -60,7 +60,10 @@ export function createIconButton({ icon, label, onClick = null, className = '', 
  * thumb and its visible label (the accessible name). A click does NOT flip
  * it: `onChange(next)` asks for the new value and the caller shows it once
  * it holds (setSwitch), e.g. after the server's echo; meanwhile the caller
- * may disable it (setSwitch {disabled}).
+ * marks it pending (setSwitch {pending}: aria-disabled, clicks ignored,
+ * focus kept; `disabled` would blur a focused switch and drop a keyboard or
+ * screen-reader user's focus onto the page) or disables it (setSwitch
+ * {disabled}: a switch the viewer may not change).
  * @param {Object} o
  * @param {string} o.label
  * @param {boolean} [o.checked=false]
@@ -76,17 +79,26 @@ export function createSwitch({ label, checked = false, onChange = null, classNam
     ],
   });
   btn.addEventListener('click', () => {
-    if (btn.disabled) return;
+    if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
     onChange?.(btn.getAttribute('aria-checked') !== 'true');
   });
   return btn;
 }
 
-/** Show a switch's value and / or enabled state. */
-export function setSwitch(btn, { checked, disabled } = {}) {
+/**
+ * Show a switch's value and / or enabled state. `pending` (waiting for the
+ * answer to a change): announced as unavailable and deaf to clicks, but
+ * still focusable, so the focus stays on it.
+ */
+export function setSwitch(btn, { checked, disabled, pending } = {}) {
   if (!btn) return;
   if (typeof checked === 'boolean') btn.setAttribute('aria-checked', String(checked));
   if (typeof disabled === 'boolean') btn.disabled = disabled;
+  if (typeof pending === 'boolean') {
+    btn.classList.toggle('is-pending', pending);
+    if (pending) btn.setAttribute('aria-disabled', 'true');
+    else btn.removeAttribute('aria-disabled');
+  }
 }
 
 /** Text input. */

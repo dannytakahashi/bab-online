@@ -428,6 +428,22 @@ describe('draw.teams (a tournament table\'s draw for first deal)', () => {
     expect(Object.isFrozen(teams[0][0])).toBe(true);
   });
 
+  it('draw.rotate (Rotate partners, 2026-11-28): kept only as true and only with teams', () => {
+    const raw = JSON.parse(JSON.stringify(snapOf('honest')));
+    raw.draw.rotate = true;
+    const r = parseSnapshotV2(raw, { strict: true });
+    expect(r.ok).toBe(true);
+    expect(r.snapshot.draw.rotate).toBe(true);
+    for (const bad of [false, 'yes', 1]) {
+      const b = JSON.parse(JSON.stringify(raw));
+      b.draw.rotate = bad;
+      expect('rotate' in parseSnapshotV2(b).snapshot.draw).toBe(false);
+    }
+    const noTeams = JSON.parse(JSON.stringify(raw));
+    delete noTeams.draw.teams;
+    expect('rotate' in parseSnapshotV2(noTeams).snapshot.draw).toBe(false);
+  });
+
   it('absent (a casual table, an older server): no key', () => {
     const r = parseSnapshotV2(load('draw-in-progress').snapshot, { strict: true });
     expect(r.ok).toBe(true);

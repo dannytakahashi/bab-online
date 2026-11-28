@@ -74,6 +74,12 @@
  * shape) joined the same way, for the same reasons: still v3, optional both
  * ways (a doc without it restores null: that game's record has no spot-on
  * counts), pins re-taken.
+ * `state.lobbyOrigin.rotation` (2026-11-28, Rotate partners: the lobby
+ * option, its pairing history and the table bots' keys,
+ * socket/lobbyRotation.js) joined SAVED the same way, still v3: the release
+ * before's decodeLobbyOrigin reads named fields only and drops it (that
+ * game's lobby then reopens with the option off and no history), and a v3
+ * doc without it restores here as off with no history.
  * `state.badgeTrack` (2026-11-25, badges; GameState.badgeTrack,
  * badges.normalizeTrack) joined the same way, for the same reasons: still
  * v3, optional both ways (a doc without it restores null: that game earns
@@ -128,6 +134,7 @@ const { ASSIST_SEAT_KEYS, normalizeAssist } = require('../assistState');
 const { normalizeTrack: normalizeBadgeTrack } = require('../badges');
 const { normalizeSeatBags, normalizeSeatCounter } = require('../rules');
 const { normalizeScorecard } = require('../scorecard');
+const { normalizeHistory } = require('../lobbyPartners');
 
 /** Bump on any change to what is saved (SAVED) or how it is read back. */
 const CODEC_V = 3;
@@ -188,7 +195,11 @@ const SAVED = deepFreeze({
     // a restored game still returns its players to their lobby at its end.
     // Maps and Sets as arrays (bots as [botId, personality] entries)
     lobbyOrigin: ['lobbyId', 'name', 'createdBy', 'host', 'settings', 'order', 'bots',
-        'playAgainUsers', 'casualUsers', 'extras'],
+        'playAgainUsers', 'casualUsers', 'extras',
+        // Rotate partners (2026-11-28, still v3: header): {on, history,
+        // botKeys} (socket/lobbyRotation.originRotation), botKeys as
+        // [botId, key] entries
+        'rotation'],
     // game.assist[pos] (assistState.js), by position and owner username
     assistSeat: ASSIST_SEAT_KEYS
 });
@@ -201,6 +212,8 @@ const DERIVED = deepFreeze({
         '_history', '_seatHistory', '_debugMode', 'maxLogEntries',
         'entrants', 'drawCards', 'drawIDs', 'drawIndex', 'drawNames', 'deck', // pre-deal only
         'drawTeams', 'drawTeamsWire',                 // pre-deal only: a tournament table's planned teams (tournamentPartners) and their names (beginDraw)
+        'drawRotate',                                 // pre-deal only: those teams came from a lobby's Rotate partners (lobbyRotation)
+        'drawRotateSkipped',                          // pre-deal only: who held Rotate partners back this game (beginDraw's line)
         'offerPos', 'idleOffer', 'afkClock',          // offers re-made, a fresh AFK clock
         'bidClock', 'bidTimeouts',                    // a fresh bid clock (the restore kick's trigger) and no strikes
         'spectators',                                 // people re-spectate
@@ -278,7 +291,30 @@ function encodeLobbyOrigin(o) {
         bots: Array.from(o.bots || [], ([id, personality]) => [id, personality ?? null]),
         playAgainUsers: list(o.playAgainUsers),
         casualUsers: list(o.casualUsers),
-        extras: list(o.extras)
+        extras: list(o.extras),
+        rotation: encodeRotation(o.rotation)
+    };
+}
+
+/** lobbyOrigin.rotation (lobbyRotation.originRotation) as JSON, or null. */
+function encodeRotation(r) {
+    if (!r || typeof r !== 'object') return null;
+    return {
+        on: r.on === true,
+        history: normalizeHistory(r.history),
+        botKeys: Array.from(r.botKeys || [], ([id, key]) => [id, key])
+    };
+}
+
+/** lobbyOrigin.rotation back (a doc without it: off, no history). */
+function decodeRotation(d) {
+    if (!d || typeof d !== 'object') return { on: false, history: [], botKeys: new Map() };
+    return {
+        on: d.on === true,
+        history: normalizeHistory(d.history),
+        botKeys: new Map((Array.isArray(d.botKeys) ? d.botKeys : [])
+            .filter((e) => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string')
+            .map(([id, key]) => [id, key]))
     };
 }
 
@@ -298,7 +334,8 @@ function decodeLobbyOrigin(d) {
             .map(([id, personality]) => [id, personality ?? null])),
         playAgainUsers: new Set(strings(d.playAgainUsers)),
         casualUsers: new Set(strings(d.casualUsers)),
-        extras: new Set(strings(d.extras))
+        extras: new Set(strings(d.extras)),
+        rotation: decodeRotation(d.rotation)
     };
 }
 
@@ -539,6 +576,10 @@ function expectedAfterRestore(doc) {
     // comes back on
     if (out.state.casualVoice) out.state.casualVoice.spectatorsCanTalk = true;
     if (out.state.lobbyOrigin) out.state.lobbyOrigin.settings = { spectatorsCanTalk: true };
+    // Rotate partners (2026-11-28): a doc without it comes back off, no history
+    if (out.state.lobbyOrigin && !out.state.lobbyOrigin.rotation) {
+        out.state.lobbyOrigin.rotation = { on: false, history: [], botKeys: [] };
+    }
     return out;
 }
 

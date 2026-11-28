@@ -1856,6 +1856,9 @@
     "clientCapSfuVoice": {
       "const": "sfuVoice"
     },
+    "clientCapRotatePartners": {
+      "const": "rotatePartners"
+    },
     "sfuSessionId": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,128}$"
@@ -3204,6 +3207,9 @@
           },
           "minItems": 2,
           "maxItems": 2
+        },
+        "rotate": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -3468,7 +3474,7 @@
           "caps": []
         }
       ],
-      "notes": "Sent on every connect by clients that read avatarUrl / avatarUrls ($defs.clientCap). No reply. Absent = legacy shape (iOS 1.1.0, cached old web bundles); iOS sends it from 1.2.0 (SocketService, on every connect before restoreSession). Unknown caps are ignored; the last hello wins (one without avatarUrl downgrades the socket). Over the rate limit it is dropped silently. Logged with the client version (telemetry for V1_REMOVALS). Caps the server acts on: avatarUrl, casualSpectators, playAgain, assist, tutorial (2026-11-19: the client renders the tutorial's tips and assistState, and only such a socket gets the tutorial's auto-start; $defs.clientCapTutorial), shoulderView (2026-11-21: the over-the-shoulder view, watchHand and every shoulder key; without it none is sent, and a hello that drops it ends the socket's watch; $defs.clientCapShoulderView), and tournamentVoice (2026-11-24: the client starts voice on its tournament lobby screen and at a tournament table, so it is a peer of the tournament's voice room and announced at its table's seating; without it a socket is never listed in the tournament room; $defs.clientCapTournamentVoice), and tournamentPairings (2026-11-25: the client shows the tournament events' pairings and, at a tournament table, startDraw.teams / snapshot draw.teams as a draw for first deal; every tournament table draws honestly, each player the card they picked, whoever is there (no staged draw once the upgrade gate requires iOS build 41); $defs.clientCapTournamentPairings), getYourBid (2026-11-24: the Get Your Bid mode; $defs.clientCapGetYourBid) and tournamentVoiceStatus (2026-11-25: the client renders the over-cap notice s2c tournamentVoiceStatus for a member waiting in line for a full tournament voice room; $defs.clientCapTournamentVoiceStatus)."
+      "notes": "Sent on every connect by clients that read avatarUrl / avatarUrls ($defs.clientCap). No reply. Absent = legacy shape (iOS 1.1.0, cached old web bundles); iOS sends it from 1.2.0 (SocketService, on every connect before restoreSession). Unknown caps are ignored; the last hello wins (one without avatarUrl downgrades the socket). Over the rate limit it is dropped silently. Logged with the client version (telemetry for V1_REMOVALS). Caps the server acts on: avatarUrl, casualSpectators, playAgain, assist, tutorial (2026-11-19: the client renders the tutorial's tips and assistState, and only such a socket gets the tutorial's auto-start; $defs.clientCapTutorial), shoulderView (2026-11-21: the over-the-shoulder view, watchHand and every shoulder key; without it none is sent, and a hello that drops it ends the socket's watch; $defs.clientCapShoulderView), and tournamentVoice (2026-11-24: the client starts voice on its tournament lobby screen and at a tournament table, so it is a peer of the tournament's voice room and announced at its table's seating; without it a socket is never listed in the tournament room; $defs.clientCapTournamentVoice), and tournamentPairings (2026-11-25: the client shows the tournament events' pairings and, at a tournament table, startDraw.teams / snapshot draw.teams as a draw for first deal; every tournament table draws honestly, each player the card they picked, whoever is there (no staged draw once the upgrade gate requires iOS build 41); $defs.clientCapTournamentPairings), getYourBid (2026-11-24: the Get Your Bid mode; $defs.clientCapGetYourBid) and tournamentVoiceStatus (2026-11-25: the client renders the over-cap notice s2c tournamentVoiceStatus for a member waiting in line for a full tournament voice room; $defs.clientCapTournamentVoiceStatus), and rotatePartners (2026-11-28: the client shows the game lobby's \"Rotate partners\" switch; when the host role lands on a connected member without it the option turns off, since that host could neither see nor change it; web and iOS from the build after 1.2.8 (54); $defs.clientCapRotatePartners)."
     },
     "changePassword": {
       "payload": {
@@ -4023,6 +4029,45 @@
         }
       ],
       "notes": "New (2026-11-16, play again). Web sends it (GameLobby: \"Don't wait\" on a row marked members[].returning or an expected name, shown to the host, or to anyone present while the host is away); iOS from 1.2.2 (build 12): \"Don't wait for <name>\" on a returning row or an expected name of the lobby (GameLobbyView; LobbyEmitter.releaseLobbyHold), shown to the host, or to anyone present while the host is held. \"Don't wait for <name>\" in a lobby reopened after a game (server/socket/playAgain.js): releases that user's hold (a row marked members[].returning) or reservation (expected) at once, as its expiry would: a leave that keeps everyone's ready flags. The lobby host only; while the host is away (held), any present member. Anyone else, a socket in no lobby, or a name with nothing held: serverError {code: 'rejected'}. Wrapper limit 10 / 30 s per socket."
+    },
+    "setRotatePartners": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "setRotatePartners",
+      "rateLimit": "setRotatePartners",
+      "sentBy": {
+        "web": true,
+        "ios": true
+      },
+      "examples": [
+        {
+          "on": true
+        },
+        {
+          "on": false
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "on": "yes"
+        },
+        {
+          "on": 1
+        }
+      ],
+      "notes": "New (2026-11-28, owner): the lobby host turns \"Rotate partners\" on or off in a regular (base-game) lobby (server/socket/lobbyRotation.js). Off by default. With it on, each game from the lobby gets the pairing of its four players played least recently there (never played counts as least recent; ties at random), shown in the draw as planned teams (startDraw.teams with rotate: true); the draw still decides the seats and who deals first. No history yet (the first game, or a change of the four players) is a normal draw. Accepted: playerReadyUpdate (the plain variant) to every member, rotatePartners: true on the capable copies while it is on; the same value again: that list to the sender only. Refused with serverError: 'Not in a lobby', 'Only the host can change the partners option', 'Rotate partners is only for a regular game' (Get Your Bid). Ready flags are kept; it counts as acting in the lobby (play again). Web sends it (GameLobby's \"Rotate partners\" switch, host only); iOS from the build after 1.2.8 (54) (GameLobbyView, LobbyEmitter.setRotatePartners). Wrapper limit 10 / 30 s per socket. When the host role lands on a connected member whose clientHello lacks the cap rotatePartners (shipped iOS, an old web tab: no switch), the option turns off (the history is kept) and that lobby event carries no rotatePartners; a held host (a reload) keeps it. When it is on but a human at the table lacks tournamentPairings the game is an ordinary draw and the room gets one stored system gameLogEntry \"Partners don't rotate this game: <name>'s app needs a refresh.\"."
     },
     "lobbyReturnSeen": {
       "payload": {
@@ -7514,6 +7559,9 @@
               },
               "mode": {
                 "$ref": "#/$defs/gybMode"
+              },
+              "rotatePartners": {
+                "const": true
               }
             },
             "required": [
@@ -7535,7 +7583,8 @@
         "settings",
         "capacity",
         "expected",
-        "mode"
+        "mode",
+        "rotatePartners"
       ],
       "reserved": [
         {
@@ -7555,7 +7604,7 @@
         "server/socket/mainRoomHandlers.js:createLobby",
         "server/socket/mainRoomHandlers.js:joinLobby"
       ],
-      "notes": "The withoutName variant went with the matchmaking queue (V1_REMOVALS #2, 2026-11-11): every lobby a player can open or join is named. members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present)."
+      "notes": "The withoutName variant went with the matchmaking queue (V1_REMOVALS #2, 2026-11-11): every lobby a player can open or join is named. members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else)."
     },
     "lobbyReturn": {
       "payload": {
@@ -7616,6 +7665,9 @@
           },
           "mode": {
             "$ref": "#/$defs/gybMode"
+          },
+          "rotatePartners": {
+            "const": true
           },
           "lastGame": {
             "type": "object",
@@ -7713,7 +7765,7 @@
       "emittedFrom": [
         "server/socket/playAgain.js:openLobby"
       ],
-      "notes": "New (2026-11-16, play again; private, unsequenced, read by no shipped iOS build). Read by the web (handlers/lobbyHandlers.js -> main.js onLobbyReturn) and iOS from 1.2.2 (build 12) (LobbySocketHandler -> LobbyReturn.receive). Neither changes screen on it (owner 2026-11-16: the score screen stays exactly as it was until the player taps Return to Lobby): each remembers the lobby, follows its lobby events meanwhile, and Return shows it and sends lobbyReturnSeen (the web also joinLobby for it, which the server answers its own member with lobbyCreated). Only to a socket that sent the clientHello cap playAgain, at the end of a casual game a lobby started (never a tournament table, the ambient demo or an aborted game), in the same tick as its gameEnd and after it on that socket: the server moved it into a recreated copy of that lobby (a new lobbyId; the same name, host, settings, chat and lobby bots; nobody ready) and it is a mapped lobby member now. The lobby part is lobbyCreated's (withName) plus members / host / settings / capacity / expected, which it always carries. lastGame: the game that just ended (gameId, score and playerStats as in its gameEnd; position: this player's seat, null for a lobby extra who watched it). gameEnd is sequenced and can be held in a client's seq gate while this is not: a client applies it once it has applied gameEnd for lastGame.gameId (or after its gap timeout). Voice: the moved members' calls are kept; r_i gets voicePeerList of the moved members before it in row order (a client skips a peer it is connected to). members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present)."
+      "notes": "New (2026-11-16, play again; private, unsequenced, read by no shipped iOS build). Read by the web (handlers/lobbyHandlers.js -> main.js onLobbyReturn) and iOS from 1.2.2 (build 12) (LobbySocketHandler -> LobbyReturn.receive). Neither changes screen on it (owner 2026-11-16: the score screen stays exactly as it was until the player taps Return to Lobby): each remembers the lobby, follows its lobby events meanwhile, and Return shows it and sends lobbyReturnSeen (the web also joinLobby for it, which the server answers its own member with lobbyCreated). Only to a socket that sent the clientHello cap playAgain, at the end of a casual game a lobby started (never a tournament table, the ambient demo or an aborted game), in the same tick as its gameEnd and after it on that socket: the server moved it into a recreated copy of that lobby (a new lobbyId; the same name, host, settings, chat and lobby bots; nobody ready) and it is a mapped lobby member now. The lobby part is lobbyCreated's (withName) plus members / host / settings / capacity / expected, which it always carries. lastGame: the game that just ended (gameId, score and playerStats as in its gameEnd; position: this player's seat, null for a lobby extra who watched it). gameEnd is sequenced and can be held in a client's seq gate while this is not: a client applies it once it has applied gameEnd for lastGame.gameId (or after its gap timeout). Voice: the moved members' calls are kept; r_i gets voicePeerList of the moved members before it in row order (a client skips a peer it is connected to). members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else)."
     },
     "lobbyPlayerJoined": {
       "payload": {
@@ -7776,6 +7828,9 @@
           },
           "mode": {
             "$ref": "#/$defs/gybMode"
+          },
+          "rotatePartners": {
+            "const": true
           }
         },
         "required": [
@@ -7793,9 +7848,10 @@
         "settings",
         "capacity",
         "expected",
-        "mode"
+        "mode",
+        "rotatePartners"
       ],
-      "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present).",
+      "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else).",
       "clientReads": {
         "web": [
           "client/src/handlers/lobbyHandlers.js:registerLobbyHandlers"
@@ -7856,6 +7912,9 @@
           },
           "mode": {
             "$ref": "#/$defs/gybMode"
+          },
+          "rotatePartners": {
+            "const": true
           }
         },
         "required": [
@@ -7874,9 +7933,10 @@
         "settings",
         "capacity",
         "expected",
-        "mode"
+        "mode",
+        "rotatePartners"
       ],
-      "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). needsMorePlayers stays \"fewer than 4 members\".",
+      "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else). needsMorePlayers stays \"fewer than 4 members\".",
       "clientReads": {
         "web": [
           "client/src/handlers/lobbyHandlers.js:registerLobbyHandlers"
@@ -7969,6 +8029,9 @@
               },
               "mode": {
                 "$ref": "#/$defs/gybMode"
+              },
+              "rotatePartners": {
+                "const": true
               }
             },
             "required": [
@@ -8031,6 +8094,9 @@
               },
               "mode": {
                 "$ref": "#/$defs/gybMode"
+              },
+              "rotatePartners": {
+                "const": true
               }
             },
             "required": [
@@ -8090,6 +8156,9 @@
               },
               "mode": {
                 "$ref": "#/$defs/gybMode"
+              },
+              "rotatePartners": {
+                "const": true
               }
             },
             "required": [
@@ -8109,9 +8178,10 @@
         "settings",
         "capacity",
         "expected",
-        "mode"
+        "mode",
+        "rotatePartners"
       ],
-      "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). The neither variant also answers a setSpectatorsCanTalk (to its sender only, settings unchanged: always on since 2026-11-18) and goes back to a member whose Ready was refused because the table filled first (\"The table is full — you'll watch this game\"). reconnecting (additive, 2026-11-11; present only while a seat is held): the usernames whose lobby seat waits for its player to come back (GameManager.suspendLobbySeat, LOBBY_SEAT_GRACE_MS 30 s after a disconnect or a newer tab taking over). Every playerReadyUpdate carries it while one is held, lobbyCreated from joinLobby too; web shows \"Reconnecting…\" on those seats, iOS from 1.2.2 (build 10) too (LobbyState.applyPlayers: the list replaces the kept set, absent means none; lobbyPlayerJoined.newPlayer and a name no longer in players drop out). iOS up to 1.2.1 reads the reply as a dictionary and ignores it.",
+      "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else). The neither variant also answers a setSpectatorsCanTalk (to its sender only, settings unchanged: always on since 2026-11-18) and goes back to a member whose Ready was refused because the table filled first (\"The table is full — you'll watch this game\"). reconnecting (additive, 2026-11-11; present only while a seat is held): the usernames whose lobby seat waits for its player to come back (GameManager.suspendLobbySeat, LOBBY_SEAT_GRACE_MS 30 s after a disconnect or a newer tab taking over). Every playerReadyUpdate carries it while one is held, lobbyCreated from joinLobby too; web shows \"Reconnecting…\" on those seats, iOS from 1.2.2 (build 10) too (LobbyState.applyPlayers: the list replaces the kept set, absent means none; lobbyPlayerJoined.newPlayer and a name no longer in players drop out). iOS up to 1.2.1 reads the reply as a dictionary and ignores it.",
       "clientReads": {
         "web": [
           "client/src/handlers/lobbyHandlers.js:registerLobbyHandlers"
@@ -8227,6 +8297,9 @@
             "minItems": 2,
             "maxItems": 2
           },
+          "rotate": {
+            "const": true
+          },
           "seq": {
             "$ref": "#/$defs/seq"
           }
@@ -8242,6 +8315,7 @@
       "seq": true,
       "added": [
         "teams",
+        "rotate",
         "seq"
       ],
       "reserved": [
@@ -8261,7 +8335,7 @@
       "emittedFrom": [
         "server/socket/gameLifecycle.js:beginDraw"
       ],
-      "notes": "teams (additive 2026-11-25, optional): a tournament table with planned teams (two or more members; gameLifecycle.beginDraw), the two teams in plan order by name, bots by their persona name with isBot true; always 2 x 2. Sent at every planned table, so a client with the clientHello cap tournamentPairings shows the draw for first deal there (\"Partners are set for this round. The highest card deals first.\") with the teams under the title; the draw is honest (each player the card they picked) and decides only seats and who deals first (the highest card's team at 1 & 3, that card at 1), and one stored system gameLogEntry \"Partners this round: A & B vs C & D. The draw decides who deals first.\" follows. There is no staged draw any more: the upgrade gate lets in no iOS build without the cap (41 and later have it). A cached web tab from before 2026-11-25 ignores the key and keeps its casual \"The two highest cards are partners\" copy over the honest draw; the log line and teamsAnnounced name the real partners. Read by web from 2026-11-25 (handlers/gameHandlers.js startDraw, ui/drawCopy.js), iOS from build 41."
+      "notes": "teams (additive 2026-11-25, optional): a tournament table with planned teams (two or more members; gameLifecycle.beginDraw), the two teams in plan order by name, bots by their persona name with isBot true; always 2 x 2. Sent at every planned table, so a client with the clientHello cap tournamentPairings shows the draw for first deal there (\"Partners are set for this round. The highest card deals first.\") with the teams under the title; the draw is honest (each player the card they picked) and decides only seats and who deals first (the highest card's team at 1 & 3, that card at 1), and one stored system gameLogEntry \"Partners this round: A & B vs C & D. The draw decides who deals first.\" follows. There is no staged draw any more: the upgrade gate lets in no iOS build without the cap (41 and later have it). A cached web tab from before 2026-11-25 ignores the key and keeps its casual \"The two highest cards are partners\" copy over the honest draw; the log line and teamsAnnounced name the real partners. Read by web from 2026-11-25 (handlers/gameHandlers.js startDraw, ui/drawCopy.js), iOS from build 41. rotate (additive 2026-11-28, optional, only with teams): the teams came from a regular lobby's \"Rotate partners\" (server/socket/lobbyRotation.js), not a tournament round; the log line then reads \"Partners rotate: A & B vs C & D. The draw decides who deals first.\" The web and iOS from the build after 1.2.8 (54) word the draw \"Partners rotate each game. The highest card deals first.\"; shipped iOS builds (41 to 54) ignore the key and show the planned teams with their tournament words (\"Partners are set for this round.\"), the right partners. Only sent when every human at the table sent the cap tournamentPairings (else that game is an ordinary draw)."
     },
     "youDrew": {
       "payload": {

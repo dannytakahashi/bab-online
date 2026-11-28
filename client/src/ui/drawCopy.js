@@ -23,17 +23,34 @@ export const PLANNED = Object.freeze({
   rules: 'Partners are set for this round. The highest card deals first.',
 });
 
+/**
+ * A regular lobby's draw with "Rotate partners" on (2026-11-28;
+ * startDraw.rotate): the lobby set this game's partners, the draw is for
+ * first deal. Its rule is never longer than PLANNED's, whose words size
+ * the layout's box (computeTableLayout).
+ */
+export const ROTATED = Object.freeze({
+  title: 'Draw for First Deal',
+  rules: 'Partners rotate each game. The highest card deals first.',
+});
+
 /** The prompt under the deck. */
 export const PROMPT = 'Click a card to draw';
 
-/** The draw's title: `planned` (the table has teams) or the casual one. */
+/** The words for `planned`: 'rotate' (Rotate partners), truthy (a tournament round's teams) or the casual draw. */
+function wordsOf(planned) {
+  if (planned === 'rotate') return ROTATED;
+  return planned ? PLANNED : CASUAL;
+}
+
+/** The draw's title: `planned` (the table has teams; 'rotate': the lobby rotated them) or the casual one. */
 export function title(planned) {
-  return planned ? PLANNED.title : CASUAL.title;
+  return wordsOf(planned).title;
 }
 
 /** The rule under the title. */
 export function rules(planned) {
-  return planned ? PLANNED.rules : CASUAL.rules;
+  return wordsOf(planned).rules;
 }
 
 const nameOf = (p) => String(p?.username ?? '').trim() || 'Player';

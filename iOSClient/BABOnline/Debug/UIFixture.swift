@@ -16,6 +16,8 @@ import SpriteKit
 /// hand / score / watchers), `game-lobby-reconnecting` (a held seat's "Reconnecting…"),
 /// `tournament-deadline` (between rounds past the ready deadline, me the host: "Start with
 /// ready players", "Sitting out"; `-uiHost <name>` makes another member the host),
+/// `-uiRotate YES` gives `game-lobby-family` Rotate partners on, and the host's switch there is
+/// answered as the server does (`emulateRotate`, "fixture.sent" `setRotatePartners:<on>`),
 /// `tournament-results` (the final lobby, TournamentFinalView, with every round and the round markers;
 /// `-uiPlainResults YES`: no markers, as an older server). `-uiInfoToast "<message>"` raises
 /// the neutral toast (a new host, a cancelled tournament) and `-uiVoicePanel YES` opens the
@@ -501,6 +503,10 @@ enum UIFixture {
              SocketEvents.Client.cancelTournament, SocketEvents.Client.leaveTournament:
             guard let sent = tournamentActionSent(event) else { return }
             message = sent
+        case SocketEvents.Client.setRotatePartners:
+            // the host's Rotate partners switch: answered as the server does (emulateRotate)
+            message = "setRotatePartners:\(data["on"] as? Bool == true)"
+            emulateRotate(data)
         case SocketEvents.Client.setSpectatorsCanTalk:
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
@@ -516,6 +522,18 @@ enum UIFixture {
 
     /// `game-lobby-bots`' lobby (no server in fixture mode).
     private static weak var fixtureLobby: LobbyState?
+    /// `game-lobby-family`'s last lobby payload (the Rotate partners answer re-sends it).
+    private static var familyWire: [String: Any]?
+
+    /// The server's answer to the host's setRotatePartners in `game-lobby-family`
+    /// (lobbyRotation.setRotatePartners): the lobby's list a moment later, with
+    /// `rotatePartners: true` while on (absent: off).
+    private static func emulateRotate(_ data: [String: Any]) {
+        guard name == "game-lobby-family", var wire = familyWire, let lobby = fixtureLobby else { return }
+        if data["on"] as? Bool == true { wire["rotatePartners"] = true } else { wire.removeValue(forKey: "rotatePartners") }
+        familyWire = wire
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { lobby.applyPlayers(from: wire, namesHeldSeats: true) }
+    }
 
     /// The server's answer to removeBot / addBot in `game-lobby-bots`, as GameManager makes it
     /// (server PR #248): removeBotFromLobby takes the bot out and unreadies only the remaining
@@ -564,12 +582,16 @@ enum UIFixture {
     /// fay & gus vs 🤖 Mike & eve in plan order (draw-teams' teamsAnnounced; draw-long's long
     /// names for eve and gus).
     static let drawTeams: Bool = isActive && UserDefaults.standard.bool(forKey: "uiDrawTeams")
+    /// `-uiDrawRotate YES` (with `-uiDrawTeams`): the planned teams carry draw.rotate (Rotate partners).
+    static let drawRotate: Bool = isActive && UserDefaults.standard.bool(forKey: "uiDrawRotate")
 
     private static func editDrawTeams(_ name: String, _ snap: inout [String: Any]) {
         guard var draw = snap["draw"] as? [String: Any] else { return }
         let (third, fourth) = name == "draw-long" ? ("JoAnn Jameson", "Christopher Johnson1") : ("eve", "gus")
         let p = { (u: String, bot: Bool) -> [String: Any] in ["username": u, "isBot": bot] }
         draw["teams"] = [[p("fay", false), p(fourth, false)], [p("🤖 Mike", true), p(third, false)]]
+        // -uiDrawRotate YES: a regular lobby's "Rotate partners" set them (draw.rotate)
+        if drawRotate { draw["rotate"] = true }
         snap["draw"] = draw
     }
     static var holdsTeams: Bool { name == "draw-teams" }
@@ -716,10 +738,14 @@ enum UIFixture {
             }
             lobby.lobbyId = "l1"
             lobby.lobbyName = "Family night"
-            lobby.applyPlayers(from: [
+            // `-uiRotate YES`: the host has Rotate partners on (rotatePartners: true)
+            var wire: [String: Any] = [
                 "lobbyId": "l1", "players": Array(members.prefix(4)).map { $0.filter { $0.key != "playing" } },
                 "members": members, "host": host, "settings": ["spectatorsCanTalk": true], "capacity": 8,
-            ], namesHeldSeats: true)
+            ]
+            if UserDefaults.standard.bool(forKey: "uiRotate") { wire["rotatePartners"] = true }
+            familyWire = wire
+            lobby.applyPlayers(from: wire, namesHeldSeats: true)
             lobby.messages = chat
             fixtureLobby = lobby
             appState.screen = .gameLobby

@@ -26,15 +26,22 @@ enum WirePayload {
     /// draw then decides only the seats and who deals first (DrawCopy). Lenient: a malformed or
     /// partial `teams` is nil (the draw shows as a casual one), never a decode failure, so every
     /// `{start: true}` recording replays as before.
+    /// `rotate` (2026-11-28): true when a regular lobby's "Rotate partners" set the teams, not a
+    /// tournament round (only with teams; DrawCopy.rotated words the draw).
     struct StartDraw: Decodable, Equatable {
         var teams: [[TableSnapshot.PlannedTeamPlayer]]?
+        var rotate = false
 
-        init(teams: [[TableSnapshot.PlannedTeamPlayer]]?) { self.teams = PlannedTeams.valid(teams) }
+        init(teams: [[TableSnapshot.PlannedTeamPlayer]]?, rotate: Bool = false) {
+            self.teams = PlannedTeams.valid(teams)
+            self.rotate = self.teams != nil && rotate
+        }
 
-        private enum CodingKeys: String, CodingKey { case teams }
+        private enum CodingKeys: String, CodingKey { case teams, rotate }
         init(from decoder: Decoder) throws {
             let c = try? decoder.container(keyedBy: CodingKeys.self)
             teams = PlannedTeams.valid(c.flatMap { try? $0.decodeIfPresent([[TableSnapshot.PlannedTeamPlayer]].self, forKey: .teams) })
+            rotate = teams != nil && (c.flatMap { try? $0.decodeIfPresent(Bool.self, forKey: .rotate) } ?? false) == true
         }
     }
 

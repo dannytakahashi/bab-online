@@ -70,8 +70,8 @@ export class DrawManager {
    * username, so the HUD says the draw is for first deal and names the
    * teams, mine first; none at a casual table.
    */
-  _teams(teams = this.state.draw?.teams) {
-    return { teams: teams || null, me: this.state.username || null };
+  _teams(teams = this.state.draw?.teams, rotate = this.state.draw?.rotate) {
+    return { teams: teams || null, rotate: !!teams && rotate === true, me: this.state.username || null };
   }
 
   /** The table layout this manager draws with (its `draw` and `teams` parts). */
@@ -120,7 +120,7 @@ export class DrawManager {
     const L = this.layout();
     const done = this._spectator || !!draw.hasDrawn || draw.viewerDrawOrder !== null;
     applyHudLayout(L);
-    showDrawHud({ spectator: this._spectator, onDraw: () => this.drawByKey(), ...drawHudOpts(L), ...this._teams(draw.teams) });
+    showDrawHud({ spectator: this._spectator, onDraw: () => this.drawByKey(), ...drawHudOpts(L), ...this._teams(draw.teams, draw.rotate) });
     if (done && !this._spectator) endMyDraw();
     const left = Math.max(0, 54 - draw.drawn.length);
     for (let i = 0; i < left; i++) this._addDeckCard(L, i, { flyIn: false, pickable: !done });

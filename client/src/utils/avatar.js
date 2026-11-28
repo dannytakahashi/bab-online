@@ -242,8 +242,12 @@ export function foldAvatarPayload(event, data) {
  * Cloudflare SFU protocol, so with the server flag VOICE_SFU=tournament its
  * tournament lobby voice room is an SFU room (a server with the flag off
  * ignores the cap: the mesh as before).
+ * And rotatePartners (2026-11-28, ui/screens/GameLobby.js): this page shows
+ * the game lobby's "Rotate partners" switch, so the option stays on when
+ * the host role lands here (the server turns it off under a host without
+ * the switch: socket/lobbyRotation.js settleHost).
  */
-const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice'];
+const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners'];
 
 export function clientHello(version, build, capable = true) {
   return {
