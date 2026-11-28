@@ -139,10 +139,10 @@ struct LeaderboardView: View {
         !e.isPopulation && !authState.username.isEmpty && e.username == authState.username
     }
 
-    /// What a tap on the row's avatar does: open that player's profile; nil for the population
-    /// row and my own (my profile is in the Account sheet), or with no profile host.
+    /// What a tap on the row's avatar does: open that player's profile (my own row: mine, as
+    /// others see it); nil for the population row, or with no profile host.
     private func profileOpener(_ e: LeaderboardEntry) -> (() -> Void)? {
-        guard e.offersProfile(me: authState.username), let viewProfile else { return nil }
+        guard e.offersProfile, let viewProfile else { return nil }
         return { viewProfile(e.username) }
     }
 

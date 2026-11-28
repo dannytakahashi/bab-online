@@ -23,9 +23,10 @@ struct LeaderboardEntry: Identifiable, Equatable {
     let isPopulation: Bool
 
     /// Whether a tap on this row's avatar opens the player's profile (owner 2026-11-27): any
-    /// player's row but my own (my profile is in the Account sheet) and never the population row.
-    func offersProfile(me: String) -> Bool {
-        !isPopulation && !username.isEmpty && username != me
+    /// player's row, my own included (owner 2026-11-28: the profile others see of me, without
+    /// Report or Block), and never the population row.
+    var offersProfile: Bool {
+        !isPopulation && !username.isEmpty
     }
 
     /// 1-based rank of the row at `index`, counting only player rows (the

@@ -398,9 +398,13 @@ final class PlayerSearchState: ObservableObject {
         /// row is online) and the `online.<name>` identifier.
         var inOnlineList = false
         let isOnline: Bool
-        /// My own name is just my name (my profile lives in the Account sheet).
+        /// My own name: marked "You", and it opens my own profile as others see it (owner
+        /// 2026-11-28), with no Report or Block.
         let isMe: Bool
         var id: String { username }
+
+        /// VoiceOver's hint on the row's button.
+        var profileHint: String { isMe ? "Opens your profile" : "Opens their profile" }
 
         /// VoiceOver: "kim, online".
         var spokenLabel: String {

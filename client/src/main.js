@@ -2642,7 +2642,7 @@ function initializeApp() {
     onPlayerProfileReceived: (profile, scope, badges) => {
       if (isStaleScopeReply(scope)) return;
       if (updatePlayerProfileStats(profile, scope)) return;
-      showPlayerProfilePage(profile, socket, { isBlocked: isUserBlocked(profile.username), scope: scope ?? getStatsScope(), badges });
+      showPlayerProfilePage(profile, socket, { isBlocked: isUserBlocked(profile.username), scope: scope ?? getStatsScope(), badges, me: gameState.username });
     },
     // Badges just earned (after a game's stats are written, so over the
     // score screen): one toast with their pictures and names; the profile
