@@ -2321,19 +2321,35 @@ class GameState {
      * playerBid handler and BotController.processBotBid both bid through
      * here, so their checks cannot drift. The caller logs, broadcasts and
      * advances the turn.
+     * @param {{auto?: boolean}} [opts] - auto: the server bids for the seat
+     *   (the bid clock's timeout), so no /help badge counts it (badges.noteBid)
      * @returns {{ok: true, bid: string} | {ok: false, reason: 'not_your_turn'|'already_bid'|'invalid_bid', bid?: string}}
      *   reason is the actionRejected reason
      */
-    applyBid(position, bid) {
+    applyBid(position, bid, { auto = false } = {}) {
         // Before the deal currentTurn holds the constructor default
         if (this._stage !== Phase.BIDDING || position !== this.currentTurn || this._suspended) return { ok: false, reason: 'not_your_turn' };
         if (this.playerBids[position - 1] != null) return { ok: false, reason: 'already_bid' };
         const bidStr = String(bid).toUpperCase();
         if (!this.isBidLegal(bidStr)) return { ok: false, reason: 'invalid_bid', bid: bidStr };
+        // The decision's key before the bid moves it (a /help suggestion was for it)
+        const key = this.turnKey();
         this.recordBid(position, bidStr);
         // Badges: only a bid the seat's human made counts (game/badges.js)
-        noteBadgeBid(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN);
+        noteBadgeBid(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN,
+            { key, tutorial: this._tutorialRecordOn(position), auto, bid: bidStr });
         return { ok: true, bid: bidStr };
+    }
+
+    /**
+     * Is the tutorial on in seat `position`'s record, its owner's own
+     * (assistState; assistHandlers.tutorialRecordOn reads the same)? Graduate
+     * needs it on at every bid and card of the seat (game/badges.js).
+     */
+    _tutorialRecordOn(position) {
+        const a = this.assist?.[position];
+        const owner = this.seats[position]?.ownerUsername;
+        return !!a && !!owner && a.tutorial === true && a.user === owner;
     }
 
     /** The open trick as rules.isLegalPlay reads it, for the seat at `position`. */
@@ -2396,6 +2412,8 @@ class GameState {
             return check;
         }
         if (!this.removeCardFromHand(socketId, card)) return { ok: false, reason: 'invalid_play', error: 'Card not in hand' };
+        // The decision's key before the card moves it (a /help suggestion was for it)
+        const key = this.turnKey();
 
         if (this.playedCardsIndex === 0) {
             this.leadCard = card;
@@ -2405,7 +2423,8 @@ class GameState {
         this.playedCardsIndex++;
         this.cardIndex++;
         // Badges: only a card the seat's human played counts (game/badges.js)
-        noteBadgePlay(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN);
+        noteBadgePlay(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN,
+            { key, tutorial: this._tutorialRecordOn(position), card: { suit: card.suit, rank: card.rank } });
         if (card.suit === this.trump.suit || card.suit === 'joker') {
             this.isTrumpBroken = true;
         }

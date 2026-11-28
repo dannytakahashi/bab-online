@@ -11,7 +11,9 @@
  * `statsDeltas.badges {<pos>: [ids]}` and `statsDeltas.overtrumped
  * {<pos>: n}` (profileHandlers.buildGameEndRecord; only for seats whose
  * stats go to the human bucket, so a bot game or a /help-assisted win
- * carries none). awardForRecord, run after the stats of that record are
+ * carries none, except the any-bucket badges, badges.ANY_BUCKET_BADGES:
+ * Graduate, owner 2026-11-28, which a seat in any bucket earns; such a
+ * seat gets only those, never a lifetime badge). awardForRecord, run after the stats of that record are
  * applied and BEFORE its statsPending is cleared (applyPendingStats keeps
  * a player's pending entry while their award has not gone through, so the
  * boot sweep, resumePendingGameStats, finishes it: a badge earned in a game
@@ -44,7 +46,7 @@
 const gameManager = require('../game/GameManager');
 const { authLogger } = require('../utils/logger');
 const { hasCap } = require('./clientInfo');
-const { BADGE_IDS, LIMITS, isBadgeId, partnerOf, publicBadge, recordSeatCounts } = require('../game/badges');
+const { BADGE_IDS, LIMITS, isBadgeId, anyBucket, partnerOf, publicBadge, recordSeatCounts } = require('../game/badges');
 const { DELETED_NAME } = require('../admin/nameHold');
 
 const BADGES_CAP = 'badges';
@@ -168,7 +170,12 @@ async function awardRecord(record, { users, gameRecords, retry = once }) {
     const done = new Set();
     for (const [posKey, username] of Object.entries(sd.names)) {
         const position = Number(posKey);
-        if (!isName(username) || done.has(username) || !humanSeat(sd, posKey)) continue;
+        if (!isName(username) || done.has(username)) continue;
+        // A seat outside the human bucket earns only the any-bucket badges
+        // of its record (Graduate), never a lifetime one
+        const human = humanSeat(sd, posKey);
+        const fromRecord = isPlainObject(sd.badges) && Array.isArray(sd.badges[posKey]) ? sd.badges[posKey] : [];
+        if (!human && !fromRecord.some(anyBucket)) continue;
         done.add(username);
         try {
             const doc = await retry('badgeRead', () => users.findOne(
@@ -176,9 +183,9 @@ async function awardRecord(record, { users, gameRecords, retry = once }) {
                 { projection: { 'stats.gamesPlayed': 1, badgeProgress: 1, badges: 1 } }
             ));
             if (!doc) continue;
-            const fromGame = isPlainObject(sd.badges) && Array.isArray(sd.badges[posKey]) ? sd.badges[posKey] : [];
+            const fromGame = human ? fromRecord : fromRecord.filter(anyBucket);
             const partner = sd.names[partnerOf(position)];
-            const lifetime = await lifetimeBadges(doc, username, partner, gameRecords, retry);
+            const lifetime = human ? await lifetimeBadges(doc, username, partner, gameRecords, retry) : [];
             const has = new Set((Array.isArray(doc.badges) ? doc.badges : []).map((b) => b?.id));
             const wanted = [...fromGame, ...lifetime].filter((id) => !has.has(id));
             if (wanted.length === 0) continue;

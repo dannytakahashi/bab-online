@@ -178,3 +178,37 @@ test('the marks survive a codec round trip mid-hand (deploy survival)', async ()
     expect(doc.state.badgeTrack.byPos[1]).toMatchObject({ hb: 1 });
     expect(badges.normalizeTrack(doc.state.badgeTrack)).toEqual(badges.normalizeTrack(t.game.badgeTrack));
 });
+
+test('a pending /help suggestion survives the deploy hand-off (codec round trip) and is settled by the restored game', async () => {
+    const t = setup();
+    chat(t, 1, '/help');
+    const sg = t.game.badgeTrack.byPos[1].sg;
+    expect(sg).toMatchObject({ key: t.game.turnKey(), bid: expect.any(String) });
+    const doc = JSON.parse(JSON.stringify(codec.serialize(t.game, { tournamentId: null, getBot: () => null })));
+    expect(doc.state.badgeTrack.byPos[1].sg).toEqual(sg);
+    expect(doc.state.badgeTrack.marks).toBe(1);
+    const restored = codec.hydrate(doc).game;
+    try {
+        expect(restored.badgeTrack.byPos[1].sg).toEqual(sg);
+        expect(restored.turnKey()).toBe(sg.key);
+        // the human bids the suggestion on the restored table: Teacher's Pet
+        expect(restored.applyBid(1, sg.bid).ok).toBe(true);
+        expect(restored.badgeTrack.byPos[1]).toMatchObject({ pet: 1, contra: 0, sg: null });
+    } finally {
+        restored.freeze();
+    }
+});
+
+test('a doc saved by the release before (no marks, no suggestion) restores with neither: under-awards, never wrongly', () => {
+    const t = setup();
+    const doc = JSON.parse(JSON.stringify(codec.serialize(t.game, { tournamentId: null, getBot: () => null })));
+    delete doc.state.badgeTrack.marks;
+    for (const p of [1, 2, 3, 4]) for (const k of ['mv', 'bot', 'untut', 'pet', 'contra', 'sg']) delete doc.state.badgeTrack.byPos[p][k];
+    const restored = codec.hydrate(doc).game;
+    try {
+        expect(restored.badgeTrack.marks).toBe(0);
+        expect(restored.badgeTrack.byPos[1]).toMatchObject({ mv: 0, bot: 1, untut: 1, pet: 0, contra: 0, sg: null });
+    } finally {
+        restored.freeze();
+    }
+});

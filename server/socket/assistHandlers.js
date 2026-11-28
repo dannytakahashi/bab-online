@@ -97,6 +97,7 @@ const curriculum = require('../game/assist/curriculum');
 const { ASSIST_FREE_HELP, defaultAssistSeat, isAssistedSeat, usedTutorial, isFreeHelpGame, isBotStatsGame, seatOutcome, assistTally } = require('../game/assistState');
 const { HAND_PROGRESSION } = require('../game/rules');
 const persistHooks = require('../game/persist/hooks');
+const badges = require('../game/badges');
 const rateLimiter = require('./rateLimiter');
 const { socketHasCap } = require('./clientInfo');
 const { gameLogger } = require('../utils/logger');
@@ -364,6 +365,20 @@ function computeAnswer(game, pos) {
     }
 }
 
+/**
+ * Keep /help's suggestion for the seat's open decision in the badge tracker
+ * (saved with the game: a deploy hand-off keeps it). Never throws into the
+ * reply: a failure only loses this decision's help badge.
+ */
+function noteSuggestion(game, pos, key, decision) {
+    try {
+        const suggest = decision.kind === 'bid' ? { bid: decision.bid } : { card: decision.card && { suit: decision.card.suit, rank: decision.card.rank } };
+        if (badges.noteHelpSuggestion(game.badgeTrack, pos, key, suggest)) persistHooks.gameChanged(game);
+    } catch (err) {
+        gameLogger.warn('/help badge note failed', { gameId: game.gameId, position: pos, error: err && err.message });
+    }
+}
+
 /** The seat's own record, reset first when it belongs to someone else (the defensive reset). */
 function ownRecord(game, pos) {
     const owner = game.seat(pos).ownerUsername;
@@ -444,6 +459,12 @@ function help(socket, io, game, pos) {
     // The seat's over-the-shoulder watchers (cap shoulderView): the same
     // answer with watched: pos, without the asker's note
     shoulderView().mirrorHint(io, game, pos, hint);
+
+    // Badges (Teacher's Pet / Contrarian, owner 2026-11-28): this decision's
+    // suggestion, settled by the seat's next bid or card (GameState.applyBid
+    // / applyPlay -> badges.noteBid / notePlay). A forced move has no choice
+    // to take or ignore, so it notes nothing
+    if (!forced) noteSuggestion(game, pos, key, answer.decision);
 
     // Notice (counted uses only)
     if (counted) {
@@ -733,6 +754,9 @@ function turnOff(io, game, pos, sid) {
     const wasAuto = a.auto;
     a.tutorial = false;
     a.auto = false;
+    // Graduate is gone for the game, even if it goes back on before the
+    // seat's next move (persisted with the room line below)
+    badges.noteTutorialOff(game.badgeTrack, pos);
     sendStatus(io, game, sid, pos, TEXT.tutorialOff, 'tutorial');
     roomLine(io, game, TEXT.tutorialOffNotice(owner), { tutorial: { position: pos, on: false } });
     sendAssistState(io, game, pos);

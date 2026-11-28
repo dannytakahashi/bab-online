@@ -127,6 +127,29 @@ EMBLEMS.update({
   <g transform="translate(48 30) scale(0.8) translate(-48 -30)" fill="{GREY}" stroke="{GREY_D}" stroke-width="2.75" stroke-linejoin="round"><path d="M58,24 Q72,23 75,36 Q68,30 58,35 Z"/>
   <rect x="35" y="23" width="25" height="13" rx="2"/><rect x="28" y="21" width="8" height="17" rx="2"/></g></g>''',
 })
+
+# The help and tutorial badges and Faultless (owner 2026-11-28; drawn as plain SVG, kept as written)
+EMBLEMS.update({
+ 'graduate': '''<path d="M31,46 V60 Q48,70 65,60 V46 L48,54 Z" fill="#2a2e32" stroke="#1c1f22" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M48,25 L80,39 L48,53 L16,39 Z" fill="#3a4045" stroke="#1c1f22" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M48,39 L71,45 V60" fill="none" stroke="#fffdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M68,59 H74 L76,70 H66 Z" fill="#35b36a" stroke="#1f7a45" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="48" cy="39" r="3" fill="#fffdf8" stroke="#1c1f22" stroke-width="1.2"/>''',
+ 'teachers-pet': '''<path d="M48,37 C41,29 25,31 25,49 C25,65 37,77 48,72 C59,77 71,65 71,49 C71,31 55,29 48,37 Z" fill="#e0483e" stroke="#8e2219" stroke-width="2.25" stroke-linejoin="round"/>
+  <path d="M33,47 C33,41 37,38 41,38" fill="none" stroke="#fffdf8" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85"/>
+  <path d="M48,37 Q47,29 51,23" fill="none" stroke="#5a3413" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M51,29 Q59,19 68,24 Q60,33 51,29 Z" fill="#35b36a" stroke="#1f7a45" stroke-width="1.6" stroke-linejoin="round"/>''',
+ 'contrarian': '''
+<path d="M25,33 H45 M38,26 L45,33 L38,40" fill="none" stroke="#6b7278" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M51,33 H71 M64,26 L71,33 L64,40" fill="none" stroke="#6b7278" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M65,48 H31 M38,41 L31,48 L38,55" fill="none" stroke="#e0483e" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M25,63 H45 M38,56 L45,63 L38,70" fill="none" stroke="#6b7278" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M51,63 H71 M64,56 L71,63 L64,70" fill="none" stroke="#6b7278" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+''',
+ 'faultless': '''<path d="M48,21 L71,29 V47 C71,61 61,70 48,76 C35,70 25,61 25,47 V29 Z" fill="#fffdf8" stroke="#4e555a" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M48,27 L65,33 V47 C65,58 58,65 48,70 Z" fill="#e9eef0"/>
+  <path d="M36,48 L45,57 L61,39" fill="none" stroke="#35b36a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>''',
+})
 def svg(key, attrs=''):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" {attrs}>'
             f'<circle cx="48" cy="48" r="46" fill="{RIM}"/><circle cx="48" cy="48" r="42" fill="{GOLD}"/>'
