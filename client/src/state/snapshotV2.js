@@ -254,6 +254,11 @@ export function parseSnapshotV2(raw, { strict = false } = {}) {
       delete copy.draw.teams;
     }
   }
+  // draw.rotate (2026-11-28): the teams came from the lobby's "Rotate
+  // partners"; only with teams, and only true
+  if (copy.draw && 'rotate' in copy.draw) {
+    if (copy.draw.rotate !== true || !copy.draw.teams) delete copy.draw.rotate;
+  }
   // viewer.assist (2026-11-19): the viewer's own /help count {uses,
   // freeUses, assisted}, a seat owner's only; malformed: dropped with a warning
   if (copy.viewer && copy.viewer.assist !== undefined) {

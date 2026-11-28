@@ -119,7 +119,7 @@ struct DrawPhaseView: View {
 
     private var header: some View {
         VStack(spacing: Theme.Space.s2) {
-            Text(DrawCopy.title(planned: plannedTeams != nil))
+            Text(DrawCopy.title(planned: plannedTeams != nil, rotated: gameState.drawRotatesPartners))
                 .themeFont(Theme.TypeScale.xxl, weight: Theme.Weight.bold, design: .rounded, relativeTo: .title)
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -132,7 +132,7 @@ struct DrawPhaseView: View {
                     .drawProbe("plannedTeams")
             }
             // Get Your Bid: no partners, the highest card deals (the web's DRAW_TEXT_SOLO)
-            Text(gameState.isGyb ? GybRules.drawRules : DrawCopy.rules(planned: plannedTeams != nil))
+            Text(gameState.isGyb ? GybRules.drawRules : DrawCopy.rules(planned: plannedTeams != nil, rotated: gameState.drawRotatesPartners))
                 .themeFont(Theme.TypeScale.sm, relativeTo: .subheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .drawProbe("rules")

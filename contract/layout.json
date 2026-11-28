@@ -39,6 +39,7 @@
           "removeBot",
           "setSpectatorsCanTalk",
           "releaseLobbyHold",
+          "setRotatePartners",
           "lobbyReturnSeen"
         ]
       },
@@ -376,6 +377,7 @@
           "playerUnready",
           "setSpectatorsCanTalk",
           "releaseLobbyHold",
+          "setRotatePartners",
           "lobbyReturnSeen"
         ]
       },

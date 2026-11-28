@@ -29,6 +29,8 @@ const { getClientIp } = require('../utils/clientIp');
 const { noteConnection } = require('../utils/connectionStats');
 
 function setupSocketHandlers(io) {
+    // Rotate partners: the host's app must show the switch (lobbyRotation.settleHost)
+    require('./lobbyRotation').attach(io);
     io.on('connection', (socket) => {
         socketLogger.debug('Player connected', { socketId: socket.id });
         // Deploy measurement (docs/claude/server-infra.md, Deploys): when
@@ -293,6 +295,10 @@ function setupSocketHandlers(io) {
         // "Don't wait for <name>": a play-again lobby's host releases a held place
         socket.on('releaseLobbyHold', (data) =>
             asyncHandler('releaseLobbyHold', require('./playAgain').releaseLobbyHold)(socket, io, data)
+        );
+        // "Rotate partners": the lobby host's option (lobbyRotation.js)
+        socket.on('setRotatePartners', (data) =>
+            syncHandler('setRotatePartners', require('./lobbyRotation').setRotatePartners)(socket, io, data)
         );
         // Play again: the client left the last game's results for the lobby
         // lobbyReturn kept for it (Return to Lobby); no reply

@@ -494,6 +494,11 @@ const defs = {
     // a member gets voice, and nobody there is ever a mesh peer
     // (docs/claude/voice.md "SFU voice (server)")
     clientCapSfuVoice: konst('sfuVoice'),
+    // Another, its own const (2026-11-28, Rotate partners): the client shows
+    // the game lobby's "Rotate partners" switch; when the host role lands
+    // on a connected member without it, the option turns off (that host
+    // could neither see nor change it; socket/lobbyRotation.js settleHost)
+    clientCapRotatePartners: konst('rotatePartners'),
     // ---------- Cloudflare SFU voice (2026-11-26; server/voice/sfu/) ----------
     // Ids as Cloudflare hands them out (session ids 64 hex chars live, mids decimal)
     sfuSessionId: str({ pattern: '^[A-Za-z0-9_-]{1,128}$' }),
@@ -767,7 +772,10 @@ const defs = {
         // by name (startDraw.teams), present from its startDraw until the
         // deal; always 2 x 2 complete entries
         teams: arr(arr(ref('plannedTeamPlayer'), { minItems: 2, maxItems: 2 }), { minItems: 2, maxItems: 2 }),
-    }, { optional: ['teams'] }),
+        // additive 2026-11-28, optional: true when those teams came from a
+        // lobby's "Rotate partners" (startDraw.rotate), not a tournament round
+        rotate: bool(),
+    }, { optional: ['teams', 'rotate'] }),
     tournamentV2: obj({
         tournamentId: str(),
         name: str(),

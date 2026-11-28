@@ -29,6 +29,7 @@ export const CLIENT_EVENTS = {
   REMOVE_BOT: 'removeBot',
   SET_SPECTATORS_CAN_TALK: 'setSpectatorsCanTalk',
   RELEASE_LOBBY_HOLD: 'releaseLobbyHold',
+  SET_ROTATE_PARTNERS: 'setRotatePartners',
   LOBBY_RETURN_SEEN: 'lobbyReturnSeen',
 
   // Game

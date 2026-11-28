@@ -13,6 +13,13 @@ describe('drawCopy (iOS DrawCopy.swift reads this file for its parity test)', ()
     expect(drawCopy.PROMPT).toBe('Click a card to draw');
   });
 
+  it('Rotate partners (2026-11-28): its own rule, never longer than the first-deal rule the layout sizes', () => {
+    expect([drawCopy.title('rotate'), drawCopy.rules('rotate')]).toEqual(['Draw for First Deal', 'Partners rotate each game. The highest card deals first.']);
+    expect(drawCopy.ROTATED.rules.length).toBeLessThanOrEqual(drawCopy.PLANNED.rules.length);
+    expect(drawCopy.ROTATED.title.length).toBeLessThanOrEqual(drawCopy.PLANNED.title.length);
+    expect(drawCopy.rules('rotate')).not.toMatch(/round|Team [12]/);
+  });
+
   it('teamsLine: my team first with me as You; a spectator in plan order; bots by persona', () => {
     expect(drawCopy.teamsLine(T, 'danny')).toBe('You & hannah vs clara & 🤖 Mary');
     expect(drawCopy.teamsLine(T, 'clara')).toBe('You & 🤖 Mary vs hannah & danny');

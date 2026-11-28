@@ -499,6 +499,9 @@ async function handleDrawComplete(io, game) {
     const takeovers = [];
     // (a tournament table's planned teams: GameState.drawPositions)
     const positions = game.drawPositions();
+    // Rotate partners: this game's teams join its lobby's history (a
+    // lobby-born base game only; lobbyRotation.recordGame)
+    require('./lobbyRotation').recordGame(game, positions, entrants);
     for (let i = 0; i < game.drawIDs.length; i++) {
         const playerId = game.drawIDs[i];
         // (GameState.drawPositions: Get Your Bid's three seats in draw
@@ -697,6 +700,8 @@ async function handleDrawComplete(io, game) {
     game.deck = null;
     game.drawTeams = null;
     game.drawTeamsWire = null;
+    game.drawRotate = false;
+    game.drawRotateSkipped = null;
 
     // Notify main room that a new in-progress game is available to spectate
     emitLobbiesUpdated(io);

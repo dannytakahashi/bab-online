@@ -31,6 +31,9 @@ struct DrawState: Equatable {
     /// draw.teams; 2 x 2, plan order), shown before the draw: the draw is then for first deal
     /// only (DrawCopy). nil at a casual table.
     var plannedTeams: [[TableSnapshot.PlannedTeamPlayer]]?
+    /// Those teams came from a regular lobby's "Rotate partners" (startDraw.rotate, snapshot
+    /// draw.rotate; 2026-11-28), not a tournament round: DrawCopy.rotated words the draw.
+    var rotatesPartners = false
 }
 
 struct TeamPair: Equatable {

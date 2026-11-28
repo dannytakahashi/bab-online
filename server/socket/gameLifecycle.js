@@ -208,17 +208,29 @@ function beginDraw(io, game, { announce = true } = {}) {
     if (game.drawTeams) {
         const legacy = legacyAudience(io, game);
         game.drawTeamsWire = plannedTeamsWire(game);
-        payload = { start: true, teams: game.drawTeamsWire };
-        socketLogger.info('Tournament draw', {
+        // rotate (additive 2026-11-28): a lobby's "Rotate partners" set
+        // these teams, not a tournament round (socket/lobbyRotation.js)
+        payload = { start: true, teams: game.drawTeamsWire, ...(game.drawRotate ? { rotate: true } : {}) };
+        socketLogger.info(game.drawRotate ? 'Rotated draw' : 'Tournament draw', {
             gameId: game.gameId, mode: 'firstDeal',
             legacyHumans: legacy.humans, legacySpectators: legacy.spectators,
         });
     }
     if (announce) game.broadcast(io, 'startDraw', payload);
     if (game.drawTeams && announce) {
-        const line = `Partners this round: ${teamsText(game.drawTeamsWire)}. The draw decides who deals first.`;
+        const line = game.drawRotate
+            ? `Partners rotate: ${teamsText(game.drawTeamsWire)}. The draw decides who deals first.`
+            : `Partners this round: ${teamsText(game.drawTeamsWire)}. The draw decides who deals first.`;
         game.addLogEntry(line, null, 'system');
         game.broadcast(io, 'gameLogEntry', { message: line, type: 'system' });
+    } else if (announce && game.drawRotateSkipped) {
+        // Rotate partners is on, but an app at the table cannot show planned
+        // teams: an ordinary draw, and the room is told why
+        const line = require('./lobbyRotation').skippedLine(game.drawRotateSkipped);
+        if (line) {
+            game.addLogEntry(line, null, 'system');
+            game.broadcast(io, 'gameLogEntry', { message: line, type: 'system' });
+        }
     }
 
     // The draw ends within DRAW_WATCHDOG_MS whatever the sockets do

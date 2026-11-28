@@ -91,9 +91,13 @@ enum ClientHello {
     /// `getYourBid` (iOS 1.2.7 (42); `GybRules.cap`, $defs.clientCapGetYourBid): this build shows
     /// a Get Your Bid lobby and its three-seat table, so the server lists, seats and shows them
     /// and sends the additive `mode` / `gyb` keys (State/Table/GetYourBid.swift).
+    /// `rotatePartners` (the build after 1.2.8 (54); `RotatePartnersCopy.cap`,
+    /// $defs.clientCapRotatePartners): this build shows the game lobby's "Rotate partners" switch,
+    /// so the option stays on when the host role lands here (the server turns it off under a host
+    /// without the switch: server/socket/lobbyRotation.js settleHost).
     static let caps = ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", ShoulderRules.cap,
                        TournamentVoice.cap, TournamentPairingRules.cap, TournamentVoice.statusCap, Badges.cap, CutForABuck.cap,
-                       GybRules.cap]
+                       GybRules.cap, RotatePartnersCopy.cap]
 
     static func payload(version: String = AppInfo.version, build: String = AppInfo.build) -> [String: Any] {
         ["client": "ios", "version": String(version.prefix(32)), "build": String(build.prefix(64)), "caps": caps]

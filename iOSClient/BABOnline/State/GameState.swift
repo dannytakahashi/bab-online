@@ -282,6 +282,8 @@ final class GameState: ObservableObject {
     var teamsAnnounced: TeamsAnnounced? { table.phase.draw?.teams }
     /// A tournament table's planned teams (the draw for first deal), nil at a casual table.
     var drawPlannedTeams: [[TableSnapshot.PlannedTeamPlayer]]? { table.phase.draw?.plannedTeams }
+    /// Those planned teams came from the lobby's "Rotate partners" (DrawCopy.rotated).
+    var drawRotatesPartners: Bool { table.phase.draw?.rotatesPartners == true && drawPlannedTeams != nil }
     var hsiValues: [Int: Double] { table.hsi }
     /// My seat's HSI (my seat's row, the bid panel); nil for a pure spectator (no seat) or
     /// before the deal's values arrive.

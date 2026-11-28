@@ -721,9 +721,11 @@ export class GameState {
    * The draw opens (startDraw): nobody has drawn. `teams`: a tournament
    * table's planned teams (startDraw.teams, already checked: ui/drawCopy
    * validTeams), so the draw is for first deal; null at a casual table.
+   * `rotate`: those teams came from the lobby's "Rotate partners"
+   * (startDraw.rotate, 2026-11-28), not a tournament round.
    */
-  beginDraw(teams = null) {
-    this.draw = { drawn: [], viewerDrawOrder: null, teams: teams || null };
+  beginDraw(teams = null, rotate = false) {
+    this.draw = { drawn: [], viewerDrawOrder: null, teams: teams || null, rotate: !!teams && rotate === true };
     this.setHasDrawn(false);
   }
 
@@ -1474,6 +1476,8 @@ export class GameState {
         viewerDrawOrder: snap.draw.viewerDrawOrder ?? null,
         // a tournament table's planned teams (the parser kept only a good 2 x 2)
         teams: Array.isArray(snap.draw.teams) ? snap.draw.teams.map((t) => t.map((p) => ({ username: p.username, isBot: !!p.isBot }))) : null,
+        // the lobby's "Rotate partners" set them (2026-11-28)
+        rotate: Array.isArray(snap.draw.teams) && snap.draw.rotate === true,
       };
       if (!this.isSpectator) this.hasDrawn = this.draw.viewerDrawOrder !== null;
     } else {
@@ -1794,6 +1798,7 @@ export class GameState {
           viewerDrawOrder: this.draw.viewerDrawOrder,
           hasDrawn: !!this.hasDrawn,
           teams: this.draw.teams ? this.draw.teams.map((t) => t.map((p) => ({ ...p }))) : null,
+          rotate: !!this.draw.rotate,
         }
         : null,
       watching: { spectators: this.watching.spectators.map((w) => ({ ...w })), count: this.watching.count },

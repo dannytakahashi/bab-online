@@ -244,6 +244,11 @@ const schemas = {
     releaseLobbyHold: Joi.object({
         username: Joi.string().min(1).max(32).required()
     }).required(),
+    // "Rotate partners" (the lobby host's option, lobbyRotation.js); mirrors
+    // contract c2s.setRotatePartners
+    setRotatePartners: Joi.object({
+        on: Joi.boolean().strict().required()
+    }).required(),
 
     // Resignation
     forceResign: Joi.object({

@@ -4,7 +4,8 @@
  * the tutorial." and assistState {tutorial: true, auto: true}, then the
  * deal. The page's log comes up only after createUI's fade, so a line that
  * came in between is kept and written right after 'Game started!' (it was
- * dropped before: main.js flushEarlyLogLines), and the Tutorial
+ * dropped before: main.js flushEarlyLogLines; since 2026-11-28 the draw's
+ * own room lines are kept too and come first, ui/earlyLog.js), and the Tutorial
  * button in my seat's row shows On (no in-hand chip since 2026-11-21). From a seat's recorded game (events-humans-s13 seat4: ios_eli
  * at seat 3).
  */
@@ -41,7 +42,10 @@ describe('an auto-started tutorial at the start of a game', () => {
     const rows = rowTexts();
     const at = rows.indexOf('Game started!');
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(rows[at + 1]).toBe('ios_eli is playing with the tutorial.');
+    // the lines of the draw (from startDraw on; held since 2026-11-28,
+    // ui/earlyLog.js: dropped before), here the spectator who came during
+    // it, come first, then the notice
+    expect(rows.slice(at + 1)).toEqual(['ios_fan joined as a spectator.', 'ios_eli is playing with the tutorial.']);
     expect(rows.filter((r) => r === 'ios_eli is playing with the tutorial.')).toHaveLength(1);
     const tagged = [...document.querySelectorAll('#gameFeedMessages .log-row.is-tutorial')];
     expect(tagged.map((r) => r.querySelector('.log-row__text').textContent)).toEqual(['ios_eli is playing with the tutorial.']);
