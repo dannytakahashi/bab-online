@@ -29,6 +29,8 @@ const { getClientIp } = require('../utils/clientIp');
 const { noteConnection } = require('../utils/connectionStats');
 
 function setupSocketHandlers(io) {
+    // Rotate partners: the host's app must show the switch (lobbyRotation.settleHost)
+    require('./lobbyRotation').attach(io);
     io.on('connection', (socket) => {
         socketLogger.debug('Player connected', { socketId: socket.id });
         // Deploy measurement (docs/claude/server-infra.md, Deploys): when

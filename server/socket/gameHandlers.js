@@ -701,6 +701,7 @@ async function handleDrawComplete(io, game) {
     game.drawTeams = null;
     game.drawTeamsWire = null;
     game.drawRotate = false;
+    game.drawRotateSkipped = null;
 
     // Notify main room that a new in-progress game is available to spectate
     emitLobbiesUpdated(io);

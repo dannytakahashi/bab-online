@@ -213,6 +213,7 @@ const DERIVED = deepFreeze({
         'entrants', 'drawCards', 'drawIDs', 'drawIndex', 'drawNames', 'deck', // pre-deal only
         'drawTeams', 'drawTeamsWire',                 // pre-deal only: a tournament table's planned teams (tournamentPartners) and their names (beginDraw)
         'drawRotate',                                 // pre-deal only: those teams came from a lobby's Rotate partners (lobbyRotation)
+        'drawRotateSkipped',                          // pre-deal only: who held Rotate partners back this game (beginDraw's line)
         'offerPos', 'idleOffer', 'afkClock',          // offers re-made, a fresh AFK clock
         'bidClock', 'bidTimeouts',                    // a fresh bid clock (the restore kick's trigger) and no strikes
         'spectators',                                 // people re-spectate

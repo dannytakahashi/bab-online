@@ -37,6 +37,8 @@ import { failureOf, TABLE_ERROR_HANDLERS } from './socket/serverErrors.js';
 import { installConnectionBanner } from './ui/components/ConnectionBanner.js';
 import { showSupersededNotice, hideSupersededNotice, isSupersededNoticeShown, setSupersededNoticeVariant, NOTICE_VARIANT } from './ui/components/SupersededNotice.js';
 import { removeTransitionOverlay } from './ui/transitionOverlay.js';
+import { lobbyScreenData as lobbyScreenDataOf, followLobbyState } from './ui/screens/lobbyScreenData.js';
+import { createEarlyLog } from './ui/earlyLog.js';
 import { getTableDirector } from './phaser/TableDirector.js';
 import { getSeqGate } from './state/SeqGate.js';
 import { getMyAction } from './state/MyAction.js';
@@ -258,23 +260,21 @@ window.createGameFeedFromLegacy = function(isReconnection = false) {
     // the Tutorial button in my row (a rejoin's snapshot may have come first)
     getGameScene()?.syncTutorial?.();
   }
-  earlyLogLines = null;
+  earlyLog.close();
 };
 
-// Lines that came between createUI and the log it creates after its fade
-// (the server's room lines right after createUI, e.g. the tutorial's
-// auto-start notice "<name> is playing with the tutorial."): kept and
-// written after the log's 'Game started!' (flushEarlyLogLines), never
-// dropped. Only while a createUI is pending; a replay of the server's log
-// (a rejoin) brings them itself, so they are forgotten there. A line keeps
-// its kind ('help': the /help notice's gold, 'tutorial': the cap's green),
-// so the auto-start notice is drawn like a later tutorial line
-const EARLY_LOG_MAX = 20;
-let earlyLogLines = null;
+// Lines that came before the log createUI brings up (the draw's room lines
+// from startDraw on, e.g. "Partners rotate: ..."; the server's room lines
+// right after createUI, e.g. the tutorial's auto-start notice "<name> is
+// playing with the tutorial."): kept and written after the log's 'Game
+// started!' (flushEarlyLogLines), never dropped (ui/earlyLog.js). A replay
+// of the server's log (a rejoin) brings them itself, so they are forgotten
+// there. A line keeps its kind ('help': the /help notice's gold,
+// 'tutorial': the cap's green), so the auto-start notice is drawn like a
+// later tutorial line
+const earlyLog = createEarlyLog();
 function flushEarlyLogLines() {
-  const lines = earlyLogLines || [];
-  earlyLogLines = null;
-  for (const [message, playerPosition, at, kind] of lines) {
+  for (const [message, playerPosition, at, kind] of earlyLog.take()) {
     if (kind === 'help' && gameLogInstance?.addHelpMessage) gameLogInstance.addHelpMessage(message, at);
     else if (kind === 'tutorial' && gameLogInstance?.addTutorialMessage) gameLogInstance.addTutorialMessage(message, at);
     else gameLogInstance?.addGameMessage?.(message, playerPosition, at);
@@ -286,8 +286,8 @@ function flushEarlyLogLines() {
 window.addToGameFeedFromLegacy = function(message, playerPosition = null, at = null, kind = null) {
   if (gameLogInstance && gameLogInstance.addGameMessage && gameLogInstance.container?.isConnected !== false) {
     gameLogInstance.addGameMessage(message, playerPosition, at);
-  } else if (earlyLogLines && earlyLogLines.length < EARLY_LOG_MAX) {
-    earlyLogLines.push([message, playerPosition, at, kind]);
+  } else if (earlyLog.push([message, playerPosition, at, kind])) {
+    // held for the log (flushEarlyLogLines)
   } else {
     console.warn('Game log not initialized, message dropped:', message);
   }
@@ -1100,7 +1100,7 @@ function initializeApp() {
     forgetTutorial();
     // the over-the-shoulder view's selection goes with the table
     getShoulderWatch().leave();
-    earlyLogLines = null;
+    earlyLog.close();
     getTableSounds().reset();
     const scene = getGameScene();
 
@@ -1315,21 +1315,8 @@ function initializeApp() {
 
   /** The LOBBY screen's data from a lobby payload (lobbyCreated / lobbyReturn). */
   function lobbyScreenData(data) {
-    return {
-      lobbyId: data.lobbyId,
-      players: data.players,
-      reconnecting: data.reconnecting,
-      // a family lobby (up to 8): everyone, the host, its settings, its size
-      members: data.members,
-      host: data.host,
-      settings: data.settings,
-      capacity: data.capacity,
-      // play again: the last game's older-app players whose place is saved
-      expected: data.expected,
-      // the lobby's game mode ('gyb': Get Your Bid, three seats; absent: the base game)
-      mode: data.mode,
-      messages: (data.messages || []).filter(m => !isUserBlocked(m.username))
-    };
+    // every lobby-state key GameLobby reads (ui/screens/lobbyScreenData.js)
+    return lobbyScreenDataOf(data, isUserBlocked);
   }
 
   /**
@@ -1373,11 +1360,9 @@ function initializeApp() {
       return;
     }
     if (!data || (data.lobbyId && data.lobbyId !== r.data.lobbyId)) return;
-    for (const key of ['players', 'reconnecting', 'members', 'host', 'settings', 'capacity', 'expected']) {
-      if (key in data) r.data[key] = data[key];
-      // present only while one stands: absent means none
-      else if (key === 'reconnecting' || key === 'expected') delete r.data[key];
-    }
+    // each lobby-state key it carries (absent: none, for the keys present
+    // only while they stand; ui/screens/lobbyScreenData.js)
+    followLobbyState(r.data, data);
   }
 
   function teardownVoice() {
@@ -2059,6 +2044,9 @@ function initializeApp() {
       // A watcher (a family lobby's extra, at the table since CREATED) or a
       // spectate on its way never becomes a player from the room's startDraw
       if (!session.isAtTable && !session.pendingSpectate) session.enterTable(ROLE.PLAYER, null);
+      // The draw's room lines ("Partners rotate: ...", "Partners don't
+      // rotate this game: ...") come before the log is up: held for it
+      if (!gameLogInstance?.container?.isConnected) earlyLog.open();
       // A tournament seat has voice at its table (owner 2026-11-24): wanted
       // now, started (muted) once positionUpdate shows another human, with
       // the peers the server lists right after it (no voice alone with bots)
@@ -2091,8 +2079,9 @@ function initializeApp() {
       // comes right after this createUI)
       resetAssistUses();
       resetTutorial();
-      // room lines before the log is up again are kept (flushEarlyLogLines)
-      earlyLogLines = [];
+      // room lines before the log is up again are kept (flushEarlyLogLines),
+      // the draw's too (opened at startDraw: kept here)
+      earlyLog.open();
       // Remove waiting screen and lobby/main room/tournament UI
       uiManager.removeWaitingScreen();
       removeMainRoom();

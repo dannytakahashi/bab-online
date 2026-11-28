@@ -178,7 +178,8 @@
     border-radius: var(--radius-sm);
 }
 
-.kit-switch:disabled {
+.kit-switch:disabled,
+.kit-switch.is-pending {
     cursor: progress;
     opacity: 0.6;
 }

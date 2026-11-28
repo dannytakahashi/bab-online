@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { showGameLobby, removeGameLobby, updateLobbyPlayersList, ROTATE_LABEL, ROTATE_HINT, ROTATE_HINT_READONLY } from './GameLobby.js';
+import { lobbyScreenData, followLobbyState } from './lobbyScreenData.js';
 
 function fakeSocket() {
   const sent = [];
@@ -56,7 +57,9 @@ describe('the lobby\'s Rotate partners switch', () => {
     sw().click();
     expect(socket.emitted('setRotatePartners')).toEqual([{ on: true }]);
     expect(sw().getAttribute('aria-checked')).toBe('true');
-    expect(sw().disabled).toBe(true);
+    // pending: unavailable to assistive tech, not disabled (that would drop the focus)
+    expect(sw().getAttribute('aria-disabled')).toBe('true');
+    expect(sw().disabled).toBe(false);
     // a second tap while waiting sends nothing
     sw().click();
     expect(socket.emitted('setRotatePartners')).toHaveLength(1);
@@ -64,6 +67,7 @@ describe('the lobby\'s Rotate partners switch', () => {
     update(lobby(['me', 'ann', 'bob', 'cat'], { rotate: true }));
     expect(sw().getAttribute('aria-checked')).toBe('true');
     expect(sw().disabled).toBe(false);
+    expect(sw().hasAttribute('aria-disabled')).toBe(false);
     // and off again
     sw().click();
     expect(socket.emitted('setRotatePartners')).toEqual([{ on: true }, { on: false }]);
@@ -108,5 +112,65 @@ describe('the lobby\'s Rotate partners switch', () => {
   it('never names a team by number', () => {
     showGameLobby(lobby(['me', 'ann', 'bob', 'cat'], { rotate: true }), socket, 'me');
     expect(section().textContent).not.toMatch(/Team [12]|T[12]\b|Your Team|Opponents/);
+  });
+
+  it('a keyboard toggle keeps the focus on the switch while it waits and after the answer (review 2026-11-28)', () => {
+    showGameLobby(lobby(['me', 'ann', 'bob', 'cat']), socket, 'me');
+    sw().focus();
+    expect(document.activeElement).toBe(sw());
+    sw().click();
+    expect(socket.emitted('setRotatePartners')).toEqual([{ on: true }]);
+    expect(document.activeElement).toBe(sw());
+    update(lobby(['me', 'ann', 'bob', 'cat'], { rotate: true }));
+    expect(document.activeElement).toBe(sw());
+    // the 5 s fallback too
+    sw().click();
+    vi.advanceTimersByTime(5000);
+    expect(document.activeElement).toBe(sw());
+    expect(sw().hasAttribute('aria-disabled')).toBe(false);
+  });
+});
+
+describe('the first render of a lobby with the option on (lobbyCreated, Return to Lobby: main.js lobbyScreenData)', () => {
+  it('the switch reads on for the host and for a member who joins', () => {
+    // what main.js hands showGameLobby from lobbyCreated / lobbyReturn
+    showGameLobby(lobbyScreenData(lobby(['me', 'ann', 'bob', 'cat'], { rotate: true })), socket, 'me');
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    expect(sw().disabled).toBe(false);
+    removeGameLobby();
+    showGameLobby(lobbyScreenData(lobby(['ann', 'me'], { host: 'ann', rotate: true })), socket, 'me');
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    expect(sw().disabled).toBe(true);
+    // a host who wants it off: one tap sends off
+    removeGameLobby();
+    showGameLobby(lobbyScreenData(lobby(['me', 'ann'], { rotate: true })), socket, 'me');
+    sw().click();
+    expect(socket.emitted('setRotatePartners')).toEqual([{ on: false }]);
+  });
+
+  it('keeps every lobby-state key and leaves out a blocked sender\'s chat', () => {
+    const data = { ...lobby(['me', 'ann'], { rotate: true }), reconnecting: ['ann'], expected: ['bob'], mode: 'gyb', name: 'x', messages: [{ username: 'ann', message: 'hi' }, { username: 'zed', message: 'no' }] };
+    const out = lobbyScreenData(data, (u) => u === 'zed');
+    for (const key of ['lobbyId', 'players', 'reconnecting', 'members', 'host', 'settings', 'capacity', 'expected', 'mode', 'rotatePartners']) {
+      expect(out[key]).toEqual(data[key]);
+    }
+    expect(out.messages).toEqual([{ username: 'ann', message: 'hi' }]);
+  });
+
+  it('the remembered lobbyReturn follows the option while the score modal is up', () => {
+    const kept = lobbyScreenData(lobby(['me', 'ann']));
+    followLobbyState(kept, lobby(['me', 'ann'], { rotate: true }));
+    expect(kept.rotatePartners).toBe(true);
+    // an event without the family keys says nothing of it
+    followLobbyState(kept, { players: kept.players });
+    expect(kept.rotatePartners).toBe(true);
+    // a family event without it: off
+    followLobbyState(kept, lobby(['me', 'ann']));
+    expect('rotatePartners' in kept).toBe(false);
+    // and the others as before: absent means none
+    followLobbyState(kept, { ...lobby(['me', 'ann']), expected: ['bob'] });
+    expect(kept.expected).toEqual(['bob']);
+    followLobbyState(kept, lobby(['me', 'ann']));
+    expect('expected' in kept).toBe(false);
   });
 });

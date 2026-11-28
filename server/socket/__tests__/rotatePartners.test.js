@@ -37,8 +37,10 @@ const { Phase } = require('../../game/GamePhase');
 const { gameLogger, socketLogger, authLogger, logger } = require('../../utils/logger');
 
 const CAPS = {
-    // what the web bundle and iOS 41+ send for these features
-    full: ['avatarUrl', 'casualSpectators', 'playAgain', 'tournamentPairings'],
+    // what the web bundle and iOS after 1.2.8 (54) send for these features
+    full: ['avatarUrl', 'casualSpectators', 'playAgain', 'tournamentPairings', 'rotatePartners'],
+    // shipped iOS 41 to 54: the draw for first deal, but no switch
+    shipped: ['avatarUrl', 'casualSpectators', 'playAgain', 'tournamentPairings'],
     // a cached web tab from before 2026-11-25: no draw for first deal
     old: ['avatarUrl', 'casualSpectators', 'playAgain'],
 };
@@ -80,6 +82,8 @@ function world() {
     seq++;
     const log = [];
     const io = makeIo(log);
+    // as socket/index.js setupSocketHandlers does (lobbyRotation.settleHost)
+    lobbyRotation.attach(io);
     let n = 0;
     const w = {
         log, io,
@@ -210,6 +214,54 @@ describe('the host option', () => {
         expect(w2.errors(g[0])).toContain(lobbyRotation.NOT_HERE);
     });
 
+    test('the host role passing to an app without the switch turns it off (history kept); a capable new host keeps it (review 2026-11-28)', () => {
+        const w = world();
+        const [a, b, c] = names(3);
+        const socks = [w.user(a), w.user(b, 'shipped'), w.user(c)];
+        const lobby = lobbyOf(w, socks);
+        lobby.partnerHistory = [{ set: 'x', pairing: 'y' }];
+        lobbyRotation.setRotatePartners(socks[0], w.io, { on: true });
+        expect(lobby.rotatePartners).toBe(true);
+        // the host leaves: the role passes to b, on build 54 (no switch)
+        const from = w.log.length;
+        lobbyHandlers.leaveLobby(socks[0], w.io);
+        expect(gameManager.lobbyHost(lobby)).toBe(b);
+        expect(lobby.rotatePartners).toBeUndefined();
+        expect(lobby.partnerHistory).toEqual([{ set: 'x', pairing: 'y' }]);
+        const seen = w.to(socks[2], 'lobbyPlayerLeft', from).concat(w.to(socks[2], 'playerReadyUpdate', from)).pop()?.data;
+        expect(seen).toBeDefined();
+        expect(seen.host).toBe(b);
+        expect(seen).not.toHaveProperty('rotatePartners');
+        expect(infoLogs.some((l) => l.msg === 'Rotate partners off: the host has no switch')).toBe(true);
+        // and b can never turn it on (no switch; a crafted send is still the host's)
+        // a capable host keeps it through a hand-off
+        const w2 = world();
+        const [d, e, f] = names(3, 'h');
+        const s2 = [w2.user(d), w2.user(e), w2.user(f, 'shipped')];
+        const l2 = lobbyOf(w2, s2);
+        lobbyRotation.setRotatePartners(s2[0], w2.io, { on: true });
+        lobbyHandlers.leaveLobby(s2[0], w2.io);
+        expect(gameManager.lobbyHost(l2)).toBe(e);
+        expect(l2.rotatePartners).toBe(true);
+    });
+
+    test('a held host (a reload) keeps it; a non-host on an app without the switch changes nothing', () => {
+        const w = world();
+        const [a, b, c] = names(3);
+        const socks = [w.user(a), w.user(b, 'shipped'), w.user(c, 'shipped')];
+        const lobby = lobbyOf(w, socks);
+        lobbyRotation.setRotatePartners(socks[0], w.io, { on: true });
+        // the host's socket drops and its seat is held: still the host
+        gameManager.suspendLobbySeat(socks[0].id);
+        w.io.sockets.sockets.delete(socks[0].id);
+        lobbyHandlers.leaveLobby(socks[2], w.io);
+        expect(gameManager.lobbyHost(lobby)).toBe(a);
+        expect(lobby.rotatePartners).toBe(true);
+        // no io attached (a unit run of GameManager alone): left alone
+        lobbyRotation.attach(null);
+        expect(lobbyRotation.settleHost(lobby)).toBe(false);
+    });
+
     test('Joi refuses a non-boolean', () => {
         const { validate } = require('../validators');
         expect(() => validate('setRotatePartners', { on: 'yes' })).toThrow();
@@ -337,6 +389,24 @@ describe('rotating through play again', () => {
         expectPlain(g2.startDraw);
         expect(infoLogs.some((l) => l.msg === 'Rotate partners skipped' && l.meta.legacyHumans === 1)).toBe(true);
         expect(back(socks[0]).partnerHistory).toHaveLength(2);
+        // the room is told why (review 2026-11-28: the switch read on over a casual draw)
+        const why = `Partners don't rotate this game: o${seq}d's app needs a refresh.`;
+        expect(g2.lines).toContain(why);
+        expect(g2.game.gameLog.some((e) => e.message === why && e.type === 'system')).toBe(true);
+        expect(g2.lines.some((l) => l.startsWith('Partners rotate'))).toBe(false);
+        expect(g2.game.drawRotateSkipped).toBeNull();
+        // with the option off nothing is said
+        lobbyRotation.setRotatePartners(socks[0], w.io, { on: false });
+        const g3 = await playOne(w, socks);
+        expect(g3.lines.some((l) => l.startsWith("Partners don't rotate"))).toBe(false);
+    });
+
+    test('the skipped line names everyone holding it back', () => {
+        expect(lobbyRotation.skippedLine(['Ed'])).toBe("Partners don't rotate this game: Ed's app needs a refresh.");
+        expect(lobbyRotation.skippedLine(['Ed', 'Flo'])).toBe("Partners don't rotate this game: Ed and Flo need to refresh their apps.");
+        expect(lobbyRotation.skippedLine(['Ed', 'Flo', 'Gus'])).toBe("Partners don't rotate this game: Ed, Flo and Gus need to refresh their apps.");
+        expect(lobbyRotation.skippedLine([])).toBeNull();
+        expect(lobbyRotation.skippedLine(null)).toBeNull();
     });
 
     test('the snapshot during a rotated draw carries draw.teams and draw.rotate', async () => {

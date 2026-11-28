@@ -896,6 +896,8 @@ class GameManager {
             lobby.host = null;
             lobby.hostProvisional = false;
         }
+        // Rotate partners: off under a host whose app has no switch
+        lobbyRotation().settleHost(lobby);
     }
 
     /**

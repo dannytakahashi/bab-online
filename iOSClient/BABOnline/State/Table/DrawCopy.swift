@@ -142,6 +142,8 @@ enum DrawCopy {
 /// The lobby's "Rotate partners" switch (owner 2026-11-28), the web's GameLobby.js words
 /// (ROTATE_LABEL / ROTATE_HINT / ROTATE_HINT_READONLY; RotatePartnersTests reads that file).
 enum RotatePartnersCopy {
+    /// The clientHello cap of an app that shows the switch (ServerConfig `ClientHello.caps`).
+    static let cap = "rotatePartners"
     static let label = "Rotate partners"
     static let hint = "New partners each game: the pairing played least recently here."
     static let readOnlyHint = "The host picks. New partners each game: the pairing played least recently here."

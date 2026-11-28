@@ -345,12 +345,13 @@ function renderRotatePartners(currentUsername) {
       onChange: (on) => {
         if (!lobbySocket || sw.classList.contains('is-readonly')) return;
         lobbySocket.emit('setRotatePartners', { on });
-        // until the server's list answers (or 5 s: a refusal sends none)
-        setSwitch(sw, { checked: on, disabled: true });
+        // until the server's list answers (or 5 s: a refusal sends none);
+        // pending, not disabled, so a keyboard user's focus stays here
+        setSwitch(sw, { checked: on, pending: true });
         clearTimeout(rotatePending);
         rotatePending = setTimeout(() => {
           rotatePending = null;
-          setSwitch(sw, { checked: rotatePartners, disabled: !sw.classList.contains('is-host') });
+          setSwitch(sw, { checked: rotatePartners, disabled: !sw.classList.contains('is-host'), pending: false });
         }, 5000);
       },
     });
@@ -362,7 +363,7 @@ function renderRotatePartners(currentUsername) {
   rotatePending = null;
   sw.classList.toggle('is-host', isHost);
   sw.classList.toggle('is-readonly', !isHost);
-  setSwitch(sw, { checked: rotatePartners, disabled: !isHost });
+  setSwitch(sw, { checked: rotatePartners, disabled: !isHost, pending: false });
   if (!isHost) sw.title = 'Only the host can change this';
   else sw.removeAttribute('title');
   section.querySelector('#lobbyRotateHint').textContent = isHost ? ROTATE_HINT : ROTATE_HINT_READONLY;

@@ -41,6 +41,10 @@ final class LobbyState: ObservableObject {
     /// `rotatePartners: true` on every lobby event while it is on (absent: off). Read only from
     /// an event with the family keys (`settings`), which always carries it when on.
     @Published var rotatePartners = false
+    /// Counts the lobby events with the family keys (each one says whether the option is on), so
+    /// the host's switch knows the server answered even when the answer is the value it had
+    /// (`setRotatePartners` with the same value gets the list back to its sender only).
+    @Published private(set) var familyAnswers = 0
     /// The lobby offers the option: a regular lobby on a server that sends the family keys.
     var offersRotatePartners: Bool { hasSettings && mode != .gyb }
 
@@ -147,6 +151,7 @@ final class LobbyState: ObservableObject {
             // rides with the family keys: present (true) only while on
             let rotate = dict["rotatePartners"] as? Bool == true
             if rotate != rotatePartners { rotatePartners = rotate }
+            familyAnswers &+= 1
         }
     }
 
@@ -181,4 +186,29 @@ final class LobbyState: ObservableObject {
     /// Add Bot: below 4 members, counting the last game's saved places (the server refuses
     /// it while members + expected would reach 4).
     var canAddBot: Bool { players.count + expected.count < seats }
+}
+
+/// The host's "Rotate partners" switch while its change waits for the server (GameLobbyView):
+/// `sent` shows the value asked for until a lobby event answers or the send's own timer ends.
+/// Each send has an id, so an earlier send's timer never ends a later one (review 2026-11-28: a
+/// first tap's 5 s timer re-enabled the switch a second after the next tap).
+struct RotateSwitchPending: Equatable {
+    static let timeout: TimeInterval = 5
+    private(set) var sent: Bool?
+    private(set) var id = 0
+
+    /// A tap: the value sent, and the id its timer passes back to `expire`.
+    mutating func send(_ on: Bool) -> Int {
+        id &+= 1
+        sent = on
+        return id
+    }
+
+    /// The server's list came (any lobby event with the family keys).
+    mutating func answered() { sent = nil }
+
+    /// A send's timer ended: only that send stops waiting.
+    mutating func expire(_ sendID: Int) {
+        if sendID == id { sent = nil }
+    }
 }

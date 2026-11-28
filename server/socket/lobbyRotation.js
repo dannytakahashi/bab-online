@@ -30,9 +30,19 @@
  * in, 41 and later, and the web since 2026-11-25): such a client shows the
  * planned teams in the draw. Otherwise (a cached web tab from before then,
  * whose draw would say "The two highest cards are partners") the game is an
- * ordinary draw, logged ('Rotate partners skipped'). The seating is the
+ * ordinary draw, logged ('Rotate partners skipped'), and the room gets one
+ * stored system line naming who held it back ("Partners don't rotate this
+ * game: Ed's app needs a refresh."; game.drawRotateSkipped, beginDraw), so
+ * the switch reading on over a casual draw is explained. The seating is the
  * server's either way (teamsAnnounced / positionUpdate), so no client ever
  * plays with the wrong partner.
+ *
+ * The host's app must show the switch (the clientHello cap rotatePartners:
+ * the web and iOS from the build after 1.2.8 (54)). A host on an app without
+ * it could neither see nor turn off an option a former host turned on, so
+ * when the host role lands on such a connected member (GameManager.
+ * _reassignHost -> settleHost) the option turns off (the history is kept);
+ * such a host can never turn it on. A held host (a reload) is left alone.
  *
  * At the draw's end (gameHandlers.handleDrawComplete -> recordGame): the
  * teams just seated join the history (a game of other players starts it
@@ -52,6 +62,15 @@ const { emitError } = require('./serverError');
 
 const NOT_HOST = 'Only the host can change the partners option';
 const NOT_HERE = 'Rotate partners is only for a regular game';
+/** The clientHello cap of an app that shows the lobby's switch. */
+const SWITCH_CAP = 'rotatePartners';
+
+// The server's io (socket/index.js setupSocketHandlers -> attach), for
+// settleHost: GameManager hands the host role on without one
+let ioRef = null;
+function attach(io) {
+    ioRef = io || null;
+}
 
 /** Is the option offered in this lobby (a base game of four)? */
 function available(lobby) {
@@ -124,6 +143,8 @@ function planTable(io, game, lobby, table, { rng = Math.random } = {}) {
         const legacy = table.filter((row) => !row.isBot && !clientInfo.socketHasCap(io, row.socketId, PAIRINGS_CAP));
         if (legacy.length > 0) {
             socketLogger.info('Rotate partners skipped', { gameId: game.gameId, legacyHumans: legacy.length });
+            // beginDraw tells the room why the partners did not rotate
+            game.drawRotateSkipped = legacy.map((row) => row.username || 'Player');
             return false;
         }
         const socketOf = new Map(table.map((row, i) => [keys[i], row.socketId]));
@@ -134,6 +155,40 @@ function planTable(io, game, lobby, table, { rng = Math.random } = {}) {
         socketLogger.error('Rotate partners plan failed', { gameId: game?.gameId, error: err.message });
         return false;
     }
+}
+
+/**
+ * The stored system line of a draw the option could not rotate
+ * (game.drawRotateSkipped: the usernames of the table's humans whose app
+ * lacks tournamentPairings), e.g. "Partners don't rotate this game: Ed's
+ * app needs a refresh."
+ */
+function skippedLine(usernames) {
+    const list = [...new Set((usernames || []).filter((u) => typeof u === 'string' && u))];
+    if (list.length === 0) return null;
+    if (list.length === 1) return `Partners don't rotate this game: ${list[0]}'s app needs a refresh.`;
+    const who = `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+    return `Partners don't rotate this game: ${who} need to refresh their apps.`;
+}
+
+/**
+ * GameManager._reassignHost, after every host choice: the option turns off
+ * when the host is a connected member whose app has no switch (no cap
+ * rotatePartners; see the header). The caller's lobby event (the host
+ * changed with it) carries the option's new state.
+ * @returns {boolean} the option was turned off
+ */
+function settleHost(lobby) {
+    if (!lobby || lobby.rotatePartners !== true || !ioRef) return false;
+    const host = gameManager.lobbyHost(lobby);
+    const row = host == null ? null : lobby.players.find((p) => !p.isBot && p.username === host);
+    if (!row || gameManager.isHeldLobbySeat(lobby, row)) return false;
+    const socket = ioRef.sockets?.sockets?.get(row.socketId);
+    // no live socket (a play-again row, a reload): unknown, left alone
+    if (!socket || clientInfo.hasCap(socket, SWITCH_CAP)) return false;
+    delete lobby.rotatePartners;
+    socketLogger.info('Rotate partners off: the host has no switch', { lobbyId: lobby.id });
+    return true;
 }
 
 /**
@@ -198,6 +253,10 @@ function setRotatePartners(socket, io, data) {
 module.exports = {
     NOT_HOST,
     NOT_HERE,
+    SWITCH_CAP,
+    attach,
+    settleHost,
+    skippedLine,
     available,
     isOn,
     botKey,

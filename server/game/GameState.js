@@ -218,6 +218,10 @@ class GameState {
         // (socket/lobbyRotation.planTable), not a tournament round:
         // startDraw / snapshot draw carry `rotate: true`
         this.drawRotate = false;
+        // The option was on but a human at the table has an app that cannot
+        // show planned teams (lobbyRotation.planTable): their usernames, for
+        // beginDraw's "Partners don't rotate this game" line
+        this.drawRotateSkipped = null;
 
         // Seat records (SeatState.js): position -> who controls the seat and
         // whether its owner is present. `players` / `positions` above are the

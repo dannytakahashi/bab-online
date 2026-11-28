@@ -110,8 +110,14 @@ const { socketLogger } = require('../utils/logger');
  *                     (sfuRoster / sfuMember, the sfu* requests); without
  *                     it a member there gets no voice and never a mesh peer
  *                     (server/voice/sfu/sfuRoom.js). No client sends it yet
+ *   rotatePartners    the client shows the game lobby's "Rotate partners"
+ *                     switch (2026-11-28; the web and iOS from the build
+ *                     after 1.2.8 (54)): when the host role lands on a
+ *                     connected member without it, the option turns off,
+ *                     since that host could neither see nor change it
+ *                     (socket/lobbyRotation.js settleHost)
  */
-const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice'];
+const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners'];
 
 /** clientHello (Joi-validated by syncHandler('clientHello')). */
 function handle(socket, io, data) {

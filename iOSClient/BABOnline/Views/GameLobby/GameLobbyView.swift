@@ -72,7 +72,7 @@ private struct GameLobbyScreen: View {
     }
 
     /// Rotate partners: the host's switch sent, until the server's list answers (or 5 s).
-    @State private var rotateSent: Bool?
+    @State private var rotatePending = RotateSwitchPending()
 
     private var isHost: Bool { lobbyState.isHost(authState.username) }
 
@@ -80,13 +80,13 @@ private struct GameLobbyScreen: View {
     /// the voice line (the web's "Rotate partners" switch, GameLobby.js).
     private var rotateSection: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s1) {
-            Toggle(isOn: Binding(get: { rotateSent ?? lobbyState.rotatePartners }, set: { setRotate($0) })) {
+            Toggle(isOn: Binding(get: { rotatePending.sent ?? lobbyState.rotatePartners }, set: { setRotate($0) })) {
                 Text(RotatePartnersCopy.label)
                     .font(.callout.weight(.medium))
                     .foregroundColor(Theme.textPrimary)
             }
             .tint(Theme.primary)
-            .disabled(!isHost || !canSendLobbyActions || rotateSent != nil)
+            .disabled(!isHost || !canSendLobbyActions || rotatePending.sent != nil)
             .accessibilityHint(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
             .accessibilityIdentifier("lobby.rotatePartners")
             Text(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
@@ -107,12 +107,12 @@ private struct GameLobbyScreen: View {
     }
 
     private func setRotate(_ on: Bool) {
-        guard isHost, rotateSent == nil, on != lobbyState.rotatePartners else { return }
-        rotateSent = on
+        guard isHost, rotatePending.sent == nil, on != lobbyState.rotatePartners else { return }
+        let id = rotatePending.send(on)
         LobbyEmitter.setRotatePartners(on: on)
         HapticManager.lightImpact()
-        // a refusal changes no list: show the lobby's state again
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { rotateSent = nil }
+        // a refusal changes no list: show the lobby's state again (this send's timer only)
+        DispatchQueue.main.asyncAfter(deadline: .now() + RotateSwitchPending.timeout) { rotatePending.expire(id) }
     }
 
     /// Play again (1.2.2 (12)): "Don't wait for <name>" sent, until the server's list answers (or 5 s).
@@ -329,8 +329,9 @@ private struct GameLobbyScreen: View {
             syncReady()
         }
         .onChange(of: lobbyState.expected) { _, _ in releasing = [] }
-        // the server's list answers the switch (on or off: the same value is answered too)
-        .onChange(of: lobbyState.rotatePartners) { _, _ in rotateSent = nil }
+        // the server's list answers the switch: any lobby event with the family keys says whether
+        // it is on (the same value comes back too, to the sender only; the web clears on every render)
+        .onChange(of: lobbyState.familyAnswers) { _, _ in rotatePending.answered() }
         // no voice alone (owner 2026-11-19): voice runs while another human member is here
         .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
             VoiceChatManager.shared.setCompany(company, from: .lobby)

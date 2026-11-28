@@ -223,6 +223,14 @@ function beginDraw(io, game, { announce = true } = {}) {
             : `Partners this round: ${teamsText(game.drawTeamsWire)}. The draw decides who deals first.`;
         game.addLogEntry(line, null, 'system');
         game.broadcast(io, 'gameLogEntry', { message: line, type: 'system' });
+    } else if (announce && game.drawRotateSkipped) {
+        // Rotate partners is on, but an app at the table cannot show planned
+        // teams: an ordinary draw, and the room is told why
+        const line = require('./lobbyRotation').skippedLine(game.drawRotateSkipped);
+        if (line) {
+            game.addLogEntry(line, null, 'system');
+            game.broadcast(io, 'gameLogEntry', { message: line, type: 'system' });
+        }
     }
 
     // The draw ends within DRAW_WATCHDOG_MS whatever the sockets do

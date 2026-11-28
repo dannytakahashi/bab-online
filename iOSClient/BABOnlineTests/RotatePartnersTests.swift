@@ -140,4 +140,41 @@ final class RotatePartnersTests: XCTestCase {
         XCTAssertTrue(screen.contains("export const ROTATE_HINT = '\(RotatePartnersCopy.hint)';"))
         XCTAssertTrue(screen.contains("export const ROTATE_HINT_READONLY = '\(RotatePartnersCopy.readOnlyHint)';"))
     }
+
+    // MARK: - The host's switch while it waits (review 2026-11-28)
+
+    func testAnEarlierTapsTimerNeverEndsALaterTapsWait() {
+        var pending = RotateSwitchPending()
+        let first = pending.send(true)
+        XCTAssertEqual(pending.sent, true)
+        pending.answered()  // the server's list at once
+        XCTAssertNil(pending.sent)
+        let second = pending.send(false)
+        XCTAssertEqual(pending.sent, false)
+        // the first tap's 5 s timer ends now: the second tap still waits
+        pending.expire(first)
+        XCTAssertEqual(pending.sent, false, "the first tap's timer must not re-enable the switch")
+        // its own timer ends it
+        pending.expire(second)
+        XCTAssertNil(pending.sent)
+    }
+
+    func testEveryFamilyEventAnswersTheSwitchEvenWithTheSameValue() {
+        let lobby = LobbyState()
+        lobby.applyPlayers(from: family(rotate: true), namesHeldSeats: true)
+        let before = lobby.familyAnswers
+        // setRotatePartners with the value it had: the list comes back, rotatePartners unchanged
+        lobby.applyPlayers(from: family(rotate: true), namesHeldSeats: true)
+        XCTAssertTrue(lobby.rotatePartners)
+        XCTAssertEqual(lobby.familyAnswers, before + 1)
+        // an event without the family keys says nothing of the option
+        lobby.applyPlayers(from: ["players": [["socketId": "sid-ann", "username": "ann", "ready": false]]], namesHeldSeats: true)
+        XCTAssertEqual(lobby.familyAnswers, before + 1)
+    }
+
+    func testTheHelloSaysThisAppShowsTheSwitch() {
+        // the server turns the option off under a host whose app lacks it (lobbyRotation.settleHost)
+        XCTAssertEqual(RotatePartnersCopy.cap, "rotatePartners")
+        XCTAssertTrue(ClientHello.caps.contains(RotatePartnersCopy.cap))
+    }
 }
