@@ -39,6 +39,7 @@ const playAgain = require('./playAgain');
 const assistHandlers = require('./assistHandlers');
 const { snapshotFor, gybExtra, carrierFor } = require('./snapshotHandlers');
 const scorecard = require('../game/scorecard');
+const playHistory = require('../game/playHistory');
 const shoulderView = require('./shoulderView');
 const pacing = require('../game/pacing');
 /** The live persist store (deploy survival), lazily: a no-op with LIVE_PERSIST off. */
@@ -210,6 +211,8 @@ async function handlePostBid(io, game) {
         // phase for a hand that is about to be torn down
         if (game.bids.team1 === 0 && game.bids.team2 === 0) {
             if (!game.transition(Phase.BIDDING, Phase.REDEAL)) return;
+            // The play history keeps the bids of the deal thrown away
+            playHistory.noteRedeal(game.playHistory, game.playerBids);
             gameLogger.info('Zero bids, redealing', { gameId: game.gameId });
             const redealMsg = 'All bids were zero. Redealing.';
             game.addLogEntry(redealMsg, null, 'system');
@@ -335,6 +338,8 @@ function resumeTrick(io, game) {
         // at a Get Your Bid table (three seats, no teams, no badges)
         if (!isGyb(game)) badges.noteTrick(game.badgeTrack, { lead, cards, trump: game.trump });
     }
+    // The play history (game/playHistory.js): the trick's cards by position
+    if (!isGyb(game)) playHistory.noteTrick(game.playHistory, { lead: game.leadPosition, winner, cards: game.playedCards });
 
     // Track tricks for player stats
     if (game.playerStats && game.playerStats[winner]) {
@@ -1142,6 +1147,8 @@ function scoreClassicHand(game, io) {
     const row = scorecard.appendRow(game, scorecard.classicRow(game, {
         oldScore: { team1: team1OldScore, team2: team2OldScore }, faults
     }));
+    // The play history's hand, closed under the same handNo
+    playHistory.noteHand(game.playHistory, row.handNo);
     if (game.playerStats) {
         for (const f of faults) {
             if (game.playerStats[f.position]) game.playerStats[f.position].setsCaused++;

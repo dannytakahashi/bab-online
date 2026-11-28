@@ -140,6 +140,14 @@ const schemas = {
     playerCards: Joi.object({
         usernames: Joi.array().items(Joi.string().min(1).max(50)).min(1).max(100).required()
     }).required(),
+    // The hand history viewer (2026-11-28, historyHandlers.js): a page of
+    // the asker's games (`before`: a completedAt in ms) and one game
+    getGameHistory: Joi.object({
+        before: Joi.number().integer().min(1).max(8640000000000000).strict()
+    }).default({}),
+    getGameDetail: Joi.object({
+        gameId: Joi.string().min(1).max(100).required()
+    }).required(),
     getPlayerProfile: Joi.object({
         username: Joi.string().min(1).max(100).required(),
         // Stats scope (server/utils/statsScope.js). Lenient on purpose: any

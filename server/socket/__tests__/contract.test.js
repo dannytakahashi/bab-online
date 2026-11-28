@@ -45,6 +45,7 @@ const lobbyHandlers = require('../lobbyHandlers');
 const tournamentHandlers = require('../tournamentHandlers');
 const authHandlers = require('../authHandlers');
 const profileHandlers = require('../profileHandlers');
+const historyHandlers = require('../historyHandlers');
 const badgeAwards = require('../badgeAwards');
 const safetyHandlers = require('../safetyHandlers');
 const voiceHandlers = require('../voiceHandlers');
@@ -954,6 +955,28 @@ describe('(e) non-game handlers', () => {
         await profileHandlers.playerCards(c, w.io, { usernames: ['e_vet'] });
         cardsFind.mockRestore();
         expect(events(w.log, 'playerCardsResponse').pop().data).toEqual({ success: false, message: 'Database error' });
+        // The hand history viewer (2026-11-28): the asker's games that kept
+        // their plays and one game's tricks; a game that is not theirs; a DB
+        // failure of each. (The record is taken out again: the scenario's
+        // other readers of gameRecords see what they saw before.)
+        mockDb.current.gameRecords._insert({
+            gameId: 'g-plays', team1Score: 10, team2Score: 0, team1Players: ['e_alice', 'e_zed'], team2Players: ['e_bob', '[deleted]'],
+            completedAt: new Date('2021-01-01T00:00:00Z'),
+            scorecard: [{ handNo: 7, handSize: 1, trump: { suit: 'hearts', rank: '3' }, dealer: 4, bids: ['1', '0', '0', '0'], took: [1, 0, 0, 0], points: [10, 0], scores: [10, 0], faults: [], set: [false, false] }],
+            plays: { v: 1, hands: [{ n: 7, t: '11AS2S3S4S4', bm: { 2: 'b', 4: 't' }, rd: [{ b: ['0', '0', '0', '0'], bm: { 3: 't' } }] }] },
+        });
+        await historyHandlers.getGameHistory(c, w.io, {});
+        await historyHandlers.getGameHistory(c, w.io, { before: Date.UTC(2020, 0, 1) });
+        expect(events(w.log, 'gameHistoryResponse').map((l) => l.data.games.map((g) => g.gameId))).toEqual([['g-plays'], []]);
+        await historyHandlers.getGameDetail(c, w.io, { gameId: 'g-plays' });
+        await historyHandlers.getGameDetail(c, w.io, { gameId: 'g-now' });
+        expect(events(w.log, 'gameDetailResponse').map((l) => l.data.success)).toEqual([true, false]);
+        const historyFind = jest.spyOn(mockDb.current.gameRecords, 'find').mockImplementationOnce(() => { throw new Error('down'); });
+        await historyHandlers.getGameHistory(c, w.io, { before: 5 });
+        historyFind.mockRestore();
+        expect(events(w.log, 'gameHistoryResponse').pop().data).toEqual({ success: false, message: 'Database error', before: 5 });
+        const at = mockDb.current.gameRecords.docs.findIndex((d) => d.gameId === 'g-plays');
+        mockDb.current.gameRecords.docs.splice(at, 1);
         await profileHandlers.getPlayerProfile(c, w.io, { username: 'e_alice' });
         await profileHandlers.getPlayerProfile(c, w.io, { username: 'e_ghost' });
         await profileHandlers.getPlayerProfile(c, w.io, { username: 'e_vet' });

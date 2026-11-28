@@ -466,6 +466,43 @@ const defs = {
         set: arr(bool(), { minItems: 2, maxItems: 2 }),
         forbidden: orNull(ref('gybForbidden')),
     }, { optional: ['set', 'forbidden'] }),
+    // The hand history viewer (2026-11-28; server/socket/historyHandlers.js,
+    // server/game/playHistory.js decodePlays): a finished game's row in the
+    // asker's list, and the whole game. Base game only (four seats)
+    historyGame: obj({
+        gameId: str(),
+        completedAt: int({ minimum: 0 }),
+        names: arr(str(), { minItems: 4, maxItems: 4 }),
+        position: orNull(ref('position')),
+        scores: arr(int(), { minItems: 2, maxItems: 2 }),
+    }),
+    historyTrick: obj({
+        lead: ref('position'),
+        winner: ref('position'),
+        cards: arr(ref('card'), { minItems: 4, maxItems: 4 }),
+        auto: arr(ref('position'), { maxItems: 4 }),
+    }),
+    historyRedeal: obj({
+        bids: arr(ref('bidString'), { minItems: 4, maxItems: 4 }),
+        botBids: arr(ref('position'), { maxItems: 4 }),
+        timeoutBids: arr(ref('position'), { maxItems: 4 }),
+    }),
+    historyHand: obj({
+        handNo: int({ minimum: 1, maximum: 13 }),
+        tricks: arr(ref('historyTrick'), { minItems: 1, maxItems: 13 }),
+        botBids: arr(ref('position'), { maxItems: 4 }),
+        timeoutBids: arr(ref('position'), { maxItems: 4 }),
+        redeals: arr(ref('historyRedeal'), { maxItems: 50 }),
+    }),
+    historyGameDetail: obj({
+        gameId: str(),
+        completedAt: int({ minimum: 0 }),
+        names: arr(str(), { minItems: 4, maxItems: 4 }),
+        position: orNull(ref('position')),
+        scores: arr(int(), { minItems: 2, maxItems: 2 }),
+        scorecard: arr(ref('scorecardHand'), { minItems: 1, maxItems: 13 }),
+        hands: arr(ref('historyHand'), { minItems: 1, maxItems: 13 }),
+    }),
     // gameEnd.gyb (and lobbyReturn.lastGame.gyb): the result
     gybEnd: obj({
         scores: ref('gybBySeat'),

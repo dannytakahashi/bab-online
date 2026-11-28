@@ -97,18 +97,23 @@ const SERVER = path.join(__dirname, '../../..');
 // pairing history and the table bots' keys, socket/lobbyRotation.js): the
 // release before's decodeLobbyOrigin reads named fields only and drops it,
 // and a v3 doc without it restores here as off with no history.
+// Game v3 re-pinned again on 2026-11-28, for the same reasons, for
+// state.playHistory (the hand history viewer's tracker,
+// game/playHistory.js): the release before drops the extra state key, and
+// a v3 doc without it restores here as null (that game's record keeps no
+// plays).
 // Tournament v2 (2026-11-25, Cut for a buck): state.finalWinners,
 // finalMembers, cut (its SAVED.cut / SAVED.cutEngine lists) and cutResult;
 // hydrate still reads v1 (READ_VERSIONS [1, 2], tournamentCodec.test.js).
 const PINNED = {
-    game: { 1: '53c0d6fe0850bbdc', 2: 'b185d520afa14216', 3: '80851f87c86c347e' },
+    game: { 1: '53c0d6fe0850bbdc', 2: 'b185d520afa14216', 3: '48a8796473771772' },
     tournament: { 1: 'a116c48a7c168758', 2: '91f0f59cc99be667' },
 };
 
 // sha256 of the encoding shape (docShape / tournamentDocShape below,
 // collected over every doc of the coverage runs), per codec version
 const PINNED_SHAPE = {
-    game: { 1: '26ba3747585567ba', 2: '8ff2c04e4dd526ac', 3: 'bef8079cf8dc28a6' },
+    game: { 1: '26ba3747585567ba', 2: '8ff2c04e4dd526ac', 3: '25e976ae35a40b96' },
     tournament: { 1: '7429f2b6873ce9b9', 2: 'e8f6d08863c394b3' },
 };
 
