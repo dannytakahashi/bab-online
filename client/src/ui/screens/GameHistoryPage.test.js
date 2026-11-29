@@ -1,6 +1,6 @@
 /**
- * The Game history page (owner 2026-11-28): the list, one game's score
- * sheet in the owner's column order, one hand's tricks; what it asks the
+ * The Game history page (owner 2026-11-28): the list, one game's scorecard,
+ * one hand's tricks; what it asks the
  * server and when; failures; and the own profile's way in.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
@@ -55,7 +55,7 @@ describe('the list', () => {
     expect(texts('.history-game__score')).toEqual(['31 – −30', '−30 – 31']);
     expect(texts('.history-game__with')).toEqual(['with dee', 'with cy']);
     expect(texts('.history-game__vs')).toEqual(['vs cy & al', 'vs bo & dee']);
-    expect(page().querySelector('.history-game').getAttribute('aria-label')).toContain('Won 31 to -30, with dee against cy and al. Open game');
+    expect(page().querySelector('.history-game').getAttribute('aria-label')).toContain('Won 31 to minus 30, with dee against cy and al. Open game');
     expect(page().querySelector('#gameHistoryMore')).toBeNull();
   });
 
@@ -93,9 +93,13 @@ describe('the list', () => {
     showGameHistoryPage(socket);
     updateGameHistory({ success: false, message: 'Database error' });
     expect(page().querySelector('.history-note.is-error')).not.toBeNull();
-    [...page().querySelectorAll('button')].find((b) => b.textContent === 'Try again').click();
+    const again = [...page().querySelectorAll('button')].find((b) => b.textContent === 'Try again');
+    again.focus();
+    again.click();
     expect(socket.emit).toHaveBeenCalledTimes(2);
     expect(socket.emit).toHaveBeenLastCalledWith('getGameHistory', {});
+    // the button is gone while it loads: the focus stays in the page
+    expect(document.activeElement).toBe(page());
     // a refused request (the rate limit) is a failure too
     gameHistoryRequestFailed('getGameHistory');
     expect(page().querySelector('.history-note.is-error')).not.toBeNull();
@@ -109,37 +113,65 @@ describe('the list', () => {
   });
 });
 
-describe('a game\'s score sheet', () => {
-  it('asks for the game once and shows the owner\'s columns in order', () => {
+describe('a game\'s scorecard', () => {
+  const PAIRS = { 1: ['al & cy', 'bo & dee'], 2: ['bo & dee', 'cy & al'], 3: ['cy & al', 'dee & bo'], 4: ['dee & bo', 'al & cy'] };
+  // seats 1 and 3 blue, 2 and 4 coral, whoever looks
+  const LETTERS = { 1: ['a', 'b'], 2: ['b', 'a'], 3: ['a', 'b'], 4: ['b', 'a'] };
+
+  it('asks for the game once and shows the results screen\'s scorecard', () => {
     const socket = openSheet();
     expect(socket.emit).toHaveBeenLastCalledWith('getGameDetail', { gameId: 'g-1' });
-    expect(texts('.history-sheet__groups th').filter(Boolean)).toEqual(['Your team', 'Opponents']);
-    expect(texts('.history-sheet__head th')).toEqual(['Hand', 'Trump', 'Dealer', 'bo', 'dee', 'Took', 'Pts', 'cy', 'al', 'Took', 'Pts', 'Score']);
-    const rows = [...page().querySelectorAll('.history-sheet__row:not(.is-redeal)')];
+    expect(texts('.scorecard__head th')).toEqual(['Hand', 'Dealer', 'bo', 'dee', 'cy', 'al', 'Score', 'Score']);
+    const rows = [...page().querySelectorAll('.scorecard__row:not(.is-redeal)')];
     expect(rows.map((tr) => [...tr.children].map((td) => td.textContent))).toEqual([
-      ['2', '♠', 'al', '1', '0', '1', '+11', '1', '1', '1', '−20', '11 – −20'],
-      ['1', 'HI', 'bo', '0', '0', '0', '0', '0bot', 'B', '1', '+20', '11 – 0'],
+      ['2♠', 'al', '1→1', '0→0', '1→0', '1→1', '+1111', '−20-20'],
+      ['1HI', 'bo', '0→0', '0→0', '0→0bot', 'B→1', '011', '+200'],
     ]);
+    expect(texts('.scorecard__cell.is-fault', rows[0])).toEqual(['1→0']);
+    expect(texts('.scorecard__cell.is-bore', rows[1])).toEqual(['B→1']);
     expect(page().querySelector('.history-title__main').textContent).toBe('Won 31 – −30');
     // back to the list and in again: no second request
     page().querySelector('.history-back').click();
     expect(document.activeElement.dataset.gameId).toBe('g-1');
     page().querySelector('.history-game').click();
     expect(socket.emit.mock.calls.filter(([e]) => e === 'getGameDetail')).toHaveLength(1);
-    expect(page().querySelector('.history-sheet')).not.toBeNull();
+    expect(page().querySelector('.scorecard')).not.toBeNull();
   });
 
-  it('colours a set red, the player at fault, a bore; greys the deal thrown away', () => {
+  it.each([1, 2, 3, 4])('names the pairs by their players from seat %i, never by a team label, on every view', (position) => {
+    showGameHistoryPage(makeSocket());
+    const all = [];
+    const grab = () => all.push(page().outerHTML);
+    updateGameHistory({ success: true, games: [historyRow({ position })], more: false });
+    grab();
+    expect([...page().querySelectorAll('.history-game .history-score')].map((n) => n.className)).toEqual(LETTERS[position].map((l) => `history-score is-team-${l}`));
+    page().querySelector('.history-game').click();
+    updateGameDetail({ success: true, gameId: 'g-1', game: historyGame({ position }) });
+    grab();
+    expect(texts('.scorecard__pair')).toEqual(PAIRS[position]);
+    expect([...page().querySelectorAll('.scorecard__pair')].map((n) => n.className)).toEqual(LETTERS[position].map((l) => `scorecard__pair is-team-${l}`));
+    expect(texts('.scorecard__pairname')).toEqual(PAIRS[position]);
+    expect([...page().querySelectorAll('.history-title__main .history-score')].map((n) => n.className)).toEqual(LETTERS[position].map((l) => `history-score is-team-${l}`));
+    page().querySelector('.scorecard__open').click();
+    grab();
+    expect(all.join('\n')).not.toMatch(/your team|my team|opponents?\b|team [12]\b|\bT[12]\b/i);
+  });
+
+  it('a hand\'s button says its sentence and opens it; the row does too; a deal thrown away opens nothing', () => {
     openSheet();
-    const rows = [...page().querySelectorAll('.history-sheet__row:not(.is-redeal)')];
-    expect(texts('.history-sheet__pts.is-set', rows[0])).toEqual(['−20']);
-    expect(texts('.history-bid.is-fault', rows[0])).toEqual(['1']);
-    expect(texts('.history-bid.is-bore', rows[1])).toEqual(['B']);
-    const redeal = page().querySelector('.history-sheet__row.is-redeal');
-    expect(redeal.nextElementSibling).toBe(rows[0]);
-    expect([...redeal.children].map((td) => td.textContent)).toEqual(['2', '', '', '0', '0time', 'Redealt', '0', '0', '', '']);
+    const rows = () => [...page().querySelectorAll('.scorecard__row:not(.is-redeal)')];
+    const btn = rows()[0].querySelector('button.scorecard__open');
+    expect(btn.type).toBe('button');
+    expect(btn.getAttribute('aria-label')).toBe('Hand 2, spades. Dealer al. bo bid 1, took 1. dee bid 0, took 0. cy bid 1, took 0, at fault. al bid 1, took 1. bo and dee 11, plus 11. cy and al minus 20, minus 20. Redealt once first. Open hand');
+    const redeal = page().querySelector('.scorecard__row.is-redeal');
+    expect(redeal.nextElementSibling).toBe(rows()[0]);
+    expect([...redeal.children].map((td) => td.textContent)).toEqual(['2', '', '0', '0time', '0', '0', 'Redealt']);
+    expect(redeal.getAttribute('aria-hidden')).toBe('true');
     expect(redeal.querySelector('.history-mark').title).toBe('Out of time: the bid clock bid 0');
-    expect(rows[0].querySelector('.history-sheet__open').getAttribute('aria-label')).toContain('Redealt once first. Open hand');
+    redeal.click();
+    expect(page().querySelector('.history-view--hand')).toBeNull();
+    rows()[1].click();
+    expect(page().querySelector('.history-title__main').textContent).toBe('Hand of 1');
   });
 
   it('a game that is gone, and a failure with Try again', () => {
@@ -159,7 +191,7 @@ describe('a game\'s score sheet', () => {
     expect(page().querySelector('.history-note.is-error').textContent).toBe('Could not load that game. Try again.');
     // a reply the page cannot draw is a failure, not a blank sheet
     updateGameDetail({ success: true, gameId: 'g-1', game: historyGame({ hands: [] }) });
-    expect(page().querySelector('.history-sheet')).toBeNull();
+    expect(page().querySelector('.scorecard')).toBeNull();
     expect(page().querySelector('.history-note.is-error')).not.toBeNull();
   });
 });
@@ -167,7 +199,7 @@ describe('a game\'s score sheet', () => {
 describe('a hand', () => {
   it('opens from its row: the dealt hands, then a row per trick with who led, who won and a bot\'s card', () => {
     openSheet();
-    page().querySelector('.history-sheet__open').click();
+    page().querySelector('.scorecard__open').click();
     expect(page().querySelector('.history-title__main').textContent).toBe('Hand of 2');
     expect(page().querySelector('.history-title__sub').textContent).toContain('Dealer al · Hand 1 of 2');
     expect(texts('.history-dealt__name')).toEqual(['bo', 'dee', 'cy', 'al']);
@@ -190,7 +222,7 @@ describe('a hand', () => {
 
   it('steps to the next and previous hand, and back to the row it came from', () => {
     openSheet();
-    page().querySelector('.history-sheet__open').click();
+    page().querySelector('.scorecard__open').click();
     const nav = (dir) => page().querySelector(`[data-nav="${dir}"]`);
     expect(nav('prev').disabled).toBe(true);
     nav('next').click();
@@ -199,8 +231,8 @@ describe('a hand', () => {
     // focus stays on a stepper that still works
     expect(document.activeElement).toBe(nav('prev'));
     page().querySelector('.history-back').click();
-    expect(page().querySelector('.history-sheet')).not.toBeNull();
-    expect(document.activeElement).toBe(page().querySelectorAll('.history-sheet__open')[1]);
+    expect(page().querySelector('.scorecard')).not.toBeNull();
+    expect(document.activeElement).toBe(page().querySelectorAll('.scorecard__open')[1]);
   });
 });
 

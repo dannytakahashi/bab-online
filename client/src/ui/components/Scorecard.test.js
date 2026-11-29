@@ -37,6 +37,49 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('Game History\'s options', () => {
+  const card = (extra = {}) => buildScorecard({ rows: ROWS, me: 1, name: (p) => NAMES[p], ...extra });
+
+  it('without them there is no button, mark, redealt row or `by` anywhere', () => {
+    const model = card();
+    expect(model.rows.every((r) => r.cells.every((c) => !('by' in c)))).toBe(true);
+    const node = renderScorecard(model);
+    expect(node.className).toBe('scorecard');
+    expect(node.querySelector('button, .history-mark, .is-redeal')).toBeNull();
+    expect(node.querySelector('.scorecard__hand .visually-hidden').textContent).toBe(model.rows[0].spoken);
+    // a click on a row does nothing
+    node.querySelector('tbody tr').click();
+  });
+
+  it('onOpenHand: one button per hand, named by the sentence, and the row opens it once', () => {
+    const opened = [];
+    const model = card();
+    const node = renderScorecard(model, { onOpenHand: (r) => opened.push(r.handNo) });
+    expect(node.classList.contains('is-openable')).toBe(true);
+    const buttons = [...node.querySelectorAll('tbody button.scorecard__open')];
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(model.rows.map((r) => `${r.spoken} Open hand`));
+    expect(buttons[0].textContent).toBe('12♥');
+    // the button says it all: no second sentence beside it
+    expect(node.querySelector('.visually-hidden')).toBeNull();
+    buttons[1].click();
+    node.querySelectorAll('tbody tr')[2].click();
+    expect(opened).toEqual([2, 5]);
+  });
+
+  it('`by` marks a bid under its cell and in the sentence; `redeals` are greyed rows before their hand', () => {
+    const model = card({ by: (row, pos) => (row.handNo === 2 && pos === 2 ? 'bot' : row.handNo === 2 && pos === 4 ? 'timeout' : 'player') });
+    model.rows[1].redeals = [{ cells: [{ bid: '0', by: 'player' }, { bid: '0', by: 'bot' }, { bid: '0', by: 'player' }, { bid: '0', by: 'player' }] }];
+    expect(model.rows[1].spoken).toContain('kim bid 3 (a bot bid for them), took 1, at fault. jon bid 2 (out of time), took 2.');
+    const rows = [...renderScorecard(model).querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(5);
+    expect(rows[1].className).toBe('scorecard__row is-redeal');
+    expect([...rows[1].children].map((td) => td.textContent)).toEqual(['10', '', '0', '0bot', '0', '0', 'Redealt']);
+    expect([...rows[2].querySelectorAll('.scorecard__seat')].map((td) => td.textContent)).toEqual(['2→3', '2→2', '3→1bot', '2→2time']);
+    // the red pill stays on the bid
+    expect(rows[2].querySelector('.is-fault').textContent).toBe('3→1');
+  });
+});
+
 describe('the table', () => {
   it('pairs over their players, a Score column per pair, the cells as the mockup', () => {
     const node = renderScorecard(buildScorecard({ rows: ROWS, me: 1, name: (p) => NAMES[p] }));

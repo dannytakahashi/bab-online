@@ -657,8 +657,8 @@ describe('identity and errors', () => {
       document.querySelector('.history-game').click();
       expect(socket.emitted('getGameDetail')).toEqual([{ gameId: 'g-1' }]);
       socket.fire('gameDetailResponse', { success: true, gameId: 'g-1', game: historyGame() });
-      expect(document.querySelectorAll('.history-sheet__row:not(.is-redeal)')).toHaveLength(2);
-      document.querySelector('.history-sheet__open').click();
+      expect(document.querySelectorAll('.scorecard__row:not(.is-redeal)')).toHaveLength(2);
+      document.querySelector('.scorecard__open').click();
       expect(document.querySelectorAll('.history-tricks__row')).toHaveLength(2);
       // a refused request shows in the page
       document.querySelector('.history-back').click();

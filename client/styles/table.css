@@ -2128,3 +2128,30 @@ body > #spectating-indicator.is-watching {
 .scorecard__delta { color: var(--text-dim); font-size: 11px; line-height: 1.15; }
 .scorecard__total { font-weight: var(--weight-semibold); line-height: 1.15; }
 .scorecard__row.is-current td { background: rgb(var(--text-primary-rgb) / 0.05); }
+/* Game History (renderScorecard onOpenHand): a row opens its hand; a deal thrown away is greyed */
+.scorecard.is-openable .scorecard__col-hand { width: 56px; }
+.scorecard.is-openable .scorecard__row:not(.is-redeal) { cursor: pointer; }
+.scorecard.is-openable .scorecard__row:not(.is-redeal):hover td { background: rgb(var(--text-primary-rgb) / 0.05); }
+/* a phone: room for "10→11" and a bid's mark; the card scrolls inside itself, the Hand column stays */
+@container (max-width: 520px) {
+    .scorecard.is-openable .scorecard__table { min-width: 484px; }
+    .scorecard.is-openable .scorecard__hand, .scorecard.is-openable .scorecard__groups th:first-child { position: sticky; left: 0; background: var(--surface-1); }
+    .scorecard.is-openable .scorecard__row:hover td.scorecard__hand { background: linear-gradient(rgb(var(--text-primary-rgb) / 0.05) 0 0), var(--surface-1); }
+}
+.scorecard__open {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    padding: 0 2px;
+    background: var(--surface-2);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.scorecard__open:focus-visible { outline: 2px solid var(--primary-base); outline-offset: 1px; }
+.scorecard .scorecard__row.is-redeal td { color: var(--text-dim); }
+.scorecard__redealt { font-size: var(--type-xs); font-style: italic; }
