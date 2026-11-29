@@ -8,7 +8,9 @@
  *                 (the 30 s auto-draws) come DRAW_SPACING_MS apart
  *   gameStart     deal, when the cards go down (main.js showCards ->
  *                 dealShown: after the first hand's fade or the whisk)
- *   cardPlayed    card (a random variant), mine and bots' included; an
+ *   cardPlayed    card (a random variant), mine and bots' included (mine
+ *                 sounds when it leaves my hand, myCardSent, not again on
+ *                 its echo); an
  *                 over-trump (rules/overTrump.js) layers overtrump just after
  *   updateTurn    turn, a reminder: only when MY turn to bid or play (not a
  *                 spectator, not a lazy seat the bot plays) is still open
@@ -282,6 +284,8 @@ export class TableSounds {
     this._cancelDraws();
     this.stopTune();
     this._wasMyTurn = false;
+    // my card that already sounded (myCardSent), until its echo
+    this._mySounded = null;
     this._pendingDeal = null;
     // a deal whose trump is not face up yet: a bid turn waits for it
     this._awaitTrump = false;
@@ -326,6 +330,8 @@ export class TableSounds {
 
   /** A snapshot replaced the table: what it shows is the baseline, not news. */
   synced() {
+    // the snapshot settled my card: an echo after it is news again
+    this._mySounded = null;
     // the one sound a snapshot may start: the clock is state
     this._syncTune();
     this._wasMyTurn = this._myTurnNow();
@@ -409,16 +415,30 @@ export class TableSounds {
     return true;
   }
 
+  /**
+   * I played `card` (GameScene, once it is sent): its sound goes with the
+   * card leaving my hand, not with the server's echo a round trip later.
+   */
+  myCardSent(card) {
+    if (!card || !this.live) return false;
+    const ok = !!this._play('card');
+    this._mySounded = ok ? `${card.rank}:${card.suit}` : null;
+    return ok;
+  }
+
   /** cardPlayed */
   cardPlayed(data) {
     const s = this._state();
+    let sounded = false;
     if (data?.position && data.position === s.position) {
+      sounded = this._mySounded !== null && this._mySounded === `${data.card?.rank}:${data.card?.suit}`;
+      this._mySounded = null;
       this._wasMyTurn = false;
       this._cancelTurnReminder();
     }
     if (!this.live) return [];
     const played = [];
-    if (this._play('card')) played.push('card');
+    if (!sounded && this._play('card')) played.push('card');
     if (isOverTrump(s.currentTrick, s.trump, { solo: !!s.isSolo }) && this._play('overtrump', { delay: OVER_TRUMP_DELAY_S, gain: OVER_TRUMP_GAIN })) {
       played.push('overtrump');
     }

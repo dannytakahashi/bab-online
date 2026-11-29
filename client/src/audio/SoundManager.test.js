@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
-  SoundManager, SOUND_URLS, CARD_VARIANTS, DEFAULT_VOLUME, STORAGE_KEY, THROTTLE_MS, LOAD_TRIES, LOAD_RETRY_MS, STOP_FADE_S,
+  SoundManager, SOUND_URLS, CARD_VARIANTS, DEFAULT_VOLUME, STORAGE_KEY, THROTTLE_MS, LOAD_TRIES, LOAD_RETRY_MS, STOP_FADE_S, CARD_LEAD_S,
 } from './SoundManager.js';
 
 /** A minimal AudioContext: buffers are {name}, start() is recorded. */
@@ -313,6 +313,14 @@ describe('when a sound plays', () => {
     now += THROTTLE_MS;
     expect(m.play('draw')).toBe(true);
     expect(started(m).at(-1)).not.toBe(draw);
+  });
+
+  it('a card starts past its near-silent lead-in; every other sound from its start', async () => {
+    const m = await ready();
+    m.play('card');
+    expect(m.ctx.started.at(-1)).toMatchObject({ offset: CARD_LEAD_S });
+    m.play('trick');
+    expect(m.ctx.started.at(-1).offset).toBeUndefined();
   });
 
   it('a delayed, quieter accent starts later on the context clock through its own gain', async () => {
