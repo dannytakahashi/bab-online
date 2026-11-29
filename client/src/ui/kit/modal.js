@@ -6,7 +6,8 @@
  *     dialog) and is trapped: Tab / Shift+Tab cycle inside it;
  *   - Escape closes it when `dismissible` (where closing is safe: never a
  *     dialog whose only way out is an action, like the score modal);
- *   - on close, focus returns to what had it before;
+ *   - on close, focus returns to what had it before (gone meanwhile: to
+ *     the modal under this one);
  *   - modals stack (item 18b: the avatar picker over the profile, a report
  *     form over a player's profile): only the top one takes keys and keeps
  *     focus, so Escape closes the picker, not the profile under it;
@@ -128,6 +129,7 @@ export function openModal({
 
   const close = (reason = 'api') => {
     const coveredByPin = pinnedAt() > stack.indexOf(entry);
+    const wasTop = isTop();
     if (!entry.release()) return;
     backdrop.remove();
     if (coveredByPin) {
@@ -138,6 +140,8 @@ export function openModal({
       stack[stack.length - 1].focusIn();
     } else if (previous && previous.isConnected && typeof previous.focus === 'function') {
       previous.focus();
+    } else if (wasTop && previous && stack.length) {
+      stack[stack.length - 1].focusIn();
     }
     onClose?.(reason);
   };

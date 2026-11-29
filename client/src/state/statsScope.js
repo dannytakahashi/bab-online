@@ -35,6 +35,21 @@ export const BOT_STATS_EMPTY_NOTE = 'No bot games recorded yet. Games with bots 
 
 export const isStatsScope = (v) => STATS_SCOPES.includes(v);
 
+/** Told of every choice (onStatsScopeChange). */
+const listeners = new Set();
+
+/**
+ * Hear every scope choice on this page (a profile open over the Leaderboard
+ * page switches both).
+ *
+ * @param {(scope: string) => void} fn
+ * @returns {() => void} stop hearing
+ */
+export function onStatsScopeChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 /** The choice when storage cannot keep it (this page only). */
 let pageScope = null;
 
@@ -72,13 +87,17 @@ export function getStatsScope(storage = defaultStorage()) {
 export function setStatsScope(scope, storage = defaultStorage()) {
   if (!isStatsScope(scope)) return false;
   pageScope = scope;
+  let kept = false;
   try {
-    if (!storage) return false;
-    storage.setItem(STATS_SCOPE_KEY, scope);
-    return true;
+    if (storage) {
+      storage.setItem(STATS_SCOPE_KEY, scope);
+      kept = true;
+    }
   } catch {
-    return false;
+    // blocked storage: this page's choice only
   }
+  for (const fn of [...listeners]) fn(scope);
+  return kept;
 }
 
 /** The payload for a stats request: {scope} (plus `extra`, e.g. {username}). */
