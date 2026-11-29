@@ -158,9 +158,12 @@ export function cellOf(row, pos, { current = false } = {}) {
   return { position: pos, bid, took, extra, fault, bore, boreSet, forbidden };
 }
 
+/** Who really made a bid the seat's player did not (Game History's cells, `by`). */
+export const BY_WORDS = { bot: ' (a bot bid for them)', timeout: ' (out of time)' };
+
 function cellWords(name, c) {
   if (c.bid === null) return `${name} not bid yet`;
-  const bidWord = c.bore ? `bid ${boreWords(c.bid)}` : `bid ${c.bid}`;
+  const bidWord = `${c.bore ? `bid ${boreWords(c.bid)}` : `bid ${c.bid}`}${BY_WORDS[c.by] || ''}`;
   if (c.took === null) return `${name} ${bidWord}`;
   let s = `${name} ${bidWord}, took ${c.took}`;
   if (c.extra) {
@@ -173,7 +176,8 @@ function cellWords(name, c) {
   return s;
 }
 
-const spokenNumber = (n) => (n < 0 ? `minus ${-n}` : `${n}`);
+/** A score in words ("minus 30"). */
+export const spokenNumber = (n) => (n < 0 ? `minus ${-n}` : `${n}`);
 const spokenDelta = (n) => (n > 0 ? `plus ${n}` : n < 0 ? `minus ${-n}` : 'no change');
 
 /**
@@ -185,10 +189,12 @@ const spokenDelta = (n) => (n > 0 ? `plus ${n}` : n < 0 ? `minus ${-n}` : 'no ch
  * @param {number|null} [o.me] - the viewer's seat (null: a spectator, seen from seat 1)
  * @param {(pos: number) => string} [o.name] - a seat's name (the owner rule)
  * @param {{handSize, trump, dealer, bids}|null} [o.current] - the hand in play
+ * @param {(row, pos) => 'player'|'bot'|'timeout'} [o.by] - who made a seat's bid (Game
+ *   History only): its cells carry `by`, drawn as a mark and spoken
  */
-export function buildScorecard({ rows = [], solo = false, me = null, name = () => '', current = null } = {}) {
+export function buildScorecard({ rows = [], solo = false, me = null, name = () => '', current = null, by = null } = {}) {
   const cols = scorecardColumns({ solo, me, name });
-  const out = (rows || []).map((r) => rowModel(r, cols, name, false));
+  const out = (rows || []).map((r) => rowModel(r, cols, name, false, by));
   if (current && int(current.handSize) && current.handSize >= 1) {
     const handNo = int(current.handNo) ? current.handNo : null;
     if (!handNo || !out.some((r) => r.handNo === handNo)) {
@@ -198,9 +204,9 @@ export function buildScorecard({ rows = [], solo = false, me = null, name = () =
   return { ...cols, rows: out };
 }
 
-function rowModel(r, cols, name, current) {
+function rowModel(r, cols, name, current, by = null) {
   const hand = handLabel(r.handSize, r.trump);
-  const cells = cols.players.map((p) => cellOf(r, p.position, { current }));
+  const cells = cols.players.map((p) => (by ? { ...cellOf(r, p.position, { current }), by: by(r, p.position) } : cellOf(r, p.position, { current })));
   // the dealer's plain name (a narrow column; the player columns already mark a bot)
   const dealerName = int(r.dealer) ? (plainName(name(r.dealer)) || `P${r.dealer}`) : '';
   const scores = current ? cols.scores.map(() => null) : cols.scores.map((s) => ({

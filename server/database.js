@@ -166,6 +166,17 @@ async function ensureIndexes({
         // $or branch is an IXSCAN on one name instead of a collection scan
         safeIndex(gameRecords, { team1Players: 1 }, {}, 'gameRecords.team1Players_1'),
         safeIndex(gameRecords, { team2Players: 1 }, {}, 'gameRecords.team2Players_1'),
+        // Game history's list (socket/historyHandlers playedBy): a player's
+        // games that kept their plays, newest first. Each $or branch is an
+        // IXSCAN in completedAt order and the two are merged (SORT_MERGE),
+        // so a page reads about its own 21 records, never sorting them all;
+        // partial, so a record without plays (bots, old games) costs nothing
+        safeIndex(gameRecords, { team1Players: 1, completedAt: -1 },
+            { name: 'history_team1_partial', partialFilterExpression: { plays: { $exists: true } } },
+            'gameRecords.history_team1_partial'),
+        safeIndex(gameRecords, { team2Players: 1, completedAt: -1 },
+            { name: 'history_team2_partial', partialFilterExpression: { plays: { $exists: true } } },
+            'gameRecords.history_team2_partial'),
         safeIndex(reports, { createdAt: -1 }, {}, 'reports.createdAt_-1'),
         ensureUsernameIndex(users),
         // A deleted account's name hold (server/admin/accountDelete.js)

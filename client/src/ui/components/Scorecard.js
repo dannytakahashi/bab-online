@@ -8,7 +8,10 @@
  *     createResultTabs): Summary first and the default, unchanged;
  *   - mid-game: the score header (#gameLogScore) is a button that opens it
  *     in a kit modal (openScorecardModal), the hand in play as its last
- *     row (bids only). Spectators too.
+ *     row (bids only). Spectators too;
+ *   - a finished game in Game History (GameHistoryPage.js), where each row
+ *     opens its hand (`onOpenHand`), a deal thrown away is a greyed row and
+ *     a bid a bot or the bid clock made has a mark.
  *
  * Colours (table.css .scorecard): gold for extra tricks (the over-trick
  * pip's --gold), a red pill for a player at fault (--danger-text on its
@@ -64,6 +67,29 @@ export function hasScorecard(state) {
 
 const hidden = { 'aria-hidden': 'true' };
 
+const BY_MARK = { bot: 'bot', timeout: 'time' };
+const BY_TITLE = { bot: 'A bot bid for them', timeout: 'Out of time: the bid clock bid 0' };
+
+/** "bot" / "time" beside a bid its player did not make (Game History), or null. */
+export function byMark(by) {
+  return BY_MARK[by] ? el('span', { className: 'history-mark', text: BY_MARK[by], attrs: { title: BY_TITLE[by] } }) : null;
+}
+
+/** A node with the bid's mark under it (a narrow column), or the node alone. */
+function marked(node, by) {
+  const mark = byMark(by);
+  return mark ? el('span', { className: 'scorecard__stack', attrs: hidden, children: [node, mark] }) : node;
+}
+
+/** Game History: an all-zero deal thrown away before a hand, its bids only (`row.redeals`). */
+function redealRow(r, rd, model) {
+  const tr = el('tr', { className: 'scorecard__row is-redeal', attrs: hidden });
+  tr.append(el('td', { className: 'scorecard__hand', text: String(r.hand.size) }), el('td'));
+  for (const c of rd.cells) tr.appendChild(el('td', { className: 'scorecard__seat', children: [marked(el('span', { text: c.bid }), c.by)] }));
+  tr.appendChild(el('td', { className: 'scorecard__redealt', attrs: { colspan: String(model.scores.length) }, text: 'Redealt' }));
+  return tr;
+}
+
 function cellNode(c) {
   if (c.bid === null) return el('span', { className: 'scorecard__none', attrs: hidden, text: '–' });
   const classes = ['scorecard__cell'];
@@ -90,15 +116,19 @@ function cellNode(c) {
       children: [node, el('s', { className: 'scorecard__forbidden', attrs: { title: `Forbidden Bid: ${c.forbidden}` }, text: String(c.forbidden) })],
     });
   }
-  return node;
+  return marked(node, c.by);
 }
 
 /**
  * The table for a model (buildScorecard / scorecardModelFor).
+ * @param {Object} model
+ * @param {{onOpenHand?: (row) => void}} [o] - Game History: each row opens its
+ *   hand, by a click anywhere on it or its hand cell's button (the keyboard's
+ *   and screen readers' way, named by the row's sentence)
  * @returns {HTMLElement}
  */
-export function renderScorecard(model) {
-  const wrap = el('div', { className: `scorecard${model.solo ? ' is-solo' : ''}`, attrs: { 'data-testid': 'scorecard' } });
+export function renderScorecard(model, { onOpenHand = null } = {}) {
+  const wrap = el('div', { className: `scorecard${model.solo ? ' is-solo' : ''}${onOpenHand ? ' is-openable' : ''}`, attrs: { 'data-testid': 'scorecard' } });
   if (!model.rows.length) {
     wrap.appendChild(el('p', { className: 'scorecard__empty', text: 'No hands played yet.' }));
     return wrap;
@@ -138,14 +168,21 @@ export function renderScorecard(model) {
 
   const tbody = el('tbody');
   for (const r of model.rows) {
+    for (const rd of r.redeals || []) tbody.appendChild(redealRow(r, rd, model));
     const tr = el('tr', { className: `scorecard__row${r.current ? ' is-current' : ''}`, dataset: { hand: String(r.hand.size) } });
     const handCell = el('td', { className: 'scorecard__hand' });
-    handCell.appendChild(el('span', { className: 'visually-hidden', text: r.spoken }));
     const label = el('span', { attrs: hidden, children: [el('span', { text: String(r.hand.size) })] });
     if (r.hand.symbol) {
       label.appendChild(el('span', { className: `scorecard__suit${r.hand.red ? ' is-red' : ''}${r.hand.joker ? ' is-joker' : ''}`, text: r.hand.symbol }));
     }
-    handCell.appendChild(label);
+    if (onOpenHand) {
+      const open = el('button', { className: 'scorecard__open', attrs: { type: 'button', 'aria-label': `${r.spoken} Open hand` }, children: [label] });
+      open.addEventListener('click', (e) => { e.stopPropagation(); onOpenHand(r); });
+      tr.addEventListener('click', () => onOpenHand(r));
+      handCell.appendChild(open);
+    } else {
+      handCell.append(el('span', { className: 'visually-hidden', text: r.spoken }), label);
+    }
     tr.appendChild(handCell);
     tr.appendChild(el('td', { className: 'scorecard__dealer', attrs: { ...hidden, title: r.dealerName }, text: r.dealerName }));
     for (const c of r.cells) tr.appendChild(el('td', { className: 'scorecard__seat', children: [cellNode(c)] }));

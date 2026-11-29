@@ -1000,7 +1000,7 @@
 }
 
 /* ---------- Game history (ui/screens/GameHistoryPage.js) ----------
-   A plain page: the list of games, one game's score sheet, one hand's
+   A plain page: the list of games, one game's scorecard, one hand's
    tricks. Colours by meaning, as the scorecard: red a fault or a set,
    green outline a bore, gold the trick's winner */
 .history-modal .kit-modal__body {
@@ -1137,117 +1137,10 @@
     font-weight: var(--weight-semibold);
 }
 
-/* the score sheet */
-.history-sheet,
-.history-tricks {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--type-sm);
-}
-
-.history-sheet {
-    min-width: 760px;
-}
-
-.history-sheet th,
-.history-tricks th {
-    padding: 3px var(--space-2);
-    color: var(--text-dim);
-    font-size: var(--type-xs);
-    font-weight: var(--weight-semibold);
-    text-align: center;
-    white-space: nowrap;
-}
-
-.history-sheet__head th,
-.history-tricks th {
-    padding-bottom: var(--space-1);
-    border-bottom: 1px solid var(--line-subtle);
-}
-
-.history-sheet th.history-sheet__name,
-.history-tricks th.history-tricks__name {
-    max-width: 110px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.history-sheet__group {
-    border-bottom: 2px solid currentColor;
-}
-
-.history-sheet th.is-mine { color: var(--team-a); }
-.history-sheet th.is-theirs { color: var(--team-b); }
-
-.history-sheet td,
-.history-tricks td {
-    padding: 6px var(--space-2);
-    border-top: 1px solid var(--line-subtle);
-    text-align: center;
-    vertical-align: middle;
-    white-space: nowrap;
-}
-
-.history-sheet__row {
-    cursor: pointer;
-}
-
-.history-sheet__row:hover td {
-    background: rgb(var(--text-primary-rgb) / 0.05);
-}
-
-.history-sheet__row.is-redeal {
-    color: var(--text-dim);
-    cursor: default;
-}
-
-.history-sheet__row.is-redeal:hover td {
-    background: none;
-}
-
-.history-sheet__redealt {
-    font-size: var(--type-xs);
-    font-style: italic;
-}
-
-.history-sheet__open {
-    min-width: 40px;
-    min-height: 32px;
-    padding: 0 var(--space-2);
-    background: var(--surface-2);
-    border: 1px solid var(--line-subtle);
-    border-radius: var(--radius-md);
-    color: var(--text-primary);
-    font: inherit;
-    font-weight: var(--weight-semibold);
-    cursor: pointer;
-}
-
-.history-sheet td.history-sheet__dealer {
-    max-width: 96px;
-    overflow: hidden;
-    color: var(--text-secondary);
-    font-size: var(--type-xs);
-    text-overflow: ellipsis;
-}
-
-.history-sheet__pts {
-    font-weight: var(--weight-semibold);
-}
-
-.history-sheet__pts.is-set {
-    color: var(--danger-text);
-}
-
-.history-sheet__score {
-    font-weight: var(--weight-semibold);
-}
-
-.history-suit { font-size: var(--type-md); }
-.history-score.is-mine { color: var(--team-a); }
-.history-score.is-theirs { color: var(--team-b); }
+/* the sheet is the scorecard (table.css .scorecard) */
+.history-score.is-team-a { color: var(--team-a); }
+.history-score.is-team-b { color: var(--team-b); }
 .history-score__sep { color: var(--text-dim); }
-.history-suit.is-joker { font-size: var(--type-xs); font-weight: var(--weight-bold); }
 
 /* a bid, coloured as on the scorecard */
 .history-bid {
@@ -1295,9 +1188,9 @@
 
 /* a four-colour deck (owner 2026-11-28): spades and the jokers keep the
    text colour, hearts red, diamonds blue, clubs green */
-.history-card.is-hearts, .history-suit.is-hearts { color: var(--danger-text); }
-.history-card.is-diamonds, .history-suit.is-diamonds { color: var(--team-a); }
-.history-card.is-clubs, .history-suit.is-clubs { color: var(--primary-base); }
+.history-card.is-hearts { color: var(--danger-text); }
+.history-card.is-diamonds { color: var(--team-a); }
+.history-card.is-clubs { color: var(--primary-base); }
 
 /* the four hands as dealt */
 .history-dealt {
@@ -1343,7 +1236,34 @@
 
 /* a row per trick */
 .history-tricks {
+    width: 100%;
     min-width: 520px;
+    border-collapse: collapse;
+    font-size: var(--type-sm);
+}
+
+.history-tricks th {
+    padding: 3px var(--space-2) var(--space-1);
+    border-bottom: 1px solid var(--line-subtle);
+    color: var(--text-dim);
+    font-size: var(--type-xs);
+    font-weight: var(--weight-semibold);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.history-tricks th.history-tricks__name {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.history-tricks td {
+    padding: 6px var(--space-2);
+    border-top: 1px solid var(--line-subtle);
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
 }
 
 .history-tricks td.history-tricks__no {
