@@ -65,6 +65,12 @@ export const CARD_VARIANTS = Object.freeze(['card-1', 'card-2', 'card-3']);
  * turned up in the draw for deal: its own name, so its own throttle).
  */
 const CARD_NAMES = new Set(['card', 'draw']);
+/**
+ * Seconds of a card file skipped: 60 to 80 ms of near silence (under a tenth of
+ * the peak) come before the snap, which reads as lag on top of the network's
+ * and the output's (owner 2026-11-28, Safari).
+ */
+export const CARD_LEAD_S = 0.045;
 /** Master gain: quiet by default (the files are mastered to -24 dBFS RMS). */
 export const DEFAULT_VOLUME = 0.35;
 export const STORAGE_KEY = 'bab.sound';
@@ -396,7 +402,9 @@ export class SoundManager {
         out = g;
       }
       out.connect(this._master);
-      src.start(ctx.currentTime + Math.max(0, delay));
+      const when = ctx.currentTime + Math.max(0, delay);
+      if (CARD_NAMES.has(name)) src.start(when, CARD_LEAD_S);
+      else src.start(when);
       if (CARD_NAMES.has(name)) this._lastCard = file;
       return true;
     } catch (err) {

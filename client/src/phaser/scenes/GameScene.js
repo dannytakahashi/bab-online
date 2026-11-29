@@ -38,6 +38,7 @@ import { flyInMs, FLIP } from '../pacing.js';
 import { transitionGeneration, getTransitionOverlay, createTransitionOverlay, releaseTransitionOverlay, setOverlayState } from '../../ui/transitionOverlay.js';
 import { getTableDirector, sceneDelay, sceneTween, UI_READY_DELAY_MS, FLIP_AFTER_DEAL_MS, FLIP_AFTER_FADE_MS } from '../TableDirector.js';
 import { getMyAction } from '../../state/MyAction.js';
+import { getTableSounds } from '../../audio/tableSounds.js';
 import { NOTICE } from '../../state/noticeText.js';
 import { showNotice } from '../../ui/components/Toast.js';
 import { BidManager } from '../managers/BidManager.js';
@@ -1446,6 +1447,7 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       scene._myPlayAt = Date.now();
+      getTableSounds().myCardSent(card);
       // my card is on its way: the /help card (and its lightbulb), the rule tip, are done
       scene.clearAssist();
       scene.clearTips();

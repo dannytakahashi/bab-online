@@ -150,6 +150,35 @@ describe('the table\'s moments', () => {
     expect(names()).toEqual(['card', 'card', 'card', 'card']);
   });
 
+  it('my card sounds when I send it, not again on its echo; a card I did not send (a bot playing my seat) sounds on the echo', () => {
+    deal();
+    fire(E.DONE_BIDDING, { bids: ['1', '0', '1', '0'], lead: 1 });
+    expect(sounds.myCardSent(c('A', 'hearts'))).toBe(true);
+    expect(names()).toEqual(['card']);
+    fire(E.CARD_PLAYED, { position: 1, card: c('A', 'hearts') });
+    expect(names()).toEqual(['card']);
+    fire(E.CARD_PLAYED, { position: 2, card: c('K', 'hearts') });
+    expect(names()).toEqual(['card', 'card']);
+    // the echo of another card than the one I sent is heard
+    sounds.myCardSent(c('2', 'clubs'));
+    fire(E.CARD_PLAYED, { position: 1, card: c('3', 'clubs') });
+    expect(names()).toEqual(['card', 'card', 'card', 'card']);
+    // and my sent card is forgotten
+    fire(E.CARD_PLAYED, { position: 1, card: c('2', 'clubs') });
+    expect(names()).toHaveLength(5);
+  });
+
+  it('my over-trump still adds its accent on the echo, without a second card sound', () => {
+    deal();
+    fire(E.DONE_BIDDING, { bids: ['1', '0', '1', '0'], lead: 2 });
+    fire(E.CARD_PLAYED, { position: 2, card: c('K', 'hearts') });
+    fire(E.CARD_PLAYED, { position: 3, card: c('4', 'hearts') });
+    fire(E.CARD_PLAYED, { position: 4, card: c('4', 'spades') });
+    sounds.myCardSent(c('9', 'spades'));
+    fire(E.CARD_PLAYED, { position: 1, card: c('9', 'spades') });
+    expect(names()).toEqual(['card', 'card', 'card', 'card', 'overtrump']);
+  });
+
   it('an over-trump adds the accent just after its card, quieter; an under-trump or a partner\'s does not', () => {
     deal();
     fire(E.DONE_BIDDING, { bids: ['1', '0', '1', '0'], lead: 2 });
