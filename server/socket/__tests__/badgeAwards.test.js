@@ -574,14 +574,68 @@ describe('Teacher\'s Pet, Contrarian, Faultless: 5 in all (owner 2026-11-28)', (
         expect(badgeIds('Ann')).toEqual([]);
     });
 
-    test('a bot game and a seat /help moved to the bot stats count nothing', async () => {
-        const track = (t) => { help(5, 5)(t); move(t); };
+    test('a game with a native bot seat counts nothing, won or lost, with /help or the tutorial', async () => {
+        const track = (t) => { help(5, 5)(t); move(t); t.byPos[1].ot = 3; };
         await profile.recordGameStats(finishedGame({ bots: [2], track }));
-        await profile.recordGameStats(finishedGame({ help: { 1: 4 }, track }));
-        expect(userDoc('Ann').botStats.gamesPlayed).toBe(2);
+        await profile.recordGameStats(finishedGame({ bots: [2], help: { 1: 4 }, track }));
+        await profile.recordGameStats(finishedGame({ bots: [2], help: { 1: 4 }, score: { team1: 100, team2: 200 }, track }));
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(3);
         expect(userDoc('Ann').badgeProgress).toBeUndefined();
         expect(badgeIds('Ann')).toEqual([]);
         for (const rec of records().docs) for (const key of ['helpTaken', 'helpIgnored', 'faultless']) expect(rec.statsDeltas).not.toHaveProperty(key);
+    });
+
+    test('a won human game with 4 counted helps (stats to botStats) counts and awards the /help badges only (owner 2026-11-29)', async () => {
+        const ann = online('Ann');
+        // at every other lifetime threshold already: none may come from this game
+        await users().updateOne({ username: 'Ann' }, { $set: { stats: { gamesPlayed: 100 }, badgeProgress: { overtrumped: 50, faultless: 5, helpTaken: 1 } } });
+        const track = (t) => { help(3, 4)(t); move(t); t.byPos[1].ot = 2; };
+        const game = finishedGame({ help: { 1: 4 }, track });
+        await profile.recordGameStats(game);
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(1);
+        expect(userDoc('Ann').stats.gamesPlayed).toBe(100);
+        expect(userDoc('Ann').badgeProgress).toEqual({ overtrumped: 50, faultless: 5, helpTaken: 4, helpIgnored: 4 });
+        expect(badgeIds('Ann')).toEqual([]);
+        const sd = records().docs.find((d) => d.gameId === game.gameId).statsDeltas;
+        expect(sd).toMatchObject({ bucket: 'stats', bucketByPosition: { 1: 'botStats' }, helpTaken: { 1: 3 }, helpIgnored: { 1: 4 } });
+        expect(sd).not.toHaveProperty('overtrumped');
+        expect(sd).not.toHaveProperty('faultless');
+        // the 5th taken, in the same kind of game: only Teacher's Pet
+        const fifth = finishedGame({ help: { 1: 4 }, track: (t) => { help(1)(t); move(t); } });
+        await profile.recordGameStats(fifth);
+        expect(badgeIds('Ann')).toEqual(['teachers-pet']);
+        expect(ids(ann)).toEqual(['teachers-pet']);
+        // a replay and a boot sweep of the same record: once
+        await profile.recordGameStats(fifth);
+        await records().updateOne({ gameId: fifth.gameId }, { $set: { statsPending: [{ username: 'Ann', position: 1 }] } });
+        await profile.resumePendingGameStats();
+        expect(userDoc('Ann').badgeProgress).toMatchObject({ helpTaken: 5, helpIgnored: 4 });
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(2);
+        expect(ids(ann)).toEqual(['teachers-pet']);
+    });
+
+    test('a lost human game with 4 helps (stats to the human bucket) and a won tutorial game both count', async () => {
+        await profile.recordGameStats(finishedGame({ help: { 1: 4 }, score: { team1: 100, team2: 200 }, track: help(2, 1) }));
+        expect(userDoc('Ann').stats.gamesPlayed).toBe(1);
+        const game = finishedGame({ track: help(3, 1) });
+        Object.assign(game.assist[1], { user: 'Ann', tutorial: true, tutorialEver: true });
+        await profile.recordGameStats(game);
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(1);
+        expect(userDoc('Ann').badgeProgress).toEqual({ helpTaken: 5, helpIgnored: 2 });
+        expect(badgeIds('Ann')).toEqual(['teachers-pet']);
+    });
+
+    test('the release before\'s pending record (a moved seat, no counts) settles: stats once, no badge', async () => {
+        const game = finishedGame({ help: { 1: 4 }, track: help(3) });
+        const record = profile.buildGameEndRecord(game);
+        delete record.statsDeltas.helpTaken;
+        await users().updateOne({ username: 'Ann' }, { $set: { badgeProgress: { helpTaken: 5 } } });
+        await records().insertOne(record);
+        await profile.resumePendingGameStats();
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(1);
+        expect(userDoc('Ann').badgeProgress).toEqual({ helpTaken: 5 });
+        expect(badgeIds('Ann')).toEqual([]);
+        expect(records().docs.find((d) => d.gameId === game.gameId).statsPending).toBeUndefined();
     });
 
     test('a holder from the once-is-enough rule keeps it and is not awarded again; the release before\'s pending record still awards', async () => {

@@ -121,13 +121,28 @@ const LIMITS = Object.freeze({
  * The lifetime badges kept as a per-user counter: `key` is the field of
  * users.badgeProgress and of the game record's statsDeltas ({<pos>: n}, a
  * human-bucket seat's count of that game), `need` the total that earns it.
+ * `humanGame` (owner 2026-11-29, the two /help badges): counted in every
+ * human game (statsDeltas.bucket not 'botStats', so no native bot seat),
+ * also for a seat /help or the tutorial moved to the bot stats.
  */
 const LIFETIME_COUNTS = Object.freeze([
     { key: 'overtrumped', badge: 'child-labor', need: LIMITS.overTrumped },
-    { key: 'helpTaken', badge: 'teachers-pet', need: LIMITS.helpTaken },
-    { key: 'helpIgnored', badge: 'contrarian', need: LIMITS.helpIgnored },
+    { key: 'helpTaken', badge: 'teachers-pet', need: LIMITS.helpTaken, humanGame: true },
+    { key: 'helpIgnored', badge: 'contrarian', need: LIMITS.helpIgnored, humanGame: true },
     { key: 'faultless', badge: 'faultless', need: LIMITS.faultlessGames }
 ].map(Object.freeze));
+
+/**
+ * The LIFETIME_COUNTS a seat of a game adds to: all of them for a seat in
+ * the human bucket; for one moved to the bot stats only the `humanGame`
+ * ones, and none in a bot game.
+ * @param {string} gameBucket - the game's bucket (statsDeltas.bucket)
+ * @param {boolean} humanSeat - this seat's stats go to the human bucket
+ */
+function seatLifetimeCounts(gameBucket, humanSeat) {
+    if (gameBucket === 'botStats') return [];
+    return humanSeat ? LIFETIME_COUNTS : LIFETIME_COUNTS.filter((c) => c.humanGame === true);
+}
 
 const POSITIONS = Object.freeze([1, 2, 3, 4]);
 const teamKey = (pos) => (pos % 2 === 1 ? 'team1' : 'team2');
@@ -560,6 +575,7 @@ module.exports = {
     ANY_BUCKET_BADGES,
     LIMITS,
     LIFETIME_COUNTS,
+    seatLifetimeCounts,
     isBadgeId,
     anyBucket,
     partnerOf,
