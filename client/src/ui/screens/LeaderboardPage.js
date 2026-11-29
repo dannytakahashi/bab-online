@@ -10,6 +10,10 @@
  * and swaps it in place when the reply comes (main.js updateLeaderboardPage /
  * updateRecordsPage), so focus stays on the control; the other view is asked
  * when it is next chosen.
+ *
+ * A player's avatar opens their profile over this page (owner 2026-11-28, as
+ * iOS), mine included; a row that stays through a redraw keeps its avatar
+ * button, so focus is kept and comes back to it when the profile closes.
  */
 
 import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
@@ -18,7 +22,7 @@ import { createStatsScopeControl } from '../components/StatsScopeControl.js';
 import { createViewTabs } from '../components/ViewTabs.js';
 import { createRecordsPanel } from './RecordsPage.js';
 import {
-  getStatsScope, setStatsScope, isStatsScope, createScopeRequester, BOT_STATS_EMPTY_NOTE,
+  getStatsScope, setStatsScope, onStatsScopeChange, isStatsScope, scopePayload, createScopeRequester, BOT_STATS_EMPTY_NOTE,
 } from '../../state/statsScope.js';
 
 /**
@@ -31,6 +35,12 @@ let leaderboardModal = null;
 let currentScope = 'human';
 let scopeControl = null;
 let tableBody = null;
+/** username -> their player cell (avatar button + name) on the open page; a redraw moves it. */
+let playerCells = new Map();
+/** The open page's socket and the signed-in player. */
+let pageSocket = null;
+let pageMe = null;
+let stopHearingScope = null;
 /** The open page's tabs and its two views ({leaderboard, records}: createView), or null. */
 let tabs = null;
 let views = null;
@@ -203,27 +213,44 @@ function createDataCell(value, align = 'center') {
 }
 
 /**
- * Create a player cell with avatar and username.
+ * A player's cell: the avatar (a button: their profile opens over this page,
+ * through the Players page's request) and the username. The same player's
+ * cell is reused by every redraw of the open page.
  *
  * @param {Object} player - Player data
  * @returns {HTMLElement} Player cell content
  */
-function createPlayerCell(player) {
-  const avatar = el('img', { attrs: { alt: '' } });
-  applyAvatarImg(avatar, getProfilePicSrc(player), { lazy: true });
-  return el('div', { className: 'lb-player', children: [avatar, el('span', { text: player.username })] });
+function playerCell(player) {
+  const { username } = player;
+  let cell = playerCells.get(username);
+  if (!cell) {
+    const button = el('button', {
+      className: 'lb-avatar',
+      attrs: { type: 'button', 'aria-label': pageMe && username === pageMe ? 'Your profile' : `${username}'s profile` },
+      children: [el('img', { attrs: { alt: '' } })],
+    });
+    button.addEventListener('click', () => {
+      button.focus(); // Safari does not focus a clicked button: the profile gives focus back here
+      pageSocket?.emit('getPlayerProfile', scopePayload({ username }));
+    });
+    cell = el('div', { className: 'lb-player', children: [button, el('span', { text: username })] });
+    playerCells.set(username, cell);
+  }
+  applyAvatarImg(cell.querySelector('img'), getProfilePicSrc(player), { lazy: true });
+  return cell;
 }
 
 /**
- * Render the table body with sorted data.
+ * Render the table body with sorted data. Focus on an avatar stays on it; a
+ * player no longer listed leaves it to the scope control.
  *
  * @param {HTMLElement} tbody - Table body element
  * @param {Array} data - Leaderboard data
  */
 function renderTableBody(tbody, data) {
-  tbody.replaceChildren();
-
+  const focused = tbody.contains(document.activeElement) ? document.activeElement : null;
   const sortedData = sortLeaderboard(data);
+  const rows = [];
 
   let rank = 0;
   sortedData.forEach((player) => {
@@ -236,7 +263,7 @@ function renderTableBody(tbody, data) {
     tr.appendChild(createDataCell(isPopulation ? '—' : rank));
 
     // Player (avatar + username, or "Population" label)
-    tr.appendChild(createDataCell(isPopulation ? el('span', { text: 'Population' }) : createPlayerCell(player), 'left'));
+    tr.appendChild(createDataCell(isPopulation ? el('span', { text: 'Population' }) : playerCell(player), 'left'));
 
     // Stats columns
     tr.appendChild(createDataCell(formatStatValue(player.gamesPlayed, 'integer')));
@@ -248,15 +275,20 @@ function renderTableBody(tbody, data) {
     tr.appendChild(createDataCell(formatStatValue(player.drag, 'decimal')));
     tr.appendChild(createDataCell(formatStatValue(player.avgHSI, 'decimal')));
 
-    tbody.appendChild(tr);
+    rows.push(tr);
   });
 
   // If no players, show message
   if (sortedData.length === 0) {
     const text = currentScope === 'bots' ? BOT_STATS_EMPTY_NOTE : 'No players have completed games yet.';
     const td = el('td', { className: 'lb-empty', attrs: { colspan: COLUMNS.length }, text });
-    tbody.appendChild(el('tr', { children: [td] }));
+    rows.push(el('tr', { children: [td] }));
   }
+
+  tbody.replaceChildren(...rows);
+  if (!focused) return;
+  if (focused.isConnected) focused.focus({ preventScroll: true });
+  else scopeControl?.element.querySelector('[aria-checked="true"]')?.focus();
 }
 
 /** Under the table: the server ranks a player from 5 games in the chosen scope (profileHandlers LEADERBOARD_MIN_GAMES). */
@@ -270,14 +302,18 @@ export const LEADERBOARD_MIN_NOTE = 'Players appear in the standings after 5 gam
  * @param {Array} leaderboard - Leaderboard data
  * @param {Object} socket - Socket instance
  * @param {string} [scope] - the stats scope these rows are for (default: the device's choice)
+ * @param {Object} [options]
+ * @param {string} [options.me] - the signed-in player (names my own avatar "Your profile")
  */
-export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()) {
+export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope(), { me = null } = {}) {
   console.log('Showing leaderboard page...', leaderboard.length, 'players');
 
   // Remove any existing leaderboard page
   removeLeaderboardPage();
 
   currentLeaderboard = leaderboard;
+  pageSocket = socket;
+  pageMe = me;
   currentScope = isStatsScope(scope) ? scope : 'human';
   currentSort = { column: 'winRate', ascending: false };
 
@@ -309,10 +345,15 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
     label: 'Which games count',
     onChange: (next) => {
       setStatsScope(next);
-      currentScope = next;
-      // the view on screen now; the other one when it is next chosen
-      views[tabs.getValue()].ask(next, { debounced: true });
     },
+  });
+  // chosen here, or on a profile open over this page: the view on screen
+  // now; the other one when it is next chosen
+  stopHearingScope = onStatsScopeChange((next) => {
+    if (next === currentScope) return;
+    currentScope = next;
+    scopeControl.setValue(next);
+    views[tabs.getValue()].ask(next, { debounced: true });
   });
   const table = el('table', { className: 'lb-table' });
 
@@ -394,6 +435,11 @@ function forgetScopeUi() {
   tabs = null;
   scopeControl = null;
   tableBody = null;
+  playerCells = new Map();
+  pageSocket = null;
+  pageMe = null;
+  stopHearingScope?.();
+  stopHearingScope = null;
 }
 
 /** A reply's scope becomes the page's (a reply without one is for the current one). */

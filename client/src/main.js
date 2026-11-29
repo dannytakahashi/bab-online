@@ -2667,7 +2667,7 @@ function initializeApp() {
     onLeaderboardReceived: (leaderboard, scope) => {
       if (isStaleScopeReply(scope)) return;
       if (updateLeaderboardPage(leaderboard, scope)) return;
-      showLeaderboardPage(leaderboard, socket, scope ?? getStatsScope());
+      showLeaderboardPage(leaderboard, socket, scope ?? getStatsScope(), { me: gameState.username });
     },
     onLeaderboardError: (message, scope) => {
       if (isStaleScopeReply(scope)) return;

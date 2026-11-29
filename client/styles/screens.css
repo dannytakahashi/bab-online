@@ -1962,6 +1962,12 @@
     text-align: center;
 }
 
+/* a row is as tall as its avatar's target, so targets never overlap */
+.lb-row td {
+    height: var(--hit-target);
+    padding-block: 0;
+}
+
 .lb-row {
     transition: background-color var(--dur-fast) var(--ease-standard);
 }
@@ -1984,11 +1990,35 @@
     align-items: center;
     gap: var(--space-2);
     max-width: 100%;
-    overflow: hidden;
+}
+
+/* the avatar is the button: a 44 px target around the 24 px picture, laid out as the picture */
+.lb-avatar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--hit-target);
+    height: var(--hit-target);
+    margin: calc((24px - var(--hit-target)) / 2);
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.lb-avatar:hover img {
+    box-shadow: 0 0 0 2px var(--line-strong);
+}
+
+/* the screens' focus ring, drawn in around the picture */
+.lb-table .lb-player .lb-avatar:focus-visible {
+    outline-offset: -9px;
 }
 
 .lb-player img {
-    flex-shrink: 0;
     width: 24px;
     height: 24px;
     border-radius: 50%;
