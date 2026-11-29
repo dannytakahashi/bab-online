@@ -35,7 +35,7 @@ final class AuthScreensUITests: XCTestCase {
 
     /// Scrolls the auth page until `e` is hittable (short screens, large type).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<6 where !e.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !e.isHittable { app.windows.firstMatch.swipeUp() }
     }
 
     /// The sign-in has the web's parts, the fields the live tests find by name, and its

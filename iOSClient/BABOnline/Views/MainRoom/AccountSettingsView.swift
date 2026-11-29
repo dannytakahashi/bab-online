@@ -58,9 +58,10 @@ struct AccountSettingsView: View {
             .navigationTitle("Account")
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .barTrailing) {
-                    Button("Done") { dismiss() }
-                }
+                // the profile sheets' close button: on the closed Duo iOS 27 minimizes this
+                // sheet's navigation bar while the list is scrolled, which took a text Done with
+                // it; this one sits in the vertical bar there and stays in reach
+                ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "account.close") { dismiss() } }
             }
             .onChange(of: authState.deleteAccountError) { _, newValue in
                 if newValue != nil {

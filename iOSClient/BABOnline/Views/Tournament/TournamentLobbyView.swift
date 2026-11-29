@@ -192,6 +192,7 @@ private struct TournamentLobbyScreen: View {
     private var leftPanel: some View {
         VStack(spacing: 0) {
             headerBar
+                .fixedSize(horizontal: false, vertical: true)
             if showsCut {
                 CutForABuckView(model: cutModel)
                     .frame(maxHeight: .infinity)

@@ -102,7 +102,7 @@ final class LiveProfileTests: XCTestCase {
         XCTAssertTrue(wait(15) { notice.exists && notice.label == "Profile picture uploaded!" },
                       "profilePicUploadResponse: \(notice.exists ? notice.label : "-")")
         shot("4-photo-uploaded")
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["account.close"].tap()
 
         // the peer's chat line -> View Profile
         let line = app.staticTexts.matching(NSPredicate(format: "label == %@", peer)).firstMatch
