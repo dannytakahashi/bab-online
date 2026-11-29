@@ -52,7 +52,7 @@ final class AdminPanelUITests: XCTestCase {
     /// so it starts off screen on a phone: scroll the Account sheet until it (or, for a check
     /// that it is absent, the Password section right under it) is on screen.
     private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
-        for _ in 0..<12 where !(target.exists && target.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<12 where !(target.exists && target.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
     }
 
     /// Main room -> Account -> Admin.
@@ -436,11 +436,11 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(newest.label.contains("createResetLink"), newest.label)
         shot(app, "audit")
         let more = app.buttons["admin.audit.more"]
-        for _ in 0..<40 where !more.exists { app.swipeUp(velocity: .fast) }
+        for _ in 0..<40 where !more.exists { app.windows.firstMatch.swipeUp(velocity: .fast) }
         XCTAssertTrue(more.exists, "50 rows, then Load more")
         more.doubleTap()  // the second tap asks nothing: one page, no row twice
         let oldest = element(app, "admin.audit.row.\(String(format: "%024x", 941))")
-        for _ in 0..<20 where !oldest.exists { app.swipeUp(velocity: .fast) }
+        for _ in 0..<20 where !oldest.exists { app.windows.firstMatch.swipeUp(velocity: .fast) }
         XCTAssertTrue(oldest.exists, "the second page's last row")
         XCTAssertFalse(more.exists, "nothing more after the last page")
     }

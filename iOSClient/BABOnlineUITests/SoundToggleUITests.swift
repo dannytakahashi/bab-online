@@ -55,7 +55,17 @@ final class SoundToggleUITests: XCTestCase {
     /// Account sheet to it.
     private func revealSound(_ app: XCUIApplication, _ toggle: XCUIElement) {
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
-        for _ in 0..<9 where !(toggle.exists && toggle.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<9 where !(toggle.exists && toggle.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+    }
+
+    /// The volume row under the Sound switch while sound is on: the switch can come to rest at the
+    /// bottom edge (the open Duo), and a List row below it is not in the tree yet.
+    private func revealVolume(_ app: XCUIApplication, _ slider: XCUIElement) {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        for _ in 0..<3 where !(slider.exists && slider.isHittable) {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -100)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
     }
 
     /// Players 2026-11-21 (iOS 1.2.4 (33)): "you can't turn the sound all the way off", the
@@ -69,6 +79,7 @@ final class SoundToggleUITests: XCTestCase {
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             if toggle.value as? String != "1" { toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap() }
             let slider = app.sliders["settings.soundVolume"]
+            revealVolume(app, slider)
             XCTAssertTrue(slider.waitForExistence(timeout: 5))
             return slider
         }
@@ -98,6 +109,7 @@ final class SoundToggleUITests: XCTestCase {
         revealSound(app, toggle)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let start = toggle.value as? String ?? ""
+        if start == "1" { revealVolume(app, app.sliders["settings.soundVolume"]) }
         XCTAssertEqual(app.sliders["settings.soundVolume"].exists, start == "1", "the volume shows while sound is on")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "sound-account-sheet"

@@ -60,7 +60,14 @@ final class ProfileUITests: XCTestCase {
 
     /// Brings `e` on screen in the sheet's list.
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<6 where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+    }
+
+    /// The profile reply's first stat (at the largest text size its row starts below the closed
+    /// Duo's screen, and a List row off screen is not in the tree).
+    private func waitForGames(_ app: XCUIApplication) -> Bool {
+        reveal(app, element(app, "profile.stat.gamesPlayed"))
+        return waitForStat(app, "gamesPlayed", "51")
     }
 
     private func waitForSent(_ app: XCUIApplication, containing text: String, timeout: TimeInterval = 5) -> String {
@@ -111,7 +118,9 @@ final class ProfileUITests: XCTestCase {
         XCTAssertFalse(element(app, "profile.botsEmpty").exists)
 
         // one choice with the Stats sheet
-        app.buttons["Done"].firstMatch.tap()
+        // (the close button stays in reach with the list scrolled down; on the closed Duo a bar's
+        // text Done would not, iOS 27 minimizes the navigation bar there)
+        app.buttons["account.close"].tap()
         StatsUITests.trophy(app).tap()
         XCTAssertTrue(app.segmentedControls["stats.scope"].buttons["All games"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.segmentedControls["stats.scope"].buttons["All games"].isSelected)
@@ -151,10 +160,14 @@ final class ProfileUITests: XCTestCase {
     /// text size the hero leaves the screen while Choose Avatar is still on it.
     func testChooseAvatarWithTheHeroScrolledAway() {
         let app = openAccount(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
+        XCTAssertTrue(waitForGames(app))
         let hero = element(app, "profile.hero"), choose = element(app, "profile.chooseAvatar")
         let bar = app.navigationBars["Account"]
         let window = app.windows.firstMatch
+        // back to the top, the hero on screen, before the short drags below
+        for _ in 0..<8 where !(hero.exists && hero.isHittable && hero.frame.minY > bar.frame.maxY) {
+            window.swipeDown(velocity: .slow)
+        }
         func heroGone() -> Bool { !hero.exists || hero.frame.maxY <= bar.frame.maxY + 1 }
         // short drags that end at rest, so the list stops where the hero has just left
         for _ in 0..<30 where !heroGone() {
@@ -261,7 +274,7 @@ final class ProfileUITests: XCTestCase {
     /// The largest text size: two columns, every stat still there and on screen after a scroll.
     func testOwnProfileAtTheLargestTextSize() {
         let app = openAccount(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
+        XCTAssertTrue(waitForGames(app))
         let games = element(app, "profile.stat.gamesPlayed"), wins = element(app, "profile.stat.wins"), losses = element(app, "profile.stat.losses")
         reveal(app, losses)
         XCTAssertEqual(games.frame.midY, wins.frame.midY, accuracy: 2, "two cells side by side")

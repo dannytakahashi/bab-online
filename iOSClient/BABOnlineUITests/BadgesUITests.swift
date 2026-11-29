@@ -38,7 +38,7 @@ final class BadgesUITests: XCTestCase {
 
     /// Brings `e` on screen by swiping the sheet up.
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, swipes: Int = 8) {
-        for _ in 0..<swipes where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<swipes where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
     }
 
     /// Brings all of `e` on screen: hittable is not enough, a ~136 pt tile can stand half below
