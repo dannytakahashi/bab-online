@@ -2,7 +2,10 @@
  * Game Lobby Screen
  *
  * Pre-game lobby where players gather, chat, and ready up before starting.
- * Kit classes and tokens only (styles/screens.css, item 18b).
+ * Kit classes and tokens only (styles/screens.css, item 18b). The tournament
+ * lobby's sibling (owner 2026-11-28): one header (Leave, the name, voice), the
+ * players as rows over ONE main button (state/lobbySlot.js) on the left, my
+ * own row's mark toggling ready too; the chat on the right.
  *
  * Family lobbies (owner 2026-11-16; docs/claude/web-client.md, Game lobby):
  * a lobby holds up to 8 people while every member's app can (`capacity` 8;
@@ -28,7 +31,7 @@
  * wait" (they are present and connected, and voice reaches them).
  *
  * Rotate partners (owner 2026-11-28; server/socket/lobbyRotation.js): in a
- * regular lobby the host has a "Rotate partners" switch under the seats
+ * regular lobby the host has a "Rotate partners" switch under the players
  * (setRotatePartners {on}); everyone else sees its state, read-only. The
  * payload's `rotatePartners: true` means on (absent: off). With it on, each
  * game after the first gets the pairing played least recently here; the
@@ -38,7 +41,11 @@
 import { generateDistinctColor } from '../../utils/colors.js';
 import { createChip, el, createButton, createIconButton, createPanel, createSwitch, setSwitch } from '../kit/index.js';
 import { GYB_MODE, GYB_SEATS, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
-import { chatLine, chatForm, setButtonVariant, appendChatLine, scrollChatToEnd, followChatOnResize } from './common.js';
+import { SLOT, myMark } from '../../state/tournamentSlot.js';
+import { lobbySlot } from '../../state/lobbySlot.js';
+import { chatLine, chatForm, setButtonVariant, appendChatLine, scrollChatToEnd, followChatOnResize, isChatAtEnd, formatChatTime, syncChildren } from './common.js';
+import { addChatDivider, keepDividersFresh } from './chatDividers.js';
+import { startPictures, stopPictures, wantPictures, createPlayerRow, syncPart, syncMark } from './lobbyRows.js';
 
 /** The lobby header's voice slot (VoiceChatUI.js places the voice buttons in it). */
 export const LOBBY_VOICE_SLOT_ID = 'lobbyVoiceSlot';
@@ -78,8 +85,12 @@ let lobbyView = null;
 let rotatePartners = false;
 let lobbySocket = null;
 let rotatePending = null;
-let lastMemberCount = 0;
 let tableFullForMe = false;
+// The rows as last drawn (my ready flag aside), and my username
+let lobbyMembers = [];
+let lobbyUsername = null;
+// Stops the chat's midnight relabel
+let stopDividers = null;
 
 const REMOVE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>';
 
@@ -90,38 +101,42 @@ function colorFor(username) {
   return lobbyUserColors[username];
 }
 
-/**
- * The Ready button's look for its state (waiting / table full / ready /
- * not ready). `watching`: the table filled with others first (a family
- * lobby): this member will watch the game.
- */
-function renderReadyButton(readyBtn, playerCount, { watching = false } = {}) {
-  if (!readyBtn) return;
-  readyBtn.removeAttribute('title');
-  if (playerCount < tableSize()) {
-    // Not enough players - disable button
-    readyBtn.disabled = true;
-    setButtonVariant(readyBtn, 'secondary');
-    readyBtn.classList.remove('is-on');
-    readyBtn.textContent = `Waiting for ${tableSize() - playerCount} more...`;
-  } else if (watching && !isPlayerReady) {
-    readyBtn.disabled = true;
-    setButtonVariant(readyBtn, 'secondary');
-    readyBtn.classList.remove('is-on');
-    readyBtn.textContent = 'Table full — you\'ll watch';
-    readyBtn.title = `The first ${tableSize()} to tap Ready play; you will watch this game and can join its voice chat`;
-  } else if (isPlayerReady) {
-    readyBtn.disabled = false;
-    setButtonVariant(readyBtn, 'secondary');
-    readyBtn.classList.add('is-on');
-    readyBtn.textContent = 'Ready!';
-  } else {
-    readyBtn.disabled = false;
-    setButtonVariant(readyBtn, 'primary');
-    readyBtn.classList.remove('is-on');
-    readyBtn.textContent = 'Ready';
+/** The rows, mine with my ready flag as I see it (my press shows at once). */
+function shownMembers() {
+  return lobbyMembers.map((m) => (m.username === lobbyUsername && !m.isBot && !!m.ready !== isPlayerReady ? { ...m, ready: isPlayerReady } : m));
+}
+
+/** The main button as it stands (state/lobbySlot.js). */
+function slotNow() {
+  return lobbySlot({ members: shownMembers(), seats: tableSize(), isReady: isPlayerReady, watching: tableFullForMe });
+}
+
+/** My ready flag, from the main button or my own row's mark (both only where the slot allows). */
+function toggleMyReady() {
+  if (!slotNow().action) return;
+  // (the emit gate refused it, offline: the flag stays)
+  if (lobbySocket?.emit(isPlayerReady ? 'playerUnready' : 'playerReady') === false) return;
+  isPlayerReady = !isPlayerReady;
+  drawMembers();
+  syncStatus();
+}
+
+/** The header's status line, the main button and the caption above it. */
+function syncStatus() {
+  const status = document.getElementById('lobbyStatus');
+  if (status) {
+    const ready = Math.min(tableSize(), shownMembers().filter((m) => m.ready).length);
+    const text = `${lobbyMode === GYB_MODE ? `${GYB_NAME} · ` : ''}Ready ${ready}/${tableSize()}`;
+    if (status.textContent !== text) status.textContent = text;
   }
-  readyBtn.setAttribute('aria-pressed', String(playerCount >= tableSize() && isPlayerReady));
+  const btn = document.getElementById('lobbyReadyBtn');
+  const caption = document.getElementById('lobbyCaption');
+  if (!btn || !caption) return;
+  const slot = slotNow();
+  if (caption.textContent !== (slot.caption || '')) caption.textContent = slot.caption || '';
+  if (btn.textContent !== slot.label) btn.textContent = slot.label;
+  btn.disabled = !slot.action;
+  setButtonVariant(btn, slot.action === SLOT.READY ? 'primary' : 'secondary');
 }
 
 /**
@@ -204,118 +219,157 @@ export function updateLobbyPlayersList(container, players, currentUsername, { re
   }
   if (!container) return;
 
-  container.replaceChildren();
-
   // Assign colors to new players - existing players keep their color for the session
   members.forEach((player) => colorFor(player.username));
+  lobbyMembers = members;
+  lobbyUsername = currentUsername;
 
-  const wide = !!lobbyView && members.length > tableSize();
-  const seated = members.filter((m) => m.playing);
-  const tableFull = wide && seated.length >= tableSize();
+  // Sync local ready state with server data
+  const myPlayer = members.find((p) => p.username === currentUsername);
+  if (myPlayer) isPlayerReady = !!myPlayer.ready;
+  tableFullForMe = isTableFull() && !!myPlayer && !myPlayer.playing;
+
+  drawMembers(container);
+  syncStatus();
+  renderVoiceSettings();
+  renderRotatePartners(currentUsername);
+  const settings = document.getElementById('lobbySettings');
+  if (settings) settings.hidden = [...settings.children].every((node) => node.hidden);
+}
+
+/** A family lobby of more than a table's people. */
+const isWide = () => !!lobbyView && lobbyMembers.length > tableSize();
+const isTableFull = () => isWide() && lobbyMembers.filter((m) => m.playing).length >= tableSize();
+
+/** A row's "Not back yet" / "Reconnecting…" / "Still on the results", or null. */
+function statusOf(player) {
+  if (player.ready || player.isBot) return null;
+  // play again: a place held for someone not back from the last game
+  if (returning.has(player.username)) return 'Not back yet';
+  if (reconnecting.has(player.username)) return 'Reconnecting…';
+  // play again: back in the lobby, still reading the last game's results
+  // (never one's own row: this client is on the lobby screen)
+  if (player.username !== lobbyUsername && onResults.has(player.username)) return 'Still on the results';
+  return null;
+}
+
+/** Add, keep or remove a row's status text. */
+function syncStatusText(row, text, before) {
+  const node = syncPart(row, '.player-row__status', text, () => el('span', { className: 'player-row__status' }), before);
+  node?.classList.add('is-reconnecting');
+  node?.classList.toggle('is-returning', text !== 'Reconnecting…');
+}
+
+/** A row's one control: "Don't wait" or the bot's remove; kept while it stays the same. */
+function syncAction(row, kind, player, before) {
+  let node = row.querySelector('[data-release-hold], [data-bot-socket-id]');
+  const has = node ? (node.dataset.releaseHold ? 'release' : 'remove') : null;
+  if (has !== kind) {
+    node?.remove();
+    node = null;
+    if (kind === 'release') node = releaseButton(player.username);
+    else if (kind === 'remove') {
+      node = createIconButton({ icon: REMOVE_ICON, label: `Remove ${player.username}`, className: 'seat-remove' });
+      node.title = 'Remove bot';
+    }
+    if (node) row.insertBefore(node, before);
+  }
+  if (kind === 'remove') node.dataset.botSocketId = player.socketId;
+  // a refused "Don't wait": the server's update offers it again
+  if (kind === 'release') node.disabled = false;
+}
+
+/**
+ * The rows, in place: a row still there keeps its element, so an update
+ * takes neither the focus nor the scroll position.
+ */
+function drawMembers(container = document.getElementById('lobbyPlayersList')) {
+  const list = container?.querySelector('#lobbyMemberRows');
+  if (!list) return;
+  const members = shownMembers();
+  const seats = tableSize();
+  const wide = isWide();
+  const tableFull = isTableFull();
+  const present = new Set(members.map((p) => p.username));
   const host = lobbyView?.host ?? null;
   // "Don't wait": the host, or anyone present while the host is away
   const hostAway = !host || reconnecting.has(host) || returning.has(host) || !present.has(host);
-  const mayRelease = !!currentUsername && (host === currentUsername || hostAway);
+  const mayRelease = !!lobbyUsername && (host === lobbyUsername || hostAway);
+  const slot = slotNow();
 
-  // Header: the ready count only (owner 2026-11-19: "Ready n/4"; the rows
-  // show who is here, so "Players n/8" went), a legacy payload too
-  const ready = Math.min(tableSize(), members.filter((m) => m.ready).length);
-  container.appendChild(el('div', { className: 'section-label', text: `Ready ${ready}/${tableSize()}` }));
+  const title = container.querySelector('#lobbyPlayersTitle');
+  const heading = `Players · ${members.length}`;
+  if (title.textContent !== heading) title.textContent = heading;
 
-  // Show existing players
-  members.forEach((player) => {
-    const row = el('div', { className: 'seat-row' });
+  const known = new Map([...list.querySelectorAll('.player-row[data-username]')].map((row) => [row.dataset.username, row]));
+  const rows = members.map((player) => {
+    const mine = player.username === lobbyUsername && !player.isBot;
+    const row = known.get(player.username) || createPlayerRow(player.username, { mine });
+    row.querySelector('.player-row__name').classList.toggle('is-bot', !!player.isBot);
     const isHost = !!host && !player.isBot && player.username === host;
-    const shown = isHost ? `${player.username} (host)` : player.username;
-    row.appendChild(el('span', {
-      className: `seat-row__name${player.isBot ? ' is-bot' : ''}${isHost ? ' is-host' : ''}`,
-      text: shown,
-      attrs: { title: player.username },
-    }));
+    syncPart(row.querySelector('.player-row__text'), '.player-row__host', isHost ? 'Host' : null, () => el('span', { className: 'player-row__host' }));
 
-    const side = el('span', { className: 'seat-row__side' });
     const role = roleOf(player, { wide, tableFull });
-    if (role) {
-      row.dataset.role = role === 'Playing' ? 'playing' : role === 'Will watch' ? 'watching' : 'sittingOut';
-      side.appendChild(el('span', { className: `seat-row__role${role === 'Playing' ? ' is-playing' : ''}`, text: role }));
+    const status = statusOf(player);
+    if (role) row.dataset.role = role === 'Playing' ? 'playing' : role === 'Will watch' ? 'watching' : 'sittingOut';
+    else delete row.dataset.role;
+    for (const [key, on] of [['returning', status === 'Not back yet'], ['onResults', status === 'Still on the results']]) {
+      if (on) row.dataset[key] = 'true';
+      else delete row.dataset[key];
     }
-    const away = !player.ready && !player.isBot && reconnecting.has(player.username);
-    // play again: a place held for someone not back from the last game
-    const notBack = !player.ready && !player.isBot && returning.has(player.username);
-    if (notBack) row.dataset.returning = 'true';
-    // play again: back in the lobby, still reading the last game's results
-    // (never one's own row: this client is on the lobby screen)
-    const reading = !player.ready && !player.isBot && !notBack && !away &&
-      player.username !== currentUsername && onResults.has(player.username);
-    if (reading) row.dataset.onResults = 'true';
-    if (role !== 'Sitting out') {
-      side.appendChild(el('span', {
-        className: `seat-row__status${player.ready ? ' is-ready' : ''}${away || notBack || reading ? ' is-reconnecting' : ''}${notBack || reading ? ' is-returning' : ''}`,
-        text: player.ready ? '✓ Ready' : notBack ? 'Not back yet' : away ? 'Reconnecting…' : reading ? 'Still on the results' : 'Waiting...',
-      }));
-    }
+    const release = status === 'Not back yet' && mayRelease && !mine;
 
-    // Add remove button for bot players, or invisible spacer for alignment
-    if (!player.ready) {
-      if (notBack && mayRelease && player.username !== currentUsername) {
-        side.appendChild(releaseButton(player.username));
-      } else if (player.isBot) {
-        const removeBtn = createIconButton({ icon: REMOVE_ICON, label: `Remove ${player.username}`, className: 'seat-remove' });
-        removeBtn.title = 'Remove bot';
-        removeBtn.dataset.botSocketId = player.socketId;
-        side.appendChild(removeBtn);
-      } else {
-        side.appendChild(el('span', { className: 'seat-remove-spacer', attrs: { 'aria-hidden': 'true' } }));
-      }
-    }
-
-    row.appendChild(side);
-    container.appendChild(row);
+    // (the mark is each row's last part; the others go before it, in order)
+    syncMark(row, {
+      ready: !!player.ready,
+      mark: mine && slot.action ? myMark(slot, !!player.ready) : null,
+      // a bot that cannot play has nothing to ready for
+      shown: role !== 'Sitting out',
+      id: 'lobbyMyReady',
+      onToggle: toggleMyReady,
+    });
+    const mark = row.querySelector('.ready-mark');
+    syncAction(row, release ? 'release' : player.isBot && !player.ready ? 'remove' : null, player, mark);
+    const action = row.querySelector('[data-release-hold], [data-bot-socket-id]') || mark;
+    syncStatusText(row, role === 'Sitting out' ? null : status, action);
+    const roleNode = syncPart(row, '.player-row__role', role, () => el('span', { className: 'player-row__role' }), row.querySelector('.player-row__status') || action);
+    roleNode?.classList.toggle('is-playing', role === 'Playing');
+    return row;
   });
 
   // Play again: the last game's older-app players whose place is saved
   // (no row of their own; they come back with Join on the main room's card)
   const saved = expected.filter((name) => !present.has(name));
-  if (saved.length > 0) {
-    container.appendChild(el('div', { className: 'section-label seat-list__expected', text: 'Expected' }));
-    for (const name of saved) {
-      const row = el('div', { className: 'seat-row seat-row--expected', attrs: { 'data-expected': 'true' } });
-      row.appendChild(el('span', { className: 'seat-row__name', text: name, attrs: { title: name } }));
-      const side = el('span', { className: 'seat-row__side' });
-      side.appendChild(el('span', { className: 'seat-row__status is-reconnecting is-returning', text: 'Not back yet' }));
-      side.appendChild(mayRelease ? releaseButton(name) : el('span', { className: 'seat-remove-spacer', attrs: { 'aria-hidden': 'true' } }));
-      row.appendChild(side);
-      container.appendChild(row);
-    }
-  }
-
-  // Show empty slots (a table's 4, less the saved places; a family
-  // lobby's further places need no row)
-  for (let i = members.length + saved.length; i < tableSize(); i++) {
-    container.appendChild(el('div', {
-      className: 'seat-row seat-row--empty',
-      children: [el('span', { className: 'seat-row__name', text: '— Empty Slot —' })],
+  // Empty slots (a table's seats, less the saved places; a family lobby's
+  // further places need no row)
+  const empty = [...list.querySelectorAll('.player-row--empty')];
+  for (let i = 0; i < seats - members.length - saved.length; i++) {
+    rows.push(empty[i] || el('li', {
+      className: 'room-row player-row player-row--empty',
+      children: [el('span', { className: 'player-row__avatar', attrs: { 'aria-hidden': 'true' } }), el('span', { className: 'player-row__name', text: 'Empty Slot' })],
     }));
   }
-
-  // Sync local ready state with server data
-  const myPlayer = members.find((p) => p.username === currentUsername);
-  if (myPlayer) {
-    isPlayerReady = myPlayer.ready;
-  }
-  lastMemberCount = members.length;
-  tableFullForMe = tableFull && !!myPlayer && !myPlayer.playing;
-
-  // Update Ready button state
-  renderReadyButton(document.getElementById('lobbyReadyBtn'), members.length, { watching: tableFullForMe });
-
-  // Update Add Bot button visibility (a bot only fills a table seat; while
+  // Add Bot, the list's last row (a bot only fills a table seat; while
   // places are saved for the last game's players, members + saved count)
-  const addBotBtn = document.getElementById('lobbyAddBotBtn');
-  if (addBotBtn) addBotBtn.hidden = members.length + saved.length >= tableSize();
+  const addRow = list.querySelector('.player-row-add');
+  const addBot = addRow.firstElementChild;
+  addBot.hidden = members.length + saved.length >= seats;
+  addRow.hidden = addBot.hidden;
+  syncChildren(list, [...rows, addRow]);
 
-  renderVoiceSettings();
-  renderRotatePartners(currentUsername);
+  const expectedSection = container.querySelector('#lobbyExpected');
+  expectedSection.hidden = saved.length === 0;
+  const savedList = expectedSection.querySelector('.room-rows');
+  const knownSaved = new Map([...savedList.children].map((row) => [row.dataset.username, row]));
+  syncChildren(savedList, saved.map((name) => {
+    const row = knownSaved.get(name) || createPlayerRow(name);
+    row.classList.add('player-row--expected');
+    syncStatusText(row, 'Not back yet', row.querySelector('[data-release-hold]'));
+    syncAction(row, mayRelease ? 'release' : null, { username: name }, null);
+    return row;
+  }));
+
+  wantPictures([...members.filter((m) => !m.isBot).map((m) => m.username), ...saved]);
 }
 
 /** The words under the "Rotate partners" switch. */
@@ -401,6 +455,7 @@ export function showGameLobby(lobbyData, socket, username) {
   currentLobbyId = lobbyData.lobbyId;
   isPlayerReady = false;
   lobbySocket = socket;
+  startPictures(socket);
   // the lobby's game mode (fixed for the lobby's life; absent: the base game)
   lobbyMode = lobbyData.mode === GYB_MODE ? GYB_MODE : null;
 
@@ -414,6 +469,7 @@ export function showGameLobby(lobbyData, socket, username) {
   const keepFocus = active ? (active.id || 'lobbyReadyBtn') : null;
   const chatDraft = oldGameLobby?.querySelector('#lobbyChatInput')?.value || '';
   if (oldGameLobby) oldGameLobby.remove();
+  stopDividers?.();
 
   const container = createPanel({ elevation: 3, className: 'screen screen--full screen--lobby' });
   container.id = 'gameLobbyContainer';
@@ -423,30 +479,49 @@ export function showGameLobby(lobbyData, socket, username) {
   // window's bottom-right corner
   const voiceSlot = el('div', { className: 'lobby-voice', attrs: { id: LOBBY_VOICE_SLOT_ID, role: 'group', 'aria-label': 'Voice chat' } });
   voiceSlot.append(...voiceButtons);
+  const leaveBtn = createButton({ label: 'Leave', variant: 'ghost', className: 'tournament-back', onClick: () => socket.emit('leaveLobby') });
+  leaveBtn.id = 'lobbyLeaveBtn';
+  const name = lobbyData.name || 'Game Lobby';
   container.appendChild(el('header', {
     className: 'screen-header',
-    children: [el('h1', { className: 'screen-title screen-title--brand', text: 'Game Lobby' }), voiceSlot],
+    children: [
+      leaveBtn,
+      el('div', {
+        className: 'tournament-heading',
+        children: [
+          el('h1', { className: 'screen-title', attrs: { title: name }, text: name }),
+          el('div', { className: 'screen-subtitle', attrs: { id: 'lobbyStatus' } }),
+        ],
+      }),
+      voiceSlot,
+    ],
   }));
 
-  // The window's two columns (styles/screens.css .screen--full): the seats
-  // and Ready / Add Bot / Leave on the left, the lobby chat full height on
-  // the right (as on iOS). Reading and focus order follow it.
-  const mainColumn = el('section', { className: 'screen-main', attrs: { 'aria-label': 'Seats' } });
+  // The window's two columns (styles/screens.css .screen--full): the players
+  // and the lobby's settings over the one main button on the left, the lobby
+  // chat full height on the right. Reading and focus order follow it.
+  const mainColumn = el('section', { className: 'screen-main', attrs: { 'aria-label': 'Players' } });
   container.appendChild(mainColumn);
-  // A Get Your Bid lobby says so above its seats: the mode and its rules in a line
-  if (lobbyMode === GYB_MODE) {
-    mainColumn.appendChild(el('div', {
-      className: 'lobby-mode',
-      attrs: { id: 'lobbyMode' },
-      children: [createChip({ label: GYB_NAME, tone: 'gold' }), el('span', { className: 'lobby-mode__blurb', text: GYB_BLURB })],
-    }));
-  }
+  // What grows scrolls here, above the main button
+  const roster = el('div', { className: 'tournament-roster lobby-roster' });
+  mainColumn.appendChild(roster);
 
-  // Players list
-  const playersDiv = el('div', { className: 'screen-section seat-list', attrs: { id: 'lobbyPlayersList' } });
-  // The family lobby's voice line, under the seats (hidden without one)
-  const voiceSettings = el('div', { className: 'screen-section lobby-voice-settings', attrs: { id: 'lobbyVoiceSettings', role: 'note', 'aria-label': 'Voice' } });
-  voiceSettings.hidden = true;
+  // Add Bot (hidden once the table's places are taken): the list's last row
+  const addBotBtn = createButton({ label: '+ Add Bot', variant: 'ghost', className: 'lobby-add-bot', onClick: () => socket.emit('addBot') });
+  addBotBtn.id = 'lobbyAddBotBtn';
+  const playersDiv = el('section', {
+    className: 'room-group',
+    attrs: { id: 'lobbyPlayersList', 'aria-labelledby': 'lobbyPlayersTitle' },
+    children: [
+      el('h2', { className: 'room-group__title', attrs: { id: 'lobbyPlayersTitle' } }),
+      el('ul', { className: 'room-rows', attrs: { id: 'lobbyMemberRows' }, children: [el('li', { className: 'room-row player-row-add', children: [addBotBtn] })] }),
+      el('section', {
+        className: 'lobby-expected',
+        attrs: { id: 'lobbyExpected', 'aria-labelledby': 'lobbyExpectedTitle' },
+        children: [el('h2', { className: 'room-group__title', attrs: { id: 'lobbyExpectedTitle' }, text: 'Expected' }), el('ul', { className: 'room-rows' })],
+      }),
+    ],
+  });
   // Delegated click handler for bot remove buttons and "Don't wait"
   playersDiv.addEventListener('click', (e) => {
     const removeBtn = e.target.closest('[data-bot-socket-id]');
@@ -461,25 +536,46 @@ export function showGameLobby(lobbyData, socket, username) {
       socket.emit('releaseLobbyHold', { username: releaseBtn.dataset.releaseHold });
     }
   });
-  mainColumn.appendChild(playersDiv);
-  mainColumn.appendChild(voiceSettings);
+  roster.appendChild(playersDiv);
+
+  // The lobby's settings, under the players
+  const settings = el('div', { className: 'room-rows lobby-settings', attrs: { id: 'lobbySettings' } });
+  // A Get Your Bid lobby says so: the mode and its rules in a line
+  if (lobbyMode === GYB_MODE) {
+    settings.appendChild(el('div', {
+      className: 'lobby-mode',
+      attrs: { id: 'lobbyMode' },
+      children: [createChip({ label: GYB_NAME }), el('span', { className: 'lobby-mode__blurb', text: GYB_BLURB })],
+    }));
+  }
+  // The family lobby's voice line (hidden without one)
+  const voiceSettings = el('div', { className: 'lobby-voice-settings', attrs: { id: 'lobbyVoiceSettings', role: 'note', 'aria-label': 'Voice' } });
+  voiceSettings.hidden = true;
+  settings.appendChild(voiceSettings);
   // The host's "Rotate partners" switch (a regular lobby; hidden otherwise)
-  const rotateSection = el('div', { className: 'screen-section lobby-rotate', attrs: { id: 'lobbyRotatePartners', role: 'group', 'aria-label': 'Partners' } });
+  const rotateSection = el('div', { className: 'lobby-rotate', attrs: { id: 'lobbyRotatePartners', role: 'group', 'aria-label': 'Partners' } });
   rotateSection.hidden = true;
-  mainColumn.appendChild(rotateSection);
+  settings.appendChild(rotateSection);
+  roster.appendChild(settings);
+
+  // The caption, then the main button: nothing is ever laid out below it
+  const readyBtn = createButton({ label: 'Ready', variant: 'primary', className: 'tournament-main-btn', onClick: toggleMyReady });
+  readyBtn.id = 'lobbyReadyBtn';
+  mainColumn.appendChild(el('div', {
+    className: 'tournament-foot',
+    children: [el('p', { className: 'tournament-caption', attrs: { id: 'lobbyCaption', role: 'status' } }), readyBtn],
+  }));
 
   // Right column - the lobby chat
-  const chatPanel = el('section', { className: 'screen-chat screen-section', attrs: { 'aria-label': 'Lobby chat' } });
-  chatPanel.appendChild(el('h2', { className: 'section-title', text: 'Lobby Chat' }));
-  const chatArea = el('div', { className: 'chat-log', attrs: { id: 'lobbyChatArea', role: 'log', 'aria-live': 'polite' } });
+  const chatPanel = el('section', { className: 'screen-chat', attrs: { 'aria-label': 'Lobby chat' } });
+  chatPanel.appendChild(el('h2', { className: 'room-chat__title', text: 'Chat' }));
+  const chatArea = el('div', { className: 'chat-log', attrs: { id: 'lobbyChatArea', role: 'log', 'aria-live': 'polite', 'aria-label': 'Messages' } });
 
   // Add any existing messages
   if (lobbyData.messages) {
     // Pre-populate colors for historical message authors
     lobbyData.messages.forEach((msg) => colorFor(msg.username));
-    lobbyData.messages.forEach((msg) => {
-      chatArea.appendChild(chatLine({ username: msg.username, message: msg.message, color: lobbyUserColors[msg.username] }));
-    });
+    lobbyData.messages.forEach((msg) => appendMessage(chatArea, msg.username, msg.message, msg.timestamp));
   }
   chatPanel.appendChild(chatArea);
 
@@ -491,41 +587,15 @@ export function showGameLobby(lobbyData, socket, username) {
   if (chatDraft) chatInput.value = chatDraft;
   chatPanel.appendChild(chatInputRow);
 
-  // Button row (under the seats)
-  const buttonRow = el('div', { className: 'screen-actions' });
-
-  const readyBtn = createButton({ label: 'Ready', variant: 'primary', size: 'lg' });
-  readyBtn.id = 'lobbyReadyBtn';
-
-  readyBtn.addEventListener('click', () => {
-    if (readyBtn.disabled) return;
-
-    if (!isPlayerReady) {
-      socket.emit('playerReady');
-      isPlayerReady = true;
-    } else {
-      socket.emit('playerUnready');
-      isPlayerReady = false;
-    }
-    renderReadyButton(readyBtn, lastMemberCount, { watching: tableFullForMe });
-  });
-  buttonRow.appendChild(readyBtn);
-
-  // Add Bot button (hidden once the table's 4 places are taken)
-  const addBotBtn = createButton({ label: '+ Add Bot', variant: 'secondary', size: 'lg', onClick: () => socket.emit('addBot') });
-  addBotBtn.id = 'lobbyAddBotBtn';
-  buttonRow.appendChild(addBotBtn);
-
-  buttonRow.appendChild(createButton({ label: 'Leave', variant: 'secondary', size: 'lg', onClick: () => socket.emit('leaveLobby') }));
-  mainColumn.appendChild(buttonRow);
   container.appendChild(chatPanel);
 
   document.body.appendChild(container);
-  // The seats, the Ready / Add Bot state and the voice section, from the payload
+  // The rows, the Ready / Add Bot state and the voice section, from the payload
   updateLobbyPlayersList(playersDiv, lobbyData.players, username, { reconnecting: lobbyData.reconnecting || [], lobby: lobbyData });
   // Open on the newest message and stay there through resizes
   scrollChatToEnd(chatArea);
   followChatOnResize(chatArea);
+  stopDividers = keepDividersFresh(chatArea);
   if (keepFocus) {
     const target = document.getElementById(keepFocus);
     if (target && container.contains(target) && !target.disabled && !target.hidden) target.focus();
@@ -562,16 +632,26 @@ export function isLobbyTableFullForMe() {
  *
  * @param {string} username - Message author
  * @param {string} message - Message content
+ * @param {number} [timestamp] - the server's
  */
-export function addLobbyChatMessage(username, message) {
+export function addLobbyChatMessage(username, message, timestamp = null) {
   const chatArea = document.getElementById('lobbyChatArea');
   if (!chatArea) return;
 
   // Assign distinct color if new user
   colorFor(username);
 
-  // Follows the newest message unless the reader scrolled up
-  appendChatLine(chatArea, chatLine({ username, message, color: lobbyUserColors[username] }));
+  appendMessage(chatArea, username, message, timestamp);
+}
+
+/** One line; its time is the divider's, as in the main room. The log follows it unless the reader scrolled up. */
+function appendMessage(chatArea, username, message, timestamp) {
+  const line = chatLine({ username, message, color: lobbyUserColors[username], quietColon: true });
+  if (timestamp) line.title = formatChatTime(timestamp);
+  const atEnd = isChatAtEnd(chatArea);
+  addChatDivider(chatArea, timestamp);
+  appendChatLine(chatArea, line);
+  if (atEnd) scrollChatToEnd(chatArea);
 }
 
 /**
@@ -604,8 +684,12 @@ export function removeGameLobby() {
   lobbySocket = null;
   clearTimeout(rotatePending);
   rotatePending = null;
-  lastMemberCount = 0;
   tableFullForMe = false;
+  lobbyMembers = [];
+  lobbyUsername = null;
+  stopPictures();
+  stopDividers?.();
+  stopDividers = null;
 }
 
 /**

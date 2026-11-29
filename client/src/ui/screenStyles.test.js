@@ -136,7 +136,8 @@ describe('HIG on the screens', () => {
 
   it('targets that are not kit buttons are at least 44 px (sort headers, seat rows, search results)', () => {
     expect(rule('.lb-sort')).toContain('min-height: var(--hit-target)');
-    expect(rule('.seat-row')).toContain('min-height: var(--hit-target)');
+    expect(rule('.player-row')).toMatch(/min-height: 64px/);
+    expect(rule('.ready-mark')).toContain('height: var(--hit-target)');
     expect(rule('.search-result')).toMatch(/min-height: (5[6-9]|[6-9]\d)px/);
     expect(rule('.avatar-option')).toMatch(/width: 80px/);
     // the remove-bot button is drawn at 32 px; the kit keeps its 44 px target

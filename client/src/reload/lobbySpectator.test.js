@@ -48,8 +48,8 @@ function createdForSpectator(gameId = 'g9') {
 
 const voiceSettings = (extra = {}) => ({ gameId: 'g9', host: 'ann', spectatorsCanTalk: true, role: 'spectator', canTalk: true, canChange: false, ...extra });
 const toasts = () => [...document.querySelectorAll('.kit-toast')].map((t) => t.textContent);
-const rowOf = (name) => [...document.querySelectorAll('#lobbyPlayersList .seat-row')]
-  .find((r) => r.querySelector('.seat-row__name')?.textContent.startsWith(name));
+const rowOf = (name) => [...document.querySelectorAll('#lobbyPlayersList .player-row')]
+  .find((r) => r.querySelector('.player-row__name')?.textContent.startsWith(name));
 
 beforeAll(async () => {
   page = await loadPage({ session: { username: 'me', sessionToken: 'tok-me' }, connected: true });
@@ -66,10 +66,10 @@ describe('a family lobby of 6, seen by a member who is not the host', () => {
   it('every member has a row, the header counts n/8 and Ready r/4, the host is marked; no switch, one voice line', async () => {
     page.socket.fire('lobbyCreated', { ...lobbyPayload(), name: 'Family', messages: [] });
     expect(page.session.screen).toBe('lobby');
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row:not(.seat-row--empty)')).toHaveLength(6);
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--empty')).toHaveLength(0);
-    expect(document.querySelector('#lobbyPlayersList .section-label').textContent).toBe('Ready 0/4');
-    expect(rowOf('ann').querySelector('.seat-row__name').textContent).toBe('ann (host)');
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row:not(.player-row--empty)')).toHaveLength(6);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--empty')).toHaveLength(0);
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 0/4');
+    expect(rowOf('ann').querySelector('.player-row__host').textContent).toBe('Host');
     expect(document.getElementById('lobbySpectatorsCanTalk')).toBeNull();
     expect(document.getElementById('lobbySpectatorsCanTalkValue')).toBeNull();
     expect(document.getElementById('lobbyVoiceHint').textContent).toBe('The first 4 to tap Ready play; everyone else watches and can talk.');
@@ -94,7 +94,7 @@ describe('a family lobby of 6, seen by a member who is not the host', () => {
     page.socket.fire('playerReadyUpdate', lobbyPayload({ ready: ['ann', 'bob', 'cat', 'dan'], on: false }));
     expect(rowOf('ann').dataset.role).toBe('playing');
     expect(rowOf('me').dataset.role).toBe('watching');
-    expect(rowOf('me').querySelector('.seat-row__role').textContent).toBe('Will watch');
+    expect(rowOf('me').querySelector('.player-row__role').textContent).toBe('Will watch');
     const ready = document.getElementById('lobbyReadyBtn');
     expect(ready.disabled).toBe(true);
     expect(ready.textContent).toBe('Table full — you\'ll watch');

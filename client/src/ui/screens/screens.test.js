@@ -411,7 +411,7 @@ describe('every dialog is a kit Modal', () => {
   it('long names: a lobby seat and a tournament scoreboard row carry the full name as a tooltip; the board truncates it', () => {
     const LONG = 'x'.repeat(50);
     showGameLobby({ lobbyId: 'L1', players: [{ username: LONG, ready: false }, { username: 'me', ready: false }], messages: [] }, socket, 'me');
-    const seat = [...document.querySelectorAll('#lobbyPlayersList .seat-row__name')].find((n) => n.textContent === LONG);
+    const seat = [...document.querySelectorAll('#lobbyPlayersList .player-row__name')].find((n) => n.textContent === LONG);
     expect(seat.getAttribute('title')).toBe(LONG);
     removeGameLobby();
     showTournamentLobby({
@@ -458,8 +458,9 @@ describe('lobby controls keep their behaviour on the kit', () => {
     expect(ready2.classList.contains('kit-btn--primary')).toBe(true);
     ready2.click();
     expect(socket.emitted('playerReady')).toHaveLength(1);
-    expect(ready2.textContent).toBe('Ready!');
-    expect(ready2.getAttribute('aria-pressed')).toBe('true');
+    expect(ready2.textContent).toBe('Unready');
+    expect(ready2.classList.contains('kit-btn--secondary')).toBe(true);
+    expect(document.getElementById('lobbyMyReady').getAttribute('aria-pressed')).toBe('true');
     ready2.click();
     expect(socket.emitted('playerUnready')).toHaveLength(1);
     expect(ready2.textContent).toBe('Ready');
@@ -469,10 +470,10 @@ describe('lobby controls keep their behaviour on the kit', () => {
   it('a legacy payload (players only, no members): the header "Ready r/4", empty slots, no voice section', () => {
     showGameLobby({ lobbyId: 'L1', players: [{ socketId: 's1', username: 'me', ready: false }, { socketId: 's2', username: 'ann', ready: true }], messages: [] }, socket, 'me');
     const list = document.getElementById('lobbyPlayersList');
-    expect(list.querySelector('.section-label').textContent).toBe('Ready 1/4');
-    expect(list.querySelectorAll('.seat-row--empty')).toHaveLength(2);
-    expect(list.querySelector('.seat-row__role')).toBeNull();
-    expect(list.textContent).not.toContain('(host)');
+    expect(document.getElementById('lobbyStatus').textContent).toBe('Ready 1/4');
+    expect(list.querySelectorAll('.player-row--empty')).toHaveLength(2);
+    expect(list.querySelector('.player-row__role')).toBeNull();
+    expect(list.querySelector('.player-row__host')).toBeNull();
     expect(document.getElementById('lobbyVoiceSettings').hidden).toBe(true);
     expect(document.getElementById('lobbyReadyBtn').textContent).toBe('Waiting for 2 more...');
   });
@@ -541,18 +542,18 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
       members, host, settings: { spectatorsCanTalk: on }, capacity, messages: [],
     };
   }
-  const rows = () => [...document.querySelectorAll('#lobbyPlayersList .seat-row:not(.seat-row--empty)')];
-  const rowOf = (name) => rows().find((r) => r.querySelector('.seat-row__name').title === name);
-  const roleOf = (name) => rowOf(name).querySelector('.seat-row__role')?.textContent ?? null;
+  const rows = () => [...document.querySelectorAll('#lobbyPlayersList .player-row:not(.player-row--empty)')];
+  const rowOf = (name) => rows().find((r) => r.querySelector('.player-row__name').title === name);
+  const roleOf = (name) => rowOf(name).querySelector('.player-row__role')?.textContent ?? null;
   const update = (data) => updateLobbyPlayersList(null, data.players, 'me', { lobby: data });
 
   it('6 members: a row each, no empty slot, the header only "Ready r/4" (owner 2026-11-19: no "Players n/8"), the host marked', () => {
     showGameLobby(family(['me', 'ann', 'bob', 'cat', 'dan', 'eve'], { playing: [] }), socket, 'me');
     expect(rows()).toHaveLength(6);
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--empty')).toHaveLength(0);
-    expect(document.querySelector('#lobbyPlayersList .section-label').textContent).toBe('Ready 0/4');
-    expect(rowOf('me').querySelector('.seat-row__name').textContent).toBe('me (host)');
-    expect(rowOf('me').querySelector('.seat-row__name').classList.contains('is-host')).toBe(true);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--empty')).toHaveLength(0);
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 0/4');
+    expect(rowOf('me').querySelector('.player-row__name').textContent).toBe('me');
+    expect(rowOf('me').querySelector('.player-row__host').textContent).toBe('Host');
     expect(document.getElementById('lobbyAddBotBtn').hidden).toBe(true);
     const ready = document.getElementById('lobbyReadyBtn');
     expect(ready.disabled).toBe(false);
@@ -563,7 +564,7 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
     showGameLobby(family(['ann', 'bob', 'cat', 'dan', 'eve', 'me'], { host: 'ann', playing: [] }), socket, 'me');
     update(family(['ann', 'bob', 'cat', 'dan', 'eve', 'me'], { host: 'ann', ready: ['ann', 'bob', 'cat', 'dan'], playing: ['ann', 'bob', 'cat', 'dan'] }));
     expect(['ann', 'bob', 'cat', 'dan', 'eve', 'me'].map(roleOf)).toEqual(['Playing', 'Playing', 'Playing', 'Playing', 'Will watch', 'Will watch']);
-    expect(document.querySelector('#lobbyPlayersList .section-label').textContent).toBe('Ready 4/4');
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 4/4');
     const ready = document.getElementById('lobbyReadyBtn');
     expect(ready.disabled).toBe(true);
     expect(ready.textContent).toBe('Table full — you\'ll watch');
@@ -577,7 +578,7 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
     // I am one of the four: I can still unready
     update(family(['ann', 'bob', 'cat', 'dan', 'eve', 'me'], { host: 'ann', ready: ['ann', 'bob', 'cat', 'me'], playing: ['ann', 'bob', 'cat', 'me'] }));
     expect(ready.disabled).toBe(false);
-    expect(ready.textContent).toBe('Ready!');
+    expect(ready.textContent).toBe('Unready');
     ready.click();
     expect(socket.emitted('playerUnready')).toHaveLength(1);
   });
@@ -585,9 +586,9 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
   it('bots that cannot play show "Sitting out" (four humans fill the table); a held seat says Reconnecting…', () => {
     showGameLobby(family(['me', 'b1', 'b2', 'b3', 'ann', 'bob', 'cat'], { bots: ['b1', 'b2', 'b3'], playing: [], held: ['cat'] }), socket, 'me');
     expect(roleOf('b1')).toBe('Sitting out');
-    expect(rowOf('b1').querySelector('.seat-row__status')).toBeNull();
+    expect(rowOf('b1').querySelector('.player-row__status')).toBeNull();
     expect(rowOf('b1').querySelector('[data-bot-socket-id]')).not.toBeNull(); // still removable
-    expect(rowOf('cat').querySelector('.seat-row__status').textContent).toBe('Reconnecting…');
+    expect(rowOf('cat').querySelector('.player-row__status').textContent).toBe('Reconnecting…');
   });
 
   it('no "Spectators can talk" switch (owner 2026-11-18): one line says watchers can talk, for the host and the others alike', () => {
@@ -610,8 +611,8 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
 
   it('a lobby of 4 with a member on an older app (capacity 4): the header is the ready count only', () => {
     showGameLobby(family(['me', 'ann', 'bob'], { capacity: 4 }), socket, 'me');
-    expect(document.querySelector('#lobbyPlayersList .section-label').textContent).toBe('Ready 0/4');
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--empty')).toHaveLength(1);
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 0/4');
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--empty')).toHaveLength(1);
   });
 
   it('main room: n/8 from memberCount / capacity; n/4 without them; Rejoin for member 6 by memberUsernames', () => {
@@ -661,46 +662,45 @@ describe('play again: a lobby reopened after its game (owner 2026-11-16)', () =>
     if (expected) out.expected = expected;
     return out;
   }
-  const rows = () => [...document.querySelectorAll('#lobbyPlayersList .seat-row')];
-  const rowOf = (name) => rows().find((r) => r.querySelector('.seat-row__name')?.title === name);
+  const rows = () => [...document.querySelectorAll('#lobbyPlayersList .player-row')];
+  const rowOf = (name) => rows().find((r) => r.querySelector('.player-row__name')?.title === name);
   const update = (data, me = 'me') => updateLobbyPlayersList(null, data.players, me, { lobby: data });
   const releaseButtons = () => [...document.querySelectorAll('#lobbyPlayersList [data-release-hold]')];
 
   it('a member still on the last game\'s results says "Still on the results" in the "Not back yet" style, never on one\'s own row, with no "Don\'t wait"', () => {
     showGameLobby(reopened(['me', 'ann', 'bob', 'cat'], { onResults: ['me', 'cat', 'bob'], ready: ['bob'] }), socket, 'me');
-    const status = rowOf('cat').querySelector('.seat-row__status');
+    const status = rowOf('cat').querySelector('.player-row__status');
     expect(status.textContent).toBe('Still on the results');
     expect(status.classList.contains('is-reconnecting')).toBe(true);
     expect(status.classList.contains('is-returning')).toBe(true);
     expect(rowOf('cat').dataset.onResults).toBe('true');
     expect(rowOf('cat').dataset.returning).toBeUndefined();
     // one's own row (this client is on the lobby screen) and a ready row read as usual
-    expect(rowOf('me').querySelector('.seat-row__status').textContent).toBe('Waiting...');
+    expect(rowOf('me').querySelector('.player-row__status')).toBeNull();
     expect(rowOf('me').dataset.onResults).toBeUndefined();
-    expect(rowOf('bob').querySelector('.seat-row__status').textContent).toBe('✓ Ready');
-    expect(rowOf('ann').querySelector('.seat-row__status').textContent).toBe('Waiting...');
+    expect(rowOf('bob').querySelector('.ready-mark.is-ready')).not.toBeNull();
+    expect(rowOf('ann').querySelector('.player-row__status')).toBeNull();
     // they are present: the host gets no "Don't wait" for them
     expect(releaseButtons()).toHaveLength(0);
     // they tapped Return to Lobby (the server's update drops the flag)
     update(reopened(['me', 'ann', 'bob', 'cat'], { ready: ['bob'] }));
-    expect(rowOf('cat').querySelector('.seat-row__status').textContent).toBe('Waiting...');
-    expect(rowOf('cat').querySelector('.seat-row__status').classList.contains('is-returning')).toBe(false);
+    expect(rowOf('cat').querySelector('.player-row__status')).toBeNull();
     expect(rowOf('cat').dataset.onResults).toBeUndefined();
   });
 
   it('a payload without members (an older server) never shows "Still on the results"', () => {
     const data = reopened(['me', 'ann', 'bob', 'cat'], { onResults: ['cat'] });
     showGameLobby({ lobbyId: data.lobbyId, players: data.players.map((p) => ({ ...p, onResults: true })), messages: [] }, socket, 'me');
-    expect(rowOf('cat').querySelector('.seat-row__status').textContent).toBe('Waiting...');
+    expect(rowOf('cat').querySelector('.player-row__status')).toBeNull();
   });
 
   it('a held row says "Not back yet" (not Reconnecting…); the host gets "Don\'t wait", which sends releaseLobbyHold once', () => {
     showGameLobby(reopened(['me', 'ann', 'bob', 'cat'], { returning: ['cat'] }), socket, 'me');
-    const status = rowOf('cat').querySelector('.seat-row__status');
+    const status = rowOf('cat').querySelector('.player-row__status');
     expect(status.textContent).toBe('Not back yet');
     expect(status.classList.contains('is-returning')).toBe(true);
     expect(rowOf('cat').dataset.returning).toBe('true');
-    expect(rowOf('ann').querySelector('.seat-row__status').textContent).toBe('Waiting...');
+    expect(rowOf('ann').querySelector('.player-row__status')).toBeNull();
     const btn = rowOf('cat').querySelector('[data-release-hold]');
     expect(btn.textContent).toBe('Don\'t wait');
     expect(btn.getAttribute('aria-label')).toBe('Don\'t wait for cat');
@@ -716,7 +716,7 @@ describe('play again: a lobby reopened after its game (owner 2026-11-16)', () =>
 
   it('a member who is not the host sees "Not back yet" but no "Don\'t wait"; while the host is the one away, anyone may', () => {
     showGameLobby(reopened(['ann', 'me', 'bob', 'cat'], { host: 'ann', returning: ['cat'] }), socket, 'me');
-    expect(rowOf('cat').querySelector('.seat-row__status').textContent).toBe('Not back yet');
+    expect(rowOf('cat').querySelector('.player-row__status').textContent).toBe('Not back yet');
     expect(releaseButtons()).toHaveLength(0);
     update(reopened(['ann', 'me', 'bob', 'cat'], { host: 'ann', returning: ['ann', 'cat'] }));
     expect(releaseButtons().map((b) => b.dataset.releaseHold)).toEqual(['ann', 'cat']);
@@ -724,12 +724,12 @@ describe('play again: a lobby reopened after its game (owner 2026-11-16)', () =>
 
   it('older-app players with a saved place are listed under "Expected" (no empty slot for them); Add Bot stays hidden while members + expected fill the table', () => {
     showGameLobby(reopened(['me', 'ann'], { expected: ['grandma', 'grandpa'] }), socket, 'me');
-    const label = [...document.querySelectorAll('#lobbyPlayersList .section-label')].map((l) => l.textContent);
-    expect(label).toContain('Expected');
-    const expectedRows = [...document.querySelectorAll('#lobbyPlayersList .seat-row--expected')];
-    expect(expectedRows.map((r) => r.querySelector('.seat-row__name').textContent)).toEqual(['grandma', 'grandpa']);
-    expect(expectedRows.map((r) => r.querySelector('.seat-row__status').textContent)).toEqual(['Not back yet', 'Not back yet']);
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--empty')).toHaveLength(0);
+    expect(document.getElementById('lobbyExpected').hidden).toBe(false);
+    expect(document.getElementById('lobbyExpectedTitle').textContent).toBe('Expected');
+    const expectedRows = [...document.querySelectorAll('#lobbyPlayersList .player-row--expected')];
+    expect(expectedRows.map((r) => r.querySelector('.player-row__name').textContent)).toEqual(['grandma', 'grandpa']);
+    expect(expectedRows.map((r) => r.querySelector('.player-row__status').textContent)).toEqual(['Not back yet', 'Not back yet']);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--empty')).toHaveLength(0);
     expect(document.getElementById('lobbyAddBotBtn').hidden).toBe(true);
     expect(document.getElementById('lobbyReadyBtn').textContent).toBe('Waiting for 2 more...');
     // the host may stop waiting for one
@@ -737,29 +737,29 @@ describe('play again: a lobby reopened after its game (owner 2026-11-16)', () =>
     expect(socket.emitted('releaseLobbyHold')).toEqual([{ username: 'grandpa' }]);
     // the reservation ended (no `expected` key: none stands): an empty slot, Add Bot back
     update(reopened(['me', 'ann'], { expected: ['grandma'] }));
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--expected')).toHaveLength(1);
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--empty')).toHaveLength(1);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--expected')).toHaveLength(1);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--empty')).toHaveLength(1);
     expect(document.getElementById('lobbyAddBotBtn').hidden).toBe(false);
     update(reopened(['me', 'ann']));
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--expected')).toHaveLength(0);
-    expect(document.querySelectorAll('#lobbyPlayersList .section-label')).toHaveLength(1);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--expected')).toHaveLength(0);
+    expect(document.getElementById('lobbyExpected').hidden).toBe(true);
   });
 
   it('a non-host sees the expected names without a button; an expected player who joined shows once, as a member', () => {
     showGameLobby(reopened(['ann', 'me'], { host: 'ann', expected: ['grandma'] }), socket, 'me');
-    expect(document.querySelector('.seat-row--expected [data-release-hold]')).toBeNull();
+    expect(document.querySelector('.player-row--expected [data-release-hold]')).toBeNull();
     update(reopened(['ann', 'me', 'grandma'], { host: 'ann', expected: ['grandma'] }));
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--expected')).toHaveLength(0);
-    expect(rows().filter((r) => r.querySelector('.seat-row__name')?.title === 'grandma')).toHaveLength(1);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--expected')).toHaveLength(0);
+    expect(rows().filter((r) => r.querySelector('.player-row__name')?.title === 'grandma')).toHaveLength(1);
   });
 
   it('a lobby without the play-again keys renders as before (no Expected, Reconnecting… for a reload-held seat)', () => {
     showGameLobby(reopened(['me', 'ann', 'bob']), socket, 'me');
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row--expected')).toHaveLength(0);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row--expected')).toHaveLength(0);
     const held = reopened(['me', 'ann', 'bob']);
     held.members[2].reconnecting = true;
     update(held);
-    expect(rowOf('bob').querySelector('.seat-row__status').textContent).toBe('Reconnecting…');
+    expect(rowOf('bob').querySelector('.player-row__status').textContent).toBe('Reconnecting…');
     expect(releaseButtons()).toHaveLength(0);
   });
 });

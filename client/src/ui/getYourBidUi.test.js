@@ -102,8 +102,8 @@ describe('the lobby', () => {
   it('a Get Your Bid lobby says so and seats three', () => {
     showGameLobby(lobby({ mode: 'gyb' }), fakeSocket(), 'ann');
     expect(document.getElementById('lobbyMode').textContent).toContain('Get Your Bid');
-    expect(document.querySelector('#gameLobbyContainer .section-label').textContent).toBe('Ready 0/3');
-    expect(document.querySelectorAll('#gameLobbyContainer .seat-row--empty')).toHaveLength(2);
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Get Your Bid · Ready 0/3');
+    expect(document.querySelectorAll('#gameLobbyContainer .player-row--empty')).toHaveLength(2);
     expect(document.getElementById('lobbyReadyBtn').textContent).toBe('Waiting for 2 more...');
     expect(document.getElementById('lobbyVoiceHint').textContent).toMatch(/^The first 3 to tap Ready play/);
   });
@@ -111,8 +111,8 @@ describe('the lobby', () => {
   it('any other lobby is the base game: four seats, no mode line', () => {
     showGameLobby(lobby(), fakeSocket(), 'ann');
     expect(document.getElementById('lobbyMode')).toBeNull();
-    expect(document.querySelector('#gameLobbyContainer .section-label').textContent).toBe('Ready 0/4');
-    expect(document.querySelectorAll('#gameLobbyContainer .seat-row--empty')).toHaveLength(3);
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 0/4');
+    expect(document.querySelectorAll('#gameLobbyContainer .player-row--empty')).toHaveLength(3);
   });
 });
 
