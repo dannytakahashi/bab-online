@@ -182,12 +182,12 @@ describe('the rooms', () => {
 
   it('only the groups with rooms; nothing at all says how to start one', () => {
     show();
-    expect($('mainRoomLobbyList').textContent).toBe('No games yet. Start one with New Game.');
+    expect(document.querySelector('#mainRoomLobbyList .room-list__note').textContent).toBe('No games yet. Start one with New Game.');
     update([lobby('a', ['kim'])], [], [tournament()]);
     expect([...document.querySelectorAll('.room-group__title')].map((n) => n.textContent)).toEqual(['Lobbies', 'Tournaments']);
     expect(document.querySelector('.room-list__empty')).toBeNull();
     update();
-    expect($('mainRoomLobbyList').textContent).toBe('No games yet. Start one with New Game.');
+    expect(document.querySelector('#mainRoomLobbyList .room-list__note').textContent).toBe('No games yet. Start one with New Game.');
   });
 
   it('a live update keeps every row\'s element, its button\'s focus, and only changes what changed', () => {
