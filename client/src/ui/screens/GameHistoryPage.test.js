@@ -211,7 +211,7 @@ describe('the way in', () => {
     const socket = makeSocket();
     showProfilePage(profile, socket, 'human', []);
     const btn = document.querySelector('#profileGameHistoryButton');
-    expect(btn.textContent).toBe('View Game History');
+    expect(btn.textContent).toBe('Game History');
     // just the button: no heading, no explanatory line (owner 2026-11-28)
     expect([...document.querySelector('#profileGameHistory').children]).toEqual([btn]);
     btn.click();

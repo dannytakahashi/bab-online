@@ -353,7 +353,7 @@ export function showProfilePage(profile, socket, scope = getStatsScope(), badges
     id: 'profilePageOverlay',
     dialogId: 'profilePageModal',
     className: 'page-modal',
-    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createGameHistorySection(socket), createSignOutButton(), createPasswordChange(socket), createDangerZone(socket)],
+    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createAccountSection(socket)],
     onClose: () => {
       profileModal = null;
       removePictureSelector();
@@ -377,6 +377,42 @@ export function updateProfileStats(profile, scope) {
 }
 
 /**
+ * A full-width row of the Account section's list: one size and one left edge
+ * for every action. `kind` 'link' (a chevron: it goes somewhere), 'expand'
+ * (a chevron that turns when its form is open) or 'plain'.
+ */
+function actionRow({ label, kind = 'plain', className = '', attrs = {}, onClick = null }) {
+  const btn = el('button', {
+    className: ['action-row', kind === 'plain' ? '' : `action-row--${kind}`, className].filter(Boolean).join(' '),
+    attrs: { type: 'button', ...attrs },
+    text: label,
+  });
+  if (onClick) btn.addEventListener('click', onClick);
+  return btn;
+}
+
+/**
+ * The own profile's last section (owner 2026-11-28: "not at the bar" for four
+ * loose buttons): the Account heading, one list of equal rows (Game History,
+ * Change Password, Sign Out) and Delete Account on its own below, quiet until
+ * it is opened.
+ *
+ * @param {Object} socket
+ * @returns {HTMLElement}
+ */
+function createAccountSection(socket) {
+  return el('section', {
+    className: 'profile-account',
+    attrs: { 'aria-labelledby': 'profileAccountTitle' },
+    children: [
+      el('h3', { className: 'section-title', text: 'Account', attrs: { id: 'profileAccountTitle' } }),
+      el('div', { className: 'action-list', children: [createGameHistorySection(socket), createPasswordChange(socket), createSignOutButton()] }),
+      createDangerZone(socket),
+    ],
+  });
+}
+
+/**
  * Game history (owner 2026-11-28): the own profile's way into the player's
  * finished games, read back hand by hand (GameHistoryPage.js). Own profile
  * only: a game is shown to the players who were in it.
@@ -385,8 +421,7 @@ export function updateProfileStats(profile, scope) {
  * @returns {HTMLElement}
  */
 export function createGameHistorySection(socket) {
-  const btn = createButton({ label: 'View Game History', variant: 'secondary', onClick: () => showGameHistoryPage(socket) });
-  btn.id = 'profileGameHistoryButton';
+  const btn = actionRow({ label: 'Game History', kind: 'link', attrs: { id: 'profileGameHistoryButton' }, onClick: () => showGameHistoryPage(socket) });
   return el('section', {
     className: 'profile-history',
     attrs: { id: 'profileGameHistory', 'aria-label': 'Game History' },
@@ -401,18 +436,16 @@ export function createGameHistorySection(socket) {
  * @returns {HTMLElement}
  */
 export function createSignOutButton() {
-  const btn = createButton({
+  return actionRow({
     label: 'Sign Out',
-    variant: 'secondary',
     className: 'profile-signout',
+    attrs: { id: 'profileSignOutButton' },
     onClick: () => {
       clearAllSessionData();
       // Reloading drops the socket; the server's disconnect flow cleans up
       window.location.reload();
     },
   });
-  btn.id = 'profileSignOutButton';
-  return btn;
 }
 
 // The new-password rule (server setPassword.checkPasswordRule: 8-100;
@@ -452,10 +485,9 @@ let passwordChange = null; // { form, fields, submit, status, timer } while the 
 function createPasswordChange(socket) {
   const C = PASSWORD_CHANGE_COPY;
   const section = el('section', { className: 'password-change', attrs: { 'aria-label': 'Change password' } });
-  const toggle = createButton({
+  const toggle = actionRow({
     label: C.open,
-    variant: 'secondary',
-    size: 'sm',
+    kind: 'expand',
     attrs: { id: 'changePasswordToggle', 'aria-expanded': 'false', 'aria-controls': 'changePasswordForm' },
   });
   section.appendChild(toggle);
@@ -568,10 +600,10 @@ function createDangerZone(socket) {
   const section = el('section', { className: 'danger-zone', attrs: { 'aria-label': 'Delete account' } });
 
   const confirmArea = el('div', { className: 'danger-zone__confirm', attrs: { id: 'deleteAccountConfirm', hidden: true } });
-  const deleteBtn = createButton({
+  const deleteBtn = actionRow({
     label: 'Delete Account',
-    variant: 'danger',
-    size: 'sm',
+    kind: 'expand',
+    className: 'action-row--danger',
     attrs: { 'aria-expanded': 'false', 'aria-controls': 'deleteAccountConfirm' },
   });
   section.appendChild(deleteBtn);

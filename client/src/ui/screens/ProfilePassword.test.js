@@ -56,9 +56,12 @@ describe('Change password form', () => {
       expect(input.getAttribute('aria-describedby')).toBe('changePasswordStatus');
     }
     expect($('changePasswordStatus').getAttribute('role')).toBe('status');
-    // it sits between Sign Out and the danger zone
-    const order = [...document.querySelectorAll('#profilePageModal .profile-signout, #profilePageModal .password-change, #profilePageModal .danger-zone')].map((n) => n.className);
-    expect(order).toEqual([expect.stringContaining('profile-signout'), 'password-change', 'danger-zone']);
+    // Account's rows: Game History, Change Password, Sign Out; the danger zone last, on its own
+    const order = [...document.querySelectorAll('#profilePageModal .profile-history, #profilePageModal .password-change, #profilePageModal .profile-signout, #profilePageModal .danger-zone')].map((n) => n.className);
+    expect(order).toEqual(['profile-history', 'password-change', 'action-row profile-signout', 'danger-zone']);
+    const rows = [...document.querySelectorAll('.profile-account .action-row')];
+    expect(rows.map((r) => r.textContent)).toEqual(['Game History', 'Change Password', 'Sign Out', 'Delete Account']);
+    expect(document.querySelector('.action-list').contains(rows[3])).toBe(false);
   });
 
   it('checks the fields first: empty, 7 characters, mismatch, unchanged; nothing is sent', () => {
