@@ -278,6 +278,23 @@ function focusList(list) {
   list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
 }
 
+/** No games at all: the four suits over a line, as on iOS (red and, on the dark ground, white). */
+function createEmptyNote() {
+  // U+FE0E: text, never the emoji
+  const suits = [['\u2660', ''], ['\u2665', 'is-red'], ['\u2666', 'is-red'], ['\u2663', '']];
+  return el('div', {
+    className: 'muted-note room-list__empty',
+    children: [
+      el('div', {
+        className: 'room-list__suits',
+        attrs: { 'aria-hidden': 'true' },
+        children: suits.map(([glyph, className]) => el('span', { className, text: `${glyph}\uFE0E` })),
+      }),
+      el('p', { className: 'room-list__note', text: 'No games yet. Start one with New Game.' }),
+    ],
+  });
+}
+
 /**
  * Draw the rooms. In place: a group or a row still there keeps its element,
  * so an update takes neither the focus nor the scroll position. When the
@@ -299,7 +316,7 @@ function updateLobbyListContent(container, lobbies, inProgressGames, tournaments
 
   if (groups.length === 0) {
     const note = container.querySelector('.room-list__empty')
-      || el('div', { className: 'muted-note room-list__empty', text: 'No games yet. Start one with New Game.' });
+      || createEmptyNote();
     syncChildren(container, [note]);
   } else {
     syncChildren(container, groups.map(([key, title, rows]) => {
@@ -379,7 +396,13 @@ function createHeader() {
   });
   return el('header', {
     className: 'screen-header',
-    children: [el('h1', { className: 'screen-title screen-title--brand', text: 'BAB Online' }), nav],
+    children: [
+      el('h1', {
+        className: 'screen-title screen-title--brand',
+        children: [el('img', { className: 'brand-icon', attrs: { src: 'assets/app-icon.webp', alt: '', width: '40', height: '40' } }), el('span', { text: 'BAB Online' })],
+      }),
+      nav,
+    ],
   });
 }
 
