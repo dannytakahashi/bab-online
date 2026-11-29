@@ -78,8 +78,7 @@ describe('Cut for a buck on the page', () => {
     expect(cut.classList.contains('is-intro')).toBe(true);
     expect(document.getElementById('tournamentRoundIndicator').textContent).toBe('Cut for a buck');
     expect(document.getElementById('tournamentCancelBtn')).toBeNull();
-    expect(document.getElementById('tournamentReadyBtn')).toBeNull();
-    expect(document.getElementById('tournamentBeginBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).toBeNull();
     // the chat and the header stay
     expect(document.getElementById('tournamentChatArea')).not.toBeNull();
     expect(document.getElementById('cutStatus').textContent).toMatch(/^Cut for a buck starts in \d+$/);
@@ -198,8 +197,8 @@ describe('Cut for a buck on the page', () => {
     expect(document.getElementById('tournamentResultsOverlay')).toBeNull();
     expect(document.getElementById('tournamentFinalTitle').textContent).toBe('bob wins the tournament!');
     expect(document.getElementById('tournamentFinalCut')).toBeNull();
-    expect(document.getElementById('tournamentReturnBtn').textContent).toBe('Return to Main Room');
-    expect(document.getElementById('tournamentReadyBtn')).toBeNull();
+    expect(document.getElementById('tournamentReturnBtn').textContent).toBe('Main Room');
+    expect(document.getElementById('tournamentMainBtn')).toBeNull();
   });
 
   it('the main room\'s card during a cut: "Cut for a buck!"', async () => {

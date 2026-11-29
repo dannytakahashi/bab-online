@@ -187,23 +187,16 @@ function layoutProblems(css) {
   const scrollers = {
     '.chat-log': { flex: '1', 'min-height': '0', 'overflow-y': 'auto' },
     '.room-list': { flex: '1', 'min-height': '0', 'overflow-y': 'auto' },
-    '.tournament-scoreboard-wrap': { 'overflow-y': 'auto' },
-    '.tournament-players': { 'overflow-y': 'auto' },
-    '.tournament-games': { 'overflow-y': 'auto' },
+    '.tournament-roster': { flex: '1', 'min-height': '0', 'overflow-y': 'auto' },
+    '.tournament-scoreboard-wrap': { flex: '0 1 auto', 'min-height': '0', overflow: 'auto' },
+    '.tournament-foot': { flex: 'none' },
   };
   for (const [sel, want] of Object.entries(scrollers)) {
     const r = rule(top, sel);
     for (const [k, v] of Object.entries(want)) if (r[k] !== v) problems.push(`${sel} ${k} is ${r[k]}, not ${v}`);
   }
-  // the tournament's standings and roster share a short window (each shrinks
-  // to a floor and scrolls) instead of pushing the controls off it
-  for (const sel of ['.screen--tournament .tournament-scoreboard-wrap', '.tournament-roster']) {
-    const r = rule(top, sel);
-    if (r.flex !== '0 1 auto' || r['min-height'] !== 'var(--screen-min-scroller)') problems.push(`${sel} cannot shrink to its floor (flex ${r.flex}, min-height ${r['min-height']})`);
-  }
-  const rosterItem = rule(top, '.tournament-roster > .screen-section');
-  if (rosterItem['min-height'] !== '0' || rosterItem['max-height'] !== 'none') problems.push('the roster sections do not follow the roster height');
-  if (!/^\d+px$/.test(full['--screen-min-scroller'] || '')) problems.push('no --screen-min-scroller floor');
+  // the standings take at most a share of the column, the chat the rest
+  if (!/^\d+vh$/.test(rule(top, '.tournament-scoreboard-wrap')['max-height'] || '')) problems.push('the standings may take the whole chat column');
   // the breakpoints
   if (!mediaBlock(stripComments(css), '(max-width: 1099px)')) problems.push('no compact breakpoint below 1100 px');
   if (!mediaBlock(stripComments(css), '(max-width: 759px)')) problems.push('no stacked breakpoint below 760 px');
@@ -289,8 +282,8 @@ describe('fault injection: each broken guarantee is caught', () => {
     'the chat column cannot shrink': () => swap('.screen-chat {\n    grid-area: chat;\n    display: flex;\n    flex-direction: column;\n    min-width: 0;\n    min-height: 0;', '.screen-chat {\n    grid-area: chat;\n    display: flex;\n    flex-direction: column;\n    min-width: 0;'),
     'no compact breakpoint': () => swap('@media (max-width: 1099px)', '@media (max-width: 1px)'),
     'no stacked breakpoint': () => swap('@media (max-width: 759px)', '@media (max-width: 2px)'),
-    'the tournament roster cannot shrink': () => swap('.tournament-roster {\n    display: flex;\n    gap: var(--space-3);\n    flex: 0 1 auto;', '.tournament-roster {\n    display: flex;\n    gap: var(--space-3);\n    flex: none;'),
-    'the standings cannot shrink': () => swap('.screen--tournament .tournament-scoreboard-wrap {\n    flex: 0 1 auto;', '.screen--tournament .tournament-scoreboard-wrap {\n    flex: none;'),
+    'the tournament roster cannot shrink': () => swap('    gap: var(--space-5);\n    flex: 1;\n    min-height: 0;', '    gap: var(--space-5);\n    flex: none;\n    min-height: 0;'),
+    'the standings cannot shrink': () => swap('.tournament-scoreboard-wrap {\n    flex: 0 1 auto;\n    min-height: 0;\n    max-height: 38vh;\n    isolation: isolate;\n    overflow: auto;', '.tournament-scoreboard-wrap {\n    flex: 0 1 auto;\n    min-height: 0;\n    max-height: 38vh;\n    isolation: isolate;\n    overflow: visible;'),
     'the content column cannot scroll (a short stacked lobby runs under the chat)': () => swap('.screen--full > .screen-main {\n    overflow-y: auto;', '.screen--full > .screen-main {\n    overflow-y: visible;'),
     'the content column clips its focus rings': () => swap('    padding: var(--space-1);\n    margin: calc(-1 * var(--space-1));', '    padding: 0;\n    margin: 0;'),
     'the lobby list does not scroll inside itself': () => swap('.room-list {\n    flex: 1;\n    min-height: 0;\n    overflow-y: auto;', '.room-list {\n    flex: 1;\n    min-height: 0;\n    overflow-y: visible;'),
@@ -377,7 +370,7 @@ const SCREENS = {
   'main room': { open: mainRoom, chatId: 'mainRoomChatMessages', inputId: 'mainRoomChatInput', chatLabel: 'Chat', mainLabel: 'Game lobbies', mainIds: ['mainRoomLobbyList'] },
   'game lobby': { open: lobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Seats', mainIds: ['lobbyPlayersList', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
   'family lobby of 8': { open: familyLobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Seats', mainIds: ['lobbyPlayersList', 'lobbyVoiceSettings', 'lobbyVoiceHint', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
-  tournament: { open: tournament, chatId: 'tournamentChatArea', inputId: 'tournamentChatInput', chatLabel: 'Tournament chat', mainLabel: 'Standings', mainIds: ['tournamentScoreboardContainer', 'tournamentActiveGames', 'tournamentPlayersList', 'tournamentButtonRow', 'tournamentReadyBtn', 'tournamentBeginBtn', 'tournamentCancelBtn'] },
+  tournament: { open: tournament, chatId: 'tournamentChatArea', inputId: 'tournamentChatInput', chatLabel: 'Scoreboard and chat', mainLabel: 'Players', mainIds: ['tournamentActiveGames', 'tournamentPlayersList', 'tournamentButtonRow', 'tournamentMainBtn'] },
 };
 
 const FOCUSABLE = 'button:not([hidden]):not([disabled]), input, [tabindex]:not([tabindex="-1"])';

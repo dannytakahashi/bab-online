@@ -34,7 +34,7 @@ describe('the tournament host leaves', () => {
     page.socket.fire('tournamentPlayerLeft', { username: 'bob', players: roster('cat'), newCreator: 'cat' });
     await tick();
     expect(toasts()).toEqual(['cat is now the tournament host']);
-    expect(document.getElementById('tournamentBeginBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn').dataset.action).toBe('ready');
     expect(document.getElementById('tournamentCancelBtn')).toBeNull();
   });
 
@@ -44,10 +44,10 @@ describe('the tournament host leaves', () => {
     page.socket.fire('tournamentPlayerLeft', { username: 'bob', players: roster('me'), newCreator: 'me' });
     await tick();
     expect(toasts()).toEqual(['You are now the tournament host']);
-    const beginBtn = document.getElementById('tournamentBeginBtn');
-    expect(beginBtn.textContent).toBe('Begin Tournament');
-    expect(beginBtn.disabled).toBe(true);
+    const beginBtn = document.getElementById('tournamentMainBtn');
+    expect(beginBtn.dataset.action).toBe('ready');
     page.socket.fire('tournamentReadyUpdate', { players: roster('me').map((p) => ({ ...p, ready: true })), allReady: true });
+    expect(beginBtn.textContent).toBe('Begin Tournament');
     expect(beginBtn.disabled).toBe(false);
     beginBtn.click();
     expect(page.socket.emitted('beginTournament')).toHaveLength(1);
@@ -65,7 +65,7 @@ describe('the tournament host leaves', () => {
     page.socket.fire('tournamentPlayerLeft', { username: 'me', players: roster('cat'), newCreator: 'cat', reason: 'hostIdle' });
     await tick();
     expect(toasts()).toEqual(['cat is now the tournament host']);
-    expect(document.getElementById('tournamentBeginBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn').dataset.action).toBe('ready');
     expect(document.getElementById('tournamentCancelBtn')).toBeNull();
   });
 
@@ -73,8 +73,8 @@ describe('the tournament host leaves', () => {
     page.socket.fire('tournamentJoined', { ...tournamentPayload({ creator: 'me', phase: 'between_rounds' }), players: roster('me') });
     const ready = roster('me').map((p) => ({ ...p, ready: p.username === 'me' }));
     page.socket.fire('tournamentReadyUpdate', { players: ready, allReady: false, readyDeadlinePassed: false });
-    const beginBtn = document.getElementById('tournamentBeginBtn');
-    expect(beginBtn.disabled).toBe(true);
+    const beginBtn = document.getElementById('tournamentMainBtn');
+    expect(beginBtn.dataset.action).toBe('unready');
     page.socket.fire('tournamentReadyUpdate', { players: ready, allReady: false, readyDeadlinePassed: true });
     expect(beginBtn.disabled).toBe(false);
     expect(beginBtn.textContent).toBe('Start with ready players');

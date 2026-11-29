@@ -27,7 +27,7 @@ describe('reload in the tournament lobby before it begins', () => {
 
     socket.fire('tournamentJoined', tournamentPayload({ creator: 'me', phase: 'lobby' }));
     expect(page.session.screen).toBe('tournamentLobby');
-    expect(document.getElementById('tournamentBeginBtn')).not.toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).not.toBeNull();
     expect(document.getElementById('tournamentCancelBtn')).not.toBeNull();
     expect(sessionStorage.getItem('tournamentId')).toBe('t1');
   });

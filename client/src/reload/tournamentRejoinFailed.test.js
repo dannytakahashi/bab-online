@@ -32,7 +32,7 @@ describe('reload after a tournament game ended offline', () => {
 
     socket.fire('tournamentJoined', tournamentPayload({ creator: 'me', phase: 'between_rounds' }));
     expect(document.getElementById('tournamentLobbyContainer')).not.toBeNull();
-    expect(document.getElementById('tournamentReadyBtn')).not.toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).not.toBeNull();
     expect(page.gameState.tournamentId).toBe('t1');
     expect(tableLeftovers(page)).toEqual(CLEAN);
   });
