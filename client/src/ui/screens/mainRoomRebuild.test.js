@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { showMainRoom, removeMainRoom } from './MainRoom.js';
+import { showProfilePage, removeProfilePage } from './ProfilePage.js';
 import { showAdminPanel, removeAdminPanel } from './AdminPanel.js';
 import { setIsAdmin } from '../../admin/adminApi.js';
 
@@ -55,20 +56,23 @@ describe('the main room rebuilt by a reconnect', () => {
     expect(input().value).toBe('half a thought');
     expect(document.activeElement).toBe(input());
     expect([input().selectionStart, input().selectionEnd]).toEqual([4, 6]);
-    expect($('#mainRoomOnlineCount').textContent).toBe('3 players online');
+    expect($('#mainRoomOnlineCount').textContent).toBe('3 online');
   });
 
   it('a draft without focus is kept and does not take focus', () => {
     showMainRoom(room(), socket, 'Owner');
     input().value = 'later';
-    byText('Records').focus();
+    byText('Leaderboard').focus();
+    const focused = document.activeElement;
     showMainRoom(room(), socket, 'Owner');
     expect(input().value).toBe('later');
     expect(document.activeElement).not.toBe(input());
+    expect(document.activeElement).toBe(focused); // where the reader was
   });
 
   it('keeps the admin panel open with the reset link it shows', async () => {
     showMainRoom(room(), socket, 'Owner');
+    showProfilePage({ username: 'Owner', stats: {} }, socket);
     showAdminPanel(socket, { username: 'Owner', api: fakeApi() });
     await flush();
     const row = [...document.querySelectorAll('#adminPlayerTable tbody tr')].find((r) => r.textContent.includes('Bea'));
@@ -80,9 +84,10 @@ describe('the main room rebuilt by a reconnect', () => {
     expect($('#adminPanelOverlay')).not.toBeNull();
     expect($('#adminResetLinkInput').value).toBe(link);
     expect($('#adminResetLink').hidden).toBe(false);
-    // one main room, one Admin entry
+    // one main room, one Admin entry (the profile's)
     expect(document.querySelectorAll('#mainRoomContainer')).toHaveLength(1);
-    expect(document.querySelectorAll('#mainRoomAdminButton')).toHaveLength(1);
+    expect(document.querySelectorAll('#profileAdminButton')).toHaveLength(1);
+    removeProfilePage();
   });
 
   it('leaving the room (removeMainRoom) still closes the panel', async () => {

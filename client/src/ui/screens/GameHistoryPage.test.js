@@ -224,16 +224,20 @@ describe('the way in', () => {
     expect(document.querySelector('#profileGameHistoryButton')).toBeNull();
   });
 
-  it('the main room has a Game History button, after Records, that opens the page directly', () => {
+  it('the main room has no Game History button: my profile, from its header, has the row (2026-11-28)', () => {
     const socket = makeSocket();
     showMainRoom({}, socket, 'bo');
-    const labels = [...document.querySelectorAll('nav.screen-nav button')].map((b) => b.textContent);
-    expect(labels.slice(labels.indexOf('Records'), labels.indexOf('Records') + 2)).toEqual(['Records', 'Game History']);
-    [...document.querySelectorAll('nav.screen-nav button')].find((b) => b.textContent === 'Game History').click();
+    const room = document.getElementById('mainRoomContainer');
+    expect(room.textContent).not.toContain('Game History');
+    document.getElementById('mainRoomProfileButton').click();
+    expect(socket.emit).toHaveBeenCalledWith('getProfile', expect.anything());
+    showProfilePage({ ...profile, username: 'bo' }, socket);
+    document.getElementById('profileGameHistoryButton').click();
     expect(isGameHistoryOpen()).toBe(true);
     expect(page().querySelector('.kit-modal__title').textContent).toBe('Game History');
     expect(socket.emit).toHaveBeenCalledWith('getGameHistory', {});
     closeGameHistoryPage();
+    removeProfilePage();
     removeMainRoom();
   });
 

@@ -63,7 +63,7 @@ describe('the emit gate', () => {
     goDown();
     socket.clearEmits();
     sendChat('while down');
-    document.querySelector('#mainRoomContainer .room-create button').click(); // New Game
+    document.querySelector('#createGameBtn').click(); // New Game
     document.getElementById('createGameClassic').click(); // ...the base game (the dialog's first choice)
     expect(socket.emitted('mainRoomChat')).toEqual([]);
     expect(socket.emitted('createLobby')).toEqual([]);
@@ -147,7 +147,7 @@ describe('the emit gate', () => {
     goDown();
     comeBack();
     socket.clearEmits();
-    document.querySelector('#mainRoomContainer .room-create button')?.click();
+    document.querySelector('#createGameBtn')?.click();
     document.getElementById('createGameClassic')?.click(); // the dialog's first choice: the base game
     expect(page.socketManager.heldEvents).toEqual(['createLobby']);
     socket.fire('restoreSessionResponse', { success: false, message: 'Invalid session token' });

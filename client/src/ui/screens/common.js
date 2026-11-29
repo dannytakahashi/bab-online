@@ -35,15 +35,19 @@ export function formatChatTime(timestamp) {
  * @param {boolean} [o.isSpectator]
  * @param {boolean} [o.isSystem] - a server notice (the wire's `system: true`):
  *   the message alone, never a player's name, as iOS shows one
+ * @param {boolean} [o.quietColon] - the colon after the name is read out but
+ *   not drawn (the main room's lines: the name's own color sets it apart)
  */
-export function chatLine({ username, message, timestamp = null, color = null, isSpectator = false, isSystem = false }) {
+export function chatLine({ username, message, timestamp = null, color = null, isSpectator = false, isSystem = false, quietColon = false }) {
   const line = el('div', { className: `chat-line${isSpectator ? ' is-spectator' : ''}${isSystem ? ' is-system' : ''}` });
   if (timestamp) line.appendChild(el('span', { className: 'chat-line__time', text: `${formatChatTime(timestamp)} ` }));
   if (isSystem) {
     line.appendChild(el('span', { className: 'chat-line__text', text: message }));
     return line;
   }
-  const name = el('span', { className: 'chat-line__name', text: `${username}: ` });
+  const name = quietColon
+    ? el('span', { className: 'chat-line__name', children: [document.createTextNode(username), el('span', { className: 'visually-hidden', text: ':' }), document.createTextNode(' ')] })
+    : el('span', { className: 'chat-line__name', text: `${username}: ` });
   setNameHue(name, color, username);
   line.appendChild(name);
   line.appendChild(el('span', { className: 'chat-line__text', text: message }));

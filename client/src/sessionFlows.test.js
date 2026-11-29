@@ -619,7 +619,7 @@ describe('identity and errors', () => {
     socket.clearEmits();
     vi.useFakeTimers();
     try {
-      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Players').click();
+      document.getElementById('mainRoomOnlineCount').click();
       expect(socket.emitted('playerCards')).toEqual([{ usernames: ['me', 'bob', 'cat'] }]);
       clearToasts();
       socket.fire('serverError', { code: 'rateLimit', message: 'Too many requests, please slow down', handler: 'playerCards' });
@@ -642,14 +642,77 @@ describe('identity and errors', () => {
     }
   });
 
-  it('Game History, on the page: the nav button asks, the server\'s replies draw the list, a game and a hand (the whole wiring)', async () => {
+  it('my picture in the header: asked for once on entering the main room, drawn from its card, updated by a change; no toast for a refusal', async () => {
+    const { clearToasts } = await import('./ui/kit/toast.js');
+    const { _resetMyPictureForTests } = await import('./state/myPicture.js');
+    _resetMyPictureForTests();
+    await signIn();
+    socket.clearEmits();
+    const src = () => document.querySelector('#mainRoomProfileButton img')?.getAttribute('src') ?? null;
+    socket.fire('mainRoomJoined', mainRoomPayload({ onlineCount: 1, onlineUsers: ['me'] }));
+    expect(socket.emitted('playerCards')).toEqual([{ usernames: ['me'] }]);
+    clearToasts();
+    socket.fire('serverError', { code: 'rateLimit', message: 'Too many requests, please slow down', handler: 'playerCards' });
+    expect(document.querySelector('.kit-toast')).toBeNull();
+    expect(src()).toBeNull();
+    // still unknown on the next entry: asked again, then never
+    socket.fire('mainRoomJoined', mainRoomPayload({ onlineCount: 1, onlineUsers: ['me'] }));
+    expect(socket.emitted('playerCards')).toHaveLength(2);
+    socket.fire('playerCardsResponse', { success: true, players: [{ username: 'me', profilePic: 3, customProfilePic: null, gamesPlayed: 1, wins: 0 }] });
+    expect(src()).toBe('assets/avatars/v1/profile3.webp');
+    socket.fire('mainRoomJoined', mainRoomPayload({ onlineCount: 1, onlineUsers: ['me'] }));
+    expect(socket.emitted('playerCards')).toHaveLength(2);
+    expect(src()).toBe('assets/avatars/v1/profile3.webp');
+    socket.fire('profilePicUpdateResponse', { success: true, profilePic: 8 });
+    expect(src()).toBe('assets/avatars/v1/profile8.webp');
+    socket.fire('profilePicUploadResponse', { success: true, customProfilePic: 'data:image/png;base64,AA' });
+    expect(src()).toBe('data:image/png;base64,AA');
+    // another player's card is never mine
+    socket.fire('playerCardsResponse', { success: true, players: [{ username: 'bob', profilePic: 1, customProfilePic: null }] });
+    expect(src()).toBe('data:image/png;base64,AA');
+    clearToasts();
+  });
+
+  it('Records on the page: the tab asks, a stale reply is dropped, a refused request offers Try again, a late one opens nothing', async () => {
+    const { clearToasts } = await import('./ui/kit/toast.js');
+    const { removeLeaderboardPage } = await import('./ui/screens/LeaderboardPage.js');
+    await signIn();
+    socket.fire('mainRoomJoined', mainRoomPayload({ onlineCount: 1, onlineUsers: ['me'] }));
+    socket.clearEmits();
+    const records = { allTime: null, thisYear: null, thisMonth: null };
+    try {
+      document.getElementById('mainRoomLeaderboardButton').click();
+      socket.fire('leaderboardResponse', { success: true, leaderboard: [], scope: 'human' });
+      document.querySelector('#leaderboardPageModal [data-tab="records"]').click();
+      expect(socket.emitted('getRecords')).toEqual([{ scope: 'human' }]);
+      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'bots' }); // not the choice
+      expect(document.querySelector('.records-grid')).toBeNull();
+      socket.fire('serverError', { code: 'rateLimit', message: 'Too many requests, please slow down', handler: 'getRecords' });
+      document.getElementById('recordsRetryButton').click();
+      expect(socket.emitted('getRecords')).toHaveLength(2);
+      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'human' });
+      expect(document.querySelector('.records-total').textContent).toBe('4 games played');
+      removeLeaderboardPage();
+      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'human' });
+      expect(document.querySelector('.kit-modal')).toBeNull();
+    } finally {
+      removeLeaderboardPage();
+      clearToasts();
+    }
+  });
+
+  it('Game History, on the page: the profile\'s row asks, the server\'s replies draw the list, a game and a hand (the whole wiring)', async () => {
     const { closeGameHistoryPage } = await import('./ui/screens/GameHistoryPage.js');
+    const { removeProfilePage } = await import('./ui/screens/ProfilePage.js');
     const { historyGame, historyRow } = await import('./testing/historyGame.js');
     await signIn();
     socket.fire('mainRoomJoined', mainRoomPayload({ onlineCount: 1, onlineUsers: ['me'] }));
     socket.clearEmits();
     try {
-      [...document.querySelectorAll('nav.screen-nav button')].find((b) => b.textContent === 'Game History').click();
+      document.getElementById('mainRoomProfileButton').click();
+      expect(socket.emitted('getProfile')).toEqual([{ scope: 'human' }]);
+      socket.fire('profileResponse', { success: true, profile: { username: 'me', profilePic: 3, stats: {} }, scope: 'human' });
+      document.getElementById('profileGameHistoryButton').click();
       expect(socket.emitted('getGameHistory')).toEqual([{}]);
       expect(document.querySelector('.history-note').textContent).toBe('Loading…');
       socket.fire('gameHistoryResponse', { success: true, games: [historyRow()], more: false });
@@ -667,6 +730,7 @@ describe('identity and errors', () => {
       expect(document.querySelector('.history-note.is-error')).not.toBeNull();
     } finally {
       closeGameHistoryPage();
+      removeProfilePage();
     }
   });
 

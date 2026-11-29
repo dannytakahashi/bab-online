@@ -81,14 +81,15 @@ describe('creating a game', () => {
       }],
       tournaments: [], messages: [], onlineUsers: [],
     }, fakeSocket(), 'zed');
-    const cards = [...document.querySelectorAll('#mainRoomLobbyList .room-card')];
+    const cards = [...document.querySelectorAll('#mainRoomLobbyList .room-row')];
     expect(cards[0].dataset.mode).toBe('gyb');
-    expect(cards[0].querySelector('.room-card__mode').textContent).toBe('Get Your Bid');
+    expect(cards[0].querySelector('.room-row__mode').textContent).toBe('Get Your Bid');
+    expect(cards[0].querySelector('.room-row__meta').textContent).toBe('1/8 · Get Your Bid · ann');
     expect(cards[1].dataset.mode).toBeUndefined();
-    expect(cards[1].querySelector('.room-card__mode')).toBeNull();
-    expect(cards[2].querySelector('.room-card__name').textContent).toBe('ann vs bob vs cat');
-    expect(cards[2].querySelector('.room-card__meta').textContent).toBe('ann: 26 | bob: 16 | cat: 12');
-    expect([...cards[2].querySelectorAll('.room-card__meta span')].map((x) => x.className)).toEqual(['team-a', 'team-b', 'team-c']);
+    expect(cards[1].querySelector('.room-row__mode')).toBeNull();
+    expect(cards[2].querySelector('.room-row__name').textContent).toBe('ann vs bob vs cat');
+    expect(cards[2].querySelector('.room-row__meta').textContent).toBe('26 – 16 – 12 · Get Your Bid · Hand: 8');
+    expect([...cards[2].querySelectorAll('.room-row__score span')].map((x) => x.className)).toEqual(['team-a', 'team-b', 'team-c']);
   });
 });
 

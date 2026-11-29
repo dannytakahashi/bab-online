@@ -1,16 +1,22 @@
 /**
  * Leaderboard Page Screen
  *
- * A kit Modal showing player stats in a sortable table (item 18b: classes
- * from styles/screens.css, usernames as text). The stats scope control on
- * top (Human games | Bot games | All games, state/statsScope.js) re-asks
- * the server and swaps the table body in place when the reply comes
- * (main.js updateLeaderboardPage), so focus stays on the control.
+ * A kit Modal with two views, Leaderboard and Records (2026-11-28: one page,
+ * as iOS's Stats sheet; components/ViewTabs.js). Leaderboard is the player
+ * stats in a sortable table (item 18b: classes from styles/screens.css,
+ * usernames as text); Records is RecordsPage.js, asked for the first time it
+ * is chosen. The one stats scope control (Human games | Bot games | All
+ * games, state/statsScope.js) is shared: a switch re-asks the view on screen
+ * and swaps it in place when the reply comes (main.js updateLeaderboardPage /
+ * updateRecordsPage), so focus stays on the control; the other view is asked
+ * when it is next chosen.
  */
 
 import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
 import { el, openModal } from '../kit/index.js';
 import { createStatsScopeControl } from '../components/StatsScopeControl.js';
+import { createViewTabs } from '../components/ViewTabs.js';
+import { createRecordsPanel } from './RecordsPage.js';
 import {
   getStatsScope, setStatsScope, isStatsScope, createScopeRequester, BOT_STATS_EMPTY_NOTE,
 } from '../../state/statsScope.js';
@@ -20,14 +26,66 @@ import {
  */
 let currentSort = { column: 'winRate', ascending: false };
 let currentLeaderboard = null;
-let currentSocket = null;
 let leaderboardModal = null;
-/** The open page's scope, its control, the table region and body (in-place updates). */
+/** The open page's scope, its control and the table body (in-place updates). */
 let currentScope = 'human';
 let scopeControl = null;
-let scopeRegion = null;
 let tableBody = null;
-let requester = null;
+/** The open page's tabs and its two views ({leaderboard, records}: createView), or null. */
+let tabs = null;
+let views = null;
+
+/** A request whose reply never comes (a dropped connection) stops waiting after this. */
+export const STATS_REQUEST_TIMEOUT_MS = 10000;
+
+/**
+ * One view's requests: what scope it shows, what it is waiting for.
+ * `wait` / `fail` draw that.
+ */
+function createView({ send, wait, fail }) {
+  let loadedScope = null;
+  let pendingScope = null;
+  let timer = null;
+  const settle = () => {
+    clearTimeout(timer);
+    timer = null;
+    pendingScope = null;
+  };
+  const failed = () => {
+    if (pendingScope === null) return;
+    settle();
+    fail();
+  };
+  const go = (scope) => {
+    pendingScope = scope;
+    clearTimeout(timer);
+    timer = setTimeout(failed, STATS_REQUEST_TIMEOUT_MS);
+    if (send(scope) === false) failed(); // the emit gate refused it (offline)
+  };
+  const requester = createScopeRequester(go);
+  return {
+    /** Ask for `scope` (a switch: after the pause; a choice of the view: at once). */
+    ask(scope, { debounced = false } = {}) {
+      settle();
+      requester.cancel();
+      pendingScope = scope;
+      wait();
+      if (debounced) requester.request(scope);
+      else go(scope);
+    },
+    /** The view shows another scope (or nothing yet) and no request for this one is out. */
+    needs: (scope) => loadedScope !== scope && pendingScope !== scope,
+    loaded(scope) {
+      settle();
+      loadedScope = scope;
+    },
+    failed,
+    cancel() {
+      requester.cancel();
+      settle();
+    },
+  };
+}
 
 /**
  * Get the appropriate profile picture source.
@@ -206,7 +264,8 @@ export const LEADERBOARD_MIN_NOTE = 'Players appear in the standings after 5 gam
 
 /**
  * Show the leaderboard page (a kit Modal: Escape and the close button
- * close it, focus comes back to the Leaderboard button).
+ * close it, focus comes back to the Leaderboard button), on its Leaderboard
+ * view.
  *
  * @param {Array} leaderboard - Leaderboard data
  * @param {Object} socket - Socket instance
@@ -219,27 +278,42 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
   removeLeaderboardPage();
 
   currentLeaderboard = leaderboard;
-  currentSocket = socket;
   currentScope = isStatsScope(scope) ? scope : 'human';
   currentSort = { column: 'winRate', ascending: false };
 
   // Table container with vertical scroll only (dimmed and aria-busy while
   // a scope switch waits for its reply)
   const tableContainer = el('div', { className: 'lb-scroll scope-region', attrs: { id: 'leaderboardRegion' } });
-  scopeRegion = tableContainer;
-  const send = createScopeRequester((next) => socket?.emit('getLeaderboard', { scope: next }));
-  requester = send;
+  const records = createRecordsPanel({ onRetry: () => views?.records.ask(currentScope) });
+  views = {
+    leaderboard: createView({
+      send: (next) => socket?.emit('getLeaderboard', { scope: next }),
+      wait: () => tableContainer.setAttribute('aria-busy', 'true'),
+      fail: () => tableContainer.removeAttribute('aria-busy'),
+    }),
+    records: createView({
+      send: (next) => socket?.emit('getRecords', { scope: next }),
+      wait: records.wait,
+      fail: records.fail,
+    }),
+  };
+  views.leaderboard.loaded(currentScope);
+  views.leaderboard.show = (rows) => {
+    renderTableBody(tableBody, rows);
+    tableContainer.removeAttribute('aria-busy');
+  };
+  views.records.show = records.show;
+
   scopeControl = createStatsScopeControl({
     value: currentScope,
-    label: 'Which games the leaderboard counts',
+    label: 'Which games count',
     onChange: (next) => {
       setStatsScope(next);
       currentScope = next;
-      tableContainer.setAttribute('aria-busy', 'true');
-      send.request(next);
+      // the view on screen now; the other one when it is next chosen
+      views[tabs.getValue()].ask(next, { debounced: true });
     },
   });
-  scopeControl.element.setAttribute('aria-controls', 'leaderboardRegion');
   const table = el('table', { className: 'lb-table' });
 
   const thead = el('thead');
@@ -277,6 +351,26 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
 
   tableContainer.appendChild(table);
 
+  const leaderboardPanel = el('div', {
+    className: 'view-panel view-panel--leaderboard',
+    attrs: { id: 'leaderboardPanel' },
+    children: [tableContainer, el('p', { className: 'scope-note lb-min-note', text: LEADERBOARD_MIN_NOTE })],
+  });
+  tabs = createViewTabs({
+    label: 'Statistics view',
+    tabs: [
+      { key: 'leaderboard', label: 'Leaderboard', panel: leaderboardPanel },
+      { key: 'records', label: 'Records', panel: records.element },
+    ],
+    onChoose: (key) => {
+      scopeControl.element.setAttribute('aria-controls', key === 'records' ? 'recordsRegion' : 'leaderboardRegion');
+      // the first choice, a scope switched on the other view, or a request
+      // that failed: ask
+      if (views[key].needs(currentScope)) views[key].ask(currentScope);
+    },
+  });
+  scopeControl.element.setAttribute('aria-controls', 'leaderboardRegion');
+
   leaderboardModal = openModal({
     title: 'Leaderboard',
     closable: true,
@@ -284,7 +378,7 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
     id: 'leaderboardPageOverlay',
     dialogId: 'leaderboardPageModal',
     className: 'page-modal page-modal--wide',
-    body: [scopeControl.element, tableContainer, el('p', { className: 'scope-note lb-min-note', text: LEADERBOARD_MIN_NOTE })],
+    body: [el('div', { className: 'stats-bar', children: [tabs.element, scopeControl.element] }), leaderboardPanel, records.element],
     onClose: () => {
       leaderboardModal = null;
       currentLeaderboard = null;
@@ -294,11 +388,19 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
 }
 
 function forgetScopeUi() {
-  requester?.cancel();
-  requester = null;
+  views?.leaderboard.cancel();
+  views?.records.cancel();
+  views = null;
+  tabs = null;
   scopeControl = null;
-  scopeRegion = null;
   tableBody = null;
+}
+
+/** A reply's scope becomes the page's (a reply without one is for the current one). */
+function adoptScope(scope) {
+  if (!isStatsScope(scope)) return;
+  currentScope = scope;
+  scopeControl?.setValue(scope);
 }
 
 /**
@@ -311,20 +413,37 @@ function forgetScopeUi() {
  * @returns {boolean} false when no leaderboard page is open
  */
 export function updateLeaderboardPage(leaderboard, scope) {
-  if (!leaderboardModal || !tableBody) return false;
+  if (!leaderboardModal || !views) return false;
   currentLeaderboard = leaderboard;
-  if (isStatsScope(scope)) {
-    currentScope = scope;
-    scopeControl?.setValue(scope);
-  }
-  renderTableBody(tableBody, leaderboard);
-  scopeRegion?.removeAttribute('aria-busy');
+  adoptScope(scope);
+  views.leaderboard.loaded(currentScope);
+  views.leaderboard.show(leaderboard);
   return true;
 }
 
 /** A failed request: the open page stops waiting (the error is a toast). */
 export function leaderboardRequestFailed() {
-  scopeRegion?.removeAttribute('aria-busy');
+  views?.leaderboard.failed();
+}
+
+/**
+ * A recordsResponse for the open page's Records view (its first request, a
+ * retry or a scope switch), swapped in below the control; the modal and
+ * focus stay. Late, with the page closed, it draws nothing.
+ *
+ * @returns {boolean} false when no page is open
+ */
+export function updateRecordsPage(records, totalGames, scope, periodGames = undefined) {
+  if (!leaderboardModal || !views) return false;
+  adoptScope(scope);
+  views.records.loaded(currentScope);
+  views.records.show(records, totalGames, currentScope, periodGames);
+  return true;
+}
+
+/** A failed records request: the view stops waiting (the error is a toast), a first one offers Try again. */
+export function recordsRequestFailed() {
+  views?.records.failed();
 }
 
 /**

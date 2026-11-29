@@ -35,7 +35,7 @@ describe('main room online list', () => {
     const socket = { emit: vi.fn(), on: vi.fn(), off: vi.fn(), id: 's1' };
     showMainRoom({ messages: [], lobbies: [], onlineCount: 2, onlineUsers: ['ann', 'bob'], inProgressGames: [], tournaments: [] }, socket, 'ann');
     const count = () => document.getElementById('mainRoomOnlineCount').textContent;
-    expect(count()).toBe('2 players online');
+    expect(count()).toBe('2 online');
 
     const sm = fakeSocketManager();
     registerLobbyHandlers(sm, {
@@ -43,8 +43,8 @@ describe('main room online list', () => {
       onMainRoomPlayerJoined: (d) => updateMainRoomOnlineCount(d.onlineCount, d.onlineUsers),
     });
     sm.handlers.get(SERVER_EVENTS.MAIN_ROOM_PLAYER_LEFT)({ username: 'bob', onlineCount: 1, onlineUsers: ['ann'] });
-    expect(count()).toBe('1 players online');
+    expect(count()).toBe('1 online');
     sm.handlers.get(SERVER_EVENTS.MAIN_ROOM_PLAYER_JOINED)({ username: 'bob', onlineCount: 2, onlineUsers: ['ann', 'bob'] });
-    expect(count()).toBe('2 players online');
+    expect(count()).toBe('2 online');
   });
 });

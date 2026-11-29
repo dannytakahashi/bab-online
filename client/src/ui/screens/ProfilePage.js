@@ -17,7 +17,10 @@ import { showError } from '../components/Toast.js';
 import { createStatsScopeControl } from '../components/StatsScopeControl.js';
 import { createBadgesSection } from '../components/Badges.js';
 import { createTournamentHistorySection } from '../components/TournamentHistory.js';
+import { createSoundSwitch } from '../components/SoundToggle.js';
 import { showGameHistoryPage } from './GameHistoryPage.js';
+import { showAdminPanel } from './AdminPanel.js';
+import { isAdmin, onAdminChange } from '../../admin/adminApi.js';
 import {
   getStatsScope, setStatsScope, isStatsScope, createScopeRequester, scopePayload, BOT_STATS_EMPTY_NOTE,
 } from '../../state/statsScope.js';
@@ -353,7 +356,7 @@ export function showProfilePage(profile, socket, scope = getStatsScope(), badges
     id: 'profilePageOverlay',
     dialogId: 'profilePageModal',
     className: 'page-modal',
-    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createAccountSection(socket)],
+    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createAccountSection(socket, profile.username)],
     onClose: () => {
       profileModal = null;
       removePictureSelector();
@@ -394,23 +397,54 @@ function actionRow({ label, kind = 'plain', className = '', attrs = {}, onClick 
 /**
  * The own profile's last section (owner 2026-11-28: "not at the bar" for four
  * loose buttons): the Account heading, one list of equal rows (Game History,
- * Change Password, Sign Out) and Delete Account on its own below, quiet until
- * it is opened.
+ * Sound effects, Admin for an admin, Change Password, Sign Out) and Delete
+ * Account on its own below, quiet until it is opened. Game History, the sound
+ * switch and Admin were the main room header's (2026-11-28).
  *
  * @param {Object} socket
+ * @param {string} username - the signed-in player
  * @returns {HTMLElement}
  */
-function createAccountSection(socket) {
+function createAccountSection(socket, username) {
   return el('section', {
     className: 'profile-account',
     attrs: { 'aria-labelledby': 'profileAccountTitle' },
     children: [
       el('h3', { className: 'section-title', text: 'Account', attrs: { id: 'profileAccountTitle' } }),
-      el('div', { className: 'action-list', children: [createGameHistorySection(socket), createPasswordChange(socket), createSignOutButton()] }),
+      el('div', {
+        className: 'action-list',
+        children: [
+          createGameHistorySection(socket),
+          createSoundSwitch({ id: 'profileSoundSwitch' }),
+          createAdminRow(socket, username),
+          createPasswordChange(socket),
+          createSignOutButton(),
+        ],
+      }),
       createDangerZone(socket),
     ],
   });
 }
+
+/**
+ * The admin panel's row, for admins only (display: the server checks every
+ * admin request). It follows the flag while the profile is open: granted at
+ * sign-in, gone when the server says this connection is not an admin.
+ */
+function createAdminRow(socket, username) {
+  return actionRow({
+    label: 'Admin', kind: 'link', attrs: { id: 'profileAdminButton', hidden: !isAdmin() }, onClick: () => showAdminPanel(socket, { username }),
+  });
+}
+
+onAdminChange((on) => {
+  const row = document.getElementById('profileAdminButton');
+  if (!row) return;
+  const hadFocus = document.activeElement === row;
+  row.hidden = !on;
+  // A hidden row cannot keep focus: the one before it takes it
+  if (hadFocus && !on) row.previousElementSibling?.focus();
+});
 
 /**
  * Game history (owner 2026-11-28): the own profile's way into the player's

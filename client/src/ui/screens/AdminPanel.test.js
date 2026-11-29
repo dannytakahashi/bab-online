@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { showAdminPanel, removeAdminPanel } from './AdminPanel.js';
+import { showProfilePage, removeProfilePage } from './ProfilePage.js';
 import { showMainRoom, removeMainRoom } from './MainRoom.js';
 import { createAdminApi, setIsAdmin, isAdmin } from '../../admin/adminApi.js';
 import { openModalCount } from '../kit/index.js';
@@ -106,19 +107,50 @@ async function menuPick(name, label) {
 }
 const keyOn = (target, key) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
-describe('the main room\'s Admin entry', () => {
+describe('the Profile\'s Admin row (the main room\'s nav button before 2026-11-28)', () => {
   const socket = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
   it('shows for an admin, hides for anyone else, follows the flag', () => {
     setIsAdmin(false);
     showMainRoom({ onlineCount: 1 }, socket, 'Bea');
-    expect($('#mainRoomAdminButton').hidden).toBe(true);
+    showProfilePage({ username: 'Bea', stats: {} }, socket);
+    expect($('#profileAdminButton').hidden).toBe(true);
     setIsAdmin(true);
-    expect($('#mainRoomAdminButton').hidden).toBe(false);
-    removeMainRoom();
-    showMainRoom({ onlineCount: 1 }, socket, 'Owner');
-    expect($('#mainRoomAdminButton').hidden).toBe(false);
+    expect($('#profileAdminButton').hidden).toBe(false);
+    removeProfilePage();
+    showProfilePage({ username: 'Owner', stats: {} }, socket);
+    expect($('#profileAdminButton').hidden).toBe(false);
     setIsAdmin(false);
-    expect($('#mainRoomAdminButton').hidden).toBe(true);
+    expect($('#profileAdminButton').hidden).toBe(true);
+    removeProfilePage();
+    // and nowhere in the main room
+    setIsAdmin(true);
+    expect($('#mainRoomContainer').textContent).not.toContain('Admin');
+  });
+
+  it('opens the panel over the profile; closing it goes back to the row', async () => {
+    setIsAdmin(true);
+    showProfilePage({ username: 'Owner', stats: {} }, socket);
+    $('#profileAdminButton').focus();
+    $('#profileAdminButton').click();
+    await flush();
+    expect($('#adminPanelOverlay')).not.toBeNull();
+    removeAdminPanel();
+    expect($('#profilePageModal')).not.toBeNull();
+    expect(document.activeElement).toBe($('#profileAdminButton'));
+    removeProfilePage();
+  });
+
+  it('the flag gone while the panel is open: the panel closes, the row hides, focus stays in the profile', async () => {
+    setIsAdmin(true);
+    showProfilePage({ username: 'Owner', stats: {} }, socket);
+    $('#profileAdminButton').focus();
+    $('#profileAdminButton').click();
+    await flush();
+    setIsAdmin(false);
+    expect($('#adminPanelOverlay')).toBeNull();
+    expect($('#profileAdminButton').hidden).toBe(true);
+    expect(document.activeElement).toBe($('#profileSoundSwitch'));
+    removeProfilePage();
   });
 });
 
@@ -905,9 +937,10 @@ describe('focus after an action redraws its list', () => {
     }
   });
 
-  it('forbidden from the main room: focus ends on a visible main-room control, not the hidden entry', async () => {
+  it('forbidden from the profile: focus ends on a visible profile row, not the hidden entry', async () => {
     showMainRoom({ onlineCount: 1 }, { emit: vi.fn(), on: vi.fn(), off: vi.fn() }, 'Owner');
-    const entry = $('#mainRoomAdminButton');
+    showProfilePage({ username: 'Owner', stats: {} }, { emit: vi.fn(), on: vi.fn(), off: vi.fn() });
+    const entry = $('#profileAdminButton');
     entry.focus();
     api = fakeApi({ listPlayers: { ok: false, error: 'forbidden', message: 'Not available.' } });
     await openPlayers();
@@ -915,7 +948,8 @@ describe('focus after an action redraws its list', () => {
     expect(document.activeElement).not.toBe(entry);
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement.hidden).toBe(false);
-    expect(document.activeElement.textContent).toBe('Profile');
+    expect(document.activeElement).toBe($('#profileSoundSwitch'));
+    removeProfilePage();
   });
 });
 

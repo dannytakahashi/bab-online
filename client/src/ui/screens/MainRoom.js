@@ -1,21 +1,25 @@
 /**
  * Main Room Screen
  *
- * Displays the main lobby with global chat and game lobby browser.
- * Kit classes and tokens only (styles/screens.css, item 18b); every user
- * string (names, chat, lobby and tournament names) goes in as text.
+ * One header (New Game, Leaderboard, who is online, my profile), the rooms
+ * on the left as grouped rows (Lobbies, In Progress, Tournaments) and the
+ * chat on the right (owner-approved mockup, 2026-11-28). Records is the
+ * Leaderboard page's second view; Game History, the sound switch and Admin
+ * are in the Profile's Account section. Kit classes and tokens only
+ * (styles/screens.css, item 18b); every user string (names, chat, lobby and
+ * tournament names) goes in as text.
  */
 
 import { generateDistinctColor } from '../../utils/colors.js';
-import { el, createButton, createPanel, createChip, openModal } from '../kit/index.js';
+import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
+import { el, createButton, createPanel, openModal } from '../kit/index.js';
 import { GYB_MODE, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
-import { chatLine, chatForm, appendChatLine, scrollChatToEnd, followChatOnResize } from './common.js';
+import { myPicture, onMyPictureChange } from '../../state/myPicture.js';
+import { chatLine, chatForm, appendChatLine, scrollChatToEnd, followChatOnResize, setButtonVariant, formatChatTime, isChatAtEnd } from './common.js';
+import { addChatDivider, keepDividersFresh } from './chatDividers.js';
 import { showPlayerSearchPage, refreshPlayerSearchOnline } from './PlayerSearchPage.js';
-import { showAdminPanel, removeAdminPanel } from './AdminPanel.js';
-import { showGameHistoryPage } from './GameHistoryPage.js';
-import { isAdmin, onAdminChange } from '../../admin/adminApi.js';
+import { removeAdminPanel } from './AdminPanel.js';
 import { scopePayload } from '../../state/statsScope.js';
-import { createSoundToggle } from '../components/SoundToggle.js';
 
 /**
  * Module state - tracks user colors for consistent display.
@@ -24,6 +28,10 @@ let mainRoomUserColors = {};
 let currentOnlineUsers = [];
 /** The signed-in player: a full lobby that seats them offers Rejoin (PR 205). */
 let currentUsername = null;
+/** The socket of the screen's controls (a rebuild in place keeps them). */
+let currentSocket = null;
+/** Stops the chat's midnight relabel. */
+let stopDividers = null;
 
 function colorFor(username) {
   if (!mainRoomUserColors[username]) {
@@ -33,30 +41,21 @@ function colorFor(username) {
 }
 
 /**
- * Create a chat message element.
+ * Create a chat message element: the name in its color, then the message;
+ * the time is the divider's (chatDividers.js), the exact one the tooltip's.
  *
  * @param {string} username - Message author
  * @param {string} message - Message content
  * @returns {HTMLElement} Message div element
  */
 function createChatMessageElement(username, message, timestamp) {
-  return chatLine({ username, message, timestamp, color: mainRoomUserColors[username] || null });
-}
-
-function sectionHeading(text) {
-  return el('div', { className: 'room-list__heading', text });
-}
-
-function roomCard(className = '') {
-  return el('div', { className: ['room-card', className].filter(Boolean).join(' ') });
-}
-
-function cardHead(name, side) {
-  return el('div', { className: 'room-card__head', children: [el('span', { className: 'room-card__name', text: name }), side] });
+  const line = chatLine({ username, message, color: mainRoomUserColors[username] || null, quietColon: true });
+  if (timestamp) line.title = formatChatTime(timestamp);
+  return line;
 }
 
 /**
- * A lobby card's numbers: members and capacity. A family lobby (the wide
+ * A lobby row's numbers: members and capacity. A family lobby (the wide
  * list a casualSpectators client gets, 2026-11-16) says memberCount /
  * capacity / memberUsernames (up to 8); without them, the frozen
  * playerCount / players of a lobby of 4.
@@ -69,26 +68,20 @@ export function lobbyCounts(lobby) {
 }
 
 /**
- * The lobby card's button: Join (open place), Rejoin (a full lobby that
+ * The lobby row's action: Join (open place), Rejoin (a full lobby that
  * already has me, members 5-8 of a family lobby too: the server moves my
  * seat to this socket, PR 205), else a disabled Full.
  */
-export function lobbyActionButton(lobby, socket, username = currentUsername) {
+export function lobbyAction(lobby, username = currentUsername) {
   const { full, names } = lobbyCounts(lobby);
   const seated = !!username && names.includes(username);
-  if (full && !seated) {
-    const btn = createButton({ label: 'Full', variant: 'secondary', size: 'sm', className: 'is-block', attrs: { disabled: true } });
-    return btn;
-  }
-  const label = full ? 'Rejoin' : 'Join';
-  return createButton({
-    label,
+  if (full && !seated) return { label: 'Full', variant: 'secondary', disabled: true };
+  return {
+    label: full ? 'Rejoin' : 'Join',
     variant: 'primary',
-    size: 'sm',
-    className: 'is-block',
-    attrs: full ? { 'data-rejoin': 'true' } : {},
-    onClick: () => socket.emit('joinLobby', { lobbyId: lobby.id }),
-  });
+    rejoin: full,
+    send: (socket) => socket.emit('joinLobby', { lobbyId: lobby.id }),
+  };
 }
 
 /** The create dialog on screen (closed with the main room). */
@@ -143,142 +136,280 @@ export function showCreateGameDialog(socket) {
   return modal;
 }
 
+// ---------- the rooms: grouped rows ----------
+
+const text = (value) => document.createTextNode(value);
+const span = (className, value) => el('span', { className, text: value });
+
+/** The parts of a row's second line, with " · " between them. */
+function joined(parts) {
+  return parts.filter(Boolean).flatMap((part, i) => [...(i > 0 ? [text(' · ')] : []), ...(Array.isArray(part) ? part : [part])]);
+}
+
+/** Scores in their seats' team colours: "112 – 98", or three for Get Your Bid. */
+function scoreLine(scores) {
+  return scores.flatMap((value, i) => [...(i > 0 ? [text(' – ')] : []), span(`team-${['a', 'b', 'c'][i]}`, String(value))]);
+}
+
+function lobbyRow(lobby) {
+  const { count, capacity, names, full } = lobbyCounts(lobby);
+  return {
+    key: `lobby:${lobby.id}`,
+    name: lobby.name || `Lobby ${lobby.id.slice(0, 6)}`,
+    dataset: { lobbyId: lobby.id, ...(lobby.mode === GYB_MODE ? { mode: GYB_MODE } : {}) },
+    meta: joined([
+      span(`room-row__count ${full ? 'is-full' : 'is-open'}`, `${count}/${capacity}`),
+      // a Get Your Bid lobby says so (3 players, no teams)
+      lobby.mode === GYB_MODE ? span('room-row__mode', GYB_NAME) : null,
+      names.length > 0 ? span('room-row__names', names.join(', ')) : null,
+    ]),
+    action: lobbyAction(lobby),
+  };
+}
+
+function gameRow(game) {
+  const solo = game.mode === GYB_MODE;
+  const at = (position) => game.players.find((p) => p.position === position)?.username;
+  const seats = [...game.players].sort((a, b) => a.position - b.position);
+  // partners sit across: positions 1 & 3 vs 2 & 4; Get Your Bid has no teams
+  const name = solo
+    ? seats.slice(0, 3).map((p) => p.username).join(' vs ')
+    : [[1, 3], [2, 4]].map((team) => team.map(at).filter(Boolean).join(' & ')).join(' vs ');
+  const scores = solo ? seats.slice(0, 3).map((p) => game.scores?.[p.position - 1] ?? 0) : [game.score.team1, game.score.team2];
+  return {
+    key: `game:${game.gameId}`,
+    name,
+    dataset: { gameId: game.gameId, ...(solo ? { mode: GYB_MODE } : {}) },
+    meta: joined([
+      el('span', { className: 'room-row__score', children: scoreLine(scores) }),
+      solo ? span('room-row__mode', GYB_NAME) : null,
+      span('room-row__hand', `Hand: ${game.currentHand}`),
+      game.spectatorCount > 0 ? span('room-row__watching', `${game.spectatorCount} watching`) : null,
+    ]),
+    action: { label: 'Spectate', variant: 'secondary', send: (socket) => socket.emit('joinAsSpectator', { gameId: game.gameId }) },
+  };
+}
+
+/** A tournament's phase as its row says it. */
+export function tournamentStatus(tournament) {
+  // Cut for a buck (2026-11-25: the summary's phase reads round_active)
+  if (tournament.cut === true) return 'Cut for a buck!';
+  if (tournament.phase === 'lobby') {
+    // the host's pick, 1 to 5 (2026-11-25)
+    const n = tournament.totalRounds;
+    return Number.isInteger(n) ? `Waiting to start · ${n} round${n === 1 ? '' : 's'}` : 'Waiting to start';
+  }
+  if (tournament.phase === 'between_rounds') return `Between rounds (${tournament.currentRound}/${tournament.totalRounds})`;
+  if (tournament.phase === 'round_active') return `Round ${tournament.currentRound} of ${tournament.totalRounds} in progress`;
+  return 'Complete';
+}
+
+function tournamentAction({ id, phase }) {
+  // New entrants can only join before the tournament starts; returning
+  // members are re-attached automatically at sign-in
+  if (phase === 'lobby') return { label: 'Join', variant: 'primary', send: (socket) => socket.emit('joinTournament', { tournamentId: id }) };
+  if (phase === 'round_active' || phase === 'between_rounds') {
+    return { label: 'Spectate', variant: 'secondary', send: (socket) => socket.emit('spectateTournament', { tournamentId: id }) };
+  }
+  return { label: 'Finished', variant: 'secondary', disabled: true };
+}
+
+function tournamentRow(tournament) {
+  const n = tournament.playerCount;
+  return {
+    key: `tournament:${tournament.id}`,
+    name: tournament.name || 'Tournament',
+    dataset: { tournamentId: tournament.id },
+    meta: joined([span('room-row__count', `${n} player${n === 1 ? '' : 's'}`), text(tournamentStatus(tournament))]),
+    action: tournamentAction(tournament),
+  };
+}
+
+/** A row's element: its name and second line on the left, its action on the right. */
+function createRow() {
+  const name = el('div', { className: 'room-row__name' });
+  const meta = el('div', { className: 'room-row__meta' });
+  const button = createButton({ label: '', className: 'room-row__action' });
+  const row = el('li', { className: 'room-row', children: [el('div', { className: 'room-row__text', children: [name, meta] }), button] });
+  button.addEventListener('click', () => row.__action?.send?.(currentSocket));
+  return row;
+}
+
+/** Draw a row's model into its element; what did not change is left alone. */
+function drawRow(row, model) {
+  const name = row.querySelector('.room-row__name');
+  if (name.textContent !== model.name) name.textContent = model.name;
+  for (const key of ['lobbyId', 'gameId', 'tournamentId', 'mode']) {
+    if (model.dataset[key] === undefined) delete row.dataset[key];
+    else row.dataset[key] = model.dataset[key];
+  }
+  const meta = row.querySelector('.room-row__meta');
+  const next = el('div', { children: model.meta });
+  if (meta.innerHTML !== next.innerHTML) meta.replaceChildren(...next.childNodes);
+  const { action } = model;
+  const button = row.querySelector('.room-row__action');
+  row.__action = action;
+  if (button.textContent !== action.label) button.textContent = action.label;
+  // every row has the same few words: the name says which room
+  button.setAttribute('aria-label', `${action.label} ${model.name}`);
+  setButtonVariant(button, action.variant);
+  button.disabled = !!action.disabled;
+  if (action.rejoin) button.dataset.rejoin = 'true';
+  else delete button.dataset.rejoin;
+}
+
+/** Make `parent`'s children exactly `nodes`, moving none that keeps its place. */
+function syncChildren(parent, nodes) {
+  for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, i) => {
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
+  });
+}
+
+function createGroup(key, title) {
+  const id = `roomGroup-${key}`;
+  return el('section', {
+    className: `room-group room-group--${key}`,
+    attrs: { 'aria-labelledby': id },
+    dataset: { key },
+    children: [
+      el('h2', { className: 'room-group__title', attrs: { id }, text: title }),
+      el('ul', { className: 'room-rows' }),
+    ],
+  });
+}
+
+/** The list itself, focusable only while it holds a lost row's focus (never a tab stop). */
+function focusList(list) {
+  list.tabIndex = -1;
+  list.focus({ preventScroll: true });
+  list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
+}
+
 /**
- * Update lobby list content in container.
+ * Draw the rooms. In place: a group or a row still there keeps its element,
+ * so an update takes neither the focus nor the scroll position. When the
+ * focused row itself goes (or its button is no longer one to press), the
+ * list keeps the focus.
  *
  * @param {HTMLElement} container - Container element
  * @param {Array} lobbies - Array of lobby data
- * @param {Object} socket - Socket instance for join events
  * @param {Array} inProgressGames - Array of in-progress game data for spectating
  */
-function updateLobbyListContent(container, lobbies, socket, inProgressGames = [], tournaments = []) {
-  container.replaceChildren();
+function updateLobbyListContent(container, lobbies, inProgressGames, tournaments) {
+  const groups = [
+    ['lobbies', 'Lobbies', (lobbies || []).map(lobbyRow)],
+    ['games', 'In Progress', (inProgressGames || []).map(gameRow)],
+    ['tournaments', 'Tournaments', (tournaments || []).map(tournamentRow)],
+  ].filter(([, , rows]) => rows.length > 0);
+  const focused = document.activeElement;
+  const hadFocus = focused !== container && container.contains(focused);
 
-  const hasContent = (lobbies && lobbies.length > 0) || (inProgressGames && inProgressGames.length > 0) || (tournaments && tournaments.length > 0);
-
-  if (!hasContent) {
-    container.appendChild(el('div', { className: 'muted-note', text: 'No active lobbies. Create one!' }));
-    return;
-  }
-
-  // Render lobbies (waiting for players)
-  if (lobbies && lobbies.length > 0) {
-    lobbies.forEach((lobby) => {
-      const card = roomCard();
-      card.dataset.lobbyId = lobby.id;
-      const { count: n, capacity, names, full } = lobbyCounts(lobby);
-      const count = el('span', { className: `room-card__count ${full ? 'is-full' : 'is-open'}`, text: `${n}/${capacity}` });
-      card.appendChild(cardHead(lobby.name || `Lobby ${lobby.id.slice(0, 6)}`, count));
-      // a Get Your Bid lobby says so (3 players, no teams)
-      if (lobby.mode === GYB_MODE) {
-        card.dataset.mode = GYB_MODE;
-        card.appendChild(el('div', { className: 'room-card__mode', children: [createChip({ label: GYB_NAME, tone: 'gold' })] }));
-      }
-      card.appendChild(el('div', { className: 'room-card__meta', text: names.join(', ') }));
-      card.appendChild(lobbyActionButton(lobby, socket));
-      container.appendChild(card);
-    });
-  }
-
-  // Render in-progress games (spectatable)
-  if (inProgressGames && inProgressGames.length > 0) {
-    container.appendChild(sectionHeading('In-Progress Games'));
-
-    inProgressGames.forEach((game) => {
-      const card = roomCard();
-      const solo = game.mode === GYB_MODE;
-      const name = game.players.map((p) => p.username).slice(0, solo ? 3 : 2).join(' vs ');
-      card.appendChild(cardHead(name, el('span', { className: 'room-card__count', text: `Hand: ${game.currentHand}` })));
-
-      let detail;
-      if (solo) {
-        // Get Your Bid: three players, each their own score and colour
-        card.dataset.mode = GYB_MODE;
-        card.appendChild(el('div', { className: 'room-card__mode', children: [createChip({ label: GYB_NAME, tone: 'gold' })] }));
-        const seats = [...game.players].sort((a, b) => a.position - b.position);
-        const parts = [];
-        seats.forEach((p, i) => {
-          if (i > 0) parts.push(document.createTextNode(' | '));
-          parts.push(el('span', { className: `team-${['a', 'b', 'c'][p.position - 1] || 'a'}`, text: `${p.username}: ${game.scores?.[p.position - 1] ?? 0}` }));
-        });
-        detail = el('div', { className: 'room-card__meta', children: parts });
-      } else {
-        // Score + player names, in the team colors (positions 1 & 3 vs 2 & 4)
-        const t1Players = game.players.filter((p) => p.position === 1 || p.position === 3).map((p) => p.username).join('/');
-        const t2Players = game.players.filter((p) => p.position === 2 || p.position === 4).map((p) => p.username).join('/');
-        detail = el('div', {
-          className: 'room-card__meta',
-          children: [
-            el('span', { className: 'team-a', text: `${t1Players}: ${game.score.team1}` }),
-            document.createTextNode(' | '),
-            el('span', { className: 'team-b', text: `${t2Players}: ${game.score.team2}` }),
-          ],
-        });
-      }
-      if (game.spectatorCount > 0) detail.appendChild(document.createTextNode(` | ${game.spectatorCount} watching`));
-      card.appendChild(detail);
-
-      card.appendChild(createButton({
-        label: 'Spectate',
-        variant: 'secondary',
-        size: 'sm',
-        className: 'is-block',
-        onClick: () => socket.emit('joinAsSpectator', { gameId: game.gameId }),
+  if (groups.length === 0) {
+    const note = container.querySelector('.room-list__empty')
+      || el('div', { className: 'muted-note room-list__empty', text: 'No games yet. Start one with New Game.' });
+    syncChildren(container, [note]);
+  } else {
+    syncChildren(container, groups.map(([key, title, rows]) => {
+      const group = container.querySelector(`.room-group--${key}`) || createGroup(key, title);
+      const list = group.querySelector('.room-rows');
+      const known = new Map([...list.children].map((row) => [row.__key, row]));
+      syncChildren(list, rows.map((model) => {
+        const row = known.get(model.key) || createRow();
+        row.__key = model.key;
+        drawRow(row, model);
+        return row;
       }));
-      container.appendChild(card);
-    });
+      return group;
+    }));
   }
-
-  // Render tournaments
-  if (tournaments && tournaments.length > 0) {
-    container.appendChild(sectionHeading('Tournaments'));
-
-    tournaments.forEach((tournament) => {
-      const card = roomCard();
-      card.appendChild(cardHead(tournament.name || 'Tournament', el('span', { className: 'room-card__count', text: `${tournament.playerCount} players` })));
-
-      let detail;
-      if (tournament.cut === true) {
-        // Cut for a buck (2026-11-25: the summary's phase reads round_active)
-        detail = 'Cut for a buck!';
-      } else if (tournament.phase === 'lobby') {
-        // the host's pick, 1 to 5 (2026-11-25)
-        const n = tournament.totalRounds;
-        detail = Number.isInteger(n) ? `Waiting for players · ${n} round${n === 1 ? '' : 's'}` : 'Waiting for players';
-      } else if (tournament.phase === 'between_rounds') {
-        detail = `Between rounds (${tournament.currentRound}/${tournament.totalRounds})`;
-      } else if (tournament.phase === 'round_active') {
-        detail = `Round ${tournament.currentRound} of ${tournament.totalRounds} in progress`;
-      } else {
-        detail = 'Complete';
-      }
-      card.appendChild(el('div', { className: 'room-card__meta', text: detail }));
-
-      let btn;
-      if (tournament.phase === 'lobby') {
-        // New entrants can only join before the tournament starts; returning
-        // members are re-attached automatically at sign-in
-        btn = createButton({
-          label: 'Join', variant: 'primary', size: 'sm', className: 'is-block',
-          onClick: () => socket.emit('joinTournament', { tournamentId: tournament.id }),
-        });
-      } else if (tournament.phase === 'round_active' || tournament.phase === 'between_rounds') {
-        btn = createButton({
-          label: 'Spectate', variant: 'secondary', size: 'sm', className: 'is-block',
-          onClick: () => socket.emit('spectateTournament', { tournamentId: tournament.id }),
-        });
-      } else {
-        btn = createButton({ label: 'Finished', variant: 'secondary', size: 'sm', className: 'is-block', attrs: { disabled: true } });
-      }
-      card.appendChild(btn);
-      container.appendChild(card);
-    });
-  }
+  if (hadFocus && (!container.contains(focused) || focused.disabled)) focusList(container);
 }
 
-function renderOnlinePopover(popover) {
-  if (!popover) return;
-  popover.replaceChildren(...currentOnlineUsers.map((username) => el('div', { className: 'online-popover__row', text: username })));
+// ---------- the header ----------
+
+/** My picture in the header: the image once known, else my initial. */
+function drawMyPicture() {
+  const slot = document.querySelector('#mainRoomProfileButton .profile-btn__avatar');
+  if (!slot) return;
+  const pic = currentUsername ? myPicture(currentUsername) : null;
+  if (!pic) {
+    slot.replaceChildren(el('span', { className: 'profile-btn__initial', text: [...(currentUsername || '')][0]?.toUpperCase() || '' }));
+    return;
+  }
+  let img = slot.querySelector('img');
+  if (!img) {
+    img = el('img', { attrs: { alt: '' } });
+    slot.replaceChildren(img);
+  }
+  applyAvatarImg(img, profileAvatarSrc(pic, 'assets/default_avatar.png'), { fallback: 'assets/default_avatar.png' });
+}
+
+onMyPictureChange(drawMyPicture);
+
+function drawProfileButton() {
+  const btn = document.getElementById('mainRoomProfileButton');
+  if (!btn) return;
+  btn.setAttribute('aria-label', currentUsername ? `Profile, ${currentUsername}` : 'Profile');
+  btn.querySelector('.profile-btn__name').textContent = currentUsername || 'Profile';
+  drawMyPicture();
+}
+
+function drawOnlineCount(count) {
+  const btn = document.getElementById('mainRoomOnlineCount');
+  if (!btn) return;
+  const label = `${count || 0} online`;
+  const node = btn.querySelector('.online-btn__text');
+  if (node.textContent !== label) node.textContent = label;
+  btn.setAttribute('aria-label', `${label}, players`);
+}
+
+function createHeader() {
+  const button = (o) => createButton({ variant: 'secondary', className: 'main-nav__btn', ...o });
+  const online = button({ label: '', attrs: { id: 'mainRoomOnlineCount' }, onClick: () => showPlayerSearchPage(currentSocket, { getOnlineUsers: () => currentOnlineUsers, me: currentUsername }) });
+  online.append(el('span', { className: 'online-btn__dot', attrs: { 'aria-hidden': 'true' } }), span('online-btn__text', ''));
+  const profile = button({ label: '', attrs: { id: 'mainRoomProfileButton' }, onClick: () => currentSocket.emit('getProfile', scopePayload()) });
+  profile.classList.add('profile-btn');
+  profile.append(el('span', { className: 'profile-btn__avatar', attrs: { 'aria-hidden': 'true' } }), span('profile-btn__name', ''));
+  const nav = el('nav', {
+    className: 'screen-nav main-nav',
+    attrs: { 'aria-label': 'Main room' },
+    children: [
+      // (what to start is chosen in a dialog: Back Alley Bridge, Get Your
+      // Bid or a tournament; the web keeps labelled text buttons)
+      button({ label: 'New Game', variant: 'primary', attrs: { id: 'createGameBtn' }, onClick: () => showCreateGameDialog(currentSocket) }),
+      // Stats pages ask for the device's stats scope (state/statsScope.js)
+      button({ label: 'Leaderboard', attrs: { id: 'mainRoomLeaderboardButton' }, onClick: () => currentSocket.emit('getLeaderboard', scopePayload()) }),
+      // Players: search, and who is online while the box is empty
+      online,
+      profile,
+    ],
+  });
+  return el('header', {
+    className: 'screen-header',
+    children: [el('h1', { className: 'screen-title screen-title--brand', text: 'BAB Online' }), nav],
+  });
+}
+
+/** The chat column: a heading, the messages, the composer. */
+function createChatPanel(data) {
+  const chatPanel = el('section', { className: 'screen-chat', attrs: { 'aria-label': 'Chat' } });
+  chatPanel.appendChild(el('h2', { className: 'room-chat__title', text: 'Chat' }));
+  const log = el('div', { className: 'chat-log', attrs: { id: 'mainRoomChatMessages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Messages' } });
+  const messages = data.messages || [];
+  // Pre-populate colors for historical message authors
+  messages.forEach((msg) => colorFor(msg.username));
+  messages.forEach((msg) => {
+    addChatDivider(log, msg.timestamp);
+    log.appendChild(createChatMessageElement(msg.username, msg.message, msg.timestamp));
+  });
+  const { row, input } = chatForm({
+    inputId: 'mainRoomChatInput',
+    label: 'Message the main room',
+    onSend: (message) => currentSocket.emit('mainRoomChat', { message }),
+  });
+  chatPanel.append(log, row);
+  return { chatPanel, log, input };
 }
 
 /**
@@ -300,127 +431,66 @@ export function showMainRoom(data, socket, username = null) {
   });
 
   // A rebuild in place (a reconnect's mainRoomJoined re-enters the room):
-  // the admin panel stays open (a one-time reset link it shows is not
-  // shown again) and the chat draft is carried over, focus and caret too
+  // the header and the rooms keep their elements (their focus, and where an
+  // open page's focus goes back to), the admin panel stays open (a one-time
+  // reset link it shows is not shown again) and the chat, whose history is
+  // the server's again, carries its draft over, focus and caret too
   const draft = takeChatDraft();
-  const rebuilding = !!document.getElementById('mainRoomContainer');
-  removeMainRoom({ keepAdmin: rebuilding });
+  const existing = document.getElementById('mainRoomContainer');
+  createDialog?.close('api');
+  createDialog = null;
+  if (!existing) removeMainRoom();
 
   // Fresh color assignments for new main room session
   mainRoomUserColors = {};
   currentUsername = username;
-
-  const container = createPanel({ elevation: 3, className: 'screen screen--full screen--main-room' });
-  container.id = 'mainRoomContainer';
-
-  // Header row: title, page buttons, online count
-  const nav = el('nav', { className: 'screen-nav', attrs: { 'aria-label': 'Main room' } });
-  const navButton = (label, onClick) => nav.appendChild(createButton({ label, variant: 'secondary', size: 'sm', onClick }));
-  // Stats pages ask for the device's stats scope (state/statsScope.js)
-  navButton('Leaderboard', () => socket.emit('getLeaderboard', scopePayload()));
-  navButton('Records', () => socket.emit('getRecords', scopePayload()));
-  // The player's own finished games, hand by hand (owner 2026-11-28)
-  navButton('Game History', () => showGameHistoryPage(socket));
-  // Players: search, and who is online while the box is empty
-  navButton('Players', () => showPlayerSearchPage(socket, { getOnlineUsers: () => currentOnlineUsers, me: currentUsername }));
-  navButton('Profile', () => socket.emit('getProfile', scopePayload()));
-  // Admins only (display: the server checks every admin request)
-  const adminButton = createButton({
-    label: 'Admin', variant: 'secondary', size: 'sm', attrs: { id: 'mainRoomAdminButton', hidden: !isAdmin() },
-    onClick: () => showAdminPanel(socket, { username: currentUsername }),
-  });
-  nav.appendChild(adminButton);
-  // Sound effects on / off for this device (the table has the same toggle)
-  nav.appendChild(createSoundToggle({ id: 'mainRoomSoundButton' }));
+  currentSocket = socket;
 
   // Store online users from initial data
   currentOnlineUsers = data.onlineUsers || [];
-  // a rebuild in place (a reconnect's mainRoomJoined) keeps an open Players
-  // page: its online list follows the fresh one (a no-op when it is closed
-  // or a search shows), and the names whose cards never came back (lost with
-  // the old connection) are asked again
+
+  let container = existing;
+  let lobbyList = document.getElementById('mainRoomLobbyList');
+  if (!container) {
+    container = createPanel({ elevation: 3, className: 'screen screen--full screen--main-room' });
+    container.id = 'mainRoomContainer';
+    // Reading and focus order follow the window's two columns
+    // (styles/screens.css .screen--full): header, rooms, chat
+    const roomsPanel = el('section', { className: 'screen-main', attrs: { 'aria-label': 'Game lobbies' } });
+    // The rooms scroll inside themselves; the page never does
+    lobbyList = el('div', { className: 'room-list', attrs: { id: 'mainRoomLobbyList' } });
+    roomsPanel.appendChild(lobbyList);
+    container.append(createHeader(), roomsPanel);
+    document.body.appendChild(container);
+  }
+  drawProfileButton();
+  drawOnlineCount(data.onlineCount);
+  updateLobbyListContent(lobbyList, data.lobbies, data.inProgressGames, data.tournaments);
+  // an open Players page follows the fresh online list (a no-op when it is
+  // closed or a search shows), and the names whose cards never came back
+  // (lost with the old connection) are asked again
   refreshPlayerSearchOnline({ rejoined: true });
 
-  // The count is a button so the player list opens on focus as well as hover
-  const onlineWrap = el('div', { className: 'online-count' });
-  const onlineCount = el('button', {
-    className: 'kit-btn kit-btn--ghost kit-btn--sm online-count__btn',
-    attrs: { type: 'button', id: 'mainRoomOnlineCount', 'aria-describedby': 'onlinePlayersTooltip' },
-    text: `${data.onlineCount || 0} players online`,
-  });
-  const popover = el('div', { className: 'online-popover', attrs: { id: 'onlinePlayersTooltip', role: 'tooltip' } });
-  renderOnlinePopover(popover);
-  onlineWrap.appendChild(onlineCount);
-  onlineWrap.appendChild(popover);
-  nav.appendChild(onlineWrap);
-
-  container.appendChild(el('header', {
-    className: 'screen-header',
-    children: [el('h1', { className: 'screen-title screen-title--brand', text: 'BAB Online' }), nav],
-  }));
-
-  // The window's two columns (styles/screens.css .screen--full): the game
-  // lobbies on the left, Global Chat full height on the right (as on iOS).
-  // Reading and focus order follow it: header, lobbies, chat.
-  const lobbyPanel = el('section', { className: 'screen-main screen-section', attrs: { 'aria-label': 'Game lobbies' } });
-  lobbyPanel.appendChild(el('h2', { className: 'section-title', text: 'Game Lobbies' }));
-
-  lobbyPanel.appendChild(el('div', {
-    className: 'room-create',
-    children: [
-      // (what to start is chosen in a dialog: Back Alley Bridge, Get Your
-      // Bid or a tournament; the web keeps a labelled text button)
-      createButton({ label: 'New Game', variant: 'primary', className: 'is-block', attrs: { id: 'createGameBtn' }, onClick: () => showCreateGameDialog(socket) }),
-    ],
-  }));
-
-  // Lobby list container (it scrolls inside itself; the page never does)
-  const lobbyList = el('div', { className: 'room-list', attrs: { id: 'mainRoomLobbyList' } });
-
-  // Populate with existing lobbies, in-progress games, and tournaments
-  updateLobbyListContent(lobbyList, data.lobbies || [], socket, data.inProgressGames || [], data.tournaments || []);
-
-  lobbyPanel.appendChild(lobbyList);
-  container.appendChild(lobbyPanel);
-
-  // Right column - Global Chat
-  const chatPanel = el('section', { className: 'screen-chat screen-section', attrs: { 'aria-label': 'Global chat' } });
-  chatPanel.appendChild(el('h2', { className: 'section-title', text: 'Global Chat' }));
-
-  const chatMessages = el('div', { className: 'chat-log', attrs: { id: 'mainRoomChatMessages', role: 'log', 'aria-live': 'polite' } });
-
-  // Add existing messages
-  if (data.messages && data.messages.length > 0) {
-    // Pre-populate colors for historical message authors
-    data.messages.forEach((msg) => colorFor(msg.username));
-    data.messages.forEach((msg) => {
-      chatMessages.appendChild(createChatMessageElement(msg.username, msg.message, msg.timestamp));
-    });
-  }
-  chatPanel.appendChild(chatMessages);
-
-  const { row: chatInputRow, input: chatInput } = chatForm({
-    inputId: 'mainRoomChatInput',
-    label: 'Message the main room',
-    onSend: (message) => socket.emit('mainRoomChat', { message }),
-  });
-  chatPanel.appendChild(chatInputRow);
+  const { chatPanel, log, input } = createChatPanel(data);
+  container.querySelector('.screen-chat')?.remove();
   container.appendChild(chatPanel);
-
-  document.body.appendChild(container);
-  restoreChatDraft(chatInput, draft);
+  restoreChatDraft(input, draft);
   // Open on the newest message and stay there through resizes
-  scrollChatToEnd(chatMessages);
-  followChatOnResize(chatMessages);
+  scrollChatToEnd(log);
+  followChatOnResize(log);
+  stopDividers?.();
+  stopDividers = keepDividersFresh(log);
 }
 
 /** The main room chat input's text, caret and focus, or null. */
 function takeChatDraft() {
   const input = document.getElementById('mainRoomChatInput');
-  if (!input || !input.value) return null;
+  if (!input) return null;
+  const focused = document.activeElement === input;
+  if (!input.value && !focused) return null;
   return {
     value: input.value,
-    focused: document.activeElement === input,
+    focused,
     start: input.selectionStart,
     end: input.selectionEnd,
   };
@@ -450,6 +520,9 @@ export function addMainRoomChatMessage(username, message, timestamp) {
   colorFor(username);
 
   // Follows the newest message unless the reader scrolled up
+  const atEnd = isChatAtEnd(chatMessages);
+  addChatDivider(chatMessages, timestamp);
+  if (atEnd) scrollChatToEnd(chatMessages);
   appendChatLine(chatMessages, createChatMessageElement(username, message, timestamp));
 }
 
@@ -464,29 +537,20 @@ export function updateLobbyList(lobbies, socket, inProgressGames = [], tournamen
   const lobbyList = document.getElementById('mainRoomLobbyList');
   if (!lobbyList) return;
 
-  updateLobbyListContent(lobbyList, lobbies, socket, inProgressGames, tournaments);
+  currentSocket = socket;
+  updateLobbyListContent(lobbyList, lobbies, inProgressGames, tournaments);
 }
 
 /**
- * Remove the main room screen.
+ * Remove the main room screen (and what belongs to it: the New Game dialog,
+ * the admin panel).
  */
-// The Admin entry follows the flag (granted at sign-in, gone when the
-// server says this connection is not an admin, or on sign-out)
-onAdminChange((on) => {
-  if (!on) removeAdminPanel(); // its close puts focus back on the entry
-  const btn = document.getElementById('mainRoomAdminButton');
-  if (!btn) return;
-  const hadFocus = document.activeElement === btn;
-  btn.hidden = !on;
-  // A hidden button cannot keep focus: the nav button before it takes it
-  if (hadFocus && !on) btn.previousElementSibling?.focus();
-});
-
-export function removeMainRoom({ keepAdmin = false } = {}) {
-  // the create dialog belongs to this screen
+export function removeMainRoom() {
   createDialog?.close('api');
   createDialog = null;
-  if (!keepAdmin) removeAdminPanel();
+  removeAdminPanel();
+  stopDividers?.();
+  stopDividers = null;
   const mainRoom = document.getElementById('mainRoomContainer');
   if (mainRoom) mainRoom.remove();
   mainRoomUserColors = {};
@@ -502,13 +566,9 @@ export function removeMainRoom({ keepAdmin = false } = {}) {
 export function updateMainRoomOnlineCount(count, onlineUsers) {
   if (onlineUsers) {
     currentOnlineUsers = onlineUsers;
-    renderOnlinePopover(document.getElementById('onlinePlayersTooltip'));
     refreshPlayerSearchOnline();
   }
-  const countEl = document.getElementById('mainRoomOnlineCount');
-  if (countEl) {
-    countEl.textContent = `${count} players online`;
-  }
+  drawOnlineCount(count);
 }
 
 /**

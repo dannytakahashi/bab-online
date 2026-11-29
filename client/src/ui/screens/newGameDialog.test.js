@@ -25,9 +25,10 @@ afterEach(() => {
 describe('New Game', () => {
   it('is the only create button: "New Game", no "+ Create Tournament"', () => {
     room(fakeSocket());
-    const buttons = [...document.querySelectorAll('#mainRoomContainer .room-create button')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['New Game']);
-    expect(buttons[0].id).toBe('createGameBtn');
+    const creates = [...document.querySelectorAll('#mainRoomContainer button')].filter((b) => /new|create/i.test(b.textContent));
+    expect(creates.map((b) => b.textContent)).toEqual(['New Game']);
+    expect(creates[0].id).toBe('createGameBtn');
+    expect(document.querySelector('nav[aria-label="Main room"]').contains(creates[0])).toBe(true);
     expect(document.getElementById('mainRoomContainer').textContent).not.toMatch(/Create Tournament|Create Game/);
   });
 

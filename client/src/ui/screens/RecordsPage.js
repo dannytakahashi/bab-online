@@ -1,14 +1,15 @@
 /**
- * Records Page Screen
+ * The Records view of the Leaderboard page (LeaderboardPage.js, its second
+ * tab since 2026-11-28; a page of its own before).
  *
- * A kit Modal showing game records (highest score, lowest score, biggest
- * win, most / least bags) across three time periods: All Time, This Year,
- * This Month. Classes from styles/screens.css (item 18b): success / danger /
- * warning by meaning; player names as text. The stats scope control on top
- * (Human games | Bot games | All games, state/statsScope.js) re-asks the
- * server and swaps the body below it in place when the reply comes
- * (main.js updateRecordsPage). In the bot / all scopes a record's players
- * include bot personas ('🤖 Mary'), plain strings like the rest.
+ * Game records (highest score, lowest score, biggest win, most / least bags)
+ * across three time periods: All Time, This Year, This Month. Classes from
+ * styles/screens.css (item 18b): success / danger / warning by meaning;
+ * player names as text. The page's stats scope control (Human games | Bot
+ * games | All games, state/statsScope.js) re-asks the server and swaps this
+ * body in place when the reply comes (main.js updateRecordsPage). In the
+ * bot / all scopes a record's players include bot personas ('🤖 Mary'),
+ * plain strings like the rest.
  *
  * Game counts (owner 2026-11-14: the one "N games played" line was the
  * all-time count whatever column you read): each box says how many games
@@ -24,18 +25,8 @@
  * a title or a name is skipped.
  */
 
-import { el, openModal } from '../kit/index.js';
-import { createStatsScopeControl } from '../components/StatsScopeControl.js';
-import {
-  getStatsScope, setStatsScope, isStatsScope, createScopeRequester, BOT_STATS_EMPTY_NOTE,
-} from '../../state/statsScope.js';
-
-let recordsModal = null;
-/** The open page's scope, its control and the region swapped on a reply. */
-let currentScope = 'human';
-let scopeControl = null;
-let scopeRegion = null;
-let requester = null;
+import { el, createButton } from '../kit/index.js';
+import { BOT_STATS_EMPTY_NOTE } from '../../state/statsScope.js';
 
 /**
  * Create a single record entry element.
@@ -196,92 +187,52 @@ function renderRecordsBody(records, totalGames, scope, periodGames) {
   return body;
 }
 
-/**
- * Show the records page.
- *
- * @param {Object} records - Records data with allTime, thisYear, thisMonth
- * @param {number} [totalGames]
- * @param {Object} [socket] - re-asks for another scope
- * @param {string} [scope] - the scope these records are for (default: the device's choice)
- * @param {Object} [periodGames] - {allTime, thisYear, thisMonth} game counts (recordsResponse.periodGames)
- */
-export function showRecordsPage(records, totalGames, socket = null, scope = getStatsScope(), periodGames = undefined) {
-  // Remove any existing records page
-  removeRecordsPage();
+/** The view's texts before there is anything to show. */
+export const RECORDS_LOADING = 'Loading…';
+export const RECORDS_FAILED = 'Could not load the records.';
 
-  currentScope = isStatsScope(scope) ? scope : 'human';
+/**
+ * The Records panel: empty ("Loading…") until its first reply; a first
+ * request that failed says so with Try again. Later ones (a scope switch)
+ * dim the region and swap it in place.
+ *
+ * @param {Object} o
+ * @param {Function} o.onRetry - ask again
+ * @returns {{element: HTMLElement, region: HTMLElement, show: Function, wait: Function, fail: Function}}
+ */
+export function createRecordsPanel({ onRetry }) {
   const region = el('div', { className: 'scope-region', attrs: { id: 'recordsRegion' } });
-  region.replaceChildren(...renderRecordsBody(records, totalGames, currentScope, periodGames));
-  scopeRegion = region;
-  const send = createScopeRequester((next) => socket?.emit('getRecords', { scope: next }));
-  requester = send;
-  scopeControl = createStatsScopeControl({
-    value: currentScope,
-    label: 'Which games the records count',
-    onChange: (next) => {
-      setStatsScope(next);
-      currentScope = next;
+  const element = el('div', { className: 'view-panel view-panel--records', attrs: { id: 'recordsPanel' }, children: [region] });
+  let loaded = false;
+  return {
+    element,
+    region,
+    /** A reply: its records, counts and superlatives. */
+    show(records, totalGames, scope, periodGames) {
+      loaded = true;
+      region.replaceChildren(...renderRecordsBody(records, totalGames, scope, periodGames));
+      region.removeAttribute('aria-busy');
+    },
+    /** A request is out. */
+    wait() {
       region.setAttribute('aria-busy', 'true');
-      send.request(next);
+      if (loaded) return;
+      const hadFocus = region.contains(document.activeElement);
+      const note = el('p', { className: 'muted-note', attrs: { role: 'status', tabindex: '-1' }, text: RECORDS_LOADING });
+      region.replaceChildren(note);
+      if (hadFocus) note.focus(); // Try again was pressed: the page keeps the focus
     },
-  });
-  scopeControl.element.setAttribute('aria-controls', 'recordsRegion');
-
-  recordsModal = openModal({
-    title: 'Records',
-    closable: true,
-    closeLabel: 'Close records',
-    id: 'recordsPageOverlay',
-    dialogId: 'recordsPageModal',
-    className: 'page-modal page-modal--wide',
-    body: [scopeControl.element, region],
-    onClose: () => {
-      recordsModal = null;
-      forgetScopeUi();
+    /** It failed (the error itself is a toast). */
+    fail() {
+      region.removeAttribute('aria-busy');
+      if (loaded) return;
+      const hadFocus = region.contains(document.activeElement);
+      const again = createButton({ label: 'Try again', variant: 'secondary', attrs: { id: 'recordsRetryButton' }, onClick: () => onRetry() });
+      region.replaceChildren(el('div', {
+        className: 'records-failed',
+        children: [el('p', { className: 'muted-note', attrs: { role: 'alert' }, text: RECORDS_FAILED }), again],
+      }));
+      if (hadFocus) again.focus();
     },
-  });
-}
-
-function forgetScopeUi() {
-  requester?.cancel();
-  requester = null;
-  scopeControl = null;
-  scopeRegion = null;
-}
-
-/**
- * New records for the open page (a scope switch's reply), swapped in below
- * the control; the modal and focus stay.
- *
- * @returns {boolean} false when no records page is open
- */
-export function updateRecordsPage(records, totalGames, scope, periodGames = undefined) {
-  if (!recordsModal || !scopeRegion) return false;
-  if (isStatsScope(scope)) {
-    currentScope = scope;
-    scopeControl?.setValue(scope);
-  }
-  scopeRegion.replaceChildren(...renderRecordsBody(records, totalGames, currentScope, periodGames));
-  scopeRegion.removeAttribute('aria-busy');
-  return true;
-}
-
-/** A failed request: the open page stops waiting (the error is a toast). */
-export function recordsRequestFailed() {
-  scopeRegion?.removeAttribute('aria-busy');
-}
-
-/** Whether the records page is open. */
-export function isRecordsPageVisible() {
-  return document.getElementById('recordsPageOverlay') !== null;
-}
-
-/**
- * Remove the records page.
- */
-export function removeRecordsPage() {
-  recordsModal?.close('api');
-  recordsModal = null;
-  document.getElementById('recordsPageOverlay')?.remove();
-  forgetScopeUi();
+  };
 }
