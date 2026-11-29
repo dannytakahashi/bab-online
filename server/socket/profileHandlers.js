@@ -541,8 +541,9 @@ async function applyPendingStats(record, { users, gameRecords, fresh = false }) 
         }
         // Badges (Child Labor, Teacher's Pet, Contrarian, Faultless): this
         // game's counts, into the player's lifetime counts under the same
-        // guard (human games only)
-        for (const { key } of bucket === 'stats' ? badgeRules.LIFETIME_COUNTS : []) {
+        // guard (human games only; the two /help counts whichever bucket the
+        // seat's stats go to, owner 2026-11-29)
+        for (const { key } of badgeRules.seatLifetimeCounts(record.statsDeltas?.bucket, bucket === 'stats')) {
             const n = record.statsDeltas?.[key]?.[entry.position];
             if (Number.isSafeInteger(n) && n > 0) $inc[`badgeProgress.${key}`] = n;
         }
@@ -781,7 +782,9 @@ function buildGameEndRecord(game) {
     // faultless game), only for a seat whose stats count as a human game
     // (not a bot game, not a seat /help or the tutorial moved), except the
     // badges of badges.ANY_BUCKET_BADGES (Graduate, owner 2026-11-28: a
-    // tutorial game is bot-assisted by design), which any seat may earn
+    // tutorial game is bot-assisted by design), which any seat may earn, and
+    // the two /help counts, which every seat of a human game adds to (owner
+    // 2026-11-29)
     {
         const earned = badgeRules.gameBadges(game);
         const counts = badgeRules.lifetimeCounts(game);
@@ -791,7 +794,7 @@ function buildGameEndRecord(game) {
             const human = bucket !== 'botStats' && !assisted.includes(position);
             const ids = (earned[position] || []).filter((id) => human || badgeRules.anyBucket(id));
             if (ids.length > 0) seatBadges[position] = ids;
-            for (const { key } of human ? badgeRules.LIFETIME_COUNTS : []) {
+            for (const { key } of badgeRules.seatLifetimeCounts(bucket, human)) {
                 if (counts[key][position] > 0) (seatCounts[key] ??= {})[position] = counts[key][position];
             }
         }

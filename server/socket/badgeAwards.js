@@ -15,7 +15,8 @@
  * stats go to the human bucket, so a bot game or a /help-assisted win
  * carries none, except the any-bucket badges, badges.ANY_BUCKET_BADGES:
  * Graduate, owner 2026-11-28, which a seat in any bucket earns; such a
- * seat gets only those, never a lifetime badge). awardForRecord, run after the stats of that record are
+ * seat gets only those and, in a human game (owner 2026-11-29), the two
+ * /help counts and their lifetime badges, never another one). awardForRecord, run after the stats of that record are
  * applied and BEFORE its statsPending is cleared (applyPendingStats keeps
  * a player's pending entry while their award has not gone through, so the
  * boot sweep, resumePendingGameStats, finishes it: a badge earned in a game
@@ -51,7 +52,7 @@
 const gameManager = require('../game/GameManager');
 const { authLogger } = require('../utils/logger');
 const { hasCap } = require('./clientInfo');
-const { BADGE_IDS, LIMITS, LIFETIME_COUNTS, isBadgeId, anyBucket, partnerOf, publicBadge, recordSeatCounts } = require('../game/badges');
+const { BADGE_IDS, LIMITS, LIFETIME_COUNTS, seatLifetimeCounts, isBadgeId, anyBucket, partnerOf, publicBadge, recordSeatCounts } = require('../game/badges');
 const { DELETED_NAME } = require('../admin/nameHold');
 
 const BADGES_CAP = 'badges';
@@ -105,6 +106,12 @@ function gamesTogether(gameRecords, a, b) {
     });
 }
 
+/** The badges of `counts` (LIFETIME_COUNTS entries) the user's totals reach and they do not have yet. */
+function countedBadges(doc, counts) {
+    const has = new Set((Array.isArray(doc.badges) ? doc.badges : []).map((b) => b?.id));
+    return counts.filter(({ key, badge, need }) => !has.has(badge) && (doc.badgeProgress?.[key] || 0) >= need).map(({ badge }) => badge);
+}
+
 /**
  * The lifetime badges `username` qualifies for and does not have yet.
  * @param {Object} doc - the user's {stats, badgeProgress, badges}
@@ -114,9 +121,7 @@ async function lifetimeBadges(doc, username, partner, gameRecords, retry = once)
     const has = new Set((Array.isArray(doc.badges) ? doc.badges : []).map((b) => b?.id));
     const out = [];
     if (!has.has('century') && (doc.stats?.gamesPlayed || 0) >= LIMITS.centuryGames) out.push('century');
-    for (const { key, badge, need } of LIFETIME_COUNTS) {
-        if (!has.has(badge) && (doc.badgeProgress?.[key] || 0) >= need) out.push(badge);
-    }
+    out.push(...countedBadges(doc, LIFETIME_COUNTS));
     if (!has.has('chemistry') && gameRecords && isName(partner) && partner !== username) {
         if (await retry('badgeChemistry', () => gamesTogether(gameRecords, username, partner)) >= LIMITS.chemistryGames) out.push('chemistry');
     }
@@ -179,10 +184,12 @@ async function awardRecord(record, { users, gameRecords, retry = once }) {
         const position = Number(posKey);
         if (!isName(username) || done.has(username)) continue;
         // A seat outside the human bucket earns only the any-bucket badges
-        // of its record (Graduate), never a lifetime one
+        // of its record (Graduate) and the lifetime badges this game counted
+        // for it (the two /help ones, in a human game)
         const human = humanSeat(sd, posKey);
         const fromRecord = isPlainObject(sd.badges) && Array.isArray(sd.badges[posKey]) ? sd.badges[posKey] : [];
-        if (!human && !fromRecord.some(anyBucket)) continue;
+        const counted = human ? [] : seatLifetimeCounts(sd.bucket, false).filter(({ key }) => sd[key]?.[posKey] > 0);
+        if (!human && counted.length === 0 && !fromRecord.some(anyBucket)) continue;
         done.add(username);
         try {
             const doc = await retry('badgeRead', () => users.findOne(
@@ -192,7 +199,7 @@ async function awardRecord(record, { users, gameRecords, retry = once }) {
             if (!doc) continue;
             const fromGame = human ? fromRecord : fromRecord.filter(anyBucket);
             const partner = sd.names[partnerOf(position)];
-            const lifetime = human ? await lifetimeBadges(doc, username, partner, gameRecords, retry) : [];
+            const lifetime = human ? await lifetimeBadges(doc, username, partner, gameRecords, retry) : countedBadges(doc, counted);
             const has = new Set((Array.isArray(doc.badges) ? doc.badges : []).map((b) => b?.id));
             const wanted = [...fromGame, ...lifetime].filter((id) => !has.has(id));
             if (wanted.length === 0) continue;
