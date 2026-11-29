@@ -539,10 +539,13 @@ async function applyPendingStats(record, { users, gameRecords, fresh = false }) 
         for (const field of STAT_KEYS) {
             if (delta[field] !== undefined) $inc[`${bucket}.${field}`] = delta[field];
         }
-        // Badges (Child Labor): the times this seat was over-trumped, into
-        // the player's lifetime count under the same guard (human games only)
-        const overtrumped = bucket === 'stats' ? record.statsDeltas?.overtrumped?.[entry.position] : 0;
-        if (Number.isSafeInteger(overtrumped) && overtrumped > 0) $inc['badgeProgress.overtrumped'] = overtrumped;
+        // Badges (Child Labor, Teacher's Pet, Contrarian, Faultless): this
+        // game's counts, into the player's lifetime counts under the same
+        // guard (human games only)
+        for (const { key } of bucket === 'stats' ? badgeRules.LIFETIME_COUNTS : []) {
+            const n = record.statsDeltas?.[key]?.[entry.position];
+            if (Number.isSafeInteger(n) && n > 0) $inc[`badgeProgress.${key}`] = n;
+        }
         try {
             const res = await withRetry('stats', gameId, () => users.updateOne(
                 {
@@ -773,24 +776,27 @@ function buildGameEndRecord(game) {
     }
     if (Object.keys(assist).length > 0) doc.statsDeltas.assist = assist;
     // Badges (game/badges.js; socket/badgeAwards.js awards them once the
-    // stats are in): what each seat earned in this game and how often it
-    // was over-trumped, only for a seat whose stats count as a human game
+    // stats are in): what each seat earned in this game and what it adds to
+    // the lifetime counts (over-trumped, /help taken / not taken, a
+    // faultless game), only for a seat whose stats count as a human game
     // (not a bot game, not a seat /help or the tutorial moved), except the
     // badges of badges.ANY_BUCKET_BADGES (Graduate, owner 2026-11-28: a
     // tutorial game is bot-assisted by design), which any seat may earn
     {
         const earned = badgeRules.gameBadges(game);
-        const overtrumpedByPos = bucket !== 'botStats' ? badgeRules.overTrumpedByPos(game) : {};
+        const counts = badgeRules.lifetimeCounts(game);
         const seatBadges = {};
-        const overtrumped = {};
+        const seatCounts = {};
         for (const { position } of players) {
             const human = bucket !== 'botStats' && !assisted.includes(position);
             const ids = (earned[position] || []).filter((id) => human || badgeRules.anyBucket(id));
             if (ids.length > 0) seatBadges[position] = ids;
-            if (human && overtrumpedByPos[position] > 0) overtrumped[position] = overtrumpedByPos[position];
+            for (const { key } of human ? badgeRules.LIFETIME_COUNTS : []) {
+                if (counts[key][position] > 0) (seatCounts[key] ??= {})[position] = counts[key][position];
+            }
         }
         if (Object.keys(seatBadges).length > 0) doc.statsDeltas.badges = seatBadges;
-        if (Object.keys(overtrumped).length > 0) doc.statsDeltas.overtrumped = overtrumped;
+        Object.assign(doc.statsDeltas, seatCounts);
     }
     if (assisted.length > 0) doc.assistedTeams = [...new Set(assisted.map((pos) => (pos % 2 === 1 ? 1 : 2)))].sort();
     if (statsPending.length > 0) doc.statsPending = statsPending;

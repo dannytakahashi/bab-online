@@ -60,6 +60,7 @@
  */
 
 const { STAT_KEYS, pickStats } = require('../utils/statsScope');
+const { LIFETIME_COUNTS } = require('../game/badges');
 const { isNameHold, heldNameRefusal } = require('./nameHold');
 const { findTournamentRecordsNaming, renameInTournamentRecords } = require('./tournamentRecordNames');
 
@@ -92,10 +93,14 @@ function earnedBadges(stored) {
     return out;
 }
 
-/** A user's lifetime over-trumped count (users.badgeProgress.overtrumped). */
-function overtrumpedCount(doc) {
-    const n = doc?.badgeProgress?.overtrumped;
-    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+/** A user's lifetime badge counts (users.badgeProgress; badges.LIFETIME_COUNTS), those above 0. */
+function badgeCounts(doc) {
+    const out = {};
+    for (const { key } of LIFETIME_COUNTS) {
+        const n = doc?.badgeProgress?.[key];
+        if (Number.isSafeInteger(n) && n > 0) out[key] = n;
+    }
+    return out;
 }
 
 function addStats(a, b) {
@@ -228,9 +233,9 @@ async function planMerge(db, { target, sources }) {
             stats,
             botStats,
             // Badges (server/game/badges.js) travel with the stats: the
-            // source's earned badges and its over-trumped count
+            // source's earned badges and its lifetime counts
             badges: action === 'add-stats' ? earnedBadges(doc.badges) : [],
-            overtrumped: action === 'add-stats' ? overtrumpedCount(doc) : 0,
+            badgeProgress: action === 'add-stats' ? badgeCounts(doc) : {},
             createdAt: typeof doc._id?.getTimestamp === 'function' ? doc._id.getTimestamp() : null
         });
         if (!isTombstoneComplete(doc)) plan.retire.push({ username: doc.username, id: doc._id });
@@ -410,9 +415,9 @@ async function applyMerge(db, plan, { now = new Date() } = {}) {
             const inc = {};
             for (const key of STAT_KEYS) if (src.stats[key]) inc[`stats.${key}`] = src.stats[key];
             for (const key of STAT_KEYS) if (botStats[key]) inc[`botStats.${key}`] = botStats[key];
-            // Badges: the source's lifetime over-trumped count, and each
+            // Badges: the source's lifetime counts, and each
             // badge the kept account does not have yet (as the source earned it)
-            if (src.overtrumped > 0) inc['badgeProgress.overtrumped'] = src.overtrumped;
+            for (const [key, n] of Object.entries(src.badgeProgress || {})) inc[`badgeProgress.${key}`] = n;
             const fresh = (src.badges || []).filter((b) => !badgeIds.has(b.id));
             for (const b of fresh) badgeIds.add(b.id);
             if (fresh.length) update.$push.badges = { $each: fresh };

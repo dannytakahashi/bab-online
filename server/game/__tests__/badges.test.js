@@ -304,7 +304,7 @@ describe('gameBadges', () => {
         const g = game({ score: [520, -20], sets: [0, 6], track: null });
         expect(of(g, 1)).toEqual(['five-hundred', 'four-hundred', 'hurt-people-mode']);
         expect(of(g, 2)).toEqual(['felted']);
-        expect(badges.overTrumpedByPos(g)).toEqual({});
+        expect(badges.lifetimeCounts(g)).toEqual({ overtrumped: {}, helpTaken: {}, helpIgnored: {}, faultless: {} });
         expect(badges.gameBadges(null)[1]).toEqual(['exact-tie']);
     });
 
@@ -341,10 +341,10 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
 
     test('the catalog: names and sentences, and only Graduate in any bucket', () => {
         expect(badges.BADGE_IDS.slice(-4)).toEqual(['graduate', 'teachers-pet', 'contrarian', 'faultless']);
-        expect(badges.publicBadge('teachers-pet')).toEqual({ id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice.' });
-        expect(badges.publicBadge('contrarian').description).toBe('Asked for /help and did something else.');
+        expect(badges.publicBadge('teachers-pet')).toEqual({ id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice 5 times.' });
+        expect(badges.publicBadge('contrarian').description).toBe('Asked for /help and did something else 5 times.');
         expect(badges.publicBadge('graduate').description).toBe('Finished a game with the tutorial on.');
-        expect(badges.publicBadge('faultless').description).toBe('Finished a game without a single fault.');
+        expect(badges.publicBadge('faultless').description).toBe('Finished 5 games without a single fault.');
         expect(badges.ANY_BUCKET_BADGES).toEqual(['graduate']);
         expect(badges.BADGE_IDS.filter(badges.anyBucket)).toEqual(['graduate']);
     });
@@ -368,10 +368,26 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
         badges.notePlay(t, 3, true, { key: 'k4', card: card('Kh') });
         expect(t.byPos[3]).toMatchObject({ pet: 1, contra: 1 });
         const g = full({ track: t });
-        expect(of(g, 1)).toContain('teachers-pet');
-        expect(of(g, 3)).toEqual(expect.arrayContaining(['teachers-pet', 'contrarian']));
-        expect(of(g, 4)).not.toContain('teachers-pet');
-        expect(of(g, 4)).not.toContain('contrarian');
+        expect(badges.lifetimeCounts(g)).toMatchObject({ helpTaken: { 1: 1, 2: 1, 3: 1 }, helpIgnored: { 3: 1 } });
+        // lifetime badges (5 in all): never the game's own
+        for (const pos of [1, 2, 3, 4]) for (const id of ['teachers-pet', 'contrarian', 'faultless']) expect(of(g, pos)).not.toContain(id);
+        expect(badges.lifetimeCounts({ ...g, mode: 'gyb' })).toEqual({ overtrumped: {}, helpTaken: {}, helpIgnored: {}, faultless: {} });
+    });
+
+    test('several in one game each count, taken and ignored apart, up to the cap', () => {
+        const t = badges.newTrack();
+        for (let i = 0; i < 8; i++) {
+            badges.noteHelpSuggestion(t, 1, `k${i}`, { card: card('Qs') });
+            badges.notePlay(t, 1, true, { key: `k${i}`, card: card(i < 5 ? 'Qs' : '2s') });
+        }
+        expect(t.byPos[1]).toMatchObject({ pet: 5, contra: 3 });
+        const g = full({ track: t });
+        expect(badges.lifetimeCounts(g)).toMatchObject({ helpTaken: { 1: 5 }, helpIgnored: { 1: 3 } });
+        t.byPos[1].pet = 104;
+        badges.noteHelpSuggestion(t, 1, 'z', { bid: '1' });
+        badges.noteBid(t, 1, true, { key: 'z', bid: '1' });
+        expect(t.byPos[1].pet).toBe(104);
+        expect(badges.normalizeTrack({ byPos: { 1: { pet: 9999, contra: -2 }, 2: { pet: 1, contra: 'x' } } }).byPos).toMatchObject({ 1: { pet: 104, contra: 0 }, 2: { pet: 1, contra: 0 } });
     });
 
     test('a second /help on the same decision: compared with the latest suggestion', () => {
@@ -408,19 +424,17 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
         const t = badges.newTrack();
         moves(t, { bots: [3] });
         const g = full({ track: t, faults: [0, 1, 0, 0] });
-        expect(of(g, 1)).toContain('faultless');
-        expect(of(g, 2)).not.toContain('faultless');
-        expect(of(g, 3)).not.toContain('faultless');
-        expect(of(g, 4)).toContain('faultless');
+        const faultless = (game) => badges.lifetimeCounts(game).faultless;
+        expect(faultless(g)).toEqual({ 1: 1, 4: 1 });
         // a seat with no moves noted, a count that is not a number
-        expect(of(full({ track: badges.newTrack() }), 1)).not.toContain('faultless');
+        expect(faultless(full({ track: badges.newTrack() }))).toEqual({});
         const h = full({ track: t });
         h.playerStats[1].setsCaused = undefined;
-        expect(of(h, 1)).not.toContain('faultless');
+        expect(faultless(h)).not.toHaveProperty('1');
         // a doc from a process without the marks: none
         const old = JSON.parse(JSON.stringify(t));
         delete old.marks;
-        expect(of(full({ track: badges.normalizeTrack(old) }), 1)).not.toContain('faultless');
+        expect(faultless(full({ track: badges.normalizeTrack(old) }))).toEqual({});
     });
 
     test('Graduate: on at every bid and card and at the end; off once, off at the end, resigned or left: none', () => {
@@ -482,7 +496,8 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
         const t = badges.newTrack();
         moves(t, { tutorial: [1], bots: [2] });
         badges.noteHelpSuggestion(t, 3, 'k|1', { card: card('10d') });
-        t.byPos[4].pet = 1;
+        t.byPos[4].pet = 3;
+        t.byPos[4].contra = 2;
         const back = badges.normalizeTrack(JSON.parse(JSON.stringify(t)));
         expect(back).toEqual(t);
         expect(back.byPos[3].sg).toEqual({ key: 'k|1', card: { suit: 'diamonds', rank: '10' } });

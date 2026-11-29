@@ -161,13 +161,14 @@ describe('Graduate in any bucket (owner 2026-11-28)', () => {
     test('a human game the tutorial seat lost: everything it earned, Graduate included', () => {
         const r = profile.buildGameEndRecord(withTutorial(finishedGame({ score: { team1: -30, team2: 200 }, track: tutorialSeat })));
         expect(r.statsDeltas.bucketByPosition).toBeUndefined();
-        // (one human bid noted and no fault: Faultless too)
-        expect(r.statsDeltas.badges[1]).toEqual(['felted', 'go-big-or-go-home', 'graduate', 'faultless']);
+        // (one human bid noted and no fault: a faultless game too)
+        expect(r.statsDeltas.badges[1]).toEqual(['felted', 'go-big-or-go-home', 'graduate']);
+        expect(r.statsDeltas.faultless).toEqual({ 1: 1 });
         expect(r.statsDeltas.overtrumped).toEqual({ 1: 4 });
     });
 
     test('the award: a bot-bucket seat gets its Graduate and never a lifetime badge or another badge on its record', async () => {
-        await users().updateOne({ username: 'Ann' }, { $set: { stats: { gamesPlayed: 120 }, botStats: { gamesPlayed: 5 }, badgeProgress: { overtrumped: 80 } } });
+        await users().updateOne({ username: 'Ann' }, { $set: { stats: { gamesPlayed: 120 }, botStats: { gamesPlayed: 5 }, badgeProgress: { overtrumped: 80, helpTaken: 9, helpIgnored: 9, faultless: 9 } } });
         const socket = online('Ann');
         const record = {
             gameId: 'g-grad',
@@ -505,15 +506,105 @@ describe('the backfill by the stats\' bucket', () => {
     });
 });
 
+describe('Teacher\'s Pet, Contrarian, Faultless: 5 in all (owner 2026-11-28)', () => {
+    const ids = (socket) => awardedTo(socket).flatMap((d) => d.badges.map((b) => b.id));
+    const help = (pet, contra = 0) => (t) => Object.assign(t.byPos[1], { pet, contra });
+    const move = (t) => badges.noteBid(t, 1, true, { key: 'k', bid: '1' });
+
+    test('4 is not enough, the 5th across games is; taken and ignored are counted apart', async () => {
+        const ann = online('Ann');
+        await profile.recordGameStats(finishedGame({ track: help(3, 1) }));
+        await profile.recordGameStats(finishedGame({ track: help(1, 3) }));
+        expect(userDoc('Ann').badgeProgress).toEqual({ helpTaken: 4, helpIgnored: 4 });
+        expect(badgeIds('Ann')).toEqual([]);
+        expect(ids(ann)).toEqual([]);
+        await profile.recordGameStats(finishedGame({ track: help(1, 0) }));
+        expect(badgeIds('Ann')).toEqual(['teachers-pet']);
+        await profile.recordGameStats(finishedGame({ track: help(0, 1) }));
+        expect(badgeIds('Ann')).toEqual(['teachers-pet', 'contrarian']);
+        // past 5: not again
+        await profile.recordGameStats(finishedGame({ track: help(6, 6) }));
+        expect(ids(ann)).toEqual(['teachers-pet', 'contrarian']);
+        expect(badgeIds('Ben')).toEqual([]);
+        // the private notice and the profile carry the badge, never a count
+        expect(JSON.stringify(log)).not.toMatch(/helpTaken|helpIgnored|badgeProgress/);
+    });
+
+    test('5 in one game', async () => {
+        await profile.recordGameStats(finishedGame({ track: help(5, 4) }));
+        expect(badgeIds('Ann')).toEqual(['teachers-pet']);
+        expect(userDoc('Ann').badges[0]).toMatchObject({ id: 'teachers-pet', gameId: `g-${gameNo}` });
+    });
+
+    test('Faultless: the 5th faultless game; a game with a fault does not count', async () => {
+        const ann = online('Ann');
+        for (let i = 0; i < 4; i++) await profile.recordGameStats(finishedGame({ track: move }));
+        const fault = finishedGame({ track: move });
+        fault.playerStats[1].setsCaused = 1;
+        await profile.recordGameStats(fault);
+        expect(userDoc('Ann').badgeProgress).toEqual({ faultless: 4 });
+        expect(badgeIds('Ann')).toEqual([]);
+        await profile.recordGameStats(finishedGame({ track: move }));
+        expect(badgeIds('Ann')).toEqual(['faultless']);
+        expect(ids(ann)).toEqual(['faultless']);
+    });
+
+    test('a retry or a replay of the record never counts twice', async () => {
+        const game = finishedGame({ track: (t) => { help(4)(t); move(t); } });
+        // the write lands and its reply is lost: the chain's retry finds the guard
+        const real = users().updateOne.bind(users());
+        let lost = false;
+        const spy = jest.spyOn(users(), 'updateOne').mockImplementation(async (filter, update, ...rest) => {
+            const res = await real(filter, update, ...rest);
+            if (!lost && filter.username === 'Ann' && update.$inc) {
+                lost = true;
+                throw new Error('reply lost');
+            }
+            return res;
+        });
+        await profile.recordGameStats(game);
+        spy.mockRestore();
+        expect(lost).toBe(true);
+        expect(userDoc('Ann').badgeProgress).toEqual({ helpTaken: 4, faultless: 1 });
+        // the same game again, and its record still pending at a boot
+        await profile.recordGameStats(game);
+        await records().updateOne({ gameId: game.gameId }, { $set: { statsPending: [{ username: 'Ann', position: 1 }] } });
+        await profile.resumePendingGameStats();
+        expect(userDoc('Ann').badgeProgress).toEqual({ helpTaken: 4, faultless: 1 });
+        expect(badgeIds('Ann')).toEqual([]);
+    });
+
+    test('a bot game and a seat /help moved to the bot stats count nothing', async () => {
+        const track = (t) => { help(5, 5)(t); move(t); };
+        await profile.recordGameStats(finishedGame({ bots: [2], track }));
+        await profile.recordGameStats(finishedGame({ help: { 1: 4 }, track }));
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(2);
+        expect(userDoc('Ann').badgeProgress).toBeUndefined();
+        expect(badgeIds('Ann')).toEqual([]);
+        for (const rec of records().docs) for (const key of ['helpTaken', 'helpIgnored', 'faultless']) expect(rec.statsDeltas).not.toHaveProperty(key);
+    });
+
+    test('a holder from the once-is-enough rule keeps it and is not awarded again; the release before\'s pending record still awards', async () => {
+        const at = new Date('2026-11-28T01:00:00Z');
+        await users().updateOne({ username: 'Ann' }, { $set: { badges: [{ id: 'faultless', at, gameId: 'old' }] } });
+        const ann = online('Ann');
+        for (let i = 0; i < 6; i++) await profile.recordGameStats(finishedGame({ track: move }));
+        expect(userDoc('Ann').badges).toEqual([{ id: 'faultless', at, gameId: 'old' }]);
+        expect(ids(ann)).toEqual([]);
+        const old = { gameId: 'g-old', completedAt: at, statsDeltas: { bucket: 'stats', byPosition: {}, names: { 2: 'Ben' }, badges: { 2: ['contrarian'] } } };
+        expect(await badgeAwards.awardForRecord(old, { users: users(), gameRecords: records() })).toEqual([{ username: 'Ben', badges: ['contrarian'] }]);
+    });
+});
+
 describe('an account merge', () => {
     test('the kept account gets the source\'s badges it lacks and its over-trumped count', async () => {
         const db = mockDb.current;
         await users().updateOne({ username: 'Ann' }, { $set: {
-            stats: { gamesPlayed: 3 }, badgeProgress: { overtrumped: 10 },
+            stats: { gamesPlayed: 3 }, badgeProgress: { overtrumped: 10, helpTaken: 3, faultless: 4 },
             badges: [{ id: 'felted', at: new Date('2026-11-01T00:00:00Z') }]
         } });
         await users().updateOne({ username: 'Ben' }, { $set: {
-            stats: { gamesPlayed: 2 }, badgeProgress: { overtrumped: 7 },
+            stats: { gamesPlayed: 2 }, badgeProgress: { overtrumped: 7, helpTaken: 2, helpIgnored: 4 },
             badges: [{ id: 'felted', at: new Date('2026-10-01T00:00:00Z') }, { id: 'exact-tie', at: new Date('2026-10-02T00:00:00Z'), gameId: 'g-9' }]
         } });
         const plan = await planMerge(db, { target: 'Ann', sources: ['Ben'] });
@@ -521,8 +612,13 @@ describe('an account merge', () => {
         await applyMerge(db, plan);
         expect(badgeIds('Ann')).toEqual(['felted', 'exact-tie']);
         expect(userDoc('Ann').badges[0].at).toEqual(new Date('2026-11-01T00:00:00Z'));
-        expect(userDoc('Ann').badgeProgress).toEqual({ overtrumped: 17 });
+        expect(userDoc('Ann').badgeProgress).toEqual({ overtrumped: 17, helpTaken: 5, helpIgnored: 4, faultless: 4 });
         expect(userDoc('Ben').badges).toBeUndefined();
         expect(userDoc('Ben').badgeProgress).toBeUndefined();
+        // a second run adds nothing; the merged 5 is awarded at the next human game
+        await applyMerge(db, plan);
+        expect(userDoc('Ann').badgeProgress.helpTaken).toBe(5);
+        await profile.recordGameStats(finishedGame());
+        expect(badgeIds('Ann')).toEqual(['felted', 'exact-tie', 'teachers-pet']);
     });
 });

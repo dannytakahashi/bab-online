@@ -184,7 +184,11 @@ test('a 4-human game: Faultless, Teacher\'s Pet, Contrarian; off-turn /help and 
     expect(record.statsDeltas.bucket).toBe('stats');
     expect(game.handStats.totalHands).toBe(13);
     expect(game.badgeTrack.byPos[1].mv).toBeGreaterThanOrEqual(13 + 91);
-    const mine = (pos) => (record.statsDeltas.badges?.[pos] || []).filter((id) => FOUR.includes(id));
+    // what this game adds to each seat's lifetime counts (5 of one earn its badge)
+    const sd = record.statsDeltas;
+    const COUNTED = { 'teachers-pet': 'helpTaken', contrarian: 'helpIgnored', faultless: 'faultless' };
+    const mine = (pos) => Object.entries(COUNTED).filter(([, key]) => sd[key]?.[pos] === 1).map(([id]) => id);
+    for (const pos of [1, 2, 3, 4]) expect((sd.badges?.[pos] || []).filter((id) => FOUR.includes(id))).toEqual([]);
     const faults = [1, 2, 3, 4].map((p) => game.playerStats[p].setsCaused);
     expect(faults[0]).toBe(0);
     // at least one seat was at fault (the negative case is real), and the rule is exactly "no fault, no bot turn"
@@ -193,16 +197,18 @@ test('a 4-human game: Faultless, Teacher\'s Pet, Contrarian; off-turn /help and 
     expect(mine(1)).toContain('faultless');
     expect(mine(2)).toContain('teachers-pet');
     expect(mine(3)).toContain('contrarian');
-    for (const pos of [1, 2, 3, 4]) expect(mine(pos)).not.toContain('graduate');
     expect(mine(4)).toEqual([]);
     expect(mine(2)).not.toContain('contrarian');
     expect(mine(3)).not.toContain('teachers-pet');
 
-    // the stats chain awarded them (finishGame ran it) and told each player
+    // the stats chain counted them: at 1 of 5 nothing is awarded and nobody is told
     await jest.advanceTimersByTimeAsync(1000);
-    const held = (pos) => (t.userDoc(game.seat(pos).ownerUsername).badges || []).map((b) => b.id);
-    for (const pos of [1, 2, 3, 4]) expect(held(pos).filter((id) => FOUR.includes(id)).sort()).toEqual(mine(pos).sort());
-    expect(awardedTo(t, t.owner(2).id).flat()).toContain('teachers-pet');
+    const doc = (pos) => t.userDoc(game.seat(pos).ownerUsername);
+    for (const pos of [1, 2, 3, 4]) {
+        expect((doc(pos).badges || []).map((b) => b.id).filter((id) => FOUR.includes(id))).toEqual([]);
+        for (const [id, key] of Object.entries(COUNTED)) expect(doc(pos).badgeProgress?.[key] || 0).toBe(mine(pos).includes(id) ? 1 : 0);
+        expect(awardedTo(t, t.owner(pos).id).flat().filter((id) => FOUR.includes(id))).toEqual([]);
+    }
     expect(errorLog).toEqual([]);
 });
 

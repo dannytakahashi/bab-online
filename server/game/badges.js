@@ -34,10 +34,15 @@
  * The tracker (game.badgeTrack, saved by the game codec like seatBags:
  * optional both ways, null for a game restored from a doc without it) only
  * records "it happened", so a game that lost it under-awards and never
- * awards wrongly. Three badges are lifetime totals and are decided in
+ * awards wrongly. Six badges are lifetime totals and are decided in
  * badgeAwards.js after the game's stats are written: Century (100 human
- * games), Chemistry (20 human games with the same partner) and Child Labor
- * (over-trumped 50 times, counted from this tracker's `ot`).
+ * games), Chemistry (20 human games with the same partner) and the four of
+ * LIFETIME_COUNTS, each a per-user counter (users.badgeProgress) that a
+ * game's count (lifetimeCounts) is added to: Child Labor (over-trumped 50
+ * times, `ot`) and, owner 2026-11-28, Teacher's Pet (5 /help suggestions
+ * taken, `pet`), Contrarian (5 not taken, `contra`) and Faultless (5
+ * faultless games). Their counts start with that release (no backfill); a
+ * badge earned under the once-is-enough rule before it is kept.
  */
 
 'use strict';
@@ -70,11 +75,11 @@ const BADGES = Object.freeze([
     { id: 'chemistry', name: 'Chemistry', description: 'Played 20 games with the same partner.' },
     { id: 'exact-tie', name: 'Exact Tie', description: 'Ended a game in a tie.' },
     { id: 'hammer-time', name: 'Hammer Time', description: 'Held the HI joker 5 times in a game.' },
-    // Owner 2026-11-28: the tutorial, /help and Faultless (rules: gameBadges)
+    // Owner 2026-11-28: the tutorial, /help and Faultless (rules: gameBadges, lifetimeCounts)
     { id: 'graduate', name: 'Graduate', description: 'Finished a game with the tutorial on.' },
-    { id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice.' },
-    { id: 'contrarian', name: 'Contrarian', description: 'Asked for /help and did something else.' },
-    { id: 'faultless', name: 'Faultless', description: 'Finished a game without a single fault.' }
+    { id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice 5 times.' },
+    { id: 'contrarian', name: 'Contrarian', description: 'Asked for /help and did something else 5 times.' },
+    { id: 'faultless', name: 'Faultless', description: 'Finished 5 games without a single fault.' }
 ].map(Object.freeze));
 
 const BY_ID = new Map(BADGES.map((b) => [b.id, b]));
@@ -105,8 +110,24 @@ const LIMITS = Object.freeze({
     hiJokers: 5,
     centuryGames: 100,
     chemistryGames: 20,
-    overTrumped: 50
+    overTrumped: 50,
+    helpTaken: 5,          // Teacher's Pet
+    helpIgnored: 5,        // Contrarian
+    faultlessGames: 5,     // Faultless
+    helpPerGame: 104       // a cap on one game's `pet` / `contra`: a seat's 13 bids and 91 cards
 });
+
+/**
+ * The lifetime badges kept as a per-user counter: `key` is the field of
+ * users.badgeProgress and of the game record's statsDeltas ({<pos>: n}, a
+ * human-bucket seat's count of that game), `need` the total that earns it.
+ */
+const LIFETIME_COUNTS = Object.freeze([
+    { key: 'overtrumped', badge: 'child-labor', need: LIMITS.overTrumped },
+    { key: 'helpTaken', badge: 'teachers-pet', need: LIMITS.helpTaken },
+    { key: 'helpIgnored', badge: 'contrarian', need: LIMITS.helpIgnored },
+    { key: 'faultless', badge: 'faultless', need: LIMITS.faultlessGames }
+].map(Object.freeze));
 
 const POSITIONS = Object.freeze([1, 2, 3, 4]);
 const teamKey = (pos) => (pos % 2 === 1 ? 'team1' : 'team2');
@@ -114,6 +135,7 @@ const otherTeam = (team) => (team === 'team1' ? 'team2' : 'team1');
 const partnerOf = (pos) => (pos > 2 ? pos - 2 : pos + 2);
 const int = (v) => (Number.isSafeInteger(v) ? v : 0);
 const count = (v) => Math.max(0, int(v));
+const helpCount = (v) => Math.min(LIMITS.helpPerGame, count(v));
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
@@ -125,8 +147,9 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
  * `bot` 1 once any bid or card of the seat was made by a controller that
  * is not human (Faultless), `untut` 1 once any was made while the seat's
  * tutorial was off, or once it was turned off at all (Graduate;
- * noteTutorialOff); `pet` / `contra` 1 once the seat's human took / did
- * not take a /help suggestion (Teacher's Pet / Contrarian), and
+ * noteTutorialOff); `pet` / `contra` how often the seat's human took / did
+ * not take a /help suggestion (Teacher's Pet / Contrarian; a game saved by
+ * the release before has 0 / 1 there, which reads as that count), and
  * `sg` the seat's pending suggestion: {key: the decision's turnKey, bid}
  * or {key, card: {suit, rank}} (noteHelpSuggestion), null once that seat
  * bids or plays.
@@ -192,7 +215,7 @@ function normalizeTrack(v) {
             bigBid: count(s.bigBid), hi: count(s.hi), dbl: count(s.dbl),
             hb: s.hb === 1 ? 1 : 0, hp: s.hp === 1 ? 1 : 0,
             mv: count(s.mv), bot: s.bot === 0 ? 0 : 1, untut: s.untut === 0 ? 0 : 1,
-            pet: s.pet === 1 ? 1 : 0, contra: s.contra === 1 ? 1 : 0,
+            pet: helpCount(s.pet), contra: helpCount(s.contra),
             sg: normalizeSuggestion(s.sg)
         };
     }
@@ -257,8 +280,8 @@ function noteMove(seat, human, { key = null, tutorial = false, auto = false } = 
     seat.sg = null;
     if (!sg || !human || auto || typeof key !== 'string' || sg.key !== key) return;
     const took = same(sg);
-    if (took === true) seat.pet = 1;
-    else if (took === false) seat.contra = 1;
+    if (took === true) seat.pet = helpCount(count(seat.pet) + 1);
+    else if (took === false) seat.contra = helpCount(count(seat.contra) + 1);
 }
 
 /**
@@ -396,7 +419,7 @@ function noteHandScored(track, { score, delta, playerBids, bids, tricks, rainbow
 }
 
 /**
- * Each seat's badges from one finished game (the per-game ones; the three
+ * Each seat's badges from one finished game (the per-game ones; the
  * lifetime badges are badgeAwards.js's).
  * @param {Object} game - score {team1, team2}, handStats {team1Sets, team2Sets},
  *   playerStats {<pos>: {totalTricks}}, badgeTrack (or null)
@@ -441,9 +464,6 @@ function gameBadges(game) {
             if (seat.hi >= LIMITS.hiJokers) ids.push('hammer-time');
             const marked = track.marks === 1 && seat.mv > 0;
             if (marked && seat.untut === 0 && tutorialAtEnd(game, pos)) ids.push('graduate');
-            if (seat.pet) ids.push('teachers-pet');
-            if (seat.contra) ids.push('contrarian');
-            if (marked && seat.bot === 0 && noFaults(game, pos)) ids.push('faultless');
         }
         out[pos] = ids;
     }
@@ -462,18 +482,29 @@ function tutorialAtEnd(game, pos) {
     return seat.controller !== 'resignBot' && seat.presence !== 'gone';
 }
 
-/** Faultless's count: the seat's faults (rules.handFaults, the profile's Faults/Game) were 0. */
+/** Faultless's fault check: the seat's faults (rules.handFaults, the profile's Faults/Game) were 0. */
 function noFaults(game, pos) {
     const ps = game?.playerStats?.[pos];
     return isPlainObject(ps) && ps.setsCaused === 0 && int(game?.handStats?.totalHands) > 0;
 }
 
-/** Each seat's over-trumped count of the game ({} without a tracker). */
-function overTrumpedByPos(game) {
+/**
+ * What one finished game adds to each seat's LIFETIME_COUNTS (only counts
+ * above 0; none without a tracker, so it under-counts, never wrongly):
+ * times over-trumped, /help suggestions taken / not taken, and 1 for a
+ * faultless game (no fault, and every move the human's).
+ * @returns {{overtrumped: Object, helpTaken: Object, helpIgnored: Object, faultless: Object}} each {<pos>: n}
+ */
+function lifetimeCounts(game) {
+    const out = Object.fromEntries(LIFETIME_COUNTS.map(({ key }) => [key, {}]));
     const track = normalizeTrack(game?.badgeTrack);
-    const out = {};
-    if (!track) return out;
-    for (const pos of POSITIONS) if (track.byPos[pos].ot > 0) out[pos] = track.byPos[pos].ot;
+    if (!track || game?.mode === 'gyb') return out;
+    for (const pos of POSITIONS) {
+        const seat = track.byPos[pos];
+        const faultless = track.marks === 1 && seat.mv > 0 && seat.bot === 0 && noFaults(game, pos);
+        const counts = { overtrumped: seat.ot, helpTaken: seat.pet, helpIgnored: seat.contra, faultless: faultless ? 1 : 0 };
+        for (const { key } of LIFETIME_COUNTS) if (counts[key] > 0) out[key][pos] = counts[key];
+    }
     return out;
 }
 
@@ -528,6 +559,7 @@ module.exports = {
     BADGE_IDS,
     ANY_BUCKET_BADGES,
     LIMITS,
+    LIFETIME_COUNTS,
     isBadgeId,
     anyBucket,
     partnerOf,
@@ -542,7 +574,7 @@ module.exports = {
     noteHelpSuggestion,
     noteTutorialOff,
     gameBadges,
-    overTrumpedByPos,
+    lifetimeCounts,
     recordSeatCounts,
     publicBadge,
     publicBadges
