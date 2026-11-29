@@ -2135,7 +2135,7 @@ body > #spectating-indicator.is-watching {
 /* a phone: room for "10→11" and a bid's mark; the card scrolls inside itself, the Hand column stays */
 @container (max-width: 520px) {
     .scorecard.is-openable .scorecard__table { min-width: 484px; }
-    .scorecard.is-openable .scorecard__hand, .scorecard.is-openable .scorecard__groups th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-1); }
+    .scorecard.is-openable .scorecard__hand, .scorecard.is-openable .scorecard__groups th:first-child { position: sticky; left: 0; background: var(--surface-1); }
     .scorecard.is-openable .scorecard__row:hover td.scorecard__hand { background: linear-gradient(rgb(var(--text-primary-rgb) / 0.05) 0 0), var(--surface-1); }
 }
 .scorecard__open {
