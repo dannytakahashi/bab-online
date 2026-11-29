@@ -994,9 +994,77 @@
     font-size: var(--type-xs);
 }
 
-/* profile: the way into the Game history page (ProfilePage createGameHistorySection) */
-.profile-history {
+/* profile: the Account section (ProfilePage createAccountSection): one list
+   of equal full-width rows, Delete Account in its own quiet box below */
+.profile-account {
     margin-top: var(--space-6);
+}
+
+.action-list,
+.danger-zone {
+    overflow: hidden;
+    background: var(--surface-2);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+}
+
+.action-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    background: none;
+    border: 0;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--type-md);
+    font-weight: var(--weight-semibold);
+    text-align: left;
+    cursor: pointer;
+}
+
+/* after .action-row, whose border: 0 would win over it */
+.action-list > * + * {
+    border-top: 1px solid var(--line-subtle);
+}
+
+.action-row:hover {
+    background: var(--surface-3);
+}
+
+/* inside the list's clipped corners */
+.action-row:focus-visible {
+    outline: 2px solid var(--primary-base);
+    outline-offset: -2px;
+    border-radius: var(--radius-md);
+}
+
+.action-row--link::after,
+.action-row--expand::after {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-top: 2px solid var(--text-dim);
+    border-right: 2px solid var(--text-dim);
+    content: '';
+    transform: rotate(45deg);
+}
+
+.action-row--expand::after {
+    transform: translateY(-2px) rotate(135deg);
+}
+
+.action-row--expand[aria-expanded='true']::after {
+    transform: translateY(2px) rotate(-45deg);
+}
+
+.action-row--danger {
+    color: var(--danger-text);
 }
 
 /* ---------- Game history (ui/screens/GameHistoryPage.js) ----------
@@ -1378,21 +1446,17 @@
     .history-dealt__cards { grid-column: 1 / -1; }
 }
 
-.profile-signout {
-    margin-top: var(--space-6);
-}
-
 /* profile: Change password (ProfilePage createPasswordChange) */
-.password-change {
-    margin-top: var(--space-6);
-}
-
 .password-change__form {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    margin-top: var(--space-3);
     max-width: 360px;
+    padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+.password-change__form[hidden] {
+    display: none;
 }
 
 .password-change__status {
@@ -1414,15 +1478,17 @@
 }
 
 .danger-zone {
-    margin-top: var(--space-6);
-    padding: var(--space-4);
+    margin-top: var(--space-4);
+}
+
+/* the warning colours only once Delete Account is opened */
+.danger-zone:has(.action-row[aria-expanded='true']) {
     background: rgb(var(--danger-solid-rgb) / 0.14);
-    border: 1px solid rgb(var(--danger-solid-rgb) / 0.6);
-    border-radius: var(--radius-md);
+    border-color: rgb(var(--danger-solid-rgb) / 0.6);
 }
 
 .danger-zone__confirm {
-    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
 .danger-zone__warning {
