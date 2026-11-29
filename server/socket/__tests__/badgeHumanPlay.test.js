@@ -182,6 +182,10 @@ test('the marks survive a codec round trip mid-hand (deploy survival)', async ()
 test('a pending /help suggestion survives the deploy hand-off (codec round trip) and is settled by the restored game', async () => {
     const t = setup();
     chat(t, 1, '/help');
+    // earlier in this game: counts survive (the release before saved 0 / 1 flags, read as counts)
+    t.game.badgeTrack.byPos[1].pet = 2;
+    t.game.badgeTrack.byPos[1].contra = 3;
+    t.game.badgeTrack.byPos[2].pet = 1;
     const sg = t.game.badgeTrack.byPos[1].sg;
     expect(sg).toMatchObject({ key: t.game.turnKey(), bid: expect.any(String) });
     const doc = JSON.parse(JSON.stringify(codec.serialize(t.game, { tournamentId: null, getBot: () => null })));
@@ -193,7 +197,8 @@ test('a pending /help suggestion survives the deploy hand-off (codec round trip)
         expect(restored.turnKey()).toBe(sg.key);
         // the human bids the suggestion on the restored table: Teacher's Pet
         expect(restored.applyBid(1, sg.bid).ok).toBe(true);
-        expect(restored.badgeTrack.byPos[1]).toMatchObject({ pet: 1, contra: 0, sg: null });
+        expect(restored.badgeTrack.byPos[1]).toMatchObject({ pet: 3, contra: 3, sg: null });
+        expect(restored.badgeTrack.byPos[2]).toMatchObject({ pet: 1, contra: 0 });
     } finally {
         restored.freeze();
     }

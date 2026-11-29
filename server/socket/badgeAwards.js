@@ -3,13 +3,15 @@
  * server/game/badges.js).
  *
  * Storage: `users.badges` [{id, at, gameId}] (one entry per badge, first
- * time earned) and `users.badgeProgress.overtrumped` (the lifetime count
- * behind Child Labor, $inc'd with the game's stats under the same
- * statsGames guard: profileHandlers.applyPendingStats).
+ * time earned) and `users.badgeProgress.<key>` (the lifetime counts of
+ * badges.LIFETIME_COUNTS: `overtrumped` behind Child Labor, `helpTaken`
+ * Teacher's Pet, `helpIgnored` Contrarian, `faultless` Faultless; $inc'd
+ * with the game's stats under the same statsGames guard:
+ * profileHandlers.applyPendingStats; never sent to a client).
  *
  * A finished human game's record carries what it earned, by position:
- * `statsDeltas.badges {<pos>: [ids]}` and `statsDeltas.overtrumped
- * {<pos>: n}` (profileHandlers.buildGameEndRecord; only for seats whose
+ * `statsDeltas.badges {<pos>: [ids]}` and `statsDeltas.<key>
+ * {<pos>: n}` for each of those counts (profileHandlers.buildGameEndRecord; only for seats whose
  * stats go to the human bucket, so a bot game or a /help-assisted win
  * carries none, except the any-bucket badges, badges.ANY_BUCKET_BADGES:
  * Graduate, owner 2026-11-28, which a seat in any bucket earns; such a
@@ -20,7 +22,10 @@
  * is never lost to a failed write or a crash), gives each named seat:
  *   - the record's badges for that seat,
  *   - Century: users.stats.gamesPlayed >= 100,
- *   - Child Labor: badgeProgress.overtrumped >= 50,
+ *   - Child Labor: badgeProgress.overtrumped >= 50; Teacher's Pet,
+ *     Contrarian, Faultless: their count >= 5 (owner 2026-11-28; a record
+ *     written by the release before lists those ids itself, earned under
+ *     its once-is-enough rule, and still awards them),
  *   - Chemistry: 20 game records with this game's partner on the same
  *     team where BOTH partners' seats went to the human bucket
  *     (statsDeltas.bucket / bucketByPosition, as the stats did; a record
@@ -46,7 +51,7 @@
 const gameManager = require('../game/GameManager');
 const { authLogger } = require('../utils/logger');
 const { hasCap } = require('./clientInfo');
-const { BADGE_IDS, LIMITS, isBadgeId, anyBucket, partnerOf, publicBadge, recordSeatCounts } = require('../game/badges');
+const { BADGE_IDS, LIMITS, LIFETIME_COUNTS, isBadgeId, anyBucket, partnerOf, publicBadge, recordSeatCounts } = require('../game/badges');
 const { DELETED_NAME } = require('../admin/nameHold');
 
 const BADGES_CAP = 'badges';
@@ -109,7 +114,9 @@ async function lifetimeBadges(doc, username, partner, gameRecords, retry = once)
     const has = new Set((Array.isArray(doc.badges) ? doc.badges : []).map((b) => b?.id));
     const out = [];
     if (!has.has('century') && (doc.stats?.gamesPlayed || 0) >= LIMITS.centuryGames) out.push('century');
-    if (!has.has('child-labor') && (doc.badgeProgress?.overtrumped || 0) >= LIMITS.overTrumped) out.push('child-labor');
+    for (const { key, badge, need } of LIFETIME_COUNTS) {
+        if (!has.has(badge) && (doc.badgeProgress?.[key] || 0) >= need) out.push(badge);
+    }
     if (!has.has('chemistry') && gameRecords && isName(partner) && partner !== username) {
         if (await retry('badgeChemistry', () => gamesTogether(gameRecords, username, partner)) >= LIMITS.chemistryGames) out.push('chemistry');
     }
