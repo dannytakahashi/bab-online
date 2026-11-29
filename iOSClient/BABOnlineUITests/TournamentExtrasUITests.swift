@@ -113,7 +113,7 @@ final class TournamentExtrasUITests: XCTestCase {
     func testThePickerAtTheLargestTextSize() {
         let app = lobby(Self.ax5)
         let menu = element(app, "tournament.rounds")
-        for _ in 0..<6 where !(menu.exists && menu.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !(menu.exists && menu.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         XCTAssertFalse(app.segmentedControls["tournament.rounds"].exists, "a menu at AX5")
         XCTAssertEqual(menu.value as? String, "4 rounds")
@@ -190,7 +190,7 @@ final class TournamentExtrasUITests: XCTestCase {
     /// Swipes until `e` is hittable, then short drags until all of it is in the window (a swipe
     /// may stop with a row half under the bottom edge).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, swipes: Int = 10) {
-        for _ in 0..<swipes where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<swipes where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
         if e.exists { dragFullyIn(app, e) }
     }
 

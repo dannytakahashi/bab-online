@@ -30,7 +30,7 @@ final class FamilyLobbyUITests: XCTestCase {
 
     /// Scrolls the lobby until `e` can be tapped (7 rows and the Voice section overflow a phone).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
     }
 
     // MARK: - The lobby
