@@ -545,7 +545,7 @@ export function showGameLobby(lobbyData, socket, username) {
     settings.appendChild(el('div', {
       className: 'lobby-mode',
       attrs: { id: 'lobbyMode' },
-      children: [createChip({ label: GYB_NAME, tone: 'gold' }), el('span', { className: 'lobby-mode__blurb', text: GYB_BLURB })],
+      children: [createChip({ label: GYB_NAME }), el('span', { className: 'lobby-mode__blurb', text: GYB_BLURB })],
     }));
   }
   // The family lobby's voice line (hidden without one)

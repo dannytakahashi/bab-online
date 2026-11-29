@@ -909,6 +909,11 @@
     text-overflow: ellipsis;
 }
 
+/* gold is a tournament's: a game lobby's name and Host tag are plain */
+.screen--lobby .tournament-heading .screen-title {
+    color: var(--text-primary);
+}
+
 .tournament-heading .screen-subtitle {
     margin: 0;
     font-size: var(--type-sm);
@@ -1015,6 +1020,11 @@
     font-weight: var(--weight-semibold);
     letter-spacing: 0.08em;
     text-transform: uppercase;
+}
+
+.screen--lobby .player-row__host {
+    background: var(--surface-3);
+    color: var(--text-secondary);
 }
 
 .player-row__status {
