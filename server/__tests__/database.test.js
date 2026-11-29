@@ -126,7 +126,7 @@ test('the backoff is capped at 30 s', async () => {
 });
 
 test('an index that cannot be built is a warning, the others still build, and connectDB resolves', async () => {
-    const { client, collections } = fakeClient({ failIndex: (name, keys) => name === 'gameRecords' && 'completedAt' in keys });
+    const { client, collections } = fakeClient({ failIndex: (name, keys) => name === 'gameRecords' && Object.keys(keys)[0] === 'completedAt' });
     mockConnect.mockResolvedValueOnce(client);
     await database.connectDB();
     expect(dbLogger.error).not.toHaveBeenCalled();
@@ -137,6 +137,18 @@ test('an index that cannot be built is a warning, the others still build, and co
     // the same collection's other indexes still build
     expect(collections.gameRecords.createIndex).toHaveBeenCalledWith({ gameId: 1 }, { partialFilterExpression: { gameId: { $exists: true } }, unique: true });
     await expect(database.whenReady(10)).resolves.toBe(true);
+});
+
+test('Game history has an index per $or branch, only over the records that kept their plays', async () => {
+    const { client, collections } = fakeClient();
+    mockConnect.mockResolvedValueOnce(client);
+    await database.connectDB();
+    const partialFilterExpression = { plays: { $exists: true } };
+    expect(collections.gameRecords.createIndex).toHaveBeenCalledWith({ team1Players: 1, completedAt: -1 }, { name: 'history_team1_partial', partialFilterExpression });
+    expect(collections.gameRecords.createIndex).toHaveBeenCalledWith({ team2Players: 1, completedAt: -1 }, { name: 'history_team2_partial', partialFilterExpression });
+    // Chemistry's own (games without plays too) stay
+    expect(collections.gameRecords.createIndex).toHaveBeenCalledWith({ team1Players: 1 }, {});
+    expect(collections.gameRecords.createIndex).toHaveBeenCalledWith({ team2Players: 1 }, {});
 });
 
 test('every connect attempt passes serverSelectionTimeoutMS 5000 (driver default 30 s)', async () => {

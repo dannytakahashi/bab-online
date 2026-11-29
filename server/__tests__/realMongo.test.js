@@ -1143,6 +1143,50 @@ describe('real mongod', () => {
         expect((await users.findOne({ username: 'Cy' })).blockedUsers).toHaveLength(BLOCK_LIST_MAX);
     });
 
+    test('Game history: the list reads each $or branch in completedAt order and merges them (no scan, no sort); the detail keeps the gameId index', async () => {
+        if (!client) return;
+        const gr = mockHolder.gameRecords;
+        const { getGameHistory, getGameDetail, HISTORY_PAGE } = require('../socket/historyHandlers');
+        const t0 = Date.parse('2026-11-01T00:00:00Z');
+        const others = ['hx1', 'hx2', 'hx3', 'hx4', 'hx5', 'hx6'];
+        await gr.insertMany(Array.from({ length: 900 }, (_, i) => {
+            const o = [0, 1, 2, 3].map((k) => others[(i + k) % 6]);
+            if (i % 9 === 0) o[(i / 9) % 4] = 'Hana';
+            return { gameId: `hist${i}`, completedAt: new Date(t0 - i * 60000), team1Players: [o[0], o[2]], team2Players: [o[1], o[3]], team1Score: 1, team2Score: 2, ...(i % 2 ? {} : { plays: { v: 1, hands: [] } }) };
+        }));
+        // what the handlers really ask, explained
+        const asked = [];
+        const find = jest.spyOn(gr, 'find');
+        const um = require('../game/GameManager');
+        const who = jest.spyOn(um, 'getUserBySocketId').mockReturnValue({ username: 'Hana' });
+        const s = { id: 'hist', emit: (ev, d) => asked.push([ev, d]) };
+        await getGameHistory(s, {}, {});
+        const first = asked[0][1];
+        await getGameHistory(s, {}, { before: first.games[HISTORY_PAGE - 1].completedAt });
+        await getGameDetail(s, {}, { gameId: 'hist0' });
+        // (the driver's findOne goes through find)
+        const asks = find.mock.calls.map(([f]) => f);
+        const filters = asks.filter((f) => !f.gameId);
+        const detailFilter = asks.find((f) => f.gameId);
+        [find, who].forEach((x) => x.mockRestore());
+        expect(first.games).toHaveLength(HISTORY_PAGE);
+        expect(first.more).toBe(true);
+        expect(filters).toHaveLength(2);
+        for (const f of filters) {
+            const e = await gr.find(f).sort({ completedAt: -1 }).limit(HISTORY_PAGE + 1).explain('executionStats');
+            const stages = planOf(e);
+            expect(stages.map((st) => st.stage)).not.toEqual(expect.arrayContaining(['COLLSCAN']));
+            expect(stages.some((st) => st.stage === 'SORT')).toBe(false);
+            expect(stages.some((st) => st.stage === 'SORT_MERGE')).toBe(true);
+            expect(stages.filter((st) => st.stage === 'IXSCAN').map((st) => st.indexName).sort()).toEqual(['history_team1_partial', 'history_team2_partial']);
+            expect(e.executionStats.totalDocsExamined).toBeLessThanOrEqual(HISTORY_PAGE + 1);
+        }
+        const detail = planOf(await gr.find(detailFilter).limit(1).explain('queryPlanner'));
+        expect(usesIndex(detail, 'gameId_1')).toBe(true);
+        expect(detail.some((st) => st.stage === 'COLLSCAN' || /^history_/.test(st.indexName || ''))).toBe(false);
+        await gr.deleteMany({ gameId: /^hist/ });
+    });
+
     test('(s) badges on the real driver: Chemistry\'s query by the stats\' bucket on the teamNPlayers multikey indexes, the backfill\'s, a concurrent guarded grant', async () => {
         if (!client) return;
         const badgeAwards = require('../socket/badgeAwards');

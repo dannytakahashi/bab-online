@@ -8,9 +8,8 @@
  * ui/screens/GameHistoryPage.js:
  *
  *   listRow     one game of the list: date, result, score, partner, opponents
- *   sheetModel  one game: the owner's score sheet, a row per hand
- *               (Hand, Trump, Dealer, my team's two bids / tricks / points,
- *               the opponents' two bids / tricks / points, the game score)
+ *   sheetModel  one game: the scorecard (state/scorecard.js), a row per
+ *               hand, plus the deals thrown away and who made each bid
  *   handModel   one hand: the four dealt hands (every dealt card is played,
  *               so a seat's hand is its cards in the tricks), the bids, and
  *               a row per trick with a column per seat
@@ -22,8 +21,8 @@
  * Pure: no DOM, no socket. Seat arrays on the wire are by position - 1.
  */
 
-import { seatsAround, team } from '../utils/positions.js';
-import { cellOf, handLabel, plainName, signed, validRow } from './scorecard.js';
+import { seatLetter, seatsAround, team } from '../utils/positions.js';
+import { BY_WORDS, boreWords, buildScorecard, cellOf, handLabel, plainName, spokenNumber, validRow } from './scorecard.js';
 
 const SUITS = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' };
 const SUIT_WORDS = { spades: 'spades', hearts: 'hearts', diamonds: 'diamonds', clubs: 'clubs' };
@@ -96,7 +95,7 @@ export function dateLabel(ms, locale) {
 
 /**
  * One game of the list, from the viewer's side.
- * @returns {{gameId, date, result: 'won'|'lost'|'tied', resultLabel, mine, theirs, partner, opponents: string[], spoken}}
+ * @returns {{gameId, date, result: 'won'|'lost'|'tied', resultLabel, mine, theirs, letters: [string, string], partner, opponents: string[], spoken}}
  */
 export function listRow(game, { locale } = {}) {
   const [me, partner, o1, o2] = seatOrder(game.position);
@@ -114,9 +113,11 @@ export function listRow(game, { locale } = {}) {
     resultLabel,
     mine,
     theirs,
+    // the pairs' colours, by seat as on the scorecard (1 and 3 'a', 2 and 4 'b')
+    letters: [seatLetter(me, 4), seatLetter(o1, 4)],
     partner: partnerName,
     opponents,
-    spoken: `${date ? `${date}. ` : ''}${resultLabel} ${mine} to ${theirs}, with ${plainName(partnerName)} against ${plainName(opponents[0])} and ${plainName(opponents[1])}`,
+    spoken: `${date ? `${date}. ` : ''}${resultLabel} ${spokenNumber(mine)} to ${spokenNumber(theirs)}, with ${plainName(partnerName)} against ${plainName(opponents[0])} and ${plainName(opponents[1])}`,
   };
 }
 
@@ -142,69 +143,33 @@ export function validDetail(game) {
 
 const list = (a) => (Array.isArray(a) ? a.filter(isPos) : []);
 
-/** A bid cell of the sheet: the scorecard's cell plus who really made the bid. */
-function bidCell(row, pos, hand) {
-  const c = cellOf(row, pos);
-  const by = list(hand.botBids).includes(pos) ? 'bot' : (list(hand.timeoutBids).includes(pos) ? 'timeout' : 'player');
-  return { ...c, by };
-}
-
-const BY_WORDS = { bot: ' (a bot bid for them)', timeout: ' (out of time)' };
-
-function side(row, hand, pair, names) {
-  const t = teamIndex(pair[0]);
-  const cells = pair.map((p) => bidCell(row, p, hand));
-  const took = row.took[pair[0] - 1] + row.took[pair[1] - 1];
-  const points = row.points[t];
-  return {
-    cells,
-    took,
-    points,
-    pointsLabel: signed(points),
-    set: Array.isArray(row.set) ? row.set[t] === true : points < 0,
-    spoken: `${cells.map((c, i) => `${names[i]} bid ${c.bid}${BY_WORDS[c.by] || ''}`).join(', ')}; took ${took}, ${signed(points)}`,
-  };
-}
+/** Who made a seat's bid, of a hand or a deal thrown away. */
+const bidBy = (bids, pos) => (list(bids?.botBids).includes(pos) ? 'bot' : (list(bids?.timeoutBids).includes(pos) ? 'timeout' : 'player'));
 
 /**
- * The score sheet of one game (the owner's columns):
- *   Hand | Trump | Dealer | me | partner | Took | Pts | opp | opp | Took | Pts | Score
- * @returns {{players: [{position, name}], rows: [...], final: [mine, theirs]}}
+ * One game's scorecard (state/scorecard.js, the owner's design): its model
+ * from the viewer's seat, each row with its hand's `index` (handModel), the
+ * all-zero deals thrown away before it (`redeals`, bids in the columns'
+ * order) and who made each bid (`by`).
  */
 export function sheetModel(game) {
-  const order = seatOrder(game.position);
-  const players = order.map((position) => ({ position, name: nameOf(game, position) }));
-  const plain = players.map((p) => plainName(p.name));
-  const mineT = teamIndex(order[0]);
-  const rows = handsOf(game).map(({ row, hand }, index) => {
-    const label = { ...handLabel(row.handSize, row.trump), suit: SUITS[row.trump?.suit] ? row.trump.suit : '' };
-    const dealerName = plainName(nameOf(game, row.dealer));
-    const mine = side(row, hand, [order[0], order[1]], [plain[0], plain[1]]);
-    const theirs = side(row, hand, [order[2], order[3]], [plain[2], plain[3]]);
-    const score = [row.scores[mineT], row.scores[1 - mineT]];
-    const redeals = (Array.isArray(hand.redeals) ? hand.redeals : [])
-      .filter((r) => Array.isArray(r?.bids) && r.bids.length === 4)
-      .map((r) => ({
-        cells: order.map((p) => ({
-          bid: String(r.bids[p - 1]),
-          by: list(r.botBids).includes(p) ? 'bot' : (list(r.timeoutBids).includes(p) ? 'timeout' : 'player'),
-        })),
-      }));
-    return {
-      index,
-      handNo: row.handNo,
-      size: row.handSize,
-      trump: label,
-      dealerName,
-      mine,
-      theirs,
-      score,
-      redeals,
-      spoken: `${label.spoken}. Dealer ${dealerName}. ${mine.spoken}. ${theirs.spoken}. Score ${score[0]} to ${score[1]}.`,
-    };
+  const entries = handsOf(game);
+  const handFor = (handNo) => entries.find((e) => e.row.handNo === handNo)?.hand;
+  const card = buildScorecard({
+    rows: entries.map((e) => e.row),
+    me: isPos(game.position) ? game.position : null,
+    name: (pos) => nameOf(game, pos),
+    by: (row, pos) => bidBy(handFor(row.handNo), pos),
   });
-  const last = rows[rows.length - 1];
-  return { players, rows, final: last ? last.score : [game.scores[mineT], game.scores[1 - mineT]] };
+  const rows = card.rows.map((r, index) => {
+    const raw = handFor(r.handNo).redeals;
+    const redeals = (Array.isArray(raw) ? raw : [])
+      .filter((d) => Array.isArray(d?.bids) && d.bids.length === 4)
+      .map((d) => ({ cells: card.players.map((p) => ({ bid: String(d.bids[p.position - 1]), by: bidBy(d, p.position) })) }));
+    const first = redeals.length ? ` Redealt ${redeals.length === 1 ? 'once' : `${redeals.length} times`} first.` : '';
+    return { ...r, index, redeals, spoken: `${r.spoken}${first}` };
+  });
+  return { ...card, rows };
 }
 
 /**
@@ -212,7 +177,7 @@ export function sheetModel(game) {
  * @param {Object} game - gameDetailResponse.game
  * @param {number} index - the hand's index among the sheet's rows
  * @returns {null | {index, count, handNo, size, trump, trumpCard, dealerName,
- *   players: [{position, name, bid, by, took, fault, dealt: face[]}],
+ *   players: [{position, name, bid, by, took, fault, bore, boreSet, dealt: face[], spoken}],
  *   tricks: [{no, cells: [{position, face, led, won, auto}], note, spoken}], faults: string[]}}
  */
 export function handModel(game, index) {
@@ -248,7 +213,9 @@ export function handModel(game, index) {
     };
   });
   const players = order.map((p) => {
-    const c = bidCell(row, p, hand);
+    const c = { ...cellOf(row, p), by: bidBy(hand, p) };
+    const dealt = sortHand(hand.tricks.map((t) => t.cards[p - 1]), trump).map(cardFace);
+    const bidWord = `${c.bore ? boreWords(c.bid) : c.bid}${BY_WORDS[c.by] || ''}`;
     return {
       position: p,
       name: nameOf(game, p),
@@ -258,7 +225,8 @@ export function handModel(game, index) {
       fault: c.fault,
       bore: c.bore,
       boreSet: c.boreSet,
-      dealt: sortHand(hand.tricks.map((t) => t.cards[p - 1]), trump).map(cardFace),
+      dealt,
+      spoken: `${plainName(nameOf(game, p))}: bid ${bidWord}, took ${row.took[p - 1]}${c.boreSet ? ', set' : c.fault ? ', at fault' : ''}. Dealt ${dealt.map((f) => f.spoken).join(', ')}.`,
     };
   });
   return {

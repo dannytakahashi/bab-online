@@ -1,10 +1,11 @@
 /**
  * The hand history viewer's models (owner 2026-11-28): the list row, the
- * score sheet in the owner's column order, and a hand trick by trick, all
+ * scorecard (state/scorecard.js), and a hand trick by trick, all
  * from the viewer's own seat.
  */
 import { describe, it, expect } from 'vitest';
 import { cardFace, sortHand, seatOrder, listRow, sheetModel, handModel, validGame, validDetail, dateLabel } from './gameHistory.js';
+import { buildScorecard } from './scorecard.js';
 import { historyGame, historyRow } from '../testing/historyGame.js';
 
 const C = (rank, suit) => ({ rank, suit });
@@ -41,10 +42,10 @@ describe('the viewer\'s seats', () => {
 describe('the list row', () => {
   it('reads the result from the viewer\'s team', () => {
     const r = listRow(historyRow(), { locale: 'en-US' });
-    expect(r).toMatchObject({ gameId: 'g-1', result: 'won', resultLabel: 'Won', mine: 31, theirs: -30, partner: 'dee', opponents: ['cy', 'al'] });
+    expect(r).toMatchObject({ gameId: 'g-1', result: 'won', resultLabel: 'Won', letters: ['b', 'a'], mine: 31, theirs: -30, partner: 'dee', opponents: ['cy', 'al'] });
     expect(r.date).toBe(dateLabel(Date.UTC(2026, 10, 27, 20, 0), 'en-US'));
-    expect(r.spoken).toContain('Won 31 to -30, with dee against cy and al');
-    expect(listRow(historyRow({ position: 1 }))).toMatchObject({ result: 'lost', mine: -30, theirs: 31, partner: 'cy', opponents: ['bo', 'dee'] });
+    expect(r.spoken).toContain('Won 31 to minus 30, with dee against cy and al');
+    expect(listRow(historyRow({ position: 1 }))).toMatchObject({ result: 'lost', letters: ['a', 'b'], mine: -30, theirs: 31, partner: 'cy', opponents: ['bo', 'dee'] });
     expect(listRow(historyRow({ scores: [40, 40] })).result).toBe('tied');
   });
 
@@ -54,38 +55,38 @@ describe('the list row', () => {
   });
 });
 
-describe('the score sheet', () => {
+describe('the scorecard', () => {
   const m = sheetModel(historyGame());
 
-  it('has the owner\'s columns: my team\'s two bids, tricks and points, then the opponents\', then the game score', () => {
-    expect(m.players.map((p) => p.name)).toEqual(['bo', 'dee', 'cy', 'al']);
-    const [h1, h2] = m.rows;
-    expect(h1).toMatchObject({ handNo: 6, size: 2, dealerName: 'al', score: [11, -20] });
-    expect(h1.trump).toMatchObject({ symbol: '♠', red: false });
-    expect(h1.mine.cells.map((c) => c.bid)).toEqual(['1', '0']);
-    expect(h1.mine).toMatchObject({ took: 1, points: 11, pointsLabel: '+11', set: false });
-    expect(h1.theirs.cells.map((c) => c.bid)).toEqual(['1', '1']);
-    expect(h1.theirs).toMatchObject({ took: 1, points: -20, pointsLabel: '−20', set: true });
-    // cy is the player at fault
-    expect(h1.theirs.cells.map((c) => c.fault)).toEqual([true, false]);
-    expect(h2).toMatchObject({ handNo: 7, size: 1, dealerName: 'bo', score: [11, 0] });
-    expect(h2.trump).toMatchObject({ symbol: 'HI', joker: true });
-    expect(m.final).toEqual([11, 0]);
+  it('is the results screen\'s card for the same rows, seen from the viewer\'s seat', () => {
+    const g = historyGame();
+    const card = buildScorecard({ rows: g.scorecard, me: 2, name: (p) => g.names[p - 1] });
+    expect(m.players).toEqual(card.players);
+    expect(m.groups).toEqual(card.groups);
+    expect(m.scores).toEqual(card.scores);
+    expect(m.rows.map((r) => r.scores)).toEqual(card.rows.map((r) => r.scores));
+    expect(m.rows.map((r) => r.cells.map(({ by, ...c }) => c))).toEqual(card.rows.map((r) => r.cells));
+    expect(m.rows.map((r) => [r.index, r.handNo, r.hand.size, r.dealerName])).toEqual([[0, 6, 2, 'al'], [1, 7, 1, 'bo']]);
   });
 
-  it('marks a bore, a bid a bot made and the bid clock\'s', () => {
+  it('keeps each pair\'s names and colour from every seat', () => {
+    const seen = [1, 2, 3, 4, null].map((position) => sheetModel(historyGame({ position })).groups.map((g) => `${g.label} ${g.letter}`));
+    expect(seen).toEqual([
+      ['al & cy a', 'bo & dee b'], ['bo & dee b', 'cy & al a'], ['cy & al a', 'dee & bo b'], ['dee & bo b', 'al & cy a'], ['al & cy a', 'bo & dee b'],
+    ]);
+  });
+
+  it('marks a bore, a bid a bot made and the bid clock\'s, drawn and spoken', () => {
     const [h1, h2] = m.rows;
-    expect(h2.theirs.cells.map((c) => [c.bid, c.bore, c.by])).toEqual([['0', false, 'bot'], ['B', true, 'player']]);
+    expect(h2.cells.map((c) => [c.bid, c.bore, c.by])).toEqual([['0', false, 'player'], ['0', false, 'player'], ['0', false, 'bot'], ['B', true, 'player']]);
     expect(h1.redeals).toEqual([{ cells: [{ bid: '0', by: 'player' }, { bid: '0', by: 'timeout' }, { bid: '0', by: 'player' }, { bid: '0', by: 'player' }] }]);
     expect(h2.redeals).toEqual([]);
-    expect(h2.spoken).toContain('cy bid 0 (a bot bid for them)');
-  });
-
-  it('seen from the other team the same hand is theirs', () => {
-    const other = sheetModel(historyGame({ position: 1 }));
-    expect(other.players.map((p) => p.name)).toEqual(['al', 'cy', 'bo', 'dee']);
-    expect(other.rows[0].mine).toMatchObject({ took: 1, points: -20, set: true });
-    expect(other.rows[0].score).toEqual([-20, 11]);
+    expect(h1.spoken).toBe('Hand 2, spades. Dealer al. bo bid 1, took 1. dee bid 0, took 0. cy bid 1, took 0, at fault. al bid 1, took 1. bo and dee 11, plus 11. cy and al minus 20, minus 20. Redealt once first.');
+    expect(h2.spoken).toContain('cy bid 0 (a bot bid for them), took 0.');
+    const twice = historyGame();
+    twice.hands[0].redeals.push({ bids: ['0', '0', '0', '0'], botBids: [1], timeoutBids: [] });
+    expect(sheetModel(twice).rows[0].spoken).toMatch(/Redealt 2 times first\.$/);
+    expect(sheetModel(twice).rows[0].redeals[1].cells.map((c) => c.by)).toEqual(['player', 'player', 'player', 'bot']);
   });
 
   it('leaves out a hand without its scorecard row or with a trick missing', () => {
@@ -125,6 +126,13 @@ describe('a hand', () => {
       ['al', '1', 1, false, ['LO★', '2♥']],
     ]);
     expect(m.faults).toEqual(['Fault: cy (bid 1, took 0)']);
+  });
+
+  it('says each seat\'s bid as the scorecard does: a bore in words, who really bid, a fault', () => {
+    expect(m.players[2].spoken).toBe('cy: bid 1, took 0, at fault. Dealt 10 of hearts, 4 of clubs.');
+    const said = handModel(historyGame(), 1).players.map((p) => p.spoken);
+    expect(said[2]).toContain('cy: bid 0 (a bot bid for them), took 0.');
+    expect(said[3]).toContain('al: bid a bore, took 1.');
   });
 
   it('a no-trump hand never says trump broken; an index past the game is nothing', () => {
