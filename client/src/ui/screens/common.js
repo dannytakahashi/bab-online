@@ -137,3 +137,11 @@ export function setButtonVariant(btn, variant) {
   for (const v of BUTTON_VARIANTS) btn.classList.remove(`kit-btn--${v}`);
   btn.classList.add(`kit-btn--${variant}`);
 }
+
+/** Make `parent`'s children exactly `nodes`, moving none that keeps its place. */
+export function syncChildren(parent, nodes) {
+  for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, i) => {
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
+  });
+}

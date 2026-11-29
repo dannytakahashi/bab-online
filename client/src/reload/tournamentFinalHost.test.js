@@ -32,7 +32,7 @@ const finished = (host = 'me') => ({
   winners: ['me'],
   cutForABuck: null,
 });
-const controls = () => ['tournamentReadyBtn', 'tournamentBeginBtn', 'tournamentCancelBtn'].filter((id) => document.getElementById(id));
+const controls = () => ['tournamentMainBtn', 'tournamentCancelBtn'].filter((id) => document.getElementById(id));
 
 beforeAll(async () => {
   page = await loadPage({ session: { username: 'me', sessionToken: 'tok-me' }, connected: true });
@@ -45,7 +45,7 @@ describe('the host of a finished tournament', () => {
     await tick();
     expect(page.session.screen).toBe('tournamentLobby');
     expect(document.getElementById('tournamentLobbyContainer').dataset.isCreator).toBe('true');
-    expect(document.getElementById('tournamentReturnBtn').textContent).toBe('Return to Main Room');
+    expect(document.getElementById('tournamentReturnBtn').textContent).toBe('Main Room');
     expect(controls()).toEqual([]);
     expect(document.querySelector('.rounds-picker')).toBeNull();
   });

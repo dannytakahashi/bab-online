@@ -25,7 +25,7 @@ describe('reload as a tournament host', () => {
   it('keeps the Begin and Cancel buttons', () => {
     page.socket.fire('tournamentJoined', tournamentPayload({ creator: 'me', phase: 'lobby' }));
     expect(page.session.screen).toBe('tournamentLobby');
-    expect(document.getElementById('tournamentBeginBtn')).not.toBeNull();
+    expect(document.getElementById('tournamentMainBtn').textContent).toBe('Ready');
     expect(document.getElementById('tournamentCancelBtn')).not.toBeNull();
   });
 
@@ -49,7 +49,7 @@ describe('reload as a tournament host', () => {
     });
     expect(names()).toEqual(['joiner', 'me']);
     // still the lobby's four round columns
-    expect(document.querySelectorAll('#tournamentScoreboardContainer th')).toHaveLength(2 + 4 + 1);
+    expect(document.querySelectorAll('#tournamentScoreboardContainer th')).toHaveLength(1 + 4 + 1);
     // an old server's payload (no scoreboard) leaves the table alone
     page.socket.fire('tournamentPlayerJoined', { username: 'x', players: [{ username: 'me', ready: false, isCreator: true, connected: true }] });
     expect(names()).toEqual(['joiner', 'me']);
@@ -57,7 +57,8 @@ describe('reload as a tournament host', () => {
 
   it('between rounds too', () => {
     page.socket.fire('tournamentJoined', tournamentPayload({ creator: 'me', phase: 'between_rounds' }));
-    expect(document.getElementById('tournamentBeginBtn').textContent).toBe('Begin Next Round');
+    page.socket.fire('tournamentReadyUpdate', { players: [{ username: 'me', ready: true, isCreator: true, connected: true }], allReady: true });
+    expect(document.getElementById('tournamentMainBtn').textContent).toBe('Begin Next Round');
     expect(document.getElementById('tournamentCancelBtn')).not.toBeNull();
   });
 });

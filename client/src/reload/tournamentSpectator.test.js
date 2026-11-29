@@ -32,7 +32,7 @@ describe('reload while watching a tournament lobby', () => {
     socket.fire('tournamentJoined', { ...spectatorView(), isSpectator: true });
     expect(page.session.screen).toBe('tournamentLobby');
     expect(document.getElementById('tournamentLobbyContainer')).not.toBeNull();
-    expect(document.getElementById('tournamentReadyBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).toBeNull();
     expect(sessionStorage.getItem('tournamentSpectate')).toBe('t1');
   });
 

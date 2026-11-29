@@ -496,25 +496,27 @@ describe('lobby controls keep their behaviour on the kit', () => {
     expect(name.getAttribute('style')).toMatch(/^--name-hue: \d{1,3};?$/);
   });
 
-  it('tournament host: Begin is disabled until all ready, then primary; phases hide Ready with the hidden attribute', async () => {
+  it('tournament host: the main button is Begin only once all are ready; phases hide it with the hidden attribute', async () => {
     const { setTournamentPhase } = await import('./TournamentLobby.js');
     showTournamentLobby({
       tournamentId: 't1', name: 'T', creatorUsername: 'me', phase: 'lobby', currentRound: 0, totalRounds: 4,
       players: [{ username: 'me', ready: false }], messages: [], scoreboard: [], activeGames: [],
     }, socket, 'me');
-    const begin = document.getElementById('tournamentBeginBtn');
-    expect(begin.disabled).toBe(true);
+    const begin = document.getElementById('tournamentMainBtn');
+    expect(begin.dataset.action).toBe('ready');
     updateTournamentPlayers([{ username: 'me', ready: true }, { username: 'x', ready: false, connected: false }], 'me');
+    expect(begin.dataset.action).toBe('begin');
     expect(begin.disabled).toBe(false);
     expect(begin.classList.contains('kit-btn--primary')).toBe(true);
     begin.click();
     expect(socket.emitted('beginTournament')).toHaveLength(1);
     expect(begin.disabled).toBe(true);
     setTournamentPhase('round_active');
-    expect(document.getElementById('tournamentReadyBtn').hidden).toBe(true);
-    expect(begin.hidden).toBe(true);
+    expect(document.getElementById('tournamentButtonRow').hidden).toBe(true);
     setTournamentPhase('between_rounds');
-    expect(document.getElementById('tournamentReadyBtn').hidden).toBe(false);
+    expect(document.getElementById('tournamentButtonRow').hidden).toBe(false);
+    expect(begin.textContent).toBe('Ready');
+    updateTournamentPlayers([{ username: 'me', ready: true }], 'me');
     expect(begin.textContent).toBe('Begin Next Round');
     document.getElementById('tournamentCancelBtn').click();
     // End Tournament asks first (owner 2026-11-26)

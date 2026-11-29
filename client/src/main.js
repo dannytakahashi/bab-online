@@ -67,7 +67,7 @@ import {
 import { myPicture, rememberMyPicture } from './state/myPicture.js';
 import { isStaleScopeReply, getStatsScope, scopePayload } from './state/statsScope.js';
 import { setIsAdmin } from './admin/adminApi.js';
-import { removeTournamentLobby, addTournamentChatMessage, updateTournamentPlayers, updateTournamentScoreboardUI, updateTournamentRoundIndicator, updateTournamentActiveGames, setTournamentPhase, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, configureTournamentLobby, syncTournamentCut, showTournamentFinal, setTournamentCutTalking, isTournamentCutShowing, setTournamentVoiceFull, isTournamentFinished } from './ui/screens/TournamentLobby.js';
+import { updateTournamentCards, tournamentCardsRefused, removeTournamentLobby, addTournamentChatMessage, updateTournamentPlayers, updateTournamentScoreboardUI, updateTournamentRoundIndicator, updateTournamentActiveGames, setTournamentPhase, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, configureTournamentLobby, syncTournamentCut, showTournamentFinal, setTournamentCutTalking, isTournamentCutShowing, setTournamentVoiceFull, isTournamentFinished } from './ui/screens/TournamentLobby.js';
 import { applyCutEvent, restoreCut, clearCut, getCutState, getCutTournamentId } from './ui/cut/cutStore.js';
 import { STAGE as CUT_STAGE, winnerLine as cutWinnerLine } from './state/cutForABuck.js';
 import { updatePlayerSearchResults, updatePlayerCards, playerCardsRefused } from './ui/screens/PlayerSearchPage.js';
@@ -1405,6 +1405,7 @@ function initializeApp() {
     if (failure.handler === 'playerCards') {
       console.warn('Player cards refused:', failure.type);
       playerCardsRefused();
+      tournamentCardsRefused();
       return;
     }
     // the Game history page says a refused request itself (and the usual
@@ -2645,6 +2646,7 @@ function initializeApp() {
       const mine = players.find((p) => p?.username && p.username === gameState.username);
       if (mine) rememberMyPicture(mine.username, { profilePic: mine.profilePic, customProfilePic: mine.customProfilePic ?? null });
       updatePlayerCards(players);
+      updateTournamentCards(players);
     },
     onGameHistory: (data) => updateGameHistory(data),
     onGameDetail: (data) => updateGameDetail(data),
@@ -2754,7 +2756,7 @@ function initializeApp() {
       const isSystem = data.system === true;
       // a server notice is nobody's line, so blocking a player named "System" cannot hide it
       if (!isSystem && isUserBlocked(data.username)) return;
-      addTournamentChatMessage(data.username, data.message, data.isSpectator, isSystem);
+      addTournamentChatMessage(data.username, data.message, data.isSpectator, isSystem, data.timestamp);
     },
 
     onTournamentRoundStart: (data) => {

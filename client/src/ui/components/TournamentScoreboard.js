@@ -12,9 +12,12 @@ import { el } from '../kit/index.js';
  * @param {Array} scoreboard - Sorted array of { username, totalScore, roundScores }
  * @param {number} currentRound - Current round number (0 before round 1)
  * @param {number} totalRounds - Total rounds (1 to 5, the host's pick; default 4)
+ * @param {Object} [options]
+ * @param {boolean} [options.rank] - the '#' column (the lobby's board has none)
+ * @param {string|null} [options.me] - my username: my row is marked
  * @returns {HTMLElement} Scoreboard container div
  */
-export function createTournamentScoreboard(scoreboard, currentRound, totalRounds) {
+export function createTournamentScoreboard(scoreboard, currentRound, totalRounds, { rank = true, me = null } = {}) {
   // Its look is table.css (.tournament-scoreboard, .tsb-*): tokens, tabular numerals
   const container = el('div', { className: 'tournament-scoreboard' });
 
@@ -28,10 +31,10 @@ export function createTournamentScoreboard(scoreboard, currentRound, totalRounds
   // Header
   const thead = el('thead');
   const headerRow = el('tr');
-  const headers = ['#', 'Player'];
+  const headers = [...(rank ? ['#'] : []), 'Player'];
   for (let r = 1; r <= totalRounds; r++) headers.push(`R${r}`);
   headers.push('Total');
-  headers.forEach((text, i) => headerRow.appendChild(el('th', { className: i <= 1 ? 'is-left' : '', text })));
+  headers.forEach((text) => headerRow.appendChild(el('th', { className: text === '#' ? 'is-left' : text === 'Player' ? 'is-left is-name' : '', text })));
   thead.appendChild(headerRow);
   table.appendChild(thead);
 
@@ -39,8 +42,8 @@ export function createTournamentScoreboard(scoreboard, currentRound, totalRounds
   const tbody = el('tbody');
   scoreboard.forEach((entry, index) => {
     const leader = index === 0 && currentRound > 0 ? ' is-leader' : '';
-    const row = el('tr');
-    row.appendChild(el('td', { className: `is-left tsb-rank${leader}`, text: index + 1 }));
+    const row = el('tr', { className: me && entry.username === me ? 'is-me' : '' });
+    if (rank) row.appendChild(el('td', { className: `is-left tsb-rank${leader}`, text: index + 1 }));
     row.appendChild(el('td', { className: `is-left tsb-name${leader}`, attrs: { title: entry.username }, children: [el('span', { className: 'tsb-name__text', text: entry.username })] }));
     for (let r = 0; r < totalRounds; r++) {
       const has = entry.roundScores && typeof entry.roundScores[r] === 'number';

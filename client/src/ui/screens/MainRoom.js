@@ -15,7 +15,7 @@ import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
 import { el, createButton, createPanel, openModal } from '../kit/index.js';
 import { GYB_MODE, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
 import { myPicture, onMyPictureChange } from '../../state/myPicture.js';
-import { chatLine, chatForm, appendChatLine, scrollChatToEnd, followChatOnResize, setButtonVariant, formatChatTime, isChatAtEnd } from './common.js';
+import { chatLine, chatForm, appendChatLine, scrollChatToEnd, followChatOnResize, setButtonVariant, formatChatTime, isChatAtEnd, syncChildren } from './common.js';
 import { addChatDivider, keepDividersFresh } from './chatDividers.js';
 import { showPlayerSearchPage, refreshPlayerSearchOnline } from './PlayerSearchPage.js';
 import { removeAdminPanel } from './AdminPanel.js';
@@ -256,14 +256,6 @@ function drawRow(row, model) {
   button.disabled = !!action.disabled;
   if (action.rejoin) button.dataset.rejoin = 'true';
   else delete button.dataset.rejoin;
-}
-
-/** Make `parent`'s children exactly `nodes`, moving none that keeps its place. */
-function syncChildren(parent, nodes) {
-  for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
-  nodes.forEach((node, i) => {
-    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
-  });
 }
 
 function createGroup(key, title) {

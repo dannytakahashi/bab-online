@@ -138,41 +138,30 @@
     flex-shrink: 0;
 }
 
-/* tournament: the standings, then the round's tables beside the players,
-   then the controls. The standings and the roster are as tall as they are;
-   when the window is too short for both, they share what is left (each
-   scrolls inside itself, never below --screen-min-scroller) */
-.screen--tournament .tournament-scoreboard-wrap {
-    flex: 0 1 auto;
-    min-height: var(--screen-min-scroller);
-}
-
+/* tournament: the round's tables, the players and the pairings in one
+   scroller over the main button; the scoreboard, then the chat (its other
+   rules are with the main room's, its sibling, below) */
 .tournament-roster {
     display: flex;
-    gap: var(--space-3);
-    flex: 0 1 auto;
-    min-height: var(--screen-min-scroller);
-}
-
-.tournament-roster > .screen-section {
-    flex: 1 1 0;
-    min-width: 0;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: var(--space-5);
+    flex: 1;
     min-height: 0;
-    max-height: none;
-    margin-bottom: 0;
+    overflow-y: auto;
+    /* room for the focus rings */
+    margin: calc(-1 * var(--space-1));
+    padding: var(--space-1);
 }
 
-/* a narrow window: the roster's columns stack, each as tall as it is (the
-   content column scrolls) rather than three slivers side by side */
-@media (max-width: 559px) {
-    .tournament-roster {
-        flex-direction: column;
-        flex: none;
-    }
-
-    .tournament-roster > .screen-section {
-        flex: none;
-    }
+/* the standings follow their rows, up to this share of the column: past it
+   they scroll inside themselves and the chat keeps the rest */
+.tournament-scoreboard-wrap {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 38vh;
+    isolation: isolate;
+    overflow: auto;
 }
 
 /* compact: below 1100 px wide (down to the 1024 x 668 minimum) */
@@ -199,6 +188,13 @@
             "main"
             "chat";
     }
+
+    /* never less than a few players over the button, or a few messages over
+       the composer: a shorter window scrolls the screen itself */
+    .screen--tournament {
+        grid-template-rows: auto minmax(264px, 1fr) minmax(264px, 1fr);
+        overflow-y: auto;
+    }
 }
 
 /* a window too short for the content column (the stacked layout's share of
@@ -219,12 +215,14 @@
  * one divider, the chat on the right. Past the content cap the rules run on
  * to the window's edges (clipped by the screen).
  */
+.screen--tournament,
 .screen--main-room {
     padding-block: 0;
     gap: 0;
     background: var(--surface-0);
 }
 
+.screen--tournament > .screen-header,
 .screen--main-room > .screen-header {
     position: relative;
     flex-wrap: nowrap;
@@ -233,8 +231,10 @@
     padding-block: var(--space-3);
 }
 
+.screen--tournament > .screen-header::after,
 .screen--main-room > .screen-header::after,
 .room-chat__title::after,
+.screen--tournament .chat-form::before,
 .screen--main-room .chat-form::before {
     position: absolute;
     bottom: 0;
@@ -247,24 +247,28 @@
 
 .room-chat__title::after { left: 0; }
 
+.screen--tournament .chat-form::before,
 .screen--main-room .chat-form::before {
     top: 0;
     bottom: auto;
     left: 0;
 }
 
+.screen--tournament .screen-title,
 .screen--main-room .screen-title {
     flex: none;
     font-size: var(--type-xl);
     white-space: nowrap;
 }
 
+.screen--tournament > .screen-main,
 .screen--main-room > .screen-main {
     overflow: hidden;
     margin: 0;
     padding: 0;
 }
 
+.screen--tournament > .screen-chat,
 .screen--main-room > .screen-chat {
     border-left: 1px solid var(--line-subtle);
     /* the composer's rule runs on past it, never the messages */
@@ -440,6 +444,7 @@
     font-weight: var(--weight-semibold);
 }
 
+.screen--tournament .chat-log,
 .screen--main-room .chat-log {
     position: relative;
     padding: var(--space-3) var(--space-5);
@@ -448,6 +453,7 @@
     font-size: 15px;
 }
 
+.screen--tournament .chat-line,
 .screen--main-room .chat-line {
     margin-bottom: var(--space-1);
 }
@@ -459,23 +465,27 @@
     text-align: center;
 }
 
+.screen--tournament .chat-form,
 .screen--main-room .chat-form {
     position: relative;
     margin: 0;
     padding: var(--space-3) 0 var(--space-3) var(--space-5);
 }
 
+.screen--tournament .chat-form .kit-btn,
 .screen--main-room .chat-form .kit-btn {
     font-size: var(--type-sm);
 }
 
 /* stacked (below 760 px): the chat under the rooms, a rule between them */
 @media (max-width: 759px) {
+    .screen--tournament > .screen-chat,
     .screen--main-room > .screen-chat {
         border-left: 0;
         border-top: 1px solid var(--line-subtle);
     }
 
+    .screen--tournament > .screen-header,
     .screen--main-room > .screen-header {
         gap: var(--space-3);
     }
@@ -489,14 +499,17 @@
     }
 
     .room-chat__title::after,
+    .screen--tournament .chat-form::before,
     .screen--main-room .chat-form::before {
         left: -100vw;
     }
 
+    .screen--tournament .chat-log,
     .screen--main-room .chat-log {
         padding-inline: 0;
     }
 
+    .screen--tournament .chat-form,
     .screen--main-room .chat-form {
         padding-left: 0;
     }
@@ -549,7 +562,7 @@
     flex-shrink: 0;
 }
 
-/* the tournament lobby's header end: the round, then its voice slot */
+/* the tournament lobby's header end: voice, then the host's End Tournament */
 .tournament-header-end {
     display: flex;
     align-items: center;
@@ -905,33 +918,356 @@
 
 /* ---------- Tournament lobby ---------- */
 
-.tournament-players {
-    flex-shrink: 0;
-    max-height: 180px;
-    overflow-y: auto;
-    margin-bottom: var(--space-3);
-    padding: var(--space-3);
-    text-align: left;
+/* (styles of its header, rows, scoreboard and main button; the shell is the
+   main room's, above) */
+
+.screen--tournament > .screen-header {
+    justify-content: flex-start;
 }
 
-/* the wrapper only: .tournament-scoreboard is the 18a board inside it (table.css) */
-.tournament-scoreboard-wrap {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    margin-bottom: var(--space-3);
+.tournament-heading {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.tournament-heading .screen-title {
+    margin: 0;
+    overflow: hidden;
+    color: var(--gold);
+    line-height: 1.2;
+    text-overflow: ellipsis;
+}
+
+.tournament-heading .screen-subtitle {
+    margin: 0;
+    font-size: var(--type-sm);
+}
+
+.tournament-back {
+    flex: none;
+    margin-left: calc(-1 * var(--space-2));
+    padding: 0 var(--space-2);
+    font-size: 15px;
+}
+
+.tournament-back::before {
+    content: '\2039';
+    content: '\2039' / '';
+}
+
+.tournament-end.kit-btn--danger {
+    flex: none;
+    padding: 0 var(--space-4);
+    background: transparent;
+    border-color: var(--danger-solid);
+    color: var(--danger-text);
+    font-size: var(--type-sm);
+    white-space: nowrap;
+}
+
+.tournament-end.kit-btn--danger:hover:not(:disabled) {
+    background: rgb(var(--danger-solid-rgb) / 0.18);
+}
+
+.screen--tournament > .screen-main {
+    padding: var(--space-5) var(--screen-gutter) var(--space-5) 0;
+}
+
+.tournament-roster > .room-group + .room-group {
+    margin-top: 0;
+}
+
+.tournament-games {
+    flex: 1 0 100%;
+}
+
+.tournament-games[hidden] { display: none; }
+
+.tournament-players {
+    flex: 100 1 300px;
+    min-width: 0;
+}
+
+.player-row {
+    gap: var(--space-3);
+    min-height: 64px;
+    padding-block: var(--space-2);
+}
+
+.player-row__avatar {
+    display: flex;
+    flex: none;
+    width: 40px;
+    height: 40px;
+}
+
+.player-row__avatar :is(img, .profile-btn__initial) {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+    font-size: var(--type-md);
+}
+
+.player-row__text {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+
+.player-row__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.player-row.is-me .player-row__name {
+    color: var(--primary-base);
+}
+
+.player-row__you {
+    flex: none;
+    color: var(--text-dim);
+    font-size: var(--type-sm);
+}
+
+.player-row__host {
+    flex: none;
+    align-self: center;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-sm);
+    background: rgb(var(--gold-rgb) / 0.16);
+    color: var(--gold);
+    font-size: 11px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.player-row__status {
+    flex: none;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+/* the mark: drawn at 28 px in a 44 px box (my own is a button) */
+.ready-mark {
+    position: relative;
+    display: block;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--hit-target);
+    height: var(--hit-target);
+    margin-right: calc(-1 * var(--space-2));
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: inherit;
+}
+
+button.ready-mark {
+    cursor: pointer;
+}
+
+.ready-mark::before {
+    position: absolute;
+    inset: 8px;
+    box-sizing: border-box;
+    border: 2px solid var(--text-dim);
+    border-radius: 50%;
+    content: '';
+}
+
+button.ready-mark:hover::before {
+    border-color: var(--text-primary);
+}
+
+button.ready-mark:focus-visible {
+    outline: 2px solid var(--focus-ring, var(--text-primary));
+    outline-offset: -4px;
+}
+
+.ready-mark.is-ready::before {
+    border-color: transparent;
+    background: var(--primary-base);
+}
+
+.ready-mark.is-ready::after {
+    position: absolute;
+    top: 15px;
+    left: 19px;
+    width: 5px;
+    height: 10px;
+    border: solid var(--text-on-primary);
+    border-width: 0 2.5px 2.5px 0;
+    content: '';
+    transform: rotate(45deg);
+}
+
+/* the one main button, pinned under the roster; its caption above it */
+.tournament-foot {
+    flex: none;
+    padding-top: var(--space-2);
+}
+
+.tournament-foot[hidden] { display: none; }
+
+.tournament-caption {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    min-height: 22px;
+    margin: 0 0 var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+    line-height: 1.3;
+    text-align: center;
+}
+
+.tournament-main-btn {
+    width: 100%;
+    height: 56px;
+    border-radius: var(--radius-md);
+    font-size: 17px;
+    font-weight: var(--weight-semibold);
+}
+
+.tournament-main-btn.is-begin,
+.tournament-main-btn.is-begin:hover:not(:disabled) {
+    background: var(--gold);
+}
+
+.tournament-main-btn.is-begin:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.tournament-scores {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    position: relative;
+    padding: var(--space-4) 0 var(--space-3) var(--space-5);
+}
+
+/* its rule runs to the window's edge, as the chat heading's */
+.tournament-scores::after {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: -100vw;
+    height: 1px;
+    background: var(--line-subtle);
+    content: '';
+}
+
+.tournament-scores[hidden] { display: none; }
+
+.tournament-scores__title {
+    margin: 0 0 var(--space-1);
+    color: var(--text-primary);
+    font-size: 15px;
+    font-weight: var(--weight-semibold);
+}
+
+/* the 18a board without its own well: the wrapper scrolls both ways, the
+   header row and the names stay put */
+.tournament-scoreboard-wrap .tournament-scoreboard {
+    padding: 0;
+    overflow: visible;
+    background: none;
+}
+
+.tournament-scoreboard-wrap .tsb-table :is(thead, tbody) tr {
+    border: 0;
+}
+
+.tournament-scoreboard-wrap .tsb-table th {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-raised);
+    background: var(--surface-0);
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.tournament-scoreboard-wrap .tsb-table :is(th.is-name, td.tsb-name) {
+    position: sticky;
+    left: 0;
+    padding-left: 0;
+    background: var(--surface-0);
+}
+
+.tournament-scoreboard-wrap .tsb-table th.is-name { z-index: var(--z-hud); }
+
+.tournament-scoreboard-wrap .tsb-table .tsb-total {
+    color: var(--text-primary);
+}
+
+.tournament-scoreboard-wrap .tsb-table .is-me td {
+    color: var(--primary-base);
+}
+
+@media (max-width: 759px) {
+    .screen--tournament > .screen-main {
+        padding: var(--space-3) 0;
+    }
+
+    .screen--tournament .tournament-scores {
+        padding: var(--space-2) 0;
+    }
+
+    .screen--tournament .tournament-scoreboard-wrap {
+        max-height: 92px;
+    }
+
+    .screen--tournament .rounds-picker {
+        margin-bottom: var(--space-3);
+    }
+
+    .screen--tournament .room-chat__title {
+        padding: var(--space-2) 0;
+    }
+}
+
+/* the tournament's header on two lines: Leave and the name, then voice and End */
+@media (max-width: 639px) {
+    .screen--tournament > .screen-header {
+        flex-wrap: wrap;
+        gap: var(--space-2) var(--space-3);
+    }
+
+    .tournament-heading {
+        flex-basis: calc(100% - 140px);
+    }
+
+    .tournament-header-end {
+        flex: 1 0 100%;
+    }
+
+    .rounds-picker__group .scope-control__option {
+        padding-inline: 0;
+    }
 }
 
 /* the round's pairings and "Partners so far" (ui/screens/tournamentPairings.js):
-   a roster column beside the players (the roster's height, scrolling inside
-   itself), so they never take the standings' rows */
+   beside the players in the roster, under them when it is narrow */
 .tournament-pairings {
-    overflow-y: auto;
-    padding: var(--space-3);
+    flex: 1 1 240px;
+    min-width: 0;
     text-align: left;
 }
 
 .tournament-pairings[hidden] { display: none; }
+
+.tournament-pairings .section-title {
+    margin: 0 0 var(--space-2);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: var(--weight-semibold);
+}
 
 .tournament-pairings .section-title + .tournament-pairings__list,
 .tournament-pairings .section-title + .tournament-pairings__partners {
@@ -955,26 +1291,6 @@
 .tournament-pairings__row.is-mine {
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
-}
-
-.tournament-games {
-    flex-shrink: 0;
-    max-height: 150px;
-    overflow-y: auto;
-    padding: var(--space-3);
-}
-
-.game-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) 0;
-    border-bottom: 1px solid var(--line-subtle);
-}
-
-.game-row:last-child {
-    border-bottom: none;
 }
 
 .game-row__info {
@@ -1741,18 +2057,15 @@
 
 /* ---------- Tournament lobby: the host's Rounds picker (1 to 5) ----------
    (components/RoundsPicker.js, a radio group in the scope-control look),
-   right above Begin in the lobby phase */
+   on top of the left column in the lobby phase; the pick is neutral: the
+   main button is the one green thing */
 
 .rounds-picker {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    margin-top: var(--space-5);
+    margin-bottom: var(--space-5);
     flex-shrink: 0;
-}
-
-.rounds-picker + .screen-actions {
-    margin-top: var(--space-3);
 }
 
 .rounds-picker__label {
@@ -1774,6 +2087,12 @@
     flex: 0 0 auto;
     min-width: var(--hit-target);
     font-variant-numeric: tabular-nums;
+}
+
+.rounds-picker__group .scope-control__option[aria-checked="true"] {
+    background: var(--surface-3);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--text-primary);
 }
 
 /* ---------- The Leaderboard page's two views (components/ViewTabs.js) ---------- */

@@ -334,7 +334,7 @@ describe('table entry and exit', () => {
 
   it('a tournament spectator who watches a table and types /leave gets the lobby without player controls', async () => {
     socket.fire('tournamentJoined', { ...tournamentPayload({ creator: 'bob' }), players: [{ username: 'bob', isReady: false, isCreator: true }], isSpectator: true });
-    expect(document.getElementById('tournamentReadyBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).toBeNull();
     socket.fire('spectatorJoined', spectatorState({ gameId: 'g7' }));
     await vi.waitFor(() => expect(document.getElementById('gameFeed')).not.toBeNull());
     socket.clearEmits();
@@ -344,14 +344,14 @@ describe('table entry and exit', () => {
     // the server's reply to returnToTournament carries no isSpectator flag
     socket.fire('tournamentJoined', { ...tournamentPayload({ creator: 'bob', phase: 'round_active' }), players: [{ username: 'bob', isReady: false, isCreator: true }] });
     expect(document.getElementById('tournamentLobbyContainer')).not.toBeNull();
-    expect(document.getElementById('tournamentReadyBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).toBeNull();
 
     // leaving it forgets the spectator flag: a later real join is a player's
     socket.fire('tournamentLeft', {});
     socket.fire('mainRoomJoined', mainRoomPayload());
     expect(sessionStorage.getItem('tournamentSpectate')).toBeNull();
     socket.fire('tournamentJoined', tournamentPayload({ creator: 'bob' }));
-    expect(document.getElementById('tournamentReadyBtn')).not.toBeNull();
+    expect(document.getElementById('tournamentMainBtn')).not.toBeNull();
   });
 
   it('tournamentCancelled in the tournament lobby sends exactly one joinMainRoom', () => {
