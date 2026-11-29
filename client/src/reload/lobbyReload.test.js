@@ -22,9 +22,9 @@ const bots = [
 ];
 const me = { socketId: 'sock-1', username: 'me', ready: false };
 const statusOf = (name) => {
-  const row = [...document.querySelectorAll('#lobbyPlayersList .seat-row')]
-    .find((r) => r.querySelector('.seat-row__name')?.textContent === name);
-  return row?.querySelector('.seat-row__status');
+  const row = [...document.querySelectorAll('#lobbyPlayersList .player-row')]
+    .find((r) => r.querySelector('.player-row__name')?.textContent === name);
+  return row?.querySelector('.player-row__status');
 };
 
 beforeAll(async () => {
@@ -40,7 +40,7 @@ describe('reload in a game lobby', () => {
 
     socket.fire('lobbyCreated', { lobbyId: 'L1', name: 'My table', players: [me, ...bots], messages: [] });
     expect(page.session.screen).toBe('lobby');
-    expect(document.querySelectorAll('#lobbyPlayersList .seat-row:not(.seat-row--empty)')).toHaveLength(4);
+    expect(document.querySelectorAll('#lobbyPlayersList .player-row:not(.player-row--empty)')).toHaveLength(4);
     expect(sessionStorage.getItem('lobbyId')).toBe('L1');
   });
 
@@ -65,21 +65,21 @@ describe('reload in a game lobby', () => {
     expect(sessionStorage.getItem('lobbyId')).toBe('L2');
     expect(statusOf('bob').textContent).toBe('Reconnecting…');
     expect(statusOf('bob').classList.contains('is-reconnecting')).toBe(true);
-    expect(statusOf('me').textContent).toBe('Waiting...');
+    expect(statusOf('me')).toBeFalsy();
 
     // A ready update while held still names the seat; one without the list: nobody held
     socket.fire('playerReadyUpdate', { lobbyId: 'L2', players: [{ ...me, ready: true }, bob], reconnecting: ['bob'] });
     expect(statusOf('bob').textContent).toBe('Reconnecting…');
-    expect(statusOf('me').textContent).toBe('✓ Ready');
+    expect(document.querySelector('#lobbyPlayersList .is-me .ready-mark.is-ready')).not.toBeNull();
 
     // bob's new socket takes the seat back
     socket.fire('lobbyPlayerJoined', { lobbyId: 'L2', players: [me, { ...bob, socketId: 'sock-bob2' }], newPlayer: { socketId: 'sock-bob2', username: 'bob', ready: false } });
-    expect(statusOf('bob').textContent).toBe('Waiting...');
+    expect(statusOf('bob')).toBeFalsy();
 
     socket.fire('playerReadyUpdate', { lobbyId: 'L2', players: [me, bob], reconnecting: ['bob'] });
     expect(statusOf('bob').textContent).toBe('Reconnecting…');
     socket.fire('playerReadyUpdate', { lobbyId: 'L2', players: [me, bob] });
-    expect(statusOf('bob').textContent).toBe('Waiting...');
+    expect(statusOf('bob')).toBeFalsy();
 
     // The grace ran out: bob left
     socket.fire('playerReadyUpdate', { lobbyId: 'L2', players: [me, bob], reconnecting: ['bob'] });

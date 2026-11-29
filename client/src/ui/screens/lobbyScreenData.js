@@ -33,6 +33,7 @@ export function lobbyScreenData(data, isBlocked = () => false) {
   for (const key of LOBBY_STATE_KEYS) out[key] = data[key];
   // the lobby's game mode ('gyb': Get Your Bid, three seats; absent: the base game)
   out.mode = data.mode;
+  out.name = data.name;
   out.messages = (data.messages || []).filter(m => !isBlocked(m.username));
   return out;
 }

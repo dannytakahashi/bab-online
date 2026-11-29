@@ -133,11 +133,6 @@
     justify-content: flex-start;
 }
 
-/* game lobby: the seats, then Ready / Add Bot / Leave */
-.screen--lobby .seat-list {
-    flex-shrink: 0;
-}
-
 /* tournament: the round's tables, the players and the pairings in one
    scroller over the main button; the scoreboard, then the chat (its other
    rules are with the main room's, its sibling, below) */
@@ -191,6 +186,7 @@
 
     /* never less than a few players over the button, or a few messages over
        the composer: a shorter window scrolls the screen itself */
+    .screen--lobby,
     .screen--tournament {
         grid-template-rows: auto minmax(264px, 1fr) minmax(264px, 1fr);
         overflow-y: auto;
@@ -215,6 +211,7 @@
  * one divider, the chat on the right. Past the content cap the rules run on
  * to the window's edges (clipped by the screen).
  */
+.screen--lobby,
 .screen--tournament,
 .screen--main-room {
     padding-block: 0;
@@ -222,6 +219,7 @@
     background: var(--surface-0);
 }
 
+.screen--lobby > .screen-header,
 .screen--tournament > .screen-header,
 .screen--main-room > .screen-header {
     position: relative;
@@ -231,9 +229,11 @@
     padding-block: var(--space-3);
 }
 
+.screen--lobby > .screen-header::after,
 .screen--tournament > .screen-header::after,
 .screen--main-room > .screen-header::after,
 .room-chat__title::after,
+.screen--lobby .chat-form::before,
 .screen--tournament .chat-form::before,
 .screen--main-room .chat-form::before {
     position: absolute;
@@ -247,6 +247,7 @@
 
 .room-chat__title::after { left: 0; }
 
+.screen--lobby .chat-form::before,
 .screen--tournament .chat-form::before,
 .screen--main-room .chat-form::before {
     top: 0;
@@ -254,6 +255,7 @@
     left: 0;
 }
 
+.screen--lobby .screen-title,
 .screen--tournament .screen-title,
 .screen--main-room .screen-title {
     flex: none;
@@ -261,6 +263,7 @@
     white-space: nowrap;
 }
 
+.screen--lobby > .screen-main,
 .screen--tournament > .screen-main,
 .screen--main-room > .screen-main {
     overflow: hidden;
@@ -268,6 +271,7 @@
     padding: 0;
 }
 
+.screen--lobby > .screen-chat,
 .screen--tournament > .screen-chat,
 .screen--main-room > .screen-chat {
     border-left: 1px solid var(--line-subtle);
@@ -444,6 +448,7 @@
     font-weight: var(--weight-semibold);
 }
 
+.screen--lobby .chat-log,
 .screen--tournament .chat-log,
 .screen--main-room .chat-log {
     position: relative;
@@ -453,6 +458,7 @@
     font-size: 15px;
 }
 
+.screen--lobby .chat-line,
 .screen--tournament .chat-line,
 .screen--main-room .chat-line {
     margin-bottom: var(--space-1);
@@ -465,6 +471,7 @@
     text-align: center;
 }
 
+.screen--lobby .chat-form,
 .screen--tournament .chat-form,
 .screen--main-room .chat-form {
     position: relative;
@@ -472,6 +479,7 @@
     padding: var(--space-3) 0 var(--space-3) var(--space-5);
 }
 
+.screen--lobby .chat-form .kit-btn,
 .screen--tournament .chat-form .kit-btn,
 .screen--main-room .chat-form .kit-btn {
     font-size: var(--type-sm);
@@ -479,12 +487,14 @@
 
 /* stacked (below 760 px): the chat under the rooms, a rule between them */
 @media (max-width: 759px) {
+    .screen--lobby > .screen-chat,
     .screen--tournament > .screen-chat,
     .screen--main-room > .screen-chat {
         border-left: 0;
         border-top: 1px solid var(--line-subtle);
     }
 
+    .screen--lobby > .screen-header,
     .screen--tournament > .screen-header,
     .screen--main-room > .screen-header {
         gap: var(--space-3);
@@ -499,16 +509,19 @@
     }
 
     .room-chat__title::after,
+    .screen--lobby .chat-form::before,
     .screen--tournament .chat-form::before,
     .screen--main-room .chat-form::before {
         left: -100vw;
     }
 
+    .screen--lobby .chat-log,
     .screen--tournament .chat-log,
     .screen--main-room .chat-log {
         padding-inline: 0;
     }
 
+    .screen--lobby .chat-form,
     .screen--tournament .chat-form,
     .screen--main-room .chat-form {
         padding-left: 0;
@@ -769,151 +782,108 @@
 .mode-pick__name { font-size: var(--type-lg); font-weight: var(--weight-bold); }
 .mode-pick__blurb { color: var(--text-secondary); font-size: var(--type-sm); }
 
-/* a Get Your Bid lobby: the mode above its seats (GameLobby) */
-.lobby-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
-.lobby-mode__blurb { color: var(--text-secondary); font-size: var(--type-sm); }
+/* ---------- Game lobby ----------
+   (its header, rows and main button are the tournament lobby's, below) */
 
-/* ---------- Game lobby: the four seats ---------- */
-
-.seat-list {
-    margin-bottom: var(--space-5);
-    text-align: left;
-}
-
-.seat-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--hit-target);
-    border-bottom: 1px solid var(--line-subtle);
-}
-
-.seat-row:last-child {
-    border-bottom: none;
-}
-
-.seat-row__name {
+/* one column: the players, then the settings, each as wide as the list */
+.lobby-roster > * {
+    flex: 1 0 100%;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text-primary);
+    box-sizing: border-box;
 }
 
-.seat-row__name.is-bot {
+.player-row__name.is-bot {
     color: var(--text-secondary);
 }
 
-.seat-row__name.is-host {
-    color: var(--warning);
-}
-
-.seat-row--empty .seat-row__name {
+.player-row--empty .player-row__name {
     color: var(--text-dim);
-    font-style: italic;
+    font-size: 15px;
 }
 
-.seat-row__side {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-shrink: 0;
-    white-space: nowrap;
+.player-row--empty .player-row__avatar {
+    box-sizing: border-box;
+    border: 1px dashed var(--line-strong);
+    border-radius: 50%;
 }
 
-.seat-row__status {
+.player-row--expected .player-row__name {
     color: var(--text-secondary);
-    font-size: var(--type-sm);
 }
 
-.seat-row__status.is-ready {
-    color: var(--success);
-}
-
-/* a seat the server holds while its player reloads / reconnects */
-.seat-row__status.is-reconnecting {
+/* a seat the server holds while its player reloads / reconnects, or is not
+   back from the last game */
+.player-row__status.is-reconnecting {
     color: var(--warning);
     font-style: italic;
-}
-
-/* play again: the last game's players whose place is kept ("Not back
-   yet": a held row, or an older-app player's saved place), and the host's
-   "Don't wait" */
-.seat-list__expected {
-    margin-top: var(--space-2);
-}
-
-.seat-row--expected .seat-row__name {
-    color: var(--text-secondary);
-}
-
-.seat-release {
-    flex-shrink: 0;
 }
 
 /* a family lobby of more than 4: Playing / Will watch / Sitting out */
-.seat-row__role {
-    color: var(--text-dim);
-    font-size: var(--type-xs);
-    font-weight: var(--weight-semibold);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+.player-row__role {
+    flex: none;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
 }
 
-.seat-row__role.is-playing {
+.player-row__role.is-playing {
     color: var(--success);
 }
 
-/* the family lobby's voice line: who watches, and that they can talk */
-.lobby-voice-settings {
-    flex-shrink: 0;
-    margin-bottom: var(--space-5);
-    text-align: left;
-}
-
-.lobby-voice-settings[hidden] { display: none; }
-
-.lobby-voice-hint {
-    margin: 0;
-    color: var(--text-secondary);
-    font-size: var(--type-xs);
-}
-
-/* the host's "Rotate partners" switch (read-only for everyone else) */
-.lobby-rotate {
-    flex-shrink: 0;
-    margin-bottom: var(--space-5);
-    text-align: left;
-}
-
-.lobby-rotate[hidden] { display: none; }
-
-.lobby-rotate .kit-switch.is-readonly:disabled {
-    cursor: default;
-    opacity: 1;
-}
-
-.lobby-rotate-hint {
-    margin: 0;
-    color: var(--text-secondary);
-    font-size: var(--type-xs);
-}
-
-.seat-row--compact {
-    min-height: 32px;
-    font-size: var(--type-sm);
+.seat-release {
+    flex: none;
 }
 
 /* the remove-bot button: drawn at 32 px, its hit target stays 44 px */
 .seat-remove {
     --icon-btn-size: 32px;
+    flex: none;
     color: var(--danger-text);
 }
 
-.seat-remove-spacer {
-    display: inline-block;
-    width: 32px;
+/* Add Bot, the list's last row */
+.player-row-add {
+    min-height: 56px;
+    padding: var(--space-1) var(--space-4);
+}
+
+.player-row-add[hidden],
+.lobby-expected[hidden],
+.lobby-settings[hidden],
+.lobby-settings > [hidden] { display: none; }
+
+.lobby-add-bot {
+    flex: 1;
+    justify-content: flex-start;
+    padding: 0 var(--space-2);
+    font-size: 15px;
+}
+
+.lobby-expected {
+    margin-top: var(--space-4);
+}
+
+/* what the lobby is set to, under the players */
+.lobby-settings > * {
+    padding: var(--space-3) var(--space-4);
+}
+
+.lobby-settings > :not([hidden]) ~ :not([hidden]) {
+    border-top: 1px solid var(--line-subtle);
+}
+
+.lobby-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+.lobby-mode__blurb,
+.lobby-voice-hint,
+.lobby-rotate-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+.lobby-rotate .kit-switch.is-readonly:disabled {
+    cursor: default;
+    opacity: 1;
 }
 
 /* ---------- Tournament lobby ---------- */
@@ -921,6 +891,7 @@
 /* (styles of its header, rows, scoreboard and main button; the shell is the
    main room's, above) */
 
+.screen--lobby > .screen-header,
 .screen--tournament > .screen-header {
     justify-content: flex-start;
 }
@@ -969,6 +940,7 @@
     background: rgb(var(--danger-solid-rgb) / 0.18);
 }
 
+.screen--lobby > .screen-main,
 .screen--tournament > .screen-main {
     padding: var(--space-5) var(--screen-gutter) var(--space-5) 0;
 }
@@ -1211,6 +1183,7 @@ button.ready-mark:focus-visible {
 }
 
 @media (max-width: 759px) {
+    .screen--lobby > .screen-main,
     .screen--tournament > .screen-main {
         padding: var(--space-3) 0;
     }
@@ -1227,6 +1200,7 @@ button.ready-mark:focus-visible {
         margin-bottom: var(--space-3);
     }
 
+    .screen--lobby .room-chat__title,
     .screen--tournament .room-chat__title {
         padding: var(--space-2) 0;
     }

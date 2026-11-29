@@ -354,7 +354,7 @@ function familyLobby() {
   }, socket, 'me');
   const root = document.getElementById('gameLobbyContainer');
   // every member has a row (no "empty slot" rows past the table's 4)
-  expect(root.querySelectorAll('#lobbyPlayersList .seat-row')).toHaveLength(8);
+  expect(root.querySelectorAll('#lobbyPlayersList .player-row')).toHaveLength(8);
   return root;
 }
 
@@ -368,8 +368,8 @@ function tournament() {
 
 const SCREENS = {
   'main room': { open: mainRoom, chatId: 'mainRoomChatMessages', inputId: 'mainRoomChatInput', chatLabel: 'Chat', mainLabel: 'Game lobbies', mainIds: ['mainRoomLobbyList'] },
-  'game lobby': { open: lobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Seats', mainIds: ['lobbyPlayersList', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
-  'family lobby of 8': { open: familyLobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Seats', mainIds: ['lobbyPlayersList', 'lobbyVoiceSettings', 'lobbyVoiceHint', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
+  'game lobby': { open: lobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Players', mainIds: ['lobbyPlayersList', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
+  'family lobby of 8': { open: familyLobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Players', mainIds: ['lobbyPlayersList', 'lobbyVoiceSettings', 'lobbyVoiceHint', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
   tournament: { open: tournament, chatId: 'tournamentChatArea', inputId: 'tournamentChatInput', chatLabel: 'Scoreboard and chat', mainLabel: 'Players', mainIds: ['tournamentActiveGames', 'tournamentPlayersList', 'tournamentButtonRow', 'tournamentMainBtn'] },
 };
 

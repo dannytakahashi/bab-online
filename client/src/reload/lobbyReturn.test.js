@@ -91,7 +91,7 @@ function lobbyReturn({ gameId = 'g1', position = 1, ...rest } = {}) {
 const modal = () => document.getElementById('finalScoreOverlay');
 const returnButton = () => document.querySelector('#finalScoreOverlay .kit-modal__actions button');
 const toasts = () => [...document.querySelectorAll('.kit-toast')].map((t) => t.textContent);
-const rowOf = (name) => [...document.querySelectorAll('#lobbyPlayersList .seat-row')].find((r) => r.querySelector('.seat-row__name')?.title === name);
+const rowOf = (name) => [...document.querySelectorAll('#lobbyPlayersList .player-row')].find((r) => r.querySelector('.player-row__name')?.title === name);
 const chatLines = () => [...document.querySelectorAll('#lobbyChatArea .chat-line, #lobbyChatArea > *')].map((l) => l.textContent);
 
 beforeEach(async () => {
@@ -140,7 +140,7 @@ describe('a seat at a lobby-born game: the score screen stays, Return lands in t
     expect(modal()).toBeNull();
     expect(document.getElementById('gameLobbyContainer')).not.toBeNull();
     expect(rowOf('dan')).toBeDefined();
-    expect(rowOf('ann').querySelector('.seat-row__status').textContent).toBe('✓ Ready');
+    expect(rowOf('ann').querySelector('.ready-mark.is-ready')).not.toBeNull();
     const chat = chatLines().join(' | ');
     expect(chat).toMatch(/gg/);
     expect(chat).toMatch(/again\?/);
@@ -167,7 +167,7 @@ describe('a seat at a lobby-born game: the score screen stays, Return lands in t
     socket.fire('lobbyCreated', { ...lobby({ names: ['me', 'ann', 'bob', 'cat', 'dan'], ready: ['ann', 'bob'] }), name: 'Family', messages: [] });
     expect(page.session.screen).toBe('lobby');
     expect(page.session.pendingLobbyRejoin).toBeNull();
-    expect(rowOf('bob').querySelector('.seat-row__status').textContent).toBe('✓ Ready');
+    expect(rowOf('bob').querySelector('.ready-mark.is-ready')).not.toBeNull();
     expect(page.voice.initialize).not.toHaveBeenCalled();
     expect(document.querySelector('#lobbyVoiceSlot #voice-mute-btn')).not.toBeNull();
 
@@ -291,8 +291,8 @@ describe('a seat at a lobby-born game: the score screen stays, Return lands in t
     socket.fire('gameEnd', gameEnd());
     socket.fire('lobbyReturn', lobbyReturn({ returning: ['cat'], expected: ['grandma'] }));
     returnButton().click();
-    expect(rowOf('cat').querySelector('.seat-row__status').textContent).toBe('Not back yet');
-    expect(document.querySelectorAll('.seat-row--expected')).toHaveLength(1);
+    expect(rowOf('cat').querySelector('.player-row__status').textContent).toBe('Not back yet');
+    expect(document.querySelectorAll('.player-row--expected')).toHaveLength(1);
     rowOf('cat').querySelector('[data-release-hold]').click();
     expect(socket.emitted('releaseLobbyHold')).toEqual([{ username: 'cat' }]);
   });

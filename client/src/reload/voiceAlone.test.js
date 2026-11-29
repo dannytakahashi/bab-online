@@ -82,7 +82,7 @@ describe('a lobby', () => {
     expect(page.voice.active).toBe(false);
     expect(muteButton()).toBeNull();
     // the header is the ready count only
-    expect(document.querySelector('#lobbyPlayersList .section-label').textContent).toBe('Ready 3/4');
+    expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 3/4');
   });
 
   it('a second human joining starts it, muted with no microphone asked; leaving the lobby stops it', async () => {

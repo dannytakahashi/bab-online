@@ -15,12 +15,11 @@ import { el, createButton, createPanel, openModal } from '../kit/index.js';
 import { createTournamentScoreboard } from '../components/TournamentScoreboard.js';
 import { chatLine, chatForm, setButtonVariant, appendChatLine, scrollChatToEnd, followChatOnResize, isChatAtEnd, formatChatTime, syncChildren } from './common.js';
 import { addChatDivider, keepDividersFresh } from './chatDividers.js';
-import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
+import { startPictures, stopPictures, wantPictures, createPlayerRow, syncPart, syncMark } from './lobbyRows.js';
 import { SLOT, tournamentSlot, myMark, rowStatus, withMyReady, isReadyPhase } from '../../state/tournamentSlot.js';
 import { LOBBY_VOICE_SLOT_ID } from './GameLobby.js';
 import { renderPairings } from './tournamentPairings.js';
 import { createRoundsPicker, isRoundCount, roundsLabel, DEFAULT_ROUNDS } from '../components/RoundsPicker.js';
-import { PLAYER_CARDS_MAX, PLAYER_CARDS_DEBOUNCE_MS, PLAYER_CARDS_RETRY_MS } from './PlayerSearchPage.js';
 import { createCutView } from '../cut/CutForABuck.js';
 import { getCutState } from '../cut/cutStore.js';
 import { STAGE as CUT_STAGE } from '../../state/cutForABuck.js';
@@ -293,6 +292,7 @@ export function showTournamentLobby(data, socket, username) {
   removeTournamentLobby();
 
   currentTournamentId = data.tournamentId;
+  startPictures(socket);
   lobbySocket = socket;
   lobbyUsername = username;
   lobbyPlayers = data.players || [];
@@ -561,129 +561,7 @@ function colorFor(username) {
   return tournamentUserColors[username];
 }
 
-// ---------- the members' pictures (c2s playerCards, as the Players page) ----------
-
-/** username -> {profilePic, customProfilePic}; kept, so a redraw shows them at once. */
-const pictures = new Map();
-/** The names asked for since the lobby was drawn (each once), and answered. */
-let picturesAsked = new Set();
-let picturesRetried = false;
-let picturesTimer = null;
-
-function askForPictures(delay = PLAYER_CARDS_DEBOUNCE_MS) {
-  if (picturesTimer) return;
-  picturesTimer = setTimeout(() => {
-    picturesTimer = null;
-    if (!lobbySocket) return;
-    const names = lobbyPlayers.map((p) => p.username).filter((u) => u && !picturesAsked.has(u));
-    for (let i = 0; i < names.length; i += PLAYER_CARDS_MAX) {
-      const usernames = names.slice(i, i + PLAYER_CARDS_MAX);
-      usernames.forEach((u) => picturesAsked.add(u));
-      lobbySocket.emit('playerCards', { usernames });
-    }
-  }, delay);
-}
-
-/** A playerCardsResponse (main.js): the lobby's rows get their pictures in place. */
-export function updateTournamentCards(players) {
-  if (!Array.isArray(players) || !lobbySocket) return;
-  for (const p of players) {
-    if (typeof p?.username === 'string' && p.username) pictures.set(p.username, { profilePic: p.profilePic, customProfilePic: p.customProfilePic ?? null });
-  }
-  for (const row of document.querySelectorAll('#tournamentPlayersList .player-row')) drawPicture(row);
-}
-
-/** A playerCards refused (the rate limit): the missing names once more after the server's window. */
-export function tournamentCardsRefused() {
-  if (!lobbySocket || picturesRetried) return;
-  picturesRetried = true;
-  clearTimeout(picturesTimer);
-  picturesTimer = null;
-  picturesAsked = new Set([...picturesAsked].filter((u) => pictures.has(u)));
-  askForPictures(PLAYER_CARDS_RETRY_MS);
-}
-
-/** A row's picture once known, else the initial. */
-function drawPicture(row) {
-  const slot = row.querySelector('.player-row__avatar');
-  const { username } = row.dataset;
-  const pic = pictures.get(username);
-  if (!pic) {
-    if (!slot.firstChild) slot.appendChild(el('span', { className: 'profile-btn__initial', text: [...username][0]?.toUpperCase() || '' }));
-    return;
-  }
-  let img = slot.querySelector('img');
-  if (!img) {
-    img = el('img', { attrs: { alt: '' } });
-    slot.replaceChildren(img);
-  }
-  applyAvatarImg(img, profileAvatarSrc(pic, 'assets/default_avatar.png'), { lazy: true, fallback: 'assets/default_avatar.png' });
-}
-
 // ---------- the players ----------
-
-function createPlayerRow(username) {
-  const mine = !!username && username === lobbyUsername && !lobbySpectator;
-  const row = el('li', {
-    className: `room-row player-row${mine ? ' is-me' : ''}`,
-    dataset: { username },
-    children: [
-      el('span', { className: 'player-row__avatar', attrs: { 'aria-hidden': 'true' } }),
-      el('div', {
-        className: 'room-row__text player-row__text',
-        children: [
-          el('span', { className: 'room-row__name player-row__name', attrs: { title: username }, text: username }),
-          ...(mine ? [el('span', { className: 'player-row__you', text: '(you)' })] : []),
-        ],
-      }),
-    ],
-  });
-  drawPicture(row);
-  return row;
-}
-
-/** Add, change or remove one optional part of a row in place. */
-function syncPart(parent, selector, value, create, before = null) {
-  let node = parent.querySelector(selector);
-  if (value == null) {
-    node?.remove();
-    return;
-  }
-  if (!node) {
-    node = create();
-    parent.insertBefore(node, before);
-  }
-  if (node.textContent !== value) node.textContent = value;
-}
-
-/** A row's ready mark: my own a button where the slot allows, everyone else's status only. */
-function syncMark(row, ready, mark) {
-  let node = row.querySelector('.ready-mark');
-  if (!isReadyPhase(currentPhase)) {
-    node?.remove();
-    return;
-  }
-  const tag = mark ? 'BUTTON' : 'SPAN';
-  if (node && node.tagName !== tag) {
-    node.remove();
-    node = null;
-  }
-  if (!node) {
-    node = el(mark ? 'button' : 'span', { className: 'ready-mark', attrs: mark ? { type: 'button', id: 'tournamentMyReady' } : {} });
-    if (mark) node.addEventListener('click', () => setMyReady(!isPlayerReady));
-    else node.appendChild(el('span', { className: 'visually-hidden' }));
-    row.appendChild(node);
-  }
-  node.classList.toggle('is-ready', ready);
-  if (mark) {
-    node.setAttribute('aria-label', mark.label);
-    node.setAttribute('aria-pressed', String(mark.pressed));
-    node.title = mark.hint;
-  } else {
-    const word = ready ? 'Ready' : 'Not ready';
-    if (node.textContent !== word) node.firstChild.textContent = word;
-  }
-}
 
 /**
  * The players, in place: a row still there keeps its element, so an update
@@ -701,15 +579,21 @@ function drawPlayers() {
   // my own row as I see it, everyone else's as the server last sent it
   const players = lobbySpectator || !slot ? lobbyPlayers : withMyReady(lobbyPlayers, lobbyUsername, isPlayerReady);
   syncChildren(list, players.map((player) => {
-    const row = known.get(player.username) || createPlayerRow(player.username);
+    const row = known.get(player.username) || createPlayerRow(player.username, { mine: !!player.username && player.username === lobbyUsername && !lobbySpectator });
     const text = row.querySelector('.player-row__text');
     syncPart(text, '.player-row__host', player.isCreator ? 'Host' : null, () => el('span', { className: 'player-row__host' }));
     syncPart(row, '.player-row__status', rowStatus(player, { phase: currentPhase, deadlinePassed: readyDeadlinePassed }),
       () => el('span', { className: 'player-row__status' }), row.querySelector('.ready-mark'));
-    syncMark(row, !!player.ready, row.classList.contains('is-me') ? myMark(slot, !!player.ready) : null);
+    syncMark(row, {
+      ready: !!player.ready,
+      mark: row.classList.contains('is-me') ? myMark(slot, !!player.ready) : null,
+      shown: isReadyPhase(currentPhase),
+      id: 'tournamentMyReady',
+      onToggle: () => setMyReady(!isPlayerReady),
+    });
     return row;
   }));
-  if (lobbyPlayers.some((p) => p.username && !picturesAsked.has(p.username))) askForPictures();
+  wantPictures(lobbyPlayers.map((p) => p.username));
 }
 
 /**
@@ -926,10 +810,7 @@ export function removeTournamentLobby() {
   closeTournamentConfirm();
   stopDividers?.();
   stopDividers = null;
-  clearTimeout(picturesTimer);
-  picturesTimer = null;
-  picturesAsked = new Set();
-  picturesRetried = false;
+  stopPictures();
   currentTournamentId = null;
   isPlayerReady = false;
   pendingReady = null;

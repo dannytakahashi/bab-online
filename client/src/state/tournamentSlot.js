@@ -30,7 +30,7 @@ export const SLOT_COPY = {
   waitingForTheHost: 'Waiting for the host to begin',
 };
 
-const playersWord = (n) => (n === 1 ? '1 player' : `${n} players`);
+export const playersWord = (n) => (n === 1 ? '1 player' : `${n} players`);
 
 /** Disconnected members sit rounds out and never ready up: they gate nothing. */
 const isConnected = (p) => p.connected !== false;

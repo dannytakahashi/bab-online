@@ -4,7 +4,8 @@
  * begin or cancel, so without them the tournament was stuck until a reload).
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { showTournamentLobby, updateTournamentPlayers, setTournamentPhase, removeTournamentLobby, addTournamentChatMessage, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, updateTournamentRoundIndicator, updateTournamentScoreboardUI, getTournamentTotalRounds, setTournamentVoiceFull, updateTournamentCards, tournamentCardsRefused, updateTournamentActiveGames } from './TournamentLobby.js';
+import { showTournamentLobby, updateTournamentPlayers, setTournamentPhase, removeTournamentLobby, addTournamentChatMessage, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, updateTournamentRoundIndicator, updateTournamentScoreboardUI, getTournamentTotalRounds, setTournamentVoiceFull, updateTournamentActiveGames } from './TournamentLobby.js';
+import { updateLobbyCards, lobbyCardsRefused } from './lobbyRows.js';
 
 function fakeSocket() {
   const sent = [];
@@ -543,12 +544,12 @@ describe('the header, the pictures and live updates (2026-11-28)', () => {
     vi.advanceTimersByTime(1000);
     expect(socket.emitted('playerCards')).toEqual([{ usernames: ['bob', 'me', 'cat'] }]);
     expect(row('bob').querySelector('.player-row__avatar').textContent).toBe('B');
-    updateTournamentCards([{ username: 'bob', profilePic: 11 }]);
+    updateLobbyCards([{ username: 'bob', profilePic: 11 }]);
     expect(row('bob').querySelector('img').getAttribute('src')).toBe('assets/avatars/v1/profile11.webp');
-    tournamentCardsRefused();
+    lobbyCardsRefused();
     vi.advanceTimersByTime(10000);
     expect(socket.emitted('playerCards')[1]).toEqual({ usernames: ['me', 'cat'] });
-    tournamentCardsRefused();
+    lobbyCardsRefused();
     vi.advanceTimersByTime(30000);
     expect(socket.emitted('playerCards')).toHaveLength(2);
     vi.useRealTimers();
