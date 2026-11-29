@@ -1,8 +1,8 @@
 /**
  * Game history (owner 2026-11-28): the player's own finished games, read
  * back down to the card. A kit modal opened from the own profile's "Game
- * History" button and the main room's "Game History" nav button, with three views swapped in place (the models are
- * state/gameHistory.js; the page computes no score):
+ * History" button and the main room's "Game History" nav button, with
+ * three views swapped in place (the models are state/gameHistory.js; the page computes no score):
  *
  *   list   the games, newest first, 20 at a time ("Show more")
  *          c2s getGameHistory {before?} -> gameHistoryResponse
@@ -17,9 +17,9 @@
  * feature shipped; the empty list says so. Only a player of a game can
  * read it (the server answers anyone else "Game not found").
  *
- * A plain page, never the felt table (owner). Cards and trump marks are a
- * four-colour deck (owner 2026-11-28): spades light, hearts red, diamonds
- * blue, clubs green, the jokers light. Colours by meaning, as the
+ * A plain page, never the felt table (owner). Teams are always named by
+ * their players. Cards are a four-colour deck (owner 2026-11-28): spades
+ * light, hearts red, diamonds blue, clubs green, the jokers light. Colours by meaning, as the
  * scorecard: red for a fault or a set, green outline for a bore, gold for
  * the trick's winner. Names are text, never markup. Each row carries one
  * spoken sentence; the drawn cells are hidden from screen readers.
