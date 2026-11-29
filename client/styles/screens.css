@@ -1893,15 +1893,20 @@
     flex: 1;
     min-height: 0;
     max-height: 500px;
-    overflow-y: auto;
-    overflow-x: hidden;
+    /* a narrow window scrolls the table sideways inside itself, the names staying put */
+    overflow: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-left: 160px;
+    isolation: isolate;
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-md);
 }
 
 .lb-table {
     width: 100%;
-    border-collapse: collapse;
+    /* separate: a sticky cell keeps its own rule (collapsed, its fill covers it) */
+    border-collapse: separate;
+    border-spacing: 0;
     table-layout: fixed;
     font-variant-numeric: tabular-nums;
 }
@@ -1923,7 +1928,14 @@
 
 .lb-table th.is-left,
 .lb-table td.is-left {
+    position: sticky;
+    left: 0;
     text-align: left;
+}
+
+/* over the header row and the sticky names both */
+.lb-table th.is-left {
+    z-index: var(--z-menu);
 }
 
 .lb-sort {
@@ -1974,6 +1986,20 @@
 
 .lb-row:hover {
     background: rgb(var(--text-primary-rgb) / 0.05);
+}
+
+/* the sticky name covers what scrolls under it, in its row's own colour */
+.lb-row td.is-left {
+    background: var(--surface-1);
+}
+
+.lb-row:hover td.is-left {
+    background: linear-gradient(rgb(var(--text-primary-rgb) / 0.05) 0 0), var(--surface-1);
+}
+
+.lb-row--population td.is-left,
+.lb-row--population:hover td.is-left {
+    background: inherit;
 }
 
 .lb-row--population {
