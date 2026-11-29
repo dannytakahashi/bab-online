@@ -1,6 +1,6 @@
 /**
- * The admin panel (owner, 2026-11-11): a wide kit Modal from the main
- * room's Admin entry, shown only to admins (adminApi.isAdmin, display
+ * The admin panel (owner, 2026-11-11): a wide kit Modal from the own
+ * profile's Admin row (ProfilePage), shown only to admins (adminApi.isAdmin, display
  * only: the server re-checks the database on every request). Tabs:
  *
  *   Players  every account in a sortable table (created, last seen,
@@ -31,7 +31,7 @@
  * menu and the typed-confirmation dialogs are in ./adminPlayers.js.
  */
 import { el, createButton, openModal, toast } from '../kit/index.js';
-import { createAdminApi, setIsAdmin } from '../../admin/adminApi.js';
+import { createAdminApi, setIsAdmin, onAdminChange } from '../../admin/adminApi.js';
 import {
   PLAYER_COLUMNS, DEFAULT_SORT, sortPlayers, filterPlayers, createActionMenu, closeOpenMenu, openTypedConfirm, openRenameDialog,
 } from './adminPlayers.js';
@@ -181,8 +181,8 @@ export function showAdminPanel(socket, { username = null, api = null } = {}) {
     }
     if (closed) return null;
     if (!res.ok && res.error === 'forbidden') {
-      // Close first (focus goes back to the Admin entry), then hide the
-      // entry (the main room moves focus off it)
+      // Close first (focus goes back to the Admin row), then hide the row
+      // (the profile moves focus off it)
       removeAdminPanel();
       setIsAdmin(false);
       toast('Admin access is not available on this connection.', { type: 'error' });
@@ -949,3 +949,10 @@ export function removeAdminPanel() {
   document.getElementById('adminPanelOverlay')?.remove();
   document.getElementById('adminConfirmDialog')?.closest('.kit-modal-backdrop')?.remove();
 }
+
+// The flag gone (the server says this connection is not an admin, a sign-out):
+// the panel goes, its close putting focus back on the Admin row. This module's
+// listener runs before the profile's, which then hides that row.
+onAdminChange((on) => {
+  if (!on) removeAdminPanel();
+});

@@ -24,7 +24,7 @@ import { showMainRoom, addMainRoomChatMessage, removeMainRoom } from './MainRoom
 import { showGameLobby, addLobbyChatMessage, removeGameLobby } from './GameLobby.js';
 import { showTournamentLobby, addTournamentChatMessage, removeTournamentLobby } from './TournamentLobby.js';
 import { showLeaderboardPage, removeLeaderboardPage } from './LeaderboardPage.js';
-import { showRecordsPage, removeRecordsPage } from './RecordsPage.js';
+import { openRecords, closeRecords } from '../../testing/recordsPage.js';
 import { showPlayerSearchPage, removePlayerSearchPage } from './PlayerSearchPage.js';
 import { showProfilePage, removeProfilePage } from './ProfilePage.js';
 import { showAdminPanel, removeAdminPanel } from './AdminPanel.js';
@@ -323,7 +323,7 @@ afterEach(() => {
   removeAdminPanel();
   setIsAdmin(false);
   removeLeaderboardPage();
-  removeRecordsPage();
+  closeRecords();
   removePlayerSearchPage();
   removeProfilePage();
   removeMainRoom();
@@ -374,7 +374,7 @@ function tournament() {
 }
 
 const SCREENS = {
-  'main room': { open: mainRoom, chatId: 'mainRoomChatMessages', inputId: 'mainRoomChatInput', chatLabel: 'Global chat', mainLabel: 'Game lobbies', mainIds: ['mainRoomLobbyList'] },
+  'main room': { open: mainRoom, chatId: 'mainRoomChatMessages', inputId: 'mainRoomChatInput', chatLabel: 'Chat', mainLabel: 'Game lobbies', mainIds: ['mainRoomLobbyList'] },
   'game lobby': { open: lobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Seats', mainIds: ['lobbyPlayersList', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
   'family lobby of 8': { open: familyLobby, chatId: 'lobbyChatArea', inputId: 'lobbyChatInput', chatLabel: 'Lobby chat', mainLabel: 'Seats', mainIds: ['lobbyPlayersList', 'lobbyVoiceSettings', 'lobbyVoiceHint', 'lobbyReadyBtn', 'lobbyAddBotBtn'] },
   tournament: { open: tournament, chatId: 'tournamentChatArea', inputId: 'tournamentChatInput', chatLabel: 'Tournament chat', mainLabel: 'Standings', mainIds: ['tournamentScoreboardContainer', 'tournamentActiveGames', 'tournamentPlayersList', 'tournamentButtonRow', 'tournamentReadyBtn', 'tournamentBeginBtn', 'tournamentCancelBtn'] },
@@ -449,30 +449,47 @@ describe('the three screens: one grid, content left, chat right', () => {
     });
   }
 
-  it('the main room: lobbies first, Global Chat after (it used to be on the left)', () => {
+  it('the main room: the rooms first, the chat after (it used to be on the left)', () => {
     const root = mainRoom();
-    const sections = [...root.querySelectorAll('section')].map((n) => n.getAttribute('aria-label'));
-    expect(sections).toEqual(['Game lobbies', 'Global chat']);
-    // the header, nav and online count span the top
+    const sections = [...root.querySelectorAll('section[aria-label]')].map((n) => n.getAttribute('aria-label'));
+    expect(sections).toEqual(['Game lobbies', 'Chat']);
+    // the header and its nav span the top, the online count in it
     const header = root.querySelector('.screen-header');
     expect(header.querySelector('nav[aria-label="Main room"]')).not.toBeNull();
     expect(header.contains(document.getElementById('mainRoomOnlineCount'))).toBe(true);
-    expect(header.contains(document.getElementById('onlinePlayersTooltip'))).toBe(true);
+    expect(document.getElementById('onlinePlayersTooltip')).toBeNull(); // the Players page shows the list
   });
 
-  it('the main room lobby list is a grid of cards; its headings span it', () => {
+  it('the main room lists its rooms as grouped rows, in one scroller; no boxed panels', () => {
     showMainRoom({
       onlineCount: 1, messages: [], lobbies: [{ id: 'L1', playerCount: 1, players: [] }], tournaments: [{ id: 't', name: 'T', phase: 'lobby', playerCount: 1 }],
       inProgressGames: [{ gameId: 'g', currentHand: 1, spectatorCount: 0, score: { team1: 0, team2: 0 }, players: [1, 2, 3, 4].map((position) => ({ position, username: `p${position}` })) }],
     }, socket, 'me');
     const list = document.getElementById('mainRoomLobbyList');
-    // jsdom's cascade does not weigh specificity, so the rules are read from the sheet
-    const top = topLevel(SCREENS_CSS);
-    expect(rule(top, '.screen--main-room .room-list').display).toBe('grid');
-    expect(rule(top, '.screen--main-room .room-list')['grid-template-columns']).toBe('repeat(auto-fill, minmax(min(100%, 260px), 1fr))');
-    expect(rule(top, '.screen--main-room .room-list > :is(.room-list__heading, .muted-note)')['grid-column']).toBe('1 / -1');
     expect(list.closest('.screen--main-room')).not.toBeNull();
-    expect(list.querySelectorAll('.room-list__heading').length).toBe(2);
+    expect([...list.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Lobbies', 'In Progress', 'Tournaments']);
+    expect(list.querySelectorAll('ul.room-rows > li.room-row')).toHaveLength(3);
+    expect(document.querySelectorAll('#mainRoomContainer .screen-section')).toHaveLength(0);
+    // (jsdom's cascade does not weigh specificity, so the rules are read from the sheet)
+    const top = topLevel(SCREENS_CSS);
+    expect(rule(top, '.screen--main-room > .screen-main').overflow).toBe('hidden'); // the list scrolls, not its column
+    expect(rule(top, '.screen--main-room > .screen-chat')['border-left']).toBe('1px solid var(--line-subtle)'); // the one divider
+    expect(rule(top, '.room-group--tournaments :is(.room-group__title, .room-row__name)').color).toBe('var(--gold)');
+  });
+
+  it('the main room header: one line, 44 px buttons, the long name is what gives way', () => {
+    const top = topLevel(SCREENS_CSS);
+    expect(rule(top, '.screen--main-room > .screen-header')['flex-wrap']).toBe('nowrap');
+    expect(rule(top, '.screen--full .main-nav')['flex-wrap']).toBe('nowrap');
+    expect(rule(top, '.main-nav__btn').flex).toBe('none');
+    expect(rule(top, '.main-nav__btn')['white-space']).toBe('nowrap');
+    const profile = rule(top, '.profile-btn');
+    expect([profile.flex, profile['min-width'], profile['max-width']]).toEqual(['0 1 auto', '88px', '240px']);
+    expect(rule(top, '.profile-btn__name')['text-overflow']).toBe('ellipsis');
+    expect(rule(topLevel(readClientFile('styles/kit.css')), '.kit-btn')['min-height']).toBe('var(--hit-target)');
+    // narrow windows: under the brand below 640 px, wrapping below 480
+    expect(mediaBlock(stripComments(SCREENS_CSS), '(max-width: 639px)')).toContain('flex-direction: column');
+    expect(mediaBlock(stripComments(SCREENS_CSS), '(max-width: 479px)')).toContain('flex-wrap: wrap');
   });
 });
 
@@ -562,11 +579,16 @@ describe('the chat log follows the newest message unless the reader scrolled up'
       Object.defineProperty(log, 'scrollHeight', { get: () => log.childElementCount * 20, configurable: true });
       Object.defineProperty(log, 'scrollTop', { get: () => top, set: (v) => { top = Math.max(0, Math.min(v, log.scrollHeight - 40)); }, configurable: true });
       const add = { 'main room': (u, m) => addMainRoomChatMessage(u, m, Date.now()), 'game lobby': addLobbyChatMessage, 'family lobby of 8': addLobbyChatMessage, tournament: (u, m) => addTournamentChatMessage(u, m, false) }[name];
+      // (the main room's log has its time dividers among the lines)
+      const end = () => log.childElementCount * 20 - 40;
       log.scrollTop = log.scrollHeight; // at the end (2 history lines)
+      const before = log.childElementCount;
       add('cat', 'one');
-      expect(top).toBe(20);
+      expect(log.childElementCount).toBe(before + (name === 'main room' ? 2 : 1));
+      expect(top).toBe(end());
       add('cat', 'two');
-      expect(top).toBe(40);
+      expect(log.childElementCount).toBe(before + (name === 'main room' ? 3 : 2));
+      expect(top).toBe(end());
       top = 0; // the reader scrolls up
       add('dan', 'three');
       expect(top).toBe(0);
@@ -578,7 +600,7 @@ describe('the chat log follows the newest message unless the reader scrolled up'
 describe('the pages open over the full-window main room as kit modals', () => {
   const pages = {
     Leaderboard: () => showLeaderboardPage([{ username: 'ann', gamesPlayed: 1, winRate: 100, pointsPerGame: 1, bidsPerGame: 1, tricksPerBid: 1, setRate: 0, drag: 0, avgHSI: 1 }], socket),
-    Records: () => showRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0),
+    Records: () => openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0),
     Players: () => showPlayerSearchPage(socket),
     Profile: () => showProfilePage({ username: 'me', stats: {} }, socket),
     Admin: () => {

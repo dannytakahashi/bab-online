@@ -61,8 +61,10 @@ import {
 } from './ui/screens/ProfilePage.js';
 import { badgesEarnedText, badgesEarnedArt } from './ui/components/Badges.js';
 import { passwordResetNoticeText } from './utils/accountNotices.js';
-import { showLeaderboardPage, updateLeaderboardPage, leaderboardRequestFailed } from './ui/screens/LeaderboardPage.js';
-import { showRecordsPage, updateRecordsPage, recordsRequestFailed } from './ui/screens/RecordsPage.js';
+import {
+  showLeaderboardPage, updateLeaderboardPage, leaderboardRequestFailed, updateRecordsPage, recordsRequestFailed,
+} from './ui/screens/LeaderboardPage.js';
+import { myPicture, rememberMyPicture } from './state/myPicture.js';
 import { isStaleScopeReply, getStatsScope, scopePayload } from './state/statsScope.js';
 import { setIsAdmin } from './admin/adminApi.js';
 import { removeTournamentLobby, addTournamentChatMessage, updateTournamentPlayers, updateTournamentScoreboardUI, updateTournamentRoundIndicator, updateTournamentActiveGames, setTournamentPhase, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, configureTournamentLobby, syncTournamentCut, showTournamentFinal, setTournamentCutTalking, isTournamentCutShowing, setTournamentVoiceFull, isTournamentFinished } from './ui/screens/TournamentLobby.js';
@@ -1408,6 +1410,9 @@ function initializeApp() {
     // the Game history page says a refused request itself (and the usual
     // toast still shows below)
     if (failure.handler === 'getGameHistory' || failure.handler === 'getGameDetail') gameHistoryRequestFailed(failure.handler);
+    // ... and the Leaderboard page stops waiting for a refused one
+    if (failure.handler === 'getLeaderboard') leaderboardRequestFailed();
+    if (failure.handler === 'getRecords') recordsRequestFailed();
     routeTableError(failure);
     // A restore finding its place gone (e.g. after a server restart) is
     // expected: logged, not reported as an error
@@ -1597,7 +1602,7 @@ function initializeApp() {
       session.noteSignedIn(data.username);
       stopRestoreRetry();
       notePasswordReset(data);
-      // The main room's Admin entry (display only; the server checks)
+      // The Profile's Admin row (display only; the server checks)
       setIsAdmin(data.isAdmin === true);
       setBlockedUsers(data.blockedUsers);
 
@@ -1732,6 +1737,9 @@ function initializeApp() {
         data.messages = data.messages.filter(m => !isUserBlocked(m.username));
       }
       session.transition(SCREEN.MAIN_ROOM, data);
+      // The header's picture (sign-in does not say it): until it is known,
+      // my card, the way the Players page asks for the others'
+      if (gameState.username && !myPicture(gameState.username)) socket.emit('playerCards', { usernames: [gameState.username] });
     },
     onMainRoomMessage: (data) => {
       if (isUserBlocked(data.username)) return;
@@ -2604,6 +2612,7 @@ function initializeApp() {
     // dropped; one for an open page updates it in place (focus stays on
     // the scope control)
     onProfileReceived: (profile, scope, badges) => {
+      if (profile?.username === gameState.username) rememberMyPicture(profile.username, { profilePic: profile.profilePic, customProfilePic: profile.customProfilePic ?? null });
       if (isStaleScopeReply(scope)) return;
       if (updateProfileStats(profile, scope)) return;
       showProfilePage(profile, socket, scope ?? getStatsScope(), badges);
@@ -2614,6 +2623,7 @@ function initializeApp() {
     },
     onProfilePicUpdated: (newPic) => {
       updateProfilePicDisplay(newPic);
+      rememberMyPicture(gameState.username, { profilePic: newPic, customProfilePic: null });
       showSuccess('Profile picture updated!');
     },
     onProfilePicUpdateError: (message) => {
@@ -2621,6 +2631,7 @@ function initializeApp() {
     },
     onCustomProfilePicUploaded: (customPic) => {
       updateCustomProfilePicDisplay(customPic);
+      rememberMyPicture(gameState.username, { customProfilePic: customPic });
       showSuccess('Profile picture uploaded!');
     },
     onCustomProfilePicUploadError: (message) => {
@@ -2630,6 +2641,9 @@ function initializeApp() {
       updatePlayerSearchResults(players, query);
     },
     onPlayerCards: (players) => {
+      // my own card: the header's picture (asked for in onMainRoomJoined, or a Players page row)
+      const mine = players.find((p) => p?.username && p.username === gameState.username);
+      if (mine) rememberMyPicture(mine.username, { profilePic: mine.profilePic, customProfilePic: mine.customProfilePic ?? null });
       updatePlayerCards(players);
     },
     onGameHistory: (data) => updateGameHistory(data),
@@ -2663,8 +2677,8 @@ function initializeApp() {
     // Records callbacks
     onRecordsReceived: (records, totalGames, scope, periodGames) => {
       if (isStaleScopeReply(scope)) return;
-      if (updateRecordsPage(records, totalGames, scope, periodGames)) return;
-      showRecordsPage(records, totalGames, socket, scope ?? getStatsScope(), periodGames);
+      // the Leaderboard page's Records view; closed meanwhile: nothing to draw
+      updateRecordsPage(records, totalGames, scope, periodGames);
     },
     onRecordsError: (message, scope) => {
       if (isStaleScopeReply(scope)) return;

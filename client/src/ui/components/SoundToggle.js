@@ -1,8 +1,10 @@
 /**
  * The sound effects toggle (audio/SoundManager.js): a kit icon button with
- * a speaker, at the table in the HUD's voice slot (first, left of the voice
- * buttons; under my box, or the corner for a spectator) and in the main
- * room's header. Every copy follows the one per-device setting.
+ * a speaker at the table, in the HUD's voice slot (first, left of the voice
+ * buttons; under my box, or the corner for a spectator), and a labelled
+ * On / Off row in the own profile's Account section (createSoundSwitch;
+ * 2026-11-28: it was an icon in the main room's header). Every copy follows
+ * the one per-device setting.
  *
  * Like the microphone button, aria-pressed is the MUTED state (the kit draws
  * a pressed icon button red) and the name says what pressing does; the
@@ -10,7 +12,7 @@
  */
 
 import { getSoundManager } from '../../audio/SoundManager.js';
-import { createIconButton } from '../kit/index.js';
+import { createIconButton, el } from '../kit/index.js';
 import { hudVoiceSlot, hudLayout } from '../tableHud.js';
 import { getClientSession, SCREEN } from '../../state/ClientSession.js';
 
@@ -67,6 +69,12 @@ export function createSoundToggle({ id = null, className = '', sound = getSoundM
   btn.addEventListener('click', () => {
     sound.toggleMuted();
   });
+  follow(btn, sound, show);
+  return btn;
+}
+
+/** Redraw `btn` (draw(btn, muted)) on every change of the setting, until it has left the page. */
+function follow(btn, sound, draw) {
   pruneDetached();
   // A change comes from a click or another tab, never while the button is
   // being placed: one that has left the page stops listening
@@ -76,7 +84,7 @@ export function createSoundToggle({ id = null, className = '', sound = getSoundM
       entry.off();
       return;
     }
-    show(btn, muted);
+    draw(btn, muted);
   });
   entry.off = () => {
     unsubscribe();
@@ -86,6 +94,45 @@ export function createSoundToggle({ id = null, className = '', sound = getSoundM
   queueMicrotask(() => {
     entry.settled = true;
   });
+}
+
+/** Show a muted state on a switch row. */
+function showSwitch(btn, muted) {
+  btn.setAttribute('aria-checked', String(!muted));
+  btn.querySelector('.action-row__value').textContent = muted ? 'Off' : 'On';
+}
+
+/**
+ * The same setting as a full-width row, "Sound effects" with On / Off and a
+ * switch (role="switch", aria-checked = sound on); insert it at once, as
+ * createSoundToggle.
+ * @param {Object} [opts]
+ * @param {string} [opts.id]
+ * @param {Object} [opts.sound] - the SoundManager (tests)
+ * @returns {HTMLButtonElement}
+ */
+export function createSoundSwitch({ id = null, sound = getSoundManager() } = {}) {
+  const btn = el('button', {
+    className: 'action-row action-row--switch',
+    attrs: { type: 'button', role: 'switch', 'aria-label': 'Sound effects', id },
+    children: [
+      el('span', { text: 'Sound effects' }),
+      // the state is aria-checked; the word and the track are for the eye
+      el('span', {
+        className: 'action-row__end',
+        attrs: { 'aria-hidden': 'true' },
+        children: [
+          el('span', { className: 'action-row__value' }),
+          el('span', { className: 'kit-switch__track', children: [el('span', { className: 'kit-switch__thumb' })] }),
+        ],
+      }),
+    ],
+  });
+  showSwitch(btn, sound.muted);
+  btn.addEventListener('click', () => {
+    sound.toggleMuted();
+  });
+  follow(btn, sound, showSwitch);
   return btn;
 }
 

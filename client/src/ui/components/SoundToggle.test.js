@@ -6,7 +6,7 @@
  * at the next change or when the next toggle is made.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createSoundToggle, placeSoundToggle, TABLE_SOUND_BUTTON_ID } from './SoundToggle.js';
+import { createSoundToggle, createSoundSwitch, placeSoundToggle, TABLE_SOUND_BUTTON_ID } from './SoundToggle.js';
 import { SoundManager } from '../../audio/SoundManager.js';
 
 function memoryStorage() {
@@ -80,15 +80,32 @@ describe('the sound toggle', () => {
 
   it('toggles that left the page are dropped when a new one is made, even if the mute is never touched', async () => {
     for (let i = 0; i < 5; i++) {
-      // a main room shown again: a fresh header, the old one gone
+      // a profile opened again: a fresh row, the old one gone
       document.body.replaceChildren();
-      const btn = createSoundToggle({ id: 'mainRoomSoundButton', sound });
+      const btn = createSoundToggle({ id: 'someSoundButton', sound });
       document.body.appendChild(btn);
       await Promise.resolve();
     }
     createSoundToggle({ sound });
     // the connected one and the one just made
     expect(sound._listeners.size).toBe(2);
+  });
+
+  it('the profile\'s row is a switch named "Sound effects": On / Off, the same setting as the icon', () => {
+    const row = createSoundSwitch({ id: 'profileSoundSwitch', sound });
+    const icon = createSoundToggle({ sound });
+    document.body.append(row, icon);
+    expect([row.getAttribute('role'), row.getAttribute('aria-label'), row.getAttribute('aria-checked')]).toEqual(['switch', 'Sound effects', 'true']);
+    expect(row.textContent).toBe('Sound effectsOn');
+    row.click();
+    expect(sound.muted).toBe(true);
+    expect([row.getAttribute('aria-checked'), row.querySelector('.action-row__value').textContent]).toEqual(['false', 'Off']);
+    expect(icon.getAttribute('aria-pressed')).toBe('true');
+    icon.click();
+    expect([row.getAttribute('aria-checked'), row.querySelector('.action-row__value').textContent]).toEqual(['true', 'On']);
+    // muted on this device already: it starts Off
+    sound.setMuted(true);
+    expect(createSoundSwitch({ sound }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('two toggles made before either is inserted both stay bound', () => {

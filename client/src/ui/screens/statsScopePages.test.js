@@ -7,8 +7,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { showMainRoom, removeMainRoom } from './MainRoom.js';
-import { showLeaderboardPage, updateLeaderboardPage, leaderboardRequestFailed, removeLeaderboardPage, LEADERBOARD_MIN_NOTE } from './LeaderboardPage.js';
-import { showRecordsPage, updateRecordsPage, recordsRequestFailed, removeRecordsPage, periodCounts } from './RecordsPage.js';
+import {
+  showLeaderboardPage, updateLeaderboardPage, leaderboardRequestFailed, updateRecordsPage, recordsRequestFailed, removeLeaderboardPage, LEADERBOARD_MIN_NOTE,
+  STATS_REQUEST_TIMEOUT_MS,
+} from './LeaderboardPage.js';
+import { periodCounts, RECORDS_LOADING, RECORDS_FAILED } from './RecordsPage.js';
+import { openRecords, closeRecords, recordsTab, leaderboardTab } from '../../testing/recordsPage.js';
 import {
   showProfilePage, showPlayerProfilePage, updateProfileStats, updatePlayerProfileStats, profileStatsRequestFailed,
   removeProfilePage, removePlayerProfilePage,
@@ -28,7 +32,7 @@ function fakeSocket() {
 }
 
 const radio = (root, scope) => root.querySelector(`[role="radio"][data-scope="${scope}"]`);
-const checkedIn = (root) => [...root.querySelectorAll('[role="radio"][aria-checked="true"]')].map((r) => r.dataset.scope);
+const checkedIn = (root) => [...root.querySelectorAll('[role="radio"][data-scope][aria-checked="true"]')].map((r) => r.dataset.scope);
 
 const row = (username, gamesPlayed, extra = {}) => ({
   username, profilePic: 1, customProfilePic: null, gamesPlayed, winRate: 50, pointsPerGame: 100, bidsPerGame: 3,
@@ -60,7 +64,7 @@ afterEach(() => {
   vi.useRealTimers();
   removeMainRoom();
   removeLeaderboardPage();
-  removeRecordsPage();
+  closeRecords();
   removeProfilePage();
   removePlayerProfilePage();
   clearToasts();
@@ -75,9 +79,8 @@ describe('the main room asks with the device\'s scope', () => {
   it('human by default, the saved choice after a switch', () => {
     showMainRoom({ onlineCount: 1 }, socket, 'Bea');
     nav('Leaderboard').click();
-    nav('Records').click();
-    nav('Profile').click();
-    expect(socket.sent).toEqual([['getLeaderboard', { scope: 'human' }], ['getRecords', { scope: 'human' }], ['getProfile', { scope: 'human' }]]);
+    document.getElementById('mainRoomProfileButton').click();
+    expect(socket.sent).toEqual([['getLeaderboard', { scope: 'human' }], ['getProfile', { scope: 'human' }]]);
     localStorage.setItem(STATS_SCOPE_KEY, 'bots');
     nav('Leaderboard').click();
     expect(socket.emitted('getLeaderboard').pop()).toEqual({ scope: 'bots' });
@@ -97,7 +100,7 @@ describe('Leaderboard', () => {
   it('the control on top (Human games checked); a switch saves, waits, re-asks once and updates in place', () => {
     showLeaderboardPage([row('ann', 4), row('Population', 4, { isPopulation: true })], socket, 'human');
     const dialog = document.getElementById('leaderboardPageModal');
-    const group = dialog.querySelector('[role="radiogroup"]');
+    const group = dialog.querySelector('[role="radiogroup"]:not(.view-tabs)');
     expect(group).not.toBeNull();
     expect(checkedIn(dialog)).toEqual(['human']);
     const region = document.getElementById('leaderboardRegion');
@@ -165,16 +168,16 @@ describe('Records', () => {
   const period = { highestScore: rec, lowestScore: rec, biggestWin: null, mostBags: null, leastBags: null };
 
   it('the control on top; a switch re-asks and swaps the body in place; bot names show as text', () => {
-    showRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 3, socket, 'human');
-    const dialog = document.getElementById('recordsPageModal');
+    openRecords({ allTime: null, thisYear: null, thisMonth: null }, 3, socket, 'human');
+    const dialog = document.getElementById('leaderboardPageModal');
     expect(checkedIn(dialog)).toEqual(['human']);
     radio(dialog, 'bots').click();
     vi.advanceTimersByTime(200);
-    expect(socket.emitted('getRecords')).toEqual([{ scope: 'bots' }]);
+    expect(socket.emitted('getRecords')).toEqual([{ scope: 'human' }, { scope: 'bots' }]); // the view's first request, then the switch
     const region = document.getElementById('recordsRegion');
     expect(region.getAttribute('aria-busy')).toBe('true');
     expect(updateRecordsPage({ allTime: period, thisYear: period, thisMonth: period }, 2, 'bots')).toBe(true);
-    expect(document.getElementById('recordsPageModal')).toBe(dialog);
+    expect(document.getElementById('leaderboardPageModal')).toBe(dialog);
     expect(region.hasAttribute('aria-busy')).toBe(false);
     expect(region.querySelector('.records-total').textContent).toBe('2 games played');
     expect(region.querySelector('.record__sub').textContent).toBe('Cat & 🤖 Mary');
@@ -185,7 +188,7 @@ describe('Records', () => {
   });
 
   it('an empty Bot games view says bot games count from now on', () => {
-    showRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'bots');
+    openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'bots');
     expect(document.querySelector('#recordsRegion .scope-note').textContent).toBe(BOT_STATS_EMPTY_NOTE);
     radio(document, 'human').click();
     updateRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0, 'human');
@@ -199,7 +202,7 @@ describe('Records', () => {
   ]);
 
   it('periodGames: each box says its own period\'s count; no overall line repeating All Time', () => {
-    showRecordsPage({ allTime: period, thisYear: period, thisMonth: period }, 101, socket, 'human', { allTime: 101, thisYear: 40, thisMonth: 1 });
+    openRecords({ allTime: period, thisYear: period, thisMonth: period }, 101, socket, 'human', { allTime: 101, thisYear: 40, thisMonth: 1 });
     expect(counts()).toEqual([['All Time', '101 games played'], ['This Year', '40 games played'], ['This Month', '1 game played']]);
     expect(document.querySelector('#recordsRegion .records-total')).toBeNull();
     // the count is the bold number, then the words
@@ -213,7 +216,7 @@ describe('Records', () => {
   });
 
   it('a reply without periodGames keeps the one all-time line and no box counts', () => {
-    showRecordsPage({ allTime: period, thisYear: period, thisMonth: period }, 7, socket, 'human');
+    openRecords({ allTime: period, thisYear: period, thisMonth: period }, 7, socket, 'human');
     expect(document.querySelector('#recordsRegion .records-total').textContent).toBe('7 games played');
     expect(counts().every(([, c]) => c === null)).toBe(true);
     // a malformed periodGames is treated as absent, a bad count alone is hidden
@@ -231,7 +234,7 @@ describe('Records', () => {
   });
 
   it('the bot-games note reads the scope\'s all-time count (periodGames.allTime, else totalGames)', () => {
-    showRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'bots', { allTime: 0, thisYear: 0, thisMonth: 0 });
+    openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'bots', { allTime: 0, thisYear: 0, thisMonth: 0 });
     expect(document.querySelector('#recordsRegion .scope-note').textContent).toBe(BOT_STATS_EMPTY_NOTE);
     updateRecordsPage({ allTime: period, thisYear: null, thisMonth: null }, 2, 'bots', { allTime: 2, thisYear: 0, thisMonth: 0 });
     expect(document.querySelector('#recordsRegion .scope-note')).toBeNull();
@@ -240,12 +243,148 @@ describe('Records', () => {
   });
 
   it('the choice is shared: switching in Records opens the Leaderboard on the same scope', () => {
-    showRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'human');
+    openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'human');
     radio(document, 'all').click();
     recordsRequestFailed();
-    removeRecordsPage();
+    closeRecords();
     showLeaderboardPage([], socket);
     expect(checkedIn(document)).toEqual(['all']);
+  });
+});
+
+describe('the Leaderboard page\'s two views (2026-11-28)', () => {
+  const rec = { score: 900, players: ['Cat', 'Dan'] };
+  const period = { highestScore: rec, lowestScore: rec, biggestWin: null, mostBags: null, leastBags: null };
+  const all = { allTime: period, thisYear: period, thisMonth: period };
+  const region = () => document.getElementById('recordsRegion');
+  const retry = () => document.getElementById('recordsRetryButton');
+  const open = () => showLeaderboardPage([row('ann', 5)], socket, 'human');
+
+  it('Leaderboard first; Records asks once, the first time it is chosen, with the shared scope', () => {
+    open();
+    const group = document.querySelector('.view-tabs');
+    expect(group.getAttribute('role')).toBe('radiogroup');
+    expect(group.getAttribute('aria-label')).toBe('Statistics view');
+    expect([...group.children].map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-checked'), b.tabIndex]))
+      .toEqual([['Leaderboard', 'radio', 'true', 0], ['Records', 'radio', 'false', -1]]);
+    expect(document.getElementById('recordsPanel').hidden).toBe(true);
+    expect(socket.sent).toEqual([]);
+
+    recordsTab().click();
+    expect(socket.sent).toEqual([['getRecords', { scope: 'human' }]]);
+    expect(document.getElementById('leaderboardPanel').hidden).toBe(true);
+    expect(document.getElementById('recordsPanel').hidden).toBe(false);
+    expect(region().textContent).toBe(RECORDS_LOADING);
+    expect(region().getAttribute('aria-busy')).toBe('true');
+    recordsTab().click(); // while it waits: no second request
+    expect(socket.sent).toHaveLength(1);
+    expect(updateRecordsPage(all, 7, 'human')).toBe(true);
+    expect(region().querySelector('.record__value').textContent).toBe('900 pts');
+    expect(region().hasAttribute('aria-busy')).toBe(false);
+
+    leaderboardTab().click();
+    recordsTab().click();
+    expect(socket.sent).toHaveLength(1); // both are known
+    expect(document.querySelector('.lb-player span').textContent).toBe('ann');
+  });
+
+  it('the arrow keys, Home and End move and choose, as the results tabs; the scope control points at the view on screen', () => {
+    open();
+    const scope = document.querySelector('#leaderboardPageModal [role="radiogroup"]:not(.view-tabs)');
+    const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    leaderboardTab().focus();
+    press('ArrowRight');
+    expect(document.activeElement).toBe(recordsTab());
+    expect(scope.getAttribute('aria-controls')).toBe('recordsRegion');
+    press('ArrowRight');
+    expect(document.activeElement).toBe(leaderboardTab());
+    expect(scope.getAttribute('aria-controls')).toBe('leaderboardRegion');
+    press('End');
+    expect(recordsTab().getAttribute('aria-checked')).toBe('true');
+    press('Home');
+    expect(leaderboardTab().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('a switch asks the view on screen; the other one is asked when it is chosen next', () => {
+    open();
+    recordsTab().click();
+    updateRecordsPage(all, 7, 'human');
+    socket.sent.length = 0;
+    radio(document, 'bots').click();
+    vi.advanceTimersByTime(200);
+    expect(socket.sent).toEqual([['getRecords', { scope: 'bots' }]]);
+    updateRecordsPage(all, 2, 'bots');
+    leaderboardTab().click();
+    expect(socket.sent.at(-1)).toEqual(['getLeaderboard', { scope: 'bots' }]);
+    expect(document.getElementById('leaderboardRegion').getAttribute('aria-busy')).toBe('true');
+    updateLeaderboardPage([row('cat', 7)], 'bots');
+    expect(document.querySelector('.lb-player span').textContent).toBe('cat');
+    recordsTab().click();
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it('a first request that fails says so and Try again asks again, keeping the focus on the page', () => {
+    open();
+    recordsTab().click();
+    recordsRequestFailed();
+    expect(region().textContent).toContain(RECORDS_FAILED);
+    expect(region().hasAttribute('aria-busy')).toBe(false);
+    retry().focus();
+    retry().click();
+    expect(socket.emitted('getRecords')).toEqual([{ scope: 'human' }, { scope: 'human' }]);
+    expect(region().contains(document.activeElement)).toBe(true);
+    recordsRequestFailed();
+    expect(document.activeElement).toBe(retry());
+    // choosing the tab again asks too
+    leaderboardTab().click();
+    recordsTab().click();
+    expect(socket.emitted('getRecords')).toHaveLength(3);
+    updateRecordsPage(all, 7, 'human');
+    expect(retry()).toBeNull();
+  });
+
+  it('a reply that never comes (a dropped connection) ends the wait; a failed switch keeps the old records', () => {
+    open();
+    recordsTab().click();
+    vi.advanceTimersByTime(STATS_REQUEST_TIMEOUT_MS);
+    expect(retry()).not.toBeNull();
+    retry().click();
+    updateRecordsPage(all, 7, 'human');
+    radio(document, 'all').click();
+    vi.advanceTimersByTime(200 + STATS_REQUEST_TIMEOUT_MS);
+    expect(region().hasAttribute('aria-busy')).toBe(false);
+    expect(region().querySelector('.record__value').textContent).toBe('900 pts');
+    // the leaderboard's wait ends the same way
+    leaderboardTab().click();
+    expect(document.getElementById('leaderboardRegion').getAttribute('aria-busy')).toBe('true');
+    vi.advanceTimersByTime(STATS_REQUEST_TIMEOUT_MS);
+    expect(document.getElementById('leaderboardRegion').hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('a request the emit gate refuses (offline) does not wait', () => {
+    socket.emit = vi.fn(() => false);
+    open();
+    recordsTab().click();
+    expect(retry()).not.toBeNull();
+  });
+
+  it('records that come with the page closed open nothing', () => {
+    open();
+    recordsTab().click();
+    removeLeaderboardPage();
+    expect(updateRecordsPage(all, 7, 'human')).toBe(false);
+    expect(document.querySelector('.kit-modal')).toBeNull();
+  });
+
+  it('closing puts the focus back on the Leaderboard button, through a reconnect\'s rebuild too', () => {
+    showMainRoom({ onlineCount: 1 }, socket, 'Bea');
+    const button = document.getElementById('mainRoomLeaderboardButton');
+    button.focus();
+    open();
+    recordsTab().click();
+    showMainRoom({ onlineCount: 2 }, socket, 'Bea');
+    document.querySelector('#leaderboardPageModal .kit-modal__close').click();
+    expect(document.activeElement).toBe(button);
   });
 });
 

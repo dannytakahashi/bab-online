@@ -133,27 +133,6 @@
     justify-content: flex-start;
 }
 
-/* main room: the New Game button across the column, the lobby cards in a grid
-   that fills the column (one column when it is narrow) */
-.screen--main-room .room-create {
-    flex-direction: row;
-}
-
-.screen--main-room .room-create > .kit-btn {
-    flex: 1 1 0;
-    min-width: 0;
-}
-
-.screen--main-room .room-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-    align-content: start;
-}
-
-.screen--main-room .room-list > :is(.room-list__heading, .muted-note) {
-    grid-column: 1 / -1;
-}
-
 /* game lobby: the seats, then Ready / Add Bot / Leave */
 .screen--lobby .seat-list {
     flex-shrink: 0;
@@ -232,6 +211,327 @@
     overflow-x: hidden;
     padding: var(--space-1);
     margin: calc(-1 * var(--space-1));
+}
+
+/*
+ * main room (owner-approved mockup, 2026-11-28): no boxed panels. The header
+ * on one line with a rule under it, the rooms on the left as grouped rows,
+ * one divider, the chat on the right. Past the content cap the rules run on
+ * to the window's edges (clipped by the screen).
+ */
+.screen--main-room {
+    padding-block: 0;
+    gap: 0;
+    background: var(--surface-0);
+}
+
+.screen--main-room > .screen-header {
+    position: relative;
+    flex-wrap: nowrap;
+    min-height: 72px;
+    box-sizing: border-box;
+    padding-block: var(--space-3);
+}
+
+.screen--main-room > .screen-header::after,
+.room-chat__title::after,
+.screen--main-room .chat-form::before {
+    position: absolute;
+    bottom: 0;
+    left: -100vw;
+    right: -100vw;
+    height: 1px;
+    background: var(--line-subtle);
+    content: '';
+}
+
+.room-chat__title::after { left: 0; }
+
+.screen--main-room .chat-form::before {
+    top: 0;
+    bottom: auto;
+    left: 0;
+}
+
+.screen--main-room .screen-title {
+    flex: none;
+    font-size: var(--type-xl);
+    white-space: nowrap;
+}
+
+.screen--main-room > .screen-main {
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
+}
+
+.screen--main-room > .screen-chat {
+    border-left: 1px solid var(--line-subtle);
+    /* the composer's rule runs on past it, never the messages */
+    overflow: visible;
+}
+
+.screen--main-room .room-list {
+    /* room for the focus rings, and the gutter before the divider */
+    padding: var(--space-5) var(--screen-gutter) var(--space-6) var(--space-1);
+    margin-left: calc(-1 * var(--space-1));
+    outline: none;
+}
+
+.screen--main-room .room-list:focus-visible {
+    outline: 2px solid var(--line-strong);
+    outline-offset: -2px;
+}
+
+/* ---- its header ---- */
+
+.main-nav {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: var(--space-2);
+}
+
+.screen--full .main-nav {
+    flex-wrap: nowrap;
+}
+
+.main-nav__btn {
+    flex: none;
+    padding: 0 var(--space-4);
+    font-size: var(--type-sm);
+    white-space: nowrap;
+}
+
+.main-nav__btn.kit-btn--secondary {
+    background: var(--surface-2);
+}
+
+.online-btn__dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+}
+
+.online-btn__text {
+    font-variant-numeric: tabular-nums;
+}
+
+/* the one that gives way: a long name ends in an ellipsis */
+.profile-btn {
+    flex: 0 1 auto;
+    min-width: 88px;
+    max-width: 240px;
+    padding-left: var(--space-3);
+}
+
+.profile-btn__avatar {
+    flex: none;
+    display: flex;
+    width: 28px;
+    height: 28px;
+}
+
+.profile-btn__avatar img,
+.profile-btn__initial {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.profile-btn__initial {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-3);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    font-size: var(--type-xs);
+    font-weight: var(--weight-bold);
+    line-height: 1;
+}
+
+.profile-btn__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---- its rooms ---- */
+
+.room-group + .room-group {
+    margin-top: var(--space-3);
+}
+
+.room-group__title {
+    margin: 0 0 var(--space-2);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: var(--weight-semibold);
+}
+
+.room-group--tournaments :is(.room-group__title, .room-row__name) {
+    color: var(--gold);
+}
+
+.room-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background: var(--surface-1);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+}
+
+.room-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    box-sizing: border-box;
+    min-height: 76px;
+    padding: var(--space-3) var(--space-4);
+}
+
+.room-row + .room-row {
+    border-top: 1px solid var(--line-subtle);
+}
+
+.room-row__text {
+    flex: 1;
+    min-width: 0;
+}
+
+.room-row__name {
+    color: var(--text-primary);
+    font-size: 17px;
+    font-weight: var(--weight-semibold);
+    overflow-wrap: anywhere;
+}
+
+.room-row__meta {
+    margin-top: 2px;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.room-row__count.is-full { color: var(--danger-text); }
+
+.room-row__mode { font-weight: var(--weight-semibold); }
+
+.room-row__action {
+    flex: none;
+    min-width: 104px;
+    padding: 0 var(--space-4);
+    font-size: var(--type-sm);
+}
+
+/* ---- its chat ---- */
+
+.room-chat__title {
+    position: relative;
+    margin: 0;
+    padding: var(--space-4) var(--space-5);
+    color: var(--text-primary);
+    font-size: var(--type-md);
+    font-weight: var(--weight-semibold);
+}
+
+.screen--main-room .chat-log {
+    position: relative;
+    padding: var(--space-3) var(--space-5);
+    border: 0;
+    border-radius: 0;
+    font-size: 15px;
+}
+
+.screen--main-room .chat-line {
+    margin-bottom: var(--space-1);
+}
+
+.chat-divider {
+    margin: var(--space-2) 0;
+    color: var(--text-dim);
+    font-size: 13px;
+    text-align: center;
+}
+
+.screen--main-room .chat-form {
+    position: relative;
+    margin: 0;
+    padding: var(--space-3) 0 var(--space-3) var(--space-5);
+}
+
+.screen--main-room .chat-form .kit-btn {
+    font-size: var(--type-sm);
+}
+
+/* stacked (below 760 px): the chat under the rooms, a rule between them */
+@media (max-width: 759px) {
+    .screen--main-room > .screen-chat {
+        border-left: 0;
+        border-top: 1px solid var(--line-subtle);
+    }
+
+    .screen--main-room > .screen-header {
+        gap: var(--space-3);
+    }
+
+    .screen--main-room .room-list {
+        padding-right: 0;
+    }
+
+    .room-chat__title {
+        padding: var(--space-3) 0;
+    }
+
+    .room-chat__title::after,
+    .screen--main-room .chat-form::before {
+        left: -100vw;
+    }
+
+    .screen--main-room .chat-log {
+        padding-inline: 0;
+    }
+
+    .screen--main-room .chat-form {
+        padding-left: 0;
+    }
+}
+
+/* a very narrow window: the brand above, the buttons under it (and on a
+   second line of their own when even that is too narrow) */
+@media (max-width: 639px) {
+    .screen--main-room > .screen-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-2);
+    }
+
+    .screen--main-room > .screen-header > .main-nav {
+        justify-content: flex-start;
+    }
+
+    .main-nav__btn {
+        padding: 0 var(--space-3);
+    }
+}
+
+@media (max-width: 479px) {
+    .screen--full .main-nav {
+        flex-wrap: wrap;
+    }
+
+    .main-nav__btn {
+        flex: 1 1 40%;
+    }
+
+    .profile-btn {
+        max-width: none;
+    }
 }
 
 .screen--queue {
@@ -406,54 +706,7 @@
     min-width: 0;
 }
 
-/* ---------- Main room: header nav, online popover, lobby list ---------- */
-
-.online-count {
-    position: relative;
-}
-
-.online-count__btn {
-    color: var(--text-secondary);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-}
-
-.online-popover {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    display: none;
-    box-sizing: border-box;
-    min-width: 160px;
-    max-height: 200px;
-    margin-top: var(--space-1);
-    padding: var(--space-2) var(--space-3);
-    overflow-y: auto;
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    box-shadow: var(--elev-2);
-    text-align: left;
-    z-index: var(--z-raised);
-}
-
-.online-count:is(:hover, :focus-within) .online-popover:not(:empty) {
-    display: block;
-}
-
-.online-popover__row {
-    padding: var(--space-1) 0;
-    color: var(--text-primary);
-    font-size: var(--type-sm);
-    white-space: nowrap;
-}
-
-.room-create {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin-bottom: var(--space-4);
-}
+/* ---------- Main room's list of rooms; the Players page's heading ---------- */
 
 .room-list {
     flex: 1;
@@ -475,55 +728,10 @@
     text-transform: uppercase;
 }
 
-.room-card {
-    box-sizing: border-box;
-    padding: var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--line-subtle);
-    border-radius: var(--radius-md);
-}
-
-.room-card__head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
-}
-
-.room-card__name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text-primary);
-    font-weight: var(--weight-bold);
-}
-
-.room-card__count {
-    flex-shrink: 0;
-    color: var(--text-secondary);
-    font-size: var(--type-sm);
-    font-variant-numeric: tabular-nums;
-}
-
-.room-card__count.is-open { color: var(--success); }
-.room-card__count.is-full { color: var(--danger-text); }
-
-.room-card__meta {
-    margin-bottom: var(--space-2);
-    color: var(--text-secondary);
-    font-size: var(--type-xs);
-    overflow-wrap: anywhere;
-}
-
 .team-a { color: var(--team-a); }
 .team-b { color: var(--team-b); }
 /* (a three-seat table, Get Your Bid: the third seat's own colour) */
 .team-c { color: var(--gold); }
-
-/* a Get Your Bid lobby or table in the list: its mode chip */
-.room-card__mode { margin-bottom: var(--space-2); }
 
 /* "New Game": the games and a tournament to choose from (MainRoom.showCreateGameDialog) */
 .mode-pick { display: grid; gap: var(--space-3); min-width: min(360px, 80vw); }
@@ -1063,6 +1271,23 @@
     transform: translateY(2px) rotate(-45deg);
 }
 
+/* a setting: On / Off and the kit's switch (SoundToggle.createSoundSwitch) */
+.action-row__end {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--text-secondary);
+}
+
+.action-row--switch[aria-checked="true"] .kit-switch__track {
+    background: var(--success);
+    border-color: var(--success);
+}
+
+.action-row--switch[aria-checked="true"] .kit-switch__thumb {
+    transform: translateX(16px);
+}
+
 .action-row--danger {
     color: var(--danger-text);
 }
@@ -1549,6 +1774,42 @@
     flex: 0 0 auto;
     min-width: var(--hit-target);
     font-variant-numeric: tabular-nums;
+}
+
+/* ---------- The Leaderboard page's two views (components/ViewTabs.js) ---------- */
+
+.stats-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.stats-bar > .scope-control {
+    flex: 1 1 280px;
+    margin: 0;
+}
+
+.stats-bar > .view-tabs {
+    max-width: 320px;
+}
+
+.view-panel--leaderboard {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.view-panel--records {
+    flex: none;
+}
+
+.records-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
 }
 
 /* ---------- Stats scope: Human games | Bot games | All games ----------

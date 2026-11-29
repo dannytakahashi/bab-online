@@ -6,7 +6,9 @@
  * reply swaps them in place.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { showRecordsPage, updateRecordsPage, removeRecordsPage, drawableSuperlatives } from './RecordsPage.js';
+import { drawableSuperlatives } from './RecordsPage.js';
+import { updateRecordsPage } from './LeaderboardPage.js';
+import { openRecords, closeRecords } from '../../testing/recordsPage.js';
 import { readClientFile } from '../../testing/files.js';
 import { _resetStatsScopeForTests } from '../../state/statsScope.js';
 
@@ -48,7 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  removeRecordsPage();
+  closeRecords();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   _resetStatsScopeForTests();
@@ -56,7 +58,7 @@ afterEach(() => {
 
 describe('Superlatives in each period box', () => {
   it('title, the names joined with ", " and the detail, in the server\'s order, after the team records', () => {
-    showRecordsPage({ allTime: { ...base, superlatives: SUPERLATIVES }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'all');
+    openRecords({ allTime: { ...base, superlatives: SUPERLATIVES }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'all');
     const [all] = boxes();
     const section = all.querySelector('.records-superlatives');
     expect(section.querySelector('.records-superlatives__title').textContent).toBe('Superlatives');
@@ -77,7 +79,7 @@ describe('Superlatives in each period box', () => {
 
   it('an unknown id (a later title) is drawn the same way; no id at all too', () => {
     const later = [{ id: 'nightOwl', title: 'Night Owl', names: ['Fay'], detail: '40 games after midnight' }, { title: 'No Id', names: ['Gus'], detail: 'x' }];
-    showRecordsPage({ allTime: { ...base, superlatives: later }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'human');
+    openRecords({ allTime: { ...base, superlatives: later }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'human');
     expect(drawn(boxes()[0])).toEqual([
       { id: 'nightOwl', title: 'Night Owl', names: 'Fay', detail: '40 games after midnight' },
       { id: null, title: 'No Id', names: 'Gus', detail: 'x' },
@@ -85,7 +87,7 @@ describe('Superlatives in each period box', () => {
   });
 
   it('nothing for an absent, empty or non-array list; a period without games shows only its note', () => {
-    showRecordsPage({
+    openRecords({
       allTime: { ...base },
       thisYear: { ...base, superlatives: [] },
       thisMonth: null,
@@ -97,7 +99,7 @@ describe('Superlatives in each period box', () => {
   });
 
   it('an entry without a title or a name is skipped; a missing detail draws no detail line', () => {
-    showRecordsPage({
+    openRecords({
       allTime: {
         ...base,
         superlatives: [
@@ -119,7 +121,7 @@ describe('Superlatives in each period box', () => {
 
   it('names and titles are text, never markup', () => {
     const EVIL = '<img src=x onerror=alert(1)>';
-    showRecordsPage({ allTime: { ...base, superlatives: [{ id: 'x', title: EVIL, names: [EVIL], detail: EVIL }] }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'human');
+    openRecords({ allTime: { ...base, superlatives: [{ id: 'x', title: EVIL, names: [EVIL], detail: EVIL }] }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'human');
     const box = boxes()[0];
     expect(box.querySelector('img')).toBeNull();
     expect(drawn(box)).toEqual([{ id: 'x', title: EVIL, names: EVIL, detail: EVIL }]);
@@ -127,7 +129,7 @@ describe('Superlatives in each period box', () => {
 
   it('each period draws its own list; a scope switch\'s reply swaps them in place', () => {
     const month = [{ id: 'bagBoy', title: 'Bag Boy', names: ['Cat'], detail: '3.0 bags a game' }];
-    showRecordsPage({
+    openRecords({
       allTime: { ...base, superlatives: SUPERLATIVES },
       thisYear: { ...base, superlatives: SUPERLATIVES.slice(0, 2) },
       thisMonth: { ...base, superlatives: month },

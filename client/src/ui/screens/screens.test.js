@@ -12,7 +12,7 @@ import { showTournamentLobby, addTournamentChatMessage, updateTournamentPlayers,
 import { showPlayerSearchPage, updatePlayerSearchResults, removePlayerSearchPage } from './PlayerSearchPage.js';
 import { showProfilePage, showPlayerProfilePage, removeProfilePage, removePlayerProfilePage, handleFileUpload } from './ProfilePage.js';
 import { showLeaderboardPage, removeLeaderboardPage } from './LeaderboardPage.js';
-import { showRecordsPage, removeRecordsPage } from './RecordsPage.js';
+import { openRecords, closeRecords } from '../../testing/recordsPage.js';
 import { showPlayerQueue, removePlayerQueue } from '../components/PlayerQueue.js';
 import { showResignationDialog, dismissResignationDialog } from '../components/ResignationDialog.js';
 import { openModalCount, clearToasts, createButton } from '../kit/index.js';
@@ -51,7 +51,7 @@ afterEach(() => {
   removeProfilePage();
   removePlayerProfilePage();
   removeLeaderboardPage();
-  removeRecordsPage();
+  closeRecords();
   removePlayerQueue();
   dismissResignationDialog();
   clearToasts();
@@ -83,7 +83,10 @@ describe('user text is text (ui-13)', () => {
     expect(injected()).toEqual([]);
     expect(room.querySelector('#mainRoomChatMessages').textContent).toContain(`${EVIL}: ${EVIL}`);
     expect(room.querySelector('#mainRoomLobbyList').textContent).toContain(EVIL);
-    expect(document.getElementById('onlinePlayersTooltip').textContent).toBe(EVIL);
+    expect(document.getElementById('onlinePlayersTooltip')).toBeNull(); // the Players page lists who is online
+    document.getElementById('mainRoomOnlineCount').click();
+    expect(document.querySelector('#playerSearchResults .search-result__name').textContent).toBe(EVIL);
+    removePlayerSearchPage();
     expect(window.__xss).toBeUndefined();
   });
 
@@ -96,8 +99,10 @@ describe('user text is text (ui-13)', () => {
       }],
     }, socket, 'me');
     const list = document.getElementById('mainRoomLobbyList');
-    expect(list.querySelector('.team-a').textContent).toBe('ann/cat: 10');
-    expect(list.querySelector('.team-b').textContent).toBe('bob/dan: 20');
+    expect(list.querySelector('.room-row__name').textContent).toBe('ann & cat vs bob & dan');
+    expect(list.querySelector('.team-a').textContent).toBe('10');
+    expect(list.querySelector('.team-b').textContent).toBe('20');
+    expect(list.querySelector('.room-row__meta').textContent).toBe('10 – 20 · Hand: 2 · 3 watching');
     expect(list.textContent).toContain('3 watching');
   });
 
@@ -164,9 +169,9 @@ describe('user text is text (ui-13)', () => {
     expect(document.querySelector('#leaderboardPageModal .lb-player').textContent).toBe(EVIL);
     removeLeaderboardPage();
     const rec = { highestScore: { score: 1, players: [EVIL] }, lowestScore: null, biggestWin: { margin: 5, winnerScore: 9, loserScore: 4, winnerPlayers: [EVIL], loserPlayers: [EVIL] }, mostBags: null, leastBags: null };
-    showRecordsPage({ allTime: rec, thisYear: null, thisMonth: rec }, 12);
-    expect(document.getElementById('recordsPageModal').textContent).toContain(`W: ${EVIL}`);
-    removeRecordsPage();
+    openRecords({ allTime: rec, thisYear: null, thisMonth: rec }, 12);
+    expect(document.getElementById('recordsPanel').textContent).toContain(`W: ${EVIL}`);
+    closeRecords();
     showPlayerQueue([{ username: EVIL }]);
     expect(document.getElementById('queueContainer').textContent).toContain(`1. ${EVIL}`);
     showResignationDialog({ position: 2, username: EVIL, onConfirm: () => {} });
@@ -299,10 +304,10 @@ describe('every dialog is a kit Modal', () => {
     expect(document.getElementById('leaderboardPageOverlay')).toBeNull();
     expect(document.activeElement).toBe(opener);
 
-    showRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0);
-    expect(document.querySelector('#recordsPageModal .kit-modal__close').getAttribute('aria-label')).toBe('Close records');
+    openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0);
+    expect(document.querySelector('#leaderboardPageModal .kit-modal__close').getAttribute('aria-label')).toBe('Close leaderboard');
     document.dispatchEvent(key('Escape'));
-    expect(document.getElementById('recordsPageOverlay')).toBeNull();
+    expect(document.getElementById('leaderboardPageOverlay')).toBeNull();
 
     showPlayerSearchPage(socket);
     expect(document.activeElement.id).toBe('playerSearchInput');
@@ -618,15 +623,15 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
       { id: 'L', name: 'Legacy', playerCount: 4, maxPlayers: 4, players: players4, createdAt: 4, memberCount: 4, capacity: 4, memberUsernames: ['ann', 'bob', 'cat', 'dan'] },
       { id: 'X', name: 'Old', playerCount: 3, maxPlayers: 4, players: players4.slice(0, 3), createdAt: 5 },
     ], socket, [], []);
-    const card = (id) => document.querySelector(`.room-card[data-lobby-id="${id}"]`);
-    const countOf = (id) => card(id).querySelector('.room-card__count').textContent;
+    const card = (id) => document.querySelector(`.room-row[data-lobby-id="${id}"]`);
+    const countOf = (id) => card(id).querySelector('.room-row__count').textContent;
     const button = (id) => card(id).querySelector('button');
     expect(['W', 'O', 'F', 'L', 'X'].map(countOf)).toEqual(['6/8', '2/8', '8/8', '4/4', '3/4']);
     // a full family lobby where I am member 6 (past the frozen 4 players): Rejoin
     expect(['W', 'O', 'F', 'M', 'L', 'X'].map((id) => button(id).textContent)).toEqual(['Join', 'Join', 'Full', 'Rejoin', 'Full', 'Join']);
     expect(button('F').disabled).toBe(true);
     expect(button('M').dataset.rejoin).toBe('true');
-    expect(card('W').querySelector('.room-card__meta').textContent).toBe('ann, bob, cat, dan, eve, me');
+    expect(card('W').querySelector('.room-row__meta').textContent).toBe('6/8 · ann, bob, cat, dan, eve, me');
     button('M').click();
     expect(socket.emitted('joinLobby')).toEqual([{ lobbyId: 'M' }]);
   });
