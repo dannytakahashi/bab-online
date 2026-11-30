@@ -1,0 +1,243 @@
+package com.babonline.android.store
+
+import com.babonline.android.model.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicLong
+
+data class AuthUiState(
+    val username: String? = null,
+    val isSignedIn: Boolean = false,
+    val isAdmin: Boolean = false,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val restoreRetrying: Boolean = false,
+    val passwordResetNotice: String? = null,
+    val changePasswordBusy: Boolean = false,
+    val changePasswordResult: String? = null,
+    val changePasswordSuccess: Boolean? = null,
+    val deleteAccountBusy: Boolean = false,
+    val deleteAccountError: String? = null,
+)
+
+data class MainRoomUiState(
+    val lobbies: List<LobbySummary> = emptyList(),
+    val inProgressGames: List<InProgressGame> = emptyList(),
+    val tournaments: List<TournamentSummary> = emptyList(),
+    val onlineCount: Int = 0,
+    val onlineUsers: List<String> = emptyList(),
+    val messages: List<ChatLine> = emptyList(),
+    val draftChat: String = "",
+)
+
+data class ToastNotice(
+    val id: Long,
+    val message: String,
+    val isError: Boolean = true,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+data class UpdateRequiredNotice(
+    val message: String,
+    val url: String,
+)
+
+data class ConnectionUiState(
+    val isConnected: Boolean = false,
+    val isSessionReady: Boolean = false,
+    val isForegroundProbing: Boolean = false,
+    val serverShuttingDown: Boolean = false,
+    val justReconnected: Boolean = false,
+    val updateRequired: UpdateRequiredNotice? = null,
+) {
+    val canSendMainRoomActions: Boolean
+        get() = isConnected && isSessionReady && !isForegroundProbing
+}
+
+data class SafetyUiState(
+    val blockedUsers: Set<String> = emptySet(),
+    val feedbackMessage: String? = null,
+)
+
+data class ProfileUiState(
+    val scope: StatsScope = StatsScope.HUMAN,
+    val ownProfile: PlayerProfileData? = null,
+    val ownProfileLoading: Boolean = false,
+    val viewedProfile: PlayerProfileData? = null,
+    val viewedProfileUsername: String? = null,
+    val viewedProfileLoading: Boolean = false,
+    val viewedProfileError: String? = null,
+    val picSaving: Boolean = false,
+    val picNotice: String? = null,
+    val leaderboard: List<LeaderboardRow> = emptyList(),
+    val leaderboardLoading: Boolean = false,
+    val leaderboardError: String? = null,
+    val leaderboardRateLimited: Boolean = false,
+    val records: List<PeriodRecords> = emptyList(),
+    val recordsLoading: Boolean = false,
+    val recordsError: String? = null,
+    val recordsRateLimited: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<PlayerSearchRow> = emptyList(),
+    val searchLoading: Boolean = false,
+    val onlineCards: Map<String, PlayerSearchRow> = emptyMap(),
+)
+
+data class AdminUiState(
+    val isOpen: Boolean = false,
+    val busyCount: Int = 0,
+    val statusLine: String? = null,
+    val players: List<AdminPlayerRow> = emptyList(),
+    val playersTotal: Int = 0,
+    val reports: List<AdminReportRow> = emptyList(),
+    val admins: List<AdminPlayerRow> = emptyList(),
+    val audit: List<AdminAuditRow> = emptyList(),
+    val auditHasMore: Boolean = false,
+    val mergePlan: AdminMergePlan? = null,
+    val lookalikes: List<List<String>> = emptyList(),
+    val resetLink: AdminResetLink? = null,
+)
+
+data class VoicePeerUi(
+    val socketId: String,
+    val username: String,
+    val isSpectator: Boolean = false,
+    val isSpeaking: Boolean = false,
+    val isMuted: Boolean = false,
+    val volume: Float = 1.0f,
+    val isUnavailable: Boolean = false,
+)
+
+data class VoiceUiState(
+    val isActive: Boolean = false,
+    val isSelfMuted: Boolean = true,
+    val isListenOnly: Boolean = false,
+    val isSelfSpeaking: Boolean = false,
+    val peers: List<VoicePeerUi> = emptyList(),
+    val voiceFullNotice: String? = null,
+    val voiceFullHint: String? = null,
+    val showPanelTip: Boolean = false,
+) {
+    val anySpectatorSpeaking: Boolean get() = peers.any { it.isSpectator && it.isSpeaking }
+}
+
+data class SoundPrefsState(
+    val soundEnabled: Boolean = true,
+    val volume: Float = 0.35f,
+    val vibrateOnTurn: Boolean = true,
+)
+
+/**
+ * Central state holder for the entire BAB Online Android app.
+ */
+class BabAppStore {
+    private val toastIdGen = AtomicLong(1L)
+
+    private val _screen = MutableStateFlow(AppScreen.SIGN_IN)
+    val screen: StateFlow<AppScreen> = _screen.asStateFlow()
+
+    private val _auth = MutableStateFlow(AuthUiState())
+    val auth: StateFlow<AuthUiState> = _auth.asStateFlow()
+
+    private val _connection = MutableStateFlow(ConnectionUiState())
+    val connection: StateFlow<ConnectionUiState> = _connection.asStateFlow()
+
+    private val _mainRoom = MutableStateFlow(MainRoomUiState())
+    val mainRoom: StateFlow<MainRoomUiState> = _mainRoom.asStateFlow()
+
+    private val _lobby = MutableStateFlow(LobbyState())
+    val lobby: StateFlow<LobbyState> = _lobby.asStateFlow()
+
+    private val _tournament = MutableStateFlow(TournamentState())
+    val tournament: StateFlow<TournamentState> = _tournament.asStateFlow()
+
+    private val _table = MutableStateFlow(TableState())
+    val table: StateFlow<TableState> = _table.asStateFlow()
+
+    private val _safety = MutableStateFlow(SafetyUiState())
+    val safety: StateFlow<SafetyUiState> = _safety.asStateFlow()
+
+    private val _profile = MutableStateFlow(ProfileUiState())
+    val profile: StateFlow<ProfileUiState> = _profile.asStateFlow()
+
+    private val _admin = MutableStateFlow(AdminUiState())
+    val admin: StateFlow<AdminUiState> = _admin.asStateFlow()
+
+    private val _voice = MutableStateFlow(VoiceUiState())
+    val voice: StateFlow<VoiceUiState> = _voice.asStateFlow()
+
+    val gameHistory = GameHistoryStore()
+
+    private val _soundPrefs = MutableStateFlow(SoundPrefsState())
+    val soundPrefs: StateFlow<SoundPrefsState> = _soundPrefs.asStateFlow()
+
+    private val _toast = MutableStateFlow<ToastNotice?>(null)
+    val toast: StateFlow<ToastNotice?> = _toast.asStateFlow()
+
+    private val _badgeQueue = MutableStateFlow<List<List<EarnedBadge>>>(emptyList())
+    val badgeQueue: StateFlow<List<List<EarnedBadge>>> = _badgeQueue.asStateFlow()
+    private val seenBadgeIds = mutableSetOf<String>()
+
+    private val _restartAlert = MutableStateFlow<String?>(null)
+    val restartAlert: StateFlow<String?> = _restartAlert.asStateFlow()
+
+    fun setScreen(next: AppScreen) {
+        if (_screen.value != next) {
+            if (next != AppScreen.MAIN_ROOM && _admin.value.isOpen) {
+                _admin.update { it.copy(isOpen = false) }
+            }
+            _screen.value = next
+        }
+    }
+
+    fun updateAuth(transform: (AuthUiState) -> AuthUiState) = _auth.update(transform)
+    fun updateConnection(transform: (ConnectionUiState) -> ConnectionUiState) = _connection.update(transform)
+    fun updateMainRoom(transform: (MainRoomUiState) -> MainRoomUiState) = _mainRoom.update(transform)
+    fun updateLobby(transform: (LobbyState) -> LobbyState) = _lobby.update(transform)
+    fun updateTournament(transform: (TournamentState) -> TournamentState) = _tournament.update(transform)
+    fun updateTable(transform: (TableState) -> TableState) = _table.update(transform)
+    fun updateSafety(transform: (SafetyUiState) -> SafetyUiState) = _safety.update(transform)
+    fun updateProfile(transform: (ProfileUiState) -> ProfileUiState) = _profile.update(transform)
+    fun updateAdmin(transform: (AdminUiState) -> AdminUiState) = _admin.update(transform)
+    fun updateVoice(transform: (VoiceUiState) -> VoiceUiState) = _voice.update(transform)
+    fun updateSoundPrefs(transform: (SoundPrefsState) -> SoundPrefsState) = _soundPrefs.update(transform)
+
+    fun showToast(message: String, isError: Boolean = true) {
+        _toast.value = ToastNotice(id = toastIdGen.getAndIncrement(), message = message, isError = isError)
+    }
+
+    fun clearToast(id: Long? = null) {
+        if (id == null || _toast.value?.id == id) {
+            _toast.value = null
+        }
+    }
+
+    fun enqueueBadges(badges: List<EarnedBadge>) {
+        val fresh = badges.filter { seenBadgeIds.add(it.id) }
+        if (fresh.isEmpty()) return
+        _badgeQueue.update { q -> (q + listOf(fresh)).take(8) }
+    }
+
+    fun dismissCurrentBadgeToast() {
+        _badgeQueue.update { q -> if (q.isEmpty()) q else q.drop(1) }
+    }
+
+    fun setRestartAlert(message: String?) {
+        _restartAlert.value = message
+    }
+
+    fun resetForSignOut() {
+        _auth.value = AuthUiState()
+        _lobby.value = LobbyState()
+        _tournament.value = TournamentState()
+        _table.value = TableState()
+        _safety.value = SafetyUiState()
+        _admin.value = AdminUiState()
+        _profile.update { it.copy(ownProfile = null, viewedProfile = null) }
+        _voice.value = VoiceUiState()
+        gameHistory.close()
+        _screen.value = AppScreen.SIGN_IN
+    }
+}
