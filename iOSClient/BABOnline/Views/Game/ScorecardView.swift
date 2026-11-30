@@ -28,6 +28,9 @@ struct ScorecardTable: View {
     let model: Scorecard.Model
     var redeals: [Int: [Scorecard.Redeal]] = [:]
     var openHand: ((Scorecard.Row) -> Void)?
+    /// The headings stay at the top of the vertical scroll view the table is in (the mid-game
+    /// sheet, which opens at its last rows).
+    var pinsHeader = false
 
     @ScaledMetric(relativeTo: .footnote) private var handW: CGFloat = 34
     @ScaledMetric(relativeTo: .footnote) private var dealerMinW: CGFloat = 36
@@ -209,8 +212,7 @@ struct ScorecardTable: View {
     /// The header and every row over the given columns (both halves of a pinned table share it).
     private func columns(_ cols: [Col], _ wd: ScorecardWidths) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            pairRow(cols, wd)
-            headRow(cols, wd)
+            headings(cols, wd)
             ForEach(model.rows) { row in
                 ForEach(Array(thrownAway(row).enumerated()), id: \.offset) { _, d in redealRow(d, cols, wd) }
                 if let openHand {
@@ -220,6 +222,24 @@ struct ScorecardTable: View {
                     rowCells(row, cols, wd)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func headings(_ cols: [Col], _ wd: ScorecardWidths) -> some View {
+        let rows = VStack(alignment: .leading, spacing: 0) {
+            pairRow(cols, wd)
+            headRow(cols, wd)
+        }
+        if pinsHeader {
+            rows
+                .background(Theme.surface)
+                .visualEffect { content, proxy in
+                    content.offset(y: max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY))
+                }
+                .zIndex(1)
+        } else {
+            rows
         }
     }
 
@@ -622,9 +642,12 @@ struct ScorecardCellView: View {
 }
 
 /// The mid-game scorecard: the score bar's tap opens it as a sheet (half height, can grow), the
-/// hand in play as its last row (bids only, highlighted). It follows the table live.
+/// hand in play as its last row (bids only, highlighted) and in view: the sheet opens at its end,
+/// under its headings (owner 2026-11-30). It follows the table live.
 struct ScorecardSheet: View {
     @EnvironmentObject var gameState: GameState
+
+    private static let end = "scorecard.sheet.end"
 
     var body: some View {
         VStack(spacing: Theme.Space.s2) {
@@ -633,10 +656,23 @@ struct ScorecardSheet: View {
                 .foregroundColor(Theme.textPrimary)
                 .padding(.top, Theme.Space.s5)
                 .accessibilityAddTraits(.isHeader)
-            ScrollView(.vertical) {
-                ScorecardTable(model: gameState.scorecardModel())
-                    .padding(.horizontal, Theme.Space.s2)
-                    .padding(.bottom, Theme.Space.s4)
+            ScrollViewReader { scroll in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        ScorecardTable(model: gameState.scorecardModel(), pinsHeader: true)
+                            .padding(.horizontal, Theme.Space.s2)
+                            .padding(.bottom, Theme.Space.s4)
+                        Color.clear.frame(height: 0).id(Self.end)
+                    }
+                }
+                .modifier(OpensAtItsEnd())
+                // iOS 17 has no anchors by role
+                .onAppear {
+                    if #unavailable(iOS 18.0) { scroll.scrollTo(Self.end, anchor: .bottom) }
+                }
+                .onChange(of: gameState.scorecardModel().rows.count) { _, _ in
+                    if #unavailable(iOS 18.0) { scroll.scrollTo(Self.end, anchor: .bottom) }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -645,5 +681,18 @@ struct ScorecardSheet: View {
         .accessibilityIdentifier("scorecard.sheet")
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+}
+
+private struct OpensAtItsEnd: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            // sizeChanges: the next hand's row while the sheet is up, the headings' measured height
+            content
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        } else {
+            content
+        }
     }
 }

@@ -225,6 +225,7 @@ struct PlayerProfileHost: ViewModifier {
             }
             .sheet(item: $target) { t in
                 PlayerProfileView(username: t.username)
+                    .pageSheetSizing()
             }
     }
 }

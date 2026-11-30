@@ -81,7 +81,7 @@ private struct MainRoomScreen: View {
         }
         .sheet(isPresented: $showLeaderboard) {
             StatsView()
-                .statsSheetSizing()
+                .pageSheetSizing()
         }
         .sheet(isPresented: $showOnlineUsers) {
             // the Players sheet: who is online, and search (owner 2026-11-27)
@@ -93,10 +93,11 @@ private struct MainRoomScreen: View {
             openAdmin()
         }) {
             AccountSettingsView(openAdmin: { openAdminAfterAccount = true })
+                .pageSheetSizing()
         }
         .sheet(isPresented: $admin.isPresented, onDismiss: { admin.close() }) {
             AdminPanelView(admin: admin)
-                .statsSheetSizing()
+                .pageSheetSizing()
         }
     }
 
@@ -311,17 +312,6 @@ private extension View {
     /// so it waits for the session; the trophy opens a sheet and never waits.
     func controlTraits(_ item: MainRoomControls.Item) -> some View {
         modifier(MainRoomControlTraits(item: item))
-    }
-
-    /// The Stats sheet as a page sheet on the iPad (iOS 18+): wide enough for the
-    /// leaderboard's eight-column table; a phone's sheet is unchanged.
-    @ViewBuilder
-    func statsSheetSizing() -> some View {
-        if #available(iOS 18.0, *) {
-            presentationSizing(.page)
-        } else {
-            self
-        }
     }
 }
 

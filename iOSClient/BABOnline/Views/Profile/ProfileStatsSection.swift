@@ -163,3 +163,17 @@ struct SheetCloseButton: View {
         }
     }
 }
+
+extension View {
+    /// A page sheet on the iPad (iOS 18+): wide enough for the leaderboard's eight-column table,
+    /// and tall enough for a whole profile (its badges) and a game's thirteen hands (owner
+    /// 2026-11-30). A phone's sheet is unchanged.
+    @ViewBuilder
+    func pageSheetSizing() -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.page)
+        } else {
+            self
+        }
+    }
+}

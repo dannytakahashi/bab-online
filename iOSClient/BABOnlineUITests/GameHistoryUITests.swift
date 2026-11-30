@@ -386,7 +386,7 @@ final class GameHistoryUITests: XCTestCase {
     }
 
     /// Middling names (10 and 11 letters): where the page is wide the pairs over the Score columns
-    /// take two lines rather than cut the players' names (live review of PR #485).
+    /// take two lines, where one does not fit, rather than cut the players' names (live review of PR #485).
     func testAGameWithLongerNames() {
         let app = launch()
         openHistory(app)
@@ -397,10 +397,28 @@ final class GameHistoryUITests: XCTestCase {
         let card = any(app, "scorecard")
         XCTAssertTrue(wait { (card.value as? String ?? "").hasPrefix("fits ") }, card.value as? String ?? "-")
         if card.frame.width > 600 {
-            XCTAssertTrue(wait { (card.value as? String ?? "").contains("labels=two dealer=whole") }, card.value as? String ?? "-")
+            // the iPad's page sheet has room for one line
+            let lines = UIDevice.current.userInterfaceIdiom == .pad ? ["labels=one", "labels=two"] : ["labels=two"]
+            XCTAssertTrue(wait {
+                let v = card.value as? String ?? ""
+                return lines.contains { v.contains("\($0) dealer=whole") }
+            }, card.value as? String ?? "-")
         }
         shot("game-longer-names")
         app.terminate()
+    }
+
+    /// The iPad's Account sheet is a page sheet: every hand of a game is on screen, unscrolled.
+    func testTheIPadShowsEveryHand() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's page sheet")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch()
+        openHistory(app)
+        openGame(app)
+        let last = any(app, "scorecard.row.13")
+        XCTAssertTrue(last.waitForExistence(timeout: 5) && last.isHittable, "the last hand is on screen")
+        XCTAssertTrue(any(app, "history.game.header").isHittable, "with the result above it")
+        shot("ipad-every-hand")
     }
 
     /// Two columns where the page is wide (the iPad, the open Duo in landscape), else one; the

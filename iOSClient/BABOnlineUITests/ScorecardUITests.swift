@@ -189,6 +189,71 @@ final class ScorecardUITests: XCTestCase {
         XCTAssertTrue(entry.exists)
     }
 
+    /// The same in landscape on the iPad, where the sheet is shorter than its rows.
+    func testTheSheetOpensAtTheHandInPlayInLandscape() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the iPad")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch("trick-mid-lead3", ["-uiScorecardHands", "12"])
+        let entry = any(app, "scoreBar.scorecard")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        let sheet = any(app, "scorecard.sheet"), current = any(app, "scorecard.current")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5) && current.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        shot("midgame-sheet-late-landscape")
+        print("LANDSCAPE sheet=\(sheet.frame) current=\(current.frame) window=\(app.windows.firstMatch.frame)")
+        XCTAssertLessThanOrEqual(current.frame.maxY, sheet.frame.maxY + 1, "the hand in play is in view")
+    }
+
+    /// Late in a game (12 hands played, the 13th in play) the sheet opens with the hand in play in
+    /// view; a pull down shows the first hand. On the iPad every hand shows at once.
+    func testTheSheetOpensAtTheHandInPlay() {
+        let app = launch("trick-mid-lead3", ["-uiScorecardHands", "12"])
+        let entry = any(app, "scoreBar.scorecard")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        let sheet = any(app, "scorecard.sheet")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        shot("midgame-sheet-late")
+        print("PORTRAIT sheet=\(sheet.frame) window=\(app.windows.firstMatch.frame)")
+        let current = any(app, "scorecard.current")
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(current.exists && current.frame.height > 0, "the hand in play")
+        XCTAssertLessThanOrEqual(current.frame.maxY, window.maxY + 1, "the hand in play is on screen: \(current.frame)")
+        XCTAssertLessThanOrEqual(current.frame.maxY, sheet.frame.maxY + 1, "and inside the sheet")
+        let first = any(app, "scorecard.row.1")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertGreaterThanOrEqual(first.frame.minY, sheet.frame.minY, "the iPad's sheet holds every hand")
+        } else {
+            let from = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            for _ in 0..<3 where first.frame.minY < sheet.frame.minY + 60 {
+                from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+                Thread.sleep(forTimeInterval: 0.6)
+            }
+            XCTAssertTrue(sheet.exists, "scrolled, not closed")
+            XCTAssertGreaterThan(first.frame.minY, sheet.frame.minY, "the first hand is reachable")
+        }
+        shot("midgame-sheet-late-top")
+    }
+
+    /// The same at the largest sizes: the headings grow once they are measured.
+    func testTheSheetOpensAtTheHandInPlayAtLargerSizes() {
+        for size in ["UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let app = launch("trick-mid-lead3", ["-uiScorecardHands", "12", "-UIPreferredContentSizeCategoryName", size])
+            let entry = any(app, "scoreBar.scorecard")
+            XCTAssertTrue(entry.waitForExistence(timeout: 5))
+            entry.tap()
+            let sheet = any(app, "scorecard.sheet"), current = any(app, "scorecard.current")
+            XCTAssertTrue(sheet.waitForExistence(timeout: 5) && current.waitForExistence(timeout: 5), size)
+            Thread.sleep(forTimeInterval: 1)
+            shot("midgame-sheet-late-\(size.hasSuffix("AccessibilityXXXL") ? "ax5" : "xxxl")")
+            XCTAssertLessThanOrEqual(current.frame.maxY, sheet.frame.maxY + 1, "\(size): the hand in play is in view, whole")
+            app.terminate()
+        }
+    }
+
     func testASpectatorOpensItToo() {
         let app = launch("spectator-mid-hand")
         let entry = any(app, "scoreBar.scorecard")

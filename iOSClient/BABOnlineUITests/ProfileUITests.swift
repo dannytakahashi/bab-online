@@ -300,6 +300,20 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the profile sheet")
     }
 
+    /// The iPad's profile sheet is a page sheet: all twelve stats and the badges are on screen, unscrolled.
+    func testTheIPadProfileShowsEveryStat() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's page sheet")
+        XCUIDevice.shared.orientation = .portrait
+        let app = Fixture.launch("main-room", env: env)
+        XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
+        openProfileFromChat(app, line: "rematch?")
+        let last = element(app, "profile.stat.hsi")
+        XCTAssertTrue(last.waitForExistence(timeout: 6) && last.isHittable, "the last stat is on screen")
+        let badges = app.staticTexts["Badges"].firstMatch
+        XCTAssertTrue(badges.exists && badges.isHittable, "the badges are on screen")
+        shot("player-profile-page")
+    }
+
     /// A chat line's long-press menu opens the player's profile: name, stats by scope, Report
     /// (the reason prompt), Block (a confirmation) and Unblock (none, as on the web).
     func testPlayerProfileFromChatReportAndBlock() {
