@@ -1,0 +1,623 @@
+package com.babonline.android.ui.game
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.babonline.android.model.*
+import com.babonline.android.store.VoiceUiState
+import com.babonline.android.theme.BabPalette
+import com.babonline.android.theme.BabRadius
+import com.babonline.android.theme.seatAccentColor
+import com.babonline.android.theme.suitColorOnDark
+import com.babonline.android.ui.components.BabAvatar
+
+@Composable
+fun ScoreBar(
+    table: TableState,
+    onOpenScorecard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = BabPalette.Surface1.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, BabPalette.LineSubtle),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenScorecard),
+    ) {
+        if (table.mode == GameMode.GYB) {
+            GybScoreBarContent(table)
+        } else {
+            ClassicScoreBarContent(table)
+        }
+    }
+}
+
+@Composable
+private fun ClassicScoreBarContent(table: TableState) {
+    val viewerPos = table.shoulderPosition ?: table.myPosition ?: 1
+    val myTeam = Positions.teamOf(viewerPos)
+    val leftTeam = myTeam
+    val rightTeam = if (myTeam == 1) 2 else 1
+
+    val partnerPos = Positions.partnerOf(viewerPos)
+    val opp1Pos = (viewerPos % 4) + 1
+    val opp2Pos = Positions.partnerOf(opp1Pos)
+
+    val leftNames = pairNames(table, viewerPos, partnerPos)
+    val rightNames = pairNames(table, opp1Pos, opp2Pos)
+    val leftScore = if (leftTeam == 1) table.score.team1 else table.score.team2
+    val rightScore = if (rightTeam == 1) table.score.team1 else table.score.team2
+    val leftMult = if (leftTeam == 1) table.mults.team1 else table.mults.team2
+    val rightMult = if (rightTeam == 1) table.mults.team1 else table.mults.team2
+    val leftBidTotal = if (leftTeam == 1) table.teamBids?.team1 else table.teamBids?.team2
+    val rightBidTotal = if (rightTeam == 1) table.teamBids?.team1 else table.teamBids?.team2
+    val leftBidPair = pairBidsText(table, viewerPos, partnerPos)
+    val rightBidPair = pairBidsText(table, opp1Pos, opp2Pos)
+    val leftTricks = if (leftTeam == 1) table.tricks.team1 else table.tricks.team2
+    val rightTricks = if (rightTeam == 1) table.tricks.team1 else table.tricks.team2
+    val leftColor = if (leftTeam == 1) BabPalette.TeamA else BabPalette.TeamB
+    val rightColor = if (rightTeam == 1) BabPalette.TeamA else BabPalette.TeamB
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        TeamScoreColumn(
+            names = leftNames,
+            score = leftScore,
+            mult = leftMult,
+            bidPair = leftBidPair,
+            bidTotal = leftBidTotal,
+            tricks = leftTricks,
+            color = leftColor,
+            modifier = Modifier.weight(1f),
+        )
+
+        CenterTrumpColumn(table = table, modifier = Modifier.width(104.dp))
+
+        TeamScoreColumn(
+            names = rightNames,
+            score = rightScore,
+            mult = rightMult,
+            bidPair = rightBidPair,
+            bidTotal = rightBidTotal,
+            tricks = rightTricks,
+            color = rightColor,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun TeamScoreColumn(
+    names: String,
+    score: Int,
+    mult: Int,
+    bidPair: String?,
+    bidTotal: Int?,
+    tricks: Int,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    val boreBadge = when (mult) {
+        2 -> "B"
+        4 -> "2B"
+        8 -> "3B"
+        16 -> "4B"
+        else -> null
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+        modifier = modifier.padding(horizontal = 2.dp),
+    ) {
+        Text(
+            text = names.ifEmpty { " " },
+            color = BabPalette.TextDim,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // Invisible mirror badge keeps the score digit dead-center when a bore badge is shown
+            if (boreBadge != null) {
+                Text(
+                    text = boreBadge,
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 3.dp),
+                )
+            }
+            Text(
+                text = "$score",
+                color = color,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+            if (boreBadge != null) {
+                Surface(color = BabPalette.Warning.copy(alpha = 0.22f), shape = RoundedCornerShape(4.dp)) {
+                    Text(
+                        text = boreBadge,
+                        color = BabPalette.Warning,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        }
+        val tricksLine = buildString {
+            if (bidPair != null) {
+                append(bidPair)
+                append(" · ")
+            }
+            append("Tricks: ")
+            append(tricks)
+            if (bidTotal != null) {
+                append("/")
+                append(bidTotal)
+            }
+        }
+        Text(
+            text = tricksLine,
+            color = BabPalette.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun GybScoreBarContent(table: TableState) {
+    val startPos = table.myPosition ?: 1
+    val ordered = listOf(startPos, (startPos % 3) + 1, ((startPos + 1) % 3) + 1)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        ordered.forEach { pos ->
+            val seat = table.seats[pos]
+            val score = table.gybScores.getOrElse(pos - 1) { 0 }
+            val color = seatAccentColor(pos, GameMode.GYB)
+            val isMe = pos == table.myPosition
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = seat?.username ?: "P$pos",
+                    color = if (isMe) BabPalette.TextPrimary else BabPalette.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("$score", color = color, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    text = "B ${seat?.bid ?: "-"} · W ${seat?.tricksWon ?: 0}",
+                    color = BabPalette.TextSecondary,
+                    fontSize = 10.sp,
+                )
+            }
+        }
+        CenterTrumpColumn(table = table, modifier = Modifier.width(82.dp))
+    }
+}
+
+@Composable
+private fun CenterTrumpColumn(table: TableState, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier,
+    ) {
+        val trump = table.trump
+        if (trump != null) {
+            val label = when {
+                trump.isHiJoker -> "HI Joker"
+                trump.isLoJoker -> "LO Joker"
+                else -> "${trump.rank.display}${trump.suit.textSymbol}"
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text("Trump:", color = BabPalette.TextDim, fontSize = 11.sp, maxLines = 1)
+                Text(
+                    text = label,
+                    color = suitColorOnDark(trump.suit),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Text("—", color = BabPalette.TextDim, fontSize = 14.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Hand ${table.handSize}",
+                color = BabPalette.TextDim,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Icon(Icons.Default.ChevronRight, null, tint = BabPalette.TextDim, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+private fun pairNames(table: TableState, pA: Int, pB: Int): String {
+    val nA = table.seats[pA]?.username?.take(10) ?: return ""
+    val nB = table.seats[pB]?.username?.take(10) ?: return ""
+    return "$nA/$nB"
+}
+
+private fun pairBidsText(table: TableState, pA: Int, pB: Int): String? {
+    val bA = table.seats[pA]?.bid
+    val bB = table.seats[pB]?.bid
+    if (bA == null && bB == null) return null
+    return "${bA ?: "-"}/${bB ?: "-"}"
+}
+
+@Composable
+fun SpectatorBadgeChip(
+    table: TableState,
+    voice: VoiceUiState,
+    myUsername: String?,
+    onInspectUser: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (table.spectatorCount <= 0) return
+    var expanded by remember { mutableStateOf(false) }
+    val countText = if (table.spectatorCount > 99) "99+" else "${table.spectatorCount}"
+
+    Box(modifier = modifier) {
+        Surface(
+            onClick = { expanded = true },
+            color = BabPalette.Surface2.copy(alpha = 0.88f),
+            shape = RoundedCornerShape(BabRadius.pill),
+            border = BorderStroke(
+                width = if (voice.anySpectatorSpeaking) 2.dp else 1.dp,
+                color = if (voice.anySpectatorSpeaking) BabPalette.Success else BabPalette.TeamA.copy(alpha = 0.6f),
+            ),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Default.Visibility, contentDescription = "Spectators", tint = BabPalette.TeamA, modifier = Modifier.size(14.dp))
+                Text(countText, color = BabPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = BabPalette.Surface2,
+        ) {
+            val speaking = voice.peers.filter { it.isSpeaking }.map { it.username.lowercase() }.toSet()
+            table.spectators.take(50).forEach { sp ->
+                val isSelf = myUsername != null && sp.username.equals(myUsername, ignoreCase = true)
+                val watchedName = sp.shoulder?.let { table.seats[it]?.username }
+                val label = buildString {
+                    append(sp.username)
+                    if (isSelf) append(" (you)")
+                    if (watchedName != null) append(" · watching $watchedName")
+                }
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BabAvatar(
+                                username = sp.username,
+                                stockPic = sp.stockPic,
+                                avatarUrl = sp.avatarUrl,
+                                size = 24.dp,
+                                ringColor = if (sp.username.lowercase() in speaking) BabPalette.Success else null,
+                            )
+                            Text(label, color = BabPalette.TextPrimary, fontSize = 13.sp)
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onInspectUser(sp.username)
+                    },
+                )
+            }
+            if (table.spectatorCount > 50) {
+                DropdownMenuItem(
+                    text = { Text("and ${table.spectatorCount - 50} more", color = BabPalette.TextDim, fontSize = 12.sp) },
+                    onClick = {},
+                    enabled = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BottomSpectatorOrLazyPill(
+    table: TableState,
+    voice: VoiceUiState,
+    onTableView: () -> Unit,
+    onGoActive: () -> Unit,
+    onInspectUser: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        table.isLazy -> {
+            Surface(
+                onClick = onGoActive,
+                color = BabPalette.Surface1.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(BabRadius.pill),
+                border = BorderStroke(1.dp, BabPalette.Success),
+                modifier = modifier,
+            ) {
+                Text(
+                    text = "Lazy mode — tap to take back control (/active)",
+                    color = BabPalette.Success,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+        table.isPureSpectator && table.shoulderPosition != null -> {
+            val watchedSeat = table.seats[table.shoulderPosition]
+            Surface(
+                color = BabPalette.Surface1.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(BabRadius.pill),
+                border = BorderStroke(1.dp, BabPalette.TeamA.copy(alpha = 0.7f)),
+                modifier = modifier,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                ) {
+                    if (watchedSeat != null) {
+                        BabAvatar(
+                            username = watchedSeat.username,
+                            stockPic = watchedSeat.stockPic,
+                            avatarUrl = watchedSeat.avatarUrl,
+                            isBot = watchedSeat.isBot,
+                            size = 24.dp,
+                            modifier = Modifier.clickable { onInspectUser(watchedSeat.username) },
+                        )
+                    }
+                    Text(
+                        text = "Watching ${watchedSeat?.username ?: "seat ${table.shoulderPosition}"}'s hand",
+                        color = BabPalette.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TextButton(
+                        onClick = onTableView,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("Table view", color = BabPalette.TeamA, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        table.isPureSpectator -> {
+            val label = when {
+                voice.voiceFullNotice != null -> "Spectating • Voice full"
+                else -> "Spectating • Tap any seat to watch their hand"
+            }
+            Surface(
+                color = BabPalette.Surface1.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(BabRadius.pill),
+                border = BorderStroke(1.dp, BabPalette.LineStrong),
+                modifier = modifier,
+            ) {
+                Text(
+                    text = label,
+                    color = BabPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun DisconnectBannerOverlay(
+    table: TableState,
+    onForceResign: (Int) -> Unit,
+    onDismissIdleOffer: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val disconnectedSeats = table.seats.values.filter { it.isDisconnected && !it.offeredResign }
+    if (disconnectedSeats.isEmpty() && table.disconnectOffers.isEmpty()) return
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .padding(horizontal = 12.dp),
+    ) {
+        disconnectedSeats.forEach { seat ->
+            Surface(
+                color = BabPalette.DangerSolid,
+                shape = RoundedCornerShape(BabRadius.md),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Default.WifiOff, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
+                    Text(
+                        "${seat.ownerUsername ?: seat.username} disconnected — waiting for reconnection…",
+                        color = BabPalette.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        table.disconnectOffers.forEach { offer ->
+            Surface(
+                color = BabPalette.Surface1.copy(alpha = 0.96f),
+                shape = RoundedCornerShape(BabRadius.md),
+                border = BorderStroke(1.dp, BabPalette.Warning),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = if (offer.idle) "${offer.username} is idle" else "${offer.username} disconnected",
+                        color = BabPalette.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (offer.idle) {
+                        TextButton(onClick = { onDismissIdleOffer(offer.position) }) {
+                            Text("Wait", color = BabPalette.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                    Button(
+                        onClick = { onForceResign(offer.position) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BabPalette.DangerSolid,
+                            contentColor = BabPalette.TextPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("Replace with Bot", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun UnreadableTableOverlay(
+    reason: String,
+    retrying: Boolean,
+    onRetry: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BabPalette.Scrim)
+            .clickable(enabled = false) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = BabPalette.Surface1,
+            shape = RoundedCornerShape(BabRadius.lg),
+            border = BorderStroke(1.dp, BabPalette.LineStrong),
+            modifier = Modifier.padding(24.dp).widthIn(max = 360.dp),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(24.dp),
+            ) {
+                if (retrying) {
+                    CircularProgressIndicator(color = BabPalette.Primary)
+                    Text("Reloading the table…", color = BabPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text("Table Sync Error", style = MaterialTheme.typography.titleLarge, color = BabPalette.Warning)
+                    Text(reason, color = BabPalette.TextSecondary, fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = onLeave) { Text("Leave Game", color = BabPalette.TextPrimary) }
+                        Button(
+                            onClick = onRetry,
+                            colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Primary, contentColor = BabPalette.TextOnPrimary),
+                        ) {
+                            Text("Retry", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LastTrickPopup(
+    trick: SnapshotTrickHistoryEntry,
+    seats: Map<Int, SeatInfo>,
+    seatCount: Int,
+) {
+    Surface(
+        color = BabPalette.Surface1.copy(alpha = 0.95f),
+        shape = RoundedCornerShape(BabRadius.md),
+        border = BorderStroke(1.dp, BabPalette.LineStrong),
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        ) {
+            for (pos in 1..seatCount) {
+                val card = trick.cards.getOrNull(pos - 1) ?: continue
+                val won = trick.winner == pos
+                val led = trick.lead == pos
+                val name = seats[pos]?.username?.take(6) ?: "P$pos"
+                val label = if (card.isJoker) "${card.rank.display}\u2605" else "${card.rank.display}${card.suit.textSymbol}"
+                val ink = if (card.isJoker) BabPalette.TextPrimary else suitColorOnDark(card.suit)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (led) "▸$name" else name,
+                        color = if (won) BabPalette.Gold else BabPalette.TextDim,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
+                    Surface(
+                        color = BabPalette.Surface2,
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(if (won) 1.5.dp else 1.dp, if (won) BabPalette.Gold else BabPalette.LineSubtle),
+                    ) {
+                        Text(
+                            text = label,
+                            color = ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

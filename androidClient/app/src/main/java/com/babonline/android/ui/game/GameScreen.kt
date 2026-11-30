@@ -1,0 +1,504 @@
+package com.babonline.android.ui.game
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.babonline.android.model.*
+import com.babonline.android.store.LeaveOutcomeCalculator
+import com.babonline.android.store.VoiceUiState
+import com.babonline.android.table.CardTableSurface
+import com.babonline.android.table.TableLayoutSolver
+import com.babonline.android.theme.BabPalette
+import com.babonline.android.theme.BabRadius
+
+@Composable
+fun GameScreen(
+    table: TableState,
+    myUsername: String?,
+    blockedUsers: Set<String>,
+    hasPlayAgainLobby: Boolean,
+    soundEnabled: Boolean,
+    voice: VoiceUiState,
+    onDrawCard: () -> Unit,
+    onSubmitBid: (String) -> Unit,
+    onPlayCard: (Card) -> Unit,
+    onIllegalCardTap: (String) -> Unit,
+    onAskHelp: () -> Unit,
+    onToggleTutorial: (Boolean) -> Unit,
+    onDismissHint: () -> Unit,
+    onDismissTip: () -> Unit,
+    onSendChat: (String) -> Unit,
+    onLeaveGame: () -> Unit,
+    onReturnFromGameEnd: () -> Unit,
+    onForceResign: (Int) -> Unit,
+    onDismissIdleOffer: (Int) -> Unit,
+    onWatchHand: (Int?) -> Unit,
+    onToggleSound: () -> Unit,
+    onToggleVoiceMute: () -> Unit,
+    onOpenVoicePanel: () -> Unit,
+    onInspectUser: (String) -> Unit,
+    onReportUser: (String, String?) -> Unit,
+    onBlockUser: (String) -> Unit,
+    onRetrySnapshot: () -> Unit,
+    onLogOpenChanged: (Boolean) -> Unit,
+    onEffectDone: (Long) -> Unit,
+    onBubbleExpired: (Long) -> Unit,
+) {
+    var logDrawerOpen by remember { mutableStateOf(false) }
+    var scorecardOpen by remember { mutableStateOf(false) }
+    var leaveDialogOpen by remember { mutableStateOf(false) }
+    var tutorialConfirmOpen by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            logDrawerOpen -> logDrawerOpen = false
+            table.phase == GamePhase.ENDED -> onReturnFromGameEnd()
+            else -> leaveDialogOpen = true
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BabPalette.FeltEdge)) {
+        val totalWidthDp = maxWidth.value
+        val totalHeightDp = maxHeight.value
+        val dockLog = (totalWidthDp - 320f) >= 560f
+        val tableWidthDp = if (dockLog) totalWidthDp - 320f else totalWidthDp
+
+        LaunchedEffect(logDrawerOpen, dockLog) {
+            onLogOpenChanged(logDrawerOpen || dockLog)
+        }
+
+        val layout = remember(tableWidthDp, totalHeightDp, table.mode) {
+            TableLayoutSolver.compute(
+                paneWidthDp = tableWidthDp,
+                paneHeightDp = totalHeightDp,
+                mode = table.mode,
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Table Pane
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // 1. Interactive felt + seats + tricks + fanned hand
+                CardTableSurface(
+                    table = table,
+                    layout = layout,
+                    voice = voice,
+                    onPlayCard = onPlayCard,
+                    onIllegalCardTap = onIllegalCardTap,
+                    onTapSeat = { pos ->
+                        if (table.isPureSpectator && table.tournamentId == null) {
+                            onWatchHand(pos)
+                        } else {
+                            table.seats[pos]?.let { s -> if (!s.isBot) onInspectUser(s.username) }
+                        }
+                    },
+                    onEffectDone = onEffectDone,
+                    onBubbleExpired = onBubbleExpired,
+                )
+
+                // 2. Top Score Bar
+                ScoreBar(
+                    table = table,
+                    onOpenScorecard = { scorecardOpen = true },
+                    modifier = Modifier.align(Alignment.TopCenter).zIndex(300f),
+                )
+
+                // 3. Top-left Exit pill + Spectator badge + Last Trick preview
+                var showLastTrick by remember { mutableStateOf(false) }
+                val lastTrick = table.trickHistory.lastOrNull()
+                LaunchedEffect(table.handNo, table.phase) {
+                    if (table.phase != GamePhase.PLAYING) showLastTrick = false
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(top = 80.dp, start = 10.dp)
+                        .zIndex(310f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            onClick = { leaveDialogOpen = true },
+                            color = BabPalette.Surface1.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(BabRadius.pill),
+                            border = BorderStroke(1.dp, BabPalette.LineStrong),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
+                                Text("Exit", color = BabPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        SpectatorBadgeChip(
+                            table = table,
+                            voice = voice,
+                            myUsername = myUsername,
+                            onInspectUser = onInspectUser,
+                        )
+                    }
+
+                    if (lastTrick != null && table.phase == GamePhase.PLAYING) {
+                        Surface(
+                            onClick = { showLastTrick = !showLastTrick },
+                            color = BabPalette.Surface1.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(BabRadius.pill),
+                            border = BorderStroke(1.dp, if (showLastTrick) BabPalette.Gold else BabPalette.LineSubtle),
+                        ) {
+                            Text(
+                                text = "Last trick",
+                                color = if (showLastTrick) BabPalette.Gold else BabPalette.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        if (showLastTrick) {
+                            LastTrickPopup(
+                                trick = lastTrick,
+                                seats = table.seats,
+                                seatCount = table.seatCount,
+                            )
+                        }
+                    }
+                }
+
+                // 4. Top-right controls (Game Log, Voice Mic, Tutorial Cap)
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 80.dp, end = 10.dp)
+                        .zIndex(310f),
+                ) {
+                    if (!dockLog) {
+                        Box {
+                            Surface(
+                                onClick = { logDrawerOpen = !logDrawerOpen },
+                                color = BabPalette.Surface1.copy(alpha = 0.88f),
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, BabPalette.LineStrong),
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (logDrawerOpen) Icons.Default.Close else Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = "Game Log",
+                                        tint = BabPalette.TextPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            if (table.unreadLogCount > 0 && !logDrawerOpen) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(BabPalette.DangerSolid),
+                                ) {
+                                    Text(
+                                        text = if (table.unreadLogCount > 9) "9+" else "${table.unreadLogCount}",
+                                        color = BabPalette.TextPrimary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (voice.isActive) {
+                        VoiceMuteButton(
+                            voice = voice,
+                            onToggleMute = onToggleVoiceMute,
+                            onLongPressOpenPanel = onOpenVoicePanel,
+                        )
+                    }
+
+                    if (!table.isPureSpectator && table.mode == GameMode.CLASSIC && table.phase != GamePhase.ENDED) {
+                        val tutOn = table.assistState.tutorial
+                        Surface(
+                            onClick = {
+                                if (tutOn) {
+                                    onToggleTutorial(false)
+                                } else if (table.assistState.assisted || table.hasNativeBot) {
+                                    onToggleTutorial(true)
+                                } else {
+                                    tutorialConfirmOpen = true
+                                }
+                            },
+                            color = BabPalette.Surface1.copy(alpha = 0.88f),
+                            shape = CircleShape,
+                            border = BorderStroke(if (tutOn) 2.dp else 1.dp, if (tutOn) BabPalette.Primary else BabPalette.LineStrong),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.School,
+                                    contentDescription = if (tutOn) "Tutorial On" else "Turn on Tutorial",
+                                    tint = if (tutOn) BabPalette.Primary else BabPalette.TextSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5. Floating /help lightbulb during play turn (right above hand)
+                if (table.myTurnToPlay && table.mode == GameMode.CLASSIC) {
+                    Surface(
+                        onClick = onAskHelp,
+                        color = BabPalette.Surface2,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.75f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 14.dp, bottom = (layout.handCardHeight + 22f).dp)
+                            .size(42.dp)
+                            .zIndex(320f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+
+                // 6. Disconnect / Idle Banner
+                DisconnectBannerOverlay(
+                    table = table,
+                    onForceResign = onForceResign,
+                    onDismissIdleOffer = onDismissIdleOffer,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 132.dp)
+                        .zIndex(330f),
+                )
+
+                // 7. Assist & Tutorial floating cards
+                AssistColumnOverlay(
+                    table = table,
+                    onDismissHint = onDismissHint,
+                    onDismissTip = onDismissTip,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = if (table.myTurnToBid) (layout.handCardHeight + 250f).dp
+                            else (layout.handCardHeight + 56f).dp,
+                        )
+                        .zIndex(340f),
+                )
+
+                // 8. Bid Overlay (my bid turn OR over-the-shoulder watched seat's bid turn)
+                val showMyBid = table.myTurnToBid
+                val showWatchedBid = table.isPureSpectator &&
+                    table.shoulderPosition != null &&
+                    table.phase == GamePhase.BIDDING &&
+                    table.currentTurn == table.shoulderPosition
+
+                if (showMyBid || showWatchedBid) {
+                    BidOverlay(
+                        table = table,
+                        readOnlyWatchedName = if (showWatchedBid) table.seats[table.shoulderPosition]?.username ?: "Player" else null,
+                        onSubmitBid = onSubmitBid,
+                        onAskHelp = onAskHelp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = (layout.handCardHeight + 16f).dp)
+                            .zIndex(350f),
+                    )
+                }
+
+                // 9. Spectator / Lazy bottom pill
+                if (table.isPureSpectator || table.isLazy) {
+                    BottomSpectatorOrLazyPill(
+                        table = table,
+                        voice = voice,
+                        onTableView = { onWatchHand(null) },
+                        onGoActive = { onSendChat("/active") },
+                        onInspectUser = onInspectUser,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = if (table.displayedHand.isNotEmpty()) (layout.handCardHeight + 62f).dp else 16.dp)
+                            .zIndex(345f),
+                    )
+                }
+
+                // 10. Draw Phase Overlay
+                if (table.phase == GamePhase.DRAWING) {
+                    DrawPhaseOverlay(
+                        table = table,
+                        onDrawCard = onDrawCard,
+                        modifier = Modifier.zIndex(400f),
+                    )
+                }
+
+                // 11. Game End Overlay
+                if (table.phase == GamePhase.ENDED && table.gameEnd != null) {
+                    GameEndOverlay(
+                        table = table,
+                        hasPlayAgainLobby = hasPlayAgainLobby,
+                        onReturn = onReturnFromGameEnd,
+                    )
+                }
+
+                // 12. Sliding Game Log Drawer (phone / compact)
+                if (!dockLog && logDrawerOpen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(BabPalette.Scrim.copy(alpha = 0.45f))
+                            .zIndex(500f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable { logDrawerOpen = false },
+                        )
+                        GameLogPanel(
+                            table = table,
+                            blockedUsers = blockedUsers,
+                            myUsername = myUsername,
+                            soundEnabled = soundEnabled,
+                            showCloseButton = true,
+                            onToggleSound = onToggleSound,
+                            onClose = { logDrawerOpen = false },
+                            onSendChat = onSendChat,
+                            onInspectUser = onInspectUser,
+                            onReportUser = onReportUser,
+                            onBlockUser = onBlockUser,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width((totalWidthDp * 0.82f).coerceAtMost(330f).dp),
+                        )
+                    }
+                }
+
+                // 13. Unreadable table error modal
+                if (table.unreadableReason != null) {
+                    UnreadableTableOverlay(
+                        reason = table.unreadableReason,
+                        retrying = table.snapshotRetryCount in 1..2 && table.unreadableReason.startsWith("Reloading"),
+                        onRetry = onRetrySnapshot,
+                        onLeave = onLeaveGame,
+                    )
+                }
+            }
+
+            // Docked right Game Log panel on wide tablets / unfolded foldables
+            if (dockLog) {
+                GameLogPanel(
+                    table = table,
+                    blockedUsers = blockedUsers,
+                    myUsername = myUsername,
+                    soundEnabled = soundEnabled,
+                    showCloseButton = false,
+                    onToggleSound = onToggleSound,
+                    onClose = {},
+                    onSendChat = onSendChat,
+                    onInspectUser = onInspectUser,
+                    onReportUser = onReportUser,
+                    onBlockUser = onBlockUser,
+                    modifier = Modifier.width(320.dp),
+                )
+            }
+        }
+    }
+
+    if (scorecardOpen) {
+        ScorecardSheet(table = table, onDismiss = { scorecardOpen = false })
+    }
+
+    if (leaveDialogOpen) {
+        val outcome = LeaveOutcomeCalculator.compute(table, myUsername)
+        AlertDialog(
+            onDismissRequest = { leaveDialogOpen = false },
+            containerColor = BabPalette.Surface1,
+            title = { Text(outcome.title, color = BabPalette.TextPrimary) },
+            text = { Text(outcome.message, color = BabPalette.TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        leaveDialogOpen = false
+                        onLeaveGame()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (outcome.isDestructive) BabPalette.DangerSolid else BabPalette.Primary,
+                        contentColor = if (outcome.isDestructive) BabPalette.TextPrimary else BabPalette.TextOnPrimary,
+                    ),
+                ) {
+                    Text(outcome.confirmLabel, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { leaveDialogOpen = false }) {
+                    Text("Stay", color = BabPalette.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (tutorialConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { tutorialConfirmOpen = false },
+            containerColor = BabPalette.Surface1,
+            title = { Text("Turn on the tutorial?", color = BabPalette.TextPrimary) },
+            text = {
+                Text(
+                    "You'll get live rule tips and bot advice during the hand. Because it uses bot advice, a win in this game will count in your bot-assisted stats rather than the human leaderboard.",
+                    color = BabPalette.TextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        tutorialConfirmOpen = false
+                        onToggleTutorial(true)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Primary, contentColor = BabPalette.TextOnPrimary),
+                ) {
+                    Text("Turn On", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { tutorialConfirmOpen = false }) { Text("Cancel", color = BabPalette.TextSecondary) }
+            },
+        )
+    }
+}

@@ -1,0 +1,648 @@
+package com.babonline.android.ui.components
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import com.babonline.android.model.ChatLine
+import com.babonline.android.model.EarnedBadge
+import com.babonline.android.network.ServerConfig
+import com.babonline.android.platform.AvatarHelper
+import com.babonline.android.store.ConnectionUiState
+import com.babonline.android.store.ToastNotice
+import com.babonline.android.store.UpdateRequiredNotice
+import com.babonline.android.theme.BabPalette
+import com.babonline.android.theme.BabRadius
+import com.babonline.android.theme.BabSpace
+import com.babonline.android.theme.usernameChatColor
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private object AssetBitmapCache {
+    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+    fun load(context: android.content.Context, assetPath: String): ImageBitmap? {
+        cache[assetPath]?.let { return it }
+        return runCatching {
+            context.assets.open(assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()?.also { cache[assetPath] = it }
+    }
+}
+
+@Composable
+fun BundledAssetImage(
+    assetPath: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+) {
+    val context = LocalContext.current
+    val bmp = remember(assetPath) { AssetBitmapCache.load(context, assetPath) }
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+fun BabAvatar(
+    username: String,
+    stockPic: Int? = null,
+    avatarUrl: String? = null,
+    isBot: Boolean = false,
+    size: Dp = 44.dp,
+    ringColor: Color? = null,
+    ringWidth: Dp = 2.dp,
+    modifier: Modifier = Modifier,
+) {
+    val resolvedCustom = remember(avatarUrl) { AvatarHelper.resolveAvatarUrl(ServerConfig.baseUrl, avatarUrl) }
+    val stockPath = remember(stockPic) { stockPic?.takeIf { it in 1..82 }?.let { "avatars/profile$it.webp" } }
+    val borderMod = if (ringColor != null) Modifier.border(ringWidth, ringColor, CircleShape) else Modifier.border(1.dp, BabPalette.LineStrong, CircleShape)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(BabPalette.Surface2)
+            .then(borderMod),
+    ) {
+        when {
+            resolvedCustom != null -> {
+                SubcomposeAsyncImage(
+                    model = resolvedCustom,
+                    contentDescription = "$username avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    error = {
+                        AvatarFallbackContent(username, stockPath, isBot, size)
+                    },
+                    loading = {
+                        AvatarFallbackContent(username, stockPath, isBot, size)
+                    },
+                )
+            }
+            stockPath != null -> {
+                BundledAssetImage(
+                    assetPath = stockPath,
+                    contentDescription = "$username avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            else -> AvatarFallbackContent(username, null, isBot, size)
+        }
+    }
+}
+
+@Composable
+private fun AvatarFallbackContent(
+    username: String,
+    stockPath: String?,
+    isBot: Boolean,
+    size: Dp,
+) {
+    if (stockPath != null) {
+        BundledAssetImage(
+            assetPath = stockPath,
+            contentDescription = "$username avatar",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else if (isBot) {
+        Icon(
+            imageVector = Icons.Default.SmartToy,
+            contentDescription = "Bot",
+            tint = BabPalette.Warning,
+            modifier = Modifier.size(size * 0.56f),
+        )
+    } else {
+        Text(
+            text = username.firstOrNull()?.uppercase() ?: "?",
+            color = BabPalette.TextPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.42f).sp,
+        )
+    }
+}
+
+@Composable
+fun GybChip(modifier: Modifier = Modifier) {
+    Surface(
+        color = BabPalette.Gold.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(BabRadius.pill),
+        border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.75f)),
+        modifier = modifier,
+    ) {
+        Text(
+            text = "Get Your Bid",
+            color = BabPalette.Gold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+fun GlobalFloatingOverlays(
+    connection: ConnectionUiState,
+    isSignedIn: Boolean,
+    restoreRetrying: Boolean,
+    toast: ToastNotice?,
+    badgeBatch: List<EarnedBadge>?,
+    onDismissToast: (Long) -> Unit,
+    onDismissBadge: () -> Unit,
+    onOpenStoreLink: (String) -> Unit,
+) {
+    // Auto-dismiss error/info toast after 3s
+    LaunchedEffect(toast?.id) {
+        val t = toast ?: return@LaunchedEffect
+        delay(3_000L)
+        onDismissToast(t.id)
+    }
+
+    // Auto-dismiss badge toast after 8s when not covered
+    val connectionBannerVisible = (isSignedIn || restoreRetrying) &&
+        (!connection.isConnected || restoreRetrying || connection.serverShuttingDown || connection.justReconnected)
+    LaunchedEffect(badgeBatch, connectionBannerVisible, toast?.id) {
+        if (badgeBatch != null && !connectionBannerVisible && toast == null) {
+            delay(8_000L)
+            onDismissBadge()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AnimatedVisibility(visible = connectionBannerVisible, enter = fadeIn(), exit = fadeOut()) {
+                Surface(
+                    shape = RoundedCornerShape(BabRadius.pill),
+                    color = BabPalette.Surface1,
+                    border = BorderStroke(1.dp, BabPalette.LineStrong),
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        if (connection.justReconnected && connection.isConnected && !restoreRetrying) {
+                            Icon(Icons.Default.CheckCircle, null, tint = BabPalette.Success, modifier = Modifier.size(16.dp))
+                            Text("Connected!", color = BabPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = BabPalette.Warning,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (connection.serverShuttingDown) "Restarting for an update…" else "Reconnecting…",
+                                color = BabPalette.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = toast != null, enter = fadeIn(), exit = fadeOut()) {
+                val t = toast ?: return@AnimatedVisibility
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = BabPalette.Surface1,
+                    border = BorderStroke(1.dp, if (t.isError) BabPalette.Warning.copy(alpha = 0.6f) else BabPalette.TeamA.copy(alpha = 0.6f)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .widthIn(max = 480.dp)
+                        .clickable { onDismissToast(t.id) },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (t.isError) Icons.Default.ErrorOutline else Icons.Default.Info,
+                            contentDescription = null,
+                            tint = if (t.isError) BabPalette.Warning else BabPalette.TeamA,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = t.message,
+                            color = BabPalette.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = badgeBatch != null && !connectionBannerVisible && toast == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                val badges = badgeBatch ?: return@AnimatedVisibility
+                Surface(
+                    shape = RoundedCornerShape(BabRadius.lg),
+                    color = BabPalette.Surface1,
+                    border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.65f)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .clickable { onDismissBadge() },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        badges.take(4).forEach { badge ->
+                            BundledAssetImage(
+                                assetPath = "badges/${badge.id}.webp",
+                                contentDescription = badge.name,
+                                modifier = Modifier.size(40.dp),
+                            )
+                        }
+                        val title = if (badges.size == 1) {
+                            "Badge earned: ${badges.first().name}"
+                        } else {
+                            "Badges earned: ${badges.joinToString(", ") { it.name }}"
+                        }
+                        Text(
+                            text = title,
+                            color = BabPalette.Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    connection.updateRequired?.let { req ->
+        UpdateRequiredOverlay(req = req, onOpenStore = { onOpenStoreLink(req.url) })
+    }
+}
+
+@Composable
+private fun UpdateRequiredOverlay(
+    req: UpdateRequiredNotice,
+    onOpenStore: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BabPalette.Scrim)
+            .clickable(enabled = false) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = BabPalette.Surface1,
+            shape = RoundedCornerShape(BabRadius.lg),
+            border = BorderStroke(1.dp, BabPalette.LineStrong),
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 380.dp),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(24.dp),
+            ) {
+                Icon(Icons.Default.SystemUpdate, null, tint = BabPalette.Primary, modifier = Modifier.size(44.dp))
+                Text("Update BAB Online", style = MaterialTheme.typography.headlineSmall, color = BabPalette.TextPrimary)
+                Text(req.message, style = MaterialTheme.typography.bodyMedium, color = BabPalette.TextSecondary)
+                Button(
+                    onClick = onOpenStore,
+                    colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Primary, contentColor = BabPalette.TextOnPrimary),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("Update Now", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChatPanel(
+    title: String?,
+    messages: List<ChatLine>,
+    blockedUsers: Set<String>,
+    myUsername: String?,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onSend: (String) -> Unit,
+    sendEnabled: Boolean = true,
+    onInspectUser: (String) -> Unit = {},
+    onReportUser: (String, String?) -> Unit = { _, _ -> },
+    onBlockUser: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val visible = remember(messages, blockedUsers) {
+        messages.filter { line ->
+            line.isSystem || blockedUsers.none { it.equals(line.username, ignoreCase = true) }
+        }
+    }
+    val listState = rememberLazyListState()
+    var menuForLine by remember { mutableStateOf<ChatLine?>(null) }
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+
+    LaunchedEffect(visible.size) {
+        if (visible.isNotEmpty()) {
+            listState.animateScrollToItem(visible.lastIndex)
+        }
+    }
+
+    Column(modifier = modifier.background(BabPalette.Surface0)) {
+        if (title != null) {
+            Text(
+                text = title,
+                color = BabPalette.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+            HorizontalDivider(color = BabPalette.LineSubtle)
+        }
+
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            items(visible, key = { it.id }) { line ->
+                val isSelf = myUsername != null && line.username.equals(myUsername, ignoreCase = true)
+                Box {
+                    if (line.isSystem) {
+                        Text(
+                            text = line.message,
+                            color = BabPalette.TextDim,
+                            fontSize = 13.sp,
+                            fontStyle = FontStyle.Italic,
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = { menuForLine = line },
+                                )
+                                .padding(vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "${line.username}: ",
+                                color = if (isSelf) BabPalette.Primary else usernameChatColor(line.username),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                text = line.message,
+                                color = BabPalette.TextPrimary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = timeFmt.format(Date(line.timestampMs)),
+                                color = BabPalette.TextDim,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = menuForLine?.id == line.id,
+                        onDismissRequest = { menuForLine = null },
+                        containerColor = BabPalette.Surface2,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("View Profile", color = BabPalette.TextPrimary) },
+                            onClick = {
+                                menuForLine = null
+                                onInspectUser(line.username)
+                            },
+                        )
+                        if (!isSelf) {
+                            DropdownMenuItem(
+                                text = { Text("Report ${line.username}", color = BabPalette.Warning) },
+                                onClick = {
+                                    menuForLine = null
+                                    onReportUser(line.username, line.message)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Block ${line.username}", color = BabPalette.DangerText) },
+                                onClick = {
+                                    menuForLine = null
+                                    onBlockUser(line.username)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = BabPalette.LineSubtle)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BabPalette.Surface1)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { if (it.length <= 500) onDraftChange(it) },
+                placeholder = { Text("Type a message…", color = BabPalette.TextDim, fontSize = 14.sp) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = BabPalette.Surface0,
+                    unfocusedContainerColor = BabPalette.Surface0,
+                    focusedBorderColor = BabPalette.TeamA,
+                    unfocusedBorderColor = BabPalette.LineStrong,
+                    focusedTextColor = BabPalette.TextPrimary,
+                    unfocusedTextColor = BabPalette.TextPrimary,
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(
+                    onSend = {
+                        if (sendEnabled && draft.isNotBlank()) {
+                            onSend(draft.trim())
+                            onDraftChange("")
+                        }
+                    }
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                enabled = sendEnabled && draft.isNotBlank(),
+                onClick = {
+                    val trimmed = draft.trim()
+                    if (trimmed.isNotEmpty()) {
+                        onSend(trimmed)
+                        onDraftChange("")
+                    }
+                },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send message",
+                    tint = if (sendEnabled && draft.isNotBlank()) BabPalette.Primary else BabPalette.TextDim,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ReportUserDialog(
+    username: String,
+    contextText: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BabPalette.Surface1,
+        title = { Text("Report $username", color = BabPalette.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Tell us what happened. Moderators review all reports.",
+                    color = BabPalette.TextSecondary,
+                    fontSize = 14.sp,
+                )
+                if (!contextText.isNullOrBlank()) {
+                    Text(
+                        "“${contextText.take(120)}”",
+                        color = BabPalette.TextDim,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { if (it.length <= 500) reason = it },
+                    placeholder = { Text("Reason (optional)", color = BabPalette.TextDim) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(reason.ifBlank { "No reason given" }) },
+                colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Warning, contentColor = BabPalette.TextOnLight),
+            ) {
+                Text("Submit Report", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = BabPalette.TextSecondary) }
+        },
+    )
+}
+
+@Composable
+fun BlockConfirmDialog(
+    username: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BabPalette.Surface1,
+        title = { Text("Block $username?", color = BabPalette.TextPrimary) },
+        text = {
+            Text(
+                "You won't see chat messages from $username and voice calls with them will be muted.",
+                color = BabPalette.TextSecondary,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary),
+            ) {
+                Text("Block", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = BabPalette.TextSecondary) }
+        },
+    )
+}

@@ -1,0 +1,514 @@
+package com.babonline.android.ui.game
+
+import android.os.SystemClock
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.babonline.android.model.*
+import com.babonline.android.rules.BidRules
+import com.babonline.android.table.CardBackView
+import com.babonline.android.table.PlayingCardView
+import com.babonline.android.theme.BabPalette
+import com.babonline.android.theme.BabRadius
+import kotlinx.coroutines.delay
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+@Composable
+fun DrawPhaseOverlay(
+    table: TableState,
+    onDrawCard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val draw = table.draw
+    val pulse = rememberInfiniteTransition(label = "drawPulse")
+    val pulseAlpha by pulse.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "pulseAlpha",
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(BabPalette.Scrim),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            val title = when {
+                table.mode == GameMode.GYB -> "Draw for First Deal"
+                draw.plannedTeams != null && draw.isRotatePartners -> "Rotate Partners — Draw for First Deal"
+                draw.plannedTeams != null -> "Tournament Draw for First Deal"
+                else -> "Draw for Teams & Deal"
+            }
+            Text(title, color = BabPalette.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+
+            if (draw.plannedTeams != null && draw.plannedTeams.size >= 2) {
+                val t1 = draw.plannedTeams[0].joinToString(" & ") { it.username }
+                val t2 = draw.plannedTeams[1].joinToString(" & ") { it.username }
+                Text("$t1 vs $t2", color = BabPalette.Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            }
+
+            Text(
+                text = if (table.mode == GameMode.GYB) {
+                    "Highest card deals. Everyone plays for themselves."
+                } else if (draw.plannedTeams != null) {
+                    "Teams are set. Highest card chooses the first dealer."
+                } else {
+                    "Two highest cards team up; highest card deals first."
+                },
+                color = BabPalette.TextSecondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+            )
+
+            // Pre-draw interactive stacked deck for seated players who haven't drawn yet
+            if (!table.isPureSpectator && !draw.hasDrawn && draw.announcedTeam1 == null) {
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(BabRadius.lg))
+                        .clickable(onClick = onDrawCard)
+                        .padding(12.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(width = 128.dp, height = 180.dp),
+                    ) {
+                        CardBackView(CardBackColor.RED, modifier = Modifier.offset((-6).dp, (-4).dp).size(104.dp, 150.dp))
+                        CardBackView(CardBackColor.RED, modifier = Modifier.offset((-3).dp, (-2).dp).size(104.dp, 150.dp))
+                        CardBackView(CardBackColor.RED, modifier = Modifier.size(104.dp, 150.dp))
+                    }
+                    Text(
+                        text = "Tap Deck to Draw",
+                        color = BabPalette.Gold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.alpha(pulseAlpha),
+                    )
+                }
+            }
+
+            // Drawn cards row
+            if (draw.drawn.isNotEmpty() || draw.hasDrawn || table.isPureSpectator) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val slots = table.seatCount
+                    for (idx in 0 until slots) {
+                        val entry = draw.drawn.getOrNull(idx)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (entry != null) {
+                                PlayingCardView(
+                                    card = entry.card,
+                                    cornerRadius = 6.dp,
+                                    modifier = Modifier.size(width = 68.dp, height = 98.dp),
+                                )
+                                Text(
+                                    text = entry.username,
+                                    color = BabPalette.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(width = 68.dp, height = 98.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(BabPalette.Surface2.copy(alpha = 0.5f))
+                                        .border(1.dp, BabPalette.LineStrong, RoundedCornerShape(6.dp)),
+                                ) {
+                                    Text("?", color = BabPalette.TextDim, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Text("Waiting…", color = BabPalette.TextDim, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Teams Announced Banner
+            if (draw.announcedTeam1 != null && draw.announcedTeam2 != null) {
+                Surface(
+                    color = BabPalette.Surface1,
+                    shape = RoundedCornerShape(BabRadius.lg),
+                    border = BorderStroke(1.dp, BabPalette.LineStrong),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        TeamAnnounceBox("Team 1", draw.announcedTeam1, BabPalette.TeamA, Modifier.weight(1f))
+                        Text("vs", color = BabPalette.TextDim, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        TeamAnnounceBox("Team 2", draw.announcedTeam2, BabPalette.TeamB, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamAnnounceBox(
+    label: String,
+    members: List<String>,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(color),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        members.forEach { name ->
+            Text(name, color = BabPalette.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun BidOverlay(
+    table: TableState,
+    readOnlyWatchedName: String? = null,
+    onSubmitBid: (String) -> Unit,
+    onAskHelp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val maxBid = table.handSize
+    val isReadOnly = readOnlyWatchedName != null
+    val activePos = if (isReadOnly) table.shoulderPosition ?: 1 else table.myPosition ?: 1
+
+    var selectedBid by remember(table.dealSeq, table.currentTurn) { mutableStateOf<String?>(null) }
+
+    // Monotonic countdown for bid clock (0.75s UI safety margin ahead of server deadline)
+    val clock = table.bidClock?.takeIf { it.position == activePos }
+    var remainingSec by remember(clock) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(clock) {
+        if (clock == null) {
+            remainingSec = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val leftMs = (clock.deadlineElapsedMs - 750L) - SystemClock.elapsedRealtime()
+            val sec = ceil(leftMs / 1000.0).toInt().coerceAtLeast(0)
+            remainingSec = sec
+            if (sec <= 0) break
+            delay(200L)
+        }
+    }
+    val timedOut = remainingSec == 0
+    val isSubmitting = table.pending?.action == "bid"
+
+    val forbiddenBid = BidRules.gybForbiddenBid(
+        handSize = maxBid,
+        existingBidsByPosition = table.bidsByPosition,
+        myPosition = activePos,
+        mode = table.mode,
+    )
+    val availableBores = BidRules.availableBores(table.bidsByPosition.values, table.mode)
+    val suggestedBid = table.activeHint?.suggestedBid
+    val myHsi = if (isReadOnly) table.shoulderHsi else table.seats[activePos]?.hsi
+
+    Box(modifier = modifier.widthIn(max = 380.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
+        Surface(
+            color = BabPalette.Surface1.copy(alpha = 0.96f),
+            shape = RoundedCornerShape(BabRadius.lg),
+            border = BorderStroke(1.dp, BabPalette.LineStrong),
+            shadowElevation = 10.dp,
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (isReadOnly) "$readOnlyWatchedName is bidding" else "Place Your Bid",
+                        color = BabPalette.Gold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(start = if (!isReadOnly && table.mode == GameMode.CLASSIC) 38.dp else 0.dp)
+                            .weight(1f),
+                    )
+                    if (myHsi != null && table.mode == GameMode.CLASSIC) {
+                        Surface(
+                            color = BabPalette.Surface2,
+                            shape = RoundedCornerShape(BabRadius.pill),
+                        ) {
+                            Text(
+                                text = "HSI ${myHsi.roundToInt()}",
+                                color = BabPalette.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Number grid 0..maxBid in rows of 7
+                val numbers = (0..maxBid).toList()
+                val rows = numbers.chunked(7)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.alpha(if (timedOut) 0.45f else 1f),
+                ) {
+                    rows.forEach { rowNums ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            rowNums.forEach { n ->
+                                val label = n.toString()
+                                val isForbidden = forbiddenBid == n
+                                val isSelected = selectedBid == label && !isReadOnly
+                                val isSuggested = suggestedBid == label
+
+                                BidGridCell(
+                                    label = label,
+                                    selected = isSelected,
+                                    suggested = isSuggested,
+                                    forbidden = isForbidden,
+                                    enabled = !isReadOnly && !isForbidden && !timedOut && !isSubmitting,
+                                    onClick = { selectedBid = label },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(7 - rowNums.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                // Bottom row: Bore chip(s) OR GYB Forbidden note + Submit CTA
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (table.mode == GameMode.GYB && forbiddenBid != null) {
+                        Text(
+                            text = "Forbidden Bid: $forbiddenBid",
+                            color = BabPalette.DangerText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else if (availableBores.isNotEmpty() && !isReadOnly) {
+                        availableBores.forEach { bore ->
+                            val isSel = selectedBid == bore
+                            val isSug = suggestedBid == bore
+                            Surface(
+                                onClick = { if (!timedOut && !isSubmitting) selectedBid = bore },
+                                color = if (isSel) BabPalette.DangerSolid else BabPalette.Surface2,
+                                shape = RoundedCornerShape(BabRadius.sm),
+                                border = BorderStroke(
+                                    width = if (isSug) 2.dp else 1.dp,
+                                    color = when {
+                                        isSug -> BabPalette.Gold
+                                        isSel -> BabPalette.DangerSolid
+                                        else -> BabPalette.DangerText.copy(alpha = 0.6f)
+                                    },
+                                ),
+                                modifier = Modifier.heightIn(min = 42.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                    Text(
+                                        text = bore,
+                                        color = if (isSel) BabPalette.TextPrimary else BabPalette.DangerText,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+
+                    if (!isReadOnly) {
+                        Button(
+                            enabled = selectedBid != null && !timedOut && !isSubmitting,
+                            onClick = { selectedBid?.let(onSubmitBid) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BabPalette.Primary,
+                                contentColor = BabPalette.TextOnPrimary,
+                            ),
+                            shape = RoundedCornerShape(BabRadius.md),
+                            modifier = Modifier.heightIn(min = 44.dp),
+                        ) {
+                            if (isSubmitting) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(16.dp))
+                            } else {
+                                Text("Submit", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top-leading /help lightbulb button (classic mode only, seated only)
+        if (!isReadOnly && table.mode == GameMode.CLASSIC) {
+            Surface(
+                onClick = onAskHelp,
+                color = BabPalette.Surface2,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.7f)),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 8.dp)
+                    .size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+
+        // Top-trailing Bid Clock pill
+        if (remainingSec != null) {
+            val sec = remainingSec!!
+            val urgent = sec <= 10
+            Surface(
+                color = if (urgent) BabPalette.DangerSolid else BabPalette.Surface2,
+                shape = RoundedCornerShape(BabRadius.pill),
+                border = BorderStroke(1.dp, if (urgent) BabPalette.Warning else BabPalette.LineStrong),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-8).dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Icon(Icons.Default.Timer, null, tint = if (urgent) BabPalette.TextPrimary else BabPalette.Warning, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = "${sec}s",
+                        color = BabPalette.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BidGridCell(
+    label: String,
+    selected: Boolean,
+    suggested: Boolean,
+    forbidden: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = when {
+        selected -> BabPalette.Primary
+        forbidden -> BabPalette.DangerSolid.copy(alpha = 0.16f)
+        else -> BabPalette.Surface2
+    }
+    val fg = when {
+        selected -> BabPalette.TextOnPrimary
+        forbidden -> BabPalette.DangerText
+        else -> BabPalette.TextPrimary
+    }
+    val borderColor = when {
+        suggested -> BabPalette.Gold
+        selected -> BabPalette.Primary
+        forbidden -> BabPalette.DangerSolid.copy(alpha = 0.6f)
+        else -> BabPalette.LineSubtle
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .testTag("bid_cell_$label")
+            .height(40.dp)
+            .clip(RoundedCornerShape(BabRadius.sm))
+            .background(bg)
+            .border(if (suggested) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(BabRadius.sm))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            textDecoration = if (forbidden) TextDecoration.LineThrough else TextDecoration.None,
+        )
+        if (forbidden) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawLine(
+                    color = BabPalette.DangerSolid,
+                    start = Offset(6f, size.height - 6f),
+                    end = Offset(size.width - 6f, 6f),
+                    strokeWidth = 3f,
+                )
+            }
+        }
+    }
+}
