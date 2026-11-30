@@ -58,6 +58,8 @@
 import { CLIENT_EVENTS } from '../constants/events.js';
 import { getGameState } from '../state/GameState.js';
 import { sessionWantsUnmuted, rememberSessionMute, micAlreadyAllowed } from './voiceSessionMute.js';
+import { loadMicChoice, saveMicChoice, toMicChoice, matchMicByLabel } from './micChoice.js';
+import { MicSilenceWatch } from './micSilence.js';
 import { SfuTransport } from './sfu/SfuTransport.js';
 
 /** The id of an SFU room member in the peer-facing API (getPeers, volumes, speaking): by username. */
@@ -81,6 +83,12 @@ export const CONNECT_TIMEOUT_MS = 20000;
 
 const SPEAKING_THRESHOLD = 0.005;
 const SPEAKING_POLL_INTERVAL = 100;
+// The samples the speaking level is read from
+const SPEAKING_FFT = 256;
+// My own analyser keeps more than one poll of sound (170 ms at 48 kHz), so
+// the silent-microphone watch (micSilence.js) misses nothing between polls;
+// speaking still reads its newest SPEAKING_FFT samples
+const SELF_FFT = 8192;
 const SPEAKING_HOLD_MS = 400; // Keep gate open after speech stops
 // Candidates kept per buffered offer while voice is not running yet
 const MAX_PENDING_CANDIDATES = 100;
@@ -220,9 +228,24 @@ export class VoiceChatManager {
     this._generation = 0;
     // Unmutes waiting for the microphone prompt (micRequestInFlight)
     this._micRequests = 0;
-    // The microphone picked in the gear menu (kept for the tab, like the
-    // browser's own choice; null: the default)
-    this._preferredDeviceId = null;
+    // The microphone picked in the gear menu on this page: {deviceId,
+    // label}, null for the browser's default, undefined while none was
+    // picked here (then this browser's remembered one: micChoice.js). A pick
+    // made in another tab never changes this page's
+    this._pagePick = undefined;
+    // Device picks: each opens its microphone at once, the latest one wins
+    // (a prompt left up holds nothing back); the calls take the new tracks
+    // in order
+    this._pickSeq = 0;
+    this._switchChain = Promise.resolve();
+    this._replacing = null; // a switch that is at the calls now
+    // The open microphone gives no sound (micSilence.js)
+    this._micNoticeCallbacks = [];
+    this._micWatch = new MicSilenceWatch((n) => {
+      for (const cb of [...this._micNoticeCallbacks]) {
+        try { cb({ on: !!n.reason, reason: n.reason, announce: n.announce }); } catch (e) { /* ignore */ }
+      }
+    });
     // This page got the microphone once (kept through shutdown): a later
     // start may open it again with no prompt (voiceSessionMute.js)
     this._micGrantedThisPage = false;
@@ -376,8 +399,7 @@ export class VoiceChatManager {
 
   /**
    * The microphone, or null (refused or unavailable: listen-only from now
-   * on). The one picked in the gear menu before the first unmute
-   * (`_preferredDeviceId`) when it is still there, else the default.
+   * on): the picked one (_getPreferredMic) when it is there, else the default.
    */
   async _getMic() {
     try {
@@ -394,18 +416,85 @@ export class VoiceChatManager {
     }
   }
 
-  /** getUserMedia for the picked microphone; one that is gone (unplugged) falls back to the default. */
-  async _getPreferredMic() {
-    const id = this._preferredDeviceId;
-    if (!id) return navigator.mediaDevices.getUserMedia({ audio: true });
+  /** The picked microphone: this page's pick, else the one this browser remembers (null: the default). */
+  _micChoice() {
+    return this._pagePick !== undefined ? this._pagePick : loadMicChoice();
+  }
+
+  /** Remember a pick, on this page and in this browser (the default entry forgets it). */
+  _rememberPick(deviceId, label) {
+    const choice = toMicChoice(deviceId, label);
+    this._pagePick = choice;
+    saveMicChoice(choice);
+  }
+
+  /** The picked microphone is there under another id: remember that one. */
+  _renamePick(choice, match) {
+    const next = toMicChoice(match.deviceId, choice.label);
+    if (!next) return;
+    if (this._pagePick?.deviceId === choice.deviceId) this._pagePick = next;
+    // another tab may have remembered another microphone since
+    if (loadMicChoice()?.deviceId === choice.deviceId) saveMicChoice(next);
+  }
+
+  /** The audio inputs with the browser's own labels ('' before it granted a microphone). */
+  async _audioInputs() {
     try {
-      return await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id } } });
+      return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
     } catch (err) {
-      // a refusal is a refusal (never a second prompt); only a missing device falls back
-      if (err?.name !== 'OverconstrainedError' && err?.name !== 'NotFoundError') throw err;
-      this._preferredDeviceId = null;
-      return navigator.mediaDevices.getUserMedia({ audio: true });
+      return [];
     }
+  }
+
+  /**
+   * getUserMedia for the picked microphone. One that is missing is looked
+   * for by its label (a rotated id), else the default opens for this
+   * session and the pick is kept (the headset may come back); so it does
+   * for one that is there but does not start (busy in another app, a broken
+   * driver). Any other error, a refusal above all, is thrown: never a
+   * second prompt.
+   */
+  async _getPreferredMic() {
+    const open = (audio) => navigator.mediaDevices.getUserMedia({ audio });
+    const openExact = (id) => open({ deviceId: { exact: id } });
+    const missing = (err) => err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError';
+    const unusable = (err) => err?.name === 'NotReadableError' || err?.name === 'AbortError';
+    const choice = this._micChoice();
+    if (!choice) return open(true);
+    try {
+      return await openExact(choice.deviceId);
+    } catch (err) {
+      if (unusable(err)) return open(true);
+      if (!missing(err)) throw err;
+    }
+    const inputs = await this._audioInputs();
+    const match = matchMicByLabel(choice, inputs);
+    if (match) {
+      try {
+        const stream = await openExact(match.deviceId);
+        this._renamePick(choice, match);
+        return stream;
+      } catch (err) {
+        if (!missing(err) && !unusable(err)) throw err;
+      }
+    }
+    const stream = await open(true);
+    if (match || inputs.some((d) => d.label)) return stream;
+    // The browser named no input before this grant (Safari): look again now
+    const late = matchMicByLabel(choice, await this._audioInputs());
+    if (!late) return stream;
+    if (stream.getAudioTracks()[0]?.getSettings?.().deviceId !== late.deviceId) {
+      try {
+        const picked = await openExact(late.deviceId);
+        stream.getTracks().forEach((t) => t.stop());
+        this._renamePick(choice, late);
+        return picked;
+      } catch (err) {
+        return stream; // the default is open: that is the answer
+      }
+    }
+    this._renamePick(choice, late);
+    return stream;
   }
 
   /** Is this session sending (holding a microphone)? */
@@ -438,6 +527,7 @@ export class VoiceChatManager {
     if (muted) {
       this.selfMuted = true;
       this.localStream?.getAudioTracks().forEach(t => { t.enabled = false; });
+      this._micWatch.clear();
       return true;
     }
     this.selfMuted = false;
@@ -545,6 +635,20 @@ export class VoiceChatManager {
     this._modeCallbacks.push(callback);
   }
 
+  /**
+   * Register a silent-microphone callback ({on, reason, announce}): the open
+   * microphone gives no sound or ended (on; announce: say it, once per
+   * track), and it is heard again, muted, switched or gone (off).
+   */
+  onMicNotice(callback) {
+    this._micNoticeCallbacks.push(callback);
+  }
+
+  /** Is the silent-microphone notice showing? (the gear button, drawn again) */
+  get micNotice() {
+    return this._micWatch.reason !== null;
+  }
+
   _notifyMode() {
     const info = { talking: !!this.localStream, micDenied: this.micDenied };
     for (const cb of [...this._modeCallbacks]) {
@@ -598,6 +702,7 @@ export class VoiceChatManager {
       await this._replaceSenders();
       old.getTracks().forEach(t => t.stop());
       this._cleanupAnalyser('self');
+      this._micWatch.clear();
       if (this._speakingStates.get('self')) {
         this._speakingStates.set('self', false);
         this._speakingCallbacks.forEach(cb => {
@@ -1337,45 +1442,97 @@ export class VoiceChatManager {
   }
 
   /**
-   * Get the deviceId of the currently active mic track.
+   * The deviceId of the open microphone (what the gear menu ticks), or, with
+   * none open, of the picked one the next unmute asks for.
+   * @param {Array<{deviceId: string, label: string}>} [devices] - the listed inputs: a
+   *   pick that is not among them is found by its label; without one, the
+   *   browser's own 'default' entry where it lists one
    * @returns {string|null}
    */
-  getActiveDeviceId() {
-    // no microphone yet (muted at the start): the one the first unmute will use
-    if (!this.localStream) return this._preferredDeviceId || null;
+  getActiveDeviceId(devices = null) {
+    if (!this.localStream) {
+      const choice = this._micChoice();
+      if (!devices) return choice?.deviceId ?? null;
+      if (choice && devices.some((d) => d.deviceId === choice.deviceId)) return choice.deviceId;
+      const match = matchMicByLabel(choice, devices);
+      return match?.deviceId ?? devices.find((d) => d.deviceId === 'default')?.deviceId ?? null;
+    }
     const track = this.localStream.getAudioTracks()[0];
-    if (!track) return null;
+    // an ended one (unplugged) is not open: picking it again opens it again
+    if (!track || track.readyState === 'ended') return null;
     const settings = track.getSettings();
     return settings.deviceId || null;
   }
 
   /**
    * Switch to a different audio input device without renegotiating WebRTC.
+   * The pick is remembered once it took effect; the latest pick wins.
    * @param {string} deviceId
    */
   async switchAudioDevice(deviceId) {
+    const pick = ++this._pickSeq;
     // No microphone held yet (muted at the start, or refused): remember the
     // pick for the first unmute (_getMic)
-    if (!this.localStream) {
-      this._preferredDeviceId = deviceId || null;
-      return;
+    if (!this.localStream) return this._pickForLater(deviceId);
+    if (!this.active) return undefined;
+    // the open one itself (its tick clicked): only remembered
+    if (deviceId === this.getActiveDeviceId() && !this._replacing) {
+      this._rememberPick(deviceId, this.localStream.getAudioTracks()[0].label);
+      return undefined;
     }
-    if (!this.active) return;
+    const generation = this._generation;
 
-    const oldStream = this.localStream;
-
-    // Get new stream from selected device
     let newStream;
     try {
       newStream = await navigator.mediaDevices.getUserMedia({
         audio: { deviceId: { exact: deviceId } }
       });
     } catch (err) {
+      if (pick !== this._pickSeq) return undefined; // another was picked since
       console.warn('[Voice] Failed to get new audio device:', err.message);
       throw err;
     }
+    const run = this._switchChain.then(() => this._useNewMic(deviceId, newStream, generation, pick));
+    this._switchChain = run.catch(() => {});
+    return run;
+  }
 
+  /** A pick with no microphone held: remembered at once, its label when the browser has told it. */
+  async _pickForLater(deviceId) {
+    this._rememberPick(deviceId, '');
+    const pick = this._pagePick;
+    if (!pick) return;
+    const label = (await this._audioInputs()).find((d) => d.deviceId === deviceId)?.label;
+    if (label && this._pagePick === pick) this._rememberPick(deviceId, label);
+  }
+
+  /** Put a just opened microphone on every call and make it the open one. */
+  async _useNewMic(deviceId, newStream, generation, pick) {
+    if (pick !== this._pickSeq) {
+      // another was picked since
+      newStream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    const replacing = {};
+    this._replacing = replacing;
+    try {
+      await this._replaceOpenMic(deviceId, newStream, generation);
+    } finally {
+      if (this._replacing === replacing) this._replacing = null;
+    }
+  }
+
+  async _replaceOpenMic(deviceId, newStream, generation) {
     const newTrack = newStream.getAudioTracks()[0];
+    // Voice stopped while it opened: this one is not needed now, and the
+    // pick is for the next unmute (unless a new session holds its own)
+    const over = () => {
+      if (generation === this._generation && this.active && this.localStream) return false;
+      newStream.getTracks().forEach((t) => t.stop());
+      if (!this.localStream) this._rememberPick(deviceId, newTrack.label);
+      return true;
+    };
+    if (over()) return;
 
     // Re-apply mute state to the new track before connecting
     if (this.selfMuted) {
@@ -1400,22 +1557,26 @@ export class VoiceChatManager {
 
     // An SFU room's published sender too
     await this.sfu.replaceMicTrack(newTrack);
+    if (over()) return;
 
     // All replacements succeeded — now safe to stop old tracks
+    const oldStream = this.localStream;
     this.localStream = newStream;
-    this._preferredDeviceId = deviceId || null;
-    if (oldStream) {
-      oldStream.getAudioTracks().forEach(t => t.stop());
-    }
-
-    // Resume AudioContext if suspended (some browsers suspend after getUserMedia)
-    if (this._audioContext?.state === 'suspended') {
-      await this._audioContext.resume().catch(() => {});
-    }
+    // a mute or unmute by hand while the calls took the track
+    newTrack.enabled = !this.selfMuted;
+    this._micWatch.clear();
+    this._rememberPick(deviceId, newTrack.label);
+    oldStream.getAudioTracks().forEach(t => t.stop());
 
     // Properly disconnect old analyser source node, then create new one
     this._cleanupAnalyser('self');
     this._addAnalyser('self', newStream);
+
+    // Resume AudioContext if suspended (some browsers suspend after
+    // getUserMedia); not waited for: it may settle only with a gesture
+    if (this._audioContext?.state === 'suspended') {
+      this._audioContext.resume().catch(() => {});
+    }
   }
 
   /**
@@ -1483,6 +1644,9 @@ export class VoiceChatManager {
     this.peers.clear();
 
     // Stop local stream
+    this._micWatch.clear();
+    this._switchChain = Promise.resolve();
+    this._replacing = null;
     if (this.localStream) {
       this.localStream.getTracks().forEach(track => track.stop());
       this.localStream = null;
@@ -1524,6 +1688,7 @@ export class VoiceChatManager {
       this._reofferTimer = null;
     }
     this._modeCallbacks = [];
+    this._micNoticeCallbacks = [];
     this._disarmAutoplay();
     this._autoplayCallbacks = [];
     this._disarmUnlock();
@@ -2024,7 +2189,7 @@ export class VoiceChatManager {
     try {
       const source = this._audioContext.createMediaStreamSource(stream);
       const analyser = this._audioContext.createAnalyser();
-      analyser.fftSize = 256;
+      analyser.fftSize = id === 'self' ? SELF_FFT : SPEAKING_FFT;
       source.connect(analyser);
 
       const dataArray = new Float32Array(analyser.fftSize);
@@ -2050,15 +2215,22 @@ export class VoiceChatManager {
     if (this._speakingInterval) return;
 
     this._speakingInterval = setInterval(() => {
+      let selfPeak = null; // null: no analyser on my microphone
       for (const [id, { analyser, dataArray }] of this._analysers) {
         analyser.getFloatTimeDomainData(dataArray);
 
-        // Calculate RMS
+        if (id === 'self') {
+          selfPeak = 0;
+          for (let i = 0; i < dataArray.length; i++) selfPeak = Math.max(selfPeak, Math.abs(dataArray[i]));
+        }
+
+        // Calculate RMS (the newest samples)
+        const from = Math.max(0, dataArray.length - SPEAKING_FFT);
         let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) {
+        for (let i = from; i < dataArray.length; i++) {
           sum += dataArray[i] * dataArray[i];
         }
-        const rms = Math.sqrt(sum / dataArray.length);
+        const rms = Math.sqrt(sum / (dataArray.length - from));
 
         const now = Date.now();
         if (rms > SPEAKING_THRESHOLD) {
@@ -2081,6 +2253,16 @@ export class VoiceChatManager {
           });
         }
       }
+
+      // Is my open microphone silent? (micSilence.js)
+      this._micWatch.sample({
+        track: this.localStream?.getAudioTracks()[0] || null,
+        muted: this.isMuted(),
+        running: this._audioContext?.state === 'running',
+        hidden: document.visibilityState === 'hidden',
+        peak: selfPeak,
+        now: Date.now(),
+      });
     }, SPEAKING_POLL_INTERVAL);
   }
 }

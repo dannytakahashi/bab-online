@@ -21,6 +21,10 @@
  * per-person volume and mute for everyone. There is no "Spectators can
  * talk" switch any more (owner 2026-11-18: spectators always may talk).
  *
+ * A silent microphone (voice/micSilence.js; owner 2026-11-29): an amber mark
+ * on the gear button (its accessible name says it too), a line at the top of
+ * its menu, and one toast whose tap opens that menu (setMicNotice).
+ *
  * Without a keyboard (a tablet) the gear button is the way in: "Voice chat
  * panel" opens the overlay by click (a Close button; it stays until closed).
  */
@@ -30,9 +34,9 @@ import { getSocketManager } from '../../socket/SocketManager.js';
 import { getGameState } from '../../state/GameState.js';
 import { hudVoiceSlot, hudLayout } from '../tableHud.js';
 import { getClientSession, SCREEN } from '../../state/ClientSession.js';
-import { el, createButton, createIconButton, openModal } from '../kit/index.js';
+import { el, createButton, createIconButton, openModal, openModalCount, withdrawToast } from '../kit/index.js';
 import { LOBBY_VOICE_SLOT_ID } from '../screens/GameLobby.js';
-import { showWarning } from './Toast.js';
+import { showWarning, showToast } from './Toast.js';
 
 /*
  * The buttons are kit icon buttons (.kit-icon-btn.voice-btn, table.css):
@@ -252,21 +256,93 @@ export function removeMuteButton() {
 // Device Selector Button + Popover
 // ============================================
 
+/** The words of the silent-microphone notice. */
+export const MIC_SILENT_TOAST = "We can't hear your microphone. Tap to choose another.";
+export const MIC_SILENT_LINE = 'No sound from this microphone';
+
 export function createDeviceButton() {
   removeDeviceButton();
 
   const btn = createIconButton({ icon: getGearIcon(), label: 'Voice settings', className: 'voice-btn' });
   btn.id = 'voice-device-btn';
-  btn.title = 'Voice settings';
   btn.setAttribute('aria-haspopup', 'menu');
+  showMicNoticeMark(btn);
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleDevicePopover();
+    // by keyboard (or a screen reader: no pointer count) the focus goes into the menu
+    if (document.getElementById('voice-device-popover')) removeDevicePopover();
+    else if (e.detail === 0) openVoiceSettings();
+    else openDevicePopover();
   });
 
   _positionDeviceButton(btn);
   return btn;
+}
+
+/** Is the open microphone silent (the manager's word)? */
+function micIsSilent() {
+  return !!getVoiceChatManager().micNotice;
+}
+
+/** The gear button's mark and its accessible name. */
+function showMicNoticeMark(btn) {
+  const on = micIsSilent();
+  btn.classList.toggle('is-mic-silent', on);
+  const label = on ? `Voice settings. ${MIC_SILENT_LINE}` : 'Voice settings';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+
+/** The line at the top of the open menu (there while the notice shows). */
+function showMicNoticeLine(popover) {
+  const line = popover.querySelector('#voice-mic-silent');
+  if (!micIsSilent()) {
+    line?.remove();
+    return;
+  }
+  if (line) return;
+  popover.prepend(el('div', {
+    className: 'voice-popover__item voice-popover__warning',
+    attrs: { role: 'menuitem', 'aria-disabled': 'true', id: 'voice-mic-silent' },
+    children: [
+      el('span', { className: 'voice-popover__mark', text: '!', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { className: 'voice-popover__label', text: MIC_SILENT_LINE }),
+    ],
+  }));
+}
+
+/**
+ * The silent-microphone notice came or went (VoiceChatManager.onMicNotice):
+ * the gear's mark and the open menu's line follow; `announce` says it once,
+ * and the words go with the notice.
+ */
+export function setMicNotice({ announce = false } = {}) {
+  const btn = document.getElementById('voice-device-btn');
+  if (btn) showMicNoticeMark(btn);
+  const popover = document.getElementById('voice-device-popover');
+  if (popover) showMicNoticeLine(popover);
+  if (!micIsSilent()) {
+    const focused = document.activeElement?.closest?.('.kit-toast');
+    if (focused?.textContent === MIC_SILENT_TOAST) btn?.focus();
+    withdrawToast(MIC_SILENT_TOAST);
+  } else if (announce) {
+    showToast(MIC_SILENT_TOAST, { type: 'warning', action: () => { openVoiceSettings(); } });
+  }
+}
+
+/** Open the gear menu (the toast's tap, the gear by keyboard) and put the focus on its microphones. */
+export async function openVoiceSettings() {
+  if (!document.getElementById('voice-device-popover')) await openDevicePopover();
+  const popover = document.getElementById('voice-device-popover');
+  if (!popover) return;
+  if (openModalCount() > 0) {
+    // over the dialog, which keeps the focus (its trap)
+    popover.classList.add('voice-popover--over');
+    return;
+  }
+  const items = [...popover.querySelectorAll('[role="menuitemradio"]')];
+  (items.find((i) => i.getAttribute('aria-checked') === 'true') || items[0] || popover.querySelector('[tabindex="0"]'))?.focus();
 }
 
 function _positionDeviceButton(btn) {
@@ -286,22 +362,20 @@ function removeDeviceButton() {
   if (existing) existing.remove();
 }
 
-async function toggleDevicePopover() {
-  if (document.getElementById('voice-device-popover')) {
-    removeDevicePopover();
-    return;
-  }
-
+async function openDevicePopover() {
   const voiceManager = getVoiceChatManager();
   // Before the browser has granted a microphone (everyone joins muted) it
   // lists one nameless input with no id: nothing to pick from yet
   const devices = (await voiceManager.getAudioDevices?.() ?? []).filter((d) => d.deviceId);
   // a second click while the devices were being listed opened one already
   if (document.getElementById('voice-device-popover')) return;
+  // voice stopped meanwhile: no button, no menu
+  if (!document.getElementById('voice-device-btn')) return;
 
-  const activeId = voiceManager.getActiveDeviceId?.() ?? null;
+  const activeId = voiceManager.getActiveDeviceId?.(devices) ?? null;
 
   const popover = el('div', { className: 'voice-popover', attrs: { id: 'voice-device-popover', role: 'menu' } });
+  showMicNoticeLine(popover);
 
   if (!devices.length) {
     popover.appendChild(el('div', {
@@ -328,15 +402,16 @@ async function toggleDevicePopover() {
     });
     item.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (!isActive) {
-        try {
-          await voiceManager.switchAudioDevice(device.deviceId);
-        } catch (err) {
-          console.warn('[Voice] switchAudioDevice failed:', err.message);
-          showWarning("Couldn't switch to that microphone.");
-        }
+      // the ticked one too: the manager only remembers that one (a fallback
+      // made the pick, the Default entry chosen over a microphone that is away)
+      try {
+        await voiceManager.switchAudioDevice(device.deviceId);
+      } catch (err) {
+        console.warn('[Voice] switchAudioDevice failed:', err.message);
+        showWarning("Couldn't switch to that microphone.");
       }
-      removeDevicePopover();
+      // this menu only: a pick whose prompt was left up may settle much later
+      if (popover.isConnected) removeDevicePopover();
     });
     popover.appendChild(item);
   }
@@ -361,17 +436,10 @@ async function toggleDevicePopover() {
   const people = el('span', { className: 'voice-popover__mark' });
   people.innerHTML = getPeopleIcon();
   panelBtn.append(people, el('span', { text: 'Voice chat panel' }));
-  const openPanel = (e) => {
+  panelBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     removeDevicePopover();
     showVoiceOverlay({ byClick: true });
-  };
-  panelBtn.addEventListener('click', openPanel);
-  panelBtn.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      openPanel(e);
-    }
   });
   popover.appendChild(panelBtn);
 
@@ -390,21 +458,50 @@ async function toggleDevicePopover() {
     }
   }
 
-  document.body.appendChild(popover);
-
-  // Close on outside click
-  const closeHandler = (e) => {
-    if (!popover.contains(e.target) && e.target.id !== 'voice-device-btn') {
+  // The keyboard: Enter / Space choose the focused row, Escape closes
+  popover.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
       removeDevicePopover();
-      document.removeEventListener('click', closeHandler);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const row = e.target.closest?.('[tabindex="0"]');
+      if (!row) return;
+      e.preventDefault();
+      e.stopPropagation();
+      row.click();
     }
+  });
+
+  document.body.appendChild(popover);
+  // a narrow page: from the left edge instead of past it
+  if (popover.getBoundingClientRect().left < 8) popover.classList.add('voice-popover--start');
+
+  // Close on outside click (the listener goes with this menu: one left
+  // behind would close the next). A toast is not outside: the tap (or a
+  // double click) that opens this menu would close it
+  const closeHandler = (e) => {
+    if (popover.contains(e.target) || e.target.id === 'voice-device-btn' || e.target.closest?.('.kit-toast')) return;
+    removeDevicePopover();
   };
-  setTimeout(() => document.addEventListener('click', closeHandler), 0);
+  setTimeout(() => {
+    if (!popover.isConnected) return;
+    document.addEventListener('click', closeHandler);
+    stopWatchingClicks = () => document.removeEventListener('click', closeHandler);
+  }, 0);
 }
 
+let stopWatchingClicks = null;
+
 function removeDevicePopover() {
+  stopWatchingClicks?.();
+  stopWatchingClicks = null;
   const existing = document.getElementById('voice-device-popover');
-  if (existing) existing.remove();
+  if (!existing) return;
+  // the focused row goes with the menu: back to the gear first (a dialog the
+  // row opens then returns the focus there)
+  if (existing.contains(document.activeElement)) document.getElementById('voice-device-btn')?.focus();
+  existing.remove();
 }
 
 function getGearIcon() {

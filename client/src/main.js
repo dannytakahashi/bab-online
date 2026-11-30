@@ -88,7 +88,7 @@ import { registerAllHandlers } from './handlers/index.js';
 
 // Voice Chat
 import { getVoiceChatManager } from './voice/VoiceChatManager.js';
-import { createMuteButton, removeMuteButton, showVoiceOverlay, removeVoiceOverlay, setMuteButtonState, setVoiceTalkView, resetVoiceTalkView, setMicSpeaking } from './ui/components/VoiceChatUI.js';
+import { createMuteButton, removeMuteButton, showVoiceOverlay, removeVoiceOverlay, setMuteButtonState, setVoiceTalkView, resetVoiceTalkView, setMicSpeaking, setMicNotice } from './ui/components/VoiceChatUI.js';
 import { setTableChrome, clearHud, hudRoot } from './ui/tableHud.js';
 import { renderSpectatorBadge as drawSpectatorBadge, removeSpectatorBadge, setSpeaking as setWatcherSpeaking, setUnnamedSpeaking as setUnnamedWatcherSpeaking, clearSpeaking as clearWatcherSpeaking } from './ui/components/SpectatorBadge.js';
 import { getShoulderWatch, isShoulder, watchingPillText, TABLE_VIEW_LABEL } from './state/shoulder.js';
@@ -1014,6 +1014,8 @@ function initializeApp() {
     });
     // A browser that blocks audio without a gesture: the next click plays it
     voiceManager.onAutoplayBlocked?.(() => showInfo('Click anywhere to hear voice chat.'));
+    // The open microphone gives no sound (or is heard again): voice/micSilence.js
+    voiceManager.onMicNotice?.((notice) => setMicNotice(notice));
     if (voiceManager.micDenied) showWarning('Microphone access denied. You can still listen to voice chat.');
     refreshTalkView();
     refreshSpectatingIndicator();

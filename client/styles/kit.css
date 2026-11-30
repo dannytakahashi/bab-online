@@ -10,6 +10,7 @@
 
 .kit-btn:focus-visible,
 .kit-icon-btn:focus-visible,
+.kit-toast:focus-visible,
 .kit-input:focus-visible,
 .kit-modal:focus-visible {
     outline: 2px solid var(--text-primary);
