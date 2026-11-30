@@ -397,7 +397,8 @@ struct GameHistoryHandView: View {
 
     @ViewBuilder
     private func faults(_ m: GameHistory.HandModel) -> some View {
-        ForEach(m.faults, id: \.self) { f in
+        // by place: two deleted partners at fault alike read the same
+        ForEach(Array(m.faults.enumerated()), id: \.offset) { _, f in
             Text(f)
                 .font(.footnote)
                 .foregroundStyle(Theme.error)
@@ -549,6 +550,16 @@ struct GameHistoryHandView: View {
     private func stepperRow(_ m: GameHistory.HandModel, words: Bool) -> some View {
         HStack(spacing: Theme.Space.s4) {
             step(previous: true, words, to: m.index - 1, enabled: m.index > 0)
+            Spacer(minLength: 0)
+            // which hand, whatever the page's scroll: the closed Duo hides a scrolled page's
+            // title, and keeps it hidden over the next hand's unscrolled one
+            Text(m.placeShort)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(m.place)
+                .accessibilityIdentifier("history.place")
             Spacer(minLength: 0)
             step(previous: false, words, to: m.index + 1, enabled: m.index < m.count - 1)
         }

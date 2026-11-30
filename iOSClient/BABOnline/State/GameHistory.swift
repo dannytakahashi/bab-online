@@ -308,6 +308,8 @@ enum GameHistory {
 
         /// "Hand 3 of 13"
         var place: String { "Hand \(index + 1) of \(count)" }
+        /// Between the Previous and Next buttons.
+        var placeShort: String { "\(index + 1) of \(count)" }
     }
 
     private static func byWords(_ by: By) -> String {

@@ -204,6 +204,7 @@ final class GameHistoryTests: XCTestCase {
         XCTAssertEqual(m.dealer, "al")
         XCTAssertEqual(m.trump?.text, "7\u{2660}")
         XCTAssertEqual(m.place, "Hand 1 of 2")
+        XCTAssertEqual(m.placeShort, "1 of 2")
         func cells(_ t: GameHistory.TrickRow) -> [String] {
             t.cells.map { "\($0.position) \($0.face.text)\($0.led ? " led" : "")\($0.won ? " won" : "")\($0.auto ? " bot" : "")" }
         }

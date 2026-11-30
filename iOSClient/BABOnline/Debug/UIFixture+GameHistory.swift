@@ -77,7 +77,7 @@ extension UIFixture {
     }
 
     /// 45 rows, newest first: fx-1 (lost), a won and a tied one, a negative score, long names, a
-    /// deleted account, then plain ones; a day apart.
+    /// deleted account, middling names, then plain ones; a day apart.
     static let historyRows: [[String: Any]] = (1...45).map { i in
         let at = 1_795_800_000_000 - (i - 1) * 86_400_000
         func row(_ names: [String], _ position: Any, _ scores: [Int]) -> [String: Any] {
@@ -89,6 +89,7 @@ extension UIFixture {
         case 3: return row(["ora", "kim", "ivy", "jon"], 3, [201, 201])
         case 4: return row(["hal", "jon", "kim", "ivy"], 4, [-40, 105])
         case 5: return row(["ivy", "Christopher Johnson1", "Bartholomew Smythe22", "[deleted]"], 1, [330, 118])
+        case 6: return row(["Evangeline", "Christopher", "Maximilian", "Bartholomew"], 1, [206, 180])
         default: return row(["ivy", "kim", "hal", "jon"], 1, [200 + i, 180 + (i % 3) * 30])
         }
     }

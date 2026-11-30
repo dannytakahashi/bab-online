@@ -357,6 +357,17 @@ final class SocketService: ObservableObject {
         openConnection()
     }
 
+    /// The server signed this socket out (forceLogout) and leaves its namespace
+    /// (`socket.disconnect()`): the engine stays open, so the library never reconnects, and the
+    /// sign-in said "Connecting to server..." and took no sign-in until the app went to the
+    /// background and back (live review of PR #485). A new connection, as Sign Out makes one:
+    /// the credentials are cleared first, so it restores nothing. None where there is no socket.
+    /// (An account deletion closes the engine, `disconnect(true)`: the library reconnects.)
+    func reopenAfterServerSignOut() {
+        guard manager != nil, socket != nil else { return }
+        forceReconnect()
+    }
+
     /// Makes a replaced manager and socket inert: no handler of ours runs on the old socket
     /// again, the manager never reconnects (its pending backoff tick returns at once:
     /// `_tryReconnect` needs `reconnects` and a status other than `.disconnected`), and a late

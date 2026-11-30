@@ -144,6 +144,30 @@ final class AccountChangesTests: XCTestCase {
         auth.clearCredentials()
     }
 
+    /// Signed out by a sign-in elsewhere: forceLogout, then the server leaves the namespace with
+    /// the engine open, which the library never reconnects (live review of PR #485: "Connecting
+    /// to server..." for good, and no sign-in got through). A new connection at once, nothing
+    /// restored on it, and a sign-in goes out.
+    @MainActor
+    func testForceLogoutOpensANewConnectionForTheSignIn() {
+        scriptRestore([Self.restored])
+        connect()
+        wait("signed in") { self.service.isSessionReady && self.app.screen == .mainRoom }
+        XCTAssertEqual(server.handshakes, 1)
+        server.closeNamespace(after: SocketEvents.Server.forceLogout)
+        wait("the sign-in screen") { self.app.screen == .signIn }
+        wait("connected again", timeout: 5) { self.service.isConnected && self.server.namespaceConnects == 2 }
+        spin(0.5)
+        XCTAssertTrue(service.isConnected, "and stays so")
+        XCTAssertFalse(service.isSessionReady)
+        XCTAssertEqual(server.handshakes, 2, "one new connection")
+        XCTAssertEqual(sent("restoreSession").count, 1, "nothing to restore")
+        XCTAssertTrue(auth.sessionToken.isEmpty)
+        XCTAssertEqual(service.serverError?.message, NoticeText.signedOut, "the sign-in still says why")
+        AuthEmitter.signIn(username: "ivy", password: "maple-otter-42")
+        wait("the sign-in goes out") { !self.sent("signIn").isEmpty }
+    }
+
     /// The pill reads the retry flag itself: visible and "Reconnecting..." while a retry lasts,
     /// even when the view was inserted with it already true or the 2 s "Connected!" hide ran.
     func testToastShowsReconnectingForAsLongAsARetryLasts() {

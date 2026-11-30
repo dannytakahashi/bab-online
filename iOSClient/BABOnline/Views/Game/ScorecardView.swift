@@ -74,7 +74,8 @@ struct ScorecardTable: View {
             two: model.scoreColumns.indices.map { i in model.scoreColumns[i].lines.indices.map { m("score.\(i).line\($0)") }.max() ?? 0 },
             players: nPlayers, twoLineAllowed: !model.solo,
             pairs: model.pairs.indices.map { m("pair.\($0)") },
-            dealerNames: dealerNames.map { m("dealer.\($0)") }.max() ?? 0, dealerHead: m("dealer.head")))
+            dealerNames: dealerNames.map { m("dealer.\($0)") }.max() ?? 0, dealerHead: m("dealer.head"),
+            playerNames: openHand == nil ? 0 : model.players.indices.map { m("player.\($0)") }.max() ?? 0))
     }
     private var topH: CGFloat { widths.twoLine ? pairTwoH : pairH }
     /// A row that opens its hand is a touch target.
@@ -152,6 +153,11 @@ struct ScorecardTable: View {
             measure("dealer.head", "Dealer", .caption.weight(.semibold))
             ForEach(model.pairs.indices, id: \.self) { measure("pair.\($0)", model.pairs[$0].label, .caption.weight(.semibold)) }
             ForEach(dealerNames, id: \.self) { measure("dealer.\($0)", $0, .caption) }
+            if openHand != nil {
+                ForEach(model.players.indices, id: \.self) { i in
+                    measure("player.\(i)", model.players[i].name, .caption.weight(model.players[i].mine ? .bold : .semibold))
+                }
+            }
             ForEach(model.scoreColumns.indices, id: \.self) { i in
                 measure("score.\(i).one", model.scoreColumns[i].label, .caption.weight(.semibold))
                 ForEach(model.scoreColumns[i].lines.indices, id: \.self) { l in
@@ -488,6 +494,9 @@ struct ScorecardWidths: Equatable {
         /// the "Dealer" heading's natural width (the column's floor where the table fits; 0
         /// before measuring)
         var dealerHead: CGFloat = 0
+        /// Game History's page only (0 elsewhere): the widest player's name; where one line for
+        /// the Score columns' pairs would cut it, they take two and the players their room.
+        var playerNames: CGFloat = 0
     }
 
     /// A label's room beyond its text (the header's 1 pt padding each side, and a hair).
@@ -529,7 +538,10 @@ struct ScorecardWidths: Equatable {
         let minBudget = rest - floor - i.playerMin * n
         let fitsIn = { (w: [CGFloat], b: CGFloat) in w.reduce(0, +) <= b + 0.5 }
         var scores = wantOne, twoLine = false, cut = false
-        if fitsIn(wantOne, comfortBudget) {
+        // what one line for the pairs leaves each player, the Dealer column at its want
+        let oneLinePlayer = (rest - wantDealer - wantOne.reduce(0, +)) / n
+        let oneLineCutsNames = i.playerNames > 0 && i.twoLineAllowed && i.playerNames + pad > oneLinePlayer + 0.5
+        if fitsIn(wantOne, comfortBudget), !(oneLineCutsNames && fitsIn(wantTwo, comfortBudget)) {
         } else if i.twoLineAllowed, fitsIn(wantTwo, comfortBudget) {
             scores = wantTwo; twoLine = true
         } else if fitsIn(wantOne, minBudget) {

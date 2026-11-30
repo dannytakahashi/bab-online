@@ -198,6 +198,7 @@ final class AuthSocketHandler {
             // priority, so the new screen's speech does not cut it off
             self.socket.serverError = ServerErrorNotice(message: NoticeText.signedOut, kind: .info, urgent: true,
                                                         announceDelay: ServerErrorNotice.screenChangeDelay)
+            self.socket.reopenAfterServerSignOut()
         }
     }
 

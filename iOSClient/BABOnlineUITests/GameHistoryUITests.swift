@@ -179,6 +179,35 @@ final class GameHistoryUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The hand after a scrolled one: from its top, and its place drawn (live review of PR #485:
+    /// the closed Duo collapses a scrolled page's title and keeps it collapsed over the next
+    /// hand, so nothing on the page said which hand of 13 it was).
+    func testAnotherHandFromAScrolledOneSaysWhichItIs() {
+        let app = launch()
+        openHistory(app)
+        openGame(app)
+        openHand(app, 1)
+        let place = any(app, "history.place"), header = any(app, "history.hand.header")
+        XCTAssertTrue(place.waitForExistence(timeout: 3) && place.isHittable, "the first hand's place")
+        for n in 2...8 {
+            app.windows.firstMatch.swipeUp(velocity: .slow)
+            app.windows.firstMatch.swipeUp(velocity: .slow)
+            XCTAssertEqual(place.label, "Hand \(n - 1) of 13")
+            XCTAssertTrue(place.isHittable, "scrolled: hand \(n - 1)'s place")
+            if n == 2 { shot("hand-1-scrolled") }
+            any(app, "history.next").tap()
+            XCTAssertTrue(wait(3) { place.label == "Hand \(n) of 13" && place.isHittable }, "hand \(n)'s place: \(place.label)")
+            XCTAssertTrue(wait(3) { header.isHittable }, "hand \(n) from its top")
+            checkInside(app, place, "hand \(n)")
+            XCTAssertGreaterThan(place.frame.minX, any(app, "history.previous").frame.maxX)
+            XCTAssertLessThan(place.frame.maxX, any(app, "history.next").frame.minX)
+            if n == 2 || n == 7 { shot("hand-\(n)-from-scrolled") }
+        }
+        any(app, "history.previous").tap()
+        XCTAssertTrue(wait(3) { place.label == "Hand 7 of 13" }, "back to hand 7: \(place.label)")
+        app.terminate()
+    }
+
     // MARK: - Paging
 
     func testTheListLoadsMoreOnScroll() {
@@ -350,7 +379,27 @@ final class GameHistoryUITests: XCTestCase {
             if n == 1 { shot("hand-ax5-tricks") }
         }
         XCTAssertTrue(any(app, "history.next").isHittable, "the steppers stay in reach")
+        XCTAssertTrue(any(app, "history.place").isHittable, "and the hand's place")
+        checkInside(app, any(app, "history.place"), "AX5 place")
         XCTAssertGreaterThanOrEqual(any(app, "history.next").frame.height, 43.5)
+        app.terminate()
+    }
+
+    /// Middling names (10 and 11 letters): where the page is wide the pairs over the Score columns
+    /// take two lines rather than cut the players' names (live review of PR #485).
+    func testAGameWithLongerNames() {
+        let app = launch()
+        openHistory(app)
+        let row = any(app, "history.game.fx-6")
+        XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
+        reveal(app, row)
+        openGame(app, "fx-6")
+        let card = any(app, "scorecard")
+        XCTAssertTrue(wait { (card.value as? String ?? "").hasPrefix("fits ") }, card.value as? String ?? "-")
+        if card.frame.width > 600 {
+            XCTAssertTrue(wait { (card.value as? String ?? "").contains("labels=two dealer=whole") }, card.value as? String ?? "-")
+        }
+        shot("game-longer-names")
         app.terminate()
     }
 
