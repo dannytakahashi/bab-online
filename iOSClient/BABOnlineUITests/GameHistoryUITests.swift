@@ -403,6 +403,19 @@ final class GameHistoryUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The iPad's Account sheet is a page sheet: every hand of a game is on screen, unscrolled.
+    func testTheIPadShowsEveryHand() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's page sheet")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch()
+        openHistory(app)
+        openGame(app)
+        let last = any(app, "scorecard.row.13")
+        XCTAssertTrue(last.waitForExistence(timeout: 5) && last.isHittable, "the last hand is on screen")
+        XCTAssertTrue(any(app, "history.game.header").isHittable, "with the result above it")
+        shot("ipad-every-hand")
+    }
+
     /// Two columns where the page is wide (the iPad, the open Duo in landscape), else one; the
     /// tricks' cards never wider than the page either way.
     func testAHandsColumns() {
