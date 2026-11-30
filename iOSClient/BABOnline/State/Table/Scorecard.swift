@@ -198,6 +198,10 @@ enum Scorecard {
         var id: Int { current ? 100 + handNo : handNo }
     }
 
+    /// An all-zero deal thrown away before a hand (Game History only): its size and the four bids
+    /// in the columns' order, drawn greyed above the hand's row with the word "Redealt".
+    struct Redeal: Equatable { let handSize: Int; let bids: [String] }
+
     struct Model: Equatable {
         let solo: Bool
         let players: [Player]
@@ -290,7 +294,7 @@ enum Scorecard {
         return s
     }
 
-    private static func spokenNumber(_ n: Int) -> String { n < 0 ? "minus \(-n)" : "\(n)" }
+    static func spokenNumber(_ n: Int) -> String { n < 0 ? "minus \(-n)" : "\(n)" }
     private static func spokenDelta(_ n: Int) -> String { n > 0 ? "plus \(n)" : n < 0 ? "minus \(-n)" : "no change" }
 
     /// The whole card: the columns, one row per completed hand, then the hand in play (bids only)

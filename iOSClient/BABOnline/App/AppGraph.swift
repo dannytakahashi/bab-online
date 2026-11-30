@@ -33,6 +33,7 @@ final class AppGraph: ObservableObject {
         UIFixture.seedStats(leaderboard: leaderboard, records: records)
         UIFixture.seedProfile(profile, safety: safety)
         UIFixture.seedPlayerSearch(PlayerSearchState.shared)
+        UIFixture.seedGameHistory(GameHistoryState.shared)
         UIFixture.seedBadgeAwards(auth: auth)
         UIFixture.seedAdmin(AdminState.shared, auth: auth)
         #endif

@@ -5249,7 +5249,7 @@
       "rateLimit": "getGameHistory",
       "sentBy": {
         "web": true,
-        "ios": false
+        "ios": true
       },
       "examples": [
         {},
@@ -5268,7 +5268,7 @@
           "before": 1.5
         }
       ],
-      "notes": "New (2026-11-28, the hand history viewer; web only for now): the asker's own finished games that kept their plays (gameRecords with `plays`: a base game that started with four people, never one with a native bot seat, never Get Your Bid, never an aborted game), newest first, 20 at a time. `before` (the last listed game's completedAt, ms) asks for the next page. Answered by gameHistoryResponse to this socket only. The profile's Game history button sends it. No clientHello cap: a client that never sends it never gets the reply."
+      "notes": "New (2026-11-28, the hand history viewer; iOS from the build after 1.2.9 (58): the Account sheet's Game History): the asker's own finished games that kept their plays (gameRecords with `plays`: a base game that started with four people, never one with a native bot seat, never Get Your Bid, never an aborted game), newest first, 20 at a time. `before` (the last listed game's completedAt, ms) asks for the next page. Answered by gameHistoryResponse to this socket only. The profile's Game history button sends it. No clientHello cap: a client that never sends it never gets the reply."
     },
     "getGameDetail": {
       "payload": {
@@ -5290,7 +5290,7 @@
       "rateLimit": "getGameDetail",
       "sentBy": {
         "web": true,
-        "ios": false
+        "ios": true
       },
       "examples": [
         {
@@ -5309,7 +5309,7 @@
           "gameId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         }
       ],
-      "notes": "New (2026-11-28, the hand history viewer; web only for now): one game of the asker's history, with every hand's tricks. Answered by gameDetailResponse to this socket only; a game the asker did not play in answers exactly as one that does not exist (Game not found)."
+      "notes": "New (2026-11-28, the hand history viewer; iOS from the build after 1.2.9 (58): the Account sheet's Game History): one game of the asker's history, with every hand's tricks. Answered by gameDetailResponse to this socket only; a game the asker did not play in answers exactly as one that does not exist (Game not found)."
     },
     "getPlayerProfile": {
       "payload": {
@@ -11602,12 +11602,14 @@
       },
       "status": "active",
       "to": "self",
-      "notes": "New (2026-11-28, the hand history viewer): the answer to getGameHistory, to the asking socket only: the asker's games that kept their plays, newest first, at most 20; `more` when older ones exist (ask again with `before` = the last row's completedAt); `before` echoes the request's, so the page tells a first page from a later one. Each game: the four seats' names by position - 1 (a deleted account's is [deleted]), the asker's own position (null if the record's seat names no longer show it) and the final scores [team1, team2] (team1 = positions 1 and 3). Web: ui/screens/GameHistoryPage.js.",
+      "notes": "New (2026-11-28, the hand history viewer): the answer to getGameHistory, to the asking socket only: the asker's games that kept their plays, newest first, at most 20; `more` when older ones exist (ask again with `before` = the last row's completedAt); `before` echoes the request's, so the page tells a first page from a later one. Each game: the four seats' names by position - 1 (a deleted account's is [deleted]), the asker's own position (null if the record's seat names no longer show it) and the final scores [team1, team2] (team1 = positions 1 and 3). Web: ui/screens/GameHistoryPage.js. iOS (from the build after 1.2.9 (58)): ProfileSocketHandler -> GameHistoryState, read leniently (a row it cannot draw is dropped).",
       "clientReads": {
         "web": [
           "client/src/handlers/profileHandlers.js:registerProfileHandlers"
         ],
-        "ios": []
+        "ios": [
+          "iOSClient/BABOnline/Networking/Handlers/ProfileSocketHandler.swift:register"
+        ]
       },
       "emittedFrom": [
         "server/socket/historyHandlers.js:getGameHistory"
@@ -11662,12 +11664,14 @@
       },
       "status": "active",
       "to": "self",
-      "notes": "New (2026-11-28, the hand history viewer): the answer to getGameDetail, to the asking socket only, `gameId` echoed on both variants. `game` is the list row plus `scorecard` (the scorecard rows, $defs.scorecardHand: trump, dealer, bids, tricks taken, points, running scores, faults) and `hands` (one per scorecard row, the same order and handNo: every trick's lead, winner and the four cards by position - 1; `auto` lists the positions whose card the seat's human did not play (a lazy, AFK or resign bot); botBids / timeoutBids the positions whose bid a bot made or the bid clock's timeout made; `redeals` the bids of the all-zero deals thrown away before the hand). The dealt hands are not sent: every dealt card is played, so each seat's hand is its cards in `tricks`.",
+      "notes": "New (2026-11-28, the hand history viewer): the answer to getGameDetail, to the asking socket only, `gameId` echoed on both variants. `game` is the list row plus `scorecard` (the scorecard rows, $defs.scorecardHand: trump, dealer, bids, tricks taken, points, running scores, faults) and `hands` (one per scorecard row, the same order and handNo: every trick's lead, winner and the four cards by position - 1; `auto` lists the positions whose card the seat's human did not play (a lazy, AFK or resign bot); botBids / timeoutBids the positions whose bid a bot made or the bid clock's timeout made; `redeals` the bids of the all-zero deals thrown away before the hand). The dealt hands are not sent: every dealt card is played, so each seat's hand is its cards in `tricks`. iOS (from the build after 1.2.9 (58)): ProfileSocketHandler -> GameHistoryState.",
       "clientReads": {
         "web": [
           "client/src/handlers/profileHandlers.js:registerProfileHandlers"
         ],
-        "ios": []
+        "ios": [
+          "iOSClient/BABOnline/Networking/Handlers/ProfileSocketHandler.swift:register"
+        ]
       },
       "emittedFrom": [
         "server/socket/historyHandlers.js:getGameDetail"

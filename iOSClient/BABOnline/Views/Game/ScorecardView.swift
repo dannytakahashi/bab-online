@@ -19,8 +19,15 @@ import SwiftUI
 /// clipped. Long names end in "…".
 /// VoiceOver: the drawn table is hidden; each row is one element over it reading the row's
 /// sentence ("Hand 12, hearts. Dealer kim. ivy bid 3, took 3. ...", `scorecard.row.<handNo>`).
+///
+/// Game History (GameHistoryGameView) alone passes `openHand` (each row is a button that opens its
+/// hand, at least 44 pt tall; the spoken row over it is one too) and `redeals` (an all-zero deal
+/// thrown away is a greyed row above its hand: the size, the four bids and "Redealt"; its
+/// VoiceOver is the hand row's "Redealt once first."). Everywhere else they are empty.
 struct ScorecardTable: View {
     let model: Scorecard.Model
+    var redeals: [Int: [Scorecard.Redeal]] = [:]
+    var openHand: ((Scorecard.Row) -> Void)?
 
     @ScaledMetric(relativeTo: .footnote) private var handW: CGFloat = 34
     @ScaledMetric(relativeTo: .footnote) private var dealerMinW: CGFloat = 36
@@ -28,7 +35,8 @@ struct ScorecardTable: View {
     @ScaledMetric(relativeTo: .footnote) private var playerMinW: CGFloat = 44
     @ScaledMetric(relativeTo: .footnote) private var playerComfortW: CGFloat = 48
     @ScaledMetric(relativeTo: .footnote) private var scoreMinW: CGFloat = 44
-    @ScaledMetric(relativeTo: .footnote) private var rowH: CGFloat = 38
+    @ScaledMetric(relativeTo: .footnote) private var plainRowH: CGFloat = 38
+    @ScaledMetric(relativeTo: .footnote) private var redealH: CGFloat = 26
     @ScaledMetric(relativeTo: .caption) private var pairH: CGFloat = 20
     @ScaledMetric(relativeTo: .caption) private var pairTwoH: CGFloat = 34
     @ScaledMetric(relativeTo: .caption) private var headH: CGFloat = 22
@@ -66,10 +74,16 @@ struct ScorecardTable: View {
             two: model.scoreColumns.indices.map { i in model.scoreColumns[i].lines.indices.map { m("score.\(i).line\($0)") }.max() ?? 0 },
             players: nPlayers, twoLineAllowed: !model.solo,
             pairs: model.pairs.indices.map { m("pair.\($0)") },
-            dealerNames: dealerNames.map { m("dealer.\($0)") }.max() ?? 0, dealerHead: m("dealer.head")))
+            dealerNames: dealerNames.map { m("dealer.\($0)") }.max() ?? 0, dealerHead: m("dealer.head"),
+            playerNames: openHand == nil ? 0 : model.players.indices.map { m("player.\($0)") }.max() ?? 0))
     }
     private var topH: CGFloat { widths.twoLine ? pairTwoH : pairH }
-    private var tableH: CGFloat { topH + headH + rowH * CGFloat(model.rows.count) }
+    /// A row that opens its hand is a touch target.
+    private var rowH: CGFloat { openHand == nil ? plainRowH : max(plainRowH, Theme.hitTarget) }
+    private func thrownAway(_ row: Scorecard.Row) -> [Scorecard.Redeal] { row.current ? [] : redeals[row.handNo] ?? [] }
+    private var tableH: CGFloat {
+        topH + headH + rowH * CGFloat(model.rows.count) + redealH * CGFloat(model.rows.map { thrownAway($0).count }.reduce(0, +))
+    }
 
     var body: some View {
         let wd = widths
@@ -103,7 +117,7 @@ struct ScorecardTable: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scorecard")
         #if DEBUG
-        .accessibilityValue(Self.layoutProbe(wd) + " " + headProbe)
+        .accessibilityValue(Self.layoutProbe(wd) + " " + headProbe + redealProbe)
         #endif
     }
 
@@ -112,6 +126,12 @@ struct ScorecardTable: View {
     /// `dealer=` is the dealers' names against their column).
     static func layoutProbe(_ w: ScorecardWidths) -> String {
         "\(w.fits ? "fits" : "scrolls") labels=\(w.labelsCut ? "cut" : w.twoLine ? "two" : "one") dealer=\(w.dealerCut ? "cut" : "whole")"
+    }
+
+    /// " redeals=<handNo>:<bids>" for each greyed row (Game History; nothing elsewhere).
+    private var redealProbe: String {
+        let all = model.rows.flatMap { row in thrownAway(row).map { "\(row.handNo):\($0.bids.joined(separator: ","))" } }
+        return all.isEmpty ? "" : " redeals=" + all.joined(separator: ";")
     }
 
     /// The "Dealer" heading as drawn: "head=whole|cut|- gap=<pt>": whole when the drawn word is as
@@ -133,6 +153,11 @@ struct ScorecardTable: View {
             measure("dealer.head", "Dealer", .caption.weight(.semibold))
             ForEach(model.pairs.indices, id: \.self) { measure("pair.\($0)", model.pairs[$0].label, .caption.weight(.semibold)) }
             ForEach(dealerNames, id: \.self) { measure("dealer.\($0)", $0, .caption) }
+            if openHand != nil {
+                ForEach(model.players.indices, id: \.self) { i in
+                    measure("player.\(i)", model.players[i].name, .caption.weight(model.players[i].mine ? .bold : .semibold))
+                }
+            }
             ForEach(model.scoreColumns.indices, id: \.self) { i in
                 measure("score.\(i).one", model.scoreColumns[i].label, .caption.weight(.semibold))
                 ForEach(model.scoreColumns[i].lines.indices, id: \.self) { l in
@@ -187,13 +212,50 @@ struct ScorecardTable: View {
             pairRow(cols, wd)
             headRow(cols, wd)
             ForEach(model.rows) { row in
-                HStack(spacing: 0) {
-                    ForEach(cols, id: \.self) { c in cell(c, row).frame(width: w(c, wd), height: rowH) }
+                ForEach(Array(thrownAway(row).enumerated()), id: \.offset) { _, d in redealRow(d, cols, wd) }
+                if let openHand {
+                    Button { openHand(row) } label: { rowCells(row, cols, wd).contentShape(Rectangle()) }
+                        .buttonStyle(ScorecardRowStyle())
+                } else {
+                    rowCells(row, cols, wd)
                 }
-                .background(row.current ? Theme.textPrimary.opacity(0.06) : Color.clear)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
             }
         }
+    }
+
+    private func rowCells(_ row: Scorecard.Row, _ cols: [Col], _ wd: ScorecardWidths) -> some View {
+        HStack(spacing: 0) {
+            ForEach(cols, id: \.self) { c in cell(c, row).frame(width: w(c, wd), height: rowH) }
+        }
+        .background(row.current ? Theme.textPrimary.opacity(0.06) : Color.clear)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
+    }
+
+    /// Game History: a deal thrown away, greyed, its word over the Score columns.
+    private func redealRow(_ d: Scorecard.Redeal, _ cols: [Col], _ wd: ScorecardWidths) -> some View {
+        HStack(spacing: 0) {
+            ForEach(cols, id: \.self) { c in
+                switch c {
+                case .hand:
+                    Text("\(d.handSize)").frame(width: w(c, wd) - 2, height: redealH, alignment: .leading).padding(.leading, 2)
+                case .dealer:
+                    Color.clear.frame(width: w(c, wd), height: redealH)
+                case .player(let i):
+                    Text(d.bids.indices.contains(i) ? d.bids[i] : "").frame(width: w(c, wd), height: redealH)
+                case .score(let i):
+                    if i == 0 {
+                        Text("Redealt")
+                            .frame(width: wd.scores.reduce(0, +), height: redealH)
+                    }
+                }
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundColor(Theme.textDim)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .background(Theme.textPrimary.opacity(0.03))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
     }
 
     /// The pairs' names over their two players (underlined in the pair's colour), and over each
@@ -324,6 +386,9 @@ struct ScorecardTable: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: topH + headH).accessibilityHidden(true)
             ForEach(model.rows) { row in
+                if !thrownAway(row).isEmpty {
+                    Color.clear.frame(height: redealH * CGFloat(thrownAway(row).count)).accessibilityHidden(true)
+                }
                 Rectangle()
                     .fill(Color.white.opacity(0.001))
                     .frame(height: rowH)
@@ -331,6 +396,7 @@ struct ScorecardTable: View {
                     .allowsHitTesting(false)
                     .accessibilityElement()
                     .accessibilityLabel(row.spoken)
+                    .modifier(OpensHand(row: row, open: openHand))
                     .accessibilityIdentifier(row.current ? "scorecard.current" : "scorecard.row.\(row.handNo)")
                     #if DEBUG
                     .accessibilityValue(Self.probe(row))
@@ -358,6 +424,31 @@ struct ScorecardTable: View {
         return (cells + scores).joined(separator: " ")
     }
     #endif
+}
+
+/// The spoken row of a table whose rows open their hands: a button to VoiceOver (a touch goes to
+/// the drawn row under it).
+private struct OpensHand: ViewModifier {
+    let row: Scorecard.Row
+    let open: ((Scorecard.Row) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let open {
+            content
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens the hand")
+                .accessibilityAction { open(row) }
+        } else {
+            content
+        }
+    }
+}
+
+private struct ScorecardRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Theme.textPrimary.opacity(0.08) : Color.clear)
+    }
 }
 
 /// The column widths for a width (pure; `ScorecardTable` measures the labels it passes in).
@@ -403,6 +494,9 @@ struct ScorecardWidths: Equatable {
         /// the "Dealer" heading's natural width (the column's floor where the table fits; 0
         /// before measuring)
         var dealerHead: CGFloat = 0
+        /// Game History's page only (0 elsewhere): the widest player's name; where one line for
+        /// the Score columns' pairs would cut it, they take two and the players their room.
+        var playerNames: CGFloat = 0
     }
 
     /// A label's room beyond its text (the header's 1 pt padding each side, and a hair).
@@ -444,7 +538,10 @@ struct ScorecardWidths: Equatable {
         let minBudget = rest - floor - i.playerMin * n
         let fitsIn = { (w: [CGFloat], b: CGFloat) in w.reduce(0, +) <= b + 0.5 }
         var scores = wantOne, twoLine = false, cut = false
-        if fitsIn(wantOne, comfortBudget) {
+        // what one line for the pairs leaves each player, the Dealer column at its want
+        let oneLinePlayer = (rest - wantDealer - wantOne.reduce(0, +)) / n
+        let oneLineCutsNames = i.playerNames > 0 && i.twoLineAllowed && i.playerNames + pad > oneLinePlayer + 0.5
+        if fitsIn(wantOne, comfortBudget), !(oneLineCutsNames && fitsIn(wantTwo, comfortBudget)) {
         } else if i.twoLineAllowed, fitsIn(wantTwo, comfortBudget) {
             scores = wantTwo; twoLine = true
         } else if fitsIn(wantOne, minBudget) {

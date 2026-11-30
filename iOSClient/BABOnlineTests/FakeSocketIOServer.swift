@@ -60,12 +60,13 @@ final class FakeSocketIOServer {
 
     private final class Engine {
         let sid: String
+        let order: Int
         var namespaceSid: String?
         var outbox: [String] = []
         /// requestIds of the stateSnapshot answers in `outbox`
         var outboxAnswers: [String] = []
         var heldPoll: Conn?
-        init(sid: String) { self.sid = sid }
+        init(sid: String, order: Int) { self.sid = sid; self.order = order }
     }
 
     private(set) var port: UInt16 = 0
@@ -144,6 +145,18 @@ final class FakeSocketIOServer {
         }
     }
 
+    /// An event to the newest engine, then its namespace closed with the engine left open
+    /// (socket.io's `socket.disconnect()`, as signOutSocket after forceLogout). `event` nil: the
+    /// disconnect alone.
+    func closeNamespace(after event: String?) {
+        queue.sync {
+            guard let engine = engines.values.max(by: { $0.order < $1.order }) else { return }
+            if let event { push(#"2["\#(event)"]"#, to: engine) }
+            engine.namespaceSid = nil
+            push("1", to: engine)
+        }
+    }
+
     /// The server process restarted: every open request is dropped and no engine id it
     /// gave out is known any more (the port keeps listening, as a restarted server's would).
     func restart() {
@@ -219,7 +232,7 @@ final class FakeSocketIOServer {
             // handshake
             _handshakes += 1
             let sid = "e\(_handshakes)-\(UUID().uuidString.prefix(8))"
-            engines[sid] = Engine(sid: sid)
+            engines[sid] = Engine(sid: sid, order: _handshakes)
             return respond(conn, #"0{"sid":"\#(sid)","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}"#)
         }
         guard let engine = engines[sid] else {

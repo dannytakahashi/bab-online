@@ -433,7 +433,9 @@
           "uploadProfilePic",
           "getPlayerProfile",
           "searchPlayers",
-          "playerCards"
+          "playerCards",
+          "getGameHistory",
+          "getGameDetail"
         ]
       },
       {
@@ -637,7 +639,9 @@
           "playerProfileResponse",
           "searchPlayersResponse",
           "playerCardsResponse",
-          "badgesAwarded"
+          "badgesAwarded",
+          "gameHistoryResponse",
+          "gameDetailResponse"
         ]
       },
       {
@@ -688,11 +692,7 @@
   "exclude": {
     "web": {},
     "swift": {
-      "sessionSuperseded": "web only: iOS 1.1.0 never shares a saved session between live sockets (a different session gets forceLogout); the server never needs it to read this",
-      "getGameHistory": "web only (the hand history viewer, 2026-11-28): no iOS build sends or reads it",
-      "getGameDetail": "web only (the hand history viewer, 2026-11-28): no iOS build sends or reads it",
-      "gameHistoryResponse": "web only (the hand history viewer, 2026-11-28): no iOS build sends or reads it",
-      "gameDetailResponse": "web only (the hand history viewer, 2026-11-28): no iOS build sends or reads it"
+      "sessionSuperseded": "web only: iOS 1.1.0 never shares a saved session between live sockets (a different session gets forceLogout); the server never needs it to read this"
     }
   }
 }

@@ -246,6 +246,26 @@ final class ScorecardTests: XCTestCase {
         XCTAssertFalse(widths(700, one: [52, 58], two: [30, 32], dealer: 60, names: 60).dealerCut)
     }
 
+    /// Game History's page (live review of PR #485: the open Duo's 653 pt with long names): where
+    /// the pairs on one line would cut a player's name, the Score columns take two lines and the
+    /// players their room. Every other scorecard passes no names and keeps its one line.
+    func testTheGamePagesPlayersTakeTheRoomOfLongPairs() {
+        func solve(_ names: CGFloat, one: [CGFloat] = [166, 166], two: [CGFloat] = [72, 72], width: CGFloat = 653) -> ScorecardWidths {
+            ScorecardWidths.solve(.init(width: width, hand: 34, dealerMin: 36, dealerMax: 84, dealerWant: 78, playerMin: 44,
+                                        playerComfort: 48, scoreMin: 44, one: one, two: two, players: 4, twoLineAllowed: true,
+                                        dealerNames: 78, dealerHead: 39, playerNames: names))
+        }
+        let elsewhere = solve(0)
+        XCTAssertFalse(elsewhere.twoLine)
+        XCTAssertEqual(elsewhere.player, 48, accuracy: 0.01)
+        let page = solve(80)
+        XCTAssertTrue(page.twoLine); XCTAssertFalse(page.labelsCut)
+        XCTAssertGreaterThanOrEqual(page.player, 80 + ScorecardWidths.pad, "the names whole")
+        XCTAssertEqual(34 + page.dealer + page.scores.reduce(0, +) + page.player * 4, 653, accuracy: 0.5)
+        XCTAssertEqual(solve(80, one: [52, 58], two: [30, 32]), solve(0, one: [52, 58], two: [30, 32]), "room for both: one line, as before")
+        XCTAssertEqual(solve(80, one: [52, 58], two: [30, 32], width: 360), solve(0, one: [52, 58], two: [30, 32], width: 360), "a phone's two lines, as before")
+    }
+
     func testTheJokerHandAndTheSuitColours() {
         XCTAssertEqual(Scorecard.handLabel(1, T.c("joker", "HI")), .init(size: 1, symbol: "HI", red: true, joker: true,
                                                                       spoken: "Hand 1, no trump, high joker"))

@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 
 /// Account management sheet: my profile (picture and statistics, iOS 1.2.2: OwnProfileSections),
-/// sign out, change password, legal links, blocked users, and permanent account deletion
+/// Game History (owner 2026-11-28), sign out, change password, legal links, blocked users, and permanent account deletion
 /// (App Store Guideline 5.1.1(v)).
 struct AccountSettingsView: View {
     @EnvironmentObject var appState: AppState
@@ -40,10 +40,14 @@ struct AccountSettingsView: View {
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var showsAvatarPicker = false
 
+    /// Game History's pages, pushed over the list.
+    @State private var path: [GameHistoryRoute] = []
+
     var body: some View {
-        NavigationView {
+        NavigationStack(path: $path) {
             List {
                 OwnProfileSections(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker, signOut: signOut)
+                historySection
                 if authState.isAdmin, openAdmin != nil { adminSection }
                 soundSection
                 passwordSection
@@ -55,6 +59,9 @@ struct AccountSettingsView: View {
             .modifier(OwnProfileHost(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker))
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .navigationDestination(for: GameHistoryRoute.self) { route in
+                route.page { path.append($0) }
+            }
             .navigationTitle("Account")
             .inlineNavigationTitle()
             .toolbar {
@@ -104,7 +111,13 @@ struct AccountSettingsView: View {
                 Text(safetyState.feedbackMessage ?? "")
             }
         }
+        // a reconnect while Game History is up: what its old socket never answered is asked again
+        // (a publisher, so SocketService's other changes never redraw the sheet for it)
+        .onReceive(SocketService.shared.$isSessionReady.removeDuplicates().dropFirst()) { ready in
+            if ready { DispatchQueue.main.async { GameHistoryState.shared.sessionRestored() } }
+        }
         .onDisappear {
+            GameHistoryState.shared.close()
             authState.deleteAccountError = nil
             authState.changePasswordResult = nil
             safetyState.feedbackMessage = nil
@@ -113,6 +126,19 @@ struct AccountSettingsView: View {
     }
 
     // MARK: - Sections
+
+    /// My finished games, read back to the card (owner 2026-11-28: one row here, no button in the
+    /// main room; own games only).
+    private var historySection: some View {
+        Section {
+            NavigationLink(value: GameHistoryRoute.list) {
+                Label("Game History", systemImage: "clock.arrow.circlepath")
+                    .foregroundColor(Theme.primary)
+            }
+            .accessibilityIdentifier("account.gameHistory")
+        }
+        .listRowBackground(Theme.surface)
+    }
 
     /// Admins only (the flag is display only: the server checks every admin request).
     private var adminSection: some View {
