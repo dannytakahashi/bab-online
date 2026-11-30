@@ -16,10 +16,11 @@ export { TOAST_DURATION, TOAST_SHORT };
  * @param {string} options.type - 'info' | 'success' | 'error' | 'warning'
  * @param {number} options.duration - Display duration in ms
  * @param {string|string[]} [options.art] - picture(s) in place of the type's icon
+ * @param {Function} [options.action] - run by a tap (or Enter / Space) on the toast
  * @returns {HTMLElement}
  */
-export function showToast(message, { type = 'info', duration = TOAST_DURATION, art = null } = {}) {
-  return toast(message, { type, duration, art });
+export function showToast(message, { type = 'info', duration = TOAST_DURATION, art = null, action = null } = {}) {
+  return toast(message, { type, duration, art, action });
 }
 
 /** Show an error toast. */

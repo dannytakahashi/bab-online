@@ -257,6 +257,50 @@ describe('Toast: one queue', () => {
     expect(many.querySelectorAll('img')).toHaveLength(4);
   });
 
+  it('an action: a focusable button run once by a tap, Enter or Space; the words that replace it bring their own', () => {
+    const key = (node, k) => node.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    const run = vi.fn();
+    const card = toast('No sound', { type: 'warning', action: run });
+    expect(card.getAttribute('role')).toBe('button');
+    expect(card.tabIndex).toBe(0);
+    card.click();
+    card.click(); // leaving already
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(shown()).toEqual([]);
+
+    for (const k of ['Enter', ' ']) {
+      key(toast('No sound', { type: 'warning', action: run }), k);
+      vi.advanceTimersByTime(1000);
+    }
+    expect(run).toHaveBeenCalledTimes(3);
+
+    // another warning takes its place: plain words, no action left behind
+    const again = toast('No sound', { type: 'warning', action: run });
+    toast('Not your turn.', { type: 'warning' });
+    expect(again.hasAttribute('role')).toBe(false);
+    expect(again.hasAttribute('tabindex')).toBe(false);
+    again.click();
+    expect(run).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(1000);
+
+    // queued, replaced in the queue
+    toast('Bad', { type: 'error', duration: 1000 });
+    const queued = toast('Later', { type: 'warning' });
+    toast('No sound', { type: 'warning', action: run });
+    expect(queued.getAttribute('role')).toBe('button');
+  });
+
+  it('an action toast stays while it has the focus, and leaves after', () => {
+    const card = toast('No sound', { type: 'warning', duration: 1000, action: () => {} });
+    card.focus();
+    vi.advanceTimersByTime(20000);
+    expect(shown()).toEqual(['No sound']);
+    card.blur();
+    vi.advanceTimersByTime(2500);
+    expect(shown()).toEqual([]);
+  });
+
   it('shows one toast at a time, the others in order after it', () => {
     toast('Saved', { type: 'success', duration: 1000 });
     toast('Host started the round', { type: 'info', duration: 1000 });

@@ -21,7 +21,8 @@ const fakeVoice = {
 };
 vi.mock('../../voice/VoiceChatManager.js', () => ({ getVoiceChatManager: () => fakeVoice }));
 
-const { createMuteButton, removeMuteButton, reattachMuteButton, setVoiceTalkView, resetVoiceTalkView, listenOnlyLabel, showVoiceOverlay, removeVoiceOverlay, createDeviceButton } = await import('./VoiceChatUI.js');
+const { createMuteButton, removeMuteButton, reattachMuteButton, setVoiceTalkView, resetVoiceTalkView, listenOnlyLabel, showVoiceOverlay, removeVoiceOverlay, createDeviceButton, setMicNotice, MIC_SILENT_TOAST, MIC_SILENT_LINE } = await import('./VoiceChatUI.js');
+const { clearToasts } = await import('../kit/index.js');
 const { applyHudLayout, clearHud } = await import('../tableHud.js');
 const { computeTableLayout, contains } = await import('../../phaser/layout/computeTableLayout.js');
 const { getClientSession, resetClientSession, SCREEN, ROLE } = await import('../../state/ClientSession.js');
@@ -334,5 +335,116 @@ describe('the gear menu before the first unmute (review 2026-11-18)', () => {
     items[1].click();
     await flush();
     expect(fakeVoice.switchAudioDevice).toHaveBeenCalledWith('b2');
+  });
+});
+
+describe('the silent-microphone notice (owner 2026-11-29)', () => {
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const realDevices = fakeVoice.getAudioDevices;
+  const gear = () => document.getElementById('voice-device-btn');
+  const popover = () => document.getElementById('voice-device-popover');
+  const line = () => document.getElementById('voice-mic-silent');
+  const cards = () => [...document.querySelectorAll('.kit-toast')];
+  const key = (node, k) => node.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  beforeEach(() => {
+    fakeVoice.getAudioDevices = async () => [{ deviceId: 'a1', label: 'Built-in' }, { deviceId: 'b2', label: 'USB' }];
+    fakeVoice.getActiveDeviceId = () => 'a1';
+    fakeVoice.switchAudioDevice = vi.fn(async () => {});
+  });
+  afterEach(() => {
+    removeMuteButton();
+    clearToasts();
+    fakeVoice.getAudioDevices = realDevices;
+    fakeVoice.getActiveDeviceId = () => null;
+    delete fakeVoice.switchAudioDevice;
+    delete fakeVoice.micNotice;
+  });
+  const on = () => { fakeVoice.micNotice = true; setMicNotice({ on: true, announce: true }); };
+  const off = () => { fakeVoice.micNotice = false; setMicNotice({ on: false, announce: false }); };
+
+  it('the gear carries the mark and says it in its accessible name; both go', () => {
+    createMuteButton();
+    expect(gear().getAttribute('aria-label')).toBe('Voice settings');
+    on();
+    expect(gear().classList.contains('is-mic-silent')).toBe(true);
+    expect(gear().getAttribute('aria-label')).toBe(`Voice settings. ${MIC_SILENT_LINE}`);
+    // a rebuilt button (Return to Lobby) keeps it
+    createMuteButton();
+    expect(gear().classList.contains('is-mic-silent')).toBe(true);
+    off();
+    expect(gear().classList.contains('is-mic-silent')).toBe(false);
+    expect(gear().getAttribute('aria-label')).toBe('Voice settings');
+    expect(readClientFile('styles/table.css')).toMatch(/\.voice-btn\.kit-icon-btn\.is-mic-silent::after \{[^}]*background: var\(--warning\);/);
+  });
+
+  it('a warning toast once, whose tap opens the menu with the line on top and the focus on the open microphone', async () => {
+    createMuteButton();
+    on();
+    expect(cards().map((c) => c.textContent)).toEqual([MIC_SILENT_TOAST]);
+    expect(cards()[0].classList.contains('toast-warning')).toBe(true);
+    expect(MIC_SILENT_TOAST).toBe("We can't hear your microphone. Tap to choose another.");
+    cards()[0].click();
+    await flush();
+    expect(popover().firstElementChild).toBe(line());
+    expect(line().textContent).toContain('No sound from this microphone');
+    expect(document.activeElement.textContent).toContain('Built-in');
+    off();
+    expect(line()).toBeNull();
+    expect(popover()).not.toBeNull();
+    // it came back without `announce`: the mark and the line, no second toast
+    clearToasts();
+    fakeVoice.micNotice = true;
+    setMicNotice({ on: true, announce: false });
+    expect(line()).not.toBeNull();
+    expect(cards()).toHaveLength(0);
+  });
+
+  it('the toast by keyboard, then the menu: Enter picks, Escape closes back to the gear', async () => {
+    createMuteButton();
+    on();
+    cards()[0].focus();
+    key(cards()[0], 'Enter');
+    await flush();
+    const items = [...popover().querySelectorAll('[role="menuitemradio"]')];
+    key(items[1], 'Enter');
+    await flush();
+    expect(fakeVoice.switchAudioDevice).toHaveBeenCalledWith('b2');
+    expect(popover()).toBeNull();
+    expect(document.activeElement).toBe(gear());
+    gear().click();
+    await flush();
+    key(popover().querySelector('[role="menuitemradio"]'), 'Escape');
+    expect(popover()).toBeNull();
+    expect(document.activeElement).toBe(gear());
+  });
+
+  it('a menu closed by a pick leaves no listener that closes the next one', async () => {
+    createMuteButton();
+    gear().click();
+    await flush();
+    await new Promise((r) => { setTimeout(r, 5); });
+    popover().querySelectorAll('[role="menuitemradio"]')[1].click();
+    await flush();
+    expect(popover()).toBeNull();
+    gear().click();
+    await flush();
+    document.body.click(); // the new menu's own listener is not on yet
+    expect(popover()).not.toBeNull();
+  });
+
+  it('a tap after voice stopped opens nothing; the ticked microphone that ended meanwhile can be picked', async () => {
+    createMuteButton();
+    on();
+    removeMuteButton();
+    cards()[0].click();
+    await flush();
+    expect(popover()).toBeNull();
+    createMuteButton();
+    gear().click();
+    await flush();
+    const ticked = popover().querySelector('[aria-checked="true"]');
+    fakeVoice.getActiveDeviceId = () => null;
+    ticked.click();
+    expect(fakeVoice.switchAudioDevice).toHaveBeenCalledWith('a1');
   });
 });

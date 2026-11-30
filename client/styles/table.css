@@ -496,6 +496,30 @@ body > .bid-sheet {
     z-index: var(--z-panel);
 }
 
+/* the gear: the open microphone gives no sound (voice/micSilence.js); the
+   button's name says it too. Every place positions the button for it */
+.voice-btn.kit-icon-btn.is-mic-silent { border-color: var(--warning); }
+.voice-btn.kit-icon-btn.is-mic-silent::after {
+    content: '!';
+    position: absolute;
+    /* 16 px on the 36 px button, in step with the table's smaller ones */
+    top: calc(var(--icon-btn-size) * -0.14);
+    right: calc(var(--icon-btn-size) * -0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--icon-btn-size) * 0.44);
+    height: calc(var(--icon-btn-size) * 0.44);
+    border-radius: var(--radius-pill);
+    background: var(--warning);
+    color: var(--text-on-light);
+    font-family: var(--font-ui);
+    font-size: min(var(--type-xs), calc(var(--icon-btn-size) / 3));
+    font-weight: var(--weight-heavy);
+    line-height: 1;
+    pointer-events: none;
+}
+
 /* off the table (the lobby): the page's bottom right */
 body > .voice-btn {
     --icon-btn-size: 36px;
@@ -606,6 +630,13 @@ body > .voice-btn {
     bottom: var(--pop-bottom, 0px);
 }
 
+/* a narrow page, the gear too near its left edge (VoiceChatUI.js) */
+.voice-popover.voice-popover--start {
+    left: var(--space-2);
+    right: auto;
+    max-width: min(300px, calc(100vw - 2 * var(--space-2)));
+}
+
 .voice-popover__item {
     display: flex;
     align-items: center;
@@ -622,7 +653,9 @@ body > .voice-btn {
 
 .voice-popover__item:hover { background: rgb(var(--text-primary-rgb) / 0.08); }
 .voice-popover__item.is-active { color: var(--success); }
+.voice-popover__item.voice-popover__warning { color: var(--warning); font-weight: var(--weight-semibold); white-space: normal; }
 .voice-popover__item.is-muted { color: var(--text-secondary); }
+.voice-popover__item:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
 .voice-popover__item[aria-disabled="true"] { cursor: default; }
 .voice-popover__item[aria-disabled="true"]:hover { background: none; }
 .voice-popover__mark { flex-shrink: 0; width: 1em; }

@@ -18,6 +18,10 @@
  *     warning ahead of info and success; one that outranks the toast on
  *     screen takes its place at once (that one leaves early), so a failed
  *     sign-in is never held behind a 5 s "Registration successful";
+ *   - a toast may carry one action (`action`): a tap, or Enter / Space on it
+ *     (it is then a focusable button), runs it and dismisses the toast,
+ *     which stays up while it has the focus; the words that replace it
+ *     bring their own action or none;
  *   - screen readers hear each toast once through a persistent pair of
  *     visually hidden announcers in the region (errors assertive, the rest
  *     polite): a live region inserted with its text already in it is read
@@ -151,11 +155,40 @@ function build(message, type, art) {
   const card = el('div', { className: `kit-toast toast toast-${type}` });
   card.appendChild(lead(type, art));
   card.appendChild(el('span', { className: 'kit-toast__text', text: message }));
-  // a tap (or click) dismisses it, as on iOS; not focusable (no close button, no focus trap)
-  card.addEventListener('click', () => {
-    if (current && current.el === card) dismissCurrent();
+  // a tap (or click) dismisses it, as on iOS, and runs its action when it has
+  // one; not focusable without one (no close button, no focus trap)
+  const press = () => {
+    if (!current || current.el !== card || card.classList.contains('is-leaving')) return;
+    const { action } = current;
+    dismissCurrent();
+    action?.();
+  };
+  card.addEventListener('click', press);
+  card.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!current || current.el !== card || !current.action) return;
+    e.preventDefault();
+    e.stopPropagation();
+    press();
+  });
+  // an action with the focus on it stays up to be used
+  card.addEventListener('focus', () => { if (current?.el === card) clearTimeout(current.timer); });
+  card.addEventListener('blur', () => {
+    if (current?.el === card && !card.classList.contains('is-leaving')) arm(current);
   });
   return card;
+}
+
+/** A toast with an action is a button; without one, plain words. */
+function setAction(item, action) {
+  item.action = typeof action === 'function' ? action : null;
+  if (item.action) {
+    item.el.setAttribute('role', 'button');
+    item.el.setAttribute('tabindex', '0');
+  } else {
+    item.el.removeAttribute('role');
+    item.el.removeAttribute('tabindex');
+  }
 }
 
 function setText(item, message) {
@@ -172,6 +205,7 @@ function readable(message, duration) {
 
 function arm(item) {
   clearTimeout(item.timer);
+  if (item.action && document.activeElement === item.el) return; // until the focus leaves it
   item.timer = setTimeout(() => dismissCurrent(), item.duration);
 }
 
@@ -230,9 +264,10 @@ function nudge(card) {
  * @param {number} [o.duration=5000]
  * @param {boolean} [o.announce=true] - false when the caller already spoke the words
  * @param {string|string[]} [o.art] - picture source(s) shown in place of the type's icon (a badge just earned)
+ * @param {Function} [o.action] - run by a tap, or Enter / Space, on the toast (which then goes)
  * @returns {HTMLElement} the toast's element (attached once it is its turn)
  */
-export function toast(message, { type = 'info', duration = TOAST_DURATION, announce = true, art = null } = {}) {
+export function toast(message, { type = 'info', duration = TOAST_DURATION, announce = true, art = null, action = null } = {}) {
   const kind = TOAST_TYPES.includes(type) ? type : 'info';
   const text = String(message);
   const pictures = artList(art);
@@ -244,6 +279,7 @@ export function toast(message, { type = 'info', duration = TOAST_DURATION, annou
     if (current.text === text && sameArt(current)) nudge(current.el);
     else setText(current, text);
     if (!sameArt(current)) setLead(current, pictures);
+    setAction(current, action);
     current.duration = ms;
     current.announce = announce;
     arm(current);
@@ -254,11 +290,13 @@ export function toast(message, { type = 'info', duration = TOAST_DURATION, annou
   if (queued) {
     setText(queued, text);
     if (!sameArt(queued)) setLead(queued, pictures);
+    setAction(queued, action);
     queued.duration = ms;
     queued.announce = announce;
     return queued.el;
   }
   const item = { el: build(text, kind, pictures), type: kind, duration: ms, timer: null, text, announce, art: pictures };
+  setAction(item, action);
   // ahead of every waiting toast it outranks (in order among its equals)
   const at = queue.findIndex((q) => RANK[q.type] < RANK[kind]);
   if (at === -1) queue.push(item);

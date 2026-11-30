@@ -13,6 +13,7 @@ import { VoiceChatManager, REOFFER_DELAY_MS } from './VoiceChatManager.js';
 import { CLIENT_EVENTS } from '../constants/events.js';
 import { getGameState } from '../state/GameState.js';
 import { forgetSessionMute, sessionWantsUnmuted, SESSION_MUTE_KEY } from './voiceSessionMute.js';
+import { forgetMicChoice } from './micChoice.js';
 import { clearAllSessionData } from '../utils/sessionPersistence.js';
 
 const TURN = { iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }], turn: true, expiresInSec: 4 * 3600 };
@@ -91,8 +92,9 @@ function newMic() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  // a fresh tab: no mute choice made by hand yet
+  // a fresh tab: no mute choice made by hand yet, no microphone picked
   forgetSessionMute();
+  forgetMicChoice();
   FakePC.all = [];
   micTracks = [];
   silentTracks = [];
