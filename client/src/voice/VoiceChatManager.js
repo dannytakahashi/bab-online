@@ -233,8 +233,12 @@ export class VoiceChatManager {
     // picked here (then this browser's remembered one: micChoice.js). A pick
     // made in another tab never changes this page's
     this._pagePick = undefined;
-    // Device switches run in order
+    // Device picks: each opens its microphone at once, the latest one wins
+    // (a prompt left up holds nothing back); the calls take the new tracks
+    // in order
+    this._pickSeq = 0;
     this._switchChain = Promise.resolve();
+    this._replacing = null; // a switch that is at the calls now
     // The open microphone gives no sound (micSilence.js)
     this._micNoticeCallbacks = [];
     this._micWatch = new MicSilenceWatch((n) => {
@@ -445,18 +449,22 @@ export class VoiceChatManager {
   /**
    * getUserMedia for the picked microphone. One that is missing is looked
    * for by its label (a rotated id), else the default opens for this
-   * session and the pick is kept (the headset may come back). Any other
-   * error, a refusal above all, is thrown: never a second prompt.
+   * session and the pick is kept (the headset may come back); so it does
+   * for one that is there but does not start (busy in another app, a broken
+   * driver). Any other error, a refusal above all, is thrown: never a
+   * second prompt.
    */
   async _getPreferredMic() {
     const open = (audio) => navigator.mediaDevices.getUserMedia({ audio });
     const openExact = (id) => open({ deviceId: { exact: id } });
     const missing = (err) => err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError';
+    const unusable = (err) => err?.name === 'NotReadableError' || err?.name === 'AbortError';
     const choice = this._micChoice();
     if (!choice) return open(true);
     try {
       return await openExact(choice.deviceId);
     } catch (err) {
+      if (unusable(err)) return open(true);
       if (!missing(err)) throw err;
     }
     const inputs = await this._audioInputs();
@@ -467,7 +475,7 @@ export class VoiceChatManager {
         this._renamePick(choice, match);
         return stream;
       } catch (err) {
-        if (!missing(err)) throw err;
+        if (!missing(err) && !unusable(err)) throw err;
       }
     }
     const stream = await open(true);
@@ -1458,15 +1466,33 @@ export class VoiceChatManager {
 
   /**
    * Switch to a different audio input device without renegotiating WebRTC.
-   * The pick is remembered once it took effect.
+   * The pick is remembered once it took effect; the latest pick wins.
    * @param {string} deviceId
    */
   async switchAudioDevice(deviceId) {
+    const pick = ++this._pickSeq;
     // No microphone held yet (muted at the start, or refused): remember the
     // pick for the first unmute (_getMic)
     if (!this.localStream) return this._pickForLater(deviceId);
     if (!this.active) return undefined;
-    const run = this._switchChain.then(() => this._switchOpenMic(deviceId));
+    // the open one itself (its tick clicked): only remembered
+    if (deviceId === this.getActiveDeviceId() && !this._replacing) {
+      this._rememberPick(deviceId, this.localStream.getAudioTracks()[0].label);
+      return undefined;
+    }
+    const generation = this._generation;
+
+    let newStream;
+    try {
+      newStream = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId } }
+      });
+    } catch (err) {
+      if (pick !== this._pickSeq) return undefined; // another was picked since
+      console.warn('[Voice] Failed to get new audio device:', err.message);
+      throw err;
+    }
+    const run = this._switchChain.then(() => this._useNewMic(deviceId, newStream, generation, pick));
     this._switchChain = run.catch(() => {});
     return run;
   }
@@ -1480,22 +1506,23 @@ export class VoiceChatManager {
     if (label && this._pagePick === pick) this._rememberPick(deviceId, label);
   }
 
-  async _switchOpenMic(deviceId) {
-    // the session ended, or its microphone went, while another switch ran
-    if (!this.localStream) return this._pickForLater(deviceId);
-    const generation = this._generation;
-
-    // Get new stream from selected device
-    let newStream;
-    try {
-      newStream = await navigator.mediaDevices.getUserMedia({
-        audio: { deviceId: { exact: deviceId } }
-      });
-    } catch (err) {
-      console.warn('[Voice] Failed to get new audio device:', err.message);
-      throw err;
+  /** Put a just opened microphone on every call and make it the open one. */
+  async _useNewMic(deviceId, newStream, generation, pick) {
+    if (pick !== this._pickSeq) {
+      // another was picked since
+      newStream.getTracks().forEach((t) => t.stop());
+      return;
     }
+    const replacing = {};
+    this._replacing = replacing;
+    try {
+      await this._replaceOpenMic(deviceId, newStream, generation);
+    } finally {
+      if (this._replacing === replacing) this._replacing = null;
+    }
+  }
 
+  async _replaceOpenMic(deviceId, newStream, generation) {
     const newTrack = newStream.getAudioTracks()[0];
     // Voice stopped while it opened: this one is not needed now, and the
     // pick is for the next unmute (unless a new session holds its own)
@@ -1505,7 +1532,7 @@ export class VoiceChatManager {
       if (!this.localStream) this._rememberPick(deviceId, newTrack.label);
       return true;
     };
-    if (over()) return undefined;
+    if (over()) return;
 
     // Re-apply mute state to the new track before connecting
     if (this.selfMuted) {
@@ -1530,7 +1557,7 @@ export class VoiceChatManager {
 
     // An SFU room's published sender too
     await this.sfu.replaceMicTrack(newTrack);
-    if (over()) return undefined;
+    if (over()) return;
 
     // All replacements succeeded — now safe to stop old tracks
     const oldStream = this.localStream;
@@ -1545,11 +1572,11 @@ export class VoiceChatManager {
     this._cleanupAnalyser('self');
     this._addAnalyser('self', newStream);
 
-    // Resume AudioContext if suspended (some browsers suspend after getUserMedia)
+    // Resume AudioContext if suspended (some browsers suspend after
+    // getUserMedia); not waited for: it may settle only with a gesture
     if (this._audioContext?.state === 'suspended') {
-      await this._audioContext.resume().catch(() => {});
+      this._audioContext.resume().catch(() => {});
     }
-    return undefined;
   }
 
   /**
@@ -1619,6 +1646,7 @@ export class VoiceChatManager {
     // Stop local stream
     this._micWatch.clear();
     this._switchChain = Promise.resolve();
+    this._replacing = null;
     if (this.localStream) {
       this.localStream.getTracks().forEach(track => track.stop());
       this.localStream = null;

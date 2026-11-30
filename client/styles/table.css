@@ -662,6 +662,9 @@ body > .voice-btn {
 .voice-popover__label { overflow: hidden; text-overflow: ellipsis; }
 .voice-popover__divider { height: 1px; margin: var(--space-1) 0; background: var(--line-subtle); }
 
+/* opened from the notice's toast with a dialog up: over it */
+.voice-popover.voice-popover--over { z-index: var(--z-toast); }
+
 /* ---------- Who is watching (SpectatorBadge): eye + count, its list ---------- */
 
 .hud-spectators {

@@ -3,7 +3,7 @@
  * every case it must not come in, and when it goes.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { MicSilenceWatch, SILENT_AFTER_MS, HEARD_PEAK } from './micSilence.js';
+import { MicSilenceWatch, SILENT_AFTER_MS, HEARD_BEFORE_AFTER_MS, HEARD_PEAK } from './micSilence.js';
 
 let events; let watch; let now; let track;
 beforeEach(() => {
@@ -135,7 +135,46 @@ describe('the notice does not come', () => {
     run(1000);
     expect(events).toEqual([]);
   });
+});
 
+describe('a microphone heard earlier on this page (a noise gate, a virtual microphone)', () => {
+  const open = (id, deviceId, label) => { track = { id, label, readyState: 'live', muted: false, getSettings: () => ({ deviceId }) }; };
+  beforeEach(() => {
+    open('t1', 'gated', 'Gated Mic');
+    run(1000, { peak: 0.2 });
+    run(100, { track: null }); // the session ended
+  });
+
+  it('opened again for the next room: a minute, and the mark only', () => {
+    open('t2', 'gated', 'Gated Mic');
+    run(HEARD_BEFORE_AFTER_MS - 1000);
+    expect(events).toEqual([]);
+    run(2000);
+    expect(events).toEqual([{ reason: 'silent', announce: false }]);
+  });
+
+  it('its end is still said', () => {
+    open('t2', 'gated', 'Gated Mic');
+    run(100);
+    track.readyState = 'ended';
+    run(100);
+    expect(events).toEqual([{ reason: 'ended', announce: true }]);
+  });
+
+  it('another microphone, under the same id too (the default entry), is not proven by it', () => {
+    open('t2', 'gated', 'Other Mic');
+    run(SILENT_AFTER_MS + 200);
+    expect(events).toEqual([SILENT]);
+  });
+
+  it('a track whose device the browser does not say is never taken for a heard one', () => {
+    for (const id of ['t2', 't3']) {
+      track = { id, readyState: 'live', muted: false, getSettings: () => ({}) };
+      run(100, { peak: id === 't2' ? 0.2 : 0 });
+    }
+    run(SILENT_AFTER_MS + 200);
+    expect(events).toEqual([SILENT]);
+  });
 });
 
 describe('the notice goes', () => {

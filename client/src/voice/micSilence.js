@@ -14,14 +14,21 @@
  * sleeping page adds nothing. A track heard once is never called silent
  * (it may still end).
  *
+ * A microphone heard earlier on this page, opened again (the next room), was
+ * shown to work a moment ago, and some give exact zeros until someone speaks
+ * (a noise gate, a virtual microphone, the Mac's Voice Isolation): its
+ * silent window is HEARD_BEFORE_AFTER_MS and only the mark shows, no toast.
+ *
  * The notice goes the moment any sound is heard, and on a mute, another
  * track (a device switch) or the end of the session. `announce` (the toast)
- * is true once per track and reason; the mark may come back after an unmute
+ * is true at most once per track and reason; the mark may come back after an unmute
  * when the track is still silent.
  */
 
 /** How long with no sound at all before the notice. */
 export const SILENT_AFTER_MS = 12000;
+/** The same for a microphone heard earlier on this page. */
+export const HEARD_BEFORE_AFTER_MS = 60000;
 /**
  * A sample at or above this is sound. Not the speaking threshold (0.005):
  * any working microphone has a noise floor, after the browser's noise
@@ -33,12 +40,19 @@ export const SILENT_AFTER_MS = 12000;
 export const HEARD_PEAK = 1e-5;
 const MAX_STEP_MS = 250;
 
+/** The microphone a track is of (kept in memory only), or null when the browser does not say. */
+function micOf(track) {
+  const id = track?.getSettings?.()?.deviceId;
+  return id ? `${id}\n${track.label}` : null;
+}
+
 export class MicSilenceWatch {
   /** @param {(n: {reason: 'silent'|'ended'|null, announce: boolean}) => void} onChange */
   constructor(onChange) {
     this._onChange = onChange;
     this._track = null;
     this._reason = null;
+    this._heardMics = new Set(); // for the life of the page
     this._reset();
   }
 
@@ -49,6 +63,7 @@ export class MicSilenceWatch {
 
   _reset() {
     this._heard = false;
+    this._heardBefore = this._heardMics.has(micOf(this._track));
     this._announced = new Set();
     this._restart();
   }
@@ -61,7 +76,7 @@ export class MicSilenceWatch {
   _set(reason) {
     if (this._reason === reason) return;
     this._reason = reason;
-    const announce = !!reason && !this._announced.has(reason);
+    const announce = !!reason && !this._announced.has(reason) && !(reason === 'silent' && this._heardBefore);
     if (reason) this._announced.add(reason);
     this._onChange?.({ reason, announce });
   }
@@ -99,7 +114,11 @@ export class MicSilenceWatch {
       return;
     }
     if (running && !track.muted && peak !== null && peak >= HEARD_PEAK) {
-      this._heard = true;
+      if (!this._heard) {
+        this._heard = true;
+        const mic = micOf(track);
+        if (mic) this._heardMics.add(mic);
+      }
       this.clear();
       return;
     }
@@ -109,6 +128,6 @@ export class MicSilenceWatch {
     }
     if (this._last !== null) this._window += Math.min(Math.max(now - this._last, 0), MAX_STEP_MS);
     this._last = now;
-    if (this._window >= SILENT_AFTER_MS) this._set('silent');
+    if (this._window >= (this._heardBefore ? HEARD_BEFORE_AFTER_MS : SILENT_AFTER_MS)) this._set('silent');
   }
 }

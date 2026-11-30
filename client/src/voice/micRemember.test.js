@@ -345,6 +345,132 @@ describe('the remembered microphone is missing', () => {
   });
 });
 
+describe('the remembered microphone is there but does not start', () => {
+  it.each(['NotReadableError', 'AbortError'])('%s: the default for this session, the pick kept', async (name) => {
+    saveMicChoice({ deviceId: 'usb-1', label: 'USB Mic' });
+    gum.mockImplementationOnce(async () => { throw Object.assign(new Error('x'), { name }); });
+    const vm = await page();
+    expect(await vm.setMuted(false)).toBe(false);
+    expect(asked()).toEqual(['usb-1', true]);
+    expect(vm.micDenied).toBe(false);
+    expect(loadMicChoice()).toEqual({ deviceId: 'usb-1', label: 'USB Mic' });
+  });
+
+  it('the same for its label match, and for the resumed unmuted start', async () => {
+    saveMicChoice({ deviceId: 'usb-old', label: 'USB Mic' });
+    rememberSessionMute(false);
+    gum.mockImplementation(async (c) => {
+      if (c.audio?.deviceId?.exact === 'usb-1') throw Object.assign(new Error('x'), { name: 'NotReadableError' });
+      return browserGum(c);
+    });
+    const vm = await page();
+    expect(vm.isMuted()).toBe(false);
+    expect(asked()).toEqual(['usb-old', 'usb-1', true]);
+    expect(stored()).toBe('usb-old');
+  });
+
+  it.each(['NotAllowedError', 'SecurityError'])('%s is a refusal: nothing else is asked', async (name) => {
+    saveMicChoice({ deviceId: 'usb-1', label: 'USB Mic' });
+    gum.mockImplementation(async () => { throw Object.assign(new Error('x'), { name }); });
+    const vm = await page();
+    expect(await vm.setMuted(false)).toBe(true);
+    expect(gum).toHaveBeenCalledTimes(1);
+    expect(vm.micDenied).toBe(true);
+  });
+});
+
+describe('the ticked microphone clicked', () => {
+  it('after a fallback it is remembered, opened no second time; the default entry forgets the one that is away', async () => {
+    saveMicChoice({ deviceId: 'headset', label: 'Headset' });
+    inputs = [BUILT_IN, USB]; // no default entry (Safari, Firefox)
+    const vm = await page();
+    await vm.setMuted(false);
+    expect(vm.getActiveDeviceId(inputs)).toBe('built-in');
+    expect(stored()).toBe('headset');
+    const track = vm.localStream.getAudioTracks()[0];
+    await vm.switchAudioDevice('built-in');
+    expect(loadMicChoice()).toEqual({ deviceId: 'built-in', label: 'Built-in' });
+    expect(vm.localStream.getAudioTracks()[0]).toBe(track);
+    expect(gum).toHaveBeenCalledTimes(2);
+    vm.shutdown();
+
+    saveMicChoice({ deviceId: 'headset', label: 'Headset' });
+    inputs = [DEFAULT, BUILT_IN, USB];
+    const vm2 = await page();
+    await vm2.setMuted(false);
+    expect(vm2.getActiveDeviceId(inputs)).toBe('default');
+    gum.mockClear();
+    await vm2.switchAudioDevice('default');
+    expect(stored()).toBeNull();
+    expect(gum).not.toHaveBeenCalled();
+    vm2.shutdown();
+    inputs = [...inputs, { kind: 'audioinput', deviceId: 'headset', label: 'Headset' }];
+    await start(vm2);
+    await vm2.setMuted(false);
+    expect(asked()).toEqual([true]);
+  });
+});
+
+describe('a device prompt left up (Firefox asks per device)', () => {
+  async function pending() {
+    const vm = await page();
+    await vm.setMuted(false);
+    let settle;
+    gum.mockImplementationOnce(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    const first = vm.switchAudioDevice('usb-1');
+    await flush();
+    return { vm, first, settle };
+  }
+
+  it('holds no later pick back; answered late, it is released', async () => {
+    const { vm, first, settle } = await pending();
+    await vm.switchAudioDevice('built-in');
+    expect(vm.getActiveDeviceId()).toBe('built-in');
+    const late = stream('usb-1', 'USB Mic');
+    settle.resolve(late);
+    await first;
+    expect(late.getAudioTracks()[0].stop).toHaveBeenCalled();
+    expect(vm.getActiveDeviceId()).toBe('built-in');
+    expect(stored()).toBe('built-in');
+  });
+
+  it('the open one clicked takes the pick back; a late refusal says nothing', async () => {
+    const { vm, first, settle } = await pending();
+    await vm.switchAudioDevice('default');
+    settle.reject(refused());
+    await expect(first).resolves.toBeUndefined();
+    expect(vm.getActiveDeviceId()).toBe('default');
+    expect(stored()).toBeNull();
+  });
+
+  it('the old microphone picked while the calls take the new one: opened again, the last pick', async () => {
+    const vm = await page();
+    await vm.setMuted(false);
+    let back;
+    let once = true;
+    vm.peers.set('b', { connection: { signalingState: 'stable' }, sender: { replaceTrack: async () => {
+      if (once) { once = false; back = vm.switchAudioDevice('default'); }
+    } } });
+    gum.mockImplementation(async (c) => (c.audio?.deviceId?.exact === 'default' ? stream('default', 'Default - Built-in') : browserGum(c)));
+    await vm.switchAudioDevice('usb-1');
+    await back;
+    vm.peers.clear();
+    expect(vm.getActiveDeviceId()).toBe('default');
+    expect(stored()).toBeNull();
+    expect(opened.filter((t) => t.readyState === 'live')).toHaveLength(1);
+  });
+
+  it('an AudioContext that never resumes holds nothing back', async () => {
+    const vm = await page();
+    await vm.setMuted(false);
+    contexts[0].state = 'suspended';
+    contexts[0].resume = () => new Promise(() => {});
+    await vm.switchAudioDevice('usb-1');
+    await vm.switchAudioDevice('built-in');
+    expect(vm.getActiveDeviceId()).toBe('built-in');
+  });
+});
+
 describe('the gear menu\'s tick, and another tab', () => {
   it('nothing open: the pick, its label match, else the default entry', async () => {
     const vm = await page();
@@ -464,6 +590,28 @@ describe('the silent-microphone notice, fed by the speaking poll', () => {
     expect(ev).toEqual([]);
     await wait(3000);
     expect(ev).toHaveLength(1);
+  });
+
+  it('heard in one room, quiet in the next: the mark only, after a minute; a reload starts over', async () => {
+    level = 0.2;
+    const vm = await page();
+    await vm.setMuted(false);
+    await wait(1000);
+    vm.shutdown();
+    level = 0;
+    await start(vm);
+    const ev = watchOf(vm);
+    await vm.setMuted(false);
+    await wait(59000);
+    expect(ev).toEqual([]);
+    await wait(2000);
+    expect(ev).toEqual([{ on: true, reason: 'silent', announce: false }]);
+    vm.shutdown();
+    const reloaded = await page();
+    const ev2 = watchOf(reloaded);
+    await reloaded.setMuted(false);
+    await wait(13000);
+    expect(ev2).toEqual([{ on: true, reason: 'silent', announce: true }]);
   });
 
   it('nothing while the prompt is up, however long', async () => {

@@ -34,7 +34,7 @@ import { getSocketManager } from '../../socket/SocketManager.js';
 import { getGameState } from '../../state/GameState.js';
 import { hudVoiceSlot, hudLayout } from '../tableHud.js';
 import { getClientSession, SCREEN } from '../../state/ClientSession.js';
-import { el, createButton, createIconButton, openModal } from '../kit/index.js';
+import { el, createButton, createIconButton, openModal, openModalCount, withdrawToast } from '../kit/index.js';
 import { LOBBY_VOICE_SLOT_ID } from '../screens/GameLobby.js';
 import { showWarning, showToast } from './Toast.js';
 
@@ -259,7 +259,6 @@ export function removeMuteButton() {
 /** The words of the silent-microphone notice. */
 export const MIC_SILENT_TOAST = "We can't hear your microphone. Tap to choose another.";
 export const MIC_SILENT_LINE = 'No sound from this microphone';
-const MIC_SILENT_TOAST_MS = 8000;
 
 export function createDeviceButton() {
   removeDeviceButton();
@@ -271,7 +270,10 @@ export function createDeviceButton() {
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleDevicePopover();
+    // by keyboard (or a screen reader: no pointer count) the focus goes into the menu
+    if (document.getElementById('voice-device-popover')) removeDevicePopover();
+    else if (e.detail === 0) openVoiceSettings();
+    else openDevicePopover();
   });
 
   _positionDeviceButton(btn);
@@ -312,24 +314,35 @@ function showMicNoticeLine(popover) {
 
 /**
  * The silent-microphone notice came or went (VoiceChatManager.onMicNotice):
- * the gear's mark and the open menu's line follow; `announce` says it once.
+ * the gear's mark and the open menu's line follow; `announce` says it once,
+ * and the words go with the notice.
  */
 export function setMicNotice({ announce = false } = {}) {
   const btn = document.getElementById('voice-device-btn');
   if (btn) showMicNoticeMark(btn);
   const popover = document.getElementById('voice-device-popover');
   if (popover) showMicNoticeLine(popover);
-  if (announce && micIsSilent()) {
-    showToast(MIC_SILENT_TOAST, { type: 'warning', duration: MIC_SILENT_TOAST_MS, action: () => { openVoiceSettings(); } });
+  if (!micIsSilent()) {
+    const focused = document.activeElement?.closest?.('.kit-toast');
+    if (focused?.textContent === MIC_SILENT_TOAST) btn?.focus();
+    withdrawToast(MIC_SILENT_TOAST);
+  } else if (announce) {
+    showToast(MIC_SILENT_TOAST, { type: 'warning', action: () => { openVoiceSettings(); } });
   }
 }
 
-/** Open the gear menu (the toast's tap) and put the focus on its microphones. */
+/** Open the gear menu (the toast's tap, the gear by keyboard) and put the focus on its microphones. */
 export async function openVoiceSettings() {
   if (!document.getElementById('voice-device-popover')) await openDevicePopover();
   const popover = document.getElementById('voice-device-popover');
-  const items = popover ? [...popover.querySelectorAll('[role="menuitemradio"]')] : [];
-  (items.find((i) => i.getAttribute('aria-checked') === 'true') || items[0] || popover?.querySelector('[tabindex="0"]'))?.focus();
+  if (!popover) return;
+  if (openModalCount() > 0) {
+    // over the dialog, which keeps the focus (its trap)
+    popover.classList.add('voice-popover--over');
+    return;
+  }
+  const items = [...popover.querySelectorAll('[role="menuitemradio"]')];
+  (items.find((i) => i.getAttribute('aria-checked') === 'true') || items[0] || popover.querySelector('[tabindex="0"]'))?.focus();
 }
 
 function _positionDeviceButton(btn) {
@@ -347,14 +360,6 @@ function removeDeviceButton() {
   removeDevicePopover();
   const existing = document.getElementById('voice-device-btn');
   if (existing) existing.remove();
-}
-
-async function toggleDevicePopover() {
-  if (document.getElementById('voice-device-popover')) {
-    removeDevicePopover();
-    return;
-  }
-  await openDevicePopover();
 }
 
 async function openDevicePopover() {
@@ -397,16 +402,16 @@ async function openDevicePopover() {
     });
     item.addEventListener('click', async (e) => {
       e.stopPropagation();
-      // asked again at the click: a ticked one may have ended (unplugged) since
-      if (device.deviceId !== (voiceManager.getActiveDeviceId?.(devices) ?? null)) {
-        try {
-          await voiceManager.switchAudioDevice(device.deviceId);
-        } catch (err) {
-          console.warn('[Voice] switchAudioDevice failed:', err.message);
-          showWarning("Couldn't switch to that microphone.");
-        }
+      // the ticked one too: the manager only remembers that one (a fallback
+      // made the pick, the Default entry chosen over a microphone that is away)
+      try {
+        await voiceManager.switchAudioDevice(device.deviceId);
+      } catch (err) {
+        console.warn('[Voice] switchAudioDevice failed:', err.message);
+        showWarning("Couldn't switch to that microphone.");
       }
-      removeDevicePopover();
+      // this menu only: a pick whose prompt was left up may settle much later
+      if (popover.isConnected) removeDevicePopover();
     });
     popover.appendChild(item);
   }
@@ -459,15 +464,11 @@ async function openDevicePopover() {
       e.preventDefault();
       e.stopPropagation();
       removeDevicePopover();
-      document.getElementById('voice-device-btn')?.focus();
     } else if (e.key === 'Enter' || e.key === ' ') {
       const row = e.target.closest?.('[tabindex="0"]');
       if (!row) return;
       e.preventDefault();
       e.stopPropagation();
-      // the row goes with the menu: the focus back to the gear first (a
-      // dialog the row opens then returns it there)
-      document.getElementById('voice-device-btn')?.focus();
       row.click();
     }
   });
@@ -477,9 +478,11 @@ async function openDevicePopover() {
   if (popover.getBoundingClientRect().left < 8) popover.classList.add('voice-popover--start');
 
   // Close on outside click (the listener goes with this menu: one left
-  // behind would close the next)
+  // behind would close the next). A toast is not outside: the tap (or a
+  // double click) that opens this menu would close it
   const closeHandler = (e) => {
-    if (!popover.contains(e.target) && e.target.id !== 'voice-device-btn') removeDevicePopover();
+    if (popover.contains(e.target) || e.target.id === 'voice-device-btn' || e.target.closest?.('.kit-toast')) return;
+    removeDevicePopover();
   };
   setTimeout(() => {
     if (!popover.isConnected) return;
@@ -494,7 +497,11 @@ function removeDevicePopover() {
   stopWatchingClicks?.();
   stopWatchingClicks = null;
   const existing = document.getElementById('voice-device-popover');
-  if (existing) existing.remove();
+  if (!existing) return;
+  // the focused row goes with the menu: back to the gear first (a dialog the
+  // row opens then returns the focus there)
+  if (existing.contains(document.activeElement)) document.getElementById('voice-device-btn')?.focus();
+  existing.remove();
 }
 
 function getGearIcon() {

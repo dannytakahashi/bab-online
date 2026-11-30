@@ -21,7 +21,8 @@
  *   - a toast may carry one action (`action`): a tap, or Enter / Space on it
  *     (it is then a focusable button), runs it and dismisses the toast,
  *     which stays up while it has the focus; the words that replace it
- *     bring their own action or none;
+ *     bring their own action or none; a caller whose notice is over takes
+ *     its words back, shown or still waiting (`withdrawToast`);
  *   - screen readers hear each toast once through a persistent pair of
  *     visually hidden announcers in the region (errors assertive, the rest
  *     polite): a live region inserted with its text already in it is read
@@ -55,7 +56,7 @@ const GLYPH = {
 };
 
 const queue = [];
-let current = null; // { el, type, timer, duration, text, announce }
+let current = null; // { el, type, timer, leaving, duration, text, announce }
 let announceTimer = null;
 let spokenBy = null; // the toast whose words the announcers hold (cleared when it goes)
 
@@ -164,6 +165,8 @@ function build(message, type, art) {
     action?.();
   };
   card.addEventListener('click', press);
+  // the second click of a double click, on the fading card: the focus stays where the action put it
+  card.addEventListener('mousedown', (e) => { if (card.classList.contains('is-leaving')) e.preventDefault(); });
   card.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (!current || current.el !== card || !current.action) return;
@@ -227,6 +230,7 @@ function dismissCurrent() {
   if (!item || item.el.classList.contains('is-leaving')) return;
   clearTimeout(item.timer);
   item.el.classList.add('is-leaving');
+  setAction(item, null); // nothing to press, or to focus, on the way out
   const leave = motionMs('fast');
   const done = () => {
     item.el.remove();
@@ -235,8 +239,17 @@ function dismissCurrent() {
     if (spokenBy === item) silence();
     if (current === item) next();
   };
-  if (leave > 0) item.timer = setTimeout(done, leave);
+  // its own timer: a focus on the fading card only ever stops the showing one
+  if (leave > 0) item.leaving = setTimeout(done, leave);
   else done();
+}
+
+/** Take back a toast by its words (what it says is over): shown, it leaves now; waiting, it never shows. */
+export function withdrawToast(message) {
+  const text = String(message);
+  const at = queue.findIndex((q) => q.text === text);
+  if (at !== -1) queue.splice(at, 1);
+  if (current?.text === text) dismissCurrent();
 }
 
 /** Empty both announcers (and drop a pending announcement). */
@@ -318,6 +331,7 @@ export function toastQueueLength() {
 export function clearToasts() {
   if (current) {
     clearTimeout(current.timer);
+    clearTimeout(current.leaving);
     current.el.remove();
   }
   current = null;

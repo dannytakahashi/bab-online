@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readClientFile } from '../../testing/files.js';
 import { createButton, createIconButton, createSwitch, setSwitch, createChip, createAvatar, setAvatarTurn, openModal, openModalCount, toast, clearToasts, toastQueueLength } from './index.js';
 import { setReducedMotionOverride } from '../motion.js';
-import { toastAnnouncers, ANNOUNCE_DELAY_MS, TOAST_SHORT } from './toast.js';
+import { withdrawToast, toastAnnouncers, ANNOUNCE_DELAY_MS, TOAST_SHORT } from './toast.js';
 
 const css = readClientFile('styles/kit.css');
 const key = (k, opts = {}) => new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts });
@@ -299,6 +299,45 @@ describe('Toast: one queue', () => {
     card.blur();
     vi.advanceTimersByTime(2500);
     expect(shown()).toEqual([]);
+  });
+
+  it('a focus on an action toast while it fades does not keep it: the next toast shows', () => {
+    const card = toast('No sound', { type: 'warning', duration: 1000, action: () => {} });
+    vi.advanceTimersByTime(1050);
+    expect(card.classList.contains('is-leaving')).toBe(true);
+    expect(card.isConnected).toBe(true);
+    expect(card.hasAttribute('tabindex')).toBe(false); // nothing to focus any more
+    expect(card.hasAttribute('role')).toBe(false);
+    const press = () => !card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(press()).toBe(true); // a press on it takes no focus from elsewhere
+    card.dispatchEvent(new FocusEvent('focus'));
+    vi.advanceTimersByTime(200);
+    expect(card.isConnected).toBe(false);
+    toast('Bad', { type: 'error' });
+    expect(shown()).toEqual(['Bad']);
+  });
+
+  it('withdrawn by its words: on screen it leaves, waiting it never shows; words that replaced it stay', () => {
+    const run = vi.fn();
+    toast('No sound', { type: 'warning', action: run });
+    toast('Saved', { type: 'success' });
+    withdrawToast('No sound');
+    vi.advanceTimersByTime(200);
+    expect(shown()).toEqual(['Saved']);
+    expect(toastAnnouncers().polite.textContent).not.toBe('No sound');
+    clearToasts();
+
+    toast('Bad', { type: 'error', duration: 1000 });
+    toast('No sound', { type: 'warning', action: run });
+    withdrawToast('No sound');
+    vi.advanceTimersByTime(1500);
+    expect(shown()).toEqual([]);
+    expect(toastQueueLength()).toBe(0);
+
+    toast('No sound', { type: 'warning', action: run });
+    toast('Not your turn.', { type: 'warning' });
+    withdrawToast('No sound');
+    expect(shown()).toEqual(['Not your turn.']);
   });
 
   it('shows one toast at a time, the others in order after it', () => {

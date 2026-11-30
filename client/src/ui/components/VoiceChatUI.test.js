@@ -22,7 +22,7 @@ const fakeVoice = {
 vi.mock('../../voice/VoiceChatManager.js', () => ({ getVoiceChatManager: () => fakeVoice }));
 
 const { createMuteButton, removeMuteButton, reattachMuteButton, setVoiceTalkView, resetVoiceTalkView, listenOnlyLabel, showVoiceOverlay, removeVoiceOverlay, createDeviceButton, setMicNotice, MIC_SILENT_TOAST, MIC_SILENT_LINE } = await import('./VoiceChatUI.js');
-const { clearToasts } = await import('../kit/index.js');
+const { clearToasts, openModal, toast, toastQueueLength } = await import('../kit/index.js');
 const { applyHudLayout, clearHud } = await import('../tableHud.js');
 const { computeTableLayout, contains } = await import('../../phaser/layout/computeTableLayout.js');
 const { getClientSession, resetClientSession, SCREEN, ROLE } = await import('../../state/ClientSession.js');
@@ -397,6 +397,98 @@ describe('the silent-microphone notice (owner 2026-11-29)', () => {
     setMicNotice({ on: true, announce: false });
     expect(line()).not.toBeNull();
     expect(cards()).toHaveLength(0);
+  });
+
+  it('the tap with the menu open already (and a double click on the toast) leaves it open', async () => {
+    createMuteButton();
+    gear().click();
+    await flush();
+    await new Promise((r) => { setTimeout(r, 5); }); // its outside-click listener is on
+    on();
+    const card = cards()[0];
+    card.click();
+    await flush();
+    expect(popover()).not.toBeNull();
+    expect(document.activeElement.textContent).toContain('Built-in');
+    expect(card.isConnected).toBe(true); // fading still: the second click of a double click
+    card.click();
+    expect(popover()).not.toBeNull();
+    document.body.click();
+    expect(popover()).toBeNull();
+  });
+
+  it('the words go with the notice, shown or still waiting, and the focus on them goes to the gear', () => {
+    createMuteButton();
+    on();
+    cards()[0].focus();
+    off();
+    expect(cards()[0].classList.contains('is-leaving')).toBe(true);
+    expect(document.activeElement).toBe(gear());
+    clearToasts();
+    toast('Bad', { type: 'error' });
+    on();
+    expect(toastQueueLength()).toBe(2);
+    off();
+    expect(toastQueueLength()).toBe(1);
+  });
+
+  it('with a dialog up the tap opens the menu over it, and the dialog keeps the focus', async () => {
+    createMuteButton();
+    const modal = openModal({ title: 'Score', body: document.createElement('p') });
+    on();
+    cards()[0].click();
+    await flush();
+    expect(popover().classList.contains('voice-popover--over')).toBe(true);
+    expect(modal.dialog.contains(document.activeElement)).toBe(true);
+    modal.close();
+    expect(readClientFile('styles/table.css')).toMatch(/\.voice-popover--over \{ z-index: var\(--z-toast\); \}/);
+  });
+
+  it('the ticked microphone clicked goes to the manager too (it remembers it)', async () => {
+    createMuteButton();
+    gear().click();
+    await flush();
+    popover().querySelector('[aria-checked="true"]').click();
+    await flush();
+    expect(fakeVoice.switchAudioDevice).toHaveBeenCalledWith('a1');
+    expect(popover()).toBeNull();
+  });
+
+  it('a pick that settles late closes its own menu only', async () => {
+    let settle;
+    fakeVoice.switchAudioDevice = vi.fn(() => new Promise((r) => { settle = r; }));
+    createMuteButton();
+    gear().click();
+    await flush();
+    popover().querySelectorAll('[role="menuitemradio"]')[1].click();
+    gear().click(); // closed by hand
+    expect(popover()).toBeNull();
+    gear().click();
+    await flush();
+    settle();
+    await flush();
+    expect(popover()).not.toBeNull();
+  });
+
+  it('the gear by keyboard puts the focus in the menu, a mouse click does not; Test Speakers keeps it there', async () => {
+    createMuteButton();
+    gear().focus();
+    gear().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await flush();
+    expect(document.activeElement).toBe(gear());
+    gear().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(popover()).toBeNull();
+    gear().click(); // Enter: no pointer count
+    await flush();
+    expect(document.activeElement.textContent).toContain('Built-in');
+    fakeVoice.playTestTone = vi.fn();
+    const speakers = [...popover().querySelectorAll('[role="menuitem"]')].find((i) => i.textContent.includes('Test Speakers'));
+    speakers.focus();
+    key(speakers, 'Enter');
+    key(speakers, 'Enter');
+    expect(fakeVoice.playTestTone).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(speakers);
+    delete fakeVoice.playTestTone;
   });
 
   it('the toast by keyboard, then the menu: Enter picks, Escape closes back to the gear', async () => {
