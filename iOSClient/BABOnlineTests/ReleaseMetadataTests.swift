@@ -73,8 +73,9 @@ final class ReleaseMetadataTests: XCTestCase {
     /// button in place and makes my own check the ready toggle; build 57 (still 1.2.8, cut from 56's)
     /// carries the art of four new badges, and was released 2026-11-29; build 58 is 1.2.9, cut from main:
     /// the tournament room on the Cloudflare SFU when the server turns it on, the wide tournament header
-    /// at the largest text and Account's close button).
-    static let minimumBuild = 58
+    /// at the largest text and Account's close button; build 59 adds Game History in the Account sheet and
+    /// a working sign-in after being signed out elsewhere).
+    static let minimumBuild = 59
 
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }
 
@@ -87,12 +88,12 @@ final class ReleaseMetadataTests: XCTestCase {
     }
 
     /// server/socket/upgradeGate.js answers builds below MIN_IOS_BUILD (41: 1.0.0 (1) to
-    /// 1.2.6 (40)) with an update message only; 1.2.7 (41) to (42), 1.2.8 (43) to (57) and 1.2.9 (58) are current, pinned
+    /// 1.2.6 (40)) with an update message only; 1.2.7 (41) to (42), 1.2.8 (43) to (57) and 1.2.9 (58) to (59) are current, pinned
     /// server-side by upgradeGate.test.js. The build number only grows:
     /// builds 3 to 6 went to App Store Connect and 1.2.0 (6) was released, so build 7 is 1.2.1.
     func testBuildIsNeverGatedByTheServer() throws {
         let build = try XCTUnwrap(Int(try XCTUnwrap(info("CFBundleVersion") as? String)))
-        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 ships as build 58 or later and builds never go back")
+        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 ships as build 59 or later and builds never go back")
         XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.9", "1.2.8 (57) was released, so build 58 is 1.2.9")
     }
 
