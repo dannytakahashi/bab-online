@@ -386,7 +386,7 @@ final class GameHistoryUITests: XCTestCase {
     }
 
     /// Middling names (10 and 11 letters): where the page is wide the pairs over the Score columns
-    /// take two lines rather than cut the players' names (live review of PR #485).
+    /// take two lines, where one does not fit, rather than cut the players' names (live review of PR #485).
     func testAGameWithLongerNames() {
         let app = launch()
         openHistory(app)
@@ -397,7 +397,11 @@ final class GameHistoryUITests: XCTestCase {
         let card = any(app, "scorecard")
         XCTAssertTrue(wait { (card.value as? String ?? "").hasPrefix("fits ") }, card.value as? String ?? "-")
         if card.frame.width > 600 {
-            XCTAssertTrue(wait { (card.value as? String ?? "").contains("labels=two dealer=whole") }, card.value as? String ?? "-")
+            // one line on the iPad's page sheet, two on a narrower one
+            XCTAssertTrue(wait {
+                let v = card.value as? String ?? ""
+                return v.contains("dealer=whole") && (v.contains("labels=one") || v.contains("labels=two"))
+            }, card.value as? String ?? "-")
         }
         shot("game-longer-names")
         app.terminate()
