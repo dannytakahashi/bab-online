@@ -1,0 +1,697 @@
+import SwiftUI
+
+/// Where the Account sheet's navigation goes from its "Game History" row (owner 2026-11-28).
+enum GameHistoryRoute: Hashable {
+    case list
+    case game(String)
+    /// A hand of a game, by its place in the game's scorecard.
+    case hand(String, Int)
+}
+
+extension GameHistoryRoute {
+    /// The pushed page.
+    @ViewBuilder
+    func page(open: @escaping (GameHistoryRoute) -> Void) -> some View {
+        switch self {
+        case .list: GameHistoryListView()
+        case .game(let id): GameHistoryGameView(gameId: id) { open(.hand(id, $0)) }
+        case .hand(let id, let index): GameHistoryHandView(gameId: id, index: index)
+        }
+    }
+}
+
+// MARK: - The list
+
+/// My finished games, newest first, 20 at a time (the next page when the last row comes on
+/// screen, or Show more); a row opens the game. Only games the server kept the plays of
+/// (four people at the start, played since the feature), which the empty line says.
+struct GameHistoryListView: View {
+    @ObservedObject private var history = GameHistoryState.shared
+    /// Asked for once per push: coming back from a game keeps the list.
+    @State private var opened = false
+
+    var body: some View {
+        List {
+            switch history.phase {
+            case .loading:
+                GameHistoryLoading()
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            case .failed(let line):
+                GameHistoryFailure(line: line, id: "history.list") { history.requestList() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            case .loaded where history.games.isEmpty:
+                Text(GameHistoryState.empty)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.Space.s5)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("history.empty")
+            case .loaded:
+                Section {
+                    ForEach(history.games) { game in
+                        NavigationLink(value: GameHistoryRoute.game(game.gameId)) {
+                            GameHistoryRow(row: GameHistory.listRow(game))
+                        }
+                        .accessibilityIdentifier("history.game.\(game.gameId)")
+                        .onAppear {
+                            if game.gameId == history.games.last?.gameId { history.requestMore(retry: false) }
+                        }
+                    }
+                }
+                .listRowBackground(Theme.surface)
+                footer
+            }
+        }
+        .groupedInsetList()
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Game History")
+        .inlineNavigationTitle()
+        .accessibilityIdentifier("history.list")
+        .onAppear {
+            guard !opened else { return }
+            opened = true
+            history.open()
+        }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if let line = history.moreFailure {
+            GameHistoryFailure(line: line, id: "history.more") { history.requestMore() }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        } else if history.loadingMore {
+            GameHistoryLoading()
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        } else if history.more {
+            Button("Show more") { history.requestMore() }
+                .foregroundStyle(Theme.primary)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Theme.surface)
+                .accessibilityIdentifier("history.showMore")
+        }
+    }
+}
+
+/// "Won 312 – 248", the date, and "with Ann · vs Bo & Cy". One VoiceOver element.
+private struct GameHistoryRow: View {
+    let row: GameHistory.ListRow
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if typeSize.isAccessibilitySize {
+                GameHistoryResult(row: row)
+                date
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s2) {
+                    GameHistoryResult(row: row)
+                    Spacer(minLength: Theme.Space.s2)
+                    date
+                }
+            }
+            Text(row.who)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.spoken)
+        .accessibilityHint("Opens the game")
+    }
+
+    private var date: some View {
+        Text(row.date)
+            .font(.footnote)
+            .foregroundStyle(Theme.textDim)
+    }
+}
+
+/// "Won 312 – 248": mine first, each score in its pair's colour, by seat as on the scorecard.
+private struct GameHistoryResult: View {
+    let row: GameHistory.ListRow
+    var font: Font = .body
+
+    var body: some View {
+        // one Text, so a large size wraps (before the scores, kept together) instead of cutting one
+        (Text(row.result.rawValue + " ").foregroundColor(resultColour).bold()
+            + Text(GameHistory.scoreText(row.mine)).foregroundColor(Theme.team(row.colours[0])).bold()
+            + Text("\u{00A0}\u{2013}\u{00A0}").foregroundColor(Theme.textDim)
+            + Text(GameHistory.scoreText(row.theirs)).foregroundColor(Theme.team(row.colours[1])).bold())
+            .font(font.monospacedDigit())
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var resultColour: Color {
+        switch row.result {
+        case .won: return Theme.success
+        case .lost: return Theme.error
+        case .tied: return Theme.textSecondary
+        }
+    }
+}
+
+private struct GameHistoryLoading: View {
+    var body: some View {
+        HStack(spacing: Theme.Space.s2) {
+            ProgressView()
+            Text("Loading\u{2026}")
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Space.s4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("history.loading")
+    }
+}
+
+/// A line and Try again.
+private struct GameHistoryFailure: View {
+    let line: String
+    let id: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(spacing: Theme.Space.s3) {
+            Text(line)
+                .font(.subheadline)
+                .foregroundStyle(Theme.error)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(id).failure")
+            Button(action: retry) {
+                Text("Try again")
+                    .padding(.horizontal, Theme.Space.s4)
+                    .frame(minHeight: Theme.hitTarget)
+                    .secondaryButtonStyle()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("\(id).retry")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Space.s4)
+        .onAppear { A11y.announce(line) }
+    }
+}
+
+// MARK: - A game
+
+/// One game: its result, names and date, then our scorecard seen from my seat, each row opening
+/// its hand.
+struct GameHistoryGameView: View {
+    let gameId: String
+    let openHand: (Int) -> Void
+
+    @ObservedObject private var history = GameHistoryState.shared
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: Theme.Space.s4) {
+                if let detail = history.details[gameId] {
+                    content(detail)
+                } else if let line = history.detailFailures[gameId] {
+                    GameHistoryFailure(line: line, id: "history.detail") { history.requestDetail(gameId) }
+                } else {
+                    GameHistoryLoading()
+                }
+            }
+            .padding(.vertical, Theme.Space.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Game")
+        .inlineNavigationTitle()
+        .onAppear { history.openDetail(gameId) }
+    }
+
+    @ViewBuilder
+    private func content(_ detail: GameHistory.Detail) -> some View {
+        let row = GameHistory.listRow(detail.game)
+        let sheet = GameHistory.sheet(detail)
+        VStack(alignment: .leading, spacing: 2) {
+            GameHistoryResult(row: row, font: .title3)
+            Text([row.date, row.who].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, Theme.Space.s4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.spoken)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("history.game.header")
+
+        Text("Tap a hand to see every trick.")
+            .font(.footnote)
+            .foregroundStyle(Theme.textDim)
+            .padding(.horizontal, Theme.Space.s4)
+
+        ScorecardTable(model: sheet.model, redeals: sheet.redeals) { r in
+            if let i = sheet.index[r.handNo] { openHand(i) }
+        }
+        .padding(.horizontal, Theme.Space.s2)
+        .padding(.vertical, Theme.Space.s2)
+        // edge to edge: the closed Duo's page is about 374 pt and the columns need 350 of them
+        .background(Theme.surface)
+    }
+}
+
+// MARK: - A hand
+
+/// One hand: trump and dealer, the four hands as dealt with each bid and the tricks taken, the
+/// faults, then a row per trick with a column per seat (my seat first, my partner, then the
+/// next in turn and its partner): a mark on the lead, a gold outline on the winner, "bot" on a
+/// card a bot played. Wide (the iPad, the open Duo in landscape) the dealt hands stand beside
+/// the tricks; at the accessibility sizes each trick is a small list instead of a table row.
+struct GameHistoryHandView: View {
+    let gameId: String
+    @State var index: Int
+
+    @ObservedObject private var history = GameHistoryState.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    @ScaledMetric(relativeTo: .footnote) private var numberW: CGFloat = 24
+    @ScaledMetric(relativeTo: .caption2) private var ledW: CGFloat = 11
+
+    private var model: GameHistory.HandModel? {
+        history.details[gameId].flatMap { GameHistory.hand($0, index: index) }
+    }
+
+    /// Two columns from here (points); never at the accessibility sizes.
+    static let wide: CGFloat = 640
+
+    var body: some View {
+        Group {
+            if let m = model {
+                ScrollView(.vertical) {
+                    page(m)
+                        .padding(.horizontal, Theme.Space.s4)
+                        .padding(.vertical, Theme.Space.s4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // another hand starts at its top
+                .id(index)
+                .safeAreaInset(edge: .bottom, spacing: 0) { steppers(m) }
+            } else {
+                GameHistoryFailure(line: GameHistoryState.detailGone, id: "history.hand") { history.requestDetail(gameId) }
+                    .frame(maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .navigationTitle(model?.place ?? "Hand")
+        .inlineNavigationTitle()
+    }
+
+    @ViewBuilder
+    private func page(_ m: GameHistory.HandModel) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s4) {
+            header(m)
+            if width >= Self.wide, !typeSize.isAccessibilitySize {
+                HStack(alignment: .top, spacing: Theme.Space.s4) {
+                    VStack(alignment: .leading, spacing: Theme.Space.s3) {
+                        dealt(m)
+                        faults(m)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: Theme.Space.s3) {
+                        tricks(m)
+                        legend
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                dealt(m)
+                faults(m)
+                tricks(m)
+                legend
+            }
+        }
+    }
+
+    // MARK: the hand
+
+    private func header(_ m: GameHistory.HandModel) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Hand of \(m.size)")
+                .font(.title3.bold())
+                .foregroundStyle(Theme.textPrimary)
+            FlowLayout(spacing: Theme.Space.s3) {
+                if let trump = m.trump {
+                    HStack(spacing: Theme.Space.s1) {
+                        Text("Trump")
+                        CardChip(face: trump)
+                    }
+                }
+                if !m.dealer.isEmpty { Text("Dealer \(m.dealer)") }
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Hand of \(m.size)", m.trump.map { "trump \($0.spoken)" }, m.dealer.isEmpty ? nil : "dealer \(m.dealer)"]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("history.hand.header")
+    }
+
+    private func dealt(_ m: GameHistory.HandModel) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s3) {
+            ForEach(m.players) { p in
+                VStack(alignment: .leading, spacing: Theme.Space.s1) {
+                    FlowLayout(spacing: Theme.Space.s2) {
+                        Text(p.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.team(p.colour))
+                        BidChip(cell: p.cell)
+                        if p.by != .player { GameHistoryMark(text: p.by == .bot ? "bot" : "time") }
+                        Text("took \(p.took)")
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    FlowLayout(spacing: 3) {
+                        ForEach(Array(p.dealt.enumerated()), id: \.offset) { _, f in CardChip(face: f) }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(p.spoken)
+                .accessibilityIdentifier("history.dealt.\(p.position)")
+                #if DEBUG
+                .accessibilityValue("\(p.bid)\(p.by == .bot ? "b" : p.by == .timeout ? "t" : "") \(p.took) \(p.dealt.map(\.text).joined(separator: " "))")
+                #endif
+            }
+        }
+        .cardPanel()
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func faults(_ m: GameHistory.HandModel) -> some View {
+        ForEach(m.faults, id: \.self) { f in
+            Text(f)
+                .font(.footnote)
+                .foregroundStyle(Theme.error)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("history.fault")
+        }
+    }
+
+    @ViewBuilder
+    private func tricks(_ m: GameHistory.HandModel) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if typeSize.isAccessibilitySize {
+                ForEach(m.tricks) { t in trick(t) { stackedTrick(t, m) } }
+            } else {
+                HStack(alignment: .bottom, spacing: 0) {
+                    Text("#").foregroundStyle(Theme.textDim).frame(width: numberW, alignment: .leading)
+                    ForEach(m.players) { p in
+                        Text(p.name)
+                            .foregroundStyle(Theme.team(p.colour))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.75)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 2)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .padding(.bottom, Theme.Space.s1)
+                .accessibilityHidden(true)
+                ForEach(m.tricks) { t in trick(t) { tableTrick(t) } }
+            }
+        }
+        .cardPanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("history.tricks")
+    }
+
+    private func trick(_ t: GameHistory.TrickRow, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(t.spoken)
+            .accessibilityIdentifier("history.trick.\(t.no)")
+            #if DEBUG
+            .accessibilityValue(t.cells.map { "\($0.face.text)\($0.led ? "L" : "")\($0.won ? "W" : "")\($0.auto ? "b" : "")" }.joined(separator: " "))
+            #endif
+    }
+
+    private func tableTrick(_ t: GameHistory.TrickRow) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                Text("\(t.no)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.textDim)
+                    .padding(.top, 3)
+                    .frame(width: numberW, alignment: .leading)
+                ForEach(t.cells) { c in
+                    VStack(spacing: 2) {
+                        CardChip(face: c.face, won: c.won)
+                            .overlay(alignment: .leading) {
+                                // beside the card, so the cards of a column line up
+                                if c.led { LedMark().offset(x: -ledW) }
+                            }
+                        if c.auto { GameHistoryMark(text: "bot") }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            if !t.note.isEmpty {
+                Text(t.note)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+                    .padding(.leading, numberW)
+                    .padding(.top, 2)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func stackedTrick(_ t: GameHistory.TrickRow, _ m: GameHistory.HandModel) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s1) {
+            Text("Trick \(t.no)")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.textDim)
+            ForEach(Array(zip(t.cells, m.players)), id: \.0.id) { c, p in
+                FlowLayout(spacing: Theme.Space.s2) {
+                    Text(p.name)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.team(p.colour))
+                    HStack(spacing: Theme.Space.s1) {
+                        if c.led { LedMark() }
+                        CardChip(face: c.face, won: c.won)
+                        if c.auto { GameHistoryMark(text: "bot") }
+                    }
+                }
+            }
+            if !t.note.isEmpty {
+                Text(t.note).font(.footnote).foregroundStyle(Theme.textDim)
+            }
+        }
+        .padding(.vertical, Theme.Space.s3)
+    }
+
+    private var legend: some View {
+        // a mark never on another line than its words
+        FlowLayout(spacing: Theme.Space.s2) {
+            HStack(spacing: Theme.Space.s1) {
+                LedMark()
+                Text("led the trick")
+            }
+            HStack(spacing: Theme.Space.s1) {
+                Text("gold").foregroundStyle(Theme.gold).fontWeight(.semibold)
+                Text("won it")
+            }
+            HStack(spacing: Theme.Space.s1) {
+                GameHistoryMark(text: "bot")
+                Text("a bot played or bid for the player")
+            }
+            HStack(spacing: Theme.Space.s1) {
+                GameHistoryMark(text: "time")
+                Text("the bid clock ran out")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.textDim)
+        // every row says it in words
+        .accessibilityHidden(true)
+    }
+
+    // MARK: another hand
+
+    private func steppers(_ m: GameHistory.HandModel) -> some View {
+        // words where both fit, else the two chevrons alone
+        ViewThatFits(in: .horizontal) {
+            stepperRow(m, words: true)
+            stepperRow(m, words: false)
+        }
+        .padding(.horizontal, Theme.Space.s4)
+        .frame(minHeight: Theme.hitTarget)
+        .background {
+            // under the closed Duo's vertical bar too
+            Theme.surface
+                .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
+        }
+    }
+
+    private func stepperRow(_ m: GameHistory.HandModel, words: Bool) -> some View {
+        HStack(spacing: Theme.Space.s4) {
+            step(previous: true, words, to: m.index - 1, enabled: m.index > 0)
+            Spacer(minLength: 0)
+            step(previous: false, words, to: m.index + 1, enabled: m.index < m.count - 1)
+        }
+    }
+
+    private func step(previous: Bool, _ words: Bool, to next: Int, enabled: Bool) -> some View {
+        let title = previous ? "Previous hand" : "Next hand"
+        return Button {
+            index = next
+            if let m = model { A11y.announce("Hand of \(m.size), \(m.place)") }
+        } label: {
+            HStack(spacing: Theme.Space.s1) {
+                if previous { Image(systemName: "chevron.left") }
+                if words { Text(title).lineLimit(1) }
+                if !previous { Image(systemName: "chevron.right") }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(enabled ? Theme.primary : Theme.textDim)
+            .frame(minWidth: Theme.hitTarget, minHeight: Theme.hitTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(previous ? "history.previous" : "history.next")
+    }
+}
+
+// MARK: - Pieces
+
+/// A card's index and suit mark in the four-colour deck's inks on dark (hearts red, diamonds
+/// blue, clubs green, spades and the jokers the text colour: gold is the trick's winner here).
+private struct CardChip: View {
+    let face: GameHistory.Face
+    var won = false
+    @ScaledMetric(relativeTo: .footnote) private var minW: CGFloat = 30
+
+    var body: some View {
+        HStack(spacing: 1) {
+            Text(face.rank).font(face.joker ? .caption2.bold() : .footnote.weight(.semibold).monospacedDigit())
+            Text(face.symbol).font(.footnote)
+        }
+        .lineLimit(1)
+        .foregroundStyle(face.joker ? Theme.textPrimary : Theme.suitOnDark(face.suit))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .frame(minWidth: minW)
+        .background(Theme.surfaceLight, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(won ? Theme.gold : Theme.divider, lineWidth: won ? 2 : 1))
+        .fixedSize()
+    }
+}
+
+/// "bid 3" in the scorecard's dress (a red pill at fault, a green outline for a bore, both red
+/// for a set bore).
+private struct BidChip: View {
+    let cell: Scorecard.Cell
+
+    var body: some View {
+        Text("bid \(cell.bid ?? "\u{2013}")")
+            .font(.footnote.monospacedDigit().weight(cell.role == .plain ? .regular : .semibold))
+            .foregroundStyle(cell.role == .plain ? Theme.textSecondary : ScorecardCellView.colour(cell.ink))
+            .padding(.horizontal, cell.role == .plain ? 0 : 5)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 6).fill(cell.role == .fault || cell.role == .boreSet ? Theme.error.opacity(0.18) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(cell.role == .bore ? Theme.primary : cell.role == .boreSet ? Theme.error : .clear, lineWidth: 1.5))
+            .fixedSize()
+    }
+}
+
+/// "bot" / "time": the seat's player did not make this bid or play this card.
+private struct GameHistoryMark: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Theme.textDim)
+            .padding(.horizontal, 4)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.divider, lineWidth: 1))
+            .fixedSize()
+    }
+}
+
+/// The card that led the trick.
+private struct LedMark: View {
+    var body: some View {
+        Image(systemName: "arrowtriangle.right.fill")
+            .font(.system(.caption2))
+            .imageScale(.small)
+            .foregroundStyle(Theme.textSecondary)
+    }
+}
+
+private extension View {
+    func cardPanel() -> some View {
+        padding(Theme.Space.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+    }
+}
+
+/// Its views in reading order, wrapping to the width; each line's are centred on it. A view wider
+/// than a whole line gets the line (a long name at a large size wraps, never clips).
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 4
+
+    private struct Line { var items: [(index: Int, size: CGSize)] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func lines(_ subviews: Subviews, _ width: CGFloat) -> [Line] {
+        var out: [Line] = []
+        var line = Line()
+        for (i, v) in subviews.enumerated() {
+            var size = v.sizeThatFits(.unspecified)
+            if size.width > width { size = v.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            if !line.items.isEmpty, line.width + spacing + size.width > width + 0.5 {
+                out.append(line)
+                line = Line()
+            }
+            line.width += (line.items.isEmpty ? 0 : spacing) + size.width
+            line.height = max(line.height, size.height)
+            line.items.append((i, size))
+        }
+        if !line.items.isEmpty { out.append(line) }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = lines(subviews, proposal.width ?? .infinity)
+        return CGSize(width: all.map(\.width).max() ?? 0,
+                      height: all.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, all.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in lines(subviews, bounds.width) {
+            var x = bounds.minX
+            for item in line.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2), proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
+            }
+            y += line.height + spacing
+        }
+    }
+}

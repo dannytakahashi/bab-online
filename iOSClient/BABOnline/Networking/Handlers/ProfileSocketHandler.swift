@@ -4,19 +4,22 @@ import Foundation
 /// `playerProfileResponse` -> ProfileState (decoding and failures: ProfileState's apply functions);
 /// `badgesAwarded` (private, the clientHello cap `badges`) -> the badge toast's queue (BadgeAwards);
 /// `searchPlayersResponse` -> the Players sheet's search (PlayerSearchState, owner 2026-11-27);
-/// `playerCardsResponse` -> the Players sheet's online list pictures (PlayerSearchState.applyCards).
+/// `playerCardsResponse` -> the Players sheet's online list pictures (PlayerSearchState.applyCards);
+/// `gameHistoryResponse` / `gameDetailResponse` -> Game History in the Account sheet (GameHistoryState).
 final class ProfileSocketHandler {
     private let socket: SocketService
     private let profileState: ProfileState
     private let badgeAwards: BadgeAwards
     private let playerSearch: PlayerSearchState
+    private let gameHistory: GameHistoryState
 
     init(socket: SocketService, profileState: ProfileState, badgeAwards: BadgeAwards = .shared,
-         playerSearch: PlayerSearchState = .shared) {
+         playerSearch: PlayerSearchState = .shared, gameHistory: GameHistoryState = .shared) {
         self.socket = socket
         self.profileState = profileState
         self.badgeAwards = badgeAwards
         self.playerSearch = playerSearch
+        self.gameHistory = gameHistory
     }
 
     func register() {
@@ -36,12 +39,20 @@ final class ProfileSocketHandler {
             guard let self, let dict = data.first as? [String: Any] else { return }
             DispatchQueue.main.async { self.playerSearch.applyCards(response: dict) }
         }
+        socket.on(SocketEvents.Server.gameHistoryResponse) { [weak self] data, _ in
+            guard let self, let dict = data.first as? [String: Any] else { return }
+            DispatchQueue.main.async { self.gameHistory.applyList(response: dict) }
+        }
+        socket.on(SocketEvents.Server.gameDetailResponse) { [weak self] data, _ in
+            guard let self, let dict = data.first as? [String: Any] else { return }
+            DispatchQueue.main.async { self.gameHistory.applyDetail(response: dict) }
+        }
         // a rate-limited profile request or search is answered with serverError: the waiting
         // request fails with it (no toast); a refused playerCards just keeps the initials
         socket.claimProfileServerError = { [weak self] dict in
             guard let self else { return false }
             return self.profileState.applyServerError(dict) || self.playerSearch.applyServerError(dict)
-                || self.playerSearch.applyCardsServerError(dict)
+                || self.playerSearch.applyCardsServerError(dict) || self.gameHistory.applyServerError(dict)
         }
     }
 

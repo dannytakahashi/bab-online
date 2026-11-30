@@ -37,4 +37,10 @@ describe('reply texts iOS matches on', () => {
         expect(text).toBe('Player not found');
         expect(profile).toContain(`message: '${text}'`);
     });
+
+    test('gameDetailResponse: no such game, or not the asker\'s', () => {
+        const text = swiftString(read('iOSClient/BABOnline/State/GameHistoryState.swift'), 'gameNotFound');
+        expect(text).toBe('Game not found');
+        expect(read('server/socket/historyHandlers.js')).toContain(`fail('${text}')`);
+    });
 });

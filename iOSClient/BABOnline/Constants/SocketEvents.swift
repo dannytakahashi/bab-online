@@ -64,6 +64,8 @@ enum SocketEvents {
         static let getPlayerProfile = "getPlayerProfile"
         static let searchPlayers = "searchPlayers"
         static let playerCards = "playerCards"
+        static let getGameHistory = "getGameHistory"
+        static let getGameDetail = "getGameDetail"
 
         // Tournament
         static let createTournament = "createTournament"
@@ -219,6 +221,8 @@ enum SocketEvents {
         static let searchPlayersResponse = "searchPlayersResponse"
         static let playerCardsResponse = "playerCardsResponse"
         static let badgesAwarded = "badgesAwarded"
+        static let gameHistoryResponse = "gameHistoryResponse"
+        static let gameDetailResponse = "gameDetailResponse"
 
         // Voice
         static let voiceOffer = "voiceOffer"

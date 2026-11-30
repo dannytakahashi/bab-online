@@ -1,6 +1,6 @@
 /**
- * The hand history viewer's two requests (owner 2026-11-28; web only for
- * now). Both read `gameRecords` documents that carry `plays`
+ * The hand history viewer's two requests (owner 2026-11-28; the web, and
+ * the iOS Account sheet). Both read `gameRecords` documents that carry `plays`
  * (game/playHistory.js: a base game that started with four people, every
  * trick kept) and both answer ONLY a player of that game (owner: "only
  * players who were in it"): the signed-in user's name must be in the
