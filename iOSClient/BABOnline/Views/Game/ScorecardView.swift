@@ -666,8 +666,11 @@ struct ScorecardSheet: View {
                     }
                 }
                 .modifier(OpensAtItsEnd())
+                // iOS 17 has no anchors by role
                 .onAppear {
-                    // iOS 17 has no initial-offset anchor
+                    if #unavailable(iOS 18.0) { scroll.scrollTo(Self.end, anchor: .bottom) }
+                }
+                .onChange(of: gameState.scorecardModel().rows.count) { _, _ in
                     if #unavailable(iOS 18.0) { scroll.scrollTo(Self.end, anchor: .bottom) }
                 }
             }
@@ -684,7 +687,10 @@ struct ScorecardSheet: View {
 private struct OpensAtItsEnd: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.defaultScrollAnchor(.bottom, for: .initialOffset)
+            // sizeChanges: the next hand's row while the sheet is up, the headings' measured height
+            content
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
         } else {
             content
         }

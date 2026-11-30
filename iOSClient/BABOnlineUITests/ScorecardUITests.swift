@@ -238,6 +238,22 @@ final class ScorecardUITests: XCTestCase {
         shot("midgame-sheet-late-top")
     }
 
+    /// The same at the largest sizes: the headings grow once they are measured.
+    func testTheSheetOpensAtTheHandInPlayAtLargerSizes() {
+        for size in ["UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let app = launch("trick-mid-lead3", ["-uiScorecardHands", "12", "-UIPreferredContentSizeCategoryName", size])
+            let entry = any(app, "scoreBar.scorecard")
+            XCTAssertTrue(entry.waitForExistence(timeout: 5))
+            entry.tap()
+            let sheet = any(app, "scorecard.sheet"), current = any(app, "scorecard.current")
+            XCTAssertTrue(sheet.waitForExistence(timeout: 5) && current.waitForExistence(timeout: 5), size)
+            Thread.sleep(forTimeInterval: 1)
+            shot("midgame-sheet-late-\(size.hasSuffix("AccessibilityXXXL") ? "ax5" : "xxxl")")
+            XCTAssertLessThanOrEqual(current.frame.maxY, sheet.frame.maxY + 1, "\(size): the hand in play is in view, whole")
+            app.terminate()
+        }
+    }
+
     func testASpectatorOpensItToo() {
         let app = launch("spectator-mid-hand")
         let entry = any(app, "scoreBar.scorecard")

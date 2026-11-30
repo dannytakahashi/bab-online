@@ -397,10 +397,11 @@ final class GameHistoryUITests: XCTestCase {
         let card = any(app, "scorecard")
         XCTAssertTrue(wait { (card.value as? String ?? "").hasPrefix("fits ") }, card.value as? String ?? "-")
         if card.frame.width > 600 {
-            // one line on the iPad's page sheet, two on a narrower one
+            // the iPad's page sheet has room for one line
+            let lines = UIDevice.current.userInterfaceIdiom == .pad ? ["labels=one", "labels=two"] : ["labels=two"]
             XCTAssertTrue(wait {
                 let v = card.value as? String ?? ""
-                return v.contains("dealer=whole") && (v.contains("labels=one") || v.contains("labels=two"))
+                return lines.contains { v.contains("\($0) dealer=whole") }
             }, card.value as? String ?? "-")
         }
         shot("game-longer-names")
