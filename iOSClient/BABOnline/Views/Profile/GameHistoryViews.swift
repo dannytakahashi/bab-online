@@ -141,10 +141,10 @@ private struct GameHistoryResult: View {
     var font: Font = .body
 
     var body: some View {
-        // one Text, so a large size wraps (before the scores, kept together) instead of cutting one
+        // one Text, so a large size wraps (after the dash) instead of cutting a score
         (Text(row.result.rawValue + " ").foregroundColor(resultColour).bold()
             + Text(GameHistory.scoreText(row.mine)).foregroundColor(Theme.team(row.colours[0])).bold()
-            + Text("\u{00A0}\u{2013}\u{00A0}").foregroundColor(Theme.textDim)
+            + Text("\u{00A0}\u{2013} ").foregroundColor(Theme.textDim)
             + Text(GameHistory.scoreText(row.theirs)).foregroundColor(Theme.team(row.colours[1])).bold())
             .font(font.monospacedDigit())
             .fixedSize(horizontal: false, vertical: true)
