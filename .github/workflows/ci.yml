@@ -326,7 +326,7 @@ jobs:
         if: steps.gate.outputs.run != 'false'
         working-directory: androidClient
         run: >-
-          ./gradlew --no-daemon --no-build-cache --console=plain
+          ../scripts/ci-android-build.sh --no-daemon --no-build-cache --console=plain
           testDebugUnitTest assembleDebug lintVitalRelease assembleRelease
 
       - name: Upload the test and lint reports
