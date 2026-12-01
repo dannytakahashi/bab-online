@@ -140,6 +140,7 @@ function setup() {
   const vm = getVoiceChatManager();
   server.transport = vm.sfu;
   registerVoiceHandlers(sm, {});
+  vm.sfu.enterRoom(); // the tournament lobby screen
   return { vm, sm, server };
 }
 
@@ -358,5 +359,209 @@ describe('the signaling socket drops (review of #434)', () => {
     vm.setSignalSocket(null);
     expect(listeners.size).toBe(0);
     vm.shutdown();
+  });
+});
+
+describe('review of the rollout (2026-11-30)', () => {
+  it('the first pull\'s member leaves and comes back: out of the mixer and the sink, then back in on its new track', async () => {
+    const { vm, sm, server } = setup();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    await startVoice(vm, sm);
+    await settle();
+    const s = vm.sfu.session;
+    const sink = () => document.getElementById('voice-sfu-sink').srcObject.getAudioTracks();
+    const [aliceTrack, bobTrack] = ['alice', 'bob'].map((u) => s.pulls.get(u).track);
+    expect(sink()).toEqual([aliceTrack, bobTrack]);
+    sm.fire(SERVER_EVENTS.SFU_MEMBER, server.member('left', A, { rev: 2 }));
+    await settle();
+    expect(sink()).toEqual([bobTrack]);
+    expect(contexts[0].gains[0].disconnect).toHaveBeenCalled();
+    sm.fire(SERVER_EVENTS.SFU_MEMBER, server.member('joined', { ...A, sessionId: 'sa2' }, { rev: 3 }));
+    await settle();
+    const again = s.pulls.get('alice').track;
+    expect(again).not.toBe(aliceTrack);
+    expect(sink()).toEqual([bobTrack, again]);
+    expect(contexts[0].gains.at(-1).connected).toContain(contexts[0].destination);
+    expect(vm.sfu.session).toBe(s);
+    vm.shutdown();
+  });
+
+  async function meshLobby() {
+    const env = setup();
+    await startVoice(env.vm, env.sm);
+    env.sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 'peer-a', username: 'alice' }, { socketId: 'peer-b', username: 'bob' }] });
+    await settle();
+    const pcs = [...env.vm.peers.values()].map((p) => p.connection);
+    expect(pcs).toHaveLength(2);
+    return { ...env, pcs };
+  }
+
+  it('a deploy turns the flag on: the lobby\'s sfuRoster closes the mesh calls (nobody heard twice); mute and volume carry', async () => {
+    const { vm, sm, server, pcs } = await meshLobby();
+    vm.mutePeer('peer-a');
+    vm.setPeerVolume('peer-b', 0.4);
+    sm.id = 'sock-2';
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    await settle();
+    expect(pcs.map((p) => p.connectionState)).toEqual(['closed', 'closed']);
+    expect(vm.peers.size).toBe(0);
+    expect(vm.getPeers().map((p) => p.socketId)).toEqual(['sfu:alice', 'sfu:bob']);
+    expect(vm.isPeerMuted('sfu:alice')).toBe(true);
+    expect(vm.getPeerVolume('sfu:bob')).toBeCloseTo(0.4);
+    expect([...vm.sfu.session.pulls.keys()]).toEqual(['alice', 'bob']);
+    // ... and nothing of them comes back
+    await settle(60000);
+    expect(sm.emit.mock.calls.filter((c) => c[0] === CLIENT_EVENTS.VOICE_OFFER)).toHaveLength(2);
+    vm.shutdown();
+  });
+
+  it('a mesh call still being looked up when the roster comes is not made', async () => {
+    const { vm, sm, server, pcs } = await meshLobby();
+    // alice on a new socket: her old call (up) is sampled for a while first
+    pcs.forEach((p) => { p.setState('connected'); p.bytes[0] = 100; });
+    sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 'peer-a2', username: 'alice' }] });
+    await settle();
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    await settle(10000);
+    expect(pcs.map((p) => p.connectionState)).toEqual(['closed', 'closed']);
+    expect(vm.peers.size).toBe(0);
+    expect(sm.emit.mock.calls.filter((c) => c[0] === CLIENT_EVENTS.VOICE_OFFER).map((c) => c[1].targetSocketId)).toEqual(['peer-a', 'peer-b']);
+    vm.shutdown();
+  });
+
+  it('waiting in the SFU room\'s line closes them too (that room has no mesh)', async () => {
+    const { vm, sm, server, pcs } = await meshLobby();
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([], { status: 'waiting', cap: 2 }));
+    await settle();
+    expect(pcs.map((p) => p.connectionState)).toEqual(['closed', 'closed']);
+    expect(vm.peers.size).toBe(0);
+    vm.shutdown();
+  });
+
+  it('a re-offer owed to a closed call, and the socket each player was last on, go with the calls', async () => {
+    const { vm, sm, server } = await meshLobby();
+    vm._reofferPending.add('peer-a'); // the fallback: re-offered once alice answers
+    expect([...vm._latestId.keys()]).toEqual(['alice', 'bob']);
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    expect([...vm._reofferPending]).toEqual([]);
+    expect([...vm._latestId]).toEqual([]);
+    vm.shutdown();
+  });
+
+  it('buffered mesh peers and offers (voice not started yet) are dropped too', async () => {
+    const { vm, sm, server } = setup();
+    sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 'peer-a', username: 'alice' }] });
+    sm.fire(SERVER_EVENTS.VOICE_OFFER, { fromSocketId: 'peer-b', offer: { type: 'offer', sdp: 'v=0' }, username: 'bob' });
+    sm.fire(SERVER_EVENTS.VOICE_ICE_CANDIDATE, { fromSocketId: 'peer-b', candidate: { candidate: 'c' } });
+    expect(vm._pendingCandidates.size).toBe(1);
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    expect(vm._pendingCandidates.size).toBe(0);
+    await startVoice(vm, sm);
+    await settle();
+    expect(vm.peers.size).toBe(0);
+    vm.shutdown();
+  });
+
+  it('a game table\'s mesh calls are never closed by a roster (the score screen, or the room telling me "out")', async () => {
+    const { vm, sm, server, pcs } = await meshLobby();
+    await vm.toggleSelfMute(); // the microphone is open at the table
+    await settle();
+    vm.sfu.exitRoom();
+    sm.emit.mockClear();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    await settle(3000);
+    expect(pcs.map((p) => p.connectionState)).not.toContain('closed');
+    expect(vm.peers.size).toBe(2);
+    expect(sfuEmits(sm)).toEqual([]);
+    // the lobby screen, seated meanwhile: "out" is no room to close calls for
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([], { status: 'out' }));
+    expect(vm.peers.size).toBe(2);
+    vm.shutdown();
+  });
+
+  it('a refused replaceTrack on the published sender: the microphone switch rolls back, as for a mesh call', async () => {
+    const { vm, sm, server } = setup();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A]));
+    await startVoice(vm, sm);
+    await vm.toggleSelfMute();
+    await settle();
+    const { sender } = vm.sfu.session.published;
+    const old = vm.localStream;
+    sender.failReplace = true;
+    await expect(vm.switchAudioDevice('usb-1')).rejects.toThrow('replaceTrack refused');
+    expect(vm.localStream).toBe(old);
+    expect(micTracks).toHaveLength(2);
+    expect(micTracks[0].stop).not.toHaveBeenCalled();
+    expect(micTracks[1].stop).toHaveBeenCalled();
+    expect(sender.track).toBe(micTracks[0]);
+    // the next pick works
+    sender.failReplace = false;
+    await vm.switchAudioDevice('usb-1');
+    expect(sender.track).toBe(micTracks[2]);
+    expect(micTracks[0].stop).toHaveBeenCalled();
+    vm.shutdown();
+  });
+});
+
+describe('a mesh call closed while its sender takes a new track (the promise never settles: pcLife.js)', () => {
+  /** In a mesh room with bob's call, the microphone about to open. */
+  async function meshCall() {
+    const env = setup();
+    await startVoice(env.vm, env.sm);
+    env.sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 's-bob', username: 'bob' }] });
+    await settle();
+    expect(env.vm.peers.has('s-bob')).toBe(true);
+    return env;
+  }
+
+  it('the first unmute is not stuck: the lobby turned SFU meanwhile publishes the microphone, and mute / unmute go on', async () => {
+    const { vm, server } = await meshCall();
+    const hold = FakeSfuPC.hold('replaceTrack');
+    let muted = null;
+    vm.setMuted(false).then((m) => { muted = m; });
+    await settle();
+    expect(hold.taken).toBe(true);
+    vm.sfu.onRoster(server.roster([A]));
+    vm.closeMeshCalls();
+    await settle();
+    expect(muted).toBe(false);
+    expect(vm.micRequestInFlight).toBe(false);
+    expect(server.sent('sfuPush')).toHaveLength(1);
+    expect(await vm.setTalk(false)).toBe(false);
+    expect(await vm.setTalk(true)).toBe(true);
+  });
+
+  it('listen only: the microphone is let go though the call went', async () => {
+    const { vm } = await meshCall();
+    await vm.setMuted(false);
+    await settle();
+    const mic = micTracks.at(-1);
+    const hold = FakeSfuPC.hold('replaceTrack');
+    const p = vm.setTalk(false);
+    await settle();
+    expect(hold.taken).toBe(true);
+    vm._closePeer('s-bob');
+    expect(await p).toBe(false);
+    expect(mic.stop).toHaveBeenCalled();
+  });
+
+  it('a microphone switch at a shutdown: the new microphone is let go, the switch settles', async () => {
+    const { vm } = await meshCall();
+    await vm.setMuted(false);
+    await settle();
+    const hold = FakeSfuPC.hold('replaceTrack');
+    const p = vm.switchAudioDevice('usb');
+    await settle();
+    expect(hold.taken).toBe(true);
+    const opened = micTracks.at(-1);
+    vm.shutdown();
+    await p;
+    expect(opened.stop).toHaveBeenCalled();
   });
 });
