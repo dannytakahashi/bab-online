@@ -3219,41 +3219,114 @@ button.ready-mark:focus-visible {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
     padding: var(--space-4);
     overflow-y: auto;
     z-index: var(--z-auth-screen);
 }
 
-.auth-logo-wrap {
-    position: relative;
-    margin-bottom: 2vh;
+/*
+ * The logo: a cream plaque as wide as the card below it, at most a third of
+ * a short window high (it is 0.484 of its width). Everything in it is in cqw
+ * of its own width, so it scales as a whole; screens/splashFit.js uses the
+ * same units. The logo frame is the original 723 x 337 drawing's, 80 wide.
+ */
+.auth-plaque {
+    container-type: inline-size;
+    flex: none;
+    width: min(440px, 100%, 68.8vh);
+    width: min(440px, 100%, 68.8dvh);
+    /* this and the card's auto margin centre the pair: a window shorter than
+       the form scrolls from the top (justify-content would cut it off) */
+    margin: auto 0 var(--space-4);
 }
 
-.auth-logo {
-    display: block;
-    width: 26vw;
+.auth-plaque__card {
     position: relative;
-    left: 2vw;
-    /* the logo's black lettering keeps an edge on the dark room */
-    filter: drop-shadow(0 0 6px rgb(var(--text-primary-rgb) / 0.4));
+    height: 48.43cqw;
+    border-radius: 5cqw;
+    background: radial-gradient(ellipse 60% 110% at 50% 50%, var(--card-back-paper) 0%, var(--plaque-paper) 72%, var(--plaque-edge) 100%);
+    box-shadow: var(--elev-3);
+    /* it is a picture: black lettering needs its paper in forced colors too */
+    forced-color-adjust: none;
+    user-select: none;
+}
+
+/* the gold rule and the forest rule (8 and 12 px in at 440) */
+.auth-plaque__card::before,
+.auth-plaque__card::after {
+    content: '';
+    position: absolute;
+    inset: 1.82cqw;
+    border: 1.5px solid rgb(var(--plaque-rule-rgb) / 0.75);
+    border-radius: 3.41cqw;
+    pointer-events: none;
+}
+
+.auth-plaque__card::after {
+    inset: 2.73cqw;
+    border: 1px solid rgb(var(--felt-base-rgb) / 0.3);
+    border-radius: 2.73cqw;
+}
+
+.auth-plaque__suit {
+    position: absolute;
+    color: rgb(var(--felt-base-rgb) / 0.34);
+    font-family: Georgia, serif;
+    font-size: 3.6cqw;
+    font-variant-emoji: text;
+    line-height: 1.15;
+}
+
+.auth-plaque__suit--tl { left: 5.2cqw; top: 4.16cqw; }
+.auth-plaque__suit--tr { right: 5.2cqw; top: 4.16cqw; }
+.auth-plaque__suit--bl { left: 5.2cqw; bottom: 4.16cqw; }
+.auth-plaque__suit--br { right: 5.2cqw; bottom: 4.16cqw; }
+
+.auth-plaque__art {
+    position: absolute;
+    left: 10cqw;
+    top: 5.5cqw;
+    width: 80cqw;
+    aspect-ratio: 723 / 337;
+    filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.16));
+}
+
+/* the two cards, the frame's right part (x 442 to 723, full height) */
+.auth-plaque__jokers {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: auto;
+    height: 100%;
+}
+
+/* the lettering, where the drawing's letters were: its 450.72 unit glyph box
+   (8 units in from the left and top) over x 52 to 502, from y 31 */
+.auth-plaque__letters {
+    position: absolute;
+    left: 6.087%;
+    top: 6.829%;
+    width: 64.453%;
+    height: auto;
 }
 
 /* The splash plays ONCE (no idle infinite animation: item 18b), not at
    all under reduced motion; 'backwards' fill so nothing stays in effect */
 .auth-splash {
     position: absolute;
-    left: 80%;
-    top: 70%;
-    color: var(--text-primary);
-    font-size: 1.4vw;
+    left: calc(74cqw + var(--splash-dx, 0) * 1cqw);
+    top: calc(37.57cqw + var(--splash-dy, 0) * 1cqw);
+    translate: -50% -50%;
+    color: var(--felt-base);
+    font-size: calc(4.64cqw * var(--splash-scale, 1));
     font-style: italic;
     font-weight: var(--weight-bold);
+    line-height: 1;
     white-space: nowrap;
     transform-origin: center;
     transform: rotate(-15deg);
-    text-shadow: 0 2px 4px rgb(0 0 0 / 0.6);
+    text-shadow: 0 1px 0 var(--card-back-paper), 0 0 4px var(--card-back-paper);
     pointer-events: none;
     animation: auth-splash-in var(--dur-slow) var(--ease-emphasized) 1 backwards;
 }
@@ -3274,10 +3347,28 @@ button.ready-mark:focus-visible {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    width: min(360px, 100%);
+    flex: none;
+    width: 100%;
     max-width: 440px;
+    margin-bottom: auto;
     padding: var(--space-6);
     background: rgb(var(--surface-1-rgb) / 0.92);
+}
+
+/* a short window (a phone on its side): more of the form in view */
+@media (max-height: 480px) {
+    .auth-screen {
+        padding-block: var(--space-2);
+    }
+
+    .auth-plaque {
+        margin-bottom: var(--space-2);
+    }
+
+    .auth-card {
+        gap: var(--space-2);
+        padding: var(--space-4);
+    }
 }
 
 .auth-card .kit-btn {
