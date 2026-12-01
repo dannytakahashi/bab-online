@@ -3226,16 +3226,15 @@ button.ready-mark:focus-visible {
 }
 
 /*
- * The logo: a cream plaque as wide as the card below it, at most a third of
- * a short window high (it is 0.484 of its width). Everything in it is in cqw
+ * The logo: a cream plaque as wide as the card below it (a short window's is
+ * smaller, below) and 0.484 of its width high. Everything in it is in cqw
  * of its own width, so it scales as a whole; screens/splashFit.js uses the
  * same units. The logo frame is the original 723 x 337 drawing's, 80 wide.
  */
 .auth-plaque {
     container-type: inline-size;
     flex: none;
-    width: min(440px, 100%, 68.8vh);
-    width: min(440px, 100%, 68.8dvh);
+    width: min(440px, 100%);
     /* this and the card's auto margin centre the pair: a window shorter than
        the form scrolls from the top (justify-content would cut it off) */
     margin: auto 0 var(--space-4);
@@ -3355,7 +3354,17 @@ button.ready-mark:focus-visible {
     background: rgb(var(--surface-1-rgb) / 0.92);
 }
 
-/* a short window (a phone on its side): more of the form in view */
+/* a window the full-size sign-in does not fit (it is 600 high): the plaque at
+   most a third of it. Taller windows keep the plaque as wide as the card: a
+   few px less looked like a mistake */
+@media (max-height: 600px) {
+    .auth-plaque {
+        width: min(440px, 100%, 68.8vh);
+        width: min(440px, 100%, 68.8dvh);
+    }
+}
+
+/* a phone on its side: more of the form in view */
 @media (max-height: 480px) {
     .auth-screen {
         padding-block: var(--space-2);

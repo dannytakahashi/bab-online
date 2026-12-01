@@ -67,8 +67,11 @@ describe('the logo plaque', () => {
     expect(rule('.auth-plaque__jokers')).toMatch(/right: 0;\s*top: 0;\s*width: auto;\s*height: 100%/);
   });
 
-  it('is as wide as the card, at most 440 px and a third of a short window, and scales as a whole', () => {
-    expect(rule('.auth-plaque')).toMatch(/width: min\(440px, 100%, 68\.8vh\)/);
+  it('is as wide as the card, a third of a short window high at most, and scales as a whole', () => {
+    // uncapped in a taller window: a few px less than the card looked misaligned
+    expect(rule('.auth-plaque')).toMatch(/width: min\(440px, 100%\);/);
+    const short = css.match(/@media \(max-height: 600px\) \{\s*\.auth-plaque \{([^}]*)\}/)[1];
+    expect(short).toMatch(/width: min\(440px, 100%, 68\.8vh\);\s*width: min\(440px, 100%, 68\.8dvh\);/);
     expect((68.8 * PLAQUE_HEIGHT) / 100).toBeLessThanOrEqual(33.34);
     expect(rule('.auth-card')).toMatch(/width: 100%;\s*max-width: 440px/);
     expect(rule('.auth-plaque')).toContain('container-type: inline-size');
