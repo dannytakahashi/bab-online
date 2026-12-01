@@ -2,5 +2,7 @@
 <resources>
     <style name="Theme.BABOnline" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#071D15</item>
+        <item name="android:statusBarColor">#071D15</item>
+        <item name="android:navigationBarColor">#071D15</item>
     </style>
 </resources>

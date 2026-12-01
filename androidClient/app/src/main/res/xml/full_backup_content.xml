@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
-    <exclude domain="sharedpref" path="bab_online_prefs.xml" />
-    <exclude domain="sharedpref" path="bab_online_update_gate_prefs.xml" />
-</full-backup-content>
