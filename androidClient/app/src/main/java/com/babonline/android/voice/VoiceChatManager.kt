@@ -82,6 +82,7 @@ class VoiceChatManager(
 
     private var hasAudioFocus: Boolean = true
     private var permanentFocusLost: Boolean = false
+    private var hadActiveCallAtBackground: Boolean = false
     private var lastSfuNoticeTournamentId: String? = null
     private var awaitingTournamentRoomSignal: Boolean = false
     private val audioRouter = AndroidAudioRouter(
@@ -157,6 +158,9 @@ class VoiceChatManager(
         scope = scope,
         owner = this,
         send = emitSfu,
+        onUnhandledException = { t ->
+            onReportError("sfu", t.message ?: t::class.java.simpleName)
+        },
     )
 
     private val networkCallback: ConnectivityManager.NetworkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -296,6 +300,10 @@ class VoiceChatManager(
         awaitingTournamentRoomSignal = false
         store.updateVoice { it.copy(tournamentSfuNotice = null) }
         sfu.meshOrGone(reason)
+        // r6-sfu-mesh-alone: if server switched to mesh (VOICE_SFU=off) and nobody else is here, start idle grace.
+        if (wanted && peers.isEmpty() && tournamentPeers.isEmpty()) {
+            updateCompany(false)
+        }
         publishUi()
     }
 
@@ -448,6 +456,9 @@ class VoiceChatManager(
         awaitingTournamentRoomSignal = false
         if (isTournamentLobby) store.updateVoice { it.copy(tournamentSfuNotice = null) }
         sfu.meshOrGone("voicePeerList")
+        if (isTournamentLobby && peers.isEmpty() && this.peers.isEmpty() && tournamentPeers.isEmpty() && wanted) {
+            updateCompany(false)
+        }
         for ((sid, uname) in peers) {
             if (isTournamentLobby) tournamentPeers[sid] = uname
             if (!isActive) {
@@ -1050,28 +1061,46 @@ class VoiceChatManager(
     override fun onBackgroundChanged(backgrounded: Boolean) {
         isBackgrounded = backgrounded
         if (backgrounded) {
+            hadActiveCallAtBackground = isActive || peers.values.any { it.pc != null } || sfu.holdsSession
             selfLastSpeakingAtMs = 0L
             applyOutputSuppression()
             // Match iOS: no background audio playback or focus hold while app is backgrounded.
             // Preserve permanentFocusLost across background/foreground so returning doesn't pause user music.
             releaseAudioFocus(resetPermanentLoss = false)
         } else {
-            // r5-voice-focus-reset: if the user started music while we were backgrounded (Home -> music -> back),
-            // do NOT steal audio focus back without an explicit tap; mute and show "Tap to resume voice".
-            if (!permanentFocusLost && audioRouter.isOtherMusicActive()) {
-                permanentFocusLost = true
-                hasAudioFocus = false
-                sessionUnmuted = false
-                isSelfMuted = true
-                runCatching { localAudioTrack?.setEnabled(false) }
-                applyOutputSuppression()
-            } else if (!permanentFocusLost) {
-                if (peers.values.any { it.pc != null } || sfu.holdsSession) {
-                    claimAudioFocus()
-                } else {
+            val hadCall = hadActiveCallAtBackground
+            hadActiveCallAtBackground = false
+            val hasOpenRoom = wanted || isActive || peers.values.any { it.pc != null } || sfu.holdsSession
+            when (
+                VoiceFocusPolicy.onForeground(
+                    hadCallAtBackground = hadCall,
+                    hasOpenRoom = hasOpenRoom,
+                    permanentFocusLost = permanentFocusLost,
+                    otherMusicActive = audioRouter.isOtherMusicActive(),
+                )
+            ) {
+                VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS -> {
+                    permanentFocusLost = false
                     hasAudioFocus = true
                     applyOutputSuppression()
                 }
+                VoiceFocusPolicy.ForegroundAction.ENTER_PERMANENT_LOSS -> {
+                    permanentFocusLost = true
+                    hasAudioFocus = false
+                    sessionUnmuted = false
+                    isSelfMuted = true
+                    runCatching { localAudioTrack?.setEnabled(false) }
+                    applyOutputSuppression()
+                }
+                VoiceFocusPolicy.ForegroundAction.RECLAIM_IF_CALL_ACTIVE -> {
+                    if (peers.values.any { it.pc != null } || sfu.holdsSession) {
+                        claimAudioFocus()
+                    } else {
+                        hasAudioFocus = true
+                        applyOutputSuppression()
+                    }
+                }
+                VoiceFocusPolicy.ForegroundAction.KEEP_SILENCED -> Unit
             }
         }
         sfu.onBackgroundChanged(backgrounded)
@@ -1136,6 +1165,7 @@ class VoiceChatManager(
 
     override fun shutdown() {
         wanted = false
+        hadActiveCallAtBackground = false
         awaitingTournamentRoomSignal = false
         lastSfuNoticeTournamentId = null
         casualVoiceGameId = null
@@ -1147,6 +1177,8 @@ class VoiceChatManager(
         sfu.forgetRoom()
         iceStore.clear()
         suspend()
+        // M12: Clear permanentFocusLost once no room is open so stopping music later allows the next table/lobby to start normally.
+        releaseAudioFocus(resetPermanentLoss = true)
         store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null, tournamentSfuNotice = null) }
     }
 
@@ -1379,5 +1411,33 @@ class VoiceChatManager(
     companion object {
         private const val SPEAKING_THRESHOLD = 0.005
         private const val SPEAKING_HOLD_MS = 400L
+    }
+}
+
+/**
+ * Pure audio-focus decision logic for foreground transitions (M12 / r5-voice-focus-reset / r6-sfu-focus-cold).
+ *
+ * - Never enters permanent focus loss on cold start or when no voice session was open at background.
+ * - Enters permanent focus loss when returning to an active call/session while another app is playing music.
+ * - Clears permanent focus loss once no voice room is open so future rooms do not start silenced after music stops.
+ */
+internal object VoiceFocusPolicy {
+    enum class ForegroundAction {
+        CLEAR_PERMANENT_LOSS,
+        ENTER_PERMANENT_LOSS,
+        RECLAIM_IF_CALL_ACTIVE,
+        KEEP_SILENCED,
+    }
+
+    fun onForeground(
+        hadCallAtBackground: Boolean,
+        hasOpenRoom: Boolean,
+        permanentFocusLost: Boolean,
+        otherMusicActive: Boolean,
+    ): ForegroundAction = when {
+        !hasOpenRoom -> ForegroundAction.CLEAR_PERMANENT_LOSS
+        !permanentFocusLost && hadCallAtBackground && otherMusicActive -> ForegroundAction.ENTER_PERMANENT_LOSS
+        !permanentFocusLost -> ForegroundAction.RECLAIM_IF_CALL_ACTIVE
+        else -> ForegroundAction.KEEP_SILENCED
     }
 }

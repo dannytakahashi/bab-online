@@ -156,6 +156,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         app.detachMicPermissionRequester(this)
+        if (isFinishing && !isChangingConfigurations) {
+            app.voiceManager.sfu.leave("activity finishing")
+        }
         super.onDestroy()
     }
 }

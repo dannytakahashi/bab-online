@@ -285,6 +285,7 @@ class SfuVoice internal constructor(
         send: (event: String, payload: JSONObject) -> Unit,
         nowMs: () -> Long = { SystemClock.elapsedRealtime() },
         iceServerUrls: List<String> = listOf(SfuPolicy.STUN_SERVER),
+        onUnhandledException: (Throwable) -> Unit = { t -> runCatching { Log.e(TAG, "SFU coroutine error", t) } },
     ) : this(
         parentScope = scope,
         owner = owner,
@@ -292,6 +293,7 @@ class SfuVoice internal constructor(
         nowMs = nowMs,
         iceServerUrls = iceServerUrls,
         pcFactory = RealSfuPeerConnectionFactory { owner.sfuEnsureFactory() },
+        onUnhandledException = onUnhandledException,
     )
 
     // r5-sfu-crash: supervised scope with CoroutineExceptionHandler so an unexpected throw never kills the process.
@@ -402,7 +404,8 @@ class SfuVoice internal constructor(
     private var resumeToken: Int = 0
     private var resumeJob: Job? = null
     private var idleJob: Job? = null
-    private var activeDelayJob: Job? = null
+    private var sessionRetryJob: Job? = null
+    private val activeDelayJobs = mutableSetOf<Job>()
     private val pendingWebRtcUnblockers = mutableListOf<() -> Unit>()
     private val duplicateCloses = mutableSetOf<String>()
     private val connectedWaiters = mutableListOf<CompletableDeferred<Boolean>>()
@@ -623,6 +626,7 @@ class SfuVoice internal constructor(
         needsRoster = false
         resuming = false
         resumeJob?.cancel(); resumeJob = null
+        sessionRetryJob?.cancel(); sessionRetryJob = null
         flushParked()
         members.clear()
         status = Status.None
@@ -850,6 +854,8 @@ class SfuVoice internal constructor(
     private suspend fun newSession(why: String) {
         if (sessionAsked) return
         sessionAsked = true
+        sessionRetryJob?.cancel()
+        sessionRetryJob = null
         val gen = generation
         try {
             log("new session ($why)")
@@ -859,6 +865,14 @@ class SfuVoice internal constructor(
                 is CallResult.Err -> {
                     releaseHeldAudio()
                     failed(r.error, "session")
+                    // r6-sfu-session-giveup: if sfuSession failed transiently after backoff retries,
+                    // keep retrying slowly while a session is still wanted instead of stalling until a member event.
+                    val action = SfuErrorAction.of(r.error)
+                    if (gen == generation && sessionId == null && wantsSession &&
+                        (action == SfuErrorAction.RETRY || action == SfuErrorAction.REDO)
+                    ) {
+                        scheduleSessionRetry(gen)
+                    }
                 }
                 is CallResult.Ok -> {
                     val sid = SfuPolicy.nonEmpty(r.payload, "sessionId")
@@ -872,7 +886,12 @@ class SfuVoice internal constructor(
                     sessionGone = false
                     restartTries = 0
                     lostAtMs = null
-                    openPeerConnection()
+                    if (!openPeerConnection()) {
+                        // r6-sfu-dead-session: never leave a held sessionId with a null/broken PeerConnection!
+                        dropSession(leave = true, why = "peer connection failed")
+                        if (wantsSession) scheduleSessionRetry(generation)
+                        return
+                    }
                     syncQueued = false
                     sync()
                 }
@@ -882,9 +901,21 @@ class SfuVoice internal constructor(
         }
     }
 
+    private fun scheduleSessionRetry(gen: Int) {
+        if (sessionRetryJob != null) return
+        sessionRetryJob = scope.launch {
+            delay(SfuPolicy.PULL_RETRY_SLOW_MS)
+            sessionRetryJob = null
+            if (gen != generation) return@launch
+            if (sessionId == null && wantsSession) {
+                scheduleSync()
+            }
+        }
+    }
+
     private val observedTransceivers = linkedMapOf<String, SfuTransceiverHandle>()
 
-    private fun openPeerConnection() {
+    private fun openPeerConnection(): Boolean {
         closePeerConnection()
         audioHeld = false
         everConnected = false
@@ -910,12 +941,19 @@ class SfuVoice internal constructor(
                 }
             }
         }
-        createdPc = pcFactory.create(iceServerUrls, observer)
+        createdPc = try {
+            pcFactory.create(iceServerUrls, observer)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            onUnhandledException(t)
+            null
+        }
         if (createdPc == null) {
             owner.sfuPeerConnectionClosed()
-            return
+            return false
         }
         pc = createdPc
+        return true
     }
 
     private fun closePeerConnection(handoff: Boolean = false) {
@@ -974,6 +1012,7 @@ class SfuVoice internal constructor(
         if (!handoff) releaseHeldAudio()
         sessionGone = false
         publishing = false
+        statsInFlight = false
         lostAtMs = null
         restartTries = 0
         recovering = false
@@ -987,9 +1026,12 @@ class SfuVoice internal constructor(
         generation++
         jobs.clear()
         syncQueued = false
-        // r5-sfu-loop-held: cancel in-flight retry backoff delay, pull/push retry timers, and any pending WebRTC SDP waits at once!
-        activeDelayJob?.cancel()
-        activeDelayJob = null
+        // r5-sfu-loop-held / r6-sfu-delay-slot: cancel ALL in-flight retry backoff delays, retry timers, and pending WebRTC SDP waits at once!
+        val delays = activeDelayJobs.toList()
+        activeDelayJobs.clear()
+        for (j in delays) j.cancel()
+        sessionRetryJob?.cancel()
+        sessionRetryJob = null
         for (j in pullRetryJobs.values) j.cancel()
         pullRetryJobs.clear()
         pushRetryJob?.cancel()
@@ -1585,11 +1627,11 @@ class SfuVoice internal constructor(
 
     private suspend fun cancellableDelay(ms: Long) {
         val j = scope.launch { delay(ms) }
-        activeDelayJob = j
+        activeDelayJobs.add(j)
         try {
             j.join()
         } finally {
-            if (activeDelayJob === j) activeDelayJob = null
+            activeDelayJobs.remove(j)
         }
     }
 

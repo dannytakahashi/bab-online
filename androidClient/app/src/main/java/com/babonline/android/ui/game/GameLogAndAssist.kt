@@ -96,25 +96,27 @@ fun AssistColumnOverlay(
     if (hint == null && tip == null) return
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .widthIn(max = 380.dp)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
+        // M11: Show rule tip ABOVE bot advice (matching iOS) so tutorial tips are never hidden or lost when both arrive together.
+        if (tip != null) {
+            TutorialTipCard(
+                tip = tip,
+                watchedName = tip.watchedPosition?.let { table.seats[it]?.ownerName },
+                onDismiss = onDismissTip,
+            )
+        }
         if (hint != null) {
             AssistHintCard(
                 hint = hint,
                 tutorialOn = table.assistState.tutorial,
                 watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
                 onDismiss = onDismissHint,
-            )
-        } else if (tip != null) {
-            TutorialTipCard(
-                tip = tip,
-                watchedName = tip.watchedPosition?.let { table.seats[it]?.ownerName },
-                onDismiss = onDismissTip,
             )
         }
     }
