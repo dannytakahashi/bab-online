@@ -36,7 +36,7 @@ router.get('/privacy', (req, res) => {
 </head>
 <body>
     <h1>BAB Online — Privacy Policy</h1>
-    <p><strong>Last updated:</strong> November 25, 2026</p>
+    <p><strong>Last updated:</strong> December 1, 2026</p>
 
     <p>BAB Online collects only what the game needs to run. There are no ads, no tracking, no analytics, and we never sell your data.</p>
 
@@ -56,7 +56,8 @@ router.get('/privacy', (req, res) => {
 
     <h2>Chat and Voice</h2>
     <p><strong>Text chat</strong> is filtered for profanity and shown to the other players in the room. It is never written to our application's logs. The server keeps the last 50 main room messages and each game lobby's chat in memory only. A game's or tournament's chat is saved to our database with the rest of the game while it is in progress (see "Games in progress" above), so it can continue after a server update, and is deleted with it.</p>
-    <p><strong>Voice chat</strong> is optional and needs your permission to use the microphone. Audio is encrypted and goes directly, over WebRTC, between the devices of the people in a game's voice chat (players and, in casual games, spectators); it is never recorded, and our server only passes along the messages that set up the call. To set up the call your device contacts a STUN server (Cloudflare's, or Google's public ones), which sees your IP address. When a direct connection isn't possible, the encrypted audio is relayed through Cloudflare, which sees the IP addresses involved but cannot listen to the audio. As in any peer-to-peer call, the people in that voice chat can see your IP address. In casual games, people watching can listen and, if allowed, talk.</p>
+    <p><strong>Voice chat</strong> is optional and needs your permission to use the microphone; we never record it. At a table or in a game lobby, audio is encrypted and goes directly, over WebRTC, between the devices of the people in a game's voice chat (players and, in casual games, spectators); our server only passes along the messages that set up the call. To set up the call your device contacts a STUN server (Cloudflare's, or Google's public ones), which sees your IP address. When a direct connection isn't possible, the encrypted audio is relayed through Cloudflare, which sees the IP addresses involved but cannot listen to the audio. As in any peer-to-peer call, the people in that voice chat can see your IP address. In casual games, people watching can listen and, if allowed, talk.</p>
+    <p><strong>Voice in a tournament's lobby</strong> either works the same way, directly between the devices of the people in that lobby, or goes through Cloudflare's servers, which receive it from you and pass it on to the others there. When it goes through Cloudflare's servers, it is encrypted on the way to and from Cloudflare but not end to end, so Cloudflare could technically access it. The other people there do not see your IP address through it, but Cloudflare does. We never record it either way. At a tournament's tables, voice is always direct, as at any table.</p>
 
     <h2>Who Can See Your Data</h2>
     <p>Your username, profile picture, and statistics are public: they appear on the leaderboard, in player search and profiles, and at the table, and anyone can see them, even without an account. So do game records (who played, the scores, and when) on the Records page, and tournament records (the tournament's name and date, how many players finished it, the winners, where the player placed, and who won cut for a buck) on the profiles of the players who finished them; Cut for a buck wins also count toward a title on the Records page. Reports, block lists, sessions, and logs are never shown to other players; admins can see reports and the admin log.</p>
@@ -67,7 +68,7 @@ router.get('/privacy', (req, res) => {
     <h2>Where It's Stored and Who Processes It</h2>
     <ul>
         <li><strong>Railway</strong> hosts our server, its logs, and our MongoDB database, in the United States.</li>
-        <li><strong>Cloudflare</strong> provides the voice relay and its STUN server (see Chat and Voice).</li>
+        <li><strong>Cloudflare</strong> provides the voice relay and its STUN server, and voice in a tournament's lobby may go through its servers (see Chat and Voice).</li>
         <li><strong>Google</strong> runs the public STUN servers the app uses for voice when Cloudflare's relay is unavailable; they see your IP address only.</li>
         <li><strong>Apple</strong> distributes the iOS app. If you agreed on your device to share analytics with app developers, Apple may share anonymous crash reports and usage statistics with us.</li>
     </ul>
@@ -170,7 +171,7 @@ router.get('/support', (req, res) => {
 
     <details>
         <summary>What data do you collect?</summary>
-        <p>Your username, a hashed password, your profile picture, your game statistics and game records, the record of each tournament you finished (its final standings, winners and cut for a buck result, shown on your profile), the players you block, and any reports you file. Our server logs record your IP address when you sign in with your password, and our host, Railway, logs the IP address of each connection. While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, for a tournament's final standings; within a day at most). Main room and game lobby chat is not saved (a tournament's chat is, from when it is created), and voice chat goes directly between the people in a game's voice chat and is never recorded (when needed, Cloudflare relays the encrypted audio). We do not collect your real name, email address, location, or device identifiers, and there are no ads or tracking. See our <a href="/privacy">Privacy Policy</a> for full details.</p>
+        <p>Your username, a hashed password, your profile picture, your game statistics and game records, the record of each tournament you finished (its final standings, winners and cut for a buck result, shown on your profile), the players you block, and any reports you file. Our server logs record your IP address when you sign in with your password, and our host, Railway, logs the IP address of each connection. While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, for a tournament's final standings; within a day at most). Main room and game lobby chat is not saved (a tournament's chat is, from when it is created), and voice chat goes directly between the people in a game's voice chat and is never recorded (when needed, Cloudflare relays the encrypted audio and cannot listen to it). Voice in a tournament's lobby may instead go through Cloudflare's servers, which could technically access it and which see your IP address; we never record that either. We do not collect your real name, email address, location, or device identifiers, and there are no ads or tracking. See our <a href="/privacy">Privacy Policy</a> for full details.</p>
     </details>
 
     <details>

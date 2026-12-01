@@ -560,7 +560,9 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   `sfuRenegotiate` / `sfuClose` / `sfuIceRestart` / `sfuResume` /
   `sfuLeave`, each answered by one private `sfuReply`; s2c `sfuRoster` and
   `sfuMember`). Only in a tournament's SFU room (`VOICE_SFU=tournament`):
-  there only such a member gets voice, and no member is ever sent the mesh
+  there only such a member gets voice (one without it is told once, by a
+  private `tournamentMessage` system line, to update or reload), and no
+  member is ever sent the mesh
   events (voicePeerList / voicePeerJoined / voicePeerLeft,
   tournamentVoiceStatus). New events only, no changed field; the c2s are
   `unsent` and listed for no platform until the web (PR 2) and iOS (PR 3)

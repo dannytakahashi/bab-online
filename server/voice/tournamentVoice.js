@@ -60,7 +60,8 @@
  * tournamentVoiceStatus, ever. `change` hands the new membership to
  * sfu/sfuRoom.js, which admits the members with the cap `sfuVoice` (up to
  * its own safety ceiling, VOICE_SFU_ROOM_MAX, default 100) and keeps their
- * Cloudflare sessions; a member without the cap gets no voice there. The
+ * Cloudflare sessions; a member without the cap gets no voice there, and is
+ * told once, privately, how to get it (`noteOldClient`). The
  * mesh's own cap with the flag on is 8 ("keep 8 as the direct limit":
  * `meshMax`); with the flag off it is TOURNAMENT_VOICE_MAX as before.
  */
@@ -94,7 +95,15 @@ function maxRoom(env = process.env) {
     return Math.min(MAX_ROOM_MAX, Math.max(MAX_ROOM_MIN, Number.parseInt(raw, 10)));
 }
 
+// What a member without the cap sfuVoice is told in an SFU room (noteOldClient)
+const UPDATE_LINES = {
+    ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
+    web: 'Reload this page to use voice in this tournament lobby.',
+};
+const UPDATE_LINE_OTHER = 'Update the app to use voice in this tournament lobby.';
+
 const lazyGameVoice = () => require('./gameVoice');
+const lazyLiveness = () => require('../socket/tournamentLiveness');
 const sfuConfig = require('./sfu/config');
 const sfuRoom = require('./sfu/sfuRoom');
 
@@ -306,6 +315,26 @@ function onLobbyScreen(io, t, sid) {
 }
 
 /**
+ * A member without the cap sfuVoice entered `t`'s SFU room, where it gets no
+ * voice: one private system line says what to do (iOS 41 to 57: the App
+ * Store; a web tab from before the cap: a reload; anything else: an update).
+ * Once per user per tournament per process (`voiceRoom.updateNoted`, by
+ * username, never saved), so a reconnect, a return or a relist does not
+ * repeat it. Like cutForABuck.legacyLines it is never stored: the shared
+ * history (t.messages, sent whole on every tournamentJoined) neither holds
+ * nor doubles it.
+ */
+function noteOldClient(io, t, sid, username) {
+    const room = record(t);
+    if (!room.updateNoted) room.updateNoted = new Set();
+    if (room.updateNoted.has(username)) return;
+    room.updateNoted.add(username);
+    const client = io.sockets.sockets.get(sid)?.data?.client?.client;
+    const line = Object.hasOwn(UPDATE_LINES, client) ? UPDATE_LINES[client] : UPDATE_LINE_OTHER;
+    io.to(sid).emit('tournamentMessage', lazyLiveness().systemLine(line));
+}
+
+/**
  * The member `sid` was just sent tournamentCreated / tournamentJoined (it
  * shows the tournament lobby): it enters the room (or, already in it, is
  * listed again). Nothing for a socket without the cap, outside the lobby
@@ -351,6 +380,7 @@ function enter(io, t, sid) {
     });
     if (isSfu(t)) {
         socketLogger.info('Voice: tournament room entered', { tournamentId: t.tournamentId, socketId: sid, sfu: true, sfuVoice: sfu, members: room.members.size });
+        if (!sfu) noteOldClient(io, t, sid, username);
         return true;
     }
     const inVoice = admitted(t).some((p) => p.socketId === sid);
