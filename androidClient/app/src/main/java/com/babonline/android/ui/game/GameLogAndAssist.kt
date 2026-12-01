@@ -299,12 +299,17 @@ private fun TutorialTipCard(
     ) {
         Column(modifier = Modifier.padding(if (tight) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.School, null, tint = BabPalette.Primary, modifier = Modifier.size(16.dp))
+                // A narrow dock has room for the title only (it would break inside a word)
+                if (!tight) {
+                    Icon(Icons.Default.School, null, tint = BabPalette.Primary, modifier = Modifier.size(16.dp))
+                }
                 Text(
                     text = if (watchedName != null) "$watchedName's tip" else tip.headline.ifEmpty { "Tutorial Tip" },
                     color = BabPalette.Primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = if (tight) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
