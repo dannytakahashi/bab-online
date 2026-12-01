@@ -1,7 +1,12 @@
 package com.babonline.android.network
 
 import com.babonline.android.contract.SocketEvents
+import com.babonline.android.model.EarnedBadge
+import com.babonline.android.model.LobbyMember
+import com.babonline.android.model.LobbyState
 import com.babonline.android.model.StatsScope
+import com.babonline.android.model.TableState
+import com.babonline.android.model.TournamentState
 import com.babonline.android.platform.CredentialStorage
 import com.babonline.android.platform.StoredCredentials
 import com.babonline.android.platform.StoredUpdateRequired
@@ -92,8 +97,20 @@ class UpdateGateTest {
         var setWantedTrueCalls = 0
         var ensureStartedCalls = 0
         var sfuRosterCalls = 0
+        var peerListCalls = 0
+        var peerJoinedCalls = 0
+        var tournamentStatusCalls = 0
+        val socketUp = mutableListOf<Boolean>()
+        var isGated: () -> Boolean = { false }
+        var toldUpWhileGated = false
+        var onShutdown: () -> Unit = {}
+        val startCalls: List<Int>
+            get() = listOf(setWantedTrueCalls, ensureStartedCalls, sfuRosterCalls, peerListCalls, peerJoinedCalls, tournamentStatusCalls)
 
-        override fun onSocketConnectedChanged(connected: Boolean) {}
+        override fun onSocketConnectedChanged(connected: Boolean) {
+            socketUp.add(connected)
+            if (connected && isGated()) toldUpWhileGated = true
+        }
         override fun onBackgroundChanged(backgrounded: Boolean) {}
         override fun setWanted(wanted: Boolean, hasCompany: Boolean?) {
             if (wanted) setWantedTrueCalls++ else shutdown()
@@ -103,16 +120,17 @@ class UpdateGateTest {
         override fun shutdown() {
             shutdownCalls++
             hasActiveSession = false
+            onShutdown()
         }
         override fun forgetSessionOnSignOut() { shutdown() }
-        override fun onVoicePeerList(peers: List<Pair<String, String>>, isTournamentLobby: Boolean) {}
-        override fun onVoicePeerJoined(socketId: String, username: String, isTournamentLobby: Boolean) {}
+        override fun onVoicePeerList(peers: List<Pair<String, String>>, isTournamentLobby: Boolean) { peerListCalls++ }
+        override fun onVoicePeerJoined(socketId: String, username: String, isTournamentLobby: Boolean) { peerJoinedCalls++ }
         override fun onVoicePeerLeft(socketId: String) {}
         override fun onVoiceOffer(fromSocketId: String, type: String, sdp: String, username: String?) {}
         override fun onVoiceAnswer(fromSocketId: String, type: String, sdp: String) {}
         override fun onVoiceIceCandidate(fromSocketId: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) {}
         override fun onVoiceIceServers(payload: JSONObject) {}
-        override fun onTournamentVoiceStatusMeshOrGone(reason: String) {}
+        override fun onTournamentVoiceStatusMeshOrGone(reason: String) { tournamentStatusCalls++ }
         override fun onSfuRoster(payload: JSONObject) { sfuRosterCalls++ }
         override fun onSfuMember(payload: JSONObject) {}
         override fun onSfuReply(payload: JSONObject) {}
@@ -137,7 +155,27 @@ class UpdateGateTest {
             socketFactory = { FakeSocket("s-${sockets.size + 1}").also { sockets.add(it) } },
             appVersionCode = appVersionCode,
         ).also { it.voice = voice }
+
+        init { voice.isGated = { notice != null } }
+
+        val notice: UpdateRequiredNotice? get() = store.connection.value.updateRequired
+        val emittedNames: List<String> get() = sock.emitted.map { it.first }
+
+        fun fire(event: String, payload: JSONObject = JSONObject()) {
+            sock.fire(event, payload)
+            scope.runCurrent()
+        }
+
+        /** Connected, and past the server's 2 s push. */
+        fun gate() {
+            service.connect()
+            scope.advanceTimeBy(2_000)
+            fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Update").put("url", PLAY_URL))
+        }
     }
+
+    private val savedNotice = StoredUpdateRequired("Old", UpdateRequiredNotice.DEFAULT_URL, 1)
+    private val helloAndRestore = listOf(SocketEvents.Client.CLIENT_HELLO, SocketEvents.Client.RESTORE_SESSION)
 
     @Test
     fun messageAndUrlSanitizationEnforceRules2And3() {
@@ -350,5 +388,529 @@ class UpdateGateTest {
         assertNull(c5.savedGate)
         assertNull("Crash report flushed at 10s acceptance", c5.pendingCrash)
         assertEquals(AppScreen.SIGN_IN, h5.store.screen.value)
+    }
+
+    // ---------- Rules 2 and 3: untrusted text, through the handler ----------
+
+    @Test
+    fun defaultMessageAndUrlAreTheSpecifiedText() {
+        assertEquals("Update required. Please update BAB Online in Google Play.", UpdateRequiredNotice.DEFAULT_MESSAGE)
+        assertEquals(PLAY_URL, UpdateRequiredNotice.DEFAULT_URL)
+    }
+
+    @Test
+    fun handlerReplacesAMissingNullOrBlankMessage() = runTest {
+        val bad = listOf(
+            JSONObject(),
+            JSONObject().put("message", JSONObject.NULL).put("url", JSONObject.NULL),
+            JSONObject().put("message", "").put("url", ""),
+            JSONObject().put("message", "  \n ").put("url", "  "),
+            JSONObject().put("message", 7).put("url", 7),
+            JSONObject().put("message", JSONObject().put("a", 1)).put("url", JSONArray()),
+        )
+        for (payload in bad) {
+            val h = Harness(this)
+            h.service.connect()
+            h.fire(SocketEvents.Server.UPDATE_REQUIRED, payload)
+            assertEquals("$payload", "Update required. Please update BAB Online in Google Play.", h.notice?.message)
+            assertEquals("$payload", PLAY_URL, h.notice?.url)
+        }
+    }
+
+    @Test
+    fun handlerAndSavedNoticeOnlyKeepAPlayStoreAppUrl() = runTest {
+        val hostile = listOf(
+            "https://play.google.com/",
+            "https://play.google.com/store/account",
+            "https://play.google.com/store/apps/dev?id=1",
+            "https://play.google.com/store/apps/dev?id=1234567890123456789",
+            "https://play.google.com/store/apps/details/../../account?id=com.babonline.android",
+            "https://play.google.com/store/apps/details",
+            "https://play.google.com/store/apps/details?id=",
+            "https://play.google.com.evil.invalid/store/apps/details?id=com.babonline.android",
+            "https://play.google.com@evil.invalid/store/apps/details?id=com.babonline.android",
+            "https://user:x@play.google.com/store/apps/details?id=com.babonline.android",
+            "https://evil.invalid/?u=https://play.google.com/store/apps/details?id=com.babonline.android",
+            "http://play.google.com/store/apps/details?id=com.babonline.android",
+            "market://details?id=com.babonline.android",
+            "intent://evil.invalid#Intent;scheme=https;end",
+            "javascript:alert(1)",
+        )
+        for (url in hostile) {
+            val h = Harness(this)
+            h.service.connect()
+            h.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Update").put("url", url))
+            assertEquals(url, PLAY_URL, h.notice?.url)
+            assertEquals(url, PLAY_URL, h.creds.savedGate?.url)
+
+            val restarted = Harness(this, FakeCreds(savedGate = StoredUpdateRequired("  ", url, 1)))
+            assertEquals("saved $url", PLAY_URL, restarted.notice?.url)
+            assertEquals(UpdateRequiredNotice.DEFAULT_MESSAGE, restarted.notice?.message)
+        }
+        val h = Harness(this)
+        h.service.connect()
+        h.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", " Hi ").put("url", "$PLAY_URL&hl=en"))
+        assertEquals("Hi", h.notice?.message)
+        assertEquals("$PLAY_URL&hl=en", h.notice?.url)
+    }
+
+    @Test
+    fun aLaterNoticeReplacesTheFirstAndShutsVoiceDownAgain() = runTest {
+        val h = Harness(this)
+        var coveredAtFirstShutdown: Boolean? = null
+        h.voice.onShutdown = { if (coveredAtFirstShutdown == null) coveredAtFirstShutdown = h.notice != null }
+        h.gate()
+        assertEquals("voice stops before the screen is drawn", false, coveredAtFirstShutdown)
+        val before = h.voice.shutdownCalls
+        h.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Second").put("url", PLAY_URL))
+        assertEquals("Second", h.notice?.message)
+        assertEquals("Second", h.creds.savedGate?.message)
+        assertEquals(before + 1, h.voice.shutdownCalls)
+    }
+
+    // ---------- Rule 4 ----------
+
+    @Test
+    fun noReplyOfAGatedServerSignsOutOrTouchesTheSavedSession() = runTest {
+        // Signed in, but the token cannot be read back: the gated reconnect must not sign the player out.
+        val h = Harness(this, FakeCreds(creds = null, savedGate = savedNotice))
+        h.store.updateAuth { it.copy(username = "ann", isSignedIn = true) }
+        h.store.setScreen(AppScreen.MAIN_ROOM)
+        h.service.connect()
+        runCurrent()
+        assertTrue(h.store.auth.value.isSignedIn)
+
+        val kept = Harness(this)
+        kept.gate()
+        for (event in listOf(
+            SocketEvents.Server.SIGN_IN_RESPONSE,
+            SocketEvents.Server.SIGN_UP_RESPONSE,
+            SocketEvents.Server.DELETE_ACCOUNT_RESPONSE,
+            SocketEvents.Server.CHANGE_PASSWORD_RESPONSE,
+        )) {
+            kept.fire(event, JSONObject().put("success", false).put("message", "Update"))
+        }
+        assertEquals(StoredCredentials("ann", "tok-1"), kept.creds.creds)
+        assertNotNull(kept.notice)
+    }
+
+    // ---------- Rule 5 ----------
+
+    @Test
+    fun gatedColdStartSendsOneRestorePerConnectionAndNeverRebuildsTheSocket() = runTest {
+        val h = Harness(this, FakeCreds(StoredCredentials("ann", "tok-1"), savedGate = savedNotice))
+        h.service.connect()
+        runCurrent()
+        assertEquals(helloAndRestore, h.emittedNames)
+        val restore = h.sock.emitted.last().second!!
+        assertEquals("ann", restore.getString("username"))
+        assertEquals("tok-1", restore.getString("sessionToken"))
+
+        advanceTimeBy(2_000)
+        for (minute in 1..10) {
+            h.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Update").put("url", PLAY_URL))
+            advanceTimeBy(60_000)
+        }
+        assertEquals(helloAndRestore, h.emittedNames)
+
+        h.sock.drop()
+        runCurrent()
+        h.sock.reconnect()
+        advanceTimeBy(2_000)
+        h.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Update").put("url", PLAY_URL))
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertEquals(helloAndRestore + helloAndRestore, h.emittedNames)
+        assertEquals(1, h.sockets.size)
+        assertNotNull(h.notice)
+    }
+
+    @Test
+    fun noTimerFromBeforeOrDuringTheNoticeRebuildsTheSocket() = runTest {
+        // serverShutdown just before the notice: its 8 s reconnect goes; during the notice it arms none.
+        val shutdown = Harness(this)
+        shutdown.service.connect()
+        runCurrent()
+        shutdown.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        shutdown.fire(SocketEvents.Server.SERVER_SHUTDOWN)
+        assertTrue(shutdown.store.connection.value.serverShuttingDown)
+        shutdown.fire(SocketEvents.Server.UPDATE_REQUIRED)
+        assertFalse(shutdown.store.connection.value.serverShuttingDown)
+        shutdown.fire(SocketEvents.Server.SERVER_SHUTDOWN)
+        assertFalse(shutdown.store.connection.value.serverShuttingDown)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, shutdown.sockets.size)
+
+        // The rejoin watchdog of a seat being restored.
+        val rejoin = Harness(this)
+        rejoin.service.connect()
+        runCurrent()
+        rejoin.fire(
+            SocketEvents.Server.RESTORE_SESSION_RESPONSE,
+            JSONObject().put("success", true).put("username", "ann").put("activeGameId", "g1"),
+        )
+        rejoin.fire(SocketEvents.Server.UPDATE_REQUIRED)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, rejoin.sockets.size)
+
+        // The foreground probe.
+        val probe = Harness(this)
+        probe.service.connect()
+        runCurrent()
+        probe.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        probe.service.onEnterBackground()
+        advanceTimeBy(30_000)
+        probe.service.onEnterForeground()
+        assertTrue(probe.store.connection.value.isForegroundProbing)
+        probe.fire(SocketEvents.Server.UPDATE_REQUIRED)
+        assertFalse(probe.store.connection.value.isForegroundProbing)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, probe.sockets.size)
+
+        // The lobby and tournament rejoin timeouts leave their screens alone.
+        for (tournament in listOf(false, true)) {
+            val room = Harness(this)
+            if (tournament) {
+                room.store.updateTournament { TournamentState(tournamentId = "t1") }
+                room.store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+            } else {
+                room.store.updateLobby { LobbyState(lobbyId = "l1") }
+                room.store.setScreen(AppScreen.GAME_LOBBY)
+            }
+            val screen = room.store.screen.value
+            room.service.connect()
+            runCurrent()
+            room.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+            assertEquals(screen, room.store.screen.value)
+            room.fire(SocketEvents.Server.UPDATE_REQUIRED)
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(screen, room.store.screen.value)
+        }
+    }
+
+    @Test
+    fun gatedReturnToTheForegroundReconnectsOnlyWhenTheSocketIsDown() = runTest {
+        val h = Harness(this)
+        h.gate()
+        h.service.onEnterBackground()
+        advanceTimeBy(60_000)
+        h.service.onEnterForeground()
+        assertEquals(1, h.sockets.size)
+
+        h.service.onEnterBackground()
+        h.sock.isConnected = false
+        h.service.onEnterForeground()
+        runCurrent()
+        assertEquals(2, h.sockets.size)
+        assertEquals(helloAndRestore, h.emittedNames)
+    }
+
+    // ---------- Rule 6 ----------
+
+    /** Everything the server or a screen could start voice with, on each of the three voice screens. */
+    private fun fireVoiceStarters(h: Harness) {
+        val peer = JSONObject().put("socketId", "s9").put("username", "bob")
+        h.store.updateAuth { it.copy(username = "ann", isSignedIn = true) }
+
+        h.store.updateLobby {
+            LobbyState(lobbyId = "l1", members = listOf(LobbyMember("s1", "ann"), LobbyMember("s9", "bob")))
+        }
+        h.store.setScreen(AppScreen.GAME_LOBBY)
+        h.fire(SocketEvents.Server.LOBBY_PLAYER_JOINED, JSONObject().put("lobbyId", "l1"))
+        h.service.refreshVoiceCompany()
+
+        h.store.updateTable { TableState(gameId = "g1", viewerRole = "entrant") }
+        h.store.setScreen(AppScreen.GAME)
+        for (role in listOf("player", "spectator")) {
+            h.fire(SocketEvents.Server.VOICE_SETTINGS, JSONObject().put("gameId", "g1").put("role", role))
+        }
+        h.service.refreshVoiceCompany()
+        h.fire(SocketEvents.Server.VOICE_PEER_LIST, JSONObject().put("peers", JSONArray().put(peer)))
+        h.fire(SocketEvents.Server.VOICE_PEER_JOINED, peer)
+
+        h.store.updateTournament { TournamentState(tournamentId = "t1") }
+        h.store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+        h.service.refreshVoiceCompany()
+        h.fire(SocketEvents.Server.SFU_ROSTER, JSONObject().put("tournamentId", "t1"))
+        h.fire(SocketEvents.Server.TOURNAMENT_VOICE_STATUS, JSONObject().put("admitted", true))
+    }
+
+    @Test
+    fun nothingStartsVoiceWhileGatedAndEverythingDoesAfterwards() = runTest {
+        val h = Harness(this)
+        h.gate()
+        fireVoiceStarters(h)
+        assertEquals(listOf(0, 0, 0, 0, 0, 0), h.voice.startCalls)
+        assertNull("no casual voice room chosen while gated", h.voice.casualVoiceGameId)
+
+        h.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        fireVoiceStarters(h)
+        assertTrue("${h.voice.startCalls}", h.voice.startCalls.all { it > 0 })
+    }
+
+    @Test
+    fun voiceIsToldTheSocketIsUpOnceTheGateIsLiftedAndNotBefore() = runTest {
+        val accepting = listOf(
+            SocketEvents.Server.RESTORE_SESSION_RESPONSE to JSONObject().put("success", true).put("username", "ann"),
+            SocketEvents.Server.RESTORE_SESSION_RESPONSE to JSONObject().put("success", false).put("retryable", true),
+            SocketEvents.Server.RESTORE_SESSION_RESPONSE to JSONObject().put("success", false),
+            SocketEvents.Server.SIGN_IN_RESPONSE to
+                JSONObject().put("success", true).put("username", "ann").put("sessionToken", "tok-2"),
+            SocketEvents.Server.SIGN_UP_RESPONSE to
+                JSONObject().put("success", true).put("username", "ann").put("sessionToken", "tok-2"),
+            null,
+        )
+        for (reply in accepting) {
+            val h = Harness(this)
+            h.gate()
+            assertEquals(listOf(true), h.voice.socketUp)
+            h.sock.drop()
+            runCurrent()
+            h.sock.reconnect()
+            runCurrent()
+            assertEquals("still gated", listOf(true, false), h.voice.socketUp)
+            if (reply != null) h.fire(reply.first, reply.second) else advanceTimeBy(10_000)
+            runCurrent()
+            assertNull("$reply", h.notice)
+            assertEquals("$reply", listOf(true, false, true), h.voice.socketUp)
+            assertFalse("$reply", h.voice.toldUpWhileGated)
+        }
+    }
+
+    // ---------- Rule 7 ----------
+
+    @Test
+    fun noticeSavedByTheHandlerComesBackForThisBuildOnly() = runTest {
+        val creds = FakeCreds(StoredCredentials("ann", "tok-1"))
+        val first = Harness(this, creds, appVersionCode = 7)
+        first.service.connect()
+        first.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Please update").put("url", PLAY_URL))
+        assertEquals(StoredUpdateRequired("Please update", PLAY_URL, 7), creds.savedGate)
+
+        val restarted = Harness(this, creds, appVersionCode = 7)
+        assertEquals("Please update", restarted.notice?.message)
+        assertEquals(7, restarted.notice?.versionCode)
+
+        for (other in listOf(6, 8)) {
+            val saved = FakeCreds(creds.creds, savedGate = creds.savedGate)
+            assertNull("build $other", Harness(this, saved, appVersionCode = other).notice)
+            assertNull("build $other", saved.savedGate)
+        }
+    }
+
+    // ---------- Rule 8 ----------
+
+    @Test
+    fun aRefusedRestoreLiftsTheGateAndShowsSignIn() = runTest {
+        val h = Harness(this, FakeCreds(StoredCredentials("ann", "tok-1"), savedGate = savedNotice))
+        h.store.updateAuth { it.copy(username = "ann", isSignedIn = true) }
+        h.store.setScreen(AppScreen.MAIN_ROOM)
+        h.service.connect()
+        runCurrent()
+        h.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", false))
+        assertNull(h.notice)
+        assertNull(h.creds.savedGate)
+        assertNull("the token is refused, so it goes as on any connect", h.creds.creds)
+        assertEquals(AppScreen.SIGN_IN, h.store.screen.value)
+    }
+
+    @Test
+    fun unansweredRestoreStartsOverWithItsWatchdogWhenTheTenSecondRuleLiftsTheGate() = runTest {
+        val h = Harness(this, FakeCreds(StoredCredentials("ann", "tok-1"), savedGate = savedNotice))
+        h.service.connect()
+        advanceTimeBy(9_999)
+        runCurrent()
+        assertEquals(helloAndRestore, h.emittedNames)
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(h.notice)
+        assertEquals(helloAndRestore + SocketEvents.Client.RESTORE_SESSION, h.emittedNames.filter { it != SocketEvents.Client.CLIENT_ERROR })
+        advanceTimeBy(4_999)
+        runCurrent()
+        assertEquals(1, h.sockets.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals("restore watchdog", 2, h.sockets.size)
+        assertEquals(helloAndRestore, h.emittedNames.take(2))
+
+        // Answered in time: no reconnect.
+        val answered = Harness(this, FakeCreds(StoredCredentials("ann", "tok-1"), savedGate = savedNotice))
+        answered.service.connect()
+        advanceTimeBy(11_000)
+        answered.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, answered.sockets.size)
+        assertTrue(answered.store.connection.value.isSessionReady)
+
+        // Gated after all: the watchdog goes again.
+        val gatedAgain = Harness(this, FakeCreds(StoredCredentials("ann", "tok-1"), savedGate = savedNotice))
+        gatedAgain.service.connect()
+        advanceTimeBy(11_000)
+        gatedAgain.fire(SocketEvents.Server.UPDATE_REQUIRED)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, gatedAgain.sockets.size)
+    }
+
+    @Test
+    fun tenSecondRuleSignsOutAPlayerWhoseTokenCannotBeReadAndResendsNothingOnAnOrdinaryConnection() = runTest {
+        val lost = Harness(this, FakeCreds(creds = null, savedGate = savedNotice))
+        lost.store.updateAuth { it.copy(username = "ann", isSignedIn = true) }
+        lost.store.setScreen(AppScreen.MAIN_ROOM)
+        lost.service.connect()
+        advanceTimeBy(9_999)
+        assertTrue(lost.store.auth.value.isSignedIn)
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(lost.store.auth.value.isSignedIn)
+        assertEquals(AppScreen.SIGN_IN, lost.store.screen.value)
+        assertEquals("Session couldn't be restored. Please sign in again.", lost.store.toast.value?.message)
+
+        val ordinary = Harness(this)
+        ordinary.service.connect()
+        runCurrent()
+        ordinary.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, ordinary.emittedNames.count { it == SocketEvents.Client.RESTORE_SESSION })
+        assertEquals(listOf(true), ordinary.voice.socketUp)
+
+        // Never gated and unanswered: the watchdog's own 5, 10, 20 s, nothing sent in between.
+        val unanswered = Harness(this)
+        unanswered.service.connect()
+        advanceTimeBy(5_000 + 10_000 + 19_000)
+        runCurrent()
+        assertEquals(3, unanswered.sockets.size)
+        assertEquals(1, unanswered.emittedNames.count { it == SocketEvents.Client.RESTORE_SESSION })
+    }
+
+    @Test
+    fun tenSecondTimerDoesNotSurviveADropAndAFailedSignUpDoesNotAccept() = runTest {
+        val h = Harness(this, FakeCreds(creds = null, savedGate = savedNotice))
+        h.service.connect()
+        advanceTimeBy(6_000)
+        h.sock.drop()
+        runCurrent()
+        h.sock.reconnect()
+        runCurrent()
+        advanceTimeBy(6_000)
+        runCurrent()
+        assertNotNull("12 s after the first connect, 6 s after the second", h.notice)
+        h.fire(SocketEvents.Server.SIGN_UP_RESPONSE, JSONObject().put("success", false))
+        assertNotNull(h.notice)
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertNull(h.notice)
+    }
+
+    @Test
+    fun aNoticeFromAnOlderSocketDoesNotComeBack() = runTest {
+        val h = Harness(this)
+        h.service.connect()
+        runCurrent()
+        // Read from the wire, not yet handled, when the connection is replaced.
+        h.sock.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Old").put("url", PLAY_URL))
+        h.service.forceReconnect()
+        runCurrent()
+        assertEquals(2, h.sockets.size)
+        assertNull(h.notice)
+        assertNull(h.creds.savedGate)
+    }
+
+    // ---------- Rule 10 ----------
+
+    @Test
+    fun theNoticeClearsWhatWasShownAndNothingIsShownOrQueuedUnderIt() = runTest {
+        val badge = EarnedBadge("b1", "Badge", "d")
+        val h = Harness(this)
+        h.service.connect()
+        runCurrent()
+        h.store.showToast("before")
+        h.store.setRestartAlert("before")
+        h.store.enqueueBadges(listOf(badge))
+        h.store.updateSafety { it.copy(feedbackMessage = "before") }
+        h.store.updateAuth { it.copy(passwordResetNotice = "before", errorMessage = "before", isLoading = true, restoreRetrying = true) }
+        h.store.updateConnection { it.copy(justReconnected = true) }
+        h.fire(SocketEvents.Server.UPDATE_REQUIRED)
+        assertNull(h.store.toast.value)
+        assertNull(h.store.restartAlert.value)
+        assertTrue(h.store.badgeQueue.value.isEmpty())
+        assertNull(h.store.safety.value.feedbackMessage)
+        with(h.store.auth.value) {
+            assertNull(passwordResetNotice)
+            assertNull(errorMessage)
+            assertFalse(isLoading)
+            assertFalse(restoreRetrying)
+        }
+        assertFalse(h.store.connection.value.justReconnected)
+
+        h.fire(SocketEvents.Server.SESSION_SUPERSEDED, JSONObject().put("reason", "newerConnection"))
+        assertNull("toast", h.store.toast.value)
+        h.fire(
+            SocketEvents.Server.BADGES_AWARDED,
+            JSONObject().put("badges", JSONArray().put(JSONObject().put("id", "b2").put("name", "Two").put("description", "d"))),
+        )
+        assertTrue("badge", h.store.badgeQueue.value.isEmpty())
+        h.store.setRestartAlert("restarted")
+        assertNull("restart alert", h.store.restartAlert.value)
+
+        h.store.updateAuth { it.copy(username = "ann", isSignedIn = true) }
+        h.sock.drop()
+        runCurrent()
+        h.sock.reconnect()
+        runCurrent()
+        assertFalse("reconnected banner", h.store.connection.value.justReconnected)
+
+        // The same three afterwards, so the silence above was the gate's.
+        h.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        assertNull(h.store.toast.value)
+        assertNull(h.store.restartAlert.value)
+        assertTrue(h.store.badgeQueue.value.isEmpty())
+        h.fire(SocketEvents.Server.SESSION_SUPERSEDED, JSONObject().put("reason", "newerConnection"))
+        assertNotNull(h.store.toast.value)
+        h.fire(
+            SocketEvents.Server.BADGES_AWARDED,
+            JSONObject().put("badges", JSONArray().put(JSONObject().put("id", "b2").put("name", "Two").put("description", "d"))),
+        )
+        assertEquals(1, h.store.badgeQueue.value.size)
+        h.store.setRestartAlert("restarted")
+        assertEquals("restarted", h.store.restartAlert.value)
+    }
+
+    @Test
+    fun aFailedSignInOrSignUpUnderTheNoticeOnlyStopsTheSpinner() = runTest {
+        for (event in listOf(SocketEvents.Server.SIGN_IN_RESPONSE, SocketEvents.Server.SIGN_UP_RESPONSE)) {
+            val h = Harness(this)
+            h.gate()
+            h.store.updateAuth { it.copy(isLoading = true) }
+            h.fire(event, JSONObject().put("success", false).put("message", "Update required"))
+            assertFalse(event, h.store.auth.value.isLoading)
+            assertNull(event, h.store.auth.value.errorMessage)
+            assertNull(event, h.store.toast.value)
+            assertNotNull(event, h.notice)
+        }
+    }
+
+    // ---------- Rule 11 ----------
+
+    @Test
+    fun aReportMadeUnderTheNoticeWaitsForTheAcceptedConnection() = runTest {
+        val h = Harness(this)
+        h.gate()
+        h.service.errorReporter.report("voice", "failed")
+        assertEquals(helloAndRestore, h.emittedNames)
+        h.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        assertEquals(1, h.emittedNames.count { it == SocketEvents.Client.CLIENT_ERROR })
+        h.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        assertEquals(1, h.emittedNames.count { it == SocketEvents.Client.CLIENT_ERROR })
+    }
+
+    private companion object {
+        const val PLAY_URL = "https://play.google.com/store/apps/details?id=com.babonline.android"
     }
 }

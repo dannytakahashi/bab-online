@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var voiceManager: VoiceChatManager
 
     private val micPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (store.connection.value.updateRequired != null) return@registerForActivityResult
+        // Delivered under the update screen too: voice was shut down, so it only stops waiting for the answer.
         voiceManager.onMicPermissionResult(granted)
     }
 
@@ -116,9 +116,9 @@ class MainActivity : ComponentActivity() {
         socketService = app.socketService
         voiceManager = app.voiceManager
         app.attachMicPermissionRequester(this) {
-            if (store.connection.value.updateRequired == null) {
-                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
+            val mayAsk = store.connection.value.updateRequired == null
+            if (mayAsk) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            mayAsk
         }
         app.ensureConnected(forceNewServerUrl = urlChanged)
 
