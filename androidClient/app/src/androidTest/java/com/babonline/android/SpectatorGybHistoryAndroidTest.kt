@@ -46,9 +46,18 @@ class SpectatorGybHistoryAndroidTest {
             val signInFields = rule.onAllNodes(hasSetTextAction())
             signInFields[0].performTextInput("e2e_spec")
             signInFields[1].performTextInput("TestPass123!")
-            rule.onNodeWithText("Sign In").performClick()
+            rule.waitUntil(10_000L) {
+                rule.onAllNodes(hasText("Sign In") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNode(hasText("Sign In") and isEnabled()).performClick()
 
-            Thread.sleep(1_200L)
+            // Wait deterministically for sign-in to either reach Main Room ("New Game") or show an auth error
+            rule.waitUntil(10_000L) {
+                rule.onAllNodesWithText("New Game").fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithText("Invalid", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithText("wrong", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithText("not found", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty()
+            }
             if (rule.onAllNodesWithText("New Game").fetchSemanticsNodes().isEmpty()) {
                 rule.onNodeWithText("Create Account").performClick()
                 rule.waitUntil(5_000L) {

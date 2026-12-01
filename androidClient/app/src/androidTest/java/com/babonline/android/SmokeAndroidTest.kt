@@ -76,6 +76,13 @@ class SmokeAndroidTest {
             }
             saveScreenshot("03_main_room")
 
+            // 3a. Tap chat input to verify M6 (no double IME padding when keyboard is open)
+            rule.onNodeWithText("Type a message…").performClick()
+            Thread.sleep(600L)
+            saveScreenshot("03b_main_room_keyboard")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            Thread.sleep(300L)
+
             // 3b. Open Leaderboard & Records sheet
             rule.onNodeWithContentDescription("Leaderboard & Records").performClick()
             rule.waitUntil(8_000L) {

@@ -775,13 +775,13 @@ private fun OpponentSeatPlate(
                 ringColor = accent.copy(alpha = 0.72f),
                 ringWidth = 1.5.dp,
             )
-            // Small gold "D" dealer chip placed outside the horseshoe ring on the clear side
+            // Small gold "D" dealer chip placed cleanly outside the horseshoe ring and inside screen bounds
             if (isDealer) {
                 val dealerSideStart = slot != RelativeSeat.RIGHT
                 DealerChip(
                     modifier = Modifier
                         .align(if (dealerSideStart) Alignment.CenterStart else Alignment.CenterEnd)
-                        .offset(x = if (dealerSideStart) (-14).dp else 14.dp),
+                        .offset(x = if (dealerSideStart) (-18).dp else 18.dp),
                 )
             }
             if (seat.askedHelp || seat.tutorial) {

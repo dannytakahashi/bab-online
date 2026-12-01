@@ -136,7 +136,7 @@ object TableLayoutSolver {
         val trickCenterX = usableLeft + usableW / 2f
 
         val isCompactWidth = w < 600f
-        val sideHalfPlate = maxOf(avatarD / 2f + 16f, if (isCompactHeight) 38f else 44f)
+        val sideHalfPlate = maxOf(avatarD / 2f + 16f, if (isCompactHeight) 38f else 52f)
         val leftSeatX = (usableLeft + sideHalfPlate).coerceAtMost(trickCenterX - trickCardW * 1.1f)
         val rightSeatX = (usableRight - sideHalfPlate).coerceAtLeast(trickCenterX + trickCardW * 1.1f)
 
