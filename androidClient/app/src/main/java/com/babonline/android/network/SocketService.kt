@@ -3,7 +3,7 @@ package com.babonline.android.network
 import android.os.SystemClock
 import com.babonline.android.contract.SocketEvents
 import com.babonline.android.model.*
-import com.babonline.android.platform.CredentialStore
+import com.babonline.android.platform.CredentialStorage
 import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
 import com.babonline.android.platform.TurnCueKey
@@ -33,9 +33,11 @@ import java.util.concurrent.atomic.AtomicInteger
 class SocketService(
     private val scope: CoroutineScope,
     val store: BabAppStore,
-    private val credentials: CredentialStore,
-    val sound: SoundManager,
-    val haptics: HapticManager,
+    private val credentials: CredentialStorage,
+    val sound: SoundManager? = null,
+    val haptics: HapticManager? = null,
+    private val nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val socketFactory: (() -> SocketTransport)? = null,
 ) {
     var voice: VoiceChatManager? = null
     val errorReporter = ErrorReporter(
@@ -44,18 +46,20 @@ class SocketService(
         isConnected = { store.connection.value.isConnected },
     )
 
-    private val okHttp = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .addInterceptor { chain ->
-            val req = chain.request().newBuilder()
-                .header("User-Agent", ServerConfig.userAgent)
-                .build()
-            chain.proceed(req)
-        }
-        .build()
+    private val okHttp by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", ServerConfig.userAgent)
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+    }
 
-    private var socket: Socket? = null
+    private var socket: SocketTransport? = null
     private var connectionsOpened: Int = 0
     private val seqGate = SeqGate<JSONObject>()
 
@@ -98,7 +102,7 @@ class SocketService(
     // Background keep-alive tracking
     private var backgroundedAtElapsedMs: Long? = null
 
-    val currentSocketId: String? get() = socket?.id()
+    val currentSocketId: String? get() = socket?.id
 
     init {
         store.gameHistory.sendList = { before ->
@@ -162,7 +166,7 @@ class SocketService(
         restoreWatchdogJob?.cancel()
         restoreWatchdogJob = null
         stopRestoreRetry()
-        sound.syncBidClock(null, "retire")
+        sound?.syncBidClock(null, "retire")
         voice?.onSocketConnectedChanged(false)
         failPendingAdminCalls("offline", "Connection lost")
         val old = socket
@@ -190,17 +194,19 @@ class SocketService(
     private fun buildNewSocket() {
         connectionsOpened += 1
         val connGen = connectionsOpened
-        val opts = IO.Options().apply {
-            reconnection = true
-            reconnectionAttempts = Int.MAX_VALUE
-            reconnectionDelay = 1000
-            reconnectionDelayMax = 5000
-            timeout = 10_000
-            transports = arrayOf("polling", "websocket")
-            callFactory = okHttp
-            webSocketFactory = okHttp
+        val s: SocketTransport = socketFactory?.invoke() ?: run {
+            val opts = IO.Options().apply {
+                reconnection = true
+                reconnectionAttempts = Int.MAX_VALUE
+                reconnectionDelay = 1000
+                reconnectionDelayMax = 5000
+                timeout = 10_000
+                transports = arrayOf("polling", "websocket")
+                callFactory = okHttp
+                webSocketFactory = okHttp
+            }
+            SocketIoTransport(IO.socket(URI.create(ServerConfig.baseUrl), opts))
         }
-        val s = IO.socket(URI.create(ServerConfig.baseUrl), opts)
         socket = s
         registerListeners(s, connGen)
         s.connect()
@@ -219,24 +225,24 @@ class SocketService(
     // ---------- Foreground / Background Presence ----------
 
     fun onEnterBackground() {
-        backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
+        backgroundedAtElapsedMs = nowElapsedMs()
         fgProbeJob?.cancel()
         fgProbeJob = null
         fgProbeRequestId = null
         store.updateConnection { it.copy(isForegroundProbing = false) }
-        sound.onForegroundChanged(false, store.table.value.bidClock)
-        haptics.isForeground = false
+        sound?.onForegroundChanged(false, store.table.value.bidClock)
+        haptics?.isForeground = false
         voice?.onBackgroundChanged(true)
     }
 
     fun onEnterForeground() {
         val bgAt = backgroundedAtElapsedMs
         backgroundedAtElapsedMs = null
-        sound.onForegroundChanged(true, store.table.value.bidClock)
-        haptics.isForeground = true
+        sound?.onForegroundChanged(true, store.table.value.bidClock)
+        haptics?.isForeground = true
         voice?.onBackgroundChanged(false)
 
-        val elapsedBg = if (bgAt != null) SystemClock.elapsedRealtime() - bgAt else 0L
+        val elapsedBg = if (bgAt != null) nowElapsedMs() - bgAt else 0L
         val conn = store.connection.value
         val s = socket
 
@@ -277,11 +283,12 @@ class SocketService(
 
     // ---------- Socket Listeners ----------
 
-    private fun registerListeners(s: Socket, connGen: Int) {
+    private fun registerListeners(s: SocketTransport, connGen: Int) {
         s.on(Socket.EVENT_CONNECT) {
             scope.launch {
                 if (connGen != connectionsOpened) return@launch
                 val wasDisconnected = !store.connection.value.isConnected && store.auth.value.isSignedIn
+                restartNotice.onReconnected()
                 store.updateConnection {
                     it.copy(
                         isConnected = true,
@@ -301,10 +308,14 @@ class SocketService(
                 // 1. Always send clientHello first
                 emit(SocketEvents.Client.CLIENT_HELLO, SocketEvents.buildClientHelloPayload())
 
-                // 2. Restore saved session if present
+                // 2. Restore saved session if present; if signed in with no recoverable token, return cleanly to Sign In
                 val saved = credentials.loadCredentials()
                 if (saved != null) {
                     sendRestoreSession(saved.username, saved.sessionToken, connGen)
+                } else if (store.auth.value.isSignedIn) {
+                    voice?.forgetSessionOnSignOut()
+                    store.resetForSignOut()
+                    store.showToast("Session couldn't be restored. Please sign in again.", isError = true)
                 }
                 // 3. Flush error reports after 1.5s
                 launch {
@@ -321,7 +332,7 @@ class SocketService(
                 fgProbeRequestId = null
                 restoreWatchdogJob?.cancel()
                 stopRestoreRetry()
-                sound.syncBidClock(null, "disconnect")
+                sound?.syncBidClock(null, "disconnect")
                 store.updateConnection {
                     it.copy(isConnected = false, isSessionReady = false, isForegroundProbing = false)
                 }
@@ -366,7 +377,7 @@ class SocketService(
                 inTournament = table.tournamentId != null || tourn.tournamentId != null,
                 tournamentComplete = tourn.phase == "complete",
             )
-            restartNotice.shutdown(place, SystemClock.elapsedRealtime())
+            restartNotice.shutdown(place, nowElapsedMs())
             store.updateConnection { it.copy(serverShuttingDown = true) }
         }
         onJson(s, connGen, SocketEvents.Server.SERVER_ERROR) { handleServerError(it) }
@@ -419,10 +430,21 @@ class SocketService(
             val gid = obj.optString("gameId", "")
             val mode = GameMode.fromWire(obj.optString("mode", "classic"))
             seqGate.reset()
-            sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
-            haptics.resetTurnCueHistory()
-            store.updateTable {
-                TableState(gameId = gid.ifEmpty { null }, mode = mode, viewerRole = "entrant")
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
+            store.updateTable { prev ->
+                // Preserve tournament context when `allPlayersReady` follows `tournamentGameAssignment`
+                // for the same game (server sends them in that order on every tournament round start).
+                val keepTournament = gid.isNotEmpty() && prev.gameId == gid && prev.tournamentId != null
+                TableState(
+                    gameId = gid.ifEmpty { null },
+                    mode = mode,
+                    viewerRole = "entrant",
+                    tournamentId = if (keepTournament) prev.tournamentId else null,
+                    tournamentName = if (keepTournament) prev.tournamentName else null,
+                    tournamentRound = if (keepTournament) prev.tournamentRound else null,
+                    tournamentTotalRounds = if (keepTournament) prev.tournamentTotalRounds else null,
+                )
             }
             store.updateLobby { LobbyState(carriesVoice = true) }
             store.setScreen(AppScreen.GAME)
@@ -435,16 +457,21 @@ class SocketService(
         onJson(s, connGen, SocketEvents.Server.ACTION_REJECTED) { handleActionRejected(it) }
         onJson(s, connGen, SocketEvents.Server.STATE_SNAPSHOT) { handleStateSnapshot(it) }
         onJson(s, connGen, SocketEvents.Server.REJOIN_FAILED) { obj ->
-            // Do not kick a seated player off a live table on a duplicate rejoin whose first attempt succeeded.
-            if (store.screen.value == AppScreen.GAME && store.table.value.gameId != null) {
+            val reason = obj.optString("reason", "Could not rejoin game.")
+            // Only ignore duplicate-rejoin refusals ("Already connected") when already seated at the live table.
+            // Real losses ("Game no longer exists", "Not a player in this game") must still surface restart alerts and leave.
+            if (store.screen.value == AppScreen.GAME &&
+                store.table.value.gameId != null &&
+                reason.equals("Already connected", ignoreCase = true)
+            ) {
                 return@onJson
             }
-            val restartMsg = restartNotice.lost(SystemClock.elapsedRealtime())
+            val restartMsg = restartNotice.lost(nowElapsedMs())
             if (restartMsg != null) {
                 store.setRestartAlert(restartMsg)
             } else {
-                val reason = obj.optString("reason", "Could not rejoin game.")
-                store.showToast(reason, isError = true)
+                val notice = NoticeText.serverError(JSONObject().put("message", reason))
+                store.showToast(notice.message, isError = notice.isError)
             }
             store.updateTable { TableState() }
             voice?.shutdown()
@@ -454,8 +481,8 @@ class SocketService(
         onAny(s, connGen, SocketEvents.Server.LEFT_GAME) {
             val tid = store.table.value.tournamentId
             seqGate.reset()
-            sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
-            haptics.resetTurnCueHistory()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
             voiceFullNotifiedGameId = null
             store.updateTable { TableState() }
             if (tid != null) {
@@ -596,8 +623,8 @@ class SocketService(
             val round = obj.optInt("roundNumber", store.tournament.value.currentRound)
             voice?.changeRoom()
             seqGate.reset()
-            sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
-            haptics.resetTurnCueHistory()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
             store.updateTable {
                 TableState(
                     gameId = gid.ifEmpty { null },
@@ -660,8 +687,10 @@ class SocketService(
             tournamentRejoinTimeoutJob?.cancel()
             store.updateTournament { TournamentState() }
             voice?.shutdown()
+            restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
             if (store.screen.value == AppScreen.TOURNAMENT_LOBBY) {
                 store.setScreen(AppScreen.MAIN_ROOM)
+                emitJoinMainRoom()
             }
         }
         onAny(s, connGen, SocketEvents.Server.TOURNAMENT_CANCELLED) {
@@ -806,7 +835,7 @@ class SocketService(
         }
     }
 
-    private fun onJson(s: Socket, connGen: Int, event: String, block: (JSONObject) -> Unit) {
+    private fun onJson(s: SocketTransport, connGen: Int, event: String, block: (JSONObject) -> Unit) {
         s.on(event) { args ->
             val obj = args.firstOrNull() as? JSONObject ?: return@on
             scope.launch {
@@ -816,7 +845,7 @@ class SocketService(
         }
     }
 
-    private fun onAny(s: Socket, connGen: Int, event: String, block: (Array<Any>) -> Unit) {
+    private fun onAny(s: SocketTransport, connGen: Int, event: String, block: (Array<out Any?>) -> Unit) {
         s.on(event) { args ->
             scope.launch {
                 if (connGen != connectionsOpened) return@launch
@@ -845,9 +874,9 @@ class SocketService(
     }
 
     private fun handleSignInResponse(obj: JSONObject) {
-        stopRestoreRetry()
         val ok = obj.optBoolean("success", false)
         if (ok) {
+            stopRestoreRetry()
             pendingSignInRawPassword = null
             pendingSignInUsername = null
             val username = obj.optString("username", "")
@@ -874,9 +903,9 @@ class SocketService(
     }
 
     private fun handleSignUpResponse(obj: JSONObject) {
-        stopRestoreRetry()
         val ok = obj.optBoolean("success", false)
         if (ok) {
+            stopRestoreRetry()
             val username = obj.optString("username", "")
             val token = obj.optString("sessionToken", "")
             if (username.isNotEmpty() && token.isNotEmpty()) {
@@ -908,16 +937,20 @@ class SocketService(
             restoreRetrySocketId = retrySocketId
             restoreRetryJob = scope.launch {
                 delay(wait)
+                // Re-check stored session (matching iOS scheduleRestoreRetry): do NOT gate on !isSignedIn,
+                // because reconnects of an already-signed-in session keep isSignedIn = true.
+                val latestSaved = credentials.loadCredentials() ?: return@launch
                 if (connGen == connectionsOpened &&
                     store.connection.value.isConnected &&
-                    !store.auth.value.isSignedIn &&
+                    !store.connection.value.isSessionReady &&
                     (retrySocketId == null || currentSocketId == retrySocketId)
                 ) {
-                    sendRestoreSession(saved.username, saved.sessionToken, connGen)
+                    sendRestoreSession(latestSaved.username, latestSaved.sessionToken, connGen)
                 }
             }
         } else {
             stopRestoreRetry()
+            restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
             credentials.clearSessionToken(keepUsername = true)
             voice?.forgetSessionOnSignOut()
             store.resetForSignOut()
@@ -994,7 +1027,7 @@ class SocketService(
                 armLobbyRejoinTimeout(dest.lobbyId)
             }
             RestoreDestination.MainRoom -> {
-                restartNotice.lost(SystemClock.elapsedRealtime())?.let { store.setRestartAlert(it) }
+                restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
                 store.setScreen(AppScreen.MAIN_ROOM)
                 emitJoinMainRoom()
             }
@@ -1009,7 +1042,7 @@ class SocketService(
         stopRestoreRetry()
         credentials.clearSessionToken(keepUsername = true)
         voice?.forgetSessionOnSignOut()
-        sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
+        sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
         seqGate.reset()
         store.resetForSignOut()
         store.showToast(NoticeText.SIGNED_OUT, isError = true)
@@ -1031,7 +1064,7 @@ class SocketService(
             stopRestoreRetry()
             credentials.clearSessionToken(keepUsername = false)
             voice?.forgetSessionOnSignOut()
-            sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
             seqGate.reset()
             store.resetForSignOut()
             store.showToast("Account deleted.", isError = false)
@@ -1096,7 +1129,7 @@ class SocketService(
             store.updateLobby { LobbyState() }
             store.setScreen(AppScreen.MAIN_ROOM)
             emitJoinMainRoom()
-            val restartMsg = restartNotice.lost(SystemClock.elapsedRealtime())
+            val restartMsg = restartNotice.lost(nowElapsedMs())
             if (restartMsg != null) {
                 store.setRestartAlert(restartMsg)
             } else {
@@ -1111,7 +1144,7 @@ class SocketService(
             store.updateTournament { TournamentState() }
             store.setScreen(AppScreen.MAIN_ROOM)
             emitJoinMainRoom()
-            val restartMsg = restartNotice.lost(SystemClock.elapsedRealtime())
+            val restartMsg = restartNotice.lost(nowElapsedMs())
             if (restartMsg != null) {
                 store.setRestartAlert(restartMsg)
             } else {
@@ -1126,7 +1159,7 @@ class SocketService(
             store.updateTable { TableState() }
             store.setScreen(AppScreen.MAIN_ROOM)
             emitJoinMainRoom()
-            val restartMsg = restartNotice.lost(SystemClock.elapsedRealtime())
+            val restartMsg = restartNotice.lost(nowElapsedMs())
             if (restartMsg != null) {
                 store.setRestartAlert(restartMsg)
             } else {
@@ -1185,7 +1218,7 @@ class SocketService(
         if (handler == SocketEvents.Client.PLAY_CARD || handler == SocketEvents.Client.PLAYER_BID) {
             ackTimeoutJob?.cancel()
             store.updateTable { it.copy(pending = null) }
-            haptics.error()
+            haptics?.error()
             emitRequestSnapshot("err-${ackCounter.incrementAndGet()}")
         } else if (handler == SocketEvents.Client.REQUEST_SNAPSHOT) {
             flushAfterSnapshotFailure()
@@ -1304,8 +1337,8 @@ class SocketService(
 
         store.updateLobby { it.copy(returnFromGameId = null, carriesVoice = true) }
         seqGate.reset()
-        sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
-        haptics.resetTurnCueHistory()
+        sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+        haptics?.resetTurnCueHistory()
         store.updateTable { TableState() }
         voice?.casualVoiceGameId = null
         store.setScreen(AppScreen.GAME_LOBBY)
@@ -1363,7 +1396,7 @@ class SocketService(
                 returnFromGameId = if (keepReturnId) returnFromGameId else null,
             )
         }
-        if (obj.has("lobbyId")) {
+        if (obj.has("lobbyId") && !keepReturnId) {
             restartNotice.survived()
         }
     }
@@ -1432,14 +1465,16 @@ class SocketService(
             handleBadSnapshot("Unsupported table snapshot")
             return
         }
-        restartNotice.survived()
+        if (isRejoin || fromSpectatorJoined) {
+            restartNotice.survived()
+        }
         val gyb = SocketParsers.parseGybOverlay(obj.optJSONObject("gyb"))
-        sound.cancelPendingForSnapshotOrReset(hardStopTune = false)
+        sound?.cancelPendingForSnapshotOrReset(hardStopTune = false)
         val result = TableReducer.applySnapshot(
             current = store.table.value,
             snapshot = snap,
             gyb = gyb,
-            nowElapsedMs = SystemClock.elapsedRealtime(),
+            nowElapsedMs = nowElapsedMs(),
         )
         // Preserve a family-lobby extra's active lobby voice session until voiceSettings arrives.
         if (fromSpectatorJoined && snap.tournament == null && store.screen.value == AppScreen.GAME_LOBBY && voice?.hasActiveSession == true) {
@@ -1460,7 +1495,7 @@ class SocketService(
 
     private fun handleActionRejected(obj: JSONObject) {
         ackTimeoutJob?.cancel()
-        haptics.error()
+        haptics?.error()
         val reason = obj.optString("reason", "Action rejected")
         val friendly = when (reason) {
             "not_your_turn" -> "Not your turn"
@@ -1477,23 +1512,42 @@ class SocketService(
     private fun handleStateSnapshot(obj: JSONObject) {
         val reqId = obj.optString("requestId", "").takeIf { it.isNotEmpty() }
 
-        // Resolve foreground probe first!
-        if (reqId != null && reqId == fgProbeRequestId) {
+        // Resolve foreground probe timer first
+        val wasFgProbe = reqId != null && reqId == fgProbeRequestId
+        if (wasFgProbe) {
             fgProbeRequestId = null
             fgProbeJob?.cancel()
             fgProbeJob = null
             store.updateConnection { it.copy(isForegroundProbing = false) }
             if (obj.isNull("snapshot") || !obj.has("snapshot")) {
-                if (store.screen.value == AppScreen.MAIN_ROOM) emitJoinMainRoom()
-                return
+                if (store.screen.value == AppScreen.MAIN_ROOM) {
+                    emitJoinMainRoom()
+                    return
+                }
+                if (store.screen.value != AppScreen.GAME) return
+                // On GAME with null snapshot from fg-probe: fall through to lost() + table exit if not ended
             }
         }
 
         val snapObj = obj.optJSONObject("snapshot")
         if (snapObj == null) {
             flushAfterSnapshotFailure()
-            if (store.screen.value == AppScreen.GAME && restartNotice.isPending) {
-                restartNotice.lost(SystemClock.elapsedRealtime())?.let { store.setRestartAlert(it) }
+            if (store.screen.value == AppScreen.GAME) {
+                restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
+                val t = store.table.value
+                if (t.phase != GamePhase.ENDED && (wasFgProbe || t.unreadableReason != null)) {
+                    val tid = t.tournamentId
+                    store.updateTable { TableState() }
+                    if (tid != null) {
+                        voice?.changeRoom(sfuTournamentId = tid)
+                        store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+                        emit(SocketEvents.Client.RETURN_TO_TOURNAMENT, JSONObject())
+                    } else {
+                        voice?.shutdown()
+                        store.setScreen(AppScreen.MAIN_ROOM)
+                        emitJoinMainRoom()
+                    }
+                }
             }
             return
         }
@@ -1504,17 +1558,24 @@ class SocketService(
             return
         }
 
-        restartNotice.survived()
+        if (wasFgProbe) {
+            restartNotice.survived()
+        }
         val gyb = SocketParsers.parseGybOverlay(obj.optJSONObject("gyb"))
-        sound.cancelPendingForSnapshotOrReset(hardStopTune = false)
+        sound?.cancelPendingForSnapshotOrReset(hardStopTune = false)
         val result = TableReducer.applySnapshot(
             current = store.table.value,
             snapshot = snap,
             gyb = gyb,
             requestId = reqId,
-            nowElapsedMs = SystemClock.elapsedRealtime(),
+            nowElapsedMs = nowElapsedMs(),
         )
-        store.updateTable { result.state }
+        val nextTable = if (reqId == "leave-verify") {
+            result.state.copy(leaveOutcomeVerified = true)
+        } else {
+            result.state
+        }
+        store.updateTable { nextTable }
         val replay = seqGate.onSnapshotApplied(snap.seq)
         dispatchCues(result.cues)
         replayBufferedEvents(replay)
@@ -1815,8 +1876,8 @@ class SocketService(
 
             SocketEvents.Server.ABORT_GAME -> {
                 val reason = obj.optString("reason", "")
-                sound.syncBidClock(null, "abort")
-                val restartMsg = restartNotice.lost(SystemClock.elapsedRealtime())
+                sound?.syncBidClock(null, "abort")
+                val restartMsg = restartNotice.lost(nowElapsedMs())
                 if (restartMsg != null) {
                     store.setRestartAlert(restartMsg)
                 } else {
@@ -1999,7 +2060,7 @@ class SocketService(
                 if (running) {
                     val clock = BidClockState(
                         position = obj.optInt("position", 1),
-                        deadlineElapsedMs = SystemClock.elapsedRealtime() + obj.optLong("inMs", 30_000L),
+                        deadlineElapsedMs = nowElapsedMs() + obj.optLong("inMs", 30_000L),
                         durationMs = obj.optLong("durationMs", 30_000L),
                     )
                     ReduceResult(current.copy(bidClock = clock), listOf(TableCue.BidClockUpdated(clock)))
@@ -2068,17 +2129,17 @@ class SocketService(
 
     private fun dispatchCues(cues: List<TableCue>) {
         for (cue in cues) {
-            sound.handleCue(cue)
+            sound?.handleCue(cue)
             when (cue) {
-                is TableCue.TrickWonSound -> if (cue.isOurs) haptics.success()
+                is TableCue.TrickWonSound -> if (cue.isOurs) haptics?.success()
                 is TableCue.TurnOpened -> {
                     val key = TurnCueKey(cue.gameId, cue.dealSeq, cue.action, cue.trickNo)
-                    haptics.scheduleTurnHaptic(key) {
+                    haptics?.scheduleTurnHaptic(key) {
                         val t = store.table.value
                         t.gameId == cue.gameId && (t.myTurnToBid || t.myTurnToPlay)
                     }
                 }
-                is TableCue.TurnClosed -> haptics.cancelPendingTurnHaptic()
+                is TableCue.TurnClosed -> haptics?.cancelPendingTurnHaptic()
                 else -> {}
             }
         }
@@ -2133,7 +2194,7 @@ class SocketService(
                     participants = emptyList(),
                     alive = emptyList(),
                     deckCount = obj.optInt("deckCount", 54 * maxOf(1, (cands.size + 53) / 54)),
-                    startsAtElapsedMs = SystemClock.elapsedRealtime() + startsIn,
+                    startsAtElapsedMs = nowElapsedMs() + startsIn,
                 ),
             )
         }
@@ -2164,7 +2225,7 @@ class SocketService(
                     eliminatedThisRound = emptySet(),
                     redraw = false,
                     startsAtElapsedMs = null,
-                    closesAtElapsedMs = SystemClock.elapsedRealtime() + closesIn,
+                    closesAtElapsedMs = nowElapsedMs() + closesIn,
                 ),
             )
         }
@@ -2176,7 +2237,7 @@ class SocketService(
         if (uname.isEmpty()) return
         val slot = obj.optInt("slot", 0)
         val auto = obj.optBoolean("auto", false)
-        sound.play(com.babonline.android.platform.SoundKind.DRAW, 0.8f)
+        sound?.play(com.babonline.android.platform.SoundKind.DRAW, 0.8f)
         store.updateTournament { cur ->
             if (round > 0 && cur.cut.round > 0 && round != cur.cut.round) return@updateTournament cur
             cur.copy(
@@ -2239,7 +2300,7 @@ class SocketService(
                     autoDrawnUsers = emptySet(),
                     deckCount = (cur.cut.deckCount - draws.size).coerceAtLeast(0),
                     redraw = obj.optBoolean("redraw", false),
-                    closesAtElapsedMs = nextInMs?.let { SystemClock.elapsedRealtime() + it },
+                    closesAtElapsedMs = nextInMs?.let { nowElapsedMs() + it },
                 ),
             )
         }
@@ -2250,7 +2311,7 @@ class SocketService(
         val participants = obj.optJSONArray("participants")?.let { a -> (0 until a.length()).map { a.optString(it, "") } } ?: emptyList()
         val rounds = obj.optInt("rounds", 1)
         val isMe = winner.equals(store.auth.value.username, ignoreCase = true)
-        sound.play(if (isMe) com.babonline.android.platform.SoundKind.GAME_WON else com.babonline.android.platform.SoundKind.GAME_END, 1.0f)
+        sound?.play(if (isMe) com.babonline.android.platform.SoundKind.GAME_WON else com.babonline.android.platform.SoundKind.GAME_END, 1.0f)
         store.updateTournament { cur ->
             val elimRounds = cur.cut.eliminatedRounds.toMutableMap()
             for (u in cur.cut.alive) {
@@ -2434,11 +2495,12 @@ class SocketService(
 
     // ---------- C2S Emitters ----------
 
-    fun emit(event: String, payload: JSONObject? = null) {
-        val s = socket ?: return
+    fun emit(event: String, payload: JSONObject? = null): Boolean {
+        val s = socket ?: return false
         // Never buffer offline emits into socket.io-client-java's sendBuffer ahead of clientHello/restoreSession.
-        if (!s.connected()) return
+        if (!s.connected()) return false
         if (payload != null) s.emit(event, payload) else s.emit(event)
+        return true
     }
 
     fun signIn(username: String, password: String) {
@@ -2470,7 +2532,7 @@ class SocketService(
     fun signOut() {
         credentials.clearSessionToken(keepUsername = true)
         voice?.forgetSessionOnSignOut()
-        sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
+        sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
         seqGate.reset()
         store.resetForSignOut()
         forceReconnect()
@@ -2544,7 +2606,7 @@ class SocketService(
 
     // Game actions
     fun drawCard(num: Int = (0..53).random()) {
-        haptics.lightImpact()
+        haptics?.lightImpact()
         emit(SocketEvents.Client.DRAW, JSONObject().put("num", num.coerceIn(0, 53)))
     }
 
@@ -2554,7 +2616,7 @@ class SocketService(
         val pos = t.myPosition ?: return
         if (!t.myTurnToBid) return
         val reqId = "bid-${ackCounter.incrementAndGet()}"
-        haptics.mediumImpact()
+        haptics?.mediumImpact()
         store.updateTable {
             it.copy(pending = PendingSubmission(reqId, "bid", bid = bid, dealSeq = t.dealSeq, trickNo = 0))
         }
@@ -2563,7 +2625,10 @@ class SocketService(
             if (numeric != null) put("bid", numeric) else put("bid", bid)
             put("position", pos)
         }
-        emit(SocketEvents.Client.PLAYER_BID, payload)
+        if (!emit(SocketEvents.Client.PLAYER_BID, payload)) {
+            store.updateTable { it.copy(pending = null) }
+            return
+        }
         armActionAckTimeout(reqId)
     }
 
@@ -2573,8 +2638,8 @@ class SocketService(
         val pos = t.myPosition ?: return
         if (!t.myTurnToPlay) return
         val reqId = "play-${ackCounter.incrementAndGet()}"
-        haptics.lightImpact()
-        sound.playLocalCardTap()
+        haptics?.lightImpact()
+        sound?.playLocalCardTap()
         store.updateTable {
             it.copy(pending = PendingSubmission(reqId, "play", card = card, dealSeq = t.dealSeq, trickNo = t.trickNumber))
         }
@@ -2582,7 +2647,10 @@ class SocketService(
             put("card", JSONObject().put("suit", card.suit.wire).put("rank", card.rank.wire))
             put("position", pos)
         }
-        emit(SocketEvents.Client.PLAY_CARD, payload)
+        if (!emit(SocketEvents.Client.PLAY_CARD, payload)) {
+            store.updateTable { it.copy(pending = null) }
+            return
+        }
         armActionAckTimeout(reqId)
     }
 
@@ -2598,13 +2666,18 @@ class SocketService(
                 delay(5_000L)
                 if (store.table.value.pending?.reqId == reqId) {
                     store.updateTable { it.copy(pending = null) }
-                    haptics.error()
+                    haptics?.error()
                 }
             } else {
                 store.updateTable { it.copy(pending = null) }
-                haptics.error()
+                haptics?.error()
             }
         }
+    }
+
+    fun requestLeaveVerificationSnapshot() {
+        store.updateTable { it.copy(leaveOutcomeVerified = false) }
+        emitRequestSnapshot("leave-verify")
     }
 
     fun sendGameChat(message: String) = emit(SocketEvents.Client.CHAT_MESSAGE, JSONObject().put("message", message.trim()))
@@ -2642,9 +2715,9 @@ class SocketService(
         val keptLobby = store.lobby.value
         if (table.tournamentId != null) {
             seqGate.reset()
-            sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
-            haptics.resetTurnCueHistory()
-            voice?.changeRoom()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
+            voice?.changeRoom(sfuTournamentId = table.tournamentId)
             store.updateTable { TableState() }
             store.setScreen(AppScreen.TOURNAMENT_LOBBY)
             emit(SocketEvents.Client.RETURN_TO_TOURNAMENT, JSONObject())
@@ -2653,8 +2726,8 @@ class SocketService(
             enterKeptPlayAgainLobby()
         } else {
             seqGate.reset()
-            sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
-            haptics.resetTurnCueHistory()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
             store.updateTable { TableState() }
             voice?.shutdown()
             store.setScreen(AppScreen.MAIN_ROOM)
@@ -2694,7 +2767,7 @@ class SocketService(
     fun cancelTournament() = emit(SocketEvents.Client.CANCEL_TOURNAMENT, JSONObject())
     fun sendTournamentChat(message: String) = emit(SocketEvents.Client.TOURNAMENT_CHAT, JSONObject().put("message", message.trim()))
     fun cutForABuckDraw(round: Int, slot: Int? = null) {
-        haptics.lightImpact()
+        haptics?.lightImpact()
         emit(
             SocketEvents.Client.CUT_FOR_A_BUCK_DRAW,
             JSONObject().apply {
@@ -2715,29 +2788,53 @@ class SocketService(
     }
     fun fetchOwnProfile(scope: StatsScope = store.profile.value.scope) {
         store.updateProfile { it.copy(ownProfileLoading = true) }
-        emit(SocketEvents.Client.GET_PROFILE, JSONObject().put("scope", scope.wire))
+        if (!emit(SocketEvents.Client.GET_PROFILE, JSONObject().put("scope", scope.wire))) {
+            store.updateProfile { it.copy(ownProfileLoading = false) }
+        }
     }
     fun fetchPlayerProfile(username: String, scope: StatsScope = store.profile.value.scope) {
-        store.updateProfile {
-            it.copy(viewedProfileUsername = username, viewedProfileLoading = true, viewedProfileError = null)
+        store.updateProfile { cur ->
+            val keepCurrent = cur.viewedProfile?.username.equals(username, ignoreCase = true)
+            cur.copy(
+                viewedProfileUsername = username,
+                viewedProfile = if (keepCurrent) cur.viewedProfile else null,
+                viewedProfileLoading = true,
+                viewedProfileError = null,
+            )
         }
-        emit(SocketEvents.Client.GET_PLAYER_PROFILE, JSONObject().put("username", username).put("scope", scope.wire))
+        if (!emit(SocketEvents.Client.GET_PLAYER_PROFILE, JSONObject().put("username", username).put("scope", scope.wire))) {
+            store.updateProfile {
+                it.copy(viewedProfileLoading = false, viewedProfileError = "Not connected. Reconnecting…")
+            }
+        }
     }
     fun fetchLeaderboard(scope: StatsScope = store.profile.value.scope) {
         store.updateProfile { it.copy(leaderboardLoading = true, leaderboardError = null, leaderboardRateLimited = false) }
-        emit(SocketEvents.Client.GET_LEADERBOARD, JSONObject().put("scope", scope.wire))
+        if (!emit(SocketEvents.Client.GET_LEADERBOARD, JSONObject().put("scope", scope.wire))) {
+            store.updateProfile {
+                it.copy(leaderboardLoading = false, leaderboardError = "Not connected. Reconnecting…")
+            }
+        }
     }
     fun fetchRecords(scope: StatsScope = store.profile.value.scope) {
         store.updateProfile { it.copy(recordsLoading = true, recordsError = null, recordsRateLimited = false) }
-        emit(SocketEvents.Client.GET_RECORDS, JSONObject().put("scope", scope.wire))
+        if (!emit(SocketEvents.Client.GET_RECORDS, JSONObject().put("scope", scope.wire))) {
+            store.updateProfile {
+                it.copy(recordsLoading = false, recordsError = "Not connected. Reconnecting…")
+            }
+        }
     }
     fun updateStockAvatar(pic: Int) {
         store.updateProfile { it.copy(picSaving = true, picNotice = null) }
-        emit(SocketEvents.Client.UPDATE_PROFILE_PIC, JSONObject().put("profilePic", pic.coerceIn(1, 82)))
+        if (!emit(SocketEvents.Client.UPDATE_PROFILE_PIC, JSONObject().put("profilePic", pic.coerceIn(1, 82)))) {
+            store.updateProfile { it.copy(picSaving = false, picNotice = "Not connected. Please try again.") }
+        }
     }
     fun uploadCustomAvatar(dataUrl: String) {
         store.updateProfile { it.copy(picSaving = true, picNotice = null) }
-        emit(SocketEvents.Client.UPLOAD_PROFILE_PIC, JSONObject().put("imageData", dataUrl))
+        if (!emit(SocketEvents.Client.UPLOAD_PROFILE_PIC, JSONObject().put("imageData", dataUrl))) {
+            store.updateProfile { it.copy(picSaving = false, picNotice = "Not connected. Please try again.") }
+        }
     }
     fun searchPlayers(query: String) {
         searchDebounceJob?.cancel()

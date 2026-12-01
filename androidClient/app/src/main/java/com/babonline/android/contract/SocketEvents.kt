@@ -266,7 +266,9 @@ object SocketEvents {
     )
 
     /**
-     * Capabilities supported by the Android client (matches all current iOS caps including `sfuVoice`).
+     * Capabilities advertised by the Android client.
+     * Note: `sfuVoice` is intentionally omitted until `SfuVoice` has been verified live between
+     * two physical devices against a `VOICE_SFU=tournament` server.
      */
     val CLIENT_CAPS: List<String> = listOf(
         "avatarUrl",
@@ -282,7 +284,6 @@ object SocketEvents {
         "cutForABuck",
         "getYourBid",
         "rotatePartners",
-        "sfuVoice",
     )
 
     fun buildClientHelloPayload(

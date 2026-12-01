@@ -1,7 +1,7 @@
 package com.babonline.android.network
 
 import com.babonline.android.BuildConfig
-import com.babonline.android.platform.CredentialStore
+import com.babonline.android.platform.CredentialStorage
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Captures uncaught exceptions synchronously via `commit()` and reports on next launch.
  */
 class ErrorReporter(
-    private val credentialStore: CredentialStore,
+    private val credentialStore: CredentialStorage,
     private val emitError: (JSONObject) -> Unit,
     private val isConnected: () -> Boolean,
 ) {

@@ -19,12 +19,15 @@ class RestartNoticeTracker {
     var place: Place? = null
         private set
     private var atElapsedMs: Long? = null
+    /** True from `serverShutdown` until the socket actually reconnects on a new connection. */
+    private var awaitingReconnect: Boolean = false
 
     val isPending: Boolean get() = place != null
 
     fun shutdown(place: Place?, nowElapsedMs: Long) {
         val existingPlace = this.place
         val existingAt = this.atElapsedMs
+        awaitingReconnect = true
         if (existingPlace != null && existingAt != null &&
             (nowElapsedMs - existingAt) in 0L until WINDOW_MS &&
             (place == null || place == existingPlace)
@@ -34,6 +37,10 @@ class RestartNoticeTracker {
         }
         this.place = place
         this.atElapsedMs = if (place == null) null else nowElapsedMs
+    }
+
+    fun onReconnected() {
+        awaitingReconnect = false
     }
 
     fun lost(nowElapsedMs: Long): String? {
@@ -46,13 +53,19 @@ class RestartNoticeTracker {
         return message(p)
     }
 
+    /**
+     * Clears the pending notice only after a reconnect has occurred, so ordinary
+     * traffic from the dying server before disconnect cannot cancel it (`state-5`).
+     */
     fun survived() {
+        if (awaitingReconnect) return
         clear()
     }
 
     private fun clear() {
         place = null
         atElapsedMs = null
+        awaitingReconnect = false
     }
 
     companion object {
@@ -82,7 +95,7 @@ class RestartNoticeTracker {
             AppScreen.GAME_LOBBY -> Place.LOBBY
             AppScreen.TOURNAMENT_LOBBY -> if (tournamentComplete) null else Place.TOURNAMENT
             AppScreen.GAME -> {
-                val finished = phase == GamePhase.ENDED || phase == GamePhase.WAITING
+                val finished = phase == GamePhase.ENDED
                 if (isPureSpectator) {
                     if (finished) null else Place.SPECTATING
                 } else if (finished) {

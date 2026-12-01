@@ -18,25 +18,48 @@ data class StoredCredentials(
     val sessionToken: String,
 )
 
+interface CredentialStorage {
+    fun loadCredentials(): StoredCredentials?
+    fun loadSavedUsername(): String?
+    fun saveCredentials(username: String, sessionToken: String)
+    fun clearSessionToken(keepUsername: Boolean = true)
+    fun loadStatsScope(): StatsScope
+    fun saveStatsScope(scope: StatsScope)
+    fun savePendingCrashReport(report: String?)
+    fun loadPendingCrashReport(): String?
+}
+
 /**
  * Stores BAB Online session credentials encrypted with Android Keystore AES-256-GCM,
  * plus device-local UI/audio preferences.
- * Never persists unencrypted session tokens if Keystore encryption is unavailable.
+ * Never persists unencrypted session tokens to disk if Keystore encryption is unavailable;
+ * keeps an in-memory copy for the current process lifetime so mid-session reconnects still restore.
  */
-class CredentialStore(context: Context) {
+class CredentialStore(context: Context) : CredentialStorage {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("bab_online_prefs", Context.MODE_PRIVATE)
+    @Volatile
+    private var inMemoryCredentials: StoredCredentials? = null
 
-    fun loadCredentials(): StoredCredentials? {
-        val username = prefs.getString(KEY_USERNAME, null)?.takeIf { it.isNotBlank() } ?: return null
-        val encToken = prefs.getString(KEY_TOKEN_ENC, null) ?: return null
-        val token = decrypt(encToken) ?: return null
-        return StoredCredentials(username = username, sessionToken = token)
+    override fun loadCredentials(): StoredCredentials? {
+        val username = prefs.getString(KEY_USERNAME, null)?.takeIf { it.isNotBlank() }
+        val encToken = prefs.getString(KEY_TOKEN_ENC, null)
+        if (username != null && encToken != null) {
+            val token = decrypt(encToken)
+            if (token != null) {
+                val creds = StoredCredentials(username = username, sessionToken = token)
+                inMemoryCredentials = creds
+                return creds
+            }
+        }
+        return inMemoryCredentials
     }
 
-    fun loadSavedUsername(): String? = prefs.getString(KEY_USERNAME, null)
+    override fun loadSavedUsername(): String? =
+        prefs.getString(KEY_USERNAME, null) ?: inMemoryCredentials?.username
 
-    fun saveCredentials(username: String, sessionToken: String) {
+    override fun saveCredentials(username: String, sessionToken: String) {
+        inMemoryCredentials = StoredCredentials(username = username, sessionToken = sessionToken)
         val enc = encrypt(sessionToken)
         val editor = prefs.edit().putString(KEY_USERNAME, username)
         if (enc != null) {
@@ -47,7 +70,8 @@ class CredentialStore(context: Context) {
         editor.apply()
     }
 
-    fun clearSessionToken(keepUsername: Boolean = true) {
+    override fun clearSessionToken(keepUsername: Boolean) {
+        inMemoryCredentials = null
         val editor = prefs.edit().remove(KEY_TOKEN_ENC)
         if (!keepUsername) editor.remove(KEY_USERNAME)
         editor.apply()
@@ -62,15 +86,15 @@ class CredentialStore(context: Context) {
     fun loadVibrateOnTurn(): Boolean = prefs.getBoolean(KEY_VIBRATE_TURN, true)
     fun saveVibrateOnTurn(enabled: Boolean) = prefs.edit().putBoolean(KEY_VIBRATE_TURN, enabled).apply()
 
-    fun loadStatsScope(): StatsScope = StatsScope.fromWire(prefs.getString(KEY_STATS_SCOPE, null))
-    fun saveStatsScope(scope: StatsScope) = prefs.edit().putString(KEY_STATS_SCOPE, scope.wire).apply()
+    override fun loadStatsScope(): StatsScope = StatsScope.fromWire(prefs.getString(KEY_STATS_SCOPE, null))
+    override fun saveStatsScope(scope: StatsScope) = prefs.edit().putString(KEY_STATS_SCOPE, scope.wire).apply()
 
     /**
      * Uses synchronous `commit()` when saving a crash report because the process is about
      * to terminate immediately after the uncaught-exception handler returns.
      */
     @SuppressLint("ApplySharedPref")
-    fun savePendingCrashReport(report: String?) {
+    override fun savePendingCrashReport(report: String?) {
         val editor = if (report == null) {
             prefs.edit().remove(KEY_PENDING_CRASH)
         } else {
@@ -79,7 +103,7 @@ class CredentialStore(context: Context) {
         if (report != null) editor.commit() else editor.apply()
     }
 
-    fun loadPendingCrashReport(): String? = prefs.getString(KEY_PENDING_CRASH, null)
+    override fun loadPendingCrashReport(): String? = prefs.getString(KEY_PENDING_CRASH, null)
 
     private fun getOrCreateKey(): SecretKey? = runCatching {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }

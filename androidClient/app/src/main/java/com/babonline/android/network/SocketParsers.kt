@@ -413,19 +413,33 @@ object SocketParsers {
             }
         }
 
-        val lastRevealObj = cutObj.optJSONObject("lastReveal")
-        val revealedDraws = lastRevealObj?.optJSONArray("draws")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val d = arr.optJSONObject(i) ?: return@mapNotNull null
-                val card = parseCard(d.optJSONObject("card")) ?: return@mapNotNull null
-                CutDrawReveal(d.optString("username", ""), d.optInt("slot", 0), card)
-            }
-        } ?: emptyList()
-        val elimThisRound = lastRevealObj?.let { optStringList(it, "eliminated").toSet() } ?: emptySet()
-        val redraw = lastRevealObj?.optBoolean("redraw", false) ?: false
-
         val winner = cutObj.optString("winner", "").takeIf { it.isNotEmpty() && !cutObj.isNull("winner") }
         val finalStage = if (winner != null) CutStage.WINNER else stage
+        // During DRAWING (round >= 2), lastReveal belongs to the previous round and must not
+        // mask current-round face-down backs or "Drew card" / "Waiting…" status (`state-3`).
+        val showLastRevealAsCurrent = finalStage == CutStage.REVEAL || finalStage == CutStage.WINNER
+        val lastRevealObj = cutObj.optJSONObject("lastReveal")
+        val revealedDraws = if (showLastRevealAsCurrent) {
+            lastRevealObj?.optJSONArray("draws")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val card = parseCard(d.optJSONObject("card")) ?: return@mapNotNull null
+                    CutDrawReveal(d.optString("username", ""), d.optInt("slot", 0), card)
+                }
+            } ?: emptyList()
+        } else {
+            emptyList()
+        }
+        val elimThisRound = if (showLastRevealAsCurrent) {
+            lastRevealObj?.let { optStringList(it, "eliminated").toSet() } ?: emptySet()
+        } else {
+            emptySet()
+        }
+        val redraw = if (showLastRevealAsCurrent) {
+            lastRevealObj?.optBoolean("redraw", false) ?: false
+        } else {
+            false
+        }
         val people = if (participants.isNotEmpty()) participants.size else candidates.size
         val defaultDeck = 54 * maxOf(1, (people + 53) / 54)
 
