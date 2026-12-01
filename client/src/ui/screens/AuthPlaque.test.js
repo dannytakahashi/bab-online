@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createSignInScreen, SPLASH_PHRASES } from './SignIn.js';
 import { createRegisterScreen } from './Register.js';
-import { createAuthPlaque, measureEms } from './AuthPlaque.js';
+import { createAuthPlaque, measureEms, PLAQUE_FONT } from './AuthPlaque.js';
 import { PLAQUE_HEIGHT, FRAME, ANCHOR, SPLASH_FONT } from './splashFit.js';
 import { CLIENT_ROOT, readClientFile } from '../../testing/files.js';
 
@@ -100,7 +100,8 @@ describe('the logo plaque', () => {
     const ctx = { measureText: vi.fn(() => ({ width: 73 })) };
     const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
     expect(measureEms('out of boolats!')).toBe(7.3);
-    expect(ctx.font).toMatch(/^italic 700 10px -apple-system/);
+    expect(ctx.font).toBe(`italic 700 10px ${PLAQUE_FONT}`);
+    expect(rule('.auth-splash')).toContain(`font-family: ${PLAQUE_FONT};`);
     spy.mockReturnValue(null);
     expect(measureEms('heartless!')).toBeCloseTo(5.5, 5);
   });

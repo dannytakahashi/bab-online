@@ -3319,6 +3319,7 @@ button.ready-mark:focus-visible {
     translate: -50% -50%;
     color: var(--felt-base);
     font-size: calc(4.64cqw * var(--splash-scale, 1));
+    font-family: Georgia, "Times New Roman", serif;
     font-style: italic;
     font-weight: var(--weight-bold);
     line-height: 1;

@@ -4,25 +4,28 @@
  * from the plaque's width (styles/screens.css), so it scales as a whole.
  */
 import { el } from '../kit/index.js';
-import { FONT_UI, WEIGHT } from '../tokens.js';
+import { WEIGHT } from '../tokens.js';
 import { fitSplash } from './splashFit.js';
 // hashed by the build, so a new drawing is never held back by a cached one
 import lettersUrl from '../../../assets/logo-letters.svg?url';
 import jokersUrl from '../../../assets/logo-jokers.png?url';
+
+/** The plaque's printed face (screens.css `.auth-splash`, `.auth-plaque__suit`). */
+export const PLAQUE_FONT = 'Georgia, "Times New Roman", serif';
 
 // U+FE0E: text, never emoji
 const SUITS = [['♠︎', 'tl'], ['♥︎', 'tr'], ['♦︎', 'bl'], ['♣︎', 'br']];
 
 /**
  * A phrase's width in ems, as the splash draws it. Measured at about the
- * smallest size it is drawn at: system fonts space small text wider, so one
+ * smallest size it is drawn at (fonts may space small text wider), so one
  * fit holds at every plaque width.
  */
 export function measureEms(text) {
   const size = 10;
   const ctx = globalThis.CanvasRenderingContext2D ? document.createElement('canvas').getContext('2d') : null;
   if (!ctx) return text.length * 0.55;
-  ctx.font = `italic ${WEIGHT.bold} ${size}px ${FONT_UI}`;
+  ctx.font = `italic ${WEIGHT.bold} ${size}px ${PLAQUE_FONT}`;
   return ctx.measureText(text).width / size;
 }
 
