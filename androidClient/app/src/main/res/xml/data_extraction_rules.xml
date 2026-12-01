@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Excludes Keystore-bound credentials and update-gate state from cloud backup and Android 12+ D2D transfers. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="bab_online_prefs.xml" />
+        <exclude domain="sharedpref" path="bab_online_update_gate_prefs.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="bab_online_prefs.xml" />
+        <exclude domain="sharedpref" path="bab_online_update_gate_prefs.xml" />
+    </device-transfer>
+</data-extraction-rules>
