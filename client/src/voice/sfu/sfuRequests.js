@@ -99,21 +99,27 @@ export function createSfuRequester({
 /**
  * One serial queue (a session's: Cloudflare wants every mutation of a
  * session serialized, and so does a PeerConnection's negotiation). `drop`
- * ends it: work not started never runs (it resolves `superseded`), and the
- * job running now sees `dropped` true after each await.
+ * ends it: every run still open resolves {superseded: true} NOW. Work not
+ * started never runs; the job running now is abandoned, not waited for: the
+ * session's close makes a WebRTC promise it waits in never settle
+ * (pcLife.js), and a reply it waits for may be 12 s away. Should it go on
+ * later it sees `dropped` true after each await, and its result or error is
+ * ignored.
  */
 export class SerialQueue {
   constructor() {
     this._tail = Promise.resolve();
     this.dropped = false;
     this.pending = 0;
+    this._open = new Set(); // what settles each run not finished yet
   }
 
   /**
    * @param {() => Promise<any>} job
-   * @returns {Promise<any>} the job's result, or {superseded: true} when dropped first
+   * @returns {Promise<any>} the job's result, or {superseded: true} when dropped first (at once)
    */
   run(job) {
+    if (this.dropped) return Promise.resolve({ superseded: true });
     this.pending++;
     const out = this._tail.then(async () => {
       this.pending--;
@@ -121,10 +127,20 @@ export class SerialQueue {
       return job();
     });
     this._tail = out.catch(() => {});
-    return out;
+    return new Promise((resolve, reject) => {
+      const abandon = () => resolve({ superseded: true });
+      this._open.add(abandon);
+      out.then(
+        (v) => { this._open.delete(abandon); resolve(v); },
+        (err) => { this._open.delete(abandon); reject(err); },
+      );
+    });
   }
 
   drop() {
     this.dropped = true;
+    const open = [...this._open];
+    this._open.clear();
+    for (const abandon of open) abandon();
   }
 }

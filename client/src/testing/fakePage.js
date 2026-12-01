@@ -159,6 +159,7 @@ export function createFakeVoice() {
     toggleSelfMute: vi.fn(function toggleSelfMute() { return this.setMuted(this.micRequestInFlight ? !this.selfMuted : !this.isMuted()); }),
     connectToPeer: vi.fn(),
     removePeer: vi.fn(),
+    closeMeshCalls: vi.fn(),
     handleOffer: vi.fn(),
     handleAnswer: vi.fn(),
     handleIceCandidate: vi.fn(),
@@ -178,10 +179,12 @@ export function createFakeVoice() {
 /**
  * The SFU room as the page sees it (voice/sfu/SfuTransport.js's page-facing
  * part): the mode an sfuRoster or a mesh event decides, the roster's status
- * and members, the change callbacks. No PeerConnection.
+ * and members, the change callbacks; a roster off the tournament lobby screen
+ * (enterRoom .. exitRoom) is not used. No PeerConnection.
  */
 export function createFakeSfu() {
   const sfu = {
+    here: false,
     mode: null,
     status: null,
     cap: null,
@@ -192,15 +195,17 @@ export function createFakeSfu() {
     notify() { sfu.callbacks.forEach((cb) => cb()); },
     hasCompany: vi.fn(() => sfu.mode === 'sfu' && sfu.status === 'admitted' && sfu.roster.size > 0),
     members: vi.fn(() => [...sfu.roster.keys()].map((username) => ({ username, state: 'live' }))),
-    enterRoom: vi.fn(() => { sfu.mode = null; sfu.notify(); }),
-    exitRoom: vi.fn(() => { sfu.mode = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
+    enterRoom: vi.fn(() => { sfu.here = true; sfu.mode = null; sfu.notify(); }),
+    exitRoom: vi.fn(() => { sfu.here = false; sfu.mode = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
     onMeshEvent: vi.fn(() => { sfu.meshEvents++; sfu.mode = 'mesh'; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
     onRoster: vi.fn((d) => {
+      if (!sfu.here) return false;
       sfu.mode = 'sfu';
       sfu.status = d.status;
       sfu.cap = d.cap ?? null;
       sfu.roster = new Map((d.members || []).map((m) => [m.username, m]));
       sfu.notify();
+      return d.status !== 'out';
     }),
     onMember: vi.fn((d) => {
       if (sfu.mode !== 'sfu' || sfu.status !== 'admitted') return;
