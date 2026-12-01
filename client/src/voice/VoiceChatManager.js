@@ -226,6 +226,8 @@ export class VoiceChatManager {
 
     // Bumped by shutdown: an initialize still awaiting stops when it changes
     this._generation = 0;
+    // Bumped by closeMeshCalls: a mesh call still being looked up is not made
+    this._meshGeneration = 0;
     // Unmutes waiting for the microphone prompt (micRequestInFlight)
     this._micRequests = 0;
     // The microphone picked in the gear menu on this page: {deviceId,
@@ -795,9 +797,11 @@ export class VoiceChatManager {
     // (a re-offer or restart of a call is no announcement of the player)
     if (!again) this._noteLatest(username, socketId);
     if (this._otherCallOf(username, socketId)) {
+      const mesh = this._meshGeneration;
       if (await this._adoptCall(username, socketId, { verify: true })) return;
-      // answered meanwhile (the player's own offer), or stopped
-      if (!this.active || this.peers.has(socketId)) return;
+      // answered meanwhile (the player's own offer), stopped, or the room
+      // is an SFU room now
+      if (!this.active || this.peers.has(socketId) || mesh !== this._meshGeneration) return;
     }
     console.log('[Voice] connectToPeer', socketId, username);
 
@@ -1170,6 +1174,28 @@ export class VoiceChatManager {
     this._pendingOffers = this._pendingOffers.filter((o) => o.fromSocketId !== socketId);
     this._pendingCandidates.delete(socketId);
     this._closePeer(socketId);
+  }
+
+  /**
+   * The tournament lobby's room is an SFU room (its sfuRoster came): every
+   * mesh call of this page ends, with whatever was buffered for one. A
+   * deploy that turns VOICE_SFU on keeps the lobby's calls up (nothing told
+   * either end to close them), and each web pair would hear the other twice.
+   * My mute and volume of each person carry to their SFU row. Never called
+   * at a table (handlers/voiceHandlers.js).
+   */
+  closeMeshCalls() {
+    this._meshGeneration++;
+    this._pendingPeers = [];
+    this._pendingOffers = [];
+    this._pendingCandidates = new Map();
+    this._reofferPending.clear();
+    this._latestId.clear();
+    if (this.peers.size > 0) console.log('[Voice] SFU room: closing', this.peers.size, 'mesh calls');
+    for (const [socketId, peer] of [...this.peers]) {
+      if (peer.username && peer.username !== 'Unknown') this._carryPeerSettings(socketId, sfuPeerId(peer.username));
+      this._closePeer(socketId);
+    }
   }
 
   /**
@@ -1548,6 +1574,8 @@ export class VoiceChatManager {
           await audioSender.replaceTrack(newTrack);
         }
       }
+      // An SFU room's published sender too
+      await this.sfu.replaceMicTrack(newTrack);
     } catch (err) {
       // Rollback: stop the new stream and leave old one intact
       console.warn('[Voice] replaceTrack failed, rolling back:', err.message);
@@ -1555,8 +1583,6 @@ export class VoiceChatManager {
       throw err;
     }
 
-    // An SFU room's published sender too
-    await this.sfu.replaceMicTrack(newTrack);
     if (over()) return;
 
     // All replacements succeeded — now safe to stop old tracks

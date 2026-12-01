@@ -33,7 +33,10 @@ export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoiceP
   // docs/claude/voice.md "SFU voice, web"): an sfuRoster makes the room an
   // SFU room (step 1), sfuMember upserts it, sfuReply answers a request
   socketManager.on(SERVER_EVENTS.SFU_ROSTER, (data) => {
-    voiceManager.sfu?.onRoster(data);
+    // The lobby room is an SFU room: the page's mesh calls of it, if any,
+    // end (a deploy that turned the flag on keeps the calls of a live
+    // lobby). Never a table's: off the lobby screen onRoster says false
+    if (voiceManager.sfu?.onRoster(data)) voiceManager.closeMeshCalls?.();
   });
   socketManager.on(SERVER_EVENTS.SFU_MEMBER, (data) => {
     voiceManager.sfu?.onMember(data);

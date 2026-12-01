@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  SfuTransport, PULL_BATCH, PULL_RETRY_MAX, PULL_SLOW_RETRY_MS, BOOT_HOLD_MS, BUSY_STUCK_MS, ICE_RESTART_MAX_AWAY_MS, STALL_COOLDOWN_MS, CONNECT_TIMEOUT_MS, classifyError,
+  SfuTransport, PULL_BATCH, PULL_RETRY_MAX, PULL_SLOW_RETRY_MS, BOOT_HOLD_MS, BUSY_STUCK_MS, ICE_RESTART_MAX_AWAY_MS, STALL_COOLDOWN_MS, CONNECT_TIMEOUT_MS, bundleTagOf, classifyError,
 } from './SfuTransport.js';
 import { REPLY_TIMEOUT_MS } from './sfuRequests.js';
 import { FakeSfuPC, createFakeSfuServer } from '../../testing/fakeSfu.js';
@@ -30,6 +30,7 @@ function setup({ mic = null, socketId = 'sock-1' } = {}) {
     log: () => {},
   });
   server.transport = t;
+  t.enterRoom(); // the tournament lobby screen
   return { t, server, audio, win, state, pc: () => t.session?.pc };
 }
 
@@ -321,27 +322,27 @@ describe('step 6: close', () => {
     t.start();
     t.onRoster(server.roster([A, B]));
     await settle();
-    const aliceMid = t.session.pulls.get('alice').mid;
-    t.onMember(server.member('left', A, { rev: 2 }));
-    expect(audio.remove).toHaveBeenCalledWith('alice');
+    const bobMid = t.session.pulls.get('bob').mid;
+    t.onMember(server.member('left', B, { rev: 2 }));
+    expect(audio.remove).toHaveBeenCalledWith('bob');
     await settle();
     const close = server.last('sfuClose');
-    expect(close.data).toMatchObject({ mids: [aliceMid] });
+    expect(close.data).toMatchObject({ mids: [bobMid] });
     expect(close.data.offer.type).toBe('offer');
     expect(close.data.force).toBeUndefined();
-    expect(pc().transceivers.find((x) => x.mid === aliceMid).stopped).toBe(true);
+    expect(pc().transceivers.find((x) => x.mid === bobMid).stopped).toBe(true);
     expect(pc().log.at(-1)).toEqual(['setRemote', 'answer']);
-    expect(t.session.pulls.has('alice')).toBe(false);
-    expect(t.session.pulls.has('bob')).toBe(true);
+    expect(t.session.pulls.has('bob')).toBe(false);
+    expect(t.session.pulls.has('alice')).toBe(true);
   });
 
   it('a failed negotiated close rolls back and closes by force', async () => {
     const { t, server, pc } = setup();
     t.start();
-    t.onRoster(server.roster([A]));
+    t.onRoster(server.roster([A, B]));
     await settle();
     server.fail('sfuClose', 'cloudflare_error');
-    t.onMember(server.member('left', A, { rev: 2 }));
+    t.onMember(server.member('left', B, { rev: 2 }));
     await settle();
     const closes = server.sent('sfuClose');
     expect(closes).toHaveLength(2);
@@ -1082,5 +1083,334 @@ describe('review of #434', () => {
       t.stop();
       FakeSfuPC.reset();
     }
+  });
+});
+
+describe('the BUNDLE-tag m-section (step 6; live 2026-11-30: deaf and mute when its publisher left)', () => {
+  const ALL = [A, B, { username: 'dan', sessionId: 'sd', trackName: 'mic' }];
+
+  /** A muted listener: its first m-section is a pull (alice's). Media flows on every pull while the transport lives. */
+  async function listener({ mic = null, members = ALL } = {}) {
+    const env = setup({ mic });
+    env.t.start();
+    env.t.onRoster(env.server.roster(members));
+    await settle();
+    env.pc().setState('connected');
+    await settle();
+    const flow = setInterval(() => {
+      const pc = env.t.session?.pc;
+      for (const p of env.t.session?.pulls.values() || []) if (p.mid) pc.bytes[p.mid] = (pc.bytes[p.mid] || 0) + 100;
+    }, 100);
+    return { ...env, flow };
+  }
+
+  it('its publisher leaves: closed by force with the m-section kept; the session, its transport and the others go on', async () => {
+    const { t, server, audio, pc, flow } = await listener();
+    const s = t.session;
+    const tag = s.pulls.get('alice').mid;
+    expect(bundleTagOf(pc().localDescription)).toBe(tag);
+    t.onMember(server.member('left', A, { rev: 2 }));
+    expect(audio.remove).toHaveBeenCalledWith('alice');
+    await settle();
+    expect(server.sent('sfuClose').map((r) => r.data)).toEqual([{ requestId: expect.any(String), sessionId: s.sessionId, mids: [tag], force: true }]);
+    expect(pc().transceivers.find((x) => x.mid === tag).stopped).toBe(false);
+    expect(pc().connectionState).toBe('connected');
+    expect(s.pulls.has('alice')).toBe(false);
+    expect(s.byMid.has(tag)).toBe(false);
+    expect(s.closeBacklog).toEqual([]);
+    // the others still flow, nothing recovers
+    const before = t.pulledBytes().bob;
+    await settle(5000);
+    expect(t.pulledBytes().bob).toBeGreaterThan(before);
+    expect(t.session).toBe(s);
+    expect(t.stats.stalls).toBe(0);
+    clearInterval(flow);
+  });
+
+  it('several leave at once: the tag by force, the rest negotiated; the last one too', async () => {
+    const { t, server, pc, flow } = await listener();
+    const mids = ALL.map((m) => t.session.pulls.get(m.username).mid);
+    t.onMember(server.member('left', A, { rev: 2 }));
+    t.onMember(server.member('left', B, { rev: 3 }));
+    await settle();
+    const closes = server.sent('sfuClose').map((r) => r.data);
+    expect(closes.filter((d) => d.force).map((d) => d.mids)).toEqual([[mids[0]]]);
+    expect(closes.filter((d) => !d.force).flatMap((d) => d.mids)).toEqual([mids[1]]);
+    t.onRoster(server.roster([], { rev: 4, self: { sessionId: t.session.sessionId, trackName: null, state: 'live' } }));
+    await settle();
+    expect(server.last('sfuClose').data).toMatchObject({ mids: [mids[2]], offer: { type: 'offer' } });
+    expect(pc().connectionState).toBe('connected');
+    expect(t.session.pulls.size).toBe(0);
+    clearInterval(flow);
+  });
+
+  it('the same member comes back: pulled on a new mid, heard; my unmute still pushes on the same session', async () => {
+    const { t, server, audio, state, pc, flow } = await listener();
+    const s = t.session;
+    const tag = s.pulls.get('alice').mid;
+    t.onMember(server.member('left', A, { rev: 2 }));
+    await settle();
+    audio.add.mockClear();
+    t.onMember(server.member('joined', { ...A, sessionId: 'sa2' }, { rev: 3 }));
+    await settle();
+    const p = s.pulls.get('alice');
+    expect(p.mid).not.toBe(tag);
+    expect(s.byMid.get(p.mid)).toBe('alice');
+    expect(p.transceiver.mid).toBe(p.mid);
+    expect(audio.add.mock.calls).toEqual([['alice', p.transceiver.receiver.track, { mid: p.mid }]]);
+    await settle(1000);
+    expect(t.pulledBytes().alice).toBeGreaterThan(0);
+    state.mic = micTrack();
+    t.micReady();
+    await settle();
+    expect(server.sent('sfuPush').map((r) => r.data.sessionId)).toEqual([s.sessionId]);
+    expect(t.session).toBe(s);
+    expect(pc().connectionState).toBe('connected');
+    // it leaves again: a mid of its own now, negotiated
+    t.onMember(server.member('left', { ...A, sessionId: 'sa2' }, { rev: 4 }));
+    await settle();
+    expect(server.last('sfuClose').data).toMatchObject({ mids: [p.mid], offer: { type: 'offer' } });
+    clearInterval(flow);
+  });
+
+  it('should the SFU ever offer the kept mid again, its track is the new member\'s though no ontrack fires', async () => {
+    const { t, server, audio, pc, flow } = await listener();
+    const tag = t.session.pulls.get('alice').mid;
+    const kept = pc().transceivers.find((x) => x.mid === tag);
+    t.onMember(server.member('left', A, { rev: 2 }));
+    await settle();
+    audio.add.mockClear();
+    server.freeMids.push(tag);
+    t.onMember(server.member('joined', { ...A, sessionId: 'sa2' }, { rev: 3 }));
+    await settle();
+    expect(t.session.pulls.get('alice')).toMatchObject({ mid: tag, transceiver: kept });
+    expect(audio.add.mock.calls).toEqual([['alice', kept.receiver.track, { mid: tag }]]);
+    clearInterval(flow);
+  });
+
+  it('SDP stays bounded through churn: one kept m-section, every other mid reused', async () => {
+    const { t, server, pc, flow } = await listener();
+    server.reuseMids = true;
+    const s = t.session;
+    let rev = 1;
+    const at = { alice: 'sa', bob: 'sb', dan: 'sd' };
+    for (let i = 0; i < 30; i++) {
+      for (const username of Object.keys(at)) {
+        t.onMember(server.member('left', { username, sessionId: at[username], trackName: 'mic' }, { rev: ++rev }));
+        // eslint-disable-next-line no-await-in-loop
+        await settle(50);
+        at[username] = `${username}-${i}`;
+        t.onMember(server.member('joined', { username, sessionId: at[username], trackName: 'mic' }, { rev: ++rev }));
+        // eslint-disable-next-line no-await-in-loop
+        await settle(50);
+      }
+    }
+    expect(pc().mLines).toBe(4);
+    expect(t.session).toBe(s);
+    expect([...s.pulls.keys()].sort()).toEqual(['alice', 'bob', 'dan']);
+    expect(server.sent('sfuClose').filter((r) => r.data.force)).toHaveLength(1);
+    expect(server.sent('sfuSession')).toHaveLength(1);
+    clearInterval(flow);
+  });
+
+  it('a publisher first: my own m-section is the tag, so every pull closes negotiated', async () => {
+    const { t, server, pc, flow } = await listener({ mic: micTrack() });
+    expect(bundleTagOf(pc().localDescription)).toBe(t.session.published.mid);
+    t.onMember(server.member('left', A, { rev: 2 }));
+    await settle();
+    expect(server.sent('sfuClose').map((r) => !!r.data.force)).toEqual([false]);
+    expect(pc().connectionState).toBe('connected');
+    clearInterval(flow);
+  });
+
+  it('the tag is the SDP\'s, not the first transceiver: my push refused first, pushed after the pulls', async () => {
+    const { t, server, pc } = setup({ mic: micTrack() });
+    t.start();
+    server.fail('sfuPush', 'busy');
+    server.once('sfuPush', () => ({ ok: false, error: server.err('busy') }));
+    t.onRoster(server.roster([A, B]));
+    await settle();
+    // muted meanwhile: the pulls go first
+    const mic = t._getMicTrack();
+    t._getMicTrack = () => null;
+    await settle(2000);
+    pc().setState('connected');
+    t._getMicTrack = () => mic;
+    server.onceScripts.clear();
+    t.micReady();
+    await settle();
+    expect(t.session.published).toBeTruthy();
+    expect(pc().transceivers[0]).toBe(t.session.pushTx);
+    const tag = t.session.pulls.get('alice').mid;
+    expect(bundleTagOf(pc().localDescription)).toBe(tag);
+    t.onMember(server.member('left', A, { rev: 2 }));
+    await settle();
+    expect(server.last('sfuClose').data).toMatchObject({ mids: [tag], force: true });
+    expect(pc().connectionState).toBe('connected');
+  });
+
+  it('a force close the server could not take goes again (the backlog), never a stop', async () => {
+    const { t, server, pc, flow } = await listener();
+    const tag = t.session.pulls.get('alice').mid;
+    server.fail('sfuClose', 'busy');
+    t.onMember(server.member('left', A, { rev: 2 }));
+    await settle(3000);
+    expect(server.sent('sfuClose').map((r) => [r.data.mids, !!r.data.force])).toEqual([[[tag], true], [[tag], true]]);
+    expect(pc().transceivers.find((x) => x.mid === tag).stopped).toBe(false);
+    clearInterval(flow);
+  });
+});
+
+describe('a transport that went away under the session (connected once, then new / connecting)', () => {
+  async function connected({ mic = null } = {}) {
+    const env = setup({ mic });
+    env.t.start();
+    env.t.onRoster(env.server.roster([A, B]));
+    await settle();
+    env.pc().setState('connected');
+    await settle();
+    return env;
+  }
+
+  it('back to new: 2 s, then a new session (no ICE restart: nothing to restart on), pushed and pulled again', async () => {
+    const { t, server, pc } = await connected({ mic: micTrack() });
+    const s = t.session;
+    pc().setState('connecting');
+    pc().setState('new');
+    await settle(1900);
+    expect(t.session).toBe(s);
+    await settle(200);
+    expect(s.pc.connectionState).toBe('closed');
+    expect(t.session).not.toBe(s);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    expect(server.sent('sfuPush')).toHaveLength(2);
+    expect(server.last('sfuPull').data.tracks).toHaveLength(2);
+    expect(server.last('sfuPull').data.sessionId).toBe(t.session.sessionId);
+  });
+
+  it('new with ICE still saying connected (Chromium\'s order) counts as down', async () => {
+    const { t, pc } = await connected();
+    const s = t.session;
+    pc().connectionState = 'new';
+    pc().onconnectionstatechange();
+    await settle(2100);
+    expect(t.session).not.toBe(s);
+  });
+
+  it('connecting: the 2 s wait, then an ICE restart on the same session; healed meanwhile: nothing', async () => {
+    const { t, server, pc } = await connected({ mic: micTrack() });
+    const s = t.session;
+    pc().setState('connecting');
+    await settle(1000);
+    pc().setState('connected');
+    await settle(3000);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    pc().setState('connecting');
+    await settle(2000);
+    expect(server.sent('sfuIceRestart')).toHaveLength(1);
+    expect(t.session).toBe(s);
+  });
+
+  it('a session still connecting for the first time is not lost', async () => {
+    const { t, server, pc } = setup({ mic: micTrack() });
+    t.start();
+    t.onRoster(server.roster([A]));
+    await settle();
+    const s = t.session;
+    pc().setState('connecting');
+    await settle(3000);
+    expect(t.session).toBe(s);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+  });
+
+  it('the stall detector keeps watching it', async () => {
+    const { t, pc } = await connected();
+    const s = t.session;
+    for (const p of s.pulls.values()) pc().bytes[p.mid] = 100;
+    await settle(600);
+    // no state event at all: only the bytes say it
+    pc().connectionState = 'connecting';
+    pc().iceConnectionState = 'new';
+    await settle(3000);
+    expect(t.stats.stalls).toBe(1);
+    expect(t.session).not.toBe(s);
+  });
+
+  it('the bundle m-section rejected (the SFU\'s answer): a new session at the next sample, whatever the state says', async () => {
+    const { t, server, pc } = await connected({ mic: micTrack() });
+    const s = t.session;
+    s.bundleTx.currentDirection = 'stopped';
+    expect(s.bundleTx.mid).toBe(s.published.mid);
+    expect(pc().connectionState).toBe('connected');
+    await settle(600);
+    expect(t.session).not.toBe(s);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    expect(server.sent('sfuPush')).toHaveLength(2);
+  });
+});
+
+describe('off the tournament lobby screen', () => {
+  it('a roster there (a reconnect on the score screen) is not used: no session, no push of the open mic', async () => {
+    const { t, server } = setup({ mic: micTrack() });
+    t.exitRoom();
+    t.start(); // the table's voice
+    expect(t.onRoster(server.roster([A]))).toBe(false);
+    t.onMember(server.member('joined', B, { rev: 2 }));
+    await settle(5000);
+    expect(server.requests).toEqual([]);
+    expect(t.mode).toBe(null);
+    expect(t.hasCompany()).toBe(false);
+    expect(t.members()).toEqual([]);
+    // back on the lobby: the server sends it again (returnToTournament)
+    t.enterRoom();
+    expect(t.onRoster(server.roster([A, B], { rev: 2 }))).toBe(true);
+    await settle();
+    expect(t.hasCompany()).toBe(true);
+    expect(server.sent('sfuPush')).toHaveLength(1);
+    expect([...t.session.pulls.keys()]).toEqual(['alice', 'bob']);
+  });
+
+  it('a page that never showed the lobby (a reload at the table) is off it', () => {
+    const t = new SfuTransport({ win: null, log: () => {} });
+    expect(t.onRoster(createFakeSfuServer().roster([A]))).toBe(false);
+    expect(t.mode).toBe(null);
+  });
+});
+
+describe('replaceMicTrack', () => {
+  async function published() {
+    const env = setup({ mic: micTrack() });
+    env.t.start();
+    env.t.onRoster(env.server.roster([A]));
+    await settle();
+    return env;
+  }
+
+  it('a refused sender.replaceTrack rejects', async () => {
+    const { t } = await published();
+    const { sender } = t.session.published;
+    const old = sender.track;
+    sender.failReplace = true;
+    await expect(t.replaceMicTrack(micTrack())).rejects.toThrow('replaceTrack refused');
+    expect(sender.track).toBe(old);
+  });
+
+  it('a session replaced meanwhile is no refusal: the new sender takes the track', async () => {
+    const { t } = await published();
+    const track = micTrack();
+    const { sender } = t.session.published;
+    sender.replaceTrack = async () => {
+      t._closeSession(t.session, { leave: false });
+      await settle();
+      throw new Error('InvalidStateError');
+    };
+    await t.replaceMicTrack(track);
+    expect(t.session.published.sender).not.toBe(sender);
+    expect(t.session.published.sender.track).toBe(track);
+  });
+
+  it('nothing published: nothing to do', async () => {
+    const { t } = setup();
+    await t.replaceMicTrack(micTrack());
   });
 });

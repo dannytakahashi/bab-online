@@ -302,6 +302,22 @@ describe('the roster', () => {
         expect(membersTo(ctx, 0, a.id)[0].rev).toBeGreaterThan(ra.rev);
     });
 
+    // The web ignores the roster of a reconnect on a round's score screen
+    // (SfuTransport.onRoster off the lobby screen): the way back must send it
+    test('returnToTournament by a member already in the room sends it the whole roster again', async () => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const [a, b] = ctx.sockets;
+        await joinVoice(ctx, a, { publish: true });
+        const mark = ctx.log.length;
+        tournamentHandlers.returnToTournament(b, ctx.io);
+        expect(since(ctx, mark, 'tournamentJoined').map(to)).toEqual([b.id]);
+        expect(rostersTo(ctx, mark, b.id)).toEqual([expect.objectContaining({
+            status: 'admitted', members: [expect.objectContaining({ username: a.username, trackName: 'mic', state: 'live' })],
+        })]);
+        // nobody else hears of it
+        expect(membersTo(ctx, mark, a.id)).toEqual([]);
+    });
+
     test('session and published reach the others; pull answers the tracks and the SFU offer; renegotiate', async () => {
         const ctx = await tournament(['sfu', 'sfu', 'sfu']);
         const [a, b, c] = ctx.sockets;

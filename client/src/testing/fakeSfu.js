@@ -4,7 +4,11 @@
  * (or as a test scripts it), the socket between them, and a fake
  * RTCPeerConnection that assigns mids, creates a receiving transceiver for
  * each mid an SFU offer names (firing ontrack inside setRemoteDescription,
- * as a browser does) and reports inbound bytes per mid from getStats.
+ * as a browser does) and reports inbound bytes per mid from getStats. As in
+ * a max-bundle browser the first m-section of the BUNDLE group (the tag)
+ * carries the transport of all: an SDP exchange that rejects it (its
+ * transceiver stopped) kills the fake's transport (`dead`: `connecting`,
+ * then `new` for good, no more bytes; live with Cloudflare 2026-11-30).
  */
 import { vi } from 'vitest';
 
@@ -15,7 +19,10 @@ export class FakeSender {
     this.track = track;
     this.params = { encodings: [{}] };
   }
-  async replaceTrack(t) { this.track = t; }
+  async replaceTrack(t) {
+    if (this.failReplace) throw new Error('replaceTrack refused (scripted)');
+    this.track = t;
+  }
   getParameters() { return JSON.parse(JSON.stringify(this.params)); }
   async setParameters(p) { this.params = p; }
 }
@@ -32,6 +39,9 @@ export class FakeSfuPC {
     this.transceivers = [];
     this.nextMid = 0;
     this.bytes = {}; // mid -> inbound bytes (tests move them)
+    this.dead = false; // the bundle's m-section was rejected: no transport
+    this.order = []; // the m-sections' mids
+    this.stableLocal = null; // the last negotiated local description (a rollback goes back to it)
     this.log = []; // what happened, in order
     this.restarts = 0;
     this.offerOpts = [];
@@ -44,6 +54,33 @@ export class FakeSfuPC {
     return tx;
   }
   getTransceivers() { return this.transceivers; }
+  /** The m-sections, in the order they were negotiated (not the transceivers'), and the BUNDLE line (rejected ones are not in it). */
+  sdpBody() {
+    const sections = this.transceivers.filter((x) => x.mid !== null);
+    for (const x of sections) if (!this.order.includes(x.mid)) this.order.push(x.mid);
+    sections.sort((a, b) => this.order.indexOf(a.mid) - this.order.indexOf(b.mid));
+    const live = sections.filter((x) => !x.stopped);
+    const group = live.length ? `\r\na=group:BUNDLE ${live.map((x) => x.mid).join(' ')}` : '';
+    return `${group}${sections.map((x) => `\r\nm=audio ${x.stopped ? 0 : 9}\r\na=mid:${x.mid}`).join('')}`;
+  }
+  /** m-sections in the local description: what "SDP stays bounded" counts. */
+  get mLines() { return (this.localDescription?.sdp.match(/^m=audio/gm) || []).length; }
+  /** An offer / answer exchange completed. */
+  negotiated() {
+    const tag = /a=group:BUNDLE (\S+)/.exec(this.stableLocal?.sdp || '')?.[1] ?? null;
+    let tagRejected = false;
+    for (const tx of this.transceivers) {
+      if (!tx.stopped) continue;
+      tx.currentDirection = 'stopped';
+      if (tx.mid === tag) tagRejected = true;
+    }
+    this.stableLocal = this.localDescription;
+    if (!tagRejected || this.dead) return;
+    this.setState('connecting');
+    this.setState('new');
+    this.dead = true;
+    this.frozen = { ...this.bytes };
+  }
   // the mesh's calls (VoiceChatManager), so one fake serves both transports
   addTrack(track) {
     const sender = new FakeSender(track);
@@ -58,18 +95,23 @@ export class FakeSfuPC {
   async createOffer(opts = {}) {
     this.offerOpts.push(opts);
     for (const tx of this.transceivers) if (tx.mid === null) tx.mid = String(this.nextMid++);
-    return { type: 'offer', sdp: `v=0 offer pc${this.id}${opts.iceRestart ? ' iceRestart' : ''}` };
+    return { type: 'offer', sdp: `v=0 offer pc${this.id}${opts.iceRestart ? ' iceRestart' : ''}${this.sdpBody()}` };
   }
-  async createAnswer() { return { type: 'answer', sdp: `v=0 answer pc${this.id}` }; }
+  async createAnswer() { return { type: 'answer', sdp: `v=0 answer pc${this.id}${this.sdpBody()}` }; }
   async setLocalDescription(d) {
     if (this.signalingState === 'closed') throw new Error('closed');
     this.log.push(['setLocal', d.type]);
     if (d.type === 'rollback') {
       this.signalingState = 'stable';
+      this.localDescription = this.stableLocal;
+      // an m-section never negotiated loses its mid again
+      this.order = [...(this.stableLocal?.sdp || '').matchAll(/a=mid:(\S+)/g)].map((m) => m[1]);
+      for (const tx of this.transceivers) if (!this.order.includes(tx.mid)) tx.mid = null;
       return;
     }
     this.localDescription = d;
     this.signalingState = d.type === 'offer' ? 'have-local-offer' : 'stable';
+    if (d.type === 'answer') this.negotiated();
   }
   async setRemoteDescription(d) {
     if (this.signalingState === 'closed') throw new Error('closed');
@@ -80,11 +122,14 @@ export class FakeSfuPC {
     this.log.push(['setRemote', d.type]);
     this.remoteDescription = d;
     this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable';
+    if (d.type === 'answer') this.negotiated();
     const m = /mids=([0-9,]+)/.exec(d.sdp || '');
     if (d.type === 'offer' && m) {
       for (const mid of m[1].split(',')) {
         let tx = this.transceivers.find((x) => x.mid === mid && !x.stopped);
         if (tx) continue;
+        // a reused mid takes the rejected m-section's place
+        this.transceivers = this.transceivers.filter((x) => x.mid !== mid);
         const track = { kind: 'audio', id: `remote-${this.id}-${mid}-${Math.random().toString(36).slice(2, 6)}` };
         tx = { mid, direction: 'recvonly', sender: new FakeSender(null), receiver: { track }, stopped: false, stop() { this.stopped = true; this.direction = 'stopped'; } };
         this.transceivers.push(tx);
@@ -95,11 +140,12 @@ export class FakeSfuPC {
   restartIce() { this.restarts++; }
   async getStats() {
     const out = new Map();
-    for (const [mid, bytes] of Object.entries(this.bytes)) out.set(`in-${mid}`, { type: 'inbound-rtp', kind: 'audio', mid, bytesReceived: bytes });
+    for (const [mid, bytes] of Object.entries(this.dead ? this.frozen : this.bytes)) out.set(`in-${mid}`, { type: 'inbound-rtp', kind: 'audio', mid, bytesReceived: bytes });
     return out;
   }
   /** Move the connection (both state machines) and fire the handlers. */
   setState(state) {
+    if (this.dead) return;
     this.connectionState = state;
     this.iceConnectionState = state === 'connected' ? 'connected' : state;
     this.onconnectionstatechange?.();
@@ -127,6 +173,8 @@ export function createFakeSfuServer({ socketId = 'sock-1' } = {}) {
     onceScripts: new Map(),
     sessions: 0,
     midSeq: 100,
+    reuseMids: false, // true: as Cloudflare, a pull takes the mid of a NEGOTIATED close (never a forced one's)
+    freeMids: [],
     held: [],
     members: new Map(), // sessionId -> username (who published what, for pull replies)
     transport: null,
@@ -160,12 +208,13 @@ export function createFakeSfuServer({ socketId = 'sock-1' } = {}) {
       case 'sfuPush':
         return { answer: { type: 'answer', sdp: 'v=0 push answer' }, tracks: [{ mid: data.mid, trackName: data.trackName, errorCode: null, errorDescription: null }] };
       case 'sfuPull': {
-        const tracks = data.tracks.map((t) => ({ username: server.members.get(t.sessionId) ?? null, sessionId: t.sessionId, trackName: t.trackName, mid: String(server.midSeq++), errorCode: null, errorDescription: null }));
+        const tracks = data.tracks.map((t) => ({ username: server.members.get(t.sessionId) ?? null, sessionId: t.sessionId, trackName: t.trackName, mid: server.freeMids.shift() ?? String(server.midSeq++), errorCode: null, errorDescription: null }));
         const mids = tracks.map((t) => t.mid).join(',');
         return { requiresImmediateRenegotiation: true, offer: { type: 'offer', sdp: `v=0 sfu offer mids=${mids}` }, tracks };
       }
       case 'sfuRenegotiate': return {};
       case 'sfuClose':
+        if (server.reuseMids && !data.force) server.freeMids.push(...data.mids);
         return { answer: data.force ? null : { type: 'answer', sdp: 'v=0 close answer' }, tracks: data.mids.map((mid) => ({ mid, trackName: null, errorCode: null, errorDescription: null })) };
       case 'sfuIceRestart': return { answer: { type: 'answer', sdp: 'v=0 ice answer' }, tracks: [] };
       case 'sfuResume': return {};

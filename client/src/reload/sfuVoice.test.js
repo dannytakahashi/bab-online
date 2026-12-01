@@ -9,6 +9,7 @@
  *   - no voice alone; the last member leaving stops it after the grace
  *   - waiting in line: "Voice is full (N people)", no voice
  *   - leaving the screen (the main room, a table) ends the SFU room
+ *   - a roster on the score screen (a reconnect there) is not the page's room
  * One page load; every test signs in afresh. The voice manager is the
  * page's fake (testing/fakePage.js: createFakeSfu for its SFU room).
  */
@@ -159,6 +160,63 @@ describe('the tournament lobby as an SFU room', () => {
     socket.fire('gameStart', seatDeal({ gameId: 'g7' }));
     await settle();
     expect(page.voice.connectToPeer).toHaveBeenCalledWith('s-bob', 'bob');
+  });
+});
+
+describe('a reconnect on the score screen (the server puts the player back in the SFU room)', () => {
+  beforeEach(async () => {
+    await signIn('me');
+  });
+
+  it('the page is not in it: the table\'s voice goes on, no mesh call closed; Return enters it with the roster sent again', async () => {
+    socket.fire('tournamentJoined', joined(['me', 'bob', 'cat']));
+    socket.fire('sfuRoster', roster(['bob', 'cat']));
+    await settle();
+    socket.fire('tournamentGameAssignment', { gameId: 'g8', tournamentId: 't1', roundNumber: 1 });
+    socket.fire('sfuRoster', roster([], { status: 'out' }));
+    socket.fire('allPlayersReady', { gameId: 'g8' });
+    socket.fire('startDraw', { start: true });
+    socket.fire('positionUpdate', {
+      gameId: 'g8', positions: [1, 2, 3, 4], sockets: [socket.id, 's-bob', 'bot:x', 'bot:y'],
+      usernames: [{ username: 'me' }, { username: 'bob' }, { username: '🤖x' }, { username: '🤖y' }], pics: [1, 2, 3, 4], isBot: [false, false, true, true],
+    });
+    socket.fire('voicePeerList', { peers: [{ socketId: 's-bob', username: 'bob' }] });
+    socket.fire('createUI', {});
+    socket.fire('gameStart', seatDeal({ gameId: 'g8' }));
+    await settle();
+    expect(page.voice.active).toBe(true);
+    socket.fire('gameEnd', { score: { team1: 300, team2: 120 }, playerStats: {}, tournamentId: 't1' });
+    await settle();
+    expect(page.session.screen).toBe('gameEnd');
+    for (const fn of ['shutdown', 'closeMeshCalls']) page.voice[fn].mockClear();
+    page.voice.sfu.enterRoom.mockClear();
+    // a blip: the restore routes back to the tournament, the page stays on its score screen
+    socket.reconnect(nextSocketId());
+    socket.fire('restoreSessionResponse', { success: true, username: 'me', blockedUsers: [], activeTournamentId: 't1' });
+    await settle();
+    socket.fire('tournamentJoined', joined(['me', 'bob', 'cat']));
+    socket.fire('sfuRoster', roster(['bob', 'cat']));
+    await settle();
+    expect(page.session.screen).toBe('gameEnd');
+    expect(page.voice.sfu.onRoster).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'admitted' }));
+    expect(page.voice.sfu.enterRoom).not.toHaveBeenCalled();
+    expect(page.voice.sfu.mode).not.toBe('sfu');
+    expect(page.voice.closeMeshCalls).not.toHaveBeenCalled();
+    expect(page.voice.shutdown).not.toHaveBeenCalled();
+    // Return to Tournament: the server lists the room to this socket again
+    socket.clearEmits();
+    document.querySelector('#finalScoreOverlay .kit-modal__actions button').click();
+    await settle();
+    expect(socket.emitted('returnToTournament')).toHaveLength(1);
+    page.voice.initialize.mockClear();
+    socket.fire('tournamentJoined', joined(['me', 'bob', 'cat']));
+    socket.fire('sfuRoster', roster(['bob', 'cat']));
+    await settle();
+    expect(page.session.screen).toBe('tournamentLobby');
+    expect(page.voice.sfu.mode).toBe('sfu');
+    expect(page.voice.closeMeshCalls).toHaveBeenCalled();
+    expect(page.voice.initialize).toHaveBeenCalledTimes(1);
+    expect(page.voice.sfu.members().map((m) => m.username)).toEqual(['bob', 'cat']);
   });
 });
 

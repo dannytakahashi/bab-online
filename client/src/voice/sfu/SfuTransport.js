@@ -17,8 +17,9 @@
  * The page decides the mode (main.js, step 1): an sfuRoster after a
  * tournament lobby entry is this transport's room; a mesh event
  * (voicePeerList / voicePeerJoined / tournamentVoiceStatus) means the mesh,
- * and a session still held is closed first (`onMeshEvent`). Audio goes to
- * the VoiceChatManager (`audio.add` / `audio.remove`, one AudioContext for
+ * and a session still held is closed first (`onMeshEvent`). Off that screen
+ * (a table, its score screen) no roster is acted on (`enterRoom` /
+ * `exitRoom`). Audio goes to the VoiceChatManager (`audio.add` / `audio.remove`, one AudioContext for
  * every pull, step 14); the microphone comes from it (`getMicTrack`).
  */
 
@@ -81,6 +82,16 @@ const PULL_RETRY_CODES = new Set(['empty_track_error', 'not_found_track_error'])
 const RETRY_CODES = new Set(['rate_limited', 'busy', 'timeout', 'cloudflare_unreachable', 'server_error', 'client_timeout', 'disconnected']);
 
 const sdpOf = (d) => ({ type: d.type, sdp: d.sdp });
+
+/**
+ * The BUNDLE-tag mid of a description: the first mid of its
+ * `a=group:BUNDLE` line, whose transport carries every m-section
+ * (max-bundle). Null without one.
+ */
+export function bundleTagOf(description) {
+  const m = /^a=group:BUNDLE[ \t]+(\S+)/m.exec(description?.sdp || '');
+  return m ? m[1] : null;
+}
 const pairKey = (username, sessionId, trackName) => `${username}|${sessionId}|${trackName}`;
 
 /**
@@ -125,6 +136,7 @@ export class SfuTransport {
 
     /** null (undecided: no voice event yet on this screen) | 'sfu' | 'mesh'. */
     this.mode = null;
+    this._here = false;        // the page shows the tournament lobby (enterRoom .. exitRoom)
     this._room = this._emptyRoom();
     /** @type {Object|null} the session: see _newSession */
     this.session = null;
@@ -195,6 +207,7 @@ export class SfuTransport {
    * sfuRoster resumes it, a mesh event closes it).
    */
   enterRoom() {
+    this._here = true;
     this.mode = null;
     this._paused = false;
     this._notify();
@@ -203,6 +216,7 @@ export class SfuTransport {
   /** Off the tournament lobby screen (the voice stop ran first): forget the room. */
   exitRoom() {
     if (this.session) this._closeSession(this.session, { leave: true });
+    this._here = false;
     this.mode = null;
     this._room = this._emptyRoom();
     this._holdUntil = 0;
@@ -254,22 +268,48 @@ export class SfuTransport {
     this._kick();
   }
 
-  /** The gear menu switched microphones: the published sender takes the new track. */
+  _micSender() {
+    return this.session?.published?.sender || this.session?.pushTx?.sender || null;
+  }
+
+  /**
+   * The gear menu switched microphones: the published sender takes the new
+   * track. Rejects when it refuses (the caller keeps the old microphone, as
+   * for a mesh call). A session replaced meanwhile is no refusal: the new
+   * one's sender, if it has one already, takes the track instead.
+   */
   async replaceMicTrack(track) {
-    const sender = this.session?.published?.sender || this.session?.pushTx?.sender;
-    if (!sender) return;
-    try {
-      await sender.replaceTrack(track);
-    } catch (err) {
-      this._log('replaceTrack failed:', err?.message);
+    for (let i = 0; i < 3; i++) {
+      const sender = this._micSender();
+      if (!sender) return;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await sender.replaceTrack(track);
+      } catch (err) {
+        this._log('replaceTrack failed:', err?.message);
+        if (this._micSender() === sender) throw err;
+      }
+      if (this._micSender() === sender) return;
     }
   }
 
   // ------------------------------------------------------------ the wire
 
-  /** sfuRoster: the room as the server has it for this socket (steps 1, 7, 11, 12). */
+  /**
+   * sfuRoster: the room as the server has it for this socket (steps 1, 7,
+   * 11, 12). Off the tournament lobby screen it is not this page's room: a
+   * reconnect on a round's score screen makes the server put the player
+   * back in it (the page ignores that tournamentJoined), and acting on it
+   * would push the table's open microphone into the lobby. The way back to
+   * the lobby asks the server (returnToTournament), which sends it again.
+   * @returns {boolean} this page is in that SFU room (or in its line) now
+   */
   onRoster(d) {
-    if (!d || typeof d !== 'object' || !Array.isArray(d.members)) return;
+    if (!d || typeof d !== 'object' || !Array.isArray(d.members)) return false;
+    if (!this._here) {
+      this._log('roster off the tournament lobby screen: not used');
+      return false;
+    }
     const prev = this._room;
     const sock = this._getSocket()?.id ?? null;
     // A roster on a new socket: replies to the old one's open requests are
@@ -315,6 +355,7 @@ export class SfuTransport {
     }
     this._notify();
     this._kick();
+    return d.status !== 'out';
   }
 
   /** sfuMember: one member's whole record, an upsert by username (`left` removes; step 7). */
@@ -551,7 +592,8 @@ export class SfuTransport {
       published: null,
       pushTx: null,
       publishFailed: false,
-      closeBacklog: [],   // mids a close could not reach the SFU for yet (closed by force next)
+      closeBacklog: [],   // mids to close by force next (a close that could not reach the SFU, the BUNDLE tag's)
+      bundleTx: null,     // the transceiver whose m-section's transport carries the bundle (_noteBundle)
       pulls: new Map(),   // username -> {sessionId, trackName, mid, transceiver, bytes, grewAt}
       byMid: new Map(),   // mid -> username (set BEFORE setRemoteDescription: ontrack fires inside it)
       recover: false,
@@ -586,7 +628,7 @@ export class SfuTransport {
       if (this.session !== s) return;
       const c = pc.connectionState;
       const ice = pc.iceConnectionState;
-      if (c === 'connected' || ice === 'connected' || ice === 'completed') {
+      if (this._isUp(pc)) {
         this._clearTimer(s, 'down');
         this._clearTimer(s, 'connect');
         // a forced recovery (stall, online) still runs, and keeps when the
@@ -606,18 +648,62 @@ export class SfuTransport {
         this._requestRecover(s, 'failed');
         return;
       }
-      if ((c === 'disconnected' || ice === 'disconnected') && s.downSince === null) {
+      const lost = this._lostTransport(s);
+      if ((c === 'disconnected' || ice === 'disconnected' || lost) && s.downSince === null) {
         // never on the first blip: 5-12 s drops heal by themselves
         s.downSince = Date.now();
         this._setTimer(s, 'down', DISCONNECT_WAIT_MS, () => {
           if (this.session !== s) return;
-          const still = pc.connectionState !== 'connected' && pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed';
-          if (still) this._requestRecover(s, 'disconnected');
+          if (!this._isUp(pc)) this._requestRecover(s, lost ? `back to ${c}` : 'disconnected');
         });
       }
     };
     pc.onconnectionstatechange = onState;
     pc.oniceconnectionstatechange = onState;
+  }
+
+  /**
+   * Up? `new` is never up whatever ICE says: Chromium reports it (with ICE
+   * still `connected`) when the bundle's transport went away.
+   */
+  _isUp(pc) {
+    if (pc.connectionState === 'connected') return true;
+    if (pc.connectionState === 'new') return false;
+    return pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+  }
+
+  /**
+   * Connected once and now back to `new` / `connecting`: the transport went
+   * away under the session, with no `disconnected` or `failed` to say so (a
+   * rejected BUNDLE tag did this: deaf and mute for good). Treated as a
+   * disconnect, as iOS (SfuVoice.lostTransport).
+   */
+  _lostTransport(s) {
+    const pc = s.pc;
+    return !!s.connectedOnce && !this._isUp(pc) && (pc.connectionState === 'new' || pc.connectionState === 'connecting');
+  }
+
+  /** After a negotiation: remember the m-section whose transport carries the bundle. */
+  _noteBundle(s) {
+    if (s.bundleTx) return;
+    const tag = bundleTagOf(s.pc.localDescription);
+    s.bundleTx = (tag !== null && (s.pc.getTransceivers?.() || []).find((x) => x.mid === tag)) || null;
+  }
+
+  /** Was the bundle's m-section rejected (stopped here or by the SFU)? */
+  _bundleStopped(s) {
+    const tx = s.bundleTx;
+    return !!tx && (tx.currentDirection === 'stopped' || tx.direction === 'stopped' || tx.stopped === true);
+  }
+
+  /**
+   * The mid whose m-section must never be rejected (step 6): the BUNDLE
+   * tag, else the first live transceiver's.
+   */
+  _bundleTag(s) {
+    const tag = bundleTagOf(s.pc.localDescription);
+    if (tag !== null) return tag;
+    return (s.pc.getTransceivers?.() || []).find((x) => x.mid !== null && x.direction !== 'stopped')?.mid ?? null;
   }
 
   _setTimer(s, name, ms, fn) {
@@ -737,6 +823,7 @@ export class SfuTransport {
       return false;
     }
     s.published = { mid: r.mid, trackName: TRACK_NAME, sender: s.pushTx.sender };
+    this._noteBundle(s);
     this.stats.pushes++;
     this._armConnectTimer(s);
     this._applyOpusCap(s);
@@ -828,9 +915,18 @@ export class SfuTransport {
           await pc.setRemoteDescription(reply.offer);
           for (const tx of pc.getTransceivers?.() || []) {
             const u = tx.mid !== null ? s.byMid.get(tx.mid) : null;
-            if (u && s.pulls.get(u) && !s.pulls.get(u).transceiver && fresh.includes(tx.mid)) s.pulls.get(u).transceiver = tx;
+            const p = u ? s.pulls.get(u) : null;
+            if (!p || p.transceiver || !fresh.includes(tx.mid)) continue;
+            p.transceiver = tx;
+            // an m-section that was receiving already (a mid closed by force
+            // and kept) fires no ontrack: its track is this member's now
+            if (!p.track && tx.receiver?.track) {
+              p.track = tx.receiver.track;
+              this._audio.add(u, p.track, { mid: tx.mid });
+            }
           }
           await pc.setLocalDescription(await pc.createAnswer());
+          this._noteBundle(s);
         } catch (err) {
           // the browser refused the SFU's offer: nothing of it is answered,
           // so its new mids are closed by force and the pulls asked again
@@ -950,7 +1046,12 @@ export class SfuTransport {
   /**
    * Close pulls (step 6): negotiated (transceiver.stop(), my offer, the
    * SFU's answer); on any error roll back and close by force. The audio
-   * goes at once.
+   * goes at once. The pull on the BUNDLE-tag m-section (the first pull of a
+   * member that started muted) is closed by force only and its transceiver
+   * never stopped: rejecting that m-section takes the transport of every
+   * other one down (live 2026-11-30: connectionState `new`, no audio either
+   * way). The m-section stays, idle (Cloudflare never reuses that mid), so a
+   * session holds at most one such.
    */
   async _close(s, usernames) {
     const items = [];
@@ -963,6 +1064,13 @@ export class SfuTransport {
       items.push(p);
     }
     this._notify();
+    const tag = this._bundleTag(s);
+    const onTag = items.findIndex((p) => p.mid === tag);
+    if (onTag >= 0) {
+      // by force, as the loop's next step (after the negotiated ones here)
+      s.closeBacklog.push(tag);
+      items.splice(onTag, 1);
+    }
     if (items.length === 0) return true;
     const mids = items.map((p) => p.mid);
     const r = await s.queue.run(async () => {
@@ -1043,7 +1151,10 @@ export class SfuTransport {
       return true;
     }
     const away = s.downSince === null ? 0 : Date.now() - s.downSince;
-    if (away < ICE_RESTART_MAX_AWAY_MS && !s.gone && s.published && s.iceTries < ICE_RESTART_TRIES) {
+    // no transport left to restart ICE on (back to `new`, the bundle's
+    // m-section rejected): a new session at once
+    const noTransport = (s.connectedOnce && s.pc.connectionState === 'new') || this._bundleStopped(s);
+    if (away < ICE_RESTART_MAX_AWAY_MS && !s.gone && s.published && !noTransport && s.iceTries < ICE_RESTART_TRIES) {
       s.iceTries++;
       this.stats.iceRestarts++;
       const t0 = Date.now();
@@ -1122,7 +1233,7 @@ export class SfuTransport {
    */
   _waitConnected(s, ms) {
     const pc = s.pc;
-    const isUp = () => pc.connectionState === 'connected' || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+    const isUp = () => this._isUp(pc);
     if (isUp()) return Promise.resolve(true);
     return new Promise((resolve) => {
       const done = (v) => {
@@ -1139,7 +1250,9 @@ export class SfuTransport {
    * The downlink stall detector (step 10): connected, pulling at least one
    * track, and every pulled track that has received bytes received nothing
    * for 2 s: recover (an ICE restart though ICE says connected), at most
-   * once per 10 s.
+   * once per 10 s. It also watches a connection whose transport went away
+   * under it (_lostTransport), and a rejected bundle m-section recovers at
+   * the next sample.
    */
   _startStallWatch(s) {
     if (s.stall.timer) return;
@@ -1151,6 +1264,11 @@ export class SfuTransport {
     if (this.session !== s || !s.pc.getStats || s.sampling) return;
     const pc = s.pc;
     if (pc.signalingState === 'closed') return;
+    if (!s.recover && this._bundleStopped(s)) {
+      if (s.downSince === null) s.downSince = Date.now();
+      this._requestRecover(s, 'the bundle m-section was rejected', { force: true });
+      return;
+    }
     s.sampling = true;
     let report = null;
     try {
@@ -1185,7 +1303,7 @@ export class SfuTransport {
     }
     // the bytes are watched in every state (a recovery that waited may find
     // the media flowing again: _healed); a stall counts only while connected
-    const up = pc.connectionState === 'connected' || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+    const up = this._isUp(pc) || this._lostTransport(s);
     if (up && !s.recover && watched > 0 && stalled === watched && now - s.stall.lastAt >= STALL_COOLDOWN_MS) {
       s.stall.lastAt = now;
       this.stats.stalls++;
