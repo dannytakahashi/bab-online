@@ -502,8 +502,7 @@ fun GameEndOverlay(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(horizontal = if (tabIndex == 1) 10.dp else 18.dp, vertical = 16.dp),
             ) {
-                Text(headline, color = headlineColor, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-
+                // D12: Summary / Scorecard segmented control FIRST at top, then result headline (matching ios-game-end.png)
                 if (hasScorecard) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
@@ -519,11 +518,13 @@ fun GameEndOverlay(
                     }
                 }
 
+                Text(headline, color = headlineColor, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+
                 if (tabIndex == 1 && hasScorecard) {
                     ScorecardTable(table = table, modifier = Modifier.weight(1f, fill = false))
                 } else {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
@@ -535,90 +536,95 @@ fun GameEndOverlay(
                                 val isWinner = end.gybWinners?.contains(pos) == true
                                 val score = end.gybScores.getOrElse(pos - 1) { 0 }
                                 val made = end.gybMade?.getOrElse(pos - 1) { 0 } ?: 0
-                                Surface(
-                                    color = BabPalette.Surface2,
-                                    shape = RoundedCornerShape(BabRadius.md),
-                                    border = if (isWinner) BorderStroke(1.dp, BabPalette.Gold) else null,
-                                    modifier = Modifier.fillMaxWidth(),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(12.dp),
-                                    ) {
-                                        if (isWinner) {
-                                            Icon(Icons.Default.EmojiEvents, null, tint = BabPalette.Gold, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                table.ownerName(pos),
-                                                color = seatAccentColor(pos, GameMode.GYB),
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            Text("Bids made $made of 13", color = BabPalette.TextDim, fontSize = 12.sp)
-                                        }
-                                        Text("$score", color = BabPalette.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                    if (isWinner) {
+                                        Icon(Icons.Default.EmojiEvents, null, tint = BabPalette.Gold, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
                                     }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            table.ownerName(pos),
+                                            color = seatAccentColor(pos, GameMode.GYB),
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text("Bids made $made of 13", color = BabPalette.TextDim, fontSize = 12.sp)
+                                    }
+                                    Text(
+                                        text = "$score",
+                                        color = if (isWinner) BabPalette.Success else BabPalette.TextPrimary,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
                                 }
                             }
                         } else {
-                            // Classic score pair
+                            // D12: Classic final scores — names stacked over score, VS between, NO boxes (matching ios-game-end.png)
+                            val team1Won = end.score.team1 > end.score.team2
+                            val team2Won = end.score.team2 > end.score.team1
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             ) {
-                                EndScoreCard(
-                                    title = "${table.ownerName(1)} & ${table.ownerName(3)}",
+                                EndScoreColumn(
+                                    name1 = table.ownerName(1),
+                                    name2 = table.ownerName(3),
                                     score = end.score.team1,
-                                    color = BabPalette.TeamA,
+                                    nameColor = BabPalette.TeamA,
+                                    scoreColor = if (team1Won) BabPalette.Success else BabPalette.TextPrimary,
                                     modifier = Modifier.weight(1f),
                                 )
-                                EndScoreCard(
-                                    title = "${table.ownerName(2)} & ${table.ownerName(4)}",
+                                Text(
+                                    text = "VS",
+                                    color = BabPalette.TextDim,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                )
+                                EndScoreColumn(
+                                    name1 = table.ownerName(2),
+                                    name2 = table.ownerName(4),
                                     score = end.score.team2,
-                                    color = BabPalette.TeamB,
+                                    nameColor = BabPalette.TeamB,
+                                    scoreColor = if (team2Won) BabPalette.Success else BabPalette.TextPrimary,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
 
-                            // Player stats table
+                            // D12: Flat player stats table directly on card (no inner Surface box)
                             if (end.playerStats.isNotEmpty()) {
-                                Surface(
-                                    color = BabPalette.Surface2,
-                                    shape = RoundedCornerShape(BabRadius.md),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Text("Player", color = BabPalette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1.4f))
+                                        Text("Bids", color = BabPalette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                                        Text("Tricks", color = BabPalette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
+                                        Text("Faults", color = BabPalette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
+                                        Text("Avg HSI", color = BabPalette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                                    }
+                                    HorizontalDivider(color = BabPalette.LineSubtle)
+                                    end.playerStats.forEach { st ->
                                         Row(modifier = Modifier.fillMaxWidth()) {
-                                            Text("Player", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
-                                            Text("Bids", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
-                                            Text("Tricks", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
-                                            Text("Faults", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
-                                            Text("Avg HSI", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                                        }
-                                        HorizontalDivider(color = BabPalette.LineSubtle)
-                                        end.playerStats.forEach { st ->
-                                            Row(modifier = Modifier.fillMaxWidth()) {
-                                                Text(
-                                                    st.username,
-                                                    color = seatAccentColor(st.position, GameMode.CLASSIC),
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1.4f),
-                                                )
-                                                Text("${st.totalBids}", color = BabPalette.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
-                                                Text("${st.totalTricks}", color = BabPalette.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
-                                                Text(
-                                                    "${st.setsCaused}",
-                                                    color = if (st.setsCaused > 0) BabPalette.DangerText else BabPalette.TextPrimary,
-                                                    fontSize = 13.sp,
-                                                    textAlign = TextAlign.End,
-                                                    modifier = Modifier.weight(0.65f),
-                                                )
-                                                Text("${st.avgHsi.roundToInt()}", color = BabPalette.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                                            }
+                                            Text(
+                                                st.username,
+                                                color = seatAccentColor(st.position, GameMode.CLASSIC),
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1.4f),
+                                            )
+                                            Text("${st.totalBids}", color = BabPalette.TextPrimary, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                                            Text("${st.totalTricks}", color = BabPalette.TextPrimary, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
+                                            Text(
+                                                "${st.setsCaused}",
+                                                color = if (st.setsCaused > 0) BabPalette.DangerText else BabPalette.TextPrimary,
+                                                fontSize = 14.sp,
+                                                textAlign = TextAlign.End,
+                                                modifier = Modifier.weight(0.65f),
+                                            )
+                                            Text("${st.avgHsi.roundToInt()}", color = BabPalette.TextPrimary, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
                                         }
                                     }
                                 }
@@ -694,24 +700,22 @@ fun GameEndOverlay(
 }
 
 @Composable
-private fun EndScoreCard(
-    title: String,
+private fun EndScoreColumn(
+    name1: String,
+    name2: String,
     score: Int,
-    color: androidx.compose.ui.graphics.Color,
+    nameColor: androidx.compose.ui.graphics.Color,
+    scoreColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = BabPalette.Surface2,
-        shape = RoundedCornerShape(BabRadius.md),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(12.dp),
-        ) {
-            Text(title, color = BabPalette.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("$score", color = color, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        }
+        Text(name1, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name2, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
+        Text("$score", color = scoreColor, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
     }
 }

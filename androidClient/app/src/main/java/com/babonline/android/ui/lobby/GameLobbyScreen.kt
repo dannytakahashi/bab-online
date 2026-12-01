@@ -128,6 +128,7 @@ fun GameLobbyScreen(
                         canReleaseHolds = canReleaseHolds,
                         tableFullWithoutMe = tableFullWithoutMe,
                         actionsEnabled = actionsEnabled,
+                        showPinnedReadyBar = true,
                         onToggleReady = onToggleReady,
                         onAddBot = onAddBot,
                         onRemoveBot = onRemoveBot,
@@ -153,6 +154,7 @@ fun GameLobbyScreen(
                     )
                 }
             } else {
+                // D11: Ready button is the last thing at the bottom of the screen, UNDER the chat (matching ios-game-lobby-bots.png)
                 Column(modifier = Modifier.fillMaxSize()) {
                     LobbyRosterColumn(
                         lobby = lobby,
@@ -162,13 +164,14 @@ fun GameLobbyScreen(
                         canReleaseHolds = canReleaseHolds,
                         tableFullWithoutMe = tableFullWithoutMe,
                         actionsEnabled = actionsEnabled,
+                        showPinnedReadyBar = false,
                         onToggleReady = onToggleReady,
                         onAddBot = onAddBot,
                         onRemoveBot = onRemoveBot,
                         onReleaseHold = onReleaseHold,
                         onToggleRotatePartners = onToggleRotatePartners,
                         onInspectUser = onInspectUser,
-                        modifier = Modifier.weight(0.60f).fillMaxWidth(),
+                        modifier = Modifier.weight(0.54f).fillMaxWidth(),
                     )
                     HorizontalDivider(color = BabPalette.LineStrong)
                     ChatPanel(
@@ -183,7 +186,13 @@ fun GameLobbyScreen(
                         onInspectUser = onInspectUser,
                         onReportUser = onReportUser,
                         onBlockUser = onBlockUser,
-                        modifier = Modifier.weight(0.40f).fillMaxWidth(),
+                        modifier = Modifier.weight(0.46f).fillMaxWidth(),
+                    )
+                    LobbyReadyButtonBar(
+                        amReady = amReady,
+                        tableFullWithoutMe = tableFullWithoutMe,
+                        actionsEnabled = actionsEnabled,
+                        onToggleReady = onToggleReady,
                     )
                 }
             }
@@ -200,6 +209,7 @@ private fun LobbyRosterColumn(
     canReleaseHolds: Boolean,
     tableFullWithoutMe: Boolean,
     actionsEnabled: Boolean,
+    showPinnedReadyBar: Boolean = true,
     onToggleReady: (Boolean) -> Unit,
     onAddBot: () -> Unit,
     onRemoveBot: (String) -> Unit,
@@ -367,41 +377,57 @@ private fun LobbyRosterColumn(
             }
         }
 
-        // Pinned Ready / Unready CTA
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(BabPalette.Surface1)
-                .padding(12.dp),
+        if (showPinnedReadyBar) {
+            LobbyReadyButtonBar(
+                amReady = amReady,
+                tableFullWithoutMe = tableFullWithoutMe,
+                actionsEnabled = actionsEnabled,
+                onToggleReady = onToggleReady,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LobbyReadyButtonBar(
+    amReady: Boolean,
+    tableFullWithoutMe: Boolean,
+    actionsEnabled: Boolean,
+    onToggleReady: (Boolean) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BabPalette.Surface0)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Button(
+            enabled = actionsEnabled && !tableFullWithoutMe,
+            onClick = { onToggleReady(!amReady) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = when {
+                    tableFullWithoutMe -> BabPalette.Surface3
+                    amReady -> BabPalette.DangerSolid
+                    else -> BabPalette.Primary
+                },
+                contentColor = when {
+                    tableFullWithoutMe -> BabPalette.TextDim
+                    amReady -> BabPalette.TextPrimary
+                    else -> BabPalette.TextOnPrimary
+                },
+            ),
+            shape = RoundedCornerShape(BabRadius.md),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            Button(
-                enabled = actionsEnabled && !tableFullWithoutMe,
-                onClick = { onToggleReady(!amReady) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = when {
-                        tableFullWithoutMe -> BabPalette.Surface3
-                        amReady -> BabPalette.DangerSolid
-                        else -> BabPalette.Primary
-                    },
-                    contentColor = when {
-                        tableFullWithoutMe -> BabPalette.TextDim
-                        amReady -> BabPalette.TextPrimary
-                        else -> BabPalette.TextOnPrimary
-                    },
-                ),
-                shape = RoundedCornerShape(BabRadius.md),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = when {
-                        tableFullWithoutMe -> "Table full — you'll watch"
-                        amReady -> "Unready"
-                        else -> "Ready"
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                )
-            }
+            Text(
+                text = when {
+                    tableFullWithoutMe -> "Table full — you'll watch"
+                    amReady -> "Unready"
+                    else -> "Ready"
+                },
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+            )
         }
     }
 }

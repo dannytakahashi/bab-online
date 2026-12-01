@@ -150,7 +150,8 @@ fun TournamentLobbyScreen(
                 .padding(padding),
         ) {
             val isWide = maxWidth >= 600.dp
-            val mainContent: @Composable (Modifier) -> Unit = { mod ->
+            val showActionBar = !tournament.isSpectator && (tournament.phase == "lobby" || tournament.phase == "between_rounds")
+            val mainContent: @Composable (Modifier, Boolean) -> Unit = { mod, includeActionBar ->
                 Column(modifier = mod) {
                     LazyColumn(
                         contentPadding = PaddingValues(12.dp),
@@ -225,8 +226,7 @@ fun TournamentLobbyScreen(
                         }
                     }
 
-                    // Anchored bottom action bar (lobby / between_rounds for non-spectators)
-                    if (!tournament.isSpectator && (tournament.phase == "lobby" || tournament.phase == "between_rounds")) {
+                    if (includeActionBar && showActionBar) {
                         TournamentBottomActionBar(
                             tournament = tournament,
                             amHost = amHost,
@@ -241,7 +241,7 @@ fun TournamentLobbyScreen(
 
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    mainContent(Modifier.weight(0.58f).fillMaxHeight())
+                    mainContent(Modifier.weight(0.58f).fillMaxHeight(), true)
                     VerticalDivider(color = BabPalette.LineSubtle)
                     ChatPanel(
                         title = "Tournament Chat",
@@ -259,8 +259,9 @@ fun TournamentLobbyScreen(
                     )
                 }
             } else {
+                // D11: Ready / Begin button is the last thing at the bottom of the screen, UNDER the chat (matching ios-tournament-lobby.png)
                 Column(modifier = Modifier.fillMaxSize()) {
-                    mainContent(Modifier.weight(0.62f).fillMaxWidth())
+                    mainContent(Modifier.weight(0.56f).fillMaxWidth(), false)
                     HorizontalDivider(color = BabPalette.LineStrong)
                     ChatPanel(
                         title = "Chat",
@@ -274,8 +275,18 @@ fun TournamentLobbyScreen(
                         onInspectUser = onInspectUser,
                         onReportUser = onReportUser,
                         onBlockUser = onBlockUser,
-                        modifier = Modifier.weight(0.38f).fillMaxWidth(),
+                        modifier = Modifier.weight(0.44f).fillMaxWidth(),
                     )
+                    if (showActionBar) {
+                        TournamentBottomActionBar(
+                            tournament = tournament,
+                            amHost = amHost,
+                            amReady = amReady,
+                            enabled = actionsEnabled,
+                            onToggleReady = { onToggleReady(!amReady) },
+                            onBegin = if (tournament.phase == "lobby") onBegin else onBeginNextRound,
+                        )
+                    }
                 }
             }
         }

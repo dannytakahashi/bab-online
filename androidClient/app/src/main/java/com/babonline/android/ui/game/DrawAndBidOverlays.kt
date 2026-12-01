@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -42,7 +43,9 @@ import com.babonline.android.table.CardBackView
 import com.babonline.android.table.PlayingCardView
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
+import com.babonline.android.theme.seatAccentColor
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -265,13 +268,82 @@ fun BidOverlay(
     val suggestedBid = table.activeHint?.suggestedBid
     val myHsi = if (isReadOnly) table.shoulderHsi else table.seats[activePos]?.hsi
 
-    Box(modifier = modifier.widthIn(max = 380.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
+    // D9: Segmented bid strip above the grid — colored segments for bids placed so far (+ preview of selected bid),
+    // with hollow outlined segments past handSize for overbids (matching ios-bidding-mid.png).
+    val bidSegments: List<Color> = remember(table.bidsByPosition, selectedBid, table.mode, maxBid, activePos, isReadOnly) {
+        buildList {
+            for (pos in 1..table.seatCount) {
+                val rawBid = if (!isReadOnly && pos == activePos && selectedBid != null) {
+                    selectedBid
+                } else {
+                    table.bidsByPosition[pos]
+                } ?: continue
+                val count = if (BidRules.isBore(rawBid)) maxBid else (rawBid.toIntOrNull() ?: 0)
+                val segColor = seatAccentColor(pos, table.mode)
+                repeat(count.coerceIn(0, maxBid)) { add(segColor) }
+            }
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.widthIn(max = 380.dp).fillMaxWidth().padding(horizontal = 12.dp),
+    ) {
+        // D9: /help lightbulb floating above top-left corner of the bid sheet, bid clock above top-right
+        val showBulb = !isReadOnly && table.mode == GameMode.CLASSIC
+        if (showBulb || remainingSec != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            ) {
+                if (showBulb) {
+                    Surface(
+                        onClick = onAskHelp,
+                        color = BabPalette.Surface2,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.75f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (remainingSec != null) {
+                    val sec = remainingSec!!
+                    val urgent = sec <= 10
+                    Surface(
+                        color = if (urgent) BabPalette.DangerSolid else BabPalette.Surface2,
+                        shape = RoundedCornerShape(BabRadius.pill),
+                        border = BorderStroke(1.dp, if (urgent) BabPalette.Warning else BabPalette.LineStrong),
+                        shadowElevation = 4.dp,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Icon(Icons.Default.Timer, null, tint = if (urgent) BabPalette.TextPrimary else BabPalette.Warning, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "${sec}s",
+                                color = BabPalette.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Surface(
             color = BabPalette.Surface1.copy(alpha = 0.96f),
             shape = RoundedCornerShape(BabRadius.lg),
             border = BorderStroke(1.dp, BabPalette.LineStrong),
             shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -279,33 +351,41 @@ fun BidOverlay(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
+                // D9: Thin segmented strip along the top edge (no "Place Your Bid" title)
+                val totalSlots = maxOf(maxBid, bidSegments.size).coerceIn(1, 20)
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                 ) {
-                    Text(
-                        text = if (isReadOnly) "$readOnlyWatchedName is bidding" else "Place Your Bid",
-                        color = BabPalette.Gold,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .padding(start = if (!isReadOnly && table.mode == GameMode.CLASSIC) 38.dp else 0.dp)
-                            .weight(1f),
-                    )
-                    if (myHsi != null && table.mode == GameMode.CLASSIC) {
-                        Surface(
-                            color = BabPalette.Surface2,
-                            shape = RoundedCornerShape(BabRadius.pill),
-                        ) {
-                            Text(
-                                text = "HSI ${myHsi.roundToInt()}",
-                                color = BabPalette.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
+                    for (i in 0 until totalSlots) {
+                        val color = bidSegments.getOrNull(i)
+                        val isOverbid = i >= maxBid && color != null
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .then(
+                                    when {
+                                        isOverbid -> Modifier.border(1.5.dp, color!!, RoundedCornerShape(3.dp))
+                                        color != null -> Modifier.background(color)
+                                        else -> Modifier.background(BabPalette.Surface3.copy(alpha = 0.55f))
+                                    }
+                                ),
+                        )
                     }
+                }
+
+                // Watchers still see who is bidding in read-only mode
+                if (isReadOnly) {
+                    Text(
+                        text = "$readOnlyWatchedName is bidding",
+                        color = BabPalette.Gold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 // Number grid 0..maxBid in rows of 7
@@ -343,7 +423,7 @@ fun BidOverlay(
                     }
                 }
 
-                // Bottom row: Bore chip(s) OR GYB Forbidden note + Submit CTA
+                // D9: Bottom row — Bore chip(s) (or GYB forbidden note) | centered HSI | Submit CTA
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -351,11 +431,10 @@ fun BidOverlay(
                 ) {
                     if (table.mode == GameMode.GYB && forbiddenBid != null) {
                         Text(
-                            text = "Forbidden Bid: $forbiddenBid",
+                            text = "Forbidden: $forbiddenBid",
                             color = BabPalette.DangerText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
                         )
                     } else if (availableBores.isNotEmpty() && !isReadOnly) {
                         availableBores.forEach { bore ->
@@ -374,7 +453,7 @@ fun BidOverlay(
                                     color = when {
                                         isSug -> BabPalette.Gold
                                         isSel -> BabPalette.DangerSolid
-                                        else -> BabPalette.DangerText.copy(alpha = 0.6f)
+                                        else -> BabPalette.LineSubtle
                                     },
                                 ),
                                 modifier = Modifier
@@ -385,19 +464,33 @@ fun BidOverlay(
                                         contentDescription = boreSpoken
                                     },
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
                                     Text(
                                         text = bore,
-                                        color = if (isSel) BabPalette.TextPrimary else BabPalette.DangerText,
+                                        color = BabPalette.TextPrimary,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 14.sp,
                                     )
                                 }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                    } else {
-                        Spacer(Modifier.weight(1f))
+                    }
+
+                    // Centered HSI tag between Bore and Submit (D9)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (myHsi != null && table.mode == GameMode.CLASSIC) {
+                            Text(
+                                text = "HSI ${String.format(Locale.US, "%.1f", myHsi)}",
+                                color = BabPalette.Gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                        }
                     }
 
                     if (!isReadOnly) {
@@ -409,7 +502,7 @@ fun BidOverlay(
                                 contentColor = BabPalette.TextOnPrimary,
                             ),
                             shape = RoundedCornerShape(BabRadius.md),
-                            modifier = Modifier.heightIn(min = 44.dp),
+                            modifier = Modifier.heightIn(min = 42.dp),
                         ) {
                             if (isSubmitting) {
                                 CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(16.dp))
@@ -418,54 +511,6 @@ fun BidOverlay(
                             }
                         }
                     }
-                }
-            }
-        }
-
-        // Top-leading /help lightbulb button (classic mode only, seated only)
-        if (!isReadOnly && table.mode == GameMode.CLASSIC) {
-            Surface(
-                onClick = onAskHelp,
-                color = BabPalette.Surface2,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.7f)),
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 8.dp)
-                    .size(38.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-
-        // Top-trailing Bid Clock pill
-        if (remainingSec != null) {
-            val sec = remainingSec!!
-            val urgent = sec <= 10
-            Surface(
-                color = if (urgent) BabPalette.DangerSolid else BabPalette.Surface2,
-                shape = RoundedCornerShape(BabRadius.pill),
-                border = BorderStroke(1.dp, if (urgent) BabPalette.Warning else BabPalette.LineStrong),
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-8).dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Icon(Icons.Default.Timer, null, tint = if (urgent) BabPalette.TextPrimary else BabPalette.Warning, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = "${sec}s",
-                        color = BabPalette.TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
                 }
             }
         }

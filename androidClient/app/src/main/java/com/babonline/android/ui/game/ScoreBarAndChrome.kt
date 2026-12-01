@@ -1,6 +1,7 @@
 package com.babonline.android.ui.game
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,8 +15,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -171,26 +174,45 @@ private fun TeamScoreColumn(
                 }
             }
         }
-        val tricksLine = buildString {
+        // D10: Bullseye target icon before the bids (matching ios-trick-mid-lead3.png / ios-bidding-mid.png)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             if (bidPair != null) {
-                append(bidPair)
-                append(" · ")
+                Canvas(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clearAndSetSemantics {},
+                ) {
+                    val stroke = Stroke(width = 1.1.dp.toPx())
+                    val rOuter = size.minDimension / 2f - 0.6.dp.toPx()
+                    drawCircle(color = BabPalette.TextSecondary, radius = rOuter, style = stroke)
+                    drawCircle(color = BabPalette.TextSecondary, radius = rOuter * 0.56f, style = stroke)
+                    drawCircle(color = BabPalette.TextSecondary, radius = rOuter * 0.22f)
+                }
             }
-            append("Tricks: ")
-            append(tricks)
-            if (bidTotal != null) {
-                append("/")
-                append(bidTotal)
+            val tricksLine = buildString {
+                if (bidPair != null) {
+                    append(bidPair)
+                    append("  ")
+                }
+                append("Tricks: ")
+                append(tricks)
+                if (bidTotal != null) {
+                    append("/")
+                    append(bidTotal)
+                }
             }
+            Text(
+                text = tricksLine,
+                color = BabPalette.TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            text = tricksLine,
-            color = BabPalette.TextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
