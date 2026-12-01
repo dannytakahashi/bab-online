@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
 import com.babonline.android.platform.AvatarHelper
@@ -114,24 +116,39 @@ class MainActivity : ComponentActivity() {
         val savedUsername = credentials.loadSavedUsername().orEmpty()
 
         setContent {
-            BabTheme {
-                BabAppRoot(
-                    store = store,
-                    socketService = socketService,
-                    voiceManager = voiceManager,
-                    sound = sound,
-                    haptics = haptics,
-                    credentials = credentials,
-                    initialUsername = savedUsername,
-                    skipSplash = skipSplash,
-                    onPickPhoto = {
-                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    onOpenExternalUrl = { url ->
-                        val target = url.ifBlank { "https://play.google.com/store" }
-                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
-                    },
-                )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                BabTheme {
+                    BabAppRoot(
+                        store = store,
+                        socketService = socketService,
+                        voiceManager = voiceManager,
+                        sound = sound,
+                        haptics = haptics,
+                        credentials = credentials,
+                        initialUsername = savedUsername,
+                        skipSplash = skipSplash,
+                        onPickPhoto = {
+                            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onOpenExternalUrl = { url ->
+                            val target = url.ifBlank { "https://play.google.com/store" }
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (BuildConfig.DEBUG) {
+            intent.getStringExtra("serverURL")?.takeIf { it.isNotBlank() }?.let { url ->
+                if (ServerConfig.overrideUrl != url) {
+                    ServerConfig.overrideUrl = url
+                    app.ensureConnected(forceNewServerUrl = true)
+                }
             }
         }
     }
@@ -187,7 +204,11 @@ private fun BabAppRoot(
         if (screen == AppScreen.GAME_LOBBY || screen == AppScreen.TOURNAMENT_LOBBY || screen == AppScreen.GAME) {
             CardBitmapCache.prewarmAll()
         }
-        if (screen == AppScreen.GAME || !auth.isSignedIn) {
+        if (screen == AppScreen.GAME ||
+            screen == AppScreen.GAME_LOBBY ||
+            screen == AppScreen.TOURNAMENT_LOBBY ||
+            !auth.isSignedIn
+        ) {
             statsSheetOpen = false
             playersSheetOpen = false
             settingsSheetOpen = false
@@ -309,6 +330,7 @@ private fun BabAppRoot(
                     myUsername = auth.username,
                     blockedUsers = safety.blockedUsers,
                     hasPlayAgainLobby = lobby.returnFromGameId != null && lobby.returnFromGameId == table.gameId,
+                    tournamentCut = if (table.tournamentId != null && table.tournamentId == tournament.tournamentId) tournament.cut else null,
                     soundEnabled = soundPrefs.soundEnabled,
                     voice = voice,
                     onDrawCard = { socketService.drawCard() },
@@ -471,6 +493,7 @@ private fun BabAppRoot(
             voice = voice,
             onDismiss = { voicePanelOpen = false },
             onToggleSelfMute = { voiceManager.toggleSelfMute() },
+            onResumeAudioFocus = { voiceManager.resumeAudioFocus() },
             onTogglePeerMute = { voiceManager.togglePeerMute(it) },
             onSetPeerVolume = { u, v -> voiceManager.setPeerVolume(u, v) },
         )

@@ -149,12 +149,19 @@ fun CardTableSurface(
 
         // 3. Trick History mini-piles (bottom-left of trick cluster)
         if (table.trickHistory.isNotEmpty() && table.phase == GamePhase.PLAYING) {
+            val pileY = if (layout.isCompactHeight) {
+                // Anchor near bottom-left in compact landscape so left seat's bid pill never collides with trick piles (r3-table-4).
+                (layout.paneHeight - layout.bottomSafeDp - 56f)
+                    .coerceAtLeast((layout.seatPositions[RelativeSeat.LEFT]?.y ?: layout.trickClusterCenter.y) + layout.avatarDiameter / 2f + 46f)
+            } else {
+                layout.trickClusterCenter.y + layout.trickCardHeight * 0.72f
+            }
             TrickHistoryPiles(
                 table = table,
                 modifier = Modifier
                     .offset(
                         x = 12.dp,
-                        y = (layout.trickClusterCenter.y + layout.trickCardHeight * 0.72f).dp,
+                        y = pileY.dp,
                     )
                     .zIndex(20f),
             )
@@ -290,7 +297,10 @@ fun CardTableSurface(
                     }
                     val spokenState = when {
                         table.pending?.action == "play" -> "Your card is on its way"
-                        !canTapToPlay -> if (table.isPureSpectator) null else "Wait for your turn"
+                        table.isPureSpectator -> null
+                        table.phase == GamePhase.BIDDING -> "Bid first"
+                        table.stage == SnapshotStage.TRICK_RESOLVING -> "Waiting for next trick"
+                        !canTapToPlay -> "Wait for your turn"
                         !legality.legal -> "Cannot be played: ${legality.reason ?: "illegal play"}"
                         isLifted -> "Selected, tap again to play"
                         else -> "Playable"
@@ -425,7 +435,7 @@ private fun OpponentSeatPlate(
 ) {
     val accent = seatAccentColor(seat.position, mode)
     val seatSpoken = buildString {
-        append(seat.username)
+        append(seat.ownerName)
         if (isDealer) append(", dealer")
         if (isTurn) append(", current turn")
         seat.bid?.let { b ->
@@ -477,6 +487,46 @@ private fun OpponentSeatPlate(
                             .border(1.dp, BabPalette.Surface0, CircleShape),
                     ) {
                         BundledAssetImage("avatars/frog.webp", "Dealer", modifier = Modifier.size(13.dp))
+                    }
+                }
+                if (seat.askedHelp || seat.tutorial) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = (-5).dp, y = 3.dp)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(BabPalette.Surface0.copy(alpha = 0.92f))
+                            .border(1.dp, BabPalette.LineStrong, CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = if (seat.askedHelp) Icons.Default.Lightbulb else Icons.Default.School,
+                            contentDescription = if (seat.askedHelp) "Asked for help" else "Tutorial active",
+                            tint = if (seat.askedHelp) BabPalette.Gold else BabPalette.Primary,
+                            modifier = Modifier.size(10.dp),
+                        )
+                    }
+                }
+                if (watchersCount > 0) {
+                    Surface(
+                        color = BabPalette.Surface0.copy(alpha = 0.9f),
+                        shape = RoundedCornerShape(BabRadius.pill),
+                        border = BorderStroke(1.dp, BabPalette.TeamA.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = (-6).dp, y = (-4).dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Icon(Icons.Default.Visibility, null, tint = BabPalette.TeamA, modifier = Modifier.size(9.dp))
+                            if (watchersCount > 1) {
+                                Text("$watchersCount", color = BabPalette.TextPrimary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
@@ -701,8 +751,8 @@ private fun MySeatStatusStrip(
     val statusText = when {
         isSendingPlay -> "Your card is on its way…"
         isTurn && !isWatchedShoulder -> "Your turn"
-        isTurn && isWatchedShoulder -> "${seat.username}'s turn"
-        else -> seat.username
+        isTurn && isWatchedShoulder -> "${seat.ownerName}'s turn"
+        else -> seat.ownerName
     }
     Surface(
         color = BabPalette.Surface2.copy(alpha = 0.88f),
@@ -884,8 +934,11 @@ private fun TableEffectOverlay(
             val dest = layout.seatPositions[slot] ?: layout.trickClusterCenter
             val progress = remember { Animatable(0f) }
             LaunchedEffect(effect.id) {
-                progress.animateTo(1f, tween(380, easing = FastOutLinearInEasing))
-                onFinished()
+                try {
+                    progress.animateTo(1f, tween(380, easing = FastOutLinearInEasing))
+                } finally {
+                    onFinished()
+                }
             }
             val t = progress.value
             val scale = 1f - 0.5f * t
@@ -915,7 +968,7 @@ private fun TableEffectOverlay(
 }
 
 @Composable
-private fun AnimatedSpritePopup(
+internal fun AnimatedSpritePopup(
     assetPath: String,
     desc: String,
     center: TablePoint,
@@ -925,15 +978,19 @@ private fun AnimatedSpritePopup(
 ) {
     val scale = remember { Animatable(0.4f) }
     val alpha = remember { Animatable(0f) }
+    // Drive scale and alpha in separate Animatables without cross-mutating alpha (M2: avoids MutatorMutex
+    // cancellation under MotionDurationScale == 0 or slow frames), and guarantee onFinished() via finally.
     LaunchedEffect(assetPath, center) {
         scale.animateTo(1.15f, tween(300, easing = FastOutSlowInEasing))
-        alpha.snapTo(1f)
     }
-    LaunchedEffect(Unit) {
-        alpha.animateTo(1f, tween(260))
-        delay(holdMs)
-        alpha.animateTo(0f, tween(450))
-        onFinished()
+    LaunchedEffect(assetPath, holdMs) {
+        try {
+            alpha.animateTo(1f, tween(260))
+            delay(holdMs)
+            alpha.animateTo(0f, tween(450))
+        } finally {
+            onFinished()
+        }
     }
     BundledAssetImage(
         assetPath = assetPath,

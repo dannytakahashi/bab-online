@@ -1,5 +1,6 @@
 package com.babonline.android.ui.game
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +40,8 @@ import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
 import com.babonline.android.theme.seatAccentColor
 import com.babonline.android.theme.suitColorOnDark
+import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 fun teamColorFor(colour: Int): Color = when (colour) {
@@ -110,13 +114,17 @@ fun ScorecardLedgerTable(
     }
 
     val scrollH = rememberScrollState()
-    val handW = 40.dp
-    val dealerW = 48.dp
-    val playerW = 46.dp
-    val scoreW = 52.dp
-    val chevronW = if (onSelectRow != null) 16.dp else 0.dp
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val availDp = maxWidth.value
+        val idealDp = 40f + 48f + 46f * model.players.size + 52f * model.scoreColumns.size + (if (onSelectRow != null) 16f else 0f) + 12f
+        val scale = if (availDp in 260f..idealDp) (availDp / idealDp).coerceIn(0.76f, 1f) else 1f
+        val handW = (40f * scale).dp
+        val dealerW = (48f * scale).dp
+        val playerW = (46f * scale).dp
+        val scoreW = (52f * scale).dp
+        val chevronW = if (onSelectRow != null) 16.dp else 0.dp
 
-    Column(modifier = modifier.fillMaxWidth().horizontalScroll(scrollH)) {
+        Column(modifier = Modifier.fillMaxWidth().horizontalScroll(scrollH)) {
         // Pair group header row (Classic mode only)
         if (!model.solo && model.pairs.isNotEmpty()) {
             Row(
@@ -314,6 +322,7 @@ fun ScorecardLedgerTable(
                 model.rows.forEach { row -> rowContent(row) }
             }
         }
+        }
     }
 }
 
@@ -403,11 +412,42 @@ fun GameEndOverlay(
     table: TableState,
     hasPlayAgainLobby: Boolean,
     onReturn: () -> Unit,
+    tournamentCut: CutForABuckState? = null,
+    myUsername: String = "",
     modifier: Modifier = Modifier,
 ) {
     val end = table.gameEnd ?: return
     var tabIndex by remember { mutableIntStateOf(0) }
     val hasScorecard = table.scorecard.isNotEmpty()
+    val cutActive = tournamentCut?.active == true
+    val isCutParticipant = remember(tournamentCut, myUsername) {
+        if (tournamentCut == null || myUsername.isBlank()) false
+        else tournamentCut.participants.any { it.equals(myUsername, ignoreCase = true) } ||
+            tournamentCut.candidates.any { it.equals(myUsername, ignoreCase = true) } ||
+            tournamentCut.alive.any { it.equals(myUsername, ignoreCase = true) }
+    }
+    var cutCountdownSec by remember(tournamentCut?.startsAtElapsedMs, tournamentCut?.closesAtElapsedMs, tournamentCut?.stage) {
+        mutableStateOf<Int?>(null)
+    }
+    LaunchedEffect(cutActive, tournamentCut?.stage, tournamentCut?.startsAtElapsedMs, tournamentCut?.closesAtElapsedMs) {
+        val cut = tournamentCut?.takeIf { it.active }
+        if (cut == null) {
+            cutCountdownSec = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val target = when (cut.stage) {
+                CutStage.GATHER -> cut.startsAtElapsedMs
+                CutStage.DRAWING -> cut.closesAtElapsedMs
+                else -> null
+            }
+            cutCountdownSec = target?.let {
+                val rem = it - SystemClock.elapsedRealtime()
+                if (rem > 0L) ceil(rem / 1000.0).toInt() else 0
+            }
+            delay(250L)
+        }
+    }
 
     val (headline, headlineColor) = remember(end, table.myPosition, table.isPureSpectator, table.mode) {
         when {
@@ -434,11 +474,15 @@ fun GameEndOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(BabPalette.Scrim)
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            ),
+            // Consume touches without adding a TalkBack clickable node that merges every descendant (r3-table-2).
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        ev.changes.forEach { it.consume() }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -447,7 +491,7 @@ fun GameEndOverlay(
             border = BorderStroke(1.dp, BabPalette.LineStrong),
             shadowElevation = 16.dp,
             modifier = Modifier
-                .padding(18.dp)
+                .padding(horizontal = if (tabIndex == 1) 10.dp else 16.dp, vertical = 16.dp)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .heightIn(max = 640.dp),
@@ -455,7 +499,7 @@ fun GameEndOverlay(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.padding(horizontal = if (tabIndex == 1) 10.dp else 18.dp, vertical = 16.dp),
             ) {
                 Text(headline, color = headlineColor, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
 
@@ -546,10 +590,10 @@ fun GameEndOverlay(
                                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth()) {
                                             Text("Player", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
-                                            Text("Bids", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.6f))
-                                            Text("Tricks", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.7f))
-                                            Text("Sets", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.6f))
-                                            Text("HSI", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.7f))
+                                            Text("Bids", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                                            Text("Tricks", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
+                                            Text("Faults", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
+                                            Text("Avg HSI", color = BabPalette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
                                         }
                                         HorizontalDivider(color = BabPalette.LineSubtle)
                                         end.playerStats.forEach { st ->
@@ -563,16 +607,16 @@ fun GameEndOverlay(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1.4f),
                                                 )
-                                                Text("${st.totalBids}", color = BabPalette.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.6f))
-                                                Text("${st.totalTricks}", color = BabPalette.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.7f))
+                                                Text("${st.totalBids}", color = BabPalette.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                                                Text("${st.totalTricks}", color = BabPalette.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
                                                 Text(
                                                     "${st.setsCaused}",
-                                                    color = if (st.setsCaused > 0) BabPalette.Success else BabPalette.TextDim,
+                                                    color = if (st.setsCaused > 0) BabPalette.DangerText else BabPalette.TextPrimary,
                                                     fontSize = 13.sp,
                                                     textAlign = TextAlign.End,
-                                                    modifier = Modifier.weight(0.6f),
+                                                    modifier = Modifier.weight(0.65f),
                                                 )
-                                                Text("${st.avgHsi.roundToInt()}", color = BabPalette.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.7f))
+                                                Text("${st.avgHsi.roundToInt()}", color = BabPalette.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
                                             }
                                         }
                                     }
@@ -583,6 +627,31 @@ fun GameEndOverlay(
                 }
 
                 val isTournament = end.tournamentId != null || table.tournamentId != null
+                val activeCut = tournamentCut?.takeIf { it.active }
+                if (isTournament && activeCut != null) {
+                    val statusLine = when (activeCut.stage) {
+                        CutStage.GATHER -> cutCountdownSec?.let { "Cut for a Buck starting in ${it}s" } ?: "Cut for a Buck starting soon!"
+                        CutStage.DRAWING -> cutCountdownSec?.let { "Cut for a Buck — Round ${activeCut.round} (${it}s left)" }
+                            ?: "Cut for a Buck — Round ${activeCut.round} in progress!"
+                        CutStage.REVEAL -> "Cut for a Buck — Round ${activeCut.round} reveal"
+                        CutStage.WINNER -> activeCut.winner?.let { "Cut for a Buck winner: $it" } ?: "Cut for a Buck complete"
+                    }
+                    Surface(
+                        color = BabPalette.Warning.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(BabRadius.sm),
+                        border = BorderStroke(1.dp, BabPalette.Warning),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = statusLine,
+                            color = BabPalette.Warning,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
                 Button(
                     onClick = onReturn,
                     colors = ButtonDefaults.buttonColors(
@@ -594,6 +663,8 @@ fun GameEndOverlay(
                 ) {
                     Text(
                         text = when {
+                            isTournament && cutActive && isCutParticipant -> "Join Cut for a Buck"
+                            isTournament && cutActive -> "Watch Cut for a Buck"
                             isTournament -> "Return to Tournament"
                             hasPlayAgainLobby -> "Return to Lobby"
                             else -> "Return to Lobby"

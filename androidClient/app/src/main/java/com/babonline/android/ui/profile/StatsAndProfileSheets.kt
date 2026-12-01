@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -22,9 +23,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -718,12 +724,27 @@ fun AccountSettingsSheet(
             }
 
             // Own stats & badges
-            profileState.ownProfile?.let { own ->
-                ProfileStatsAndBadgesContent(
-                    profile = own,
-                    scope = profileState.scope,
-                    onSelectScope = onSelectScope,
-                )
+            when {
+                profileState.ownProfile != null -> {
+                    ProfileStatsAndBadgesContent(
+                        profile = profileState.ownProfile,
+                        scope = profileState.scope,
+                        onSelectScope = onSelectScope,
+                    )
+                }
+                profileState.ownProfileLoading -> {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = BabPalette.Primary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                }
+                !profileState.ownProfileError.isNullOrBlank() -> {
+                    Text(
+                        profileState.ownProfileError,
+                        color = BabPalette.DangerText,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
             }
 
             // Admin shortcut
@@ -780,17 +801,41 @@ fun AccountSettingsSheet(
                         OutlinedTextField(
                             value = currentPw, onValueChange = { currentPw = it },
                             label = { Text("Current password") }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Next,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentType = ContentType.Password },
                         )
                         OutlinedTextField(
                             value = newPw, onValueChange = { newPw = it },
                             label = { Text("New password (8+ chars)") }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Next,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentType = ContentType.NewPassword },
                         )
                         OutlinedTextField(
                             value = confirmPw, onValueChange = { confirmPw = it },
                             label = { Text("Confirm new password") }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentType = ContentType.NewPassword },
                         )
                         val valid = currentPw.isNotEmpty() && newPw.trim().length in 8..100 && newPw == confirmPw && newPw != currentPw
                         Button(
@@ -861,7 +906,15 @@ fun AccountSettingsSheet(
                         OutlinedTextField(
                             value = deletePw, onValueChange = { deletePw = it },
                             label = { Text("Confirm password") }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentType = ContentType.Password },
                         )
                         if (!auth.deleteAccountError.isNullOrBlank()) {
                             Text(auth.deleteAccountError, color = BabPalette.DangerText, fontSize = 12.sp)

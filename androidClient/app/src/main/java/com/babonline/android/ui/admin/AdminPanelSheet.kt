@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.babonline.android.model.*
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
@@ -900,10 +902,11 @@ fun AdminPanelSheet(
         )
     }
 
-    // Reset Link Sheet (sensitive clipboard flag on Android 13+)
+    // Reset Link Sheet (FLAG_SECURE blocks Recents snapshot/screenshots + sensitive clipboard flag on Android 13+)
     adminState.resetLink?.let { link ->
         AlertDialog(
             onDismissRequest = {},
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             containerColor = BabPalette.Surface1,
             title = { Text("Password Reset Link", color = BabPalette.Warning) },
             text = {

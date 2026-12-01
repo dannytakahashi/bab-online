@@ -2,6 +2,7 @@ package com.babonline.android.ui.auth
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -21,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
@@ -30,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -176,6 +180,7 @@ fun SignInScreen(
                         label = "Username",
                         value = username,
                         onValueChange = { username = it },
+                        autofillType = ContentType.Username,
                         imeAction = ImeAction.Next,
                         onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
                     )
@@ -187,6 +192,7 @@ fun SignInScreen(
                         isPassword = true,
                         showPassword = showPassword,
                         onTogglePassword = { showPassword = !showPassword },
+                        autofillType = ContentType.Password,
                         imeAction = ImeAction.Go,
                         onImeAction = { if (canSubmit) onSignIn(username, password) },
                     )
@@ -251,6 +257,7 @@ fun RegisterScreen(
     var showPassword by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    BackHandler { onBackToSignIn() }
 
     val trimmedPw = password.trim()
     val pwTooShort = password.isNotEmpty() && trimmedPw.length < 8
@@ -298,6 +305,7 @@ fun RegisterScreen(
                         label = "Username",
                         value = username,
                         onValueChange = { username = it },
+                        autofillType = ContentType.NewUsername,
                         imeAction = ImeAction.Next,
                         onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
                     )
@@ -309,6 +317,7 @@ fun RegisterScreen(
                         isPassword = true,
                         showPassword = showPassword,
                         onTogglePassword = { showPassword = !showPassword },
+                        autofillType = ContentType.NewPassword,
                         imeAction = ImeAction.Next,
                         onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
                     )
@@ -325,6 +334,7 @@ fun RegisterScreen(
                         isPassword = true,
                         showPassword = showPassword,
                         onTogglePassword = { showPassword = !showPassword },
+                        autofillType = ContentType.NewPassword,
                         imeAction = ImeAction.Go,
                         onImeAction = { if (canSubmit) onRegister(username, password) },
                     )
@@ -394,6 +404,7 @@ private fun BabAuthField(
     isPassword: Boolean = false,
     showPassword: Boolean = false,
     onTogglePassword: (() -> Unit)? = null,
+    autofillType: ContentType? = null,
     imeAction: ImeAction = ImeAction.Next,
     onImeAction: () -> Unit = {},
 ) {
@@ -417,6 +428,7 @@ private fun BabAuthField(
             } else null,
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text,
+                autoCorrectEnabled = false,
                 imeAction = imeAction,
             ),
             keyboardActions = KeyboardActions(
@@ -433,7 +445,9 @@ private fun BabAuthField(
                 unfocusedTextColor = BabPalette.TextPrimary,
             ),
             shape = RoundedCornerShape(BabRadius.sm),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (autofillType != null) Modifier.semantics { contentType = autofillType } else Modifier),
         )
     }
 }
