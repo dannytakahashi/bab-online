@@ -572,6 +572,7 @@ object TableReducer {
             log = nextLog,
             bidClock = null,
             activeHint = null,
+            activeTip = null,
             pending = null,
         )
         val cues = mutableListOf<TableCue>(TableCue.BidClockUpdated(null, "doneBidding"))
@@ -589,6 +590,7 @@ object TableReducer {
             bidsByPosition = emptyMap(),
             bidClock = null,
             activeHint = null,
+            activeTip = null,
             pending = null,
         ),
         listOf(TableCue.BidClockUpdated(null, "redeal"), TableCue.TurnClosed),

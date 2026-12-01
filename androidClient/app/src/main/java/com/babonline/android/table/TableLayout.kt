@@ -36,6 +36,8 @@ data class ComputedTableLayout(
     val handCenterY: Float,
     val topSafeDp: Float,
     val bottomSafeDp: Float,
+    val leftSafeDp: Float,
+    val rightSafeDp: Float,
     val topPlateBottomDp: Float,
     val stripTopDp: Float,
     val spectatorBottomPlateTopDp: Float,
@@ -106,11 +108,11 @@ object TableLayoutSolver {
         val stripTop = (handTopY - stripHeight - 8f).coerceAtLeast(topPlateBottom + 8f)
 
         // Plain spectator bottom plate (compact horizontal row in landscape, stacked fan + avatar + pips + name in portrait).
-        // Keep clear above the bottom "Spectating" pill at all font scales (r3-table-3).
-        val specPillClearance = if (isCompactHeight) 56f else 64f
-        val specBottomPlateH = if (isCompactHeight) avatarD + 14f else avatarD + 72f
+        // Keep clear above the bottom "Spectating" pill at all font scales (r3-table-3, r5-table-7).
+        val specPillClearance = if (isCompactHeight) 56f else 66f
+        val specBottomPlateH = if (isCompactHeight) avatarD + 22f else avatarD + 76f
         val spectatorBottomPlateTop = (h - bottomSafe - specBottomPlateH - specPillClearance)
-            .coerceAtLeast(topPlateBottom + 56f)
+            .coerceAtLeast(topPlateBottom + 48f)
 
         // Trick band: seated players use stripTop directly so spectator clearance never shrinks their trick (r4-table-9).
         val trickBandTop = topPlateBottom + 6f
@@ -140,19 +142,28 @@ object TableLayoutSolver {
         val leftSeatX = (usableLeft + sideHalfPlate).coerceAtMost(trickCenterX - trickCardW * 1.1f)
         val rightSeatX = (usableRight - sideHalfPlate).coerceAtLeast(trickCenterX + trickCardW * 1.1f)
 
-        // D7: Side seats sit HIGH (~1/3 of screen height in portrait, clear of the trick cards & controls;
-        // in narrow split-screen keep clear below top-right compact buttons, r4-table-6).
+        // D7 & B3: Side seats sit HIGH (~1/3 of screen height in portrait, clear of trick cards & controls).
+        // Always clamp max first then min so empty ranges on 8-inch tablets / 540dpi / split-screen can never throw (B3).
         val sideSeatY = when {
             !isCompactHeight -> (topSafe + usableH * 0.25f)
-                .coerceIn(topSafe + 104f, trickCenterY - trickCardH * 0.35f)
+                .coerceAtMost(trickCenterY - trickCardH * 0.35f)
+                .coerceAtLeast(topSafe + 104f)
             isCompactWidth -> (topSafe + maxOf(88f, usableH * 0.42f))
                 .coerceAtMost(stripTop - avatarD / 2f - 18f)
+                .coerceAtLeast(topSafe + 54f)
             else -> (topSafe + usableH * 0.36f)
-                .coerceIn(topSafe + 54f, stripTop - avatarD / 2f - 18f)
+                .coerceAtMost(stripTop - avatarD / 2f - 18f)
+                .coerceAtLeast(topSafe + 54f)
         }
 
+        val ringBoxHalf = (avatarD + 18f) / 2f
+        val bottomSeatCenterY = if (isCompactHeight) {
+            spectatorBottomPlateTop + ringBoxHalf
+        } else {
+            spectatorBottomPlateTop + 28f + ringBoxHalf
+        }
         val seatPositions = buildMap {
-            put(RelativeSeat.BOTTOM, TablePoint(trickCenterX, spectatorBottomPlateTop + avatarD / 2f + 26f))
+            put(RelativeSeat.BOTTOM, TablePoint(trickCenterX, bottomSeatCenterY))
             put(RelativeSeat.LEFT, TablePoint(leftSeatX, sideSeatY))
             put(RelativeSeat.RIGHT, TablePoint(rightSeatX, sideSeatY))
             if (mode == GameMode.CLASSIC) {
@@ -204,6 +215,8 @@ object TableLayoutSolver {
             handCenterY = handCenterY,
             topSafeDp = topSafe,
             bottomSafeDp = bottomSafe,
+            leftSafeDp = leftInsetDp,
+            rightSafeDp = rightInsetDp,
             topPlateBottomDp = topPlateBottom,
             stripTopDp = stripTop,
             spectatorBottomPlateTopDp = spectatorBottomPlateTop,

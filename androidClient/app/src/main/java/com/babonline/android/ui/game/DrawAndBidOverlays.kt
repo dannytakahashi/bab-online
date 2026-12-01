@@ -229,6 +229,7 @@ private fun TeamAnnounceBox(
 fun BidOverlay(
     table: TableState,
     readOnlyWatchedName: String? = null,
+    isCompactHeight: Boolean = false,
     onSubmitBid: (String) -> Unit,
     onAskHelp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -268,30 +269,50 @@ fun BidOverlay(
     val suggestedBid = table.activeHint?.suggestedBid
     val myHsi = if (isReadOnly) table.shoulderHsi else table.seats[activePos]?.hsi
 
-    // D9: Segmented bid strip above the grid — colored segments for bids placed so far (+ preview of selected bid),
-    // with hollow outlined segments past handSize for overbids (matching ios-bidding-mid.png).
-    val bidSegments: List<Color> = remember(table.bidsByPosition, selectedBid, table.mode, maxBid, activePos, isReadOnly) {
+    // D9 (r5-sheets-2): Segmented bid strip above the grid — MY TEAM FIRST, each team capped at handSize,
+    // and NO unsent selected bid (only confirmed bids placed so far; matches iOS BidMeter).
+    val bidSegments: List<Color> = remember(table.bidsByPosition, table.mode, maxBid, activePos) {
         buildList {
-            for (pos in 1..table.seatCount) {
-                val rawBid = if (!isReadOnly && pos == activePos && selectedBid != null) {
-                    selectedBid
-                } else {
-                    table.bidsByPosition[pos]
-                } ?: continue
-                val count = if (BidRules.isBore(rawBid)) maxBid else (rawBid.toIntOrNull() ?: 0)
-                val segColor = seatAccentColor(pos, table.mode)
-                repeat(count.coerceIn(0, maxBid)) { add(segColor) }
+            if (table.mode == GameMode.CLASSIC) {
+                val myTeam = Positions.teamOf(activePos)
+                val oppTeam = if (myTeam == 1) 2 else 1
+                val myColor = if (myTeam == 1) BabPalette.TeamA else BabPalette.TeamB
+                val oppColor = if (oppTeam == 1) BabPalette.TeamA else BabPalette.TeamB
+                var mySum = 0
+                var oppSum = 0
+                for (pos in 1..table.seatCount) {
+                    val rawBid = table.bidsByPosition[pos] ?: continue
+                    val count = if (BidRules.isBore(rawBid)) maxBid else (rawBid.toIntOrNull() ?: 0)
+                    if (Positions.teamOf(pos) == myTeam) mySum += count else oppSum += count
+                }
+                repeat(mySum.coerceIn(0, maxBid)) { add(myColor) }
+                repeat(oppSum.coerceIn(0, maxBid)) { add(oppColor) }
+            } else {
+                // GYB: activePos first, then turn order, each seat capped at maxBid
+                val order = (0 until table.seatCount).map { ((activePos - 1 + it) % table.seatCount) + 1 }
+                for (pos in order) {
+                    val rawBid = table.bidsByPosition[pos] ?: continue
+                    val count = if (BidRules.isBore(rawBid)) maxBid else (rawBid.toIntOrNull() ?: 0)
+                    val segColor = seatAccentColor(pos, table.mode)
+                    repeat(count.coerceIn(0, maxBid)) { add(segColor) }
+                }
             }
         }
     }
 
+    val showBulb = !isReadOnly && table.mode == GameMode.CLASSIC
+    val cellHeightDp = if (isCompactHeight) 32.dp else 40.dp
+    val gridGapDp = if (isCompactHeight) 4.dp else 6.dp
+    val colGapDp = if (isCompactHeight) 5.dp else 8.dp
+    val cardPadV = if (isCompactHeight) 7.dp else 10.dp
+
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 6.dp),
         modifier = modifier.widthIn(max = 380.dp).fillMaxWidth().padding(horizontal = 12.dp),
     ) {
-        // D9: /help lightbulb floating above top-left corner of the bid sheet, bid clock above top-right
-        val showBulb = !isReadOnly && table.mode == GameMode.CLASSIC
-        if (showBulb || remainingSec != null) {
+        // D9 (portrait): /help lightbulb floats above top-left corner, bid clock above top-right.
+        // M10 (compact landscape 360dp): move bulb & clock inline inside the sheet so Submit is never pushed off-screen!
+        if (!isCompactHeight && (showBulb || remainingSec != null)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
@@ -312,28 +333,7 @@ fun BidOverlay(
                 }
                 Spacer(Modifier.weight(1f))
                 if (remainingSec != null) {
-                    val sec = remainingSec!!
-                    val urgent = sec <= 10
-                    Surface(
-                        color = if (urgent) BabPalette.DangerSolid else BabPalette.Surface2,
-                        shape = RoundedCornerShape(BabRadius.pill),
-                        border = BorderStroke(1.dp, if (urgent) BabPalette.Warning else BabPalette.LineStrong),
-                        shadowElevation = 4.dp,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Icon(Icons.Default.Timer, null, tint = if (urgent) BabPalette.TextPrimary else BabPalette.Warning, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = "${sec}s",
-                                color = BabPalette.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                    }
+                    BidClockPill(sec = remainingSec!!)
                 }
             }
         }
@@ -346,33 +346,42 @@ fun BidOverlay(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(colGapDp),
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = cardPadV),
             ) {
-                // D9: Thin segmented strip along the top edge (no "Place Your Bid" title)
-                val totalSlots = maxOf(maxBid, bidSegments.size).coerceIn(1, 20)
+                // D9: Thin segmented strip along the top edge (plus inline clock on compact landscape for M10)
+                val totalSlots = maxOf(maxBid, bidSegments.size).coerceIn(1, 24)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    for (i in 0 until totalSlots) {
-                        val color = bidSegments.getOrNull(i)
-                        val isOverbid = i >= maxBid && color != null
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .then(
-                                    when {
-                                        isOverbid -> Modifier.border(1.5.dp, color!!, RoundedCornerShape(3.dp))
-                                        color != null -> Modifier.background(color)
-                                        else -> Modifier.background(BabPalette.Surface3.copy(alpha = 0.55f))
-                                    }
-                                ),
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = if (isCompactHeight) 2.dp else 6.dp),
+                    ) {
+                        for (i in 0 until totalSlots) {
+                            val color = bidSegments.getOrNull(i)
+                            val isOverbid = i >= maxBid && color != null
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(if (isCompactHeight) 5.dp else 6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .then(
+                                        when {
+                                            isOverbid -> Modifier.border(1.5.dp, color!!, RoundedCornerShape(3.dp))
+                                            color != null -> Modifier.background(color)
+                                            else -> Modifier.background(BabPalette.Surface3.copy(alpha = 0.55f))
+                                        }
+                                    ),
+                            )
+                        }
+                    }
+                    if (isCompactHeight && remainingSec != null) {
+                        BidClockPill(sec = remainingSec!!, compact = true)
                     }
                 }
 
@@ -392,7 +401,7 @@ fun BidOverlay(
                 val numbers = (0..maxBid).toList()
                 val rows = numbers.chunked(7)
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(gridGapDp),
                     modifier = Modifier.alpha(if (timedOut) 0.45f else 1f),
                 ) {
                     rows.forEach { rowNums ->
@@ -412,6 +421,7 @@ fun BidOverlay(
                                     suggested = isSuggested,
                                     forbidden = isForbidden,
                                     enabled = !isReadOnly && !isForbidden && !timedOut && !isSubmitting,
+                                    cellHeight = cellHeightDp,
                                     onClick = { selectedBid = label },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -423,15 +433,28 @@ fun BidOverlay(
                     }
                 }
 
-                // D9: Bottom row — Bore chip(s) (or GYB forbidden note) | centered HSI | Submit CTA
+                // D9 & M10 & r5-sheets-8: Bottom row — [inline compact bulb] | Bore chip(s) or "Forbidden Bid: N" | centered HSI | Submit CTA
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    if (isCompactHeight && showBulb) {
+                        Surface(
+                            onClick = onAskHelp,
+                            color = BabPalette.Surface2,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.75f)),
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
                     if (table.mode == GameMode.GYB && forbiddenBid != null) {
                         Text(
-                            text = "Forbidden: $forbiddenBid",
+                            text = "Forbidden Bid: $forbiddenBid",
                             color = BabPalette.DangerText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -457,14 +480,14 @@ fun BidOverlay(
                                     },
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = if (isCompactHeight) 34.dp else 40.dp)
                                     .semantics {
                                         role = Role.Button
                                         selected = isSel
                                         contentDescription = boreSpoken
                                     },
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = if (isCompactHeight) 12.dp else 16.dp)) {
                                     Text(
                                         text = bore,
                                         color = BabPalette.TextPrimary,
@@ -501,8 +524,9 @@ fun BidOverlay(
                                 containerColor = BabPalette.Primary,
                                 contentColor = BabPalette.TextOnPrimary,
                             ),
+                            contentPadding = if (isCompactHeight) PaddingValues(horizontal = 14.dp, vertical = 4.dp) else ButtonDefaults.ContentPadding,
                             shape = RoundedCornerShape(BabRadius.md),
-                            modifier = Modifier.heightIn(min = 42.dp),
+                            modifier = Modifier.heightIn(min = if (isCompactHeight) 36.dp else 42.dp),
                         ) {
                             if (isSubmitting) {
                                 CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(16.dp))
@@ -518,12 +542,38 @@ fun BidOverlay(
 }
 
 @Composable
+private fun BidClockPill(sec: Int, compact: Boolean = false) {
+    val urgent = sec <= 10
+    Surface(
+        color = if (urgent) BabPalette.DangerSolid else BabPalette.Surface2,
+        shape = RoundedCornerShape(BabRadius.pill),
+        border = BorderStroke(1.dp, if (urgent) BabPalette.Warning else BabPalette.LineStrong),
+        shadowElevation = if (compact) 1.dp else 4.dp,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 7.dp else 10.dp, vertical = if (compact) 2.dp else 5.dp),
+        ) {
+            Icon(Icons.Default.Timer, null, tint = if (urgent) BabPalette.TextPrimary else BabPalette.Warning, modifier = Modifier.size(if (compact) 12.dp else 14.dp))
+            Text(
+                text = "${sec}s",
+                color = BabPalette.TextPrimary,
+                fontSize = if (compact) 11.sp else 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+    }
+}
+
+@Composable
 private fun BidGridCell(
     label: String,
     selected: Boolean,
     suggested: Boolean,
     forbidden: Boolean,
     enabled: Boolean,
+    cellHeight: androidx.compose.ui.unit.Dp = 40.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -558,7 +608,7 @@ private fun BidGridCell(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .testTag("bid_cell_$label")
-            .height(40.dp)
+            .height(cellHeight)
             .clip(RoundedCornerShape(BabRadius.sm))
             .background(bg)
             .border(if (suggested) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(BabRadius.sm))

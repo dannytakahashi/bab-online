@@ -118,6 +118,7 @@ fun GameLobbyScreen(
                 .padding(padding),
         ) {
             val isWide = maxWidth >= 600.dp
+            val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     LobbyRosterColumn(
@@ -154,7 +155,7 @@ fun GameLobbyScreen(
                     )
                 }
             } else {
-                // D11: Ready button is the last thing at the bottom of the screen, UNDER the chat (matching ios-game-lobby-bots.png)
+                // D11 & r5-sheets-5: Ready button is at the bottom UNDER chat; hide while keyboard is open so chat isn't squeezed
                 Column(modifier = Modifier.fillMaxSize()) {
                     LobbyRosterColumn(
                         lobby = lobby,
@@ -171,7 +172,7 @@ fun GameLobbyScreen(
                         onReleaseHold = onReleaseHold,
                         onToggleRotatePartners = onToggleRotatePartners,
                         onInspectUser = onInspectUser,
-                        modifier = Modifier.weight(0.54f).fillMaxWidth(),
+                        modifier = Modifier.weight(if (imeVisible) 0.36f else 0.54f).fillMaxWidth(),
                     )
                     HorizontalDivider(color = BabPalette.LineStrong)
                     ChatPanel(
@@ -186,14 +187,16 @@ fun GameLobbyScreen(
                         onInspectUser = onInspectUser,
                         onReportUser = onReportUser,
                         onBlockUser = onBlockUser,
-                        modifier = Modifier.weight(0.46f).fillMaxWidth(),
+                        modifier = Modifier.weight(if (imeVisible) 0.64f else 0.46f).fillMaxWidth(),
                     )
-                    LobbyReadyButtonBar(
-                        amReady = amReady,
-                        tableFullWithoutMe = tableFullWithoutMe,
-                        actionsEnabled = actionsEnabled,
-                        onToggleReady = onToggleReady,
-                    )
+                    if (!imeVisible) {
+                        LobbyReadyButtonBar(
+                            amReady = amReady,
+                            tableFullWithoutMe = tableFullWithoutMe,
+                            actionsEnabled = actionsEnabled,
+                            onToggleReady = onToggleReady,
+                        )
+                    }
                 }
             }
         }

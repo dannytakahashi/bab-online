@@ -150,6 +150,7 @@ fun TournamentLobbyScreen(
                 .padding(padding),
         ) {
             val isWide = maxWidth >= 600.dp
+            val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             val showActionBar = !tournament.isSpectator && (tournament.phase == "lobby" || tournament.phase == "between_rounds")
             val mainContent: @Composable (Modifier, Boolean) -> Unit = { mod, includeActionBar ->
                 Column(modifier = mod) {
@@ -259,9 +260,9 @@ fun TournamentLobbyScreen(
                     )
                 }
             } else {
-                // D11: Ready / Begin button is the last thing at the bottom of the screen, UNDER the chat (matching ios-tournament-lobby.png)
+                // D11 & r5-sheets-5: Ready / Begin button is UNDER chat; hide while keyboard is open so chat isn't squeezed
                 Column(modifier = Modifier.fillMaxSize()) {
-                    mainContent(Modifier.weight(0.56f).fillMaxWidth(), false)
+                    mainContent(Modifier.weight(if (imeVisible) 0.36f else 0.56f).fillMaxWidth(), false)
                     HorizontalDivider(color = BabPalette.LineStrong)
                     ChatPanel(
                         title = "Chat",
@@ -275,9 +276,9 @@ fun TournamentLobbyScreen(
                         onInspectUser = onInspectUser,
                         onReportUser = onReportUser,
                         onBlockUser = onBlockUser,
-                        modifier = Modifier.weight(0.44f).fillMaxWidth(),
+                        modifier = Modifier.weight(if (imeVisible) 0.64f else 0.44f).fillMaxWidth(),
                     )
-                    if (showActionBar) {
+                    if (showActionBar && !imeVisible) {
                         TournamentBottomActionBar(
                             tournament = tournament,
                             amHost = amHost,
