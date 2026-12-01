@@ -18,7 +18,8 @@ export GIT_TERMINAL_PROMPT=0
 
 # Everything the build reads: the Kotlin tests read contract/ (schema, rules,
 # fixtures). The workflow and this script count too
-paths=(androidClient contract .github/workflows/ci.yml scripts/ci-android-gate.sh scripts/ci-android-build.sh)
+paths=(androidClient contract .github/workflows/ci.yml scripts/ci-android-gate.sh scripts/ci-android-build.sh
+    scripts/ci-android-robolectric.sh)
 
 answer() {
     echo "android gate: run=$1 ($2)"
