@@ -101,10 +101,8 @@ function maxRoom(env = process.env) {
 const UPDATE_LINES = {
     ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
     web: 'Reload this page to use voice in this tournament lobby.',
-    // No Android build sends sfuVoice (PR #490 leaves it out of CLIENT_CAPS), so
-    // the newest app gets this line too: an update would not help. Once one
-    // does, this becomes "Update BAB Online in Google Play to use voice in ..."
-    android: 'Voice in this tournament lobby is not on Android yet.',
+    // Every build on Google Play sends sfuVoice, so only a test build gets this
+    android: 'Update BAB Online in Google Play to use voice in this tournament lobby.',
 };
 const UPDATE_LINE_OTHER = 'Update the app to use voice in this tournament lobby.';
 

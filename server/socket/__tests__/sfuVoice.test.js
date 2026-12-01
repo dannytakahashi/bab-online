@@ -302,8 +302,7 @@ describe('an old client in an SFU room is told once how to get voice (PR 4)', ()
     const LINES = {
         ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
         web: 'Reload this page to use voice in this tournament lobby.',
-        // the newest Android app has no SFU voice either: never "update"
-        android: 'Voice in this tournament lobby is not on Android yet.',
+        android: 'Update BAB Online in Google Play to use voice in this tournament lobby.',
         other: 'Update the app to use voice in this tournament lobby.',
         constructor: 'Update the app to use voice in this tournament lobby.',
     };

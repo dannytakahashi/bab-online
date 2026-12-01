@@ -296,6 +296,28 @@ router.get('/.well-known/apple-app-site-association', (req, res) => {
     });
 });
 
+// Digital Asset Links — the Android app and this site share saved passwords (no
+// App Links). The fingerprint is Google Play's app signing key (Play Console, App
+// signing), which signs what people install; the upload key never reaches a phone.
+// A different key here breaks the sharing: it must be served as JSON, 200, no redirect
+router.get('/.well-known/assetlinks.json', (req, res) => {
+    const relation = ['delegate_permission/common.get_login_creds'];
+    res.set('Content-Type', 'application/json');
+    res.json([
+        { relation, target: { namespace: 'web', site: 'https://babonline.io' } },
+        {
+            relation,
+            target: {
+                namespace: 'android_app',
+                package_name: 'com.babonline.android',
+                sha256_cert_fingerprints: [
+                    '92:F1:C7:91:B5:82:57:F8:B6:35:98:76:87:B0:1B:87:B0:9E:28:7A:EA:7D:41:8F:C4:B1:53:D0:17:D9:C6:B9'
+                ]
+            }
+        }
+    ]);
+});
+
 // Health check endpoint - is the server running? Always 200, plus the DB
 // state and live counts (routes/health.js)
 router.get('/health', healthHandler);
