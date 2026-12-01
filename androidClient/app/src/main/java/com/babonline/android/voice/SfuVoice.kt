@@ -405,6 +405,7 @@ class SfuVoice internal constructor(
     private var resumeJob: Job? = null
     private var idleJob: Job? = null
     private var sessionRetryJob: Job? = null
+    private var pcFailures: Int = 0
     private val activeDelayJobs = mutableSetOf<Job>()
     private val pendingWebRtcUnblockers = mutableListOf<() -> Unit>()
     private val duplicateCloses = mutableSetOf<String>()
@@ -812,6 +813,8 @@ class SfuVoice internal constructor(
                 if (!sessionAsked) releaseHeldAudio()
                 return
             }
+            // While no PeerConnection can be made, a room event must not open a session ahead of the backed-off retry.
+            if (pcFailures > 0 && sessionRetryJob != null) return
             newSession("needed")
             return
         }
@@ -889,7 +892,7 @@ class SfuVoice internal constructor(
                     if (!openPeerConnection()) {
                         // r6-sfu-dead-session: never leave a held sessionId with a null/broken PeerConnection!
                         dropSession(leave = true, why = "peer connection failed")
-                        if (wantsSession) scheduleSessionRetry(generation)
+                        if (wantsSession) scheduleSessionRetry(generation, SfuPolicy.pcRetryDelayMs(pcFailures))
                         return
                     }
                     syncQueued = false
@@ -901,10 +904,10 @@ class SfuVoice internal constructor(
         }
     }
 
-    private fun scheduleSessionRetry(gen: Int) {
+    private fun scheduleSessionRetry(gen: Int, waitMs: Long = SfuPolicy.PULL_RETRY_SLOW_MS) {
         if (sessionRetryJob != null) return
         sessionRetryJob = scope.launch {
-            delay(SfuPolicy.PULL_RETRY_SLOW_MS)
+            delay(waitMs)
             sessionRetryJob = null
             if (gen != generation) return@launch
             if (sessionId == null && wantsSession) {
@@ -917,9 +920,7 @@ class SfuVoice internal constructor(
 
     private fun openPeerConnection(): Boolean {
         closePeerConnection()
-        audioHeld = false
         everConnected = false
-        owner.sfuPeerConnectionOpened()
         var createdPc: SfuPeerConnection? = null
         val observer = object : SfuPeerConnectionObserver {
             override fun onConnectionChange(state: SfuConnState) {
@@ -945,15 +946,26 @@ class SfuVoice internal constructor(
             pcFactory.create(iceServerUrls, observer)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            onUnhandledException(t)
-            null
-        }
-        if (createdPc == null) {
-            owner.sfuPeerConnectionClosed()
+            notePcFailure(t)
             return false
         }
+        if (createdPc == null) {
+            notePcFailure(IllegalStateException("SFU PeerConnection could not be created"))
+            return false
+        }
+        pcFailures = 0
         pc = createdPc
+        // Focus is claimed only for a PeerConnection that exists. Focus held over from the session before is given
+        // back by the dropSession that follows a failure.
+        audioHeld = false
+        owner.sfuPeerConnectionOpened()
         return true
+    }
+
+    /** Reported once per run of failures: the retries would only repeat it. */
+    private fun notePcFailure(t: Throwable) {
+        pcFailures++
+        if (pcFailures == 1) onUnhandledException(t)
     }
 
     private fun closePeerConnection(handoff: Boolean = false) {
@@ -1617,7 +1629,14 @@ class SfuVoice internal constructor(
                 while (jobs.isNotEmpty()) {
                     val job = jobs.removeFirst()
                     if (job.gen != generation) continue
-                    job.run()
+                    try {
+                        job.run()
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        // One failed job must not strand the ones queued behind it. A failed sync() dropped its own
+                        // syncQueued before it could throw.
+                        onUnhandledException(t)
+                    }
                 }
             } finally {
                 draining = false

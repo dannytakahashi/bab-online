@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var voiceManager: VoiceChatManager
 
     private val micPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (store.connection.value.updateRequired != null) return@registerForActivityResult
+        // Delivered under the update screen too: voice was shut down, so it only stops waiting for the answer.
         voiceManager.onMicPermissionResult(granted)
     }
 
@@ -116,9 +116,9 @@ class MainActivity : ComponentActivity() {
         socketService = app.socketService
         voiceManager = app.voiceManager
         app.attachMicPermissionRequester(this) {
-            if (store.connection.value.updateRequired == null) {
-                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
+            val mayAsk = store.connection.value.updateRequired == null
+            if (mayAsk) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            mayAsk
         }
         app.ensureConnected(forceNewServerUrl = urlChanged)
 
@@ -227,9 +227,6 @@ private fun BabAppRoot(
     // Prewarm procedural 4-color card deck off main thread once entering a game/lobby;
     // dismiss modal sheets whenever entering GAME or signing out (e.g., Delete Account / forceLogout).
     LaunchedEffect(screen, auth.isSignedIn) {
-        if (screen == AppScreen.GAME_LOBBY || screen == AppScreen.TOURNAMENT_LOBBY || screen == AppScreen.GAME) {
-            CardBitmapCache.prewarmAll()
-        }
         if (screen == AppScreen.GAME ||
             screen == AppScreen.GAME_LOBBY ||
             screen == AppScreen.TOURNAMENT_LOBBY ||
@@ -245,6 +242,10 @@ private fun BabAppRoot(
                 gameHistorySheetOpen = false
                 store.gameHistory.close()
             }
+        }
+        // Last: it suspends until the deck is drawn, and the sheets must close at once
+        if (screen == AppScreen.GAME_LOBBY || screen == AppScreen.TOURNAMENT_LOBBY || screen == AppScreen.GAME) {
+            CardBitmapCache.prewarmAll()
         }
     }
 

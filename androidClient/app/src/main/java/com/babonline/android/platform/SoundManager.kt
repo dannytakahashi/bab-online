@@ -20,7 +20,10 @@ enum class SoundKind {
  * Off-main-thread table SFX engine (`SoundPool`) + end-aligned Bid Clock tune (`MediaPlayer`).
  * Mirrors `SoundPlayer`, `TableSoundCues`, and `BidClockTune` from the iOS & web clients.
  */
-class SoundManager(private val context: Context) {
+class SoundManager(
+    private val context: Context,
+    private val isSilenced: () -> Boolean = { false },
+) {
     private val audioThread = HandlerThread("bab-sound-queue").apply { start() }
     private val handler = Handler(audioThread.looper)
 
@@ -79,7 +82,7 @@ class SoundManager(private val context: Context) {
         }
     }
 
-    private fun mayPlay(): Boolean = enabled && volume > 0.001f && isForeground
+    private fun mayPlay(): Boolean = enabled && volume > 0.001f && isForeground && !isSilenced()
 
     fun handleCue(cue: TableCue, isStillMyTurn: () -> Boolean = { true }) {
         when (cue) {

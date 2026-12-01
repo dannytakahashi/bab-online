@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 /**
  * Manages Android communication audio focus & live output routing:
@@ -30,6 +31,12 @@ class AndroidAudioRouter(
     private var hasFocus: Boolean = false
     private var deviceCallbackRegistered: Boolean = false
     private var scoStarted: Boolean = false
+
+    private var releasedAtMs: Long = 0L
+
+    /** True when another app's music was playing at the moment focus was granted, so our claim paused it. */
+    var pausedMusic: Boolean = false
+        private set
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -79,7 +86,14 @@ class AndroidAudioRouter(
     }
 
     /** Returns true when another app (e.g. Spotify/YouTube) is actively playing music audio. */
-    fun isOtherMusicActive(): Boolean = runCatching { audioManager.isMusicActive }.getOrDefault(false)
+    fun isOtherMusicActive(): Boolean = runCatching {
+        if (!audioManager.isMusicActive) return@runCatching false
+        // isMusicActive also counts our own table sounds and bid-clock tune, which play as game audio: while such a
+        // sound plays, only a media player next to it is music.
+        val usages = audioManager.activePlaybackConfigurations.map { it.audioAttributes.usage }
+        AudioAttributes.USAGE_GAME !in usages ||
+            usages.any { it == AudioAttributes.USAGE_MEDIA || it == AudioAttributes.USAGE_UNKNOWN }
+    }.getOrDefault(false)
 
     /**
      * Requests transient communication audio focus and routes output to the best device.
@@ -87,6 +101,7 @@ class AndroidAudioRouter(
      */
     fun claim(): Boolean {
         if (active && hasFocus) return true
+        val musicActive = isOtherMusicActive()
         return runCatching {
             val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
@@ -102,6 +117,12 @@ class AndroidAudioRouter(
 
             when (audioManager.requestAudioFocus(req)) {
                 AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                    // Asking again for a request still held says nothing: our own claim keeps the music quiet.
+                    // Just after a release the music may not have resumed yet, so its silence says nothing either.
+                    if (!active) {
+                        val justReleased = SystemClock.elapsedRealtime() - releasedAtMs < MUSIC_RESUME_MS
+                        pausedMusic = musicActive || (pausedMusic && justReleased)
+                    }
                     active = true
                     hasFocus = true
                     audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -129,8 +150,13 @@ class AndroidAudioRouter(
         }.getOrDefault(false)
     }
 
+    fun forgetPausedMusic() {
+        pausedMusic = false
+    }
+
     fun release() {
         if (!active && focusRequest == null) return
+        releasedAtMs = SystemClock.elapsedRealtime()
         active = false
         hasFocus = false
         runCatching {
@@ -215,5 +241,10 @@ class AndroidAudioRouter(
         }.onFailure { err ->
             onRouteError("route failed: ${err.message}")
         }
+    }
+
+    private companion object {
+        /** How long a player may take to resume once focus is given back. */
+        const val MUSIC_RESUME_MS = 3_000L
     }
 }

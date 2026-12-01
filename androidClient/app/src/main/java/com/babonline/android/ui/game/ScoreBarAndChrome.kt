@@ -394,6 +394,7 @@ fun BottomSpectatorOrLazyPill(
     onTableView: () -> Unit,
     onGoActive: () -> Unit,
     onInspectUser: (String) -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     when {
@@ -406,7 +407,7 @@ fun BottomSpectatorOrLazyPill(
                 modifier = modifier,
             ) {
                 Text(
-                    text = "Lazy mode — tap to take back control (/active)",
+                    text = if (compact) "Lazy — tap to play" else "Lazy mode — tap to take back control (/active)",
                     color = BabPalette.Success,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -425,7 +426,7 @@ fun BottomSpectatorOrLazyPill(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = if (compact) 0.dp else 5.dp, bottom = if (compact) 0.dp else 5.dp),
                 ) {
                     if (watchedSeat != null) {
                         BabAvatar(
@@ -437,11 +438,16 @@ fun BottomSpectatorOrLazyPill(
                             modifier = Modifier.clickable { onInspectUser(watchedSeat.ownerName) },
                         )
                     }
+                    val whose = "${watchedSeat?.ownerName ?: "seat ${table.shoulderPosition}"}'s hand"
                     Text(
-                        text = "Watching ${watchedSeat?.ownerName ?: "seat ${table.shoulderPosition}"}'s hand",
+                        text = if (compact) whose else "Watching $whose",
                         color = BabPalette.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = if (compact) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                        // The button keeps its width; a long name gives way
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     TextButton(
                         onClick = onTableView,

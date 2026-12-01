@@ -41,9 +41,10 @@ class BabApplication : Application() {
 
     private var micPermissionOwner: Any? = null
     @Volatile
-    private var micPermissionRequester: (() -> Unit)? = null
+    private var micPermissionRequester: (() -> Boolean)? = null
 
-    fun attachMicPermissionRequester(owner: Any, requester: () -> Unit) {
+    /** [requester] returns whether the prompt was really shown, so voice never waits for an answer that cannot come. */
+    fun attachMicPermissionRequester(owner: Any, requester: () -> Boolean) {
         micPermissionOwner = owner
         micPermissionRequester = requester
     }
@@ -71,11 +72,13 @@ class BabApplication : Application() {
         super.onCreate()
         store = BabAppStore()
         credentials = CredentialStore(applicationContext)
-        sound = SoundManager(applicationContext).apply {
+        // No sound or vibration under the update screen, whatever asks for it.
+        val isUpdateGated = { store.connection.value.updateRequired != null }
+        sound = SoundManager(applicationContext, isSilenced = isUpdateGated).apply {
             enabled = credentials.loadSoundEnabled()
             volume = credentials.loadSoundVolume()
         }
-        haptics = HapticManager(applicationContext).apply {
+        haptics = HapticManager(applicationContext, isSilenced = isUpdateGated).apply {
             vibrateOnTurn = credentials.loadVibrateOnTurn()
         }
         store.updateSoundPrefs {
@@ -148,13 +151,7 @@ class BabApplication : Application() {
                 sound.setVoiceDucking(ducked)
             },
             requestMicPermission = {
-                val req = micPermissionRequester
-                if (req != null) {
-                    req.invoke()
-                    true
-                } else {
-                    false
-                }
+                micPermissionRequester?.invoke() ?: false
             },
             onReportError = { kind, msg ->
                 socketService.errorReporter.report(kind = kind, message = msg, page = store.screen.value.name.lowercase())

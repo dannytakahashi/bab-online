@@ -14,10 +14,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,13 +43,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -360,6 +367,7 @@ fun GlobalFloatingOverlays(
  * Composed alone by [com.babonline.android.BabAppRoot] when `updateRequired != null` so no other
  * screens, sheets, dialogs, splash, or BackHandlers exist beneath or above it.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UpdateRequiredScreen(
     req: UpdateRequiredNotice,
@@ -374,7 +382,7 @@ fun UpdateRequiredScreen(
         (context as? Activity)?.moveTaskToBack(true)
     }
 
-    LaunchedEffect(req.message, req.url) {
+    LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
 
@@ -384,8 +392,8 @@ fun UpdateRequiredScreen(
             .background(BabPalette.Surface0)
             .systemBarsPadding()
             .displayCutoutPadding()
-            .focusRequester(focusRequester)
-            .focusTarget(),
+            // TalkBack speaks the pane title when the screen appears and when the message changes.
+            .semantics { paneTitle = req.message },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -418,7 +426,10 @@ fun UpdateRequiredScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         color = BabPalette.TextPrimary,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .focusRequester(focusRequester)
+                            .focusable(),
                     )
                     Text(
                         text = req.message,
@@ -442,16 +453,32 @@ fun UpdateRequiredScreen(
                         Text("Update Now", fontWeight = FontWeight.SemiBold)
                     }
                     if (showFallbackUrl) {
+                        val bringIntoView = remember { BringIntoViewRequester() }
+                        var spoken by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            withFrameNanos { } // laid out first
+                            bringIntoView.bringIntoView()
+                            // A live region speaks only a change to a node that TalkBack already has.
+                            delay(300L)
+                            spoken = true
+                        }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bringIntoViewRequester(bringIntoView)
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                    if (spoken) contentDescription = "Open this link to update: ${req.url}"
+                                },
                         ) {
                             Text(
                                 text = "Open this link to update:",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = BabPalette.TextDim,
                                 textAlign = TextAlign.Center,
+                                modifier = Modifier.clearAndSetSemantics { },
                             )
                             SelectionContainer {
                                 Text(

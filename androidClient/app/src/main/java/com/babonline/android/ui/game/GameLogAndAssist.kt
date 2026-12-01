@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,8 +31,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -39,8 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.AssistHint
@@ -84,42 +93,76 @@ fun fourColorSuitText(raw: String): AnnotatedString = buildAnnotatedString {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssistColumnOverlay(
     table: TableState,
     onDismissHint: () -> Unit,
     onDismissTip: () -> Unit,
     modifier: Modifier = Modifier,
+    docked: Boolean = false,
+    tight: Boolean = false,
 ) {
     val hint = table.activeHint
     val tip = table.activeTip
     if (hint == null && tip == null) return
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-            .widthIn(max = 380.dp)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-    ) {
-        // M11: Show rule tip ABOVE bot advice (matching iOS) so tutorial tips are never hidden or lost when both arrive together.
-        if (tip != null) {
-            TutorialTipCard(
-                tip = tip,
-                watchedName = tip.watchedPosition?.let { table.seats[it]?.ownerName },
-                onDismiss = onDismissTip,
-            )
-        }
-        if (hint != null) {
-            AssistHintCard(
-                hint = hint,
-                tutorialOn = table.assistState.tutorial,
-                watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
-                onDismiss = onDismissHint,
-            )
-        }
+    val scroll = rememberScrollState()
+    val headline = remember { BringIntoViewRequester() }
+    var headlineSize by remember { mutableStateOf(IntSize.Zero) }
+    val cueHeightPx = with(LocalDensity.current) { SCROLL_CUE_HEIGHT.toPx() }
+    // With little height a tip above pushes the advice out of sight: scroll until its bid or card shows, clear of the cue
+    LaunchedEffect(hint?.turnKey, hint?.headline, tip) {
+        withFrameNanos { }
+        if (hint != null) headline.bringIntoView(Rect(0f, 0f, headlineSize.width.toFloat(), headlineSize.height + cueHeightPx)) else scroll.scrollTo(0)
     }
+    Box(modifier = modifier.widthIn(max = 380.dp).fillMaxWidth().testTag("assist_column")) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(horizontal = if (docked) 0.dp else 12.dp),
+        ) {
+            // M11: Show rule tip ABOVE bot advice (matching iOS) so tutorial tips are never hidden or lost when both arrive together.
+            if (tip != null) {
+                TutorialTipCard(
+                    tip = tip,
+                    watchedName = tip.watchedPosition?.let { table.seats[it]?.ownerName },
+                    tight = tight,
+                    onDismiss = onDismissTip,
+                )
+            }
+            if (hint != null) {
+                AssistHintCard(
+                    hint = hint,
+                    tutorialOn = table.assistState.tutorial,
+                    watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
+                    tight = tight,
+                    headlineModifier = Modifier.bringIntoViewRequester(headline).onSizeChanged { headlineSize = it },
+                    onDismiss = onDismissHint,
+                )
+            }
+        }
+        if (scroll.canScrollBackward) ScrollCue(Icons.Default.ExpandLess, Modifier.align(Alignment.TopCenter))
+        if (scroll.canScrollForward) ScrollCue(Icons.Default.ExpandMore, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private val SCROLL_CUE_HEIGHT = 12.dp
+
+/** Says that a scrolling card goes on above or below. */
+@Composable
+private fun ScrollCue(icon: ImageVector, modifier: Modifier) {
+    Icon(
+        icon,
+        contentDescription = null,
+        tint = BabPalette.TextPrimary,
+        modifier = modifier
+            .clip(RoundedCornerShape(BabRadius.pill))
+            .background(BabPalette.Surface3.copy(alpha = 0.85f))
+            .size(width = 28.dp, height = SCROLL_CUE_HEIGHT),
+    )
 }
 
 @Composable
@@ -127,6 +170,8 @@ private fun AssistHintCard(
     hint: AssistHint,
     tutorialOn: Boolean,
     watchedName: String?,
+    tight: Boolean,
+    headlineModifier: Modifier,
     onDismiss: () -> Unit,
 ) {
     var expanded by remember(hint.turnKey, hint.headline) { mutableStateOf(false) }
@@ -160,32 +205,48 @@ private fun AssistHintCard(
             }
             return@Surface
         }
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(if (tight) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Default.Lightbulb, null, tint = BabPalette.Gold, modifier = Modifier.size(16.dp))
-                Text(
-                    text = if (watchedName != null) "$watchedName's advice" else "Bot Advice",
-                    color = BabPalette.Gold,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (confLabel != null) {
-                    Surface(color = BabPalette.Surface2, shape = RoundedCornerShape(BabRadius.pill)) {
-                        Text(
-                            confLabel,
-                            color = BabPalette.TextSecondary,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
+                // The title gives way in a narrow dock, so the close button always keeps its size
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = if (watchedName != null) "$watchedName's advice" else "Bot Advice",
+                        color = BabPalette.Gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (confLabel != null && !tight) {
+                        Surface(color = BabPalette.Surface2, shape = RoundedCornerShape(BabRadius.pill)) {
+                            Text(
+                                confLabel,
+                                color = BabPalette.TextSecondary,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Close, "Dismiss advice", tint = BabPalette.TextDim, modifier = Modifier.size(16.dp))
                 }
             }
 
-            Text(fourColorSuitText(hint.headline), color = BabPalette.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                fourColorSuitText(hint.headline),
+                color = BabPalette.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = headlineModifier,
+            )
+            if (confLabel != null && tight) Text(confLabel, color = BabPalette.TextDim, fontSize = 10.sp)
 
             hint.reasons.take(2).forEach { reason ->
                 Text(fourColorSuitText("• $reason"), color = BabPalette.TextSecondary, fontSize = 12.sp)
@@ -226,6 +287,7 @@ private fun AssistHintCard(
 private fun TutorialTipCard(
     tip: AssistHint,
     watchedName: String?,
+    tight: Boolean,
     onDismiss: () -> Unit,
 ) {
     Surface(
@@ -235,14 +297,19 @@ private fun TutorialTipCard(
         shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.padding(if (tight) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.School, null, tint = BabPalette.Primary, modifier = Modifier.size(16.dp))
+                // A narrow dock has room for the title only (it would break inside a word)
+                if (!tight) {
+                    Icon(Icons.Default.School, null, tint = BabPalette.Primary, modifier = Modifier.size(16.dp))
+                }
                 Text(
                     text = if (watchedName != null) "$watchedName's tip" else tip.headline.ifEmpty { "Tutorial Tip" },
                     color = BabPalette.Primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = if (tight) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {

@@ -147,24 +147,21 @@ dependencies {
 // Upgrade Gate rule 12: Play Store uploads (`bundleRelease` or signed release builds) must pass an explicit
 // incrementing positive `-PversionCode=<N>` so an upload can never silently ship as versionCode 1.
 // Unsigned CI `assembleRelease` continues to run with default versionCode 1.
-val validateReleaseVersionCode by tasks.registering {
-    doLast {
-        val raw = explicitVersionCodeProp
-        val parsed = raw?.toIntOrNull()
-        if (raw.isNullOrBlank() || parsed == null || parsed < 1) {
-            throw GradleException(
-                "Release upload builds must specify an explicit incrementing integer -PversionCode=<N> (e.g. -PversionCode=2). " +
-                    "Never ship a Play upload with the default versionCode 1.",
-            )
-        }
-    }
-}
-
 val hasReleaseSigning = signingProp("storeFile", "BAB_UPLOAD_KEYSTORE") != null &&
     signingProp("storePassword", "BAB_UPLOAD_STORE_PASSWORD") != null &&
     signingProp("keyAlias", "BAB_UPLOAD_KEY_ALIAS") != null &&
     signingProp("keyPassword", "BAB_UPLOAD_KEY_PASSWORD") != null
+val uploadTasks = setOf("bundleRelease", "signReleaseBundle", "packageReleaseBundle") +
+    if (hasReleaseSigning) setOf("assembleRelease", "packageRelease") else emptySet()
 
-tasks.matching { it.name == "bundleRelease" || (hasReleaseSigning && it.name == "assembleRelease") }.configureEach {
-    dependsOn(validateReleaseVersionCode)
+// Checked once the tasks to run are known and before the first one runs, so a refused build leaves no bundle behind.
+gradle.taskGraph.whenReady {
+    val uploads = allTasks.any { it.project == project && it.name in uploadTasks }
+    val versionCode = explicitVersionCodeProp?.toIntOrNull()
+    if (uploads && (versionCode == null || versionCode < 1)) {
+        throw GradleException(
+            "Release upload builds must specify an explicit incrementing integer -PversionCode=<N> (e.g. -PversionCode=2). " +
+                "Never ship a Play upload with the default versionCode 1.",
+        )
+    }
 }

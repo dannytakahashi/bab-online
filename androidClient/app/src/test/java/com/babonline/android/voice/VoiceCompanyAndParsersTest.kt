@@ -54,57 +54,30 @@ class VoiceCompanyAndParsersTest {
     }
 
     @Test
-    fun m12VoiceFocusPolicyNeverSilencesColdStartAndClearsWhenRoomClosed() {
-        // Cold start with music playing & no open room -> never enters permanent focus loss
-        assertEquals(
-            VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS,
-            VoiceFocusPolicy.onForeground(
-                hadCallAtBackground = false,
-                hasOpenRoom = false,
-                permanentFocusLost = false,
-                otherMusicActive = true,
-            ),
-        )
-        // Returning to a room that did NOT have an active call at background -> never enters permanent focus loss
-        assertEquals(
-            VoiceFocusPolicy.ForegroundAction.RECLAIM_IF_CALL_ACTIVE,
-            VoiceFocusPolicy.onForeground(
-                hadCallAtBackground = false,
-                hasOpenRoom = true,
-                permanentFocusLost = false,
-                otherMusicActive = true,
-            ),
-        )
-        // Returning to an active call while user started music in background -> enters permanent focus loss
-        assertEquals(
-            VoiceFocusPolicy.ForegroundAction.ENTER_PERMANENT_LOSS,
-            VoiceFocusPolicy.onForeground(
-                hadCallAtBackground = true,
-                hasOpenRoom = true,
-                permanentFocusLost = false,
-                otherMusicActive = true,
-            ),
-        )
-        // Staying in that room keeps voice silenced until user tap
-        assertEquals(
-            VoiceFocusPolicy.ForegroundAction.KEEP_SILENCED,
-            VoiceFocusPolicy.onForeground(
-                hadCallAtBackground = false,
-                hasOpenRoom = true,
-                permanentFocusLost = true,
-                otherMusicActive = false,
-            ),
-        )
-        // Once no room is open, permanent focus loss is cleared so future rooms start un-silenced
-        assertEquals(
-            VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS,
-            VoiceFocusPolicy.onForeground(
-                hadCallAtBackground = false,
-                hasOpenRoom = false,
-                permanentFocusLost = true,
-                otherMusicActive = false,
-            ),
-        )
+    fun voiceFocusPolicyOverEveryInput() {
+        val bools = listOf(false, true)
+        for (hadCall in bools) for (room in bools) for (lost in bools) for (music in bools) for (pausedByVoice in bools) {
+            val expected = when {
+                // No room: nothing to silence, so the next one starts normally
+                !room -> VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS
+                // Silenced stays silenced until a tap
+                lost -> VoiceFocusPolicy.ForegroundAction.KEEP_SILENCED
+                // Only music the user started during a call wins
+                listOf(hadCall, music, !pausedByVoice).all { it } -> VoiceFocusPolicy.ForegroundAction.ENTER_PERMANENT_LOSS
+                else -> VoiceFocusPolicy.ForegroundAction.RECLAIM_IF_CALL_ACTIVE
+            }
+            assertEquals(
+                "hadCall=$hadCall room=$room lost=$lost music=$music pausedByVoice=$pausedByVoice",
+                expected,
+                VoiceFocusPolicy.onForeground(
+                    hadCallAtBackground = hadCall,
+                    hasOpenRoom = room,
+                    permanentFocusLost = lost,
+                    otherMusicActive = music,
+                    musicPausedByVoice = pausedByVoice,
+                ),
+            )
+        }
     }
 
     @Test

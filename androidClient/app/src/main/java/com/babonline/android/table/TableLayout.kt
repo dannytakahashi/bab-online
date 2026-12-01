@@ -61,6 +61,7 @@ object TableLayoutSolver {
         leftInsetDp: Float = 0f,
         rightInsetDp: Float = 0f,
         isPlainSpectator: Boolean = false,
+        bottomPillDp: Float = 0f,
     ): ComputedTableLayout {
         val w = paneWidthDp.coerceAtLeast(240f)
         val h = paneHeightDp.coerceAtLeast(240f)
@@ -116,7 +117,10 @@ object TableLayoutSolver {
 
         // Trick band: seated players use stripTop directly so spectator clearance never shrinks their trick (r4-table-9).
         val trickBandTop = topPlateBottom + 6f
-        val trickBandBottom = (if (isPlainSpectator) min(stripTop, spectatorBottomPlateTop) else stripTop) - 6f
+        val isCompactWidth = w < 600f
+        // The Watching and /lazy pill sits above my row and the trick ends above it; in wide landscape it sits beside the row.
+        val pillTop = if (isCompactHeight && !isCompactWidth) stripTop else stripTop - bottomPillDp
+        val trickBandBottom = (if (isPlainSpectator) min(stripTop, spectatorBottomPlateTop) else pillTop) - 6f
         val trickBandH = (trickBandBottom - trickBandTop).coerceAtLeast(48f)
 
         // Size trick cards so top & bottom trick cards fit inside [trickBandTop, trickBandBottom] without overlap!
@@ -137,7 +141,6 @@ object TableLayoutSolver {
         val usableW = (usableRight - usableLeft).coerceAtLeast(200f)
         val trickCenterX = usableLeft + usableW / 2f
 
-        val isCompactWidth = w < 600f
         val sideHalfPlate = maxOf(avatarD / 2f + 16f, if (isCompactHeight) 38f else 52f)
         val leftSeatX = (usableLeft + sideHalfPlate).coerceAtMost(trickCenterX - trickCardW * 1.1f)
         val rightSeatX = (usableRight - sideHalfPlate).coerceAtLeast(trickCenterX + trickCardW * 1.1f)
@@ -222,7 +225,7 @@ object TableLayoutSolver {
             spectatorBottomPlateTopDp = spectatorBottomPlateTop,
             bidBandRect = bidBand,
             dockLogSidePanel = shouldDockLog(w, h),
-            isCompactWidth = w < 600f,
+            isCompactWidth = isCompactWidth,
             isCompactHeight = isCompactHeight,
         )
     }
