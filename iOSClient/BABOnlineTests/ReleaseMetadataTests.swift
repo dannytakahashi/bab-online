@@ -1,6 +1,6 @@
 import XCTest
 
-/// App Store metadata of the built app (README "Releasing"): the version comes
+/// App Store metadata of the built app (docs/ios-releases.md): the version comes
 /// from the project's MARKETING_VERSION / CURRENT_PROJECT_VERSION (never a
 /// literal in Info.plist), export compliance is answered in the plist, and the
 /// privacy manifest is bundled at the app root.
@@ -98,19 +98,18 @@ final class ReleaseMetadataTests: XCTestCase {
         XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.9", "1.2.8 (57) was released, so build 58 is 1.2.9")
     }
 
-    /// README "Releasing (App Store)", which the owner follows to archive and upload, names
-    /// the build being shipped and the floor this file checks.
-    func testReadmeReleaseHistoryNamesThisBuild() throws {
+    /// docs/ios-releases.md, which the owner follows to archive and upload, names the build
+    /// being shipped and the floor this file checks.
+    func testReleaseHistoryNamesThisBuild() throws {
         let version = try XCTUnwrap(info("CFBundleShortVersionString") as? String)
         let build = try XCTUnwrap(info("CFBundleVersion") as? String)
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        // The README is read from the checkout through #filePath: there on a simulator, not on a device.
-        let url = root.appendingPathComponent("README.md")
-        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("README.md is not reachable from this test host") }
-        let readme = try String(contentsOf: url, encoding: .utf8)
-        let line = try XCTUnwrap(readme.components(separatedBy: "\n").first { $0.contains("History: 1.0.0 (1)") }, "README version history")
-        XCTAssertTrue(line.contains("\(version) (\(build)"), "README history lacks \(version) (\(build)): \(line)")
-        XCTAssertTrue(line.contains("build number drops below \(Self.minimumBuild)"), "README's documented floor is not \(Self.minimumBuild)")
+        // Read from the checkout through #filePath: there on a simulator, not on a device.
+        let url = root.appendingPathComponent("docs/ios-releases.md")
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("docs/ios-releases.md is not reachable from this test host") }
+        let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+        XCTAssertTrue(lines.contains { $0.hasPrefix("- **\(version) (\(build))**") }, "the history lacks \(version) (\(build))")
+        XCTAssertTrue(lines.contains { $0.contains("build number drops below \(Self.minimumBuild)") }, "the documented floor is not \(Self.minimumBuild)")
     }
 
     func testExportComplianceAndUsageStrings() {
