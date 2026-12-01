@@ -2,6 +2,9 @@ package com.babonline.android
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
@@ -197,62 +200,74 @@ class TableComponentsAndroidTest {
 
     @Test
     fun m10CompactLandscapeBidOverlayKeepsSubmitVisibleWithoutScrolling() {
+        // Classic 12-card hand WITH bid clock: if M10 were reverted (putting bulb + clock above the sheet
+        // and keeping 40dp cells), the sheet would exceed 250dp and clip Submit; with M10 compact layout it fits!
         val table = TableState(
             gameId = "g-bid-compact",
-            mode = GameMode.GYB,
+            mode = GameMode.CLASSIC,
             phase = GamePhase.BIDDING,
             handSize = 12,
             dealer = 1,
             viewerRole = "seat",
             myPosition = 1,
             currentTurn = 1,
+            bidClock = BidClockState(
+                position = 1,
+                deadlineElapsedMs = android.os.SystemClock.elapsedRealtime() + 20_000L,
+                durationMs = 20_000L,
+            ),
             seats = mapOf(
                 1 to SeatInfo(1, "ann", ownerUsername = "ann", hsi = 110.2),
-                2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "5"),
-                3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "5"),
+                2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "3"),
+                3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "4"),
+                4 to SeatInfo(4, "dan", ownerUsername = "dan", bid = "3"),
             ),
-            bidsByPosition = mapOf(2 to "5", 3 to "5"),
+            bidsByPosition = mapOf(2 to "3", 3 to "4", 4 to "3"),
         )
+        var compactMode by androidx.compose.runtime.mutableStateOf(true)
         composeRule.setContent {
             BabTheme {
-                // Available vertical room on a 360dp landscape phone after ScoreBar (~74dp) + nav (~24dp) = ~262dp
-                Box(modifier = Modifier.size(width = 640.dp, height = 270.dp)) {
+                Box(modifier = Modifier.size(width = 640.dp, height = 250.dp)) {
                     BidOverlay(
                         table = table,
-                        isCompactHeight = true,
+                        isCompactHeight = compactMode,
                         onSubmitBid = {},
                         onAskHelp = {},
                     )
                 }
             }
         }
-        // D9 / r5-sheets-8: GYB dealer forbidden bid copy restored ("Forbidden Bid: 2")
-        composeRule.onNodeWithText("Forbidden Bid: 2").assertIsDisplayed()
-        // M10: Submit button stays fully visible inside compact landscape height without scrolling
-        val submitBounds = composeRule.onNodeWithText("Submit").assertIsDisplayed().getUnclippedBoundsInRoot()
+        // M10: With isCompactHeight = true, Submit fits completely inside 250.dp without scrolling!
+        val compactSubmit = composeRule.onNodeWithText("Submit").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
-            "M10: Submit bottom (${submitBounds.bottom}) must fit inside 270.dp available height without scrolling",
-            submitBounds.bottom <= 270.dp,
+            "M10: compact Submit bottom (${compactSubmit.bottom}) must fit inside 250.dp without scrolling",
+            compactSubmit.bottom <= 250.dp,
+        )
+        // Prove reverting M10 (isCompactHeight = false) would push Submit past 250.dp (r6-rest-3)!
+        composeRule.runOnIdle { compactMode = false }
+        val nonCompactSubmit = composeRule.onNodeWithText("Submit").getUnclippedBoundsInRoot()
+        assertTrue(
+            "r6-rest-3: non-compact Submit bottom (${nonCompactSubmit.bottom}) must exceed 250.dp to prove M10 shrinks it",
+            nonCompactSubmit.bottom > 250.dp,
         )
     }
 
     @Test
-    fun r4Ui3GameEndOverlayClearsBackgroundTableSemantics() {
+    fun r4Ui3UnreadableTableOverlayClearsBackgroundExitSemanticsDuringPlay() {
+        // Use GamePhase.PLAYING where "Exit" IS actually rendered on the table behind UnreadableTableOverlay;
+        // reverting clearAndSetSemantics {} immediately exposes "Exit" in the semantics tree and fails this test!
         val table = TableState(
             gameId = "g-a11y",
             mode = GameMode.CLASSIC,
-            phase = GamePhase.ENDED,
+            phase = GamePhase.PLAYING,
             viewerRole = "seat",
             myPosition = 1,
+            unreadableReason = "Snapshot mismatch",
             seats = mapOf(
                 1 to SeatInfo(1, "ann", ownerUsername = "ann"),
                 2 to SeatInfo(2, "bob", ownerUsername = "bob"),
                 3 to SeatInfo(3, "cat", ownerUsername = "cat"),
                 4 to SeatInfo(4, "dan", ownerUsername = "dan"),
-            ),
-            gameEnd = GameEndData(
-                score = TeamPair(120, 80),
-                playerStats = listOf(PlayerEndStats(1, "ann", 10, 10, 0, 9.0)),
             ),
         )
         composeRule.setContent {
@@ -291,12 +306,68 @@ class TableComponentsAndroidTest {
                 )
             }
         }
-        // GameEndOverlay content is present in semantics tree
-        composeRule.onNodeWithText("Return to Lobby").assertIsDisplayed()
-        // r4-ui-3: background table controls behind GameEndOverlay MUST be stripped by clearAndSetSemantics {}
-        // (reverting to hideFromAccessibility() leaves "Exit" / "Leave game" reachable in TalkBack!)
+        // UnreadableTableOverlay Retry button is displayed
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
+        // r4-ui-3: "Exit" from the underlying PLAYING table MUST be stripped by clearAndSetSemantics {}
         composeRule.onNodeWithText("Exit").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Leave game").assertDoesNotExist()
+    }
+
+    @Test
+    fun m11AssistOverlayShowsBothRuleTipAboveAndBotAdviceBelow() {
+        val table = TableState(
+            gameId = "g-m11",
+            mode = GameMode.CLASSIC,
+            phase = GamePhase.BIDDING,
+            activeTip = AssistHint(
+                source = "tutorial",
+                kind = "tip",
+                headline = "Bidding",
+                reasons = listOf("Pick how many tricks you expect to win."),
+            ),
+            activeHint = AssistHint(
+                source = "help",
+                kind = "bid",
+                turnKey = "1|BIDDING|1|0|0",
+                headline = "Bid 4",
+                reasons = listOf("Strong trump length"),
+            ),
+        )
+        composeRule.setContent {
+            BabTheme {
+                com.babonline.android.ui.game.AssistColumnOverlay(
+                    table = table,
+                    onDismissHint = {},
+                    onDismissTip = {},
+                )
+            }
+        }
+        val tipBounds = composeRule.onNodeWithText("Bidding").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val hintBounds = composeRule.onNodeWithText("Bid 4").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "M11: Tutorial tip (${tipBounds.top}) must appear above Bot Advice (${hintBounds.top})",
+            tipBounds.top < hintBounds.top,
+        )
+    }
+
+    @Test
+    fun updateRequiredScreenShowsFallbackSelectableUrlWhenNoStoreOrBrowser() {
+        val notice = com.babonline.android.store.UpdateRequiredNotice(
+            message = "Update required. Please update BAB Online in Google Play.",
+            url = "https://play.google.com/store/apps/details?id=com.babonline.android",
+        )
+        composeRule.setContent {
+            BabTheme {
+                com.babonline.android.ui.components.UpdateRequiredScreen(
+                    req = notice,
+                    onOpenStore = { false },
+                )
+            }
+        }
+        composeRule.onNodeWithText("Update BAB Online").assertIsDisplayed()
+        composeRule.onNodeWithText(notice.message).assertIsDisplayed()
+        composeRule.onNodeWithText(notice.url).assertDoesNotExist()
+        composeRule.onNodeWithText("Update Now").performClick()
+        composeRule.onNodeWithText(notice.url).assertIsDisplayed()
     }
 
     @Test

@@ -256,8 +256,18 @@ class WebSocketGracefulCloseTest {
             val http1 = service.activeOkHttpClient
             assertNotNull("SocketService must own an active OkHttpClient", http1)
 
-            // Now forceReconnect() on the real stack
+            // Now forceReconnect() on the real stack and verify OkHttpClient retires off the caller thread (B1)
+            val callerThread = Thread.currentThread()
+            val retireThread = AtomicReference<Thread>()
+            val retireLatch = CountDownLatch(1)
+            service.onRetireHttpThreadForTest = { t ->
+                retireThread.set(t)
+                retireLatch.countDown()
+            }
             service.forceReconnect()
+
+            assertTrue("retireSocket() must retire OkHttpClient asynchronously (B1)", retireLatch.await(3, TimeUnit.SECONDS))
+            assertNotEquals("retireSocket() must NOT evict OkHttpClient on the caller/main thread (B1)", callerThread, retireThread.get())
 
             val deadline2 = System.currentTimeMillis() + 5_000L
             while (!service.store.connection.value.isConnected && System.currentTimeMillis() < deadline2) {
@@ -277,6 +287,56 @@ class WebSocketGracefulCloseTest {
         } finally {
             service.disconnect()
             ServerConfig.overrideUrl = previousOverride
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun upgradeGateRule13PinnedUserAgentSentOnPollingAndWebSocketAndVersionNameValid() {
+        val versionName = com.babonline.android.BuildConfig.VERSION_NAME
+        val versionCode = com.babonline.android.BuildConfig.VERSION_CODE
+        assertTrue(
+            "VERSION_NAME '$versionName' must match [A-Za-z0-9_.+-]{1,32}",
+            Regex("^[A-Za-z0-9_.+-]{1,32}$").matches(versionName),
+        )
+        assertTrue("VERSION_CODE must be in 1..2147483647", versionCode in 1..Int.MAX_VALUE)
+        val expectedUa = "BABOnlineAndroid/$versionName (build $versionCode)"
+        assertEquals("ServerConfig.userAgent must remain frozen (Rule 13)", expectedUa, ServerConfig.userAgent)
+
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
+        val wsOpened = CountDownLatch(1)
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    wsOpened.countDown()
+                    webSocket.close(1000, "done")
+                }
+            }),
+        )
+        server.start()
+
+        val service = newTestSocketService()
+        val http = service.buildOkHttpClient()
+        val opts = service.createSocketOptions(http)
+        try {
+            // 1. Polling request via opts.callFactory
+            val pollReq = Request.Builder().url(server.url("/socket.io/?EIO=4&transport=polling")).build()
+            opts.callFactory.newCall(pollReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            val recordedPoll = server.takeRequest(3, TimeUnit.SECONDS)
+            assertEquals("Polling User-Agent must match frozen string", expectedUa, recordedPoll?.getHeader("User-Agent"))
+
+            // 2. WebSocket-only upgrade handshake via opts.webSocketFactory
+            val wsReq = Request.Builder().url(server.url("/socket.io/?EIO=4&transport=websocket")).build()
+            opts.webSocketFactory.newWebSocket(wsReq, object : WebSocketListener() {})
+            assertTrue("WebSocket upgrade should succeed", wsOpened.await(3, TimeUnit.SECONDS))
+            val recordedWs = server.takeRequest(3, TimeUnit.SECONDS)
+            assertEquals("WebSocket User-Agent must match frozen string", expectedUa, recordedWs?.getHeader("User-Agent"))
+        } finally {
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
             server.shutdown()
         }
     }

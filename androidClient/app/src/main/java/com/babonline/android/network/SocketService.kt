@@ -239,9 +239,12 @@ class SocketService(
         }
     }
 
+    internal var onRetireHttpThreadForTest: ((Thread) -> Unit)? = null
+
     internal fun retireHttpClient(oldHttp: OkHttpClient, onEvict: () -> Unit = { oldHttp.connectionPool.evictAll() }) {
         oldHttp.dispatcher.cancelAll()
         oldHttp.dispatcher.executorService.execute {
+            onRetireHttpThreadForTest?.invoke(Thread.currentThread())
             runCatching { onEvict() }
             runCatching { oldHttp.dispatcher.executorService.shutdown() }
         }

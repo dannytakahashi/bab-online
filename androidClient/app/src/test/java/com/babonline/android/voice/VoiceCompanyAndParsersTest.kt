@@ -54,6 +54,60 @@ class VoiceCompanyAndParsersTest {
     }
 
     @Test
+    fun m12VoiceFocusPolicyNeverSilencesColdStartAndClearsWhenRoomClosed() {
+        // Cold start with music playing & no open room -> never enters permanent focus loss
+        assertEquals(
+            VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS,
+            VoiceFocusPolicy.onForeground(
+                hadCallAtBackground = false,
+                hasOpenRoom = false,
+                permanentFocusLost = false,
+                otherMusicActive = true,
+            ),
+        )
+        // Returning to a room that did NOT have an active call at background -> never enters permanent focus loss
+        assertEquals(
+            VoiceFocusPolicy.ForegroundAction.RECLAIM_IF_CALL_ACTIVE,
+            VoiceFocusPolicy.onForeground(
+                hadCallAtBackground = false,
+                hasOpenRoom = true,
+                permanentFocusLost = false,
+                otherMusicActive = true,
+            ),
+        )
+        // Returning to an active call while user started music in background -> enters permanent focus loss
+        assertEquals(
+            VoiceFocusPolicy.ForegroundAction.ENTER_PERMANENT_LOSS,
+            VoiceFocusPolicy.onForeground(
+                hadCallAtBackground = true,
+                hasOpenRoom = true,
+                permanentFocusLost = false,
+                otherMusicActive = true,
+            ),
+        )
+        // Staying in that room keeps voice silenced until user tap
+        assertEquals(
+            VoiceFocusPolicy.ForegroundAction.KEEP_SILENCED,
+            VoiceFocusPolicy.onForeground(
+                hadCallAtBackground = false,
+                hasOpenRoom = true,
+                permanentFocusLost = true,
+                otherMusicActive = false,
+            ),
+        )
+        // Once no room is open, permanent focus loss is cleared so future rooms start un-silenced
+        assertEquals(
+            VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS,
+            VoiceFocusPolicy.onForeground(
+                hadCallAtBackground = false,
+                hasOpenRoom = false,
+                permanentFocusLost = true,
+                otherMusicActive = false,
+            ),
+        )
+    }
+
+    @Test
     fun avatarPathValidation() {
         assertTrue(AvatarHelper.isValidAvatarPath("/avatar/alice?v=0123456789abcdef"))
         assertFalse(AvatarHelper.isValidAvatarPath("https://evil.com/x.png"))

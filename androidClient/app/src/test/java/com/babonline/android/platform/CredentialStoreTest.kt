@@ -54,4 +54,30 @@ class CredentialStoreTest {
         assertNull(store.loadCredentials())
         assertNull(store.loadSavedUsername())
     }
+
+    @Test
+    fun updateGateNoticePersistsOutsideTokenStoreAndNeverTouchesCredentials() {
+        val context = RuntimeEnvironment.getApplication()
+        val tokenPrefs = context.getSharedPreferences("bab_online_prefs", Context.MODE_PRIVATE)
+        val gatePrefs = context.getSharedPreferences("bab_online_update_gate_prefs", Context.MODE_PRIVATE)
+        tokenPrefs.edit().clear().commit()
+        gatePrefs.edit().clear().commit()
+
+        val store = CredentialStore(context)
+        store.saveCredentials("ann", "tok-keep")
+        val notice = StoredUpdateRequired(
+            message = "Update required.",
+            url = "https://play.google.com/store/apps/details?id=com.babonline.android",
+            versionCode = 7,
+        )
+        store.saveUpdateRequired(notice)
+
+        assertEquals(notice, store.loadUpdateRequired())
+        assertEquals(7, gatePrefs.getInt("update_gate_version_code", -1))
+        assertEquals("Update gate must NOT write into bab_online_prefs", -1, tokenPrefs.getInt("update_gate_version_code", -1))
+
+        store.saveUpdateRequired(null)
+        assertNull(store.loadUpdateRequired())
+        assertEquals("Clearing update gate must preserve credentials", StoredCredentials("ann", "tok-keep"), store.loadCredentials())
+    }
 }

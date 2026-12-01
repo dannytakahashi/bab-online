@@ -201,11 +201,16 @@ internal class FakeSfuPeerConnectionFactory : SfuPeerConnectionFactory {
     var lastIceServerUrls: List<String> = emptyList()
         private set
     var nextPcConfigurer: ((FakeSfuPeerConnection) -> Unit)? = null
+    var returnNullOnNextCreate: Boolean = false
     var throwOnNextCreate: RuntimeException? = null
 
     val current: FakeSfuPeerConnection? get() = created.lastOrNull()
 
-    override fun create(iceServerUrls: List<String>, observer: SfuPeerConnectionObserver): SfuPeerConnection {
+    override fun create(iceServerUrls: List<String>, observer: SfuPeerConnectionObserver): SfuPeerConnection? {
+        if (returnNullOnNextCreate) {
+            returnNullOnNextCreate = false
+            return null
+        }
         throwOnNextCreate?.let {
             throwOnNextCreate = null
             throw it
@@ -333,7 +338,6 @@ internal class FakeSfuServer(
 
     private fun reply(body: JSONObject) {
         scope.launch {
-            if (replyDelayMs > 0) delay(replyDelayMs)
             deliver?.invoke(body)
         }
     }
@@ -374,6 +378,8 @@ internal class FakeSfuServer(
         busy++
         if (busy > maxBusy) maxBusy = busy
         try {
+            // Suspend while busy is held so overlapping client requests genuinely bump maxBusy > 1 (r6-sfu-maxbusy-vacuous).
+            if (replyDelayMs > 0) delay(replyDelayMs)
             val sid = payload.optString("sessionId", "")
             if (event != "sfuSession" && event != "sfuLeave" && deadSessions.contains(sid)) {
                 sendError(requestId, op, sid, "session_gone")

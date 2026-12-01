@@ -584,4 +584,71 @@ class SfuVoiceTest {
         assertEquals(2, h.server.count("sfuPull"))
         assertEquals(setOf("ann"), h.sfu.pulledUsernames())
     }
+
+    @Test
+    fun r6SfuSessionGiveupRetriesSlowlyAndDeadSessionCleansUpAndRecovers() = runTest {
+        // 1. r6-sfu-session-giveup: 5 busy sfuSession responses exhaust call() backoff -> slow retry after 5s succeeds!
+        val h1 = Harness(this)
+        h1.server.script(
+            "sfuSession",
+            FakeSfuServer.Scripted.Error("busy", retryable = true),
+            FakeSfuServer.Scripted.Error("busy", retryable = true),
+            FakeSfuServer.Scripted.Error("busy", retryable = true),
+            FakeSfuServer.Scripted.Error("busy", retryable = true),
+            FakeSfuServer.Scripted.Error("busy", retryable = true),
+        )
+        h1.sfu.applyRoster(h1.roster(h1.publishers("ann")))
+        h1.advance(7_600)
+        assertEquals(5, h1.server.count("sfuSession"))
+        assertNull(h1.sfu.sessionId)
+        h1.advance(5_000)
+        assertEquals("slow session retry fired after 5s", 6, h1.server.count("sfuSession"))
+        assertEquals(setOf("ann"), h1.sfu.pulledUsernames())
+
+        // 2. r6-sfu-dead-session: null PeerConnection drops held sessionId and retries cleanly after 5s
+        val h2 = Harness(this)
+        h2.factory.returnNullOnNextCreate = true
+        h2.sfu.applyRoster(h2.roster(h2.publishers("ann")))
+        h2.settle()
+        assertNull("dead session must NOT remain held when PeerConnection creation returns null", h2.sfu.sessionId)
+        assertFalse("queue must not wedge", h2.sfu.isQueueBusy())
+        h2.advance(5_000)
+        assertNotNull("session recovered on retry", h2.sfu.sessionId)
+        assertEquals(setOf("ann"), h2.sfu.pulledUsernames())
+
+        // 3. deadSessions (session_gone), hangSetRemote, and failSetRemote all renew session cleanly
+        val h3 = Harness(this)
+        h3.server.replyDelayMs = 20L
+        h3.sfu.applyRoster(h3.roster(h3.publishers("ann")))
+        h3.advance(200)
+        assertEquals("serialized queue holds maxBusy == 1 even with async server delay", 1, h3.server.maxBusy)
+        val firstSid = h3.sfu.sessionId!!
+
+        // Mark session dead on server -> next pull answers session_gone -> renews session!
+        h3.server.deadSessions.add(firstSid)
+        h3.server.publishers["pub-bo"] = "bo"
+        h3.sfu.applyMember(h3.memberEvent("published", h3.member("bo", "pub-bo"), rev = 2))
+        h3.advance(300)
+        assertNotEquals("session_gone triggered new session", firstSid, h3.sfu.sessionId)
+        assertEquals(setOf("ann", "bo"), h3.sfu.pulledUsernames())
+
+        // failSetRemote triggers renewSession cleanly
+        val h4 = Harness(this)
+        h4.factory.nextPcConfigurer = { it.failSetRemote = true }
+        h4.sfu.applyRoster(h4.roster(h4.publishers("ann")))
+        h4.settle()
+        assertEquals("failSetRemote renewed to session 2", 2, h4.server.count("sfuSession"))
+        assertEquals(setOf("ann"), h4.sfu.pulledUsernames())
+
+        // hangSetRemote unblocked immediately on renewSession()
+        val h5 = Harness(this)
+        h5.factory.nextPcConfigurer = { it.hangSetRemote = true }
+        h5.sfu.applyRoster(h5.roster(h5.publishers("ann")))
+        h5.settle()
+        assertTrue(h5.sfu.isQueueBusy())
+        h5.sfu.renewSession("unblock hung setRemoteDescription")
+        h5.settle()
+        assertEquals(2, h5.server.count("sfuSession"))
+        assertEquals(setOf("ann"), h5.sfu.pulledUsernames())
+    }
 }

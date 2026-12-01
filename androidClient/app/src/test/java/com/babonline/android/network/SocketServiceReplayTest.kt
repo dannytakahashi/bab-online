@@ -1208,6 +1208,10 @@ class SocketServiceReplayTest {
         assertEquals(AppScreen.GAME, h.store.screen.value)
         assertNull("Casual game clears stale tournament state (r5-net-2)", h.store.tournament.value.tournamentId)
 
+        // Even if a stale tournamentId remained in TournamentState while seated at a casual table,
+        // SERVER_SHUTDOWN itself must scope `inTournament` to table.tournamentId (not store.tournament)!
+        h.store.updateTournament { it.copy(tournamentId = "t-stale") }
+
         // Server announces shutdown, drops socket, reconnects, and replies rejoinFailed
         h.latestSocket.fire(SocketEvents.Server.SERVER_SHUTDOWN, JSONObject())
         runCurrent()
