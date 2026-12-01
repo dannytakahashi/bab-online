@@ -27,60 +27,96 @@ class AndroidAudioRouter(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var focusRequest: AudioFocusRequest? = null
     private var active: Boolean = false
+    private var hasFocus: Boolean = false
     private var deviceCallbackRegistered: Boolean = false
+    private var scoStarted: Boolean = false
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-            if (active) routeToBestOutput()
+            if (active && hasFocus) routeToBestOutput()
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-            if (active) routeToBestOutput()
+            if (active && hasFocus) routeToBestOutput()
         }
     }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                // Permanent loss (e.g. user started music): release router so a future claim() re-requests focus.
+                release()
+                onFocusChanged(false)
+            }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
-            -> onFocusChanged(false)
+            -> {
+                hasFocus = false
+                onFocusChanged(false)
+            }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                hasFocus = true
+                if (active) {
+                    runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+                    routeToBestOutput()
+                }
                 onFocusChanged(true)
-                if (active) routeToBestOutput()
             }
         }
     }
 
-    fun claim() {
-        if (active) return
-        active = true
-        runCatching {
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+    /**
+     * Requests transient communication audio focus and routes output to the best device.
+     * Returns `true` if focus is currently granted (or already held with focus), `false` otherwise.
+     */
+    fun claim(): Boolean {
+        if (active && hasFocus) return true
+        return runCatching {
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
+                .setAcceptsDelayedFocusGain(true)
                 .setOnAudioFocusChangeListener(focusListener, mainHandler)
                 .build()
-            focusRequest = req
-            audioManager.requestAudioFocus(req)
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            if (!deviceCallbackRegistered) {
-                audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
-                deviceCallbackRegistered = true
+                .also { focusRequest = it }
+
+            when (audioManager.requestAudioFocus(req)) {
+                AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                    active = true
+                    hasFocus = true
+                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                    if (!deviceCallbackRegistered) {
+                        audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+                        deviceCallbackRegistered = true
+                    }
+                    routeToBestOutput()
+                    true
+                }
+                AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                    active = true
+                    hasFocus = false
+                    false
+                }
+                else -> {
+                    focusRequest = null
+                    active = false
+                    hasFocus = false
+                    false
+                }
             }
-            routeToBestOutput()
         }.onFailure { err ->
             onRouteError("claim failed: ${err.message}")
-        }
+        }.getOrDefault(false)
     }
 
     fun release() {
-        if (!active) return
+        if (!active && focusRequest == null) return
         active = false
+        hasFocus = false
         runCatching {
             if (deviceCallbackRegistered) {
                 audioManager.unregisterAudioDeviceCallback(deviceCallback)
@@ -91,15 +127,30 @@ class AndroidAudioRouter(
             } else {
                 @Suppress("DEPRECATION")
                 audioManager.isSpeakerphoneOn = false
-                @Suppress("DEPRECATION")
-                audioManager.stopBluetoothSco()
-                @Suppress("DEPRECATION")
-                audioManager.isBluetoothScoOn = false
+                stopScoIfNeeded()
             }
             audioManager.mode = AudioManager.MODE_NORMAL
             focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
             focusRequest = null
         }
+    }
+
+    private fun startScoIfNeeded() {
+        if (scoStarted) return
+        @Suppress("DEPRECATION")
+        audioManager.startBluetoothSco()
+        @Suppress("DEPRECATION")
+        audioManager.isBluetoothScoOn = true
+        scoStarted = true
+    }
+
+    private fun stopScoIfNeeded() {
+        if (!scoStarted) return
+        @Suppress("DEPRECATION")
+        audioManager.stopBluetoothSco()
+        @Suppress("DEPRECATION")
+        audioManager.isBluetoothScoOn = false
+        scoStarted = false
     }
 
     private fun routeToBestOutput() {
@@ -131,24 +182,15 @@ class AndroidAudioRouter(
                     hasBtSco -> {
                         @Suppress("DEPRECATION")
                         audioManager.isSpeakerphoneOn = false
-                        @Suppress("DEPRECATION")
-                        audioManager.startBluetoothSco()
-                        @Suppress("DEPRECATION")
-                        audioManager.isBluetoothScoOn = true
+                        startScoIfNeeded()
                     }
                     hasWired -> {
-                        @Suppress("DEPRECATION")
-                        audioManager.stopBluetoothSco()
-                        @Suppress("DEPRECATION")
-                        audioManager.isBluetoothScoOn = false
+                        stopScoIfNeeded()
                         @Suppress("DEPRECATION")
                         audioManager.isSpeakerphoneOn = false
                     }
                     else -> {
-                        @Suppress("DEPRECATION")
-                        audioManager.stopBluetoothSco()
-                        @Suppress("DEPRECATION")
-                        audioManager.isBluetoothScoOn = false
+                        stopScoIfNeeded()
                         @Suppress("DEPRECATION")
                         audioManager.isSpeakerphoneOn = true
                     }

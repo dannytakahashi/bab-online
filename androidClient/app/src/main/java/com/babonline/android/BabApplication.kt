@@ -37,8 +37,21 @@ class BabApplication : Application() {
     lateinit var voiceManager: VoiceChatManager
         private set
 
+    private var micPermissionOwner: Any? = null
     @Volatile
-    var micPermissionRequester: (() -> Unit)? = null
+    private var micPermissionRequester: (() -> Unit)? = null
+
+    fun attachMicPermissionRequester(owner: Any, requester: () -> Unit) {
+        micPermissionOwner = owner
+        micPermissionRequester = requester
+    }
+
+    fun detachMicPermissionRequester(owner: Any) {
+        if (micPermissionOwner === owner) {
+            micPermissionOwner = null
+            micPermissionRequester = null
+        }
+    }
 
     private var connectedOnce = false
 
@@ -133,7 +146,13 @@ class BabApplication : Application() {
                 sound.setVoiceDucking(ducked)
             },
             requestMicPermission = {
-                micPermissionRequester?.invoke()
+                val req = micPermissionRequester
+                if (req != null) {
+                    req.invoke()
+                    true
+                } else {
+                    false
+                }
             },
             onReportError = { kind, msg ->
                 socketService.errorReporter.report(kind = kind, message = msg, page = store.screen.value.name.lowercase())

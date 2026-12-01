@@ -711,13 +711,15 @@ class SfuVoice(
         pullRetryWaiting.clear()
         pullRetryCount.clear()
         stall.reset()
-        closePeerConnection(handoff = handoff)
-        if (!handoff) releaseHeldAudio()
+        // Clear session fields BEFORE closePeerConnection() so holdsSession is already false
+        // when owner.sfuPeerConnectionClosed() decides whether to release the audio router.
         sessionId = null
         sessionToken = null
         localMid = null
         publishedTrackName = null
         localTransceiver = null
+        closePeerConnection(handoff = handoff)
+        if (!handoff) releaseHeldAudio()
         sessionGone = false
         publishing = false
         lostAtMs = null
@@ -758,8 +760,9 @@ class SfuVoice(
             val tx = currentPc.addTransceiver(track, init) ?: return
             localTransceiver = tx
             val offer = currentPc.awaitCreateOffer(MediaConstraints())
-            if (offer == null || !currentPc.awaitSetLocal(offer) || gen != generation) {
-                if (gen == generation) abandonPush(tx)
+            if (gen != generation || pc !== currentPc) return
+            if (offer == null || !currentPc.awaitSetLocal(offer) || gen != generation || pc !== currentPc) {
+                if (gen == generation && pc === currentPc) abandonPush(tx)
                 return
             }
             val mid = tx.mid ?: ""
@@ -804,10 +807,13 @@ class SfuVoice(
 
     private suspend fun abandonPush(tx: RtpTransceiver) {
         val currentPc = pc
-        if (currentPc != null && currentPc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-            currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, ""))
+        if (currentPc != null) {
+            val state = runCatching { currentPc.signalingState() }.getOrNull()
+            if (state == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                runCatching { currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
+            }
         }
-        if (!tx.isStopped) runCatching { tx.stopInternal() }
+        runCatching { if (!tx.isStopped) tx.stopInternal() }
         if (localTransceiver === tx) localTransceiver = null
     }
 
@@ -999,7 +1005,8 @@ class SfuVoice(
 
     private suspend fun closeMids(mids: List<String>, currentPc: PeerConnection, sid: String, gen: Int) {
         val offer = currentPc.awaitCreateOffer(MediaConstraints())
-        if (offer != null && currentPc.awaitSetLocal(offer) && gen == generation) {
+        if (gen != generation || pc !== currentPc) return
+        if (offer != null && currentPc.awaitSetLocal(offer) && gen == generation && pc === currentPc) {
             val r = call(
                 SocketEvents.Client.SFU_CLOSE,
                 JSONObject()
@@ -1008,7 +1015,7 @@ class SfuVoice(
                     .put("offer", wireSdp(offer)),
                 gen,
             )
-            if (gen != generation) return
+            if (gen != generation || pc !== currentPc) return
             when (r) {
                 is CallResult.Ok -> {
                     val ansObj = r.payload.optJSONObject("answer")
@@ -1024,8 +1031,10 @@ class SfuVoice(
                     }
                 }
             }
-            if (currentPc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-                currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, ""))
+            if (gen != generation || pc !== currentPc) return
+            val sigState = runCatching { currentPc.signalingState() }.getOrNull()
+            if (sigState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                runCatching { currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
             }
         }
         if (gen != generation) return
@@ -1149,18 +1158,20 @@ class SfuVoice(
             mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
         }
         val offer = currentPc.awaitCreateOffer(constraints)
-        if (offer == null || !currentPc.awaitSetLocal(offer) || gen != generation) return false
+        if (gen != generation || pc !== currentPc) return false
+        if (offer == null || !currentPc.awaitSetLocal(offer) || gen != generation || pc !== currentPc) return false
         val r = call(
             SocketEvents.Client.SFU_ICE_RESTART,
             JSONObject().put("sessionId", sid).put("offer", wireSdp(offer)),
             gen,
             redo = true,
         )
-        if (gen != generation) return false
+        if (gen != generation || pc !== currentPc) return false
         return when (r) {
             is CallResult.Err -> {
-                if (currentPc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-                    currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, ""))
+                val sigState = runCatching { currentPc.signalingState() }.getOrNull()
+                if (sigState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                    runCatching { currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
                 }
                 if (r.error.code == "session_gone") sessionGone = true
                 if (r.error.code == "no_local_track") {

@@ -52,7 +52,7 @@ class VoiceChatManager(
     private val emitGetIceServers: (requestId: String) -> Unit,
     private val emitSfu: (event: String, payload: JSONObject) -> Unit = { _, _ -> },
     private val onVoiceDuckChanged: (Boolean) -> Unit = {},
-    private val requestMicPermission: () -> Unit,
+    private val requestMicPermission: () -> Boolean,
     private val onReportError: (kind: String, message: String) -> Unit = { _, _ -> },
 ) : SfuVoiceOwner {
     private data class PeerEntry(
@@ -186,9 +186,21 @@ class VoiceChatManager(
     override val sfuLocalTrack: AudioTrack? get() = localAudioTrack
     override fun sfuEnsureFactory(): PeerConnectionFactory? = ensureFactory()
 
-    override fun sfuPeerConnectionOpened() {
+    private fun claimAudioFocus() {
         releaseAudioJob?.cancel()
-        audioRouter.claim()
+        if (isBackgrounded) return
+        val granted = audioRouter.claim()
+        hasAudioFocus = granted
+        applyOutputSuppression()
+    }
+
+    private fun releaseAudioFocus() {
+        audioRouter.release()
+        hasAudioFocus = true
+    }
+
+    override fun sfuPeerConnectionOpened() {
+        claimAudioFocus()
     }
 
     override fun sfuPeerConnectionClosed() {
@@ -197,7 +209,7 @@ class VoiceChatManager(
             releaseAudioJob = scope.launch {
                 delay(50L)
                 if (peers.values.none { it.pc != null } && !sfu.holdsSession) {
-                    audioRouter.release()
+                    releaseAudioFocus()
                 }
             }
         }
@@ -692,8 +704,7 @@ class VoiceChatManager(
 
         entry.pc = pc
         peers[socketId] = entry
-        releaseAudioJob?.cancel()
-        if (!isBackgrounded) audioRouter.claim()
+        claimAudioFocus()
 
         // 20s connect timeout
         entry.connectTimer?.cancel()
@@ -762,19 +773,36 @@ class VoiceChatManager(
     }
 
     /**
-     * Verifies a re-keyed call actually carries media bytes over 4s (mirrors iOS verifyMovedCall);
-     * if bytes are stalled, closes and reconnects on the new socket ID.
+     * Verifies a re-keyed call is still alive after 4s (mirrors iOS `verifyMovedCall` + `isFlowing`):
+     * considers the call flowing if EITHER inbound audio packets grow OR succeeded candidate-pair
+     * transport receipts (bytes + STUN requests/responses) grow over up to 5.5s, so muted peers
+     * sending only STUN consent pings / RTCP are never torn down (`voice-verify-muted-peer`).
      */
     private fun verifyMovedCall(entry: PeerEntry) {
         val pc = entry.pc ?: return
-        val receiver = entry.remoteReceiver ?: return
         entry.rekeyVerifyJob?.cancel()
         entry.rekeyVerifyJob = scope.launch {
-            val before = readInboundBytes(pc, receiver)
             delay(4_000L)
-            if (peers[entry.socketId]?.pc !== pc) return@launch
-            val after = readInboundBytes(pc, receiver)
-            if (before != null && after != null && after <= before) {
+            if (!isActive || peers[entry.socketId]?.pc !== pc) return@launch
+            val before = readCallFlowCounters(pc)
+            if (before.packets == null && before.transport == null) return@launch
+            var waited = 0L
+            var flowing = false
+            while (waited < 5_500L) {
+                delay(1_000L)
+                waited += 1_000L
+                if (!isActive || peers[entry.socketId]?.pc !== pc) return@launch
+                val now = readCallFlowCounters(pc)
+                if (now.packets != null && now.packets > (before.packets ?: 0L)) {
+                    flowing = true
+                    break
+                }
+                if (now.transport != null && before.transport != null && now.transport > before.transport) {
+                    flowing = true
+                    break
+                }
+            }
+            if (!flowing && isActive && peers[entry.socketId]?.pc === pc) {
                 val sid = entry.socketId
                 val uname = entry.username
                 closePeer(sid, keepEntry = false)
@@ -783,21 +811,40 @@ class VoiceChatManager(
         }
     }
 
-    private suspend fun readInboundBytes(pc: PeerConnection, receiver: RtpReceiver): Long? {
-        val deferred = kotlinx.coroutines.CompletableDeferred<Long?>()
+    private data class CallFlowCounters(
+        val packets: Long?,
+        val transport: Long?,
+    )
+
+    private suspend fun readCallFlowCounters(pc: PeerConnection): CallFlowCounters {
+        val deferred = kotlinx.coroutines.CompletableDeferred<CallFlowCounters>()
         runCatching {
-            pc.getStats(receiver) { report ->
-                var bytes: Long? = null
+            pc.getStats { report ->
+                var packets: Long? = null
+                var transport: Long? = null
                 for (stat in report.statsMap.values) {
-                    if (stat.type == "inbound-rtp") {
-                        val b = (stat.members["bytesReceived"] as? Number)?.toLong()
-                        if (b != null) bytes = (bytes ?: 0L) + b
+                    when (stat.type) {
+                        "inbound-rtp" -> {
+                            val p = (stat.members["packetsReceived"] as? Number)?.toLong()
+                            if (p != null) packets = (packets ?: 0L) + p
+                        }
+                        "candidate-pair" -> {
+                            val state = stat.members["state"] as? String
+                            val nominated = stat.members["nominated"] as? Boolean
+                            if (state == "succeeded" || nominated == true) {
+                                val bytes = (stat.members["bytesReceived"] as? Number)?.toLong() ?: 0L
+                                val reqs = (stat.members["requestsReceived"] as? Number)?.toLong() ?: 0L
+                                val resps = (stat.members["responsesReceived"] as? Number)?.toLong() ?: 0L
+                                transport = (transport ?: 0L) + bytes + reqs + resps
+                            }
+                        }
                     }
                 }
-                deferred.complete(bytes)
+                deferred.complete(CallFlowCounters(packets = packets, transport = transport))
             }
-        }.onFailure { deferred.complete(null) }
+        }.onFailure { deferred.complete(CallFlowCounters(null, null)) }
         return kotlinx.coroutines.withTimeoutOrNull(1_500L) { deferred.await() }
+            ?: CallFlowCounters(null, null)
     }
 
     private fun drainBufferedCandidates(socketId: String, pc: PeerConnection) {
@@ -863,13 +910,21 @@ class VoiceChatManager(
             micPermissionDenied = false
             isSelfMuted = false
             sessionUnmuted = true
-            localAudioTrack?.setEnabled(!isBackgrounded)
+            if (!hasAudioFocus && !isBackgrounded && (peers.values.any { it.pc != null } || sfu.holdsSession)) {
+                claimAudioFocus()
+            }
+            localAudioTrack?.setEnabled(!isBackgrounded && hasAudioFocus)
             sfu.publishWanted()
             publishUi()
         } else {
             unmuteAfterPrompt = true
             micRequestInFlight = true
-            requestMicPermission()
+            val launched = requestMicPermission()
+            if (!launched) {
+                micRequestInFlight = false
+                unmuteAfterPrompt = false
+                store.showToast("Microphone prompt unavailable right now.", isError = true)
+            }
         }
     }
 
@@ -881,7 +936,10 @@ class VoiceChatManager(
             if (unmuteAfterPrompt && isActive) {
                 isSelfMuted = false
                 sessionUnmuted = true
-                localAudioTrack?.setEnabled(!isBackgrounded)
+                if (!hasAudioFocus && !isBackgrounded && (peers.values.any { it.pc != null } || sfu.holdsSession)) {
+                    claimAudioFocus()
+                }
+                localAudioTrack?.setEnabled(!isBackgrounded && hasAudioFocus)
                 sfu.publishWanted()
             }
         } else {
@@ -927,11 +985,13 @@ class VoiceChatManager(
             selfLastSpeakingAtMs = 0L
             applyOutputSuppression()
             // Match iOS: no background audio playback or focus hold while app is backgrounded.
-            audioRouter.release()
+            releaseAudioFocus()
         } else {
-            applyOutputSuppression()
             if (peers.values.any { it.pc != null } || sfu.holdsSession) {
-                audioRouter.claim()
+                claimAudioFocus()
+            } else {
+                hasAudioFocus = true
+                applyOutputSuppression()
             }
         }
         sfu.onBackgroundChanged(backgrounded)
@@ -968,7 +1028,7 @@ class VoiceChatManager(
         localAudioTrack = null
         runCatching { audioSource?.dispose() }
         audioSource = null
-        audioRouter.release()
+        releaseAudioFocus()
         publishUi()
     }
 
@@ -1021,7 +1081,7 @@ class VoiceChatManager(
             releaseAudioJob = scope.launch {
                 delay(50L)
                 if (peers.values.none { it.pc != null } && !sfu.holdsSession) {
-                    audioRouter.release()
+                    releaseAudioFocus()
                 }
             }
         }
@@ -1038,7 +1098,7 @@ class VoiceChatManager(
         peers.clear()
         statsInFlight.clear()
         if (releaseAudio && !sfu.holdsSession) {
-            audioRouter.release()
+            releaseAudioFocus()
         }
     }
 
