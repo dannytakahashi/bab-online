@@ -58,7 +58,8 @@ fun GameLobbyScreen(
     var draft by remember { mutableStateOf("") }
     val actionsEnabled = canSendActions && lobby.rejoiningLobbyId == null
     val canLeave = actionsEnabled || lobby.rejoiningLobbyId != null
-    BackHandler(enabled = canLeave) { onLeave() }
+    // Always intercept Back in the lobby (matching TournamentLobbyScreen) so offline Back never exits the app (`social-7`).
+    BackHandler { if (canLeave) onLeave() }
     val me = lobby.members.firstOrNull { myUsername != null && it.username.equals(myUsername, ignoreCase = true) }
     val amReady = me?.ready == true
     val amHost = myUsername != null && lobby.host.equals(myUsername, ignoreCase = true)

@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
         haptics = app.haptics
         socketService = app.socketService
         voiceManager = app.voiceManager
-        app.micPermissionRequester = {
+        app.attachMicPermissionRequester(this) {
             micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
         app.ensureConnected(forceNewServerUrl = urlChanged)
@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        app.micPermissionRequester = null
+        app.detachMicPermissionRequester(this)
         super.onDestroy()
     }
 }
@@ -191,14 +191,12 @@ private fun BabAppRoot(
             statsSheetOpen = false
             playersSheetOpen = false
             settingsSheetOpen = false
+            voicePanelOpen = false
+            reportTarget = null
+            blockTarget = null
             if (gameHistorySheetOpen) {
                 gameHistorySheetOpen = false
                 store.gameHistory.close()
-            }
-            if (!auth.isSignedIn) {
-                voicePanelOpen = false
-                reportTarget = null
-                blockTarget = null
             }
         }
     }
@@ -342,6 +340,7 @@ private fun BabAppRoot(
                     onReportUser = { u, ctx -> reportTarget = u to ctx },
                     onBlockUser = { blockTarget = it },
                     onRetrySnapshot = { socketService.emitRequestSnapshot("manual") },
+                    onVerifyLeaveOutcome = { socketService.requestLeaveVerificationSnapshot() },
                     onLogOpenChanged = { open ->
                         socketService.isGameLogOpen = open
                         if (open) store.updateTable { it.copy(unreadLogCount = 0) }
@@ -367,6 +366,21 @@ private fun BabAppRoot(
             onDismissBadge = { store.dismissCurrentBadgeToast() },
             onOpenStoreLink = onOpenExternalUrl,
         )
+
+        // In-window Game History sheet (lives in the Activity window so BackHandler steps back on Android 16 / API 36)
+        if (gameHistorySheetOpen) {
+            GameHistorySheet(
+                historyState = gameHistory,
+                onRequestList = { store.gameHistory.requestList() },
+                onRequestMore = { retry -> store.gameHistory.requestMore(retry) },
+                onOpenDetail = { store.gameHistory.openDetail(it) },
+                onRequestDetail = { store.gameHistory.requestDetail(it) },
+                onDismiss = {
+                    gameHistorySheetOpen = false
+                    store.gameHistory.close()
+                },
+            )
+        }
 
         // Boot Splash
         if (!splashDone) {
@@ -434,20 +448,6 @@ private fun BabAppRoot(
             },
             onOpenAdmin = { store.updateAdmin { it.copy(isOpen = true) } },
             onDismiss = { settingsSheetOpen = false },
-        )
-    }
-
-    if (gameHistorySheetOpen) {
-        GameHistorySheet(
-            historyState = gameHistory,
-            onRequestList = { store.gameHistory.requestList() },
-            onRequestMore = { retry -> store.gameHistory.requestMore(retry) },
-            onOpenDetail = { store.gameHistory.openDetail(it) },
-            onRequestDetail = { store.gameHistory.requestDetail(it) },
-            onDismiss = {
-                gameHistorySheetOpen = false
-                store.gameHistory.close()
-            },
         )
     }
 

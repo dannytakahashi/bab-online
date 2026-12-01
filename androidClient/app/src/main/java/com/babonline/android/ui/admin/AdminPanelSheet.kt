@@ -151,6 +151,8 @@ fun AdminPanelSheet(
     var renameTarget by remember { mutableStateOf<String?>(null) }
     var renameNewName by remember { mutableStateOf("") }
     var renameConfirmInput by remember { mutableStateOf("") }
+    // Confirmation dialog state for destructive/privileged single-tap actions (`social-4`)
+    var confirmAction by remember { mutableStateOf<AdminActionConfirm?>(null) }
 
     fun loadPlayers() = scope.launch {
         val resp = socketService.adminCall("listPlayers", JSONObject())
@@ -383,39 +385,56 @@ fun AdminPanelSheet(
                                                     text = { Text("Sign Out Everywhere") },
                                                     onClick = {
                                                         menu = false
-                                                        scope.launch {
-                                                            val r = socketService.adminCall("signOutEverywhere", JSONObject().put("username", p.username))
-                                                            socketService.store.updateAdmin {
-                                                                it.copy(
-                                                                    statusLine = if (r.optBoolean("ok", false)) {
-                                                                        "Signed out ${p.username} (${r.optInt("revokedSessions", 0)} sessions revoked)."
-                                                                    } else {
-                                                                        r.optString("message", "Sign out failed.")
-                                                                    },
-                                                                )
-                                                            }
-                                                            loadPlayers()
-                                                        }
+                                                        confirmAction = AdminActionConfirm(
+                                                            title = "Sign Out ${p.username} Everywhere?",
+                                                            message = "This will immediately disconnect ${p.username} (including from any live game) and revoke all active sessions and reset links.",
+                                                            confirmLabel = "Sign Out",
+                                                            destructive = true,
+                                                            onConfirm = {
+                                                                scope.launch {
+                                                                    val r = socketService.adminCall("signOutEverywhere", JSONObject().put("username", p.username))
+                                                                    socketService.store.updateAdmin {
+                                                                        it.copy(
+                                                                            statusLine = if (r.optBoolean("ok", false)) {
+                                                                                "Signed out ${p.username} (${r.optInt("revokedSessions", 0)} sessions revoked)."
+                                                                            } else {
+                                                                                r.optString("message", "Sign out failed.")
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                    loadPlayers()
+                                                                }
+                                                            },
+                                                        )
                                                     },
                                                 )
                                                 if (p.renameUnfinished != null) {
+                                                    val oldName = p.renameUnfinished
                                                     DropdownMenuItem(
                                                         text = { Text("Finish Rename", color = BabPalette.Warning) },
                                                         onClick = {
                                                             menu = false
-                                                            scope.launch {
-                                                                val r = socketService.adminCall(
-                                                                    "renameAccount",
-                                                                    JSONObject()
-                                                                        .put("username", p.renameUnfinished)
-                                                                        .put("newName", p.username)
-                                                                        .put("confirm", p.username),
-                                                                )
-                                                                socketService.store.updateAdmin {
-                                                                    it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Rename finished." else "Rename failed."))
-                                                                }
-                                                                loadPlayers()
-                                                            }
+                                                            confirmAction = AdminActionConfirm(
+                                                                title = "Finish Rename to ${p.username}?",
+                                                                message = "Complete the unfinished rename from $oldName to ${p.username}.",
+                                                                confirmLabel = "Finish Rename",
+                                                                destructive = false,
+                                                                onConfirm = {
+                                                                    scope.launch {
+                                                                        val r = socketService.adminCall(
+                                                                            "renameAccount",
+                                                                            JSONObject()
+                                                                                .put("username", oldName)
+                                                                                .put("newName", p.username)
+                                                                                .put("confirm", p.username),
+                                                                        )
+                                                                        socketService.store.updateAdmin {
+                                                                            it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Rename finished." else "Rename failed."))
+                                                                        }
+                                                                        loadPlayers()
+                                                                    }
+                                                                },
+                                                            )
                                                         },
                                                     )
                                                 }
@@ -434,28 +453,40 @@ fun AdminPanelSheet(
                                                     text = { Text(if (p.isAdmin) "Remove Admin" else "Make Admin") },
                                                     onClick = {
                                                         menu = false
-                                                        scope.launch {
-                                                            val nextAdmin = !p.isAdmin
-                                                            val r = socketService.adminCall(
-                                                                "setAdmin",
-                                                                JSONObject().put("username", p.username).put("isAdmin", nextAdmin),
-                                                            )
-                                                            if (r.optBoolean("ok", false) && !nextAdmin && isSelf) {
-                                                                socketService.store.updateAuth { it.copy(isAdmin = false) }
-                                                                socketService.store.updateAdmin { it.copy(isOpen = false) }
-                                                                return@launch
-                                                            }
-                                                            socketService.store.updateAdmin {
-                                                                it.copy(
-                                                                    statusLine = if (r.optBoolean("ok", false)) {
-                                                                        "${p.username} is ${if (nextAdmin) "now an admin" else "no longer an admin"}."
-                                                                    } else {
-                                                                        r.optString("message", "Could not update admin status.")
-                                                                    },
-                                                                )
-                                                            }
-                                                            loadPlayers()
-                                                        }
+                                                        val nextAdmin = !p.isAdmin
+                                                        confirmAction = AdminActionConfirm(
+                                                            title = if (nextAdmin) "Make ${p.username} an Admin?" else "Remove Admin from ${p.username}?",
+                                                            message = when {
+                                                                nextAdmin -> "${p.username} will gain full admin access, including managing players and other admins."
+                                                                isSelf -> "You are about to remove your own admin access and close the Admin Panel."
+                                                                else -> "${p.username} will lose admin access."
+                                                            },
+                                                            confirmLabel = if (nextAdmin) "Make Admin" else "Remove Admin",
+                                                            destructive = !nextAdmin,
+                                                            onConfirm = {
+                                                                scope.launch {
+                                                                    val r = socketService.adminCall(
+                                                                        "setAdmin",
+                                                                        JSONObject().put("username", p.username).put("isAdmin", nextAdmin),
+                                                                    )
+                                                                    if (r.optBoolean("ok", false) && !nextAdmin && isSelf) {
+                                                                        socketService.store.updateAuth { it.copy(isAdmin = false) }
+                                                                        socketService.store.updateAdmin { it.copy(isOpen = false) }
+                                                                        return@launch
+                                                                    }
+                                                                    socketService.store.updateAdmin {
+                                                                        it.copy(
+                                                                            statusLine = if (r.optBoolean("ok", false)) {
+                                                                                "${p.username} is ${if (nextAdmin) "now an admin" else "no longer an admin"}."
+                                                                            } else {
+                                                                                r.optString("message", "Could not update admin status.")
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                    loadPlayers()
+                                                                }
+                                                            },
+                                                        )
                                                     },
                                                 )
                                                 if (!isSelf) {
@@ -636,21 +667,33 @@ fun AdminPanelSheet(
                                         }
                                     }
                                     TextButton(onClick = {
-                                        scope.launch {
-                                            val r = socketService.adminCall(
-                                                "setAdmin",
-                                                JSONObject().put("username", a.username).put("isAdmin", false),
-                                            )
-                                            if (r.optBoolean("ok", false) && isSelf) {
-                                                socketService.store.updateAuth { it.copy(isAdmin = false) }
-                                                socketService.store.updateAdmin { it.copy(isOpen = false) }
-                                                return@launch
-                                            }
-                                            socketService.store.updateAdmin {
-                                                it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Removed admin." else "Could not remove admin."))
-                                            }
-                                            loadAdmins()
-                                        }
+                                        confirmAction = AdminActionConfirm(
+                                            title = "Remove Admin from ${a.username}?",
+                                            message = if (isSelf) {
+                                                "You are about to remove your own admin access and close the Admin Panel."
+                                            } else {
+                                                "${a.username} will lose admin access."
+                                            },
+                                            confirmLabel = "Remove Admin",
+                                            destructive = true,
+                                            onConfirm = {
+                                                scope.launch {
+                                                    val r = socketService.adminCall(
+                                                        "setAdmin",
+                                                        JSONObject().put("username", a.username).put("isAdmin", false),
+                                                    )
+                                                    if (r.optBoolean("ok", false) && isSelf) {
+                                                        socketService.store.updateAuth { it.copy(isAdmin = false) }
+                                                        socketService.store.updateAdmin { it.copy(isOpen = false) }
+                                                        return@launch
+                                                    }
+                                                    socketService.store.updateAdmin {
+                                                        it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Removed admin." else "Could not remove admin."))
+                                                    }
+                                                    loadAdmins()
+                                                }
+                                            },
+                                        )
                                     }) { Text("Remove", color = BabPalette.DangerText, fontSize = 12.sp) }
                                 }
                             }
@@ -827,6 +870,36 @@ fun AdminPanelSheet(
         }
     }
 
+    confirmAction?.let { act ->
+        AlertDialog(
+            onDismissRequest = { confirmAction = null },
+            containerColor = BabPalette.Surface1,
+            title = {
+                Text(
+                    act.title,
+                    color = if (act.destructive) BabPalette.DangerText else BabPalette.Warning,
+                )
+            },
+            text = { Text(act.message, color = BabPalette.TextSecondary, fontSize = 13.sp) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmAction = null
+                        act.onConfirm()
+                    },
+                    colors = if (act.destructive) {
+                        ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary)
+                    } else {
+                        ButtonDefaults.buttonColors(containerColor = BabPalette.Primary, contentColor = BabPalette.TextOnPrimary)
+                    },
+                ) { Text(act.confirmLabel) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmAction = null }) { Text("Cancel", color = BabPalette.TextSecondary) }
+            },
+        )
+    }
+
     // Reset Link Sheet (sensitive clipboard flag on Android 13+)
     adminState.resetLink?.let { link ->
         AlertDialog(
@@ -869,3 +942,11 @@ fun AdminPanelSheet(
         )
     }
 }
+
+private data class AdminActionConfirm(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val destructive: Boolean,
+    val onConfirm: () -> Unit,
+)

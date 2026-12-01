@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.babonline.android.model.GameHistory
 import com.babonline.android.model.ScorecardLedger
 import com.babonline.android.store.GameHistoryListPhase
@@ -66,21 +67,55 @@ fun GameHistorySheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BabPalette.Surface1,
-        contentColor = BabPalette.TextPrimary,
+    // Rendered as an in-window modal sheet overlay inside the Activity's own OnBackPressedDispatcher
+    // so BackHandler reliably steps up one level on ALL Android versions including Android 16 / targetSdk 36
+    // (avoiding Material3 1.3.2 ModalBottomSheetDialogLayout's priority-0 OnBackInvokedCallback override, `social-8`).
+    BackHandler { stepBackOrDismiss() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(700f)
+            .background(BabPalette.Scrim.copy(alpha = 0.6f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        BackHandler(enabled = step != HistoryStep.ListPage) {
-            stepBackOrDismiss()
-        }
-        Column(
+        Surface(
+            color = BabPalette.Surface1,
+            contentColor = BabPalette.TextPrimary,
+            shape = RoundedCornerShape(topStart = BabRadius.lg, topEnd = BabRadius.lg),
+            shadowElevation = 16.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
-                .navigationBarsPadding(),
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+            ) {
+                // Drag handle visual pill
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .background(BabPalette.LineStrong, RoundedCornerShape(2.dp)),
+                    )
+                }
             // Top bar
             val title = when (val s = step) {
                 HistoryStep.ListPage -> "Game History"
@@ -148,6 +183,7 @@ fun GameHistorySheet(
                     onStepHand = { next -> step = HistoryStep.HandPage(s.gameId, next) },
                     modifier = Modifier.weight(1f),
                 )
+            }
             }
         }
     }
