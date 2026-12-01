@@ -32,9 +32,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -43,13 +45,16 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.platform.LocalFontFamilyResolver
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -94,7 +99,8 @@ internal fun Modifier.authPagePadding(page: AuthPageLayout): Modifier =
  */
 @Composable
 internal fun AuthPlaque(page: AuthPageLayout, modifier: Modifier = Modifier, phrase: String? = null) {
-    val letters = painterResource(R.drawable.logo_letters)
+    val vector = ImageVector.vectorResource(R.drawable.logo_letters)
+    val letters = remember(vector) { Letters(vector) }
     val jokers = rememberAssetBitmap("images/logo-jokers.png")
     remember(jokers) { jokers?.asAndroidBitmap()?.setHasMipMap(true) }
     val serif = serifTypeface(FontWeight.Normal, FontStyle.Normal)
@@ -264,7 +270,7 @@ private fun DrawScope.drawSuits(typeface: Typeface) {
 }
 
 /** The jokers, then the lettering over them. */
-private fun DrawScope.drawArt(letters: Painter, jokers: ImageBitmap?) {
+private fun DrawScope.drawArt(letters: Letters, jokers: ImageBitmap?) {
     val unit = size.width / 100f
     val j = AuthPlaqueLayout.JOKERS
     if (jokers != null) {
@@ -276,14 +282,30 @@ private fun DrawScope.drawArt(letters: Painter, jokers: ImageBitmap?) {
     }
     val l = AuthPlaqueLayout.LETTERS
     translate((l.left * unit).toFloat(), (l.top * unit).toFloat()) {
-        with(letters) { draw(Size((l.width * unit).toFloat(), (l.height * unit).toFloat())) }
+        scale((l.width * unit).toFloat() / letters.width, (l.height * unit).toFloat() / letters.height, Offset.Zero) {
+            for ((path, brush) in letters.paths) drawPath(path, brush)
+        }
+    }
+}
+
+/**
+ * The lettering's paths. Not a VectorPainter: it keeps the bitmap of its largest size, so
+ * after a rotation the smaller lettering was soft and its edge left lines on the plaque.
+ */
+private class Letters(vector: ImageVector) {
+    val width = vector.viewportWidth
+    val height = vector.viewportHeight
+    val paths: List<Pair<Path, Brush>> = vector.root.filterIsInstance<VectorPath>().mapNotNull { node ->
+        node.fill?.let { brush ->
+            PathParser().addPathNodes(node.pathData).toPath().apply { fillType = node.pathFillType } to brush
+        }
     }
 }
 
 private data class ArtShadow(val bitmap: android.graphics.Bitmap, val at: Offset, val paint: Paint)
 
 /** One shadow for the jokers and letters together (none of the letters on the cards). */
-private fun CacheDrawScope.artShadow(letters: Painter, jokers: ImageBitmap?): ArtShadow? {
+private fun CacheDrawScope.artShadow(letters: Letters, jokers: ImageBitmap?): ArtShadow? {
     val w = ceil(size.width).toInt()
     val h = ceil(size.height).toInt()
     if (w < 1 || h < 1) return null
