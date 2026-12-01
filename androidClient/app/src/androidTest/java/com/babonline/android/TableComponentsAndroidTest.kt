@@ -1,22 +1,32 @@
 package com.babonline.android
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import com.babonline.android.model.*
 import com.babonline.android.store.VoiceUiState
@@ -274,44 +284,127 @@ class TableComponentsAndroidTest {
         )
         composeRule.setContent {
             BabTheme {
-                GameScreen(
-                    table = table,
-                    myUsername = "ann",
-                    blockedUsers = emptySet(),
-                    hasPlayAgainLobby = false,
-                    soundEnabled = true,
-                    voice = VoiceUiState(),
-                    onDrawCard = {},
-                    onSubmitBid = {},
-                    onPlayCard = {},
-                    onIllegalCardTap = {},
-                    onAskHelp = {},
-                    onToggleTutorial = {},
-                    onDismissHint = {},
-                    onDismissTip = {},
-                    onSendChat = {},
-                    onLeaveGame = {},
-                    onReturnFromGameEnd = {},
-                    onForceResign = {},
-                    onDismissIdleOffer = {},
-                    onWatchHand = {},
-                    onToggleSound = {},
-                    onToggleVoiceMute = {},
-                    onOpenVoicePanel = {},
-                    onInspectUser = {},
-                    onReportUser = { _, _ -> },
-                    onBlockUser = {},
-                    onRetrySnapshot = {},
-                    onLogOpenChanged = {},
-                    onEffectDone = {},
-                    onBubbleExpired = {},
-                )
+                TestGameScreen(table)
             }
         }
         // UnreadableTableOverlay Retry button is displayed
         composeRule.onNodeWithText("Retry").assertIsDisplayed()
         // r4-ui-3: "Exit" from the underlying PLAYING table MUST be stripped by clearAndSetSemantics {}
         composeRule.onNodeWithText("Exit").assertDoesNotExist()
+    }
+
+    @Composable
+    private fun TestGameScreen(table: TableState) {
+        GameScreen(
+            table = table,
+            myUsername = "ann",
+            blockedUsers = emptySet(),
+            hasPlayAgainLobby = false,
+            soundEnabled = true,
+            voice = VoiceUiState(),
+            onDrawCard = {},
+            onSubmitBid = {},
+            onPlayCard = {},
+            onIllegalCardTap = {},
+            onAskHelp = {},
+            onToggleTutorial = {},
+            onDismissHint = {},
+            onDismissTip = {},
+            onSendChat = {},
+            onLeaveGame = {},
+            onReturnFromGameEnd = {},
+            onForceResign = {},
+            onDismissIdleOffer = {},
+            onWatchHand = {},
+            onToggleSound = {},
+            onToggleVoiceMute = {},
+            onOpenVoicePanel = {},
+            onInspectUser = {},
+            onReportUser = { _, _ -> },
+            onBlockUser = {},
+            onRetrySnapshot = {},
+            onLogOpenChanged = {},
+            onEffectDone = {},
+            onBubbleExpired = {},
+        )
+    }
+
+    private fun seats() = mapOf(
+        1 to SeatInfo(1, "ann", ownerUsername = "ann", bid = "3", hsi = 110.2),
+        2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "3"),
+        3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "4"),
+        4 to SeatInfo(4, "dan", ownerUsername = "dan", bid = "2"),
+    )
+
+    private fun playing(log: List<TableLogEntry> = emptyList()) = TableState(
+        gameId = "g-play",
+        mode = GameMode.CLASSIC,
+        stage = SnapshotStage.PLAYING,
+        phase = GamePhase.PLAYING,
+        handSize = 12,
+        viewerRole = "seat",
+        myPosition = 1,
+        currentTurn = 2,
+        leadPosition = 2,
+        hand = Rank.entries.filter { it != Rank.HI && it != Rank.LO }.take(12).map { Card(Suit.SPADES, it) },
+        seats = seats(),
+        log = log,
+    )
+
+    private fun DpRect.overlaps(o: DpRect) = left < o.right && o.left < right && top < o.bottom && o.top < bottom
+
+    // The announcer is in the semantics tree, small, not tappable, and its text stays until the next news.
+    @Test
+    fun announcerStaysInTheTreeAndHoldsItsText() {
+        val old = TableLogEntry(id = 1, message = "Bob won the trick (0-1)", type = "trick")
+        var table by mutableStateOf(playing(listOf(old)))
+        composeRule.setContent { BabTheme { TestGameScreen(table) } }
+        val node = composeRule.onNodeWithTag("table_announcer").assertExists()
+        node.assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        node.assertHasNoClickAction()
+        // Joining reads nothing old
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        node.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("")))
+
+        val news = TableLogEntry(id = 2, message = "ann won the trick (1-1)", type = "trick")
+        composeRule.runOnIdle { table = table.copy(log = table.log + news, currentTurn = 1) }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasContentDescription("ann won the trick (1-1). Your turn to play", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.mainClock.advanceTimeBy(5_000L)
+        node.assert(hasContentDescription("ann won the trick (1-1). Your turn to play", substring = true))
+    }
+
+    @Test
+    fun announcerStaysInTheTreeBehindAModal() {
+        composeRule.setContent { BabTheme { TestGameScreen(playing().copy(unreadableReason = "Snapshot mismatch")) } }
+        composeRule.onNodeWithTag("table_announcer").assertExists()
+    }
+
+    // A phone in landscape: the tip and advice sit beside the trick, clear of the seats' bid boxes.
+    @Test
+    fun landscapeAdviceDocksBesideTheTrick() {
+        val table = playing().copy(
+            currentTurn = 1,
+            activeTip = AssistHint(source = "tutorial", kind = "tip", headline = "Leading", reasons = listOf("You lead the first trick.")),
+            activeHint = AssistHint(source = "help", kind = "card", turnKey = "1|PLAYING|1|4|0", headline = "Play the 6", reasons = listOf("Low card")),
+        )
+        composeRule.setContent {
+            BabTheme {
+                Box(modifier = Modifier.requiredSize(width = 914.dp, height = 411.dp).testTag("pane")) { TestGameScreen(table) }
+            }
+        }
+        composeRule.waitForIdle()
+        val column = composeRule.onNodeWithTag("assist_column").getUnclippedBoundsInRoot()
+        val paneCenter = composeRule.onNodeWithTag("pane").getUnclippedBoundsInRoot().let { (it.left + it.right) / 2 }
+        assertTrue("column (${column.left}) right of the table's middle", column.left > paneCenter + 20.dp)
+        for (bid in listOf("Bid 2", "Bid 3")) {
+            composeRule.onAllNodes(hasContentDescription(bid)).fetchSemanticsNodes().indices.forEach { i ->
+                val box = composeRule.onAllNodes(hasContentDescription(bid))[i].getUnclippedBoundsInRoot()
+                assertTrue("column $column clear of $bid $box", !column.overlaps(box))
+            }
+        }
     }
 
     @Test
