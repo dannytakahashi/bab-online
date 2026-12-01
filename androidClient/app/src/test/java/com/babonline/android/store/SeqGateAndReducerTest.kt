@@ -230,8 +230,11 @@ class SeqGateAndReducerTest {
         assertTrue(lostMsg!!.contains("won't count toward your stats"))
         assertNull("Message only fires once", tracker.lost(nowElapsedMs = 6_000L))
 
-        // survived() clears notice
+        // survived() is ignored while awaitingReconnect (dying server traffic, `state-5`), then clears after reconnect
         tracker.shutdown(RestartNoticeTracker.Place.LOBBY, nowElapsedMs = 10_000L)
+        tracker.survived()
+        assertTrue("Dying-server traffic before reconnect must not clear notice", tracker.isPending)
+        tracker.onReconnected()
         tracker.survived()
         assertNull(tracker.lost(nowElapsedMs = 12_000L))
 
@@ -255,5 +258,127 @@ class SeqGateAndReducerTest {
             zoneId = ZoneOffset.UTC,
         )
         assertEquals("Your password was reset with a reset link on Nov 14. If that wasn't you, tell an admin.", resetNotice)
+    }
+
+    @Test
+    fun gybHandCompleteIncludesForbiddenBidAndReducerLifecycleEventsWork() {
+        // Draw -> YouDrew -> PlayerDrew -> TeamsAnnounced -> PositionUpdate -> DestroyHands -> GameEnd (#28)
+        var st = TableReducer.onStartDraw(TableState(gameId = "g-draw"), plannedTeams = null, isRotate = false).state
+        assertEquals(GamePhase.DRAWING, st.phase)
+        st = TableReducer.onYouDrew(st, Card(Suit.SPADES, Rank.ACE), drawOrder = 0).state
+        assertTrue(st.draw.myCard == Card(Suit.SPADES, Rank.ACE))
+        st = TableReducer.onPlayerDrew(st, "Bob", Card(Suit.HEARTS, Rank.KING), drawOrder = 1).state
+        assertEquals(1, st.draw.drawn.size)
+        st = TableReducer.onTeamsAnnounced(st, listOf("Ann", "Cara"), listOf("Bob", "Dan"), nowMs = 1_000L).state
+        assertEquals(listOf("Ann", "Cara"), st.draw.announcedTeam1)
+        st = TableReducer.onPositionUpdate(
+            st,
+            listOf(
+                SeatInfo(1, "Ann"),
+                SeatInfo(2, "Bob"),
+                SeatInfo(3, "Cara"),
+                SeatInfo(4, "Dan"),
+            ),
+            myUsername = "Ann",
+        ).state
+        assertEquals(1, st.myPosition)
+        assertEquals(4, st.seats.size)
+        st = TableReducer.onDestroyHands(st).state
+        assertTrue(st.hand.isEmpty())
+        st = TableReducer.onGameEnd(
+            st,
+            GameEndData(score = TeamPair(120, 80)),
+        ).state
+        assertEquals(GamePhase.ENDED, st.phase)
+        assertEquals(120, st.gameEnd?.score?.team1)
+
+        // GYB live hand-complete log includes "(Forbidden Bid)" (`state-6`)
+        val gybState = TableState(
+            gameId = "g-gyb",
+            mode = GameMode.GYB,
+            phase = GamePhase.PLAYING,
+            stage = SnapshotStage.PLAYING,
+            myPosition = 1,
+            gybScores = listOf(10, 5, 13),
+            gybForbidden = ForbiddenBidInfo(position = 3, bid = 2),
+            bidsByPosition = mapOf(1 to "2", 2 to "1", 3 to "3"),
+            seats = mapOf(
+                1 to SeatInfo(1, "ann", bid = "2", tricksWon = 2),
+                2 to SeatInfo(2, "bob", bid = "1", tricksWon = 1),
+                3 to SeatInfo(3, "cat", bid = "3", tricksWon = 2),
+            ),
+        )
+        val afterGyb = TableReducer.onHandComplete(
+            state = gybState,
+            score = TeamPair(),
+            team1Tricks = 0,
+            team2Tricks = 0,
+            gybScores = listOf(22, 16, 14),
+            gybMade = listOf(2, 2, 1),
+            scorecardRow = null,
+        ).state
+        val catLine = afterGyb.log.last().message
+        assertEquals("cat: Bid 3, Won 2 (Forbidden Bid), +1 → 14", catLine)
+    }
+
+    @Test
+    fun pendingBidKeepsBidSheetVisibleWithoutFlashAndWatchedTipsClearOnMoveOrSwitch() {
+        // Pending bid keeps showMyBidSheet = true while preventing double-submit (`table-3`)
+        var st = TableState(
+            gameId = "g-bid",
+            phase = GamePhase.BIDDING,
+            stage = SnapshotStage.BIDDING,
+            myPosition = 1,
+            currentTurn = 1,
+            bidsByPosition = mapOf(1 to null, 2 to null, 3 to null, 4 to null),
+            seats = mapOf(1 to SeatInfo(1, "Ann"), 2 to SeatInfo(2, "Bob")),
+        )
+        assertTrue(st.myTurnToBid)
+        assertTrue(st.showMyBidSheet)
+
+        st = st.copy(pending = PendingSubmission("bid-1", "bid", bid = "3", dealSeq = 1, trickNo = 0))
+        assertFalse("Pending bid blocks duplicate submit", st.myTurnToBid)
+        assertTrue("Pending bid keeps BidOverlay visible with spinner", st.showMyBidSheet)
+
+        // When BID_RECEIVED lands before UPDATE_TURN, bidsByPosition[1] != null so sheet does NOT flash back!
+        st = TableReducer.onBidReceived(st, position = 1, bid = "3", bidArray = listOf("3", null, null, null)).state
+        assertNull(st.pending)
+        assertFalse(st.myTurnToBid)
+        assertFalse("Bid sheet must not flash back before updateTurn", st.showMyBidSheet)
+
+        // Watched player's mirrored tip clears on watched bid/play AND on seat switch (`table-5` / #40)
+        val hint = AssistHint(source = "help", kind = "card", headline = "Play A♠", watchedPosition = 2)
+        val tip = AssistHint(source = "tutorial", kind = "tip", headline = "Follow suit", watchedPosition = 2)
+        val spec = TableState(
+            gameId = "g-spec",
+            viewerRole = "spectator",
+            phase = GamePhase.BIDDING,
+            stage = SnapshotStage.BIDDING,
+            shoulderPosition = 2,
+            seats = mapOf(1 to SeatInfo(1, "Ann"), 2 to SeatInfo(2, "Bob")),
+            activeHint = hint,
+            activeTip = tip,
+        )
+        val afterWatchedBid = TableReducer.onBidReceived(spec, position = 2, bid = "2", bidArray = listOf(null, "2", null, null)).state
+        assertNull("Watched hint clears on watched bid", afterWatchedBid.activeHint)
+        assertNull("Watched tip clears on watched bid", afterWatchedBid.activeTip)
+
+        // Switching watched seat (or returning to Table view: shoulder = null) clears BOTH hint and tip
+        val snapTableView = TableSnapshot(
+            v = 2,
+            gameId = "g-spec",
+            seq = 10,
+            stage = "PLAYING",
+            viewer = SnapshotViewer(role = "spectator", shoulder = null),
+            seats = listOf(SnapshotSeat(1, "Ann"), SnapshotSeat(2, "Bob")),
+        )
+        val afterSwitch = TableReducer.applySnapshot(spec, snapTableView).state
+        assertNull(afterSwitch.activeHint)
+        assertNull(afterSwitch.activeTip)
+
+        // Unicode-safe shortDisplayName preserves bot names without cutting surrogate pairs (`table-4`)
+        assertEquals("\uD83E\uDD16Mar", com.babonline.android.ui.game.shortDisplayName("\uD83E\uDD16 Mary", 3))
+        assertEquals("\uD83E\uDD16Sha", com.babonline.android.ui.game.shortDisplayName("\uD83E\uDD16 Sharon", 3))
+        assertEquals("Joe", com.babonline.android.ui.game.shortDisplayName("Joe", 3))
     }
 }

@@ -151,22 +151,47 @@ class SmokeAndroidTest {
             saveScreenshot("07_help_advice")
             rule.onNodeWithContentDescription("Dismiss advice").performClick()
 
-            // 8. Place bid "2" and submit -> Enter Playing phase
+            // 8. Place bid "2" and submit -> Enter Playing phase & play a real card to complete Trick 1!
             rule.onNodeWithTag("bid_cell_2").performClick()
             rule.onNodeWithText("Submit").performClick()
             rule.waitUntil(20_000L) {
                 rule.onAllNodesWithText("Place Your Bid").fetchSemanticsNodes().isEmpty()
             }
-            Thread.sleep(1500L)
+            // Wait for our play turn and play a legal card (two-tap: lift then play)
+            val playableMatcher = SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "Playable",
+            )
+            rule.waitUntil(20_000L) {
+                rule.onAllNodes(playableMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
             saveScreenshot("08_playing_table")
+            rule.onAllNodes(playableMatcher).onFirst().performClick()
+            val selectedMatcher = SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "Selected, tap again to play",
+            )
+            rule.waitUntil(5_000L) {
+                rule.onAllNodes(selectedMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onAllNodes(selectedMatcher).onFirst().performClick()
+            // Wait until Trick 1 completes and "Last trick" button appears
+            rule.waitUntil(25_000L) {
+                rule.onAllNodesWithText("Last trick").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Last trick").performClick()
+            Thread.sleep(300L)
+            saveScreenshot("08b_last_trick")
+            rule.onNodeWithText("Last trick").performClick()
 
-            // 9. Open Game Log drawer & Scorecard
+            // 9. Open Game Log drawer & Scorecard (verify live trump, bid, and trick-won lines!)
             rule.onNodeWithContentDescription("Game Log").performClick()
             rule.waitUntil(5_000L) {
                 rule.onAllNodesWithText("Game Log").fetchSemanticsNodes().isNotEmpty()
             }
             rule.onAllNodesWithText("Trump:", substring = true).onFirst().assertExists()
             rule.onAllNodesWithText("bid 2", substring = true).onFirst().assertExists()
+            rule.onAllNodesWithText("won the trick", substring = true).onFirst().assertExists()
             saveScreenshot("09_game_log")
             rule.onNodeWithContentDescription("Close log").performClick()
             Thread.sleep(300L)

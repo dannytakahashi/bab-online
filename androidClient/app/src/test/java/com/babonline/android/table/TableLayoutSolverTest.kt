@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class TableLayoutSolverTest {
     private data class PaneCase(
@@ -22,16 +23,19 @@ class TableLayoutSolverTest {
     )
 
     @Test
-    fun portraitLandscapeCutoutSplitScreenAndTabletLayoutsStayInBoundsWithoutOverlap() {
+    fun fullLayoutMatrixStaysInBoundsWithoutPlateTrickOrStripOverlap() {
         val cases = listOf(
-            PaneCase("small portrait", 360f, 760f, GameMode.CLASSIC, scoreBarH = 104f, topInset = 28f, bottomInset = 48f),
-            PaneCase("Pixel 8 portrait cutout + 3-btn nav", 411f, 914f, GameMode.CLASSIC, scoreBarH = 114f, topInset = 42f, bottomInset = 48f),
-            PaneCase("Pixel 8 portrait GYB", 411f, 914f, GameMode.GYB, scoreBarH = 114f, topInset = 42f, bottomInset = 24f),
-            PaneCase("Pixel 8 landscape cutout", 915f, 411f, GameMode.CLASSIC, scoreBarH = 74f, topInset = 0f, bottomInset = 24f, leftInset = 36f),
-            PaneCase("Pixel 8 landscape GYB", 915f, 411f, GameMode.GYB, scoreBarH = 74f, topInset = 0f, bottomInset = 24f, leftInset = 36f),
-            PaneCase("short split-screen", 380f, 390f, GameMode.CLASSIC, scoreBarH = 72f, bottomInset = 16f),
-            PaneCase("tablet Classic", 1024f, 768f, GameMode.CLASSIC, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
-            PaneCase("tablet GYB", 1024f, 768f, GameMode.GYB, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
+            // Full 6-viewport review matrix + cutout & 3-btn nav variants
+            PaneCase("360x640 small portrait", 360f, 640f, GameMode.CLASSIC, scoreBarH = 98f, topInset = 24f, bottomInset = 48f),
+            PaneCase("411x891 Pixel portrait + 3-btn nav", 411f, 891f, GameMode.CLASSIC, scoreBarH = 114f, topInset = 42f, bottomInset = 48f),
+            PaneCase("411x891 Pixel portrait GYB", 411f, 891f, GameMode.GYB, scoreBarH = 114f, topInset = 42f, bottomInset = 24f),
+            PaneCase("891x411 Pixel landscape Classic", 891f, 411f, GameMode.CLASSIC, scoreBarH = 86f, topInset = 0f, bottomInset = 24f, leftInset = 36f),
+            PaneCase("891x411 Pixel landscape GYB", 891f, 411f, GameMode.GYB, scoreBarH = 86f, topInset = 0f, bottomInset = 24f, leftInset = 36f),
+            PaneCase("640x360 short phone landscape", 640f, 360f, GameMode.CLASSIC, scoreBarH = 74f, topInset = 0f, bottomInset = 24f),
+            PaneCase("780x360 Galaxy S landscape", 780f, 360f, GameMode.CLASSIC, scoreBarH = 74f, topInset = 0f, bottomInset = 24f),
+            PaneCase("600x960 small tablet portrait", 600f, 960f, GameMode.CLASSIC, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
+            PaneCase("1280x800 tablet landscape (minus docked log)", 960f, 800f, GameMode.CLASSIC, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
+            PaneCase("1280x800 tablet landscape GYB", 960f, 800f, GameMode.GYB, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
         )
 
         for (c in cases) {
@@ -46,17 +50,40 @@ class TableLayoutSolverTest {
                 rightInsetDp = c.rightInset,
             )
 
-            // 1. Hand stays fully above navigation bar inset (including 8dp fan arc drop)
-            val handBottom = l.handCenterY + l.handCardHeight / 2f + 8f
-            assertTrue("${c.name}: hand bottom ($handBottom) must fit above nav bar (${c.h - c.bottomInset})", handBottom <= c.h - c.bottomInset + 0.5f)
+            // 1. Hand stays fully above navigation bar inset (including arc drop)
+            val arcPad = if (l.isCompactHeight) 4f else 8f
+            val handBottom = l.handCenterY + l.handCardHeight / 2f + arcPad
+            assertTrue(
+                "${c.name}: hand bottom ($handBottom) must fit above nav bar (${c.h - c.bottomInset})",
+                handBottom <= c.h - c.bottomInset + 0.5f,
+            )
             val handTop = l.handCenterY - l.handCardHeight / 2f
             assertTrue("${c.name}: hand top ($handTop) below top safe (${l.topSafeDp})", handTop > l.topSafeDp)
 
-            // 2. Top seat (Classic) sits cleanly BELOW measured ScoreBar (plate top = seatY - avatarD/2 - 10)
+            // 2. Top seat (Classic) clears ScoreBar AND clears TOP trick card completely (`table-2`)
             if (c.mode == GameMode.CLASSIC) {
                 val topPt = l.seatPositions[RelativeSeat.TOP]!!
-                val topPlateTop = topPt.y - l.avatarDiameter / 2f - 10f
-                assertTrue("${c.name}: top plate ($topPlateTop) must clear ScoreBar (${l.topSafeDp})", topPlateTop >= l.topSafeDp)
+                val topMargin = if (l.isCompactHeight) 4f else 10f
+                val topPlateTop = topPt.y - l.avatarDiameter / 2f - topMargin
+                assertTrue("${c.name}: top plate ($topPlateTop) must clear ScoreBar (${l.topSafeDp})", topPlateTop >= l.topSafeDp - 0.5f)
+
+                val topTrickPt = l.trickSlots[RelativeSeat.TOP]!!
+                val topTrickTop = topTrickPt.y - l.trickCardHeight / 2f
+                assertTrue(
+                    "${c.name}: TOP trick card top ($topTrickTop) must clear partner plate bottom (${l.topPlateBottomDp})",
+                    topTrickTop >= l.topPlateBottomDp - 0.5f,
+                )
+
+                // Top and bottom trick cards either clear vertically OR are horizontally staggered (`table-2`)
+                val botTrickPt = l.trickSlots[RelativeSeat.BOTTOM]!!
+                val topTrickBottom = topTrickPt.y + l.trickCardHeight / 2f
+                val botTrickTop = botTrickPt.y - l.trickCardHeight / 2f
+                val verticalOverlap = topTrickBottom - botTrickTop
+                val horizontalStagger = abs(botTrickPt.x - topTrickPt.x)
+                assertTrue(
+                    "${c.name}: TOP and BOTTOM trick cards overlap vertically ($verticalOverlap dp) with no stagger ($horizontalStagger dp)",
+                    verticalOverlap <= 1f || horizontalStagger >= l.trickCardWidth * 0.2f,
+                )
                 assertEquals(4, l.seatPositions.size)
                 assertEquals(4, l.trickSlots.size)
             } else {
@@ -65,22 +92,35 @@ class TableLayoutSolverTest {
                 assertEquals(3, l.seatPositions.size)
             }
 
-            // 3. Left & right seats respect horizontal display cutout insets and never cross center
+            // 3. BOTTOM trick card clears MySeatStatusStrip AND plain spectator bottom seat plate (`table-2`)
+            val botTrickPt = l.trickSlots[RelativeSeat.BOTTOM]!!
+            val botTrickBottom = botTrickPt.y + l.trickCardHeight / 2f
+            assertTrue(
+                "${c.name}: BOTTOM trick card bottom ($botTrickBottom) must clear stripTop (${l.stripTopDp})",
+                botTrickBottom <= l.stripTopDp + 0.5f,
+            )
+            assertTrue(
+                "${c.name}: BOTTOM trick card bottom ($botTrickBottom) must clear spectator bottom plate (${l.spectatorBottomPlateTopDp})",
+                botTrickBottom <= l.spectatorBottomPlateTopDp + 0.5f,
+            )
+
+            // 4. Left & right seats respect horizontal cutouts and clear side trick cards
             val leftPt = l.seatPositions[RelativeSeat.LEFT]!!
             val rightPt = l.seatPositions[RelativeSeat.RIGHT]!!
             assertTrue("${c.name}: left seat (${leftPt.x}) clears left cutout (${c.leftInset})", leftPt.x > c.leftInset)
             assertTrue("${c.name}: right seat (${rightPt.x}) clears right cutout (${c.w - c.rightInset})", rightPt.x < c.w - c.rightInset)
             assertTrue("${c.name}: left seat < right seat", leftPt.x < rightPt.x)
 
-            // 4. 13-card hand fits inside pane width
+            // 5. 13-card hand fits inside pane width
             val step = TableLayoutSolver.computeHandStep(13, l.handCardWidth, l.paneWidth)
             val totalW = l.handCardWidth + step * 12f
             assertTrue("${c.name}: 13-card hand fits width ($totalW <= ${c.w})", totalW <= c.w)
         }
 
-        // Landscape phone (915x411) must NOT dock the 320dp log side panel
-        assertFalse("Landscape phone does not dock log", TableLayoutSolver.shouldDockLog(915f, 411f))
-        // Tablet (1024x768) DOES dock the 320dp log side panel
-        assertTrue("Tablet docks log", TableLayoutSolver.shouldDockLog(1024f, 768f))
+        // Docking rules across the matrix
+        assertFalse("891x411 landscape phone does not dock log", TableLayoutSolver.shouldDockLog(891f, 411f))
+        assertFalse("640x360 landscape phone does not dock log", TableLayoutSolver.shouldDockLog(640f, 360f))
+        assertFalse("600x960 small tablet portrait does not dock log", TableLayoutSolver.shouldDockLog(600f, 960f))
+        assertTrue("1280x800 tablet landscape docks log", TableLayoutSolver.shouldDockLog(1280f, 800f))
     }
 }

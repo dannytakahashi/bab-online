@@ -261,6 +261,15 @@ class VoiceCompanyAndParsersTest {
               "out": [{ "username": "cat", "round": 1, "left": false }],
               "table": [{ "username": "ann", "cards": [{ "suit": "spades", "rank": "K" }] }],
               "drawn": [{ "username": "ann", "slot": 17, "auto": false }],
+              "lastReveal": {
+                "round": 1,
+                "draws": [
+                  { "username": "ann", "slot": 3, "card": { "suit": "spades", "rank": "K" } },
+                  { "username": "cat", "slot": 5, "card": { "suit": "clubs", "rank": "2" } }
+                ],
+                "eliminated": ["cat"],
+                "redraw": false
+              },
               "deckCount": 51
             }
             """.trimIndent()
@@ -270,6 +279,9 @@ class VoiceCompanyAndParsersTest {
         assertEquals(mapOf("ann" to 17), cut.drawnSlotsByUser)
         assertEquals(1, cut.eliminatedRounds["cat"])
         assertEquals(1, cut.historyByUser["ann"]?.size)
+        // Rejoining during DRAWING round >= 2 must NOT show round 1's lastReveal as current-round cards (`state-3`)
+        assertTrue("revealedDraws must be empty during DRAWING", cut.revealedDraws.isEmpty())
+        assertTrue("eliminatedThisRound must be empty during DRAWING", cut.eliminatedThisRound.isEmpty())
         assertEquals(50, cut.deckLeft)
         assertFalse(cut.canDraw("ann", isSpectator = false))
         assertTrue(cut.canDraw("bo", isSpectator = false))
