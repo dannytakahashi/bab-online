@@ -96,6 +96,13 @@ private object AssetBitmapCache {
     }
 }
 
+/** A bundled picture, decoded at once so it is there in the first frame, and kept. */
+@Composable
+fun rememberAssetBitmap(assetPath: String): ImageBitmap? {
+    val context = LocalContext.current
+    return remember(assetPath) { AssetBitmapCache.load(context, assetPath) }
+}
+
 @Composable
 fun BundledAssetImage(
     assetPath: String,
@@ -103,8 +110,7 @@ fun BundledAssetImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val context = LocalContext.current
-    val bmp = remember(assetPath) { AssetBitmapCache.load(context, assetPath) }
+    val bmp = rememberAssetBitmap(assetPath)
     if (bmp != null) {
         Image(
             bitmap = bmp,
