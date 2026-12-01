@@ -112,10 +112,13 @@ fun CardTableSurface(
             val pos = Positions.positionForRelativeSeat(slot, viewerPos, seatCount) ?: continue
             val seat = table.seats[pos] ?: continue
             val rawPt = layout.seatPositions[slot] ?: continue
-            val pt = if (slot == RelativeSeat.BOTTOM) {
-                TablePoint(rawPt.x, (layout.handCenterY - 66f).coerceAtMost(layout.paneHeight - layout.bottomSafeDp - 140f))
-            } else {
-                rawPt
+            val compactHorizontal = layout.isCompactHeight && (slot == RelativeSeat.TOP || slot == RelativeSeat.BOTTOM)
+            val plateWidth = if (compactHorizontal) 156f else 112f
+            val ptX = rawPt.x - plateWidth / 2f
+            val ptY = when {
+                slot == RelativeSeat.BOTTOM -> layout.spectatorBottomPlateTopDp
+                compactHorizontal -> rawPt.y - layout.avatarDiameter / 2f - 4f
+                else -> rawPt.y - layout.avatarDiameter / 2f - 10f
             }
             val isTurn = table.currentTurn == pos && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
             val isSpeaking = seat.username.lowercase() in speakingUsers || (seat.ownerUsername?.lowercase() in speakingUsers)
@@ -129,14 +132,15 @@ fun CardTableSurface(
                 isTurn = isTurn,
                 isSpeaking = isSpeaking,
                 isBiddingPhase = table.phase == GamePhase.BIDDING,
+                compactHorizontal = compactHorizontal,
                 backColor = backColor,
                 avatarSizeDp = layout.avatarDiameter,
                 watchersCount = watchersHere,
                 onClick = { onTapSeat(pos) },
                 modifier = Modifier
                     .offset(
-                        x = (pt.x - 56f).dp,
-                        y = (pt.y - layout.avatarDiameter / 2f - 10f).dp,
+                        x = ptX.dp,
+                        y = ptY.dp,
                     )
                     .zIndex(50f)
                     .testTag("seat_plate_$pos"),
@@ -212,7 +216,7 @@ fun CardTableSurface(
 
         // 5. My seat (or over-the-shoulder watched seat) bid bubble & pips bar above the bottom hand
         val bottomSeatPos = table.myPosition ?: table.shoulderPosition
-        val hideStripForBidOverlay = table.myTurnToBid ||
+        val hideStripForBidOverlay = table.showMyBidSheet ||
             (table.isPureSpectator && table.shoulderPosition != null && table.phase == GamePhase.BIDDING && table.currentTurn == table.shoulderPosition)
         if (bottomSeatPos != null && !hideStripForBidOverlay && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
             val bottomSeat = table.seats[bottomSeatPos]
@@ -229,7 +233,7 @@ fun CardTableSurface(
                     overrideHsi = if (table.isPureSpectator) table.shoulderHsi else null,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .offset(y = (layout.handCenterY - layout.handCardHeight / 2f - 44f).dp)
+                        .offset(y = layout.stripTopDp.dp)
                         .zIndex(60f),
                 )
             }
@@ -286,7 +290,7 @@ fun CardTableSurface(
                     }
                     val spokenState = when {
                         table.pending?.action == "play" -> "Your card is on its way"
-                        !canTapToPlay -> null
+                        !canTapToPlay -> if (table.isPureSpectator) null else "Wait for your turn"
                         !legality.legal -> "Cannot be played: ${legality.reason ?: "illegal play"}"
                         isLifted -> "Selected, tap again to play"
                         else -> "Playable"
@@ -412,6 +416,7 @@ private fun OpponentSeatPlate(
     isTurn: Boolean,
     isSpeaking: Boolean,
     isBiddingPhase: Boolean,
+    compactHorizontal: Boolean = false,
     backColor: CardBackColor,
     avatarSizeDp: Float,
     watchersCount: Int,
@@ -428,6 +433,88 @@ private fun OpponentSeatPlate(
         }
         if (seat.cardsInHand > 0) append(", ${seat.cardsInHand} cards")
         if (seat.isDisconnected) append(", disconnected")
+    }
+    if (compactHorizontal) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = modifier
+                .width(156.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = seatSpoken
+                    role = Role.Button
+                }
+                .clickable(onClick = onClick),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (isTurn) TurnGlowRing(avatarSizeDp = avatarSizeDp)
+                if (isSpeaking) {
+                    Box(
+                        modifier = Modifier
+                            .size((avatarSizeDp + 8f).dp)
+                            .clip(CircleShape)
+                            .border(2.dp, BabPalette.Success, CircleShape),
+                    )
+                }
+                BabAvatar(
+                    username = seat.username,
+                    stockPic = seat.stockPic,
+                    avatarUrl = seat.avatarUrl,
+                    isBot = seat.isBot,
+                    size = avatarSizeDp.dp,
+                    ringColor = accent,
+                    ringWidth = 2.dp,
+                )
+                if (isDealer) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 6.dp, y = (-3).dp)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(BabPalette.Gold)
+                            .border(1.dp, BabPalette.Surface0, CircleShape),
+                    ) {
+                        BundledAssetImage("avatars/frog.webp", "Dealer", modifier = Modifier.size(13.dp))
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                Surface(
+                    color = BabPalette.Surface2.copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, if (seat.isDisconnected) BabPalette.Warning else BabPalette.LineSubtle),
+                ) {
+                    Text(
+                        text = seat.username,
+                        color = if (seat.isDisconnected) BabPalette.Warning else BabPalette.TextPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                if (seat.bid != null || (!isBiddingPhase && seat.tricksWon > 0)) {
+                    val isBore = BidRules.isBore(seat.bid)
+                    Surface(
+                        color = BabPalette.Surface2.copy(alpha = 0.90f),
+                        shape = RoundedCornerShape(BabRadius.pill),
+                        border = BorderStroke(1.dp, if (isBore) BabPalette.DangerSolid else BabPalette.Primary.copy(alpha = 0.7f)),
+                    ) {
+                        Text(
+                            text = if (isBiddingPhase) "Bid ${seat.bid}" else "${seat.tricksWon}/${seat.bid ?: "-"}",
+                            color = if (isBore) BabPalette.Warning else BabPalette.TextPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -669,11 +756,13 @@ private fun TrickHistoryPiles(
                     val color = seatAccentColor(pos, GameMode.GYB)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            table.ownerName(pos).take(4),
+                            com.babonline.android.ui.game.shortDisplayName(table.ownerName(pos), 4),
                             color = color,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(30.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(38.dp),
                         )
                         val pips = maxOf(won, bid ?: 0).coerceAtMost(13)
                         for (i in 0 until pips) {
@@ -708,8 +797,8 @@ private fun TrickHistoryPiles(
             val pA2 = if (firstTeam == 1) 3 else 4
             val pB1 = if (secondTeam == 1) 1 else 2
             val pB2 = if (secondTeam == 1) 3 else 4
-            val firstLabel = "${table.ownerName(pA1).take(3)}/${table.ownerName(pA2).take(3)}"
-            val secondLabel = "${table.ownerName(pB1).take(3)}/${table.ownerName(pB2).take(3)}"
+            val firstLabel = "${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pA1), 3)}/${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pA2), 3)}"
+            val secondLabel = "${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pB1), 3)}/${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pB2), 3)}"
 
             Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TeamPileRow(firstLabel, firstWon, firstBid, if (firstTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
@@ -723,7 +812,7 @@ private fun TrickHistoryPiles(
 private fun TeamPileRow(label: String, won: Int, bid: Int, teamColor: Color) {
     val pips = maxOf(won, bid).coerceAtMost(13)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, color = teamColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(44.dp))
+        Text(label, color = teamColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(56.dp))
         for (i in 0 until pips) {
             val filled = i < won
             val over = filled && i >= bid

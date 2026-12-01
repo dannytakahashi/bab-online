@@ -213,7 +213,7 @@ private fun GybScoreBarContent(table: TableState) {
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    text = seat?.username ?: "P$pos",
+                    text = seat?.ownerName ?: "P$pos",
                     color = if (isMe) BabPalette.TextPrimary else BabPalette.TextDim,
                     fontSize = 11.sp,
                     fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
@@ -327,7 +327,7 @@ fun SpectatorBadgeChip(
             val speaking = voice.peers.filter { it.isSpeaking }.map { it.username.lowercase() }.toSet()
             table.spectators.take(50).forEach { sp ->
                 val isSelf = myUsername != null && sp.username.equals(myUsername, ignoreCase = true)
-                val watchedName = sp.shoulder?.let { table.seats[it]?.username }
+                val watchedName = sp.shoulder?.let { table.seats[it]?.ownerName }
                 val label = buildString {
                     append(sp.username)
                     if (isSelf) append(" (you)")
@@ -410,11 +410,11 @@ fun BottomSpectatorOrLazyPill(
                             avatarUrl = watchedSeat.avatarUrl,
                             isBot = watchedSeat.isBot,
                             size = 24.dp,
-                            modifier = Modifier.clickable { onInspectUser(watchedSeat.username) },
+                            modifier = Modifier.clickable { onInspectUser(watchedSeat.ownerName) },
                         )
                     }
                     Text(
-                        text = "Watching ${watchedSeat?.username ?: "seat ${table.shoulderPosition}"}'s hand",
+                        text = "Watching ${watchedSeat?.ownerName ?: "seat ${table.shoulderPosition}"}'s hand",
                         color = BabPalette.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -541,7 +541,11 @@ fun UnreadableTableOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(BabPalette.Scrim)
-            .clickable(enabled = false) {},
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -587,6 +591,31 @@ fun lastTrickEntriesInPlayOrder(trick: SnapshotTrickHistoryEntry, seatCount: Int
     }
 }
 
+/**
+ * Unicode-safe short name formatter for compact trick-pile and Last Trick labels (`table-4`):
+ * preserves a leading bot badge ("🤖") + readable name letters and never cuts inside a UTF-16 surrogate pair.
+ */
+fun shortDisplayName(raw: String, maxLetters: Int): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val botPrefix = "\uD83E\uDD16"
+    val (prefix, body) = if (trimmed.startsWith(botPrefix)) {
+        botPrefix to trimmed.removePrefix(botPrefix).trimStart()
+    } else {
+        "" to trimmed
+    }
+    val sb = StringBuilder(prefix)
+    var i = 0
+    var count = 0
+    while (i < body.length && count < maxLetters) {
+        val cp = body.codePointAt(i)
+        sb.appendCodePoint(cp)
+        i += Character.charCount(cp)
+        count += 1
+    }
+    return sb.toString()
+}
+
 @Composable
 fun LastTrickPopup(
     trick: SnapshotTrickHistoryEntry,
@@ -607,7 +636,8 @@ fun LastTrickPopup(
             lastTrickEntriesInPlayOrder(trick, seatCount).forEach { (pos, card) ->
                 val won = trick.winner == pos
                 val led = trick.lead == pos
-                val name = seats[pos]?.ownerName?.take(6) ?: "P$pos"
+                val rawName = seats[pos]?.ownerName ?: "P$pos"
+                val name = shortDisplayName(rawName, 8)
                 val label = if (card.isJoker) "${card.rank.display}\u2605" else "${card.rank.display}${card.suit.textSymbol}"
                 val ink = if (card.isJoker) BabPalette.TextPrimary else suitColorOnDark(card.suit)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -616,6 +646,7 @@ fun LastTrickPopup(
                         color = if (won) BabPalette.Gold else BabPalette.TextDim,
                         fontSize = 10.sp,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
                         color = BabPalette.Surface2,

@@ -274,8 +274,10 @@ fun BidOverlay(
             modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -359,6 +361,10 @@ fun BidOverlay(
                         availableBores.forEach { bore ->
                             val isSel = selectedBid == bore
                             val isSug = suggestedBid == bore
+                            val boreSpoken = buildString {
+                                append("$bore bore")
+                                if (isSug) append(", recommended")
+                            }
                             Surface(
                                 onClick = { if (!timedOut && !isSubmitting) selectedBid = bore },
                                 color = if (isSel) BabPalette.DangerSolid else BabPalette.Surface2,
@@ -371,7 +377,13 @@ fun BidOverlay(
                                         else -> BabPalette.DangerText.copy(alpha = 0.6f)
                                     },
                                 ),
-                                modifier = Modifier.heightIn(min = 42.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        selected = isSel
+                                        contentDescription = boreSpoken
+                                    },
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
                                     Text(

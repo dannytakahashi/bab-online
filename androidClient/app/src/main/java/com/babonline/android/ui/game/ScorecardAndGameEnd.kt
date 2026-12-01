@@ -433,7 +433,12 @@ fun GameEndOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BabPalette.Scrim),
+            .background(BabPalette.Scrim)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Surface(

@@ -215,6 +215,7 @@ data class TableState(
     val activeTip: AssistHint? = null,
     val disconnectOffers: List<DisconnectBannerOffer> = emptyList(),
     val pending: PendingSubmission? = null,
+    val leaveOutcomeVerified: Boolean = false,
     val gameEnd: GameEndData? = null,
     val abortedReason: String? = null,
     val unreadableReason: String? = null,
@@ -243,7 +244,20 @@ data class TableState(
             return if (isPureSpectator) displayedHand else displayedHand.filterNot { it == prov }
         }
     val myTurnToBid: Boolean
-        get() = !isPureSpectator && !isLazy && phase == GamePhase.BIDDING && myPosition != null && currentTurn == myPosition && pending == null
+        get() = !isPureSpectator &&
+            !isLazy &&
+            phase == GamePhase.BIDDING &&
+            myPosition != null &&
+            currentTurn == myPosition &&
+            bidsByPosition[myPosition] == null &&
+            pending == null
+    /**
+     * Keeps the bid sheet visible (disabled with spinner) while a submitted bid is awaiting
+     * server ack, and hides cleanly as soon as `bidsByPosition[myPosition]` lands (`table-3`).
+     */
+    val showMyBidSheet: Boolean
+        get() = myTurnToBid ||
+            (!isPureSpectator && !isLazy && phase == GamePhase.BIDDING && myPosition != null && pending?.action == "bid")
     val myTurnToPlay: Boolean
         get() = !isPureSpectator &&
             !isLazy &&

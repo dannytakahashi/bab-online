@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -91,19 +93,20 @@ fun AssistColumnOverlay(
         modifier = modifier
             .widthIn(max = 380.dp)
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
         if (hint != null) {
             AssistHintCard(
                 hint = hint,
-                watchedName = hint.watchedPosition?.let { table.seats[it]?.username },
+                watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
                 onDismiss = onDismissHint,
             )
         }
         if (tip != null) {
             TutorialTipCard(
                 tip = tip,
-                watchedName = tip.watchedPosition?.let { table.seats[it]?.username },
+                watchedName = tip.watchedPosition?.let { table.seats[it]?.ownerName },
                 onDismiss = onDismissTip,
             )
         }
@@ -259,7 +262,7 @@ fun GameLogPanel(
         }
     }
 
-    LaunchedEffect(visibleEntries.size) {
+    LaunchedEffect(visibleEntries.lastOrNull()?.id) {
         if (visibleEntries.isNotEmpty()) {
             listState.animateScrollToItem(visibleEntries.lastIndex)
         }

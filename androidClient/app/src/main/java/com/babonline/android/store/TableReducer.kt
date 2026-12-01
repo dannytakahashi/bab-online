@@ -181,6 +181,7 @@ object TableReducer {
             null
         }
 
+        val sameWatchedTarget = sameGame && current.shoulderPosition == shoulder?.position
         val nextState = TableState(
             gameId = snapshot.gameId,
             mode = mode,
@@ -230,10 +231,11 @@ object TableReducer {
             scorecard = snapshot.scorecard ?: if (sameGame) current.scorecard else emptyList(),
             bidClock = bidClock,
             assistState = assistState,
-            activeHint = if (sameGame) current.activeHint else null,
-            activeTip = if (sameGame) current.activeTip else null,
+            activeHint = if (sameWatchedTarget) current.activeHint else null,
+            activeTip = if (sameWatchedTarget) current.activeTip else null,
             disconnectOffers = disconnectOffers,
             pending = keepPending,
+            leaveOutcomeVerified = false,
             gameEnd = null,
             abortedReason = null,
             unreadableReason = null,
@@ -455,7 +457,7 @@ object TableReducer {
         type: String = "system",
         position: Int? = null,
     ): List<TableLogEntry> =
-        (current + TableLogEntry(id = nextId(), message = message, type = type, position = position)).takeLast(250)
+        (current + TableLogEntry(id = nextId(), message = message, type = type, position = position)).takeLast(500)
 
     private fun trumpLogLabel(trump: Card): String = when (trump.suit) {
         Suit.SPADES -> "${trump.rank.display}\u2660\uFE0E"
@@ -501,7 +503,7 @@ object TableReducer {
 
         val nextLog = appendLog(state.log, "${state.ownerName(position)} bid $bid", type = "bid", position = position)
         val clearHint = state.myPosition == position || state.shoulderPosition == position
-        val clearTip = state.myPosition == position
+        val clearTip = clearHint
 
         return ReduceResult(
             state.copy(
@@ -649,7 +651,7 @@ object TableReducer {
 
         val isTrickFull = updatedTrick.size >= state.seatCount
         val clearHint = state.myPosition == position || state.shoulderPosition == position
-        val clearTip = state.myPosition == position
+        val clearTip = clearHint
         val next = state.copy(
             stage = if (isTrickFull) SnapshotStage.TRICK_RESOLVING else SnapshotStage.PLAYING,
             currentTurn = if (isTrickFull) null else state.currentTurn,
@@ -768,6 +770,7 @@ object TableReducer {
         if (state.mode == GameMode.GYB && gybScores != null) {
             val base = if (state.isPureSpectator) 1 else (state.myPosition ?: 1)
             val order = (0 until 3).map { ((base - 1 + it) % 3) + 1 }
+            val forbidden = scorecardRow?.forbidden ?: state.gybForbidden
             for (pos in order) {
                 val oldSc = state.gybScores.getOrElse(pos - 1) { 0 }
                 val newSc = gybScores.getOrElse(pos - 1) { oldSc }
@@ -775,9 +778,11 @@ object TableReducer {
                 val change = if (delta >= 0) "+$delta" else "$delta"
                 val bidStr = state.bidsByPosition[pos] ?: state.seats[pos]?.bid ?: "-"
                 val won = state.seats[pos]?.tricksWon ?: 0
+                val forbiddenHit = forbidden != null && forbidden.position == pos && won == forbidden.bid
+                val forbiddenTag = if (forbiddenHit) " (Forbidden Bid)" else ""
                 nextLog = appendLog(
                     nextLog,
-                    "${state.ownerName(pos)}: Bid $bidStr, Won $won, $change → $newSc",
+                    "${state.ownerName(pos)}: Bid $bidStr, Won $won$forbiddenTag, $change → $newSc",
                     type = "score",
                     position = pos,
                 )
@@ -904,7 +909,7 @@ object TableReducer {
         val isMine = myUsername != null && username.equals(myUsername, ignoreCase = true)
         return ReduceResult(
             state.copy(
-                log = (state.log + entry).takeLast(250),
+                log = (state.log + entry).takeLast(500),
                 unreadLogCount = when {
                     logOpen -> 0
                     isMine -> state.unreadLogCount
@@ -944,7 +949,7 @@ object TableReducer {
         return ReduceResult(
             state.copy(
                 seats = updatedSeats,
-                log = (state.log + entry).takeLast(250),
+                log = (state.log + entry).takeLast(500),
                 unreadLogCount = if (logOpen) 0 else state.unreadLogCount,
             )
         )
