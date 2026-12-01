@@ -152,11 +152,16 @@ async function joinVoice(ctx, s, { publish = false } = {}) {
     if (publish) {
         const p = await ask(ctx, s, 'sfuPush', { sessionId: r.sessionId, offer: OFFER, mid: '0', trackName: 'mic' });
         expect(p).toMatchObject({ op: 'push', ok: true, answer: { type: 'answer' } });
+        // the GET that answers once the publisher is connected, then `published`
+        await jest.advanceTimersByTimeAsync(0);
+        expect(announced(sfuRoom.wire(entryOf(ctx, s)))).toBe(!fake.connecting);
     }
     return r;
 }
 
 const entryOf = (ctx, s) => ctx.t.voiceRoom.sfu.entries.get(s.username);
+const announced = (w) => w.trackName === 'mic';
+const getsOf = (sid) => fake.calls.filter((c) => c.op === 'get' && c.sessionId === sid);
 
 // ==================== the flag ====================
 
@@ -689,7 +694,7 @@ describe('the roster', () => {
         expect(rostersTo(ctx, mark, b.id).map((r) => r.status)).toEqual(['out']);
         expect(since(ctx, mark, 'sfuMember')).toEqual([]);
         expect(ctx.t.voiceRoom.sfu.entries.size).toBe(0);
-        expect(logs.some((l) => l.msg === 'Voice SFU: room stats' && l.meta.why === 'closed' && l.meta.calls === 2)).toBe(true);
+        expect(logs.some((l) => l.msg === 'Voice SFU: room stats' && l.meta.why === 'closed' && l.meta.calls === 3)).toBe(true);
     });
 });
 
@@ -1257,7 +1262,7 @@ describe('review of #434', () => {
         let r = await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] });
         expect(r.tracks[0].errorCode).toBe('not_found_track_error');
         await settle();
-        expect(fake.calls.filter((x) => x.op === 'get' && x.sessionId === sa.sessionId)).toHaveLength(0);
+        expect(getsOf(sa.sessionId)).toHaveLength(1); // the publish's own, below too
         jest.advanceTimersByTime(sfuRoom.TRACK_CHECK_AFTER_MS + 100);
         const mark = ctx.log.length;
         r = await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] });
@@ -1266,7 +1271,7 @@ describe('review of #434', () => {
         await settle();
         expect(logs.filter((l) => l.msg === 'Voice SFU: published track checked')).toHaveLength(1);
         // the look, then the revocation's own GET of the ended session (its pulls closed)
-        expect(fake.calls.filter((x) => x.op === 'get' && x.sessionId === sa.sessionId)).toHaveLength(2);
+        expect(getsOf(sa.sessionId)).toHaveLength(1 + 2);
         // the room hears a's session end; a gets its roster with no session, the same bootId
         for (const s of [b, c]) expect(membersTo(ctx, mark, s.id).map((m) => [m.event, m.member.username, m.member.sessionId])).toEqual([['session', a.username, null]]);
         const [ra] = rostersTo(ctx, mark, a.id);
@@ -1294,7 +1299,7 @@ describe('review of #434', () => {
         jest.advanceTimersByTime(1000);
         await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] });
         await settle();
-        expect(fake.calls.filter((x) => x.op === 'get' && x.sessionId === sa.sessionId)).toHaveLength(1);
+        expect(getsOf(sa.sessionId)).toHaveLength(1 + 1);
         expect(entryOf(ctx, a).sessionId).toBe(sa.sessionId);
         expect(membersTo(ctx, mark, b.id)).toEqual([]);
         expect(logs.some((l) => l.msg === 'Voice SFU: published track checked' && l.meta.lost === false && l.meta.status === 'active' && l.meta.strikes === 1)).toBe(true);
@@ -1361,5 +1366,272 @@ describe('review of #434', () => {
         await settle();
         expect(fake.calls.filter((x) => x.op === 'get')).toHaveLength(0);
         expect(a).toBeTruthy();
+    });
+});
+
+// ==================== a track is announced once its publisher is connected ====================
+
+describe('a published track is held until its publisher is connected (Cloudflare loses a track pulled before that)', () => {
+    const PUSH = (s) => ({ sessionId: s.sessionId, offer: OFFER, mid: '0', trackName: 'mic' });
+    const events = (ctx, mark, s, who) => membersTo(ctx, mark, s.id).filter((m) => m.member.username === who.username).map((m) => [m.event, m.member.trackName]);
+    const flush = () => jest.advanceTimersByTimeAsync(0);
+
+    test('held: the push is answered at once, nobody is told of the track or may pull it; connected: published, and the pull works', async () => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const [a, b] = ctx.sockets;
+        const sb = await joinVoice(ctx, b);
+        fake.connecting = true;
+        const sa = await joinVoice(ctx, a);
+        const mark = ctx.log.length;
+        expect(await ask(ctx, a, 'sfuPush', PUSH(sa))).toMatchObject({ ok: true, answer: { type: 'answer' } });
+        await jest.advanceTimersByTimeAsync(3000);
+        expect(events(ctx, mark, b, a)).toEqual([]);
+        // a member entering meanwhile: no track in its roster; a's own roster has it
+        const late = member(ctx, `late_${seq}`);
+        await tournamentHandlers.joinTournament(late, ctx.io, { tournamentId: ctx.t.tournamentId });
+        expect(rostersTo(ctx, mark, late.id)[0].members.find((m) => m.username === a.username)).toMatchObject({ sessionId: sa.sessionId, trackName: null });
+        expect(sfuRoom.rosterFor(ctx.io, ctx.t, entryOf(ctx, a), 'admitted').self).toMatchObject({ trackName: 'mic' });
+        // a client that guesses the name reaches Cloudflare with nothing (and loses no track)
+        const early = await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] });
+        expect(early.tracks[0]).toMatchObject({ errorCode: 'not_in_room', mid: null });
+        expect(fake.callsOf('pull')).toEqual([]);
+        // a's next call does not wait for it
+        expect(await ask(ctx, a, 'sfuRenegotiate', { sessionId: sa.sessionId, answer: ANSWER })).toMatchObject({ ok: true });
+        fake.connect(sa.sessionId);
+        await flush();
+        for (const s of [b, late]) expect(events(ctx, mark, s, a)).toEqual([['published', 'mic']]);
+        // asked at HOLD_ASKS_MS, then never again
+        expect(getsOf(sa.sessionId)).toHaveLength(sfuRoom.HOLD_ASKS_MS.length);
+        expect((await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] })).tracks[0]).toMatchObject({ errorCode: null, username: a.username });
+        // the track-lost check counts from the announcement
+        expect(entryOf(ctx, a).publishedAt).toBe(Date.now());
+    });
+
+    test.each([
+        ['a 5xx', { status: 503, json: { errorCode: 'unavailable' } }, 900],
+        ['a 410', { status: 410, json: { errorCode: 'session_error' } }, 900],
+        ['no answer', 'hang', 900 + 8000],
+    ])('every ask fails (%s): announced all the same, the session kept', async (_, fault, waitMs) => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const [a, b] = ctx.sockets;
+        const sa = await joinVoice(ctx, a);
+        fake.fail = (op) => (op === 'get' ? fault : null);
+        const mark = ctx.log.length;
+        await ask(ctx, a, 'sfuPush', PUSH(sa));
+        await jest.advanceTimersByTimeAsync(waitMs - 100);
+        expect(events(ctx, mark, b, a)).toEqual([]);
+        await jest.advanceTimersByTimeAsync(200);
+        expect(events(ctx, mark, b, a)).toEqual([['published', 'mic']]);
+        expect(entryOf(ctx, a)).toMatchObject({ sessionId: sa.sessionId, trackName: 'mic' });
+    });
+
+    test('one ask hangs, a later one answers: announced then; one that fails is followed by the next', async () => {
+        const ctx = await tournament(['sfu', 'sfu', 'sfu']);
+        const [a, b, c] = ctx.sockets;
+        let n = 0;
+        fake.fail = (op) => (op === 'get' && n++ === 0 ? 'hang' : null);
+        const sa = await joinVoice(ctx, a);
+        const mark = ctx.log.length;
+        await ask(ctx, a, 'sfuPush', PUSH(sa));
+        await jest.advanceTimersByTimeAsync(sfuRoom.HOLD_ASKS_MS[1] - 10);
+        expect(events(ctx, mark, c, a)).toEqual([]);
+        await jest.advanceTimersByTimeAsync(20);
+        expect(events(ctx, mark, c, a)).toEqual([['published', 'mic']]);
+        n = 0;
+        fake.fail = (op) => (op === 'get' && n++ === 0 ? { status: 503, json: {} } : null);
+        const sb = await joinVoice(ctx, b);
+        await ask(ctx, b, 'sfuPush', PUSH(sb));
+        await flush();
+        expect(events(ctx, mark, c, b)).toEqual([['session', null]]);
+        await jest.advanceTimersByTimeAsync(sfuRoom.HOLD_ASKS_MS[1] + 10);
+        expect(events(ctx, mark, c, b)).toEqual([['session', null], ['published', 'mic']]);
+        // an answered track is asked about no more
+        await jest.advanceTimersByTimeAsync(20000);
+        expect(getsOf(sa.sessionId)).toHaveLength(2);
+        expect(getsOf(sb.sessionId)).toHaveLength(2);
+        expect(events(ctx, mark, c, a)).toEqual([['published', 'mic']]);
+    });
+
+    test('the same push again: while held the one hold goes on; once announced it is announced again', async () => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const [a, b] = ctx.sockets;
+        fake.connecting = true;
+        const sa = await joinVoice(ctx, a);
+        const mark = ctx.log.length;
+        await ask(ctx, a, 'sfuPush', PUSH(sa));
+        await ask(ctx, a, 'sfuPush', PUSH(sa));
+        await flush();
+        expect(events(ctx, mark, b, a)).toEqual([]);
+        expect(getsOf(sa.sessionId)).toHaveLength(1);
+        fake.connect(sa.sessionId);
+        await flush();
+        expect(events(ctx, mark, b, a)).toEqual([['published', 'mic']]);
+        await ask(ctx, a, 'sfuPush', PUSH(sa));
+        expect(events(ctx, mark, b, a)).toEqual([['published', 'mic'], ['published', 'mic']]);
+        expect(getsOf(sa.sessionId)).toHaveLength(1);
+    });
+
+    test('replaced, closed or left while held: the late answer announces nothing', async () => {
+        const ctx = await tournament(['sfu', 'sfu', 'sfu', 'sfu']);
+        const [a, b, c, d] = ctx.sockets;
+        fake.connecting = true;
+        const sa = await joinVoice(ctx, a);
+        const sb = await joinVoice(ctx, b);
+        const sc = await joinVoice(ctx, c);
+        for (const [s, r] of [[a, sa], [b, sb], [c, sc]]) await ask(ctx, s, 'sfuPush', PUSH(r));
+        // a: a new session (its own push held too); b: closes its track; c: leaves the room
+        const sa2 = await joinVoice(ctx, a);
+        await ask(ctx, a, 'sfuPush', PUSH(sa2));
+        await ask(ctx, b, 'sfuClose', { sessionId: sb.sessionId, mids: ['0'], force: true });
+        await tournamentHandlers.leaveTournament(c, ctx.io);
+        const mark = ctx.log.length;
+        for (const r of [sa, sb, sc]) fake.connect(r.sessionId);
+        await flush();
+        for (const who of [a, b, c]) expect(events(ctx, mark, d, who)).toEqual([]);
+        fake.connect(sa2.sessionId);
+        await flush();
+        expect(membersTo(ctx, mark, d.id).map((m) => [m.event, m.member.username, m.member.sessionId])).toEqual([['published', a.username, sa2.sessionId]]);
+        // b's track again on its (now connected) session
+        await ask(ctx, b, 'sfuPush', { ...PUSH(sb), mid: '1' });
+        await flush();
+        expect(events(ctx, mark, d, b)).toEqual([['published', 'mic']]);
+    });
+
+    /** A room between rounds (a disconnect keeps the membership), `a`'s push held. */
+    async function heldRoom(n) {
+        const ctx = await tournament(Array(n).fill('sfu'));
+        ctx.t.phase = 'between_rounds';
+        const [a] = ctx.sockets;
+        fake.connecting = true;
+        const sa = await joinVoice(ctx, a);
+        await ask(ctx, a, 'sfuPush', PUSH(sa));
+        return { ctx, sa };
+    }
+
+    /** `s`'s user on a new socket, back in the lobby. */
+    async function comeBack(ctx, s) {
+        const s2 = member(ctx, s.username);
+        await tournamentHandlers.joinTournament(s2, ctx.io, { tournamentId: ctx.t.tournamentId });
+        return s2;
+    }
+    const RESUME = (s, trackName = 'mic', mid = '0') => ({ sessionId: s.sessionId, sessionToken: s.sessionToken, trackName, mid });
+    const records = (ctx, mark, s, who) => membersTo(ctx, mark, s.id).filter((m) => m.member.username === who.username).map((m) => [m.event, m.member.trackName, m.member.state]);
+
+    test('the publisher drops while held: no track in any record, resumed on a new socket still held (no pull of it), then announced once', async () => {
+        const { ctx, sa } = await heldRoom(3);
+        const [a, b, c] = ctx.sockets;
+        const sb = await joinVoice(ctx, b);
+        const mark = ctx.log.length;
+        await kill(ctx.io, a);
+        expect(entryOf(ctx, a)).toMatchObject({ socketId: null, sessionId: sa.sessionId, trackName: 'mic' });
+        const a2 = await comeBack(ctx, a);
+        expect(rostersTo(ctx, mark, a2.id)[0].self).toEqual({ sessionId: sa.sessionId, trackName: 'mic', state: 'reconnecting' });
+        expect(await ask(ctx, a2, 'sfuResume', RESUME(sa))).toMatchObject({ ok: true });
+        await jest.advanceTimersByTimeAsync(2000);
+        for (const s of [b, c]) expect(records(ctx, mark, s, a)).toEqual([['reconnecting', null, 'reconnecting'], ['resumed', null, 'live']]);
+        expect((await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] })).tracks[0]).toMatchObject({ errorCode: 'not_in_room' });
+        expect(fake.callsOf('pull')).toEqual([]);
+        const m2 = ctx.log.length;
+        fake.connect(sa.sessionId);
+        fake.connect(sb.sessionId);
+        await flush();
+        for (const s of [b, c]) expect(records(ctx, m2, s, a)).toEqual([['published', 'mic', 'live']]);
+        expect((await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(sa)] })).tracks[0]).toMatchObject({ errorCode: null });
+    });
+
+    test('announced while its publisher is away (no socket): published, reconnecting; a listener away too has it in its next roster; then resumed', async () => {
+        const { ctx, sa } = await heldRoom(3);
+        const [a, b, c] = ctx.sockets;
+        await joinVoice(ctx, c);
+        const mark = ctx.log.length;
+        await kill(ctx.io, a);
+        await kill(ctx.io, c);
+        fake.connect(sa.sessionId);
+        await flush();
+        expect(records(ctx, mark, b, a)).toEqual([['reconnecting', null, 'reconnecting'], ['published', 'mic', 'reconnecting']]);
+        expect(records(ctx, mark, c, a).filter((r) => r[0] === 'published')).toEqual([]);
+        const c2 = await comeBack(ctx, c);
+        expect(rostersTo(ctx, mark, c2.id)[0].members.find((m) => m.username === a.username)).toEqual({ username: a.username, sessionId: sa.sessionId, trackName: 'mic', state: 'reconnecting' });
+        const a2 = await comeBack(ctx, a);
+        const m2 = ctx.log.length;
+        expect(await ask(ctx, a2, 'sfuResume', RESUME(sa))).toMatchObject({ ok: true });
+        for (const s of [b, c2]) expect(records(ctx, m2, s, a)).toEqual([['resumed', 'mic', 'live']]);
+    });
+
+    test('the grace runs out while held: the late answer announces nothing', async () => {
+        setEnv(fake.env({ VOICE_SFU_GRACE_MS: '5000' })); // under an ask's 8 s
+        const { ctx, sa } = await heldRoom(2);
+        const [a, b] = ctx.sockets;
+        const mark = ctx.log.length;
+        await kill(ctx.io, a);
+        await jest.advanceTimersByTimeAsync(5500);
+        fake.connect(sa.sessionId);
+        await flush();
+        expect(records(ctx, mark, b, a).map((r) => r[0])).toEqual(['reconnecting', 'left']);
+    });
+
+    test('the push\'s reply was lost in the drop: resumed with no track, pushed again: a new hold, announced when connected', async () => {
+        const { ctx, sa } = await heldRoom(2);
+        const [a, b] = ctx.sockets;
+        const mark = ctx.log.length;
+        await kill(ctx.io, a);
+        const a2 = await comeBack(ctx, a);
+        expect(await ask(ctx, a2, 'sfuResume', RESUME(sa, null, null))).toMatchObject({ ok: true });
+        // closed for now: the first hold's later asks are not made
+        const asked = getsOf(sa.sessionId).length;
+        await jest.advanceTimersByTimeAsync(2000);
+        expect(getsOf(sa.sessionId)).toHaveLength(asked);
+        expect(await ask(ctx, a2, 'sfuPush', PUSH(sa))).toMatchObject({ ok: true });
+        await jest.advanceTimersByTimeAsync(2000);
+        expect(records(ctx, mark, b, a).filter((r) => r[1])).toEqual([]);
+        fake.connect(sa.sessionId);
+        await flush();
+        expect(records(ctx, mark, b, a).filter((r) => r[1])).toEqual([['published', 'mic', 'live']]);
+        expect(records(ctx, mark, b, a).at(-1)).toEqual(['published', 'mic', 'live']);
+    });
+
+    test('resume of ANOTHER session while held (made before a restart): its track is listed and pullable at once; the old hold is asked about no more and announces nothing', async () => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const [a, b] = ctx.sockets;
+        const s1 = await joinVoice(ctx, a, { publish: true });
+        // a deploy (as in "a server restart"): this process never ended s1
+        ctx.t.voiceRoom = { order: 0, members: new Map() };
+        for (const s of [a, b]) tournamentVoice.enter(ctx.io, ctx.t, s.id);
+        const sb = await joinVoice(ctx, b);
+        fake.connecting = true;
+        const s2 = await joinVoice(ctx, a);
+        await ask(ctx, a, 'sfuPush', PUSH(s2));
+        const mark = ctx.log.length;
+        expect(await ask(ctx, a, 'sfuResume', RESUME(s1))).toMatchObject({ ok: true });
+        expect(membersTo(ctx, mark, b.id).map((m) => [m.event, m.member])).toEqual([['session', { username: a.username, sessionId: s1.sessionId, trackName: 'mic', state: 'live' }]]);
+        expect((await ask(ctx, b, 'sfuPull', { sessionId: sb.sessionId, tracks: [pullOf(s1)] })).tracks[0]).toMatchObject({ errorCode: null, username: a.username });
+        // s2: the hold's first ask and its end's own GET (its pulls revoked), never asked again
+        await flush();
+        const asked = getsOf(s2.sessionId).length;
+        await jest.advanceTimersByTimeAsync(2000);
+        expect(getsOf(s2.sessionId)).toHaveLength(asked);
+        fake.connect(s2.sessionId);
+        await flush();
+        expect(membersTo(ctx, mark, b.id).map((m) => m.event)).toEqual(['session']);
+    });
+
+    test('resume of the held session with ANOTHER track: that one is listed (a hold is of one track)', async () => {
+        const { ctx, sa } = await heldRoom(2);
+        const [a, b] = ctx.sockets;
+        const mark = ctx.log.length;
+        expect(await ask(ctx, a, 'sfuResume', RESUME(sa, 'mic2', '1'))).toMatchObject({ ok: true });
+        expect(records(ctx, mark, b, a)).toEqual([['session', 'mic2', 'live']]);
+        fake.connect(sa.sessionId);
+        await flush();
+        expect(records(ctx, mark, b, a)).toEqual([['session', 'mic2', 'live']]);
+    });
+
+    test('the tournament deleted while held: the late answer announces nothing', async () => {
+        const { ctx, sa } = await heldRoom(2);
+        const mark = ctx.log.length;
+        gameManager.deleteTournament(ctx.t.tournamentId);
+        fake.connect(sa.sessionId);
+        await flush();
+        expect(since(ctx, mark, 'sfuMember')).toEqual([]);
     });
 });
