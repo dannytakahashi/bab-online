@@ -17,7 +17,7 @@ Every admin request is checked against the database on the server (the menu entr
 
 - Does what the player's own Delete account does: they are signed out everywhere, their stats, leaderboard row, pictures and saved sessions are deleted, their name shows as `[deleted]` in past games, they are removed from other players' block lists (a player's own Delete account keeps other players' blocks, so nobody can clear a block by deleting and signing up again with the same name), any open reset link is cancelled, and the old names merged into the account are deleted too.
 - Reports by or about them are kept, marked "account deleted".
-- The name becomes free for a new sign-up.
+- The name stays reserved for 30 days, then becomes free for a new sign-up. To free it sooner, delete its row (**Delete…**).
 - You type the account's name to confirm.
 - It is refused for an admin (remove their admin first), for yourself (use Delete account on your own profile) and for a player in a game, tournament or the draw (try again when it is over).
 
