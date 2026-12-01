@@ -2,8 +2,9 @@
  * The DOM screens on tokens and kit classes (item 18b), like the table's
  * HUD files in hudStyles.test.js: no hex color literal and no inline style
  * assignment in these files, the same greps the roadmap measures with.
- * The one per-user dynamic value is named and counted here: the chat
- * name hue (--name-hue), and every hue keeps 4.5:1 on the chat well.
+ * The dynamic values are named and counted here: the chat name hue
+ * (--name-hue) and the sign-in splash's fit (--splash-*), and every hue
+ * keeps 4.5:1 on the chat well.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -15,6 +16,7 @@ const SCREEN_FILES = [
   'src/ui/screens/MainRoom.js', 'src/ui/screens/ProfilePage.js', 'src/ui/screens/GameLobby.js',
   'src/ui/screens/TournamentLobby.js', 'src/ui/screens/RecordsPage.js', 'src/ui/screens/LeaderboardPage.js',
   'src/ui/screens/PlayerSearchPage.js', 'src/ui/screens/SignIn.js', 'src/ui/screens/Register.js',
+  'src/ui/screens/AuthPlaque.js', 'src/ui/screens/splashFit.js',
   'src/ui/screens/common.js', 'src/ui/components/PlayerQueue.js', 'src/ui/components/ResignationDialog.js',
   'src/ui/kit/modal.js', 'src/ui/kit/elements.js', 'src/ui/UIManager.js', 'src/main.js',
   'src/boot/gateScreen.js', 'src/boot/boot.js', 'src/entry.js',
@@ -29,8 +31,8 @@ const HEX = /#[0-9a-fA-F]{3,8}\b/g;
 const INLINE = /style\.cssText|\.style\.[a-zA-Z]+ *=|style="/;
 const SET_PROPERTY = /style\.setProperty\(\s*'([^']+)'/g;
 
-/** The per-user values the screens may set (name: count over SCREEN_FILES). */
-const PER_USER_VALUES = { '--name-hue': 1 };
+/** The values the screens may set (name: count over SCREEN_FILES): per user, or the splash phrase's fit. */
+const DYNAMIC_VALUES = { '--name-hue': 1, '--splash-scale': 1, '--splash-dx': 1, '--splash-dy': 1 };
 
 describe('the screens on tokens and kit classes', () => {
   for (const file of SCREEN_FILES) {
@@ -42,12 +44,12 @@ describe('the screens on tokens and kit classes', () => {
     });
   }
 
-  it('the only dynamic style is the chat name hue (named and counted)', () => {
+  it('the only dynamic styles are the chat name hue and the splash fit (named and counted)', () => {
     const found = {};
     for (const file of SCREEN_FILES) {
       for (const m of readClientFile(file).matchAll(SET_PROPERTY)) found[m[1]] = (found[m[1]] || 0) + 1;
     }
-    expect(found).toEqual(PER_USER_VALUES);
+    expect(found).toEqual(DYNAMIC_VALUES);
   });
 
   for (const file of PAGE_CSS) {
@@ -198,7 +200,7 @@ describe('contrast of the per-user chat name hue', () => {
       'text.secondary on surface.s0', 'text.dim on surface.s0', 'text.dim on surface.s3', 'primary.base on surface.s1',
       'primary.base on surface.s2', 'success on surface.s2', 'danger.text on surface.s2', 'warning on surface.s2',
       'team.a on surface.s2', 'team.b on surface.s2', 'danger.text on danger.solid@0.14/surface.s1',
-      'text.primary on surface.s1@0.92/felt.light', 'text.primary on felt.light', 'team.a on surface.s1@0.92/felt.light',
+      'text.primary on surface.s1@0.92/felt.light', 'felt.base on card.backPaper', 'felt.base on plaque.edge', 'team.a on surface.s1@0.92/felt.light',
     ]) expect(pairs, p).toContain(p);
   });
 });
