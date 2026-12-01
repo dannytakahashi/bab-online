@@ -1,0 +1,196 @@
+package com.babonline.android.network
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.ByteString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Real OkHttp + MockWebServer tests for [GracefulCloseWebSocketFactory] (M1 / gap-deploy-3 / gap-deploy-4).
+ *
+ * `engine.io-client-java 2.1.0`'s WebSocket listener does not override `onClosing`, so without
+ * [GracefulCloseWebSocketFactory] OkHttp leaves a server-closing WebSocket open until ping timeout.
+ */
+class WebSocketGracefulCloseTest {
+
+    @Test
+    fun serverGracefulCloseTriggersOnClosedWithinOneSecond() {
+        val server = MockWebServer()
+        val serverOpened = CountDownLatch(1)
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    serverOpened.countDown()
+                    // Graceful deploy close frame (SIGTERM / engine.close)
+                    webSocket.close(1000, "server shutdown")
+                }
+            })
+        )
+        server.start()
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .build()
+        try {
+            val closedLatch = CountDownLatch(1)
+            val closedCode = AtomicInteger(-1)
+            val factory = GracefulCloseWebSocketFactory(client)
+            val request = Request.Builder().url(server.url("/socket.io/")).build()
+
+            // Bare listener intentionally NOT overriding onClosing (mirrors engine.io-client-java 2.1.0 WebSocket$1).
+            factory.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        closedCode.set(code)
+                        closedLatch.countDown()
+                    }
+                },
+            )
+
+            assertTrue("Server should accept WebSocket upgrade", serverOpened.await(3, TimeUnit.SECONDS))
+            assertTrue(
+                "Client onClosed must fire within 1s of graceful server close (M1)",
+                closedLatch.await(1, TimeUnit.SECONDS),
+            )
+            assertEquals(1000, closedCode.get())
+        } finally {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun serverCloseWithGoingAwayCode1001ReciprocatesAndClosesPromptly() {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.close(1001, "going away")
+                }
+            })
+        )
+        server.start()
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .build()
+        try {
+            val closedLatch = CountDownLatch(1)
+            val factory = GracefulCloseWebSocketFactory(client)
+            factory.newWebSocket(
+                Request.Builder().url(server.url("/socket.io/")).build(),
+                object : WebSocketListener() {
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        closedLatch.countDown()
+                    }
+                },
+            )
+            assertTrue("onClosed must fire within 1s on 1001 close", closedLatch.await(1, TimeUnit.SECONDS))
+        } finally {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+            server.shutdown()
+        }
+    }
+
+    private fun newTestSocketService(): SocketService = SocketService(
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        store = com.babonline.android.store.BabAppStore(),
+        credentials = object : com.babonline.android.platform.CredentialStorage {
+            override fun loadCredentials() = null
+            override fun loadSavedUsername() = null
+            override fun saveCredentials(username: String, sessionToken: String) {}
+            override fun clearSessionToken(keepUsername: Boolean) {}
+            override fun loadStatsScope() = com.babonline.android.model.StatsScope.HUMAN
+            override fun saveStatsScope(scope: com.babonline.android.model.StatsScope) {}
+            override fun savePendingCrashReport(report: String?) {}
+            override fun loadPendingCrashReport() = null
+        },
+        sound = null,
+        haptics = null,
+    )
+
+    @Test
+    fun socketServiceOptionsWireGracefulCloseFactoryAndTimeouts() {
+        val service = newTestSocketService()
+        val http = service.buildOkHttpClient()
+        try {
+            // M4: timeouts must remain configured on SocketService's real OkHttpClient
+            assertEquals("readTimeoutMillis must be 35s (M4)", 35_000, http.readTimeoutMillis)
+            assertEquals("pingIntervalMillis must be 15s (M4)", 15_000, http.pingIntervalMillis)
+            assertEquals("connectTimeoutMillis must be 10s", 10_000, http.connectTimeoutMillis)
+
+            // M1: createSocketOptions MUST wire GracefulCloseWebSocketFactory (not raw http)
+            val opts = service.createSocketOptions(http)
+            assertSame("callFactory must be the OkHttpClient", http, opts.callFactory)
+            assertTrue(
+                "webSocketFactory must be GracefulCloseWebSocketFactory (M1)",
+                opts.webSocketFactory is GracefulCloseWebSocketFactory,
+            )
+        } finally {
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun emptyCloseFrameCode1005ReciprocatesCloseWith1000() {
+        // Real Node ws sends an empty close frame which OkHttp delivers to onClosing with code 1005.
+        val closedCode = AtomicInteger(-1)
+        val capturedListener = AtomicReference<WebSocketListener>()
+        val fakeWs = object : WebSocket {
+            override fun cancel() {}
+            override fun close(code: Int, reason: String?): Boolean {
+                closedCode.set(code)
+                return true
+            }
+            override fun queueSize(): Long = 0L
+            override fun request(): Request = Request.Builder().url("http://localhost/").build()
+            override fun send(text: String): Boolean = true
+            override fun send(bytes: ByteString): Boolean = true
+        }
+        val delegateFactory = WebSocket.Factory { _, listener ->
+            capturedListener.set(listener)
+            fakeWs
+        }
+        val factory = GracefulCloseWebSocketFactory(delegateFactory)
+        factory.newWebSocket(
+            Request.Builder().url("http://localhost/socket.io/").build(),
+            object : WebSocketListener() {},
+        )
+        capturedListener.get().onClosing(fakeWs, 1005, "")
+        assertEquals("Empty close (1005) must reciprocate with valid wire close code 1000", 1000, closedCode.get())
+    }
+
+    @Test
+    fun retireHttpClientEvictsConnectionPoolOffCallerThread() {
+        // B1: closing an idle TLS socket in evictAll() throws NetworkOnMainThreadException if run on the caller/main thread.
+        val service = newTestSocketService()
+        val http = service.buildOkHttpClient()
+        val callerThread = Thread.currentThread()
+        val evictThread = AtomicReference<Thread>()
+        val latch = CountDownLatch(1)
+        service.retireHttpClient(http) {
+            evictThread.set(Thread.currentThread())
+            http.connectionPool.evictAll()
+            latch.countDown()
+        }
+        assertTrue("evictAll must run asynchronously on OkHttp dispatcher", latch.await(3, TimeUnit.SECONDS))
+        assertNotEquals("evictAll must NOT run on the caller/main thread (B1)", callerThread, evictThread.get())
+    }
+}
