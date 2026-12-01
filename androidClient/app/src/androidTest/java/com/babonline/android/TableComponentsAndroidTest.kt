@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import com.babonline.android.model.*
+import com.babonline.android.rules.PlayedCardEntry
 import com.babonline.android.store.VoiceUiState
 import com.babonline.android.table.AnimatedSpritePopup
 import com.babonline.android.table.TablePoint
@@ -38,6 +39,7 @@ import com.babonline.android.ui.game.GameEndOverlay
 import com.babonline.android.ui.game.GameScreen
 import com.babonline.android.ui.game.UnreadableTableOverlay
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -405,6 +407,39 @@ class TableComponentsAndroidTest {
                 assertTrue("column $column clear of $bid $box", !column.overlaps(box))
             }
         }
+    }
+
+    // A phone in landscape: the partner's bid is drawn, after the name.
+    @Test
+    fun landscapePartnersBidIsAfterTheName() {
+        composeRule.setContent {
+            BabTheme { Box(modifier = Modifier.requiredSize(width = 914.dp, height = 411.dp)) { TestGameScreen(playing()) } }
+        }
+        val bid = composeRule.onNodeWithTag("plate_bid", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val plate = composeRule.onNodeWithTag("seat_plate_3").getUnclippedBoundsInRoot()
+        assertTrue("bid $bid right of the avatar and name of $plate", bid.left > plate.left + 60.dp)
+    }
+
+    // Split screen: the trick ends above the /lazy pill, also once my last card is played.
+    @Test
+    fun splitScreenLazyPillIsBelowTheTrickToTheLastCard() {
+        var table by mutableStateOf(
+            playing().copy(
+                viewerRole = "lazyWatcher",
+                currentTrick = listOf(PlayedCardEntry(1, Card(Suit.HEARTS, Rank.ACE))),
+            ),
+        )
+        composeRule.setContent {
+            BabTheme { Box(modifier = Modifier.requiredSize(width = 411.dp, height = 440.dp)) { TestGameScreen(table) } }
+        }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        fun card() = composeRule.onNodeWithContentDescription("played by ann", substring = true).getUnclippedBoundsInRoot()
+        val before = card()
+        val pill = composeRule.onNodeWithText("tap to play", substring = true).getUnclippedBoundsInRoot()
+        assertTrue("card $before above the pill $pill", !before.overlaps(pill))
+        composeRule.runOnIdle { table = table.copy(hand = emptyList()) }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        assertEquals(before, card())
     }
 
     @Test

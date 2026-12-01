@@ -116,7 +116,20 @@ class TableAnnouncerTest {
     }
 
     @Test
+    fun myTurnToBidIsSpokenInEveryDeal() {
+        val bidding = start.copy(stage = SnapshotStage.BIDDING, phase = GamePhase.BIDDING, currentTurn = 1)
+        val announcer = joined(bidding.copy(currentTurn = 4))
+        assertEquals("Your turn to bid", announcer.say(bidding))
+        assertEquals("Your turn to bid", announcer.say(bidding.copy(dealSeq = bidding.dealSeq + 1)))
+    }
+
+    @Test
     fun anotherGameStartsOver() {
+        val late = joined()
+        assertTrue(late.update(start.plus(line("Bob bid 3", "bid"))))
+        assertFalse(late.update(start.copy(gameId = "h")))
+        val mine = joined(start.copy(currentTurn = 1))
+        assertEquals("Your turn to play", mine.say(start.copy(gameId = "h", currentTurn = 1)))
         val announcer = joined()
         assertEquals(null, announcer.say(start.copy(gameId = "h", log = listOf(line("Bob bid 3", "bid")))))
     }

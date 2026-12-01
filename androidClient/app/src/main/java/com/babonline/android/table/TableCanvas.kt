@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -923,7 +924,7 @@ private fun OpponentSeatPlate(
             )
             // After the name, never over it; the plate's own description already says the bid
             if (compactBid != null) {
-                BidBubbleBadge(bid = compactBid, modifier = Modifier.clearAndSetSemantics {})
+                BidBubbleBadge(bid = compactBid, modifier = Modifier.clearAndSetSemantics { testTag = "plate_bid" })
             }
         }
         return

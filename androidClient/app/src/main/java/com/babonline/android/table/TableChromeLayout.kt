@@ -80,6 +80,18 @@ object TableChromeLayout {
         return TableRect(plateLeft(layout, slot), top, plateWidth(layout, slot), ring + nameH)
     }
 
+    /** What a side seat's plate draws: the avatar with its ring and dealer chip, and the name below it. */
+    private fun sidePlateParts(layout: ComputedTableLayout, slot: RelativeSeat, fontScale: Float, nameChars: Int): List<TableRect> {
+        val plate = seatPlate(layout, slot, fontScale)
+        val x = avatarCenterX(layout, slot)
+        val ring = ringBox(layout)
+        val nameW = minOf(STACKED_PLATE_W, 4f + 7f * fontScale * nameChars)
+        return listOf(
+            TableRect(if (slot == RelativeSeat.RIGHT) x - ring / 2f else x - ring / 2f - 18f, plate.top, ring + 18f, ring),
+            TableRect(x - nameW / 2f, plate.top + ring, nameW, plate.height - ring),
+        )
+    }
+
     fun handTop(layout: ComputedTableLayout): Float = layout.handCenterY - layout.handCardHeight / 2f
 
     fun handRect(layout: ComputedTableLayout, count: Int): TableRect {
@@ -120,7 +132,7 @@ object TableChromeLayout {
         layout: ComputedTableLayout,
         mode: GameMode,
         isPureSpectator: Boolean,
-        hasHand: Boolean,
+        hasRow: Boolean,
         hasMic: Boolean,
         navBottomDp: Float,
         fontScale: Float,
@@ -130,7 +142,7 @@ object TableChromeLayout {
         // Past the side seats' avatars and bid boxes
         val sideClear = avatarCenterX(layout, RelativeSeat.LEFT) + BID_BOX_W / 2f + GAP
         return when {
-            !hasHand -> PillSlot(left, right, navBottomDp + 16f)
+            !hasRow -> PillSlot(left, right, navBottomDp + 16f)
             isWideLandscape(layout) -> PillSlot(
                 left = sideClear,
                 right = (myRow(layout, mode, isPureSpectator, hasMic, fontScale).left - GAP).coerceAtLeast(sideClear + 96f),
@@ -183,7 +195,8 @@ object TableChromeLayout {
     /**
      * The tip and advice column. Portrait: above the bid sheet, else between the trick and my row.
      * Short panes, and panes with no room above the sheet: the largest free place beside the table's
-     * middle, clear of the trick, the hand, my row, every bid box, the bid sheet and the buttons.
+     * middle, clear of the trick, the hand, my row, every bid box, the bid sheet and the buttons. While
+     * bidding it may go over a seat's avatar and name where that gives a short place much more height.
      */
     fun assistSlot(
         layout: ComputedTableLayout,
@@ -198,12 +211,14 @@ object TableChromeLayout {
         isPureSpectator: Boolean = false,
         hasMic: Boolean = true,
         hasSpectatorChip: Boolean = false,
+        sideNameChars: Int = 18,
     ): AssistSlot {
         val centerX = layout.paneWidth / 2f
         if (!layout.isCompactHeight && bidSheet == null) {
-            val room = (layout.stripTopDp - (layout.trickClusterCenter.y + layout.trickCardHeight * 0.45f) - 10f).coerceAtLeast(52f)
+            val lowest = minOf(layout.stripTopDp, pill?.top ?: Float.MAX_VALUE) - 6f
+            val room = (lowest - (layout.trickClusterCenter.y + layout.trickCardHeight * 0.45f) - 4f).coerceAtLeast(52f)
             // No card is on the table yet while my bid box is up, so the column may move above it
-            val bottom = minOf(layout.stripTopDp - 6f, (myBidBox?.top ?: Float.MAX_VALUE) - 4f)
+            val bottom = minOf(lowest, (myBidBox?.top ?: Float.MAX_VALUE) - 4f)
             val w = minOf(380f, layout.paneWidth)
             return AssistSlot(TableRect(centerX - w / 2f, bottom - room, w, room), AssistSlot.Align.BOTTOM, docked = false)
         }
@@ -228,9 +243,12 @@ object TableChromeLayout {
             layout.isCompactHeight -> TableRect(right - 10f - MIC_SIZE, chromeTop, MIC_SIZE, 84f)
             else -> TableRect(right - 10f - 44f, chromeTop, 44f, 148f)
         }
+        val exitRight = exitRowRight(layout, hasSpectatorChip, fontScale)
+        val exitRow = TableRect(layout.leftSafeDp + 10f, chromeTop, exitRight - layout.leftSafeDp - 10f, 48f)
         val hard = buildList {
             add(TableRect(hand.left, hand.top - lift, hand.width, hand.height + lift))
             add(controls)
+            add(exitRow)
             for (slot in seatSlots(mode)) add(seatBidBox(layout, slot))
             if (bidSheet != null) {
                 add(bidSheet)
@@ -242,11 +260,13 @@ object TableChromeLayout {
             }
             if (pill != null) add(pill)
         }
-        val exitRight = exitRowRight(layout, hasSpectatorChip, fontScale) + (if (bidSheet == null) 8f + 20f + 52f * fontScale else 0f)
         val soft = buildList {
-            for (slot in seatSlots(mode)) add(seatPlate(layout, slot, fontScale))
-            add(TableRect(layout.leftSafeDp + 10f, chromeTop, exitRight - layout.leftSafeDp - 10f, 48f))
+            for (slot in seatSlots(mode)) {
+                if (slot == RelativeSeat.TOP) add(seatPlate(layout, slot, fontScale))
+                else addAll(sidePlateParts(layout, slot, fontScale, sideNameChars))
+            }
             if (bidSheet == null) {
+                add(TableRect(exitRight, chromeTop, 28f + 52f * fontScale, 48f)) // Last trick
                 add(TableRect(layout.leftSafeDp + 10f, handTop - 66f, 147f, 60f)) // trick tracks
                 add(TableRect(hand.left, handTop - 22f, 18f, 18f)) // my dealer chip
             }
@@ -257,20 +277,28 @@ object TableChromeLayout {
             right - layout.leftSafeDp - 16f,
             layout.paneHeight - navBottomDp - 8f - chromeTop,
         )
-        for ((obstacles, minW, minH) in listOf(
-            Triple(hard + soft, 164f, 96f),
-            Triple(hard + soft, 120f, 64f),
-            Triple(hard, 120f, 64f),
-        )) {
-            val free = largestFreeRect(bounds, obstacles, minW, minH, preferRightOf = layout.trickClusterCenter.x) ?: continue
+        // The narrow tall sizes are for a tip and advice together while bidding; in play the dock would change sides as the hand shrinks
+        fun firstFree(obstacles: List<TableRect>, vararg minSizes: Pair<Float, Float>): TableRect? = minSizes
+            .filter { (_, minH) -> bidSheet != null || minH < 130f }
+            .firstNotNullOfOrNull { (minW, minH) ->
+                largestFreeRect(bounds, obstacles, minW, minH, preferRightOf = layout.trickClusterCenter.x)
+            }
+        val clear = firstFree(hard + soft, 120f to 160f, 140f to 96f, 120f to 64f)
+        val overPlates = if (clear == null || bidSheet != null && clear.height < 160f) {
+            firstFree(hard, 104f to 130f, 120f to 64f, 104f to 64f, 104f to 48f)
+        } else null
+        val free = overPlates?.takeIf { clear == null || it.height >= clear.height + 40f } ?: clear
+        if (free != null) {
             val w = minOf(free.width, 300f)
             val left = if (free.centerX >= layout.trickClusterCenter.x) free.right - w else free.left
             return AssistSlot(TableRect(left, free.top, w, free.height), AssistSlot.Align.CENTER, docked = true)
         }
 
-        // Nothing free: above the sheet, never over it (the score bar's lower edge gives way before the bids do);
-        // or between the partner and my row
-        val w = minOf(380f, right - layout.leftSafeDp - 144f)
+        // Nothing free: above the sheet, never over it (the score bar's lower edge gives way before the bids do),
+        // between Exit and the buttons; or between the partner and my row
+        val areaLeft = maxOf(layout.leftSafeDp + 72f, exitRight + GAP)
+        val areaRight = right - 72f
+        val w = minOf(380f, areaRight - areaLeft).coerceAtLeast(120f)
         val bottom: Float
         val top: Float
         if (bidSheet != null) {
@@ -281,7 +309,7 @@ object TableChromeLayout {
             bottom = maxOf(layout.stripTopDp - GAP, top + 52f)
         }
         return AssistSlot(
-            TableRect(layout.trickClusterCenter.x - w / 2f, top, w, bottom - top),
+            TableRect((areaLeft + areaRight - w) / 2f, top, w, bottom - top),
             if (bidSheet != null) AssistSlot.Align.BOTTOM else AssistSlot.Align.TOP,
             docked = false,
         )

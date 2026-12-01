@@ -2,12 +2,14 @@ package com.babonline.android.table
 
 import com.babonline.android.model.GameMode
 import com.babonline.android.model.GamePhase
+import com.babonline.android.model.PendingSubmission
 import com.babonline.android.model.SeatInfo
 import com.babonline.android.model.SnapshotStage
 import com.babonline.android.model.TableState
 import com.babonline.android.model.TeamPair
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeatTextsTest {
@@ -52,6 +54,14 @@ class SeatTextsTest {
         assertNull(SeatTexts.pips(bidding, 1))
         assertEquals("bob, current turn, bid 2, 4 cards", SeatTexts.opponentSpoken(bidding, 2))
         assertEquals("Bid B, HSI 9.3", SeatTexts.mySpoken(bidding, 1))
+    }
+
+    @Test
+    fun aWatchedSeatSpeaksItsOwnHsiAndACardOnItsWay() {
+        val watching = table.copy(viewerRole = "spectator", myPosition = null, shoulderPosition = 1, shoulderHsi = 12.0)
+        assertEquals("HSI 12.0", SeatTexts.myHsiLabel(watching, 1))
+        val sending = table.copy(pending = PendingSubmission(reqId = "r", action = "play", dealSeq = 1, trickNo = 1))
+        assertTrue(SeatTexts.mySpoken(sending, 1).startsWith("Your card is on its way. "))
     }
 
     @Test

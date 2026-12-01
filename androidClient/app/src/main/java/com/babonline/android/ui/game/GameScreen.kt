@@ -137,10 +137,12 @@ fun GameScreen(
         }
 
         val isPlainSpectator = table.isPureSpectator && table.shoulderPosition == null
-        val pillHasHandBelow = table.displayedHand.isNotEmpty()
+        // By the phase, not the cards left: the trick must not move when the last card is played
+        val pillHasRowBelow = (table.myPosition ?: table.shoulderPosition) != null &&
+            (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
         val bottomPillUp = table.isPureSpectator || table.isLazy
         var measuredPillHeightDp by remember { mutableFloatStateOf(58f) }
-        val pillOverRowDp = if (bottomPillUp && pillHasHandBelow) measuredPillHeightDp else 0f
+        val pillOverRowDp = if (bottomPillUp && pillHasRowBelow) measuredPillHeightDp else 0f
         val layout = remember(tableWidthDp, totalHeightDp, table.mode, effectiveScoreBarDp, statusTopDp, navBottomDp, leftSafeDp, rightSafeDp, isPlainSpectator, pillOverRowDp) {
             TableLayoutSolver.compute(
                 paneWidthDp = tableWidthDp,
@@ -158,7 +160,7 @@ fun GameScreen(
         val fontScale = density.fontScale
         val seatHasMic = voice.isActive && !table.isPureSpectator
         val pillSlot = TableChromeLayout.pillSlot(
-            layout, table.mode, table.isPureSpectator, pillHasHandBelow, seatHasMic, navBottomDp, fontScale,
+            layout, table.mode, table.isPureSpectator, pillHasRowBelow, seatHasMic, navBottomDp, fontScale,
         )
         val pillRect = if (bottomPillUp) {
             val top = layout.paneHeight - pillSlot.bottomPad - measuredPillHeightDp
@@ -509,9 +511,10 @@ fun GameScreen(
                     val bottomSeatBid = (table.myPosition ?: table.shoulderPosition)?.let { table.seats[it]?.bid }
                     val showMyBidBox = table.showBidBoxes && bottomSeatBid != null
                     val handCount = table.displayedHandForRender.size
+                    val sideNameChars = table.seats.values.maxOfOrNull { it.username.length } ?: 0
                     val assistSlot = remember(
                         layout, table.mode, effectiveScoreBarDp, navBottomDp, fontScale, handCount, bidSheet, showMyBidBox,
-                        myBidBox, pillRect, table.isPureSpectator, seatHasMic, table.spectatorCount > 0,
+                        myBidBox, pillRect, table.isPureSpectator, seatHasMic, table.spectatorCount > 0, sideNameChars,
                     ) {
                         TableChromeLayout.assistSlot(
                             layout = layout,
@@ -526,6 +529,7 @@ fun GameScreen(
                             isPureSpectator = table.isPureSpectator,
                             hasMic = seatHasMic,
                             hasSpectatorChip = table.spectatorCount > 0,
+                            sideNameChars = sideNameChars,
                         )
                     }
                     Box(
@@ -565,7 +569,7 @@ fun GameScreen(
                             onTableView = { onWatchHand(null) },
                             onGoActive = { onSendChat("/active") },
                             onInspectUser = onInspectUser,
-                            compact = layout.isCompactHeight && pillHasHandBelow,
+                            compact = layout.isCompactHeight && pillHasRowBelow,
                             modifier = Modifier.onSizeChanged { size ->
                                 measuredPillHeightDp = with(density) { size.height.toDp().value }
                             },

@@ -31,9 +31,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.AssistHint
@@ -105,10 +109,12 @@ fun AssistColumnOverlay(
 
     val scroll = rememberScrollState()
     val headline = remember { BringIntoViewRequester() }
-    // With little height a tip above pushes the advice out of sight: scroll until its bid or card shows
+    var headlineSize by remember { mutableStateOf(IntSize.Zero) }
+    val cueHeightPx = with(LocalDensity.current) { SCROLL_CUE_HEIGHT.toPx() }
+    // With little height a tip above pushes the advice out of sight: scroll until its bid or card shows, clear of the cue
     LaunchedEffect(hint?.turnKey, hint?.headline, tip) {
         withFrameNanos { }
-        if (hint != null) headline.bringIntoView() else scroll.scrollTo(0)
+        if (hint != null) headline.bringIntoView(Rect(0f, 0f, headlineSize.width.toFloat(), headlineSize.height + cueHeightPx)) else scroll.scrollTo(0)
     }
     Box(modifier = modifier.widthIn(max = 380.dp).fillMaxWidth().testTag("assist_column")) {
         Column(
@@ -133,7 +139,7 @@ fun AssistColumnOverlay(
                     tutorialOn = table.assistState.tutorial,
                     watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
                     tight = tight,
-                    headlineModifier = Modifier.bringIntoViewRequester(headline),
+                    headlineModifier = Modifier.bringIntoViewRequester(headline).onSizeChanged { headlineSize = it },
                     onDismiss = onDismissHint,
                 )
             }
@@ -142,6 +148,8 @@ fun AssistColumnOverlay(
         if (scroll.canScrollForward) ScrollCue(Icons.Default.ExpandMore, Modifier.align(Alignment.BottomCenter))
     }
 }
+
+private val SCROLL_CUE_HEIGHT = 12.dp
 
 /** Says that a scrolling card goes on above or below. */
 @Composable
@@ -153,7 +161,7 @@ private fun ScrollCue(icon: ImageVector, modifier: Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(BabRadius.pill))
             .background(BabPalette.Surface3.copy(alpha = 0.85f))
-            .size(width = 28.dp, height = 12.dp),
+            .size(width = 28.dp, height = SCROLL_CUE_HEIGHT),
     )
 }
 

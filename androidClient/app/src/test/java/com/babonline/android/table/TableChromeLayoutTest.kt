@@ -56,6 +56,19 @@ class TableChromeLayoutTest {
     private fun assertClear(what: String, a: TableRect, b: TableRect) =
         assertTrue("$what: $a over $b", !overlaps(a, b))
 
+    private fun exitRow(p: Pane, l: ComputedTableLayout) =
+        TableRect(p.leftInset + 10f, p.scoreBar + 8f, TableChromeLayout.exitRowRight(l, false, p.font) - p.leftInset - 10f, 48f)
+
+    /** Bulb, cap and Chat in a row (wide landscape), else Chat over the cap. */
+    private fun controls(p: Pane, l: ComputedTableLayout): TableRect {
+        val right = p.w - p.rightInset - 10f
+        return when {
+            TableChromeLayout.isWideLandscape(l) -> TableRect(right - 136f, p.scoreBar + 8f, 136f, 40f)
+            l.isCompactHeight -> TableRect(right - 36f, p.scoreBar + 8f, 36f, 76f)
+            else -> TableRect(right - 44f, p.scoreBar + 8f, 44f, 96f)
+        }
+    }
+
     private fun sideSeats(p: Pane) = RelativeSeat.entries.filter { it != RelativeSeat.BOTTOM && (it != RelativeSeat.TOP || p.mode == GameMode.CLASSIC) }
 
     @Test
@@ -103,6 +116,8 @@ class TableChromeLayoutTest {
                 if (slot.docked) {
                     assertTrue("$name in the pane: $slot", slot.rect.left >= 0f && slot.rect.right <= p.w && slot.rect.bottom <= p.h)
                     assertClear("$name hand", slot.rect, TableChromeLayout.handRect(l, count))
+                    assertClear("$name Exit", slot.rect, exitRow(p, l))
+                    assertClear("$name controls", slot.rect, controls(p, l))
                     for (seat in sideSeats(p)) assertClear("$name bid box $seat", slot.rect, TableChromeLayout.seatBidBox(l, seat))
                     if (what == "bidding") {
                         assertClear("$name sheet", slot.rect, sheet)
@@ -125,9 +140,54 @@ class TableChromeLayoutTest {
         for (p in panes().filter { it.mode == GameMode.CLASSIC }) {
             val l = p.layout()
             val rect = p.assist(l, 12, p.bidSheet(l, 12)).rect
-            assertTrue("${p.name}: $rect", rect.width >= 120f && rect.height >= 48f)
+            assertTrue("${p.name}: $rect", rect.width >= 104f && rect.height >= 48f)
             // With no side bars and a score bar of the usual height every size has real room at the normal font
             if (p.font == 1f && p.rightInset == 0f && p.barExtra <= 0f) assertTrue("${p.name}: $rect", rect.height >= 64f)
+        }
+    }
+
+    @Test
+    fun landscapeBiddingHoldsATipAndAdvice() {
+        for ((w, h) in listOf(780f to 360f, 800f to 360f, 891f to 411f, 914f to 411f)) {
+            val p = Pane(w, h, GameMode.CLASSIC, 1f, 0f)
+            val l = p.layout()
+            val slot = p.assist(l, 12, p.bidSheet(l, 12))
+            assertTrue("${p.name}: $slot", slot.docked && slot.rect.height >= 160f)
+        }
+        // Where a place clear of everything is tall enough, the right seat's avatar and short name stay free too
+        val p = Pane(891f, 411f, GameMode.CLASSIC, 1f, 0f)
+        val l = p.layout()
+        val x = TableChromeLayout.avatarCenterX(l, RelativeSeat.RIGHT) - TableChromeLayout.ringBox(l) / 2f
+        assertTrue(p.assist(l, 12, p.bidSheet(l, 12)).rect.right <= x)
+    }
+
+    @Test
+    fun inPlayADockLeavesTheSidePlatesFree() {
+        for ((w, h) in listOf(891f to 411f, 914f to 411f, 640f to 360f, 780f to 360f)) {
+            val p = Pane(w, h, GameMode.CLASSIC, 1f, if (h < 400f) -24f else 0f)
+            val l = p.layout()
+            val slot = p.assist(l, 12, null)
+            for (seat in listOf(RelativeSeat.LEFT, RelativeSeat.RIGHT)) {
+                val plate = TableChromeLayout.seatPlate(l, seat, 1f)
+                val ring = TableChromeLayout.ringBox(l)
+                val x = TableChromeLayout.avatarCenterX(l, seat) - ring / 2f
+                assertClear("${p.name} $seat", slot.rect, TableRect(x, plate.top, ring, ring))
+            }
+        }
+    }
+
+    @Test
+    fun theMicKeepsItsPlaceBesideTheBulb() {
+        val phone = Pane(411f, 891f, GameMode.CLASSIC, 1f, 0f).layout()
+        // The bulb is 42 wide and 14 from the edge
+        assertTrue(TableChromeLayout.myRowRightPad(phone, GameMode.CLASSIC, isPureSpectator = false) >= 14f + 42f)
+        assertEquals(14f, TableChromeLayout.myRowRightPad(phone, GameMode.CLASSIC, isPureSpectator = true), 0.1f)
+        assertEquals(14f, TableChromeLayout.myRowRightPad(phone, GameMode.GYB, isPureSpectator = false), 0.1f)
+        val split = Pane(411f, 440f, GameMode.CLASSIC, 1f, 0f)
+        val l = split.layout()
+        for (p in listOf(split to l, Pane(411f, 891f, GameMode.CLASSIC, 1f, 0f).let { it to it.layout() })) {
+            val bulb = TableRect(p.first.w - 56f, TableChromeLayout.handTop(p.second) - 50f, 42f, 42f)
+            assertClear("row bulb", TableChromeLayout.myRow(p.second, GameMode.CLASSIC, false, true, 1f), bulb)
         }
     }
 
@@ -148,7 +208,7 @@ class TableChromeLayoutTest {
     fun pillNeverCoversMyRowOrMyBidBox() {
         for (p in panes()) for (pillH in listOf(48f, 58f, 70f)) for (spectator in listOf(false, true)) {
             val l = p.layout(pillH)
-            val slot = TableChromeLayout.pillSlot(l, p.mode, spectator, hasHand = true, hasMic = !spectator, navBottomDp = p.nav, fontScale = p.font)
+            val slot = TableChromeLayout.pillSlot(l, p.mode, spectator, hasRow = true, hasMic = !spectator, navBottomDp = p.nav, fontScale = p.font)
             val top = l.paneHeight - slot.bottomPad - pillH
             val pill = TableRect(slot.left, top, slot.right - slot.left, pillH)
             val row = TableChromeLayout.myRow(l, p.mode, spectator, !spectator, p.font)
@@ -160,7 +220,11 @@ class TableChromeLayoutTest {
             assertTrue("${p.name} bid box below the partner", box.top >= l.topSafeDp + 12f)
             // The column over a watched hand or while others bid leaves the box free too
             val column = p.assist(l, 12, null, box, pill, spectator)
-            if (column.docked || !l.isCompactHeight) assertClear("${p.name} column bid box", column.rect, box)
+            if (column.docked || !l.isCompactHeight) {
+                assertClear("${p.name} column bid box", column.rect, box)
+                assertClear("${p.name} column pill", column.rect, pill)
+                assertClear("${p.name} column pill in play", p.assist(l, 12, null, null, pill, spectator).rect, pill)
+            }
             // The trick ends above the pill while the band between the partner and my row holds both
             val room = l.stripTopDp - l.topPlateBottomDp
             if (TableChromeLayout.isWideLandscape(l) && pillH > 48f) continue
@@ -174,7 +238,7 @@ class TableChromeLayoutTest {
     fun splitScreenPillLeavesTheTrickFree() {
         val p = Pane(411f, 440f, GameMode.CLASSIC, 1f, 0f)
         val l = p.layout(48f)
-        val slot = TableChromeLayout.pillSlot(l, p.mode, false, hasHand = true, hasMic = true, navBottomDp = p.nav, fontScale = 1f)
+        val slot = TableChromeLayout.pillSlot(l, p.mode, false, hasRow = true, hasMic = true, navBottomDp = p.nav, fontScale = 1f)
         val pill = TableRect(slot.left, l.paneHeight - slot.bottomPad - 48f, slot.right - slot.left, 48f)
         assertClear("trick", pill, TableChromeLayout.trickRect(l))
         // The bid boxes and avatars beside it too
