@@ -118,7 +118,8 @@ describe('createSignInScreen', () => {
     screen = createSignInScreen({ onSignIn: mockOnSignIn, onCreateAccount: mockOnCreateAccount });
     const splash = screen.container.querySelector('.auth-splash');
     expect(splash).not.toBeNull();
-    expect(splash.getAttribute('style')).toBeNull();
+    // only its fit (splashFit.js): the look and the animation are CSS
+    expect([...Array(splash.style.length).keys()].map((i) => splash.style.item(i))).toEqual(['--splash-scale', '--splash-dx', '--splash-dy']);
     // no keyframes injected from JS any more
     expect(document.getElementById('splash-keyframes')).toBeNull();
     const css = readClientFile('styles/screens.css');

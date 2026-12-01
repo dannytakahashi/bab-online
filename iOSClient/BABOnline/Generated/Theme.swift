@@ -101,6 +101,11 @@ enum Theme {
             static let dimTint = ThemeColor(0x999999)
             static let shadow = ThemeColor(0x000000, alpha: 0.451)
         }
+        enum Plaque {
+            static let paper = ThemeColor(0xf5efe0)
+            static let edge = ThemeColor(0xe9dfc9)
+            static let rule = ThemeColor(0xc5a04d)
+        }
         enum Medal {
             static let silver = ThemeColor(0xc0c7c4)
             static let bronze = ThemeColor(0xcd8034)
@@ -238,6 +243,9 @@ enum Theme {
         "card.backPaper": ThemeColor(0xfffdf8),
         "card.dimTint": ThemeColor(0x999999),
         "card.shadow": ThemeColor(0x000000, alpha: 0.451),
+        "plaque.paper": ThemeColor(0xf5efe0),
+        "plaque.edge": ThemeColor(0xe9dfc9),
+        "plaque.rule": ThemeColor(0xc5a04d),
         "medal.silver": ThemeColor(0xc0c7c4),
         "medal.bronze": ThemeColor(0xcd8034),
     ]
@@ -305,7 +313,8 @@ enum Theme {
         ContrastPair(fg: "text.secondary", bg: ["danger.solid@0.14", "surface.s1"], min: 4.5, use: "profile: danger zone copy"),
         ContrastPair(fg: "team.a", bg: ["team.a@0.16", "surface.s2"], min: 4.5, use: "screens: team A chip"),
         ContrastPair(fg: "team.b", bg: ["team.b@0.16", "surface.s2"], min: 4.5, use: "screens: team B chip"),
-        ContrastPair(fg: "text.primary", bg: ["felt.light"], min: 4.5, use: "sign-in splash over the lit felt"),
+        ContrastPair(fg: "felt.base", bg: ["card.backPaper"], min: 4.5, use: "sign-in splash on the cream plaque"),
+        ContrastPair(fg: "felt.base", bg: ["plaque.edge"], min: 4.5, use: "sign-in splash at the plaque's edge"),
         ContrastPair(fg: "text.primary", bg: ["surface.s1@0.92", "felt.light"], min: 4.5, use: "sign-in / register card over the lit felt"),
         ContrastPair(fg: "text.dim", bg: ["surface.s1@0.92", "felt.light"], min: 4.5, use: "sign-in divider, terms note"),
         ContrastPair(fg: "team.a", bg: ["surface.s1@0.92", "felt.light"], min: 4.5, use: "register: Terms of Use link"),

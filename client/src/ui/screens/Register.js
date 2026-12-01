@@ -7,7 +7,8 @@
  */
 import { el, createButton, createPanel } from '../kit/index.js';
 import { showError } from '../components/Toast.js';
-import { authField, authVignette, authLogo } from './SignIn.js';
+import { createAuthPlaque } from './AuthPlaque.js';
+import { authField, authVignette } from './SignIn.js';
 
 /**
  * Create the registration screen.
@@ -25,8 +26,8 @@ export function createRegisterScreen({ onRegister, onBackToSignIn, prefill = {} 
   // Container
   const container = el('main', { className: 'auth-screen', attrs: { id: 'register-container' } });
 
-  // Logo
-  container.appendChild(el('div', { className: 'auth-logo-wrap', children: [authLogo()] }));
+  // The logo plaque, without a splash line
+  container.appendChild(createAuthPlaque());
 
   const form = createPanel({ tag: 'form', elevation: 3, className: 'auth-card' });
   form.setAttribute('aria-labelledby', 'registerTitle');

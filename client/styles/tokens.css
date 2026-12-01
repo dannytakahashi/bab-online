@@ -94,6 +94,12 @@
     --card-dim-tint-rgb: 153 153 153;
     --card-shadow: rgb(0 0 0 / 0.451);
     --card-shadow-rgb: 0 0 0;
+    --plaque-paper: #f5efe0;
+    --plaque-paper-rgb: 245 239 224;
+    --plaque-edge: #e9dfc9;
+    --plaque-edge-rgb: 233 223 201;
+    --plaque-rule: #c5a04d;
+    --plaque-rule-rgb: 197 160 77;
     --medal-silver: #c0c7c4;
     --medal-silver-rgb: 192 199 196;
     --medal-bronze: #cd8034;

@@ -1,13 +1,14 @@
 /**
  * Sign-in screen component.
  *
- * Kit classes and tokens (styles/screens.css, item 18b): a card at most
- * 440 px wide, labelled 16 px inputs (no iOS zoom), 44 px buttons. The
+ * Kit classes and tokens (styles/screens.css, item 18b): the logo plaque
+ * (AuthPlaque.js) over a card, both at most 440 px wide, labelled 16 px inputs (no iOS zoom), 44 px buttons. The
  * splash line animates once (none under reduced motion); messages go to
  * the one toast queue.
  */
 import { el, createButton, createPanel } from '../kit/index.js';
 import { showError } from '../components/Toast.js';
+import { createAuthPlaque } from './AuthPlaque.js';
 
 /** A labelled kit input (forms on the auth screens). */
 export function authField({ id, label, type = 'text', name, autocomplete, autocapitalize = null, value = '' }) {
@@ -26,11 +27,6 @@ export function authField({ id, label, type = 'text', name, autocomplete, autoca
 /** The page behind the auth card (the night card room, no animation). */
 export function authVignette(id) {
   return el('div', { className: 'vignette auth-vignette', attrs: { id, 'aria-hidden': 'true' } });
-}
-
-/** The logo, sized as before (26 vw). */
-export function authLogo() {
-  return el('img', { className: 'auth-logo', attrs: { src: 'assets/logo.png', alt: 'BAB Online' } });
 }
 
 export const SPLASH_PHRASES = [
@@ -68,16 +64,10 @@ export function createSignInScreen({ onSignIn, onCreateAccount }) {
   // Container
   const container = el('main', { className: 'auth-screen', attrs: { id: 'sign-in-container' } });
 
-  // Logo with the splash text (Minecraft-style), which plays in once
-  const logoWrapper = el('div', { className: 'auth-logo-wrap' });
-  logoWrapper.appendChild(authLogo());
-  const splash = el('span', {
-    className: 'auth-splash',
-    attrs: { 'aria-hidden': 'true' },
-    text: SPLASH_PHRASES[Math.floor(Math.random() * SPLASH_PHRASES.length)],
-  });
-  logoWrapper.appendChild(splash);
-  container.appendChild(logoWrapper);
+  // The plaque with the splash text (Minecraft-style), which plays in once
+  container.appendChild(createAuthPlaque({
+    phrase: SPLASH_PHRASES[Math.floor(Math.random() * SPLASH_PHRASES.length)],
+  }));
 
   const form = createPanel({ tag: 'form', elevation: 3, className: 'auth-card' });
   form.setAttribute('aria-label', 'Sign in');

@@ -65,6 +65,11 @@ export const COLOR = Object.freeze({
     "dimTint": "#999999",
     "shadow": "#00000073"
   },
+  "plaque": {
+    "paper": "#f5efe0",
+    "edge": "#e9dfc9",
+    "rule": "#c5a04d"
+  },
   "medal": {
     "silver": "#c0c7c4",
     "bronze": "#cd8034"
