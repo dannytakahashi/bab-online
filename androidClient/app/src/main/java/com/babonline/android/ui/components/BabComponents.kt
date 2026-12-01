@@ -1,6 +1,7 @@
 package com.babonline.android.ui.components
 
 import android.graphics.BitmapFactory
+import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.babonline.android.util.ChatTimestamps
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -408,7 +411,11 @@ fun ChatPanel(
     }
     val listState = rememberLazyListState()
     var menuForLine by remember { mutableStateOf<ChatLine?>(null) }
-    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val dividers = remember(visible) {
+        ChatTimestamps.dividerIndices(visible.map { it.timestampMs })
+    }
 
     LaunchedEffect(visible.size) {
         if (visible.isNotEmpty()) {
@@ -434,48 +441,52 @@ fun ChatPanel(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            items(visible, key = { it.id }) { line ->
+            itemsIndexed(visible, key = { _, l -> l.id }) { idx, line ->
                 val isSelf = myUsername != null && line.username.equals(myUsername, ignoreCase = true)
-                Box {
-                    if (line.isSystem) {
+                Column {
+                    if (idx in dividers) {
                         Text(
-                            text = line.message,
+                            text = ChatTimestamps.label(line.timestampMs, is24Hour = is24Hour),
                             color = BabPalette.TextDim,
-                            fontSize = 13.sp,
-                            fontStyle = FontStyle.Italic,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .combinedClickable(
-                                    onClick = {},
-                                    onLongClick = { menuForLine = line },
-                                )
-                                .padding(vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "${line.username}: ",
-                                color = if (isSelf) BabPalette.Primary else usernameChatColor(line.username),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            )
+                    }
+                    Box {
+                        if (line.isSystem) {
                             Text(
                                 text = line.message,
-                                color = BabPalette.TextPrimary,
-                                fontSize = 14.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = timeFmt.format(Date(line.timestampMs)),
                                 color = BabPalette.TextDim,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(start = 6.dp),
+                                fontSize = 13.sp,
+                                fontStyle = FontStyle.Italic,
                             )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = { menuForLine = line },
+                                    )
+                                    .padding(vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "${line.username}: ",
+                                    color = if (isSelf) BabPalette.Primary else usernameChatColor(line.username),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                )
+                                Text(
+                                    text = line.message,
+                                    color = BabPalette.TextPrimary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
-                    }
 
                     DropdownMenu(
                         expanded = menuForLine?.id == line.id,
@@ -505,6 +516,7 @@ fun ChatPanel(
                                 },
                             )
                         }
+                    }
                     }
                 }
             }

@@ -55,8 +55,10 @@ fun MainRoomScreen(
 
     Scaffold(
         containerColor = BabPalette.Surface0,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = BabPalette.Surface1,
                     titleContentColor = BabPalette.TextPrimary,

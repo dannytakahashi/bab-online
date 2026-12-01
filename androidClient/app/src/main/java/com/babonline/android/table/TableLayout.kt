@@ -104,9 +104,12 @@ object TableLayoutSolver {
         val stripHeight = if (isCompactHeight) 24f else 30f
         val stripTop = (handTopY - stripHeight - 4f).coerceAtLeast(topPlateBottom + 8f)
 
-        // Plain spectator bottom plate (compact horizontal row in landscape, stacked in portrait)
-        val specBottomPlateH = if (isCompactHeight) avatarD + 10f else avatarD + 60f
-        val spectatorBottomPlateTop = (h - bottomSafe - specBottomPlateH - 28f).coerceAtLeast(stripTop - 6f)
+        // Plain spectator bottom plate (compact horizontal row in landscape, stacked + 22dp card fan + glow in portrait).
+        // Keep clear above the bottom "Spectating" pill at all font scales (r3-table-3).
+        val specPillClearance = if (isCompactHeight) 56f else 64f
+        val specBottomPlateH = if (isCompactHeight) avatarD + 14f else avatarD + 72f
+        val spectatorBottomPlateTop = (h - bottomSafe - specBottomPlateH - specPillClearance)
+            .coerceAtLeast(topPlateBottom + 56f)
 
         // Trick band strictly between topPlateBottom and min(stripTop, spectatorBottomPlateTop)
         val trickBandTop = topPlateBottom + 4f

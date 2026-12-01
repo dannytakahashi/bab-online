@@ -45,6 +45,7 @@ fun GameScreen(
     myUsername: String?,
     blockedUsers: Set<String>,
     hasPlayAgainLobby: Boolean,
+    tournamentCut: CutForABuckState? = null,
     soundEnabled: Boolean,
     voice: VoiceUiState,
     onDrawCard: () -> Unit,
@@ -85,13 +86,13 @@ fun GameScreen(
         }
     }
 
-    // Request a verifying snapshot when Leave opens with UNSURE outcome (`state-4` / #27).
-    LaunchedEffect(leaveDialogOpen) {
-        if (leaveDialogOpen && !table.leaveOutcomeVerified) {
-            val initial = LeaveOutcomeCalculator.compute(table, myUsername, verified = false)
-            if (initial.kind == LeaveKind.UNSURE) {
-                onVerifyLeaveOutcome()
-            }
+    // Request a verifying snapshot whenever Leave is open and UNSURE (including if partner goes /lazy or a snapshot resets verification, r3-tests-6).
+    val currentLeaveOutcome = remember(table, myUsername) {
+        LeaveOutcomeCalculator.compute(table, myUsername, verified = table.leaveOutcomeVerified)
+    }
+    LaunchedEffect(leaveDialogOpen, currentLeaveOutcome.kind, table.leaveOutcomeVerified) {
+        if (leaveDialogOpen && !table.leaveOutcomeVerified && currentLeaveOutcome.kind == LeaveKind.UNSURE) {
+            onVerifyLeaveOutcome()
         }
     }
 
@@ -214,9 +215,27 @@ fun GameScreen(
                             myUsername = myUsername,
                             onInspectUser = onInspectUser,
                         )
+
+                        // In compact landscape, place "Last trick" beside Exit so it never sits on the left player's avatar (r3-table-4).
+                        if (layout.isCompactHeight && lastTrick != null && table.phase == GamePhase.PLAYING) {
+                            Surface(
+                                onClick = { showLastTrick = !showLastTrick },
+                                color = BabPalette.Surface1.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(BabRadius.pill),
+                                border = BorderStroke(1.dp, if (showLastTrick) BabPalette.Gold else BabPalette.LineSubtle),
+                            ) {
+                                Text(
+                                    text = "Last trick",
+                                    color = if (showLastTrick) BabPalette.Gold else BabPalette.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
                     }
 
-                    if (lastTrick != null && table.phase == GamePhase.PLAYING) {
+                    if (!layout.isCompactHeight && lastTrick != null && table.phase == GamePhase.PLAYING) {
                         Surface(
                             onClick = { showLastTrick = !showLastTrick },
                             color = BabPalette.Surface1.copy(alpha = 0.85f),
@@ -231,21 +250,22 @@ fun GameScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
-                        if (showLastTrick) {
-                            LastTrickPopup(
-                                trick = lastTrick,
-                                seats = table.seats,
-                                seatCount = table.seatCount,
-                            )
-                        }
+                    }
+                    if (showLastTrick && lastTrick != null && table.phase == GamePhase.PLAYING) {
+                        LastTrickPopup(
+                            trick = lastTrick,
+                            seats = table.seats,
+                            seatCount = table.seatCount,
+                        )
                     }
                 }
 
-                // 4. Top-right controls (Game Log, Voice Mic, Tutorial Cap, and compact-landscape /help bulb)
-                // Arranged horizontally in compact height (phone landscape) so buttons never overlap the right seat's avatar/bid (`table-2`).
+                // 4. Top-right controls (Game Log, Voice Mic, Tutorial Cap, and landscape /help bulb)
+                // Only use a horizontal row on wide landscape phones (!isCompactWidth), never in narrow portrait split-screen (r3-table-5).
+                val useHorizontalControls = layout.isCompactHeight && !layout.isCompactWidth
                 val showPlayHelpBulb = table.myTurnToPlay && table.mode == GameMode.CLASSIC
                 val rightControlsContent: @Composable () -> Unit = {
-                    if (showPlayHelpBulb && layout.isCompactHeight) {
+                    if (showPlayHelpBulb && useHorizontalControls) {
                         Surface(
                             onClick = onAskHelp,
                             color = BabPalette.Surface2,
@@ -334,7 +354,7 @@ fun GameScreen(
                     }
                 }
 
-                if (layout.isCompactHeight) {
+                if (useHorizontalControls) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -358,8 +378,8 @@ fun GameScreen(
                     }
                 }
 
-                // 5. Floating /help lightbulb during play turn (portrait / tablet only; compact landscape places it in top-right bar)
-                if (showPlayHelpBulb && !layout.isCompactHeight) {
+                // 5. Floating /help lightbulb during play turn (when not in wide landscape horizontal bar)
+                if (showPlayHelpBulb && !useHorizontalControls) {
                     Surface(
                         onClick = onAskHelp,
                         color = BabPalette.Surface2,
@@ -379,13 +399,22 @@ fun GameScreen(
                     }
                 }
 
-                // 5b. Dedicated TalkBack live-region announcer for turns, bids, trick winners & bid clock (#12)
-                val lastTableEventLine = remember(table.log.lastOrNull()?.id, table.myTurnToBid, table.bidClock) {
+                // 5b. Dedicated TalkBack live-region announcer combining multi-line hand results & rapid bid+turn updates (F12)
+                val lastTableEventLine = remember(table.log.lastOrNull()?.id, table.log.size, table.myTurnToBid, table.bidClock) {
                     val last = table.log.lastOrNull()
-                    when {
+                    val trailingScores = if (last?.type == "score") {
+                        table.log.takeLastWhile { it.type == "score" }.joinToString(". ") { it.message }
+                    } else null
+                    val turnPrompt = when {
                         table.myTurnToBid && table.bidClock != null -> "Your turn to bid, bid clock running"
                         table.myTurnToBid -> "Your turn to bid"
-                        last != null && (last.type == "bid" || last.type == "trick" || last.type == "score") -> last.message
+                        else -> null
+                    }
+                    when {
+                        turnPrompt != null && last?.type == "bid" -> "${last.message}. $turnPrompt"
+                        turnPrompt != null -> turnPrompt
+                        trailingScores != null -> trailingScores
+                        last != null && (last.type == "bid" || last.type == "trick") -> last.message
                         else -> ""
                     }
                 }
@@ -417,8 +446,9 @@ fun GameScreen(
                     table.shoulderPosition != null &&
                     table.phase == GamePhase.BIDDING &&
                     table.currentTurn == table.shoulderPosition
+                val anyBidVisible = showMyBid || showWatchedBid
 
-                if (showMyBid || showWatchedBid) {
+                if (anyBidVisible) {
                     BidOverlay(
                         table = table,
                         readOnlyWatchedName = if (showWatchedBid) table.seats[table.shoulderPosition]?.ownerName ?: "Player" else null,
@@ -435,25 +465,52 @@ fun GameScreen(
                     )
                 }
 
-                // 8. Assist & Tutorial floating cards — zIndex 360 (above BidOverlay!) so Bot Advice is never hidden (`table-7`)
-                val assistAlignment = if (layout.isCompactHeight) Alignment.TopCenter else Alignment.BottomCenter
-                val assistBottomPad = when {
-                    layout.isCompactHeight -> (layout.handCardHeight + 10f).dp
-                    showMyBid -> (layout.handCardHeight + 230f).dp
-                    else -> (layout.handCardHeight + 56f).dp
+                // 8. Assist & Tutorial floating cards — never cover BidOverlay (r3-table-1) or center trick cards!
+                val assistSideDock = layout.isCompactHeight && anyBidVisible && tableWidthDp >= 580f
+                val portraitTrickClearH = (
+                    (layout.paneHeight - layout.bottomSafeDp - layout.handCardHeight - 14f) -
+                        (layout.trickClusterCenter.y + layout.trickCardHeight * 0.96f)
+                    ).coerceAtLeast(108f)
+                val assistModifier = when {
+                    assistSideDock -> {
+                        val sideW = ((tableWidthDp - 376f) / 2f).coerceIn(176f, 250f)
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .navigationBarsPadding()
+                            .padding(top = chromeTopDp + 40.dp, end = (rightSafeDp + 8f).dp, bottom = 8.dp)
+                            .widthIn(max = sideW.dp)
+                            .zIndex(360f)
+                    }
+                    !layout.isCompactHeight && anyBidVisible -> {
+                        // Portrait with BidOverlay (or watched read-only bid sheet): dock above bid sheet at TopCenter
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = chromeTopDp + 4.dp, start = 12.dp, end = 12.dp)
+                            .zIndex(360f)
+                    }
+                    layout.isCompactHeight -> {
+                        // Landscape playing: dock cleanly at TopCenter below score bar
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .navigationBarsPadding()
+                            .padding(top = chromeTopDp + 4.dp, bottom = (layout.handCardHeight + 10f).dp)
+                            .zIndex(360f)
+                    }
+                    else -> {
+                        // Portrait playing: sit strictly in the band between bottom trick card and player's hand
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = (layout.handCardHeight + 10f).dp)
+                            .heightIn(max = portraitTrickClearH.dp)
+                            .zIndex(360f)
+                    }
                 }
                 AssistColumnOverlay(
                     table = table,
                     onDismissHint = onDismissHint,
                     onDismissTip = onDismissTip,
-                    modifier = Modifier
-                        .align(assistAlignment)
-                        .navigationBarsPadding()
-                        .padding(
-                            top = if (layout.isCompactHeight) (chromeTopDp + 4.dp) else chromeTopDp,
-                            bottom = assistBottomPad,
-                        )
-                        .zIndex(360f),
+                    modifier = assistModifier,
                 )
 
                 // 9. Spectator / Lazy bottom pill
@@ -487,6 +544,8 @@ fun GameScreen(
                         table = table,
                         hasPlayAgainLobby = hasPlayAgainLobby,
                         onReturn = onReturnFromGameEnd,
+                        tournamentCut = tournamentCut,
+                        myUsername = myUsername.orEmpty(),
                         modifier = Modifier.zIndex(600f),
                     )
                 }

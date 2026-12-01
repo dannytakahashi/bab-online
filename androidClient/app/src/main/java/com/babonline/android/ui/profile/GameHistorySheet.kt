@@ -6,6 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,15 +26,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import com.babonline.android.model.GameHistory
 import com.babonline.android.model.ScorecardLedger
 import com.babonline.android.store.GameHistoryListPhase
@@ -72,42 +80,67 @@ fun GameHistorySheet(
     // (avoiding Material3 1.3.2 ModalBottomSheetDialogLayout's priority-0 OnBackInvokedCallback override, `social-8`).
     BackHandler { stepBackOrDismiss() }
 
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(700f)
-            .background(BabPalette.Scrim.copy(alpha = 0.6f))
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            ),
+            .zIndex(700f),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        // Scrim uses pointerInput (not clickable) so TalkBack never exposes an unlabelled full-screen clickable node (r3-social-1).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BabPalette.Scrim.copy(alpha = 0.6f))
+                .pointerInput(Unit) {
+                    detectTapGestures { onDismiss() }
+                },
+        )
         Surface(
             color = BabPalette.Surface1,
             contentColor = BabPalette.TextPrimary,
             shape = RoundedCornerShape(topStart = BabRadius.lg, topEnd = BabRadius.lg),
             shadowElevation = 16.dp,
             modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
+                .offset { IntOffset(0, dragOffsetPx.roundToInt().coerceAtLeast(0)) }
+                // Consume background pointers without clickable semantics so TalkBack visits every card/trick/row (r3-social-1).
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent()
+                        }
+                    }
+                },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding(),
             ) {
-                // Drag handle visual pill
+                // Drag handle with swipe-down-to-dismiss (r3-social-3)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 4.dp),
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
+                            },
+                            onDragStopped = { velocity ->
+                                if (dragOffsetPx > dismissThresholdPx || velocity > 1200f) {
+                                    onDismiss()
+                                } else {
+                                    dragOffsetPx = 0f
+                                }
+                            },
+                        )
+                        .padding(top = 10.dp, bottom = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(

@@ -1,5 +1,6 @@
 package com.babonline.android.ui.game
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -7,7 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,12 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,10 +46,12 @@ import com.babonline.android.model.GameMode
 import com.babonline.android.model.Suit
 import com.babonline.android.model.TableLogEntry
 import com.babonline.android.model.TableState
+import com.babonline.android.store.AssistRules
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
 import com.babonline.android.theme.seatAccentColor
 import com.babonline.android.theme.suitColorOnDark
+import com.babonline.android.util.ChatTimestamps
 
 /**
  * Replaces raw Unicode suit characters (`♠ ♥ ♦ ♣`) with text-presentation (`\uFE0E`)
@@ -99,6 +104,7 @@ fun AssistColumnOverlay(
         if (hint != null) {
             AssistHintCard(
                 hint = hint,
+                tutorialOn = table.assistState.tutorial,
                 watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
                 onDismiss = onDismissHint,
             )
@@ -116,27 +122,41 @@ fun AssistColumnOverlay(
 @Composable
 private fun AssistHintCard(
     hint: AssistHint,
+    tutorialOn: Boolean,
     watchedName: String?,
     onDismiss: () -> Unit,
 ) {
     var expanded by remember(hint.turnKey, hint.headline) { mutableStateOf(false) }
-    val confLabel = when (hint.confidence) {
-        "only" -> "Only legal card"
-        "certain" -> "Sure thing"
-        "clear" -> "Clear choice"
-        "close" -> "Close call"
-        "any" -> "Any card works"
-        "quick" -> "Quick suggestion"
-        else -> null
-    }
+    val isStatus = hint.kind == "status"
+    val confLabel = AssistRules.confidenceLabel(hint)
+    val footer = AssistRules.footer(hint, tutorial = tutorialOn)
 
     Surface(
         color = BabPalette.Surface1.copy(alpha = 0.96f),
         shape = RoundedCornerShape(BabRadius.md),
-        border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.65f)),
+        border = BorderStroke(1.dp, if (isStatus) BabPalette.LineStrong else BabPalette.Gold.copy(alpha = 0.65f)),
         shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
+        if (isStatus) {
+            // Status reply (gap-parity-3): neutral card without "Bot Advice" title or footer.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    fourColorSuitText(hint.headline),
+                    color = BabPalette.TextPrimary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Close, "Dismiss notice", tint = BabPalette.TextDim, modifier = Modifier.size(16.dp))
+                }
+            }
+            return@Surface
+        }
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Default.Lightbulb, null, tint = BabPalette.Gold, modifier = Modifier.size(16.dp))
@@ -168,7 +188,7 @@ private fun AssistHintCard(
                 Text(fourColorSuitText("• $reason"), color = BabPalette.TextSecondary, fontSize = 12.sp)
             }
 
-            if (!hint.note.isNullOrBlank()) {
+            if (!hint.note.isNullOrBlank() && watchedName == null) {
                 Text(fourColorSuitText(hint.note), color = BabPalette.Warning, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
 
@@ -192,13 +212,9 @@ private fun AssistHintCard(
                 }
             }
 
-            val showCount = !hint.unlimited && hint.source != "tutorial" && watchedName == null
-            val footer = if (showCount) {
-                "What our strongest bot would play · Help ${hint.uses} of ${hint.freeUses} free"
-            } else {
-                "What our strongest bot would play"
+            if (footer != null) {
+                Text(footer, color = BabPalette.TextDim, fontSize = 10.sp)
             }
-            Text(footer, color = BabPalette.TextDim, fontSize = 10.sp)
         }
     }
 }
@@ -269,7 +285,8 @@ fun GameLogPanel(
     }
 
     // Slash command suggestions
-    val slashCommands = remember(table.isPureSpectator, table.isLazy, table.mode, table.assistState) {
+    val freeHelpGame = remember(table.assistState, table.seats) { AssistRules.isFreeHelpGame(table) }
+    val slashCommands = remember(table.isPureSpectator, table.isLazy, table.mode, table.assistState, freeHelpGame) {
         if (table.isPureSpectator) {
             listOf("/leave" to "Exit spectating")
         } else {
@@ -278,12 +295,10 @@ fun GameLogPanel(
                 else add("/lazy" to "Let a bot play for you")
                 add("/leave" to "Exit the game")
                 if (table.mode == GameMode.CLASSIC) {
-                    val helpDesc = if (table.assistState.unlimited) "Ask a bot for advice"
-                    else "Ask a bot for advice (${(table.assistState.freeUses - table.assistState.uses).coerceAtLeast(0)} free left)"
-                    add("/help" to helpDesc)
+                    add("/help" to AssistRules.helpDescription(table.assistState, freeHelpGame))
                     add(
-                        if (table.assistState.tutorial) "/tutorial off" to "Turn off tutorial guidance"
-                        else "/tutorial on" to "Turn on tutorial guidance"
+                        if (table.assistState.tutorial) "/tutorial off" to "Turn off the tutorial"
+                        else "/tutorial on" to "Tutorial: tips and advice every turn"
                     )
                 }
             }
@@ -295,13 +310,23 @@ fun GameLogPanel(
             slashCommands.filter { it.first.startsWith(q) }.ifEmpty { slashCommands }
         } else emptyList()
     }
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val logDividers = remember(visibleEntries) {
+        ChatTimestamps.dividerIndices(visibleEntries.map { it.timestampMs })
+    }
 
     Surface(
         color = BabPalette.Surface1,
         border = BorderStroke(1.dp, BabPalette.LineSubtle),
         modifier = modifier.fillMaxHeight(),
     ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                .imePadding(),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -328,7 +353,16 @@ fun GameLogPanel(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                items(visibleEntries, key = { it.id }) { entry ->
+                itemsIndexed(visibleEntries, key = { _, e -> e.id }) { idx, entry ->
+                    if (idx in logDividers) {
+                        Text(
+                            text = ChatTimestamps.label(entry.timestampMs, is24Hour = is24Hour),
+                            color = BabPalette.TextDim,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        )
+                    }
                     GameLogRow(
                         entry = entry,
                         mode = table.mode,
