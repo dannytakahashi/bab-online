@@ -55,7 +55,8 @@ const KINDS = {
     sfu: { client: 'web', caps: [...WEB, 'sfuVoice'] },
     web: { client: 'web', caps: WEB }, // a web tab from before sfuVoice
     ios: { client: 'ios', caps: WEB }, // iOS 1.2.7 (41) to 1.2.8 (57), upgrade-gated since MIN_IOS_BUILD 58 (UPGRADE_GATE=off lets them in)
-    other: { client: 'android', caps: WEB },
+    android: { client: 'android', caps: WEB }, // the Android app (PR #490): no sfuVoice in any build
+    other: { client: 'desktop', caps: WEB },
     constructor: { client: 'constructor', caps: WEB }, // a client name an object lookup could trip on
 };
 const MESH = new Set(['voicePeerList', 'voicePeerJoined', 'voicePeerLeft', 'tournamentVoiceStatus']);
@@ -301,6 +302,8 @@ describe('an old client in an SFU room is told once how to get voice (PR 4)', ()
     const LINES = {
         ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
         web: 'Reload this page to use voice in this tournament lobby.',
+        // the newest Android app has no SFU voice either: never "update"
+        android: 'Voice in this tournament lobby is not on Android yet.',
         other: 'Update the app to use voice in this tournament lobby.',
         constructor: 'Update the app to use voice in this tournament lobby.',
     };
@@ -319,7 +322,7 @@ describe('an old client in an SFU room is told once how to get voice (PR 4)', ()
         return s;
     }
 
-    test.each(['ios', 'web', 'other', 'constructor'])('%s: its line, privately, as a system line, after its tournamentJoined, never stored', async (kind) => {
+    test.each(['ios', 'web', 'android', 'other', 'constructor'])('%s: its line, privately, as a system line, after its tournamentJoined, never stored', async (kind) => {
         const ctx = await tournament(['sfu', kind, 'sfu']);
         const old = ctx.sockets[1];
         expect(ctx.t.voiceRoom.mode).toBe('sfu');

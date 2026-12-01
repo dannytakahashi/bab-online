@@ -2,8 +2,9 @@
  * server/socket/upgradeGate.js: the old iOS builds (MIN_IOS_BUILD 58: 1.0.0
  * build 1, 1.1.0 build 2 and every 1.2.x build 3 to 57, 1.2.8 the last) see
  * only the update message and keep their saved session; every other client
- * (1.2.9 build 58+, browsers, the Android app, a missing or garbled
- * User-Agent) is never gated. Builds 3 to 40 also get the update toast
+ * (1.2.9 build 58+, browsers, a missing or garbled User-Agent) is never gated.
+ * The Android app has its own gate (MIN_ANDROID_BUILD 0, BAB_MIN_ANDROID_BUILD:
+ * the "Android" blocks at the end). Builds 3 to 40 also get the update toast
  * (serverError), 41 to 57 (and any later build BAB_MIN_IOS_BUILD gates)
  * updateRequired instead, and both the Account sheet's refusals. User-Agents below were captured from
  * simulator builds of cc9059f (1.0.0) and f05d264 (1.1.0) against a
@@ -765,4 +766,403 @@ describe('over a real Socket.IO connection', () => {
             gameManager.removeUserSocket(c.id);
             c.close();
         });
+});
+
+// ==================== Android ====================
+
+const andUa = (build, version = '1.0.0') => `BABOnlineAndroid/${version} (build ${build})`;
+const AND_MSG = "Update required. Please update BAB Online in Google Play. You'll stay signed in.";
+const AND_MSG_OUT = 'Update required. Please update BAB Online in Google Play.';
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.babonline.android';
+const NOT_ANDROID = [
+    undefined, null, '', 42, {}, [andUa(1)],
+    'BABOnlineAndroid/1.0.0', 'BABOnlineAndroid/ (build 1)', 'BABOnlineAndroid (build 1)',
+    'BABOnlineAndroid/1.0.0 (build )', 'BABOnlineAndroid/1.0.0 (build abc)', 'BABOnlineAndroid/1.0.0 (build -1)',
+    'BABOnlineAndroid/1.0.0 (build 1.0)', 'BABOnlineAndroid/1.0.0 (build 1', 'BABOnlineAndroid/1.0.0 (build 1) ',
+    'BABOnlineAndroid/1.0.0 (build 1)\n', 'BABOnlineAndroid/1.0.0 (build 1) okhttp/4.12.0', 'BABOnlineAndroid/1.0.0  (build 1)',
+    ' BABOnlineAndroid/1.0.0 (build 1)', 'xBABOnlineAndroid/1.0.0 (build 1)', 'babonlineandroid/1.0.0 (build 1)',
+    'Mozilla/5.0 BABOnlineAndroid/1.0.0 (build 1)',
+    andUa(0), andUa('01'), andUa(2147483648), andUa('99999999999'), andUa(1, 'a b'), andUa(1, 'x'.repeat(33)), andUa(1, 'x'.repeat(600)),
+];
+
+/** BAB_MIN_ANDROID_BUILD for one test, put back after it. */
+const prevAndroidEnv = process.env.BAB_MIN_ANDROID_BUILD;
+const setAndroidMin = (v) => {
+    if (v === undefined) delete process.env.BAB_MIN_ANDROID_BUILD; else process.env.BAB_MIN_ANDROID_BUILD = String(v);
+};
+afterEach(() => setAndroidMin(prevAndroidEnv));
+
+describe('Android: the User-Agent', () => {
+    test.each([[1, '1.0.0'], [7, '1.2.3'], [58, '2.0'], [2147483647, '1.0.0-beta+5']])('build %i (%s) parses', (build, version) => {
+        expect(gate.parseAndroidUserAgent(andUa(build, version))).toEqual({ client: 'android', build, version });
+        // and is not the iOS app, as the iOS one is not Android
+        expect(gate.parseIosUserAgent(andUa(build, version))).toBeNull();
+        expect(gate.parseAndroidUserAgent(ua(build))).toBeNull();
+    });
+
+    test.each([...NOT_ANDROID, ...BROWSERS.filter((b) => b !== UA_ANDROID), ...GARBAGE].map((g) => [JSON.stringify(g)?.slice(0, 60), g]))('not the Android app, never gated: %s', (_l, u) => {
+        setAndroidMin(100);
+        expect(gate.parseAndroidUserAgent(u)).toBeNull();
+        expect(gate.isOutdatedAndroidApp(u)).toBe(false);
+        if (typeof u === 'string' || u === undefined) {
+            const w = wired(u);
+            expect(w.socket.data.androidBuild).toBeUndefined();
+            expect(w.emits('updateRequired')).toEqual([]);
+            // (a garbled iOS User-Agent is not gated by the iOS gate either)
+            expect(isGated(w)).toBe(false);
+            gameManager.removeUserSocket(w.socket.id);
+        }
+    });
+});
+
+describe('Android: MIN_ANDROID_BUILD and BAB_MIN_ANDROID_BUILD', () => {
+    const at = (b) => gate.isOutdatedAndroidApp(andUa(b));
+
+    test('nothing is gated today', () => {
+        setAndroidMin(undefined);
+        expect(gate.MIN_ANDROID_BUILD).toBe(0);
+        expect(gate.minAndroidBuild()).toBe(0);
+        expect([1, 2, 57, 58, 2147483647].map(at)).toEqual([false, false, false, false, false]);
+    });
+
+    test.each([['2', 2], [' 5 ', 5], ['005', 5], [String(gate.MIN_ANDROID_BUILD + gate.MAX_ENV_STEP), gate.MIN_ANDROID_BUILD + gate.MAX_ENV_STEP]])('%j raises it to %i: the build below is gated, that one is not', (v, min) => {
+        setAndroidMin(v);
+        expect(gate.minAndroidBuild()).toBe(min);
+        expect([min - 1, min, min + 1].map(at)).toEqual([true, false, false]);
+    });
+
+    // a typo gates nobody: letters, signs, decimals, exponents, hex, lists, and anything
+    // further above the constant than MAX_ENV_STEP (a date, a store id, an iOS style 1000)
+    test.each(['0', '-1', '-5', '+5', 'abc', '', ' ', '5x', 'x5', '5.5', '1e1', '0x10', '5,6', '5 6', 'NaN', 'Infinity', '２',
+        String(gate.MIN_ANDROID_BUILD + gate.MAX_ENV_STEP + 1), '20261201', '999999', '2147483647', '99999999999999999999'])('%j gates nobody', (v) => {
+        setAndroidMin(v);
+        expect(gate.minAndroidBuild()).toBe(gate.MIN_ANDROID_BUILD);
+        expect([1, 5, 2147483647].map(at)).toEqual([false, false, false]);
+        const w = wired(andUa(1));
+        expect(isGated(w)).toBe(false);
+        gameManager.removeUserSocket(w.socket.id);
+    });
+
+    test('read per connection', () => {
+        setAndroidMin(2);
+        const w = wired(andUa(1));
+        expect(isGated(w)).toBe(true);
+        w.handlers.get('disconnect')();
+        setAndroidMin(undefined);
+        const ok = wired(andUa(1));
+        expect(isGated(ok)).toBe(false);
+        gameManager.removeUserSocket(ok.socket.id);
+    });
+
+    test('the two gates are apart: neither env moves the other platform, and an Android build is never compared with MIN_IOS_BUILD', () => {
+        const prev = process.env.BAB_MIN_IOS_BUILD;
+        try {
+            process.env.BAB_MIN_IOS_BUILD = '90';
+            setAndroidMin(undefined);
+            for (const b of [1, 57, 58, 89]) {
+                const w = wired(andUa(b));
+                expect([b, isGated(w)]).toEqual([b, false]);
+                gameManager.removeUserSocket(w.socket.id);
+            }
+            expect(gate.minAndroidBuild()).toBe(0);
+            delete process.env.BAB_MIN_IOS_BUILD;
+            setAndroidMin(100);
+            expect(gate.minIosBuild()).toBe(gate.MIN_IOS_BUILD);
+            for (const b of [58, 60, 99]) {
+                const w = wired(ua(b));
+                expect([b, isGated(w)]).toEqual([b, false]);
+                gameManager.removeUserSocket(w.socket.id);
+            }
+        } finally {
+            if (prev === undefined) delete process.env.BAB_MIN_IOS_BUILD; else process.env.BAB_MIN_IOS_BUILD = prev;
+        }
+    });
+
+    test.each([
+        ['5', 'info', 'Upgrade gate: BAB_MIN_ANDROID_BUILD set', { env: '5', minAndroidBuild: 5 }],
+        ['abc', 'warn', 'Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', { env: 'abc', minAndroidBuild: 0 }],
+        ['20261201', 'warn', 'Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', { env: '20261201', minAndroidBuild: 0 }],
+    ])('startup says what %j does (%s)', (v, level, line, fields) => {
+        setAndroidMin(v);
+        jest.isolateModules(() => {
+            const log = require('../../utils/logger').socketLogger;
+            for (const l of ['info', 'warn', 'debug']) jest.spyOn(log, l).mockImplementation(() => {});
+            require('../upgradeGate');
+            expect(log[level]).toHaveBeenCalledWith(line, fields);
+            expect(log[level === 'info' ? 'warn' : 'info']).not.toHaveBeenCalled();
+        });
+    });
+});
+
+describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD 5, build 4)', () => {
+    const UA = andUa(4, '1.1.0');
+    beforeEach(() => setAndroidMin(5));
+    const gatedSocket = () => {
+        const w = wired(UA);
+        expect(isGated(w)).toBe(true);
+        return w;
+    };
+
+    test('the texts: Google Play, the same shape as the iOS ones', () => {
+        expect([gate.ANDROID_UPDATE_MESSAGE, gate.ANDROID_UPDATE_MESSAGE_SIGNED_OUT, gate.PLAY_STORE_URL]).toEqual([AND_MSG, AND_MSG_OUT, PLAY_URL]);
+        expect(AND_MSG.length).toBeLessThanOrEqual(90);
+        expect([MSG, MSG_OUT, gate.APP_STORE_URL]).toEqual([
+            "Update required. Please update BAB Online in the App Store. You'll stay signed in.",
+            'Update required. Please update BAB Online in the App Store.',
+            'https://apps.apple.com/app/id6759510890',
+        ]);
+    });
+
+    // Everything a client can do to a gated socket, over more than two minutes: an
+    // Android socket must get exactly what iOS 1.2.8 (57) gets, at the same
+    // moment, but for the store's text and link
+    test('the same handlers, replies and pushes as a gated iOS 1.2.8 (57), with the Google Play text and link', () => {
+        jest.useFakeTimers();
+        const run = (w) => {
+            const t0 = Date.now();
+            const out = [];
+            const flush = () => { out.push(...w.log.map((l) => ({ event: l.event, data: l.data, to: l.to === `self:${w.socket.id}`, at: l.at - t0 }))); w.log.length = 0; };
+            const on = (ev, d) => w.handlers.get(ev)?.(d);
+            jest.advanceTimersByTime(400);
+            on('signIn', { username: 'Alan', password: 'pw' });
+            on('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+            on('signUp', { username: 'Newbie', password: 'secret1' });
+            jest.advanceTimersByTime(6000);
+            on('joinMainRoom');
+            on('chatMessage', { message: '/leave' });
+            on('chatMessage', { message: 'hi' });
+            jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
+            on('draw', { num: 1 }); on('leaveLobby'); on('leaveTournament'); on('returnToTournament');
+            on('deleteAccount', { password: 'pw' }); on('changePassword', {});
+            jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
+            for (const ev of gate.TOAST_REPLIES) on(ev, {});
+            for (let i = 0; i < 50; i++) on('playCard', {});
+            jest.advanceTimersByTime(2 * gate.EMIT_WINDOW_MS);
+            const keys = [...w.handlers.keys()].sort();
+            on('disconnect');
+            jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
+            flush();
+            return { keys, out };
+        };
+        const ios = run(wired(UA_128_57));
+        const android = run(gatedSocket());
+        expect(android.keys).toEqual(ios.keys);
+        const asAndroid = (o) => JSON.parse(JSON.stringify(o).split(MSG).join(AND_MSG).split(MSG_OUT).join(AND_MSG_OUT).split(gate.APP_STORE_URL).join(PLAY_URL)
+            .replace(/"timestamp":\d+/g, '"timestamp":0'));
+        const norm = (o) => JSON.parse(JSON.stringify(o).replace(/"timestamp":\d+/g, '"timestamp":0'));
+        expect(norm(android.out)).toEqual(asAndroid(ios.out));
+        expect(android.out.length).toBeGreaterThan(50);
+        expect(new Set(android.out.map((l) => l.event))).toEqual(new Set(['signInResponse', 'signUpResponse', 'mainRoomJoined', 'updateRequired',
+            'leftGame', 'leftLobby', 'tournamentLeft', 'deleteAccountResponse', 'changePasswordResponse']));
+        // nothing of the App Store on Android, nothing of Google Play on iOS
+        expect(JSON.stringify(android.out)).not.toMatch(/App Store|apple/);
+        expect(JSON.stringify(ios.out)).not.toMatch(/Google Play|play\.google/);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('updateRequired: with the main push (2 s), then once a minute, inside the timed budget', () => {
+        jest.useFakeTimers();
+        const w = gatedSocket();
+        jest.advanceTimersByTime(1999);
+        expect(w.emits('updateRequired')).toEqual([]);
+        jest.advanceTimersByTime(1);
+        expect(w.emits('updateRequired').map((l) => l.data)).toEqual([{ message: AND_MSG_OUT, url: PLAY_URL }]);
+        w.handlers.get('restoreSession')({ username: 'Alan', sessionToken: ALAN_TOKEN });
+        const inWindow = () => w.log.filter((l) => Date.now() - l.at < gate.EMIT_WINDOW_MS).length;
+        for (let s = 0; s < 180; s++) {
+            jest.advanceTimersByTime(1000);
+            expect(inWindow()).toBeLessThanOrEqual(gate.EMIT_LIMIT - gate.REPLY_RESERVE + 1); // + the restore's reply
+        }
+        expect(w.emits('updateRequired').slice(1).map((l) => l.data)).toEqual(Array.from({ length: 2 }, () => ({ message: AND_MSG, url: PLAY_URL })));
+        w.handlers.get('disconnect')();
+    });
+
+    test('restoreSession: never answered with restoreSessionResponse; the saved session stays and its lastUsedAt moves to now', async () => {
+        const users = mockDb.current.users;
+        const old = new Date(Date.now() - 85 * 24 * 3600 * 1000);
+        await users.updateOne({ username: 'Alan' }, { $set: { sessionTokens: [{ hash: hashToken('other-device'), createdAt: old, lastUsedAt: old },
+            { hash: hashToken(ALAN_TOKEN), createdAt: old, lastUsedAt: old }] } });
+        const before = await users.findOne({ username: 'Alan' });
+        const w = gatedSocket();
+        const state = serverState();
+        await w.send('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+        await w.send('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+        expect(w.emits('restoreSessionResponse')).toEqual([]);
+        expect(w.emits('forceLogout')).toEqual([]);
+        expect(w.emits('signInResponse').map((l) => l.data)).toEqual([{ success: false, message: AND_MSG }, { success: false, message: AND_MSG }]);
+        const after = await users.findOne({ username: 'Alan' });
+        expect(Date.now() - after.sessionTokens[1].lastUsedAt.getTime()).toBeLessThan(60000);
+        expect({ ...after, sessionTokens: after.sessionTokens.map((e, i) => (i === 1 ? { ...e, lastUsedAt: old } : e)) }).toEqual(before);
+        expect(serverState()).toBe(state);
+        expect(gameManager.getOnlineUsernames()).not.toContain('Alan');
+        await w.send('disconnect');
+    });
+
+    test('a token that is not a live session: no write, and the later messages drop "stay signed in"', async () => {
+        const upd = jest.spyOn(mockDb.current.users, 'updateOne');
+        const w = gatedSocket();
+        await w.send('restoreSession', { username: 'Alan', sessionToken: 'evicted' });
+        expect(upd).not.toHaveBeenCalled();
+        await w.send('signIn', { username: 'Alan', password: 'pw' });
+        expect(w.emits('signInResponse').map((l) => l.data.message)).toEqual([AND_MSG, AND_MSG_OUT]);
+        await w.send('disconnect');
+    });
+
+    test('no other event does anything: never signed in, never online, no hello, no report, the account untouched', async () => {
+        const before = serverState();
+        const w = gatedSocket();
+        for (const [ev, d] of [['clientHello', { client: 'android', version: '1.1.0', build: '4', caps: ['avatarUrl'] }],
+            ['clientError', { kind: 'socket', message: 'x' }], ['rejoinGame', { gameId: 'g', username: 'Alan', sessionToken: ALAN_TOKEN }],
+            ['requestSnapshot', {}], ['getProfile'], ['getLeaderboard'], ['voiceOffer', {}], ['sfuSession', {}], ['adminRequest', {}]]) {
+            expect([ev, w.handlers.has(ev)]).toEqual([ev, false]);
+            await w.send(ev, d);
+        }
+        await w.send('signIn', { username: 'Alan', password: 'pw' });
+        await w.send('signUp', { username: 'Newbie', password: 'secret1' });
+        await w.send('deleteAccount', { password: 'pw' });
+        expect(await mockDb.current.users.findOne({ username: 'Newbie' })).toBeNull();
+        expect(await mockDb.current.users.findOne({ username: 'Alan' })).not.toBeNull();
+        expect(serverState()).toBe(before);
+        expect(w.socket.data.client).toBeUndefined();
+        expect(gameManager.getUserBySocketId(w.socket.id)).toBeFalsy();
+        await w.send('disconnect');
+    });
+
+    test.each(['off', 'OFF', 'false', '0', 'disabled', 'no'])('kill switch UPGRADE_GATE=%s: the real handlers run, the build is still recorded', async (v) => {
+        process.env.UPGRADE_GATE = v;
+        const w = wired(UA);
+        expect(isGated(w)).toBe(false);
+        await w.send('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+        expect(w.emits('restoreSessionResponse').map((l) => l.data.success)).toEqual([true]);
+        expect(w.socket.data.androidBuild).toBe(4);
+        gameManager.removeUserSocket(w.socket.id);
+    });
+
+    test('the log: one connect line, one gated line with the build and username, never a token', () => {
+        jest.useFakeTimers();
+        const w = gatedSocket();
+        w.handlers.get('restoreSession')({ username: 'Alan', sessionToken: ALAN_TOKEN });
+        jest.advanceTimersByTime(10000);
+        const mine = socketLogger.info.mock.calls.filter(([, d]) => d?.socketId === w.socket.id);
+        expect(mine).toEqual([
+            ['Android app connected', { socketId: w.socket.id, build: 4, version: '1.1.0' }],
+            ['Upgrade gate: outdated Android app', { socketId: w.socket.id, build: 4, username: 'Alan', savedSession: true }],
+        ]);
+        w.handlers.get('disconnect')();
+        const d = gatedSocket();
+        d.handlers.get('disconnect')();
+        expect(socketLogger.debug).toHaveBeenCalledWith('Upgrade gate: outdated Android app (dropped at once)', { socketId: d.socket.id, build: 4, username: null, savedSession: false });
+        expect(JSON.stringify(socketLogger.info.mock.calls)).not.toContain(ALAN_TOKEN);
+    });
+});
+
+describe('Android: its build is never taken for an iOS build', () => {
+    // a number that would pass every iOS rule, on an app no gate touches
+    test.each([4, 18, 58, 500])('build %i is socket.data.androidBuild; appBuild stays unset', (build) => {
+        const w = wired(andUa(build));
+        expect(isGated(w)).toBe(false);
+        expect([w.socket.data.androidBuild, w.socket.data.appBuild]).toEqual([build, undefined]);
+        expect(socketLogger.info).toHaveBeenCalledWith('Android app connected', { socketId: w.socket.id, build, version: '1.0.0' });
+        expect(socketLogger.info.mock.calls.filter(([m]) => m === 'iOS app connected')).toEqual([]);
+        gameManager.removeUserSocket(w.socket.id);
+        const i = wired(ua(60));
+        expect([i.socket.data.androidBuild, i.socket.data.appBuild]).toEqual([undefined, 60]);
+        gameManager.removeUserSocket(i.socket.id);
+    });
+
+    test('tournamentVoice.tableCapable: an Android build of 500 never counts as iOS 18 or later', () => {
+        const { tableCapable } = require('../../voice/tournamentVoice');
+        const capable = (socket) => tableCapable({ sockets: { sockets: new Map([[socket.id, socket]]) } }, socket.id);
+        const hello = { client: 'ios', version: '1', build: null, caps: ['avatarUrl', 'casualSpectators', 'playAgain'] };
+        const android = wired(andUa(500)).socket;
+        android.data.client = hello;
+        expect(capable(android)).toBe(false);
+        const ios = wired(ua(60)).socket; // the control: the same hello with an iOS build from the User-Agent
+        ios.data.client = hello;
+        expect(capable(ios)).toBe(true);
+        for (const s of [android, ios]) gameManager.removeUserSocket(s.id);
+    });
+
+    test('a client error before the hello: android with its build in androidBuild, appBuild null', async () => {
+        const w = wired(andUa(58));
+        await w.send('clientError', { kind: 'uncaughtException', message: 'boom' });
+        const metas = () => socketLogger.warn.mock.calls.filter(([m]) => m === 'Client error').map(([, d]) => d);
+        expect(metas()).toEqual([expect.objectContaining({ client: 'android', version: null, appBuild: null, androidBuild: 58 })]);
+        gameManager.removeUserSocket(w.socket.id);
+        const i = wired(ua(58));
+        await i.send('clientError', { kind: 'uncaughtException', message: 'boom' });
+        expect(metas()[1]).toMatchObject({ client: 'ios', appBuild: 58 });
+        expect(metas()[1].androidBuild).toBeUndefined();
+        gameManager.removeUserSocket(i.socket.id);
+    });
+});
+
+describe('Android: over a real Socket.IO connection', () => {
+    let httpServer;
+    let io;
+    let url;
+    const clients = []; // closed whatever a test ends with, so a failure cannot hang the run
+    const connect = (transports, u) => {
+        const c = ioClient(url, { transports, forceNew: true, reconnectionDelay: 50, reconnectionDelayMax: 100, extraHeaders: { 'User-Agent': u } });
+        clients.push(c);
+        return c;
+    };
+    afterEach(() => { for (const c of clients.splice(0)) c.close(); });
+    beforeAll(async () => {
+        httpServer = http.createServer();
+        // production's own options (server/index.js)
+        io = new Server(httpServer, require('../serverOptions').socketServerOptions({ allowedOrigins: '*' }));
+        setupSocketHandlers(io);
+        await new Promise((r) => httpServer.listen(0, '127.0.0.1', r));
+        url = `http://127.0.0.1:${httpServer.address().port}`;
+    });
+    afterAll(async () => {
+        io.close();
+        await new Promise((r) => httpServer.close(r));
+    });
+    const once = (c, ev, ms = 5000) => new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`timeout waiting for ${ev}`)), ms);
+        c.once(ev, (d) => { clearTimeout(t); resolve(d); });
+    });
+    const TRANSPORTS = [['polling only', ['polling']], ['websocket only', ['websocket']], ['polling, then the upgrade (the app\'s)', ['polling', 'websocket']]];
+
+    test.each(TRANSPORTS)('%s: the User-Agent reaches the handshake; gated, updateRequired pushed; gated again after a reconnect', async (_l, transports) => {
+        setAndroidMin(5);
+        const UA = andUa(4);
+        const c = connect(transports, UA);
+        for (let round = 0; round < 2; round++) {
+            const pushed = once(c, 'updateRequired');
+            await once(c, 'connect');
+            const s = io.sockets.sockets.get(c.id);
+            expect(s.handshake.headers['user-agent']).toBe(UA);
+            expect(s.data.androidBuild).toBe(4);
+            expect(s.data.appBuild).toBeUndefined();
+            let restored = null;
+            c.once('restoreSessionResponse', (d) => { restored = d; });
+            const reply = once(c, 'signInResponse');
+            c.emit('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+            expect(await reply).toEqual({ success: false, message: expect.stringMatching(/Google Play/) });
+            expect(await pushed).toEqual({ message: AND_MSG, url: PLAY_URL });
+            expect(s.conn.transport.name).toBe(transports[transports.length - 1]);
+            expect(s.handshake.headers['user-agent']).toBe(UA);
+            expect(restored).toBeNull();
+            c.off();
+            if (round === 0) c.io.engine.close();
+        }
+        expect(gameManager.getOnlineUsernames()).not.toContain('Alan');
+        c.close();
+    }, 20000);
+
+    test.each(TRANSPORTS)('%s: build 5 (the floor) and every build without the env are let in', async (_l, transports) => {
+        for (const [min, build] of [[5, 5], [undefined, 1]]) {
+            setAndroidMin(min);
+            const c = connect(transports, andUa(build));
+            await once(c, 'connect');
+            const reply = once(c, 'restoreSessionResponse');
+            c.emit('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+            expect((await reply).success).toBe(true);
+            gameManager.removeUserSocket(c.id);
+            c.close();
+        }
+    });
 });

@@ -134,7 +134,9 @@ that was one object may become named variants only when listed in
 payload) and why every frozen build reads the new forms (today:
 `gameLogEntry`, 2026-11-18: its `room` variant is the old sequenced line,
 `private` the unsequenced /help line; every shipped iOS build decodes
-`seq` as optional and applies a seq-less event at once). A baseline `$def` is
+`seq` as optional and applies a seq-less event at once; `updateRequired`,
+2026-12-01: `ios` is the old payload, `android` the Google Play form only a
+gated Android socket gets). A baseline `$def` is
 held the same way as a payload, recursively: it may gain optional
 properties (e.g. `tournamentChatLine.system` / `.type`, the tournament
 server notice), never lose, retype or un-require one.

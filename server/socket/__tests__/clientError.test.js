@@ -106,6 +106,17 @@ describe('payload', () => {
             { client: 'ios', version: null, appBuild: 10 },
         ]);
     });
+
+    test('an Android build from the User-Agent is its own field: never appBuild, never "ios"', async () => {
+        const bare = wiredSocket({ data: { androidBuild: 60 } });
+        await bare.send(REPORT);
+        const hello = wiredSocket({ data: { androidBuild: 60, client: { client: 'android', version: '1.0.0', build: '60', caps: [] } } });
+        await hello.send(REPORT);
+        expect(reports().map(({ client, version, appBuild, androidBuild }) => ({ client, version, appBuild, androidBuild }))).toEqual([
+            { client: 'android', version: null, appBuild: null, androidBuild: 60 },
+            { client: 'android', version: '1.0.0', appBuild: null, androidBuild: 60 },
+        ]);
+    });
 });
 
 describe('limits', () => {

@@ -27,9 +27,9 @@
  * The websocket upgrade request (Starscream) carries no User-Agent, but
  * socket.handshake keeps the polling handshake's headers for the socket's
  * life. A socket is gated only when that header parses as the iOS app with a
- * build number below MIN_IOS_BUILD; a browser, the Android app
- * ("BABOnlineAndroid/1.0.0 (build 1)": no CFNetwork), a missing or unparseable
- * header, and build 58 or later are never gated. `clientHello` cannot be the
+ * build number below MIN_IOS_BUILD (or as the Android app with one below its
+ * own gate: "Android" below); a browser, a missing or unparseable header, and
+ * iOS build 58 or later are never gated. `clientHello` cannot be the
  * signal: 1.0.0 and 1.1.0 never send it (and the gate registers no handler
  * for it, so a gated 1.2.x build's caps are never read).
  *
@@ -167,12 +167,44 @@
  * signed-out message from then on. A database error changes nothing.
  *
  * updateRequired {message, url} (2026-11-25, additive, private): to a gated
- * build 41 or later only (41 to 57 since MIN_IOS_BUILD 58; later ones when
+ * iOS build 41 or later, or a gated Android app, only (41 to 57 since MIN_IOS_BUILD 58; later ones when
  * BAB_MIN_IOS_BUILD passes them), pushed with the main push and then once a
  * minute (it counts toward the same per-socket emit limit, and the timed
  * pushes stay under it). From build 41 the app shows it as a full-screen
  * update screen with an App Store button (keeping its session), so it is told
  * on every screen, not only on sign-in. Builds 1 to 40 have no handler for it.
+ *
+ * Android (owner 2026-12-01; the app is PR #490, not in Google Play yet).
+ * Same rules: positive identification, fail open. The app's OkHttp client sets
+ *   "BABOnlineAndroid/<versionName> (build <versionCode>)"
+ * (ServerConfig.userAgent) in an application interceptor, which OkHttp runs for
+ * the polling requests and for the websocket upgrade, and engine.io keeps the
+ * request that opened the connection (Socket.request; socket.handshake.headers),
+ * so the header is there for a polling handshake (kept through the upgrade) and
+ * for a websocket-only one (both tested). That form is frozen: anything that is
+ * not exactly it, a versionCode of 0 included, is not the Android app and is
+ * never gated. Its versionCode is socket.data.androidBuild, never
+ * socket.data.appBuild (iOS only): the two count separately, so an iOS rule
+ * (tournamentVoice.iosBuild, the client error log) never reads an Android number.
+ * MIN_ANDROID_BUILD is 0: nothing is gated today. BAB_MIN_ANDROID_BUILD (env,
+ * read at each connection) raises the gate, never lowers it (minAndroidBuild).
+ * It must be a plain whole number at most MAX_ENV_STEP above the constant;
+ * anything else ('abc', '-5', '5x', '1e9', a date, 999999) is ignored and
+ * warned about at startup, so a typo gates nobody instead of everybody. (A
+ * wrong number inside that range still gates every app below it, as it must:
+ * take the variable out, or UPGRADE_GATE=off.) BAB_MIN_IOS_BUILD is parsed
+ * more loosely (parseInt, no ceiling): letters and negatives are ignored there
+ * too, but '5x' reads as 5 and a huge number does gate every iOS build.
+ * A gated Android socket is handled as a gated iOS build 41 or later ('screen'):
+ * the same replies and pushes, with the Google Play texts and url
+ * (ANDROID_UPDATE_MESSAGE, PLAY_STORE_URL). Read in the app at ffb60c66: it
+ * has handlers for updateRequired (an update box over the screen, memory only),
+ * signInResponse / signUpResponse {success:false} (the red line), mainRoomJoined
+ * (lists and chat, no navigation), leftGame / leftLobby / tournamentLeft (to the
+ * main room, then joinMainRoom) and the two Account refusals; of what a server
+ * sends on its own only restoreSessionResponse {success:false} and forceLogout
+ * clear its saved token, and the gate sends neither. It rebuilds a connection
+ * whose restore goes unanswered (5, 10, 20, then every 30 s), as iOS 50 to 57 do.
  *
  * BAB_MIN_IOS_BUILD (env, read at each connection) raises the gate without a
  * deploy (release day: the new build is live, the old ones are gated from
@@ -184,7 +216,7 @@
  * Kill switch: UPGRADE_GATE=off (also false / 0 / disabled / no), read at each
  * connection. Telemetry: one info line per gated connection (build, the
  * username it sent if any; never a token or password), plus the parsed build
- * of every iOS socket (adoption).
+ * of every iOS and Android socket (adoption).
  */
 
 'use strict';
@@ -210,7 +242,7 @@ const TOAST_MIN_BUILD = 3;
 const UPDATE_SCREEN_BUILD = 41;
 
 /**
- * What a gated build can be told on any screen: 'screen' (updateRequired),
+ * What a gated iOS build can be told on any screen (Android: always 'screen'): 'screen' (updateRequired),
  * 'toast' (serverError) or null (1.0.0 / 1.1.0: only the replies they read).
  */
 function noticeKind(build) {
@@ -241,6 +273,40 @@ if (process.env.BAB_MIN_IOS_BUILD) {
     socketLogger.info('Upgrade gate: BAB_MIN_IOS_BUILD set', { env: String(process.env.BAB_MIN_IOS_BUILD).slice(0, 16), minIosBuild: minIosBuild() });
 }
 
+/**
+ * First Android versionCode that is never gated: 0, nothing is gated (owner
+ * 2026-12-01). Raise it only once the build that becomes the floor is live in
+ * Google Play.
+ */
+const MIN_ANDROID_BUILD = 0;
+/** How far above MIN_ANDROID_BUILD the env may go; a higher value is taken for a typo. */
+const MAX_ENV_STEP = 100;
+
+/**
+ * BAB_MIN_ANDROID_BUILD as a number, or null when unset or not usable: not a
+ * plain whole number, or more than MAX_ENV_STEP above the constant.
+ */
+function androidEnvBuild() {
+    const raw = process.env.BAB_MIN_ANDROID_BUILD;
+    if (typeof raw !== 'string' || !/^\s*\d{1,9}\s*$/.test(raw)) return null;
+    const n = Number(raw);
+    return n <= MIN_ANDROID_BUILD + MAX_ENV_STEP ? n : null;
+}
+
+/**
+ * The Android gate in force: MIN_ANDROID_BUILD, or BAB_MIN_ANDROID_BUILD when
+ * that is higher (the env can only raise the gate, and a value androidEnvBuild
+ * refuses changes nothing). Read per connection.
+ */
+function minAndroidBuild() {
+    return Math.max(MIN_ANDROID_BUILD, androidEnvBuild() ?? 0);
+}
+if (process.env.BAB_MIN_ANDROID_BUILD) {
+    const fields = { env: String(process.env.BAB_MIN_ANDROID_BUILD).slice(0, 16), minAndroidBuild: minAndroidBuild() };
+    if (androidEnvBuild() === null) socketLogger.warn('Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', fields);
+    else socketLogger.info('Upgrade gate: BAB_MIN_ANDROID_BUILD set', fields);
+}
+
 /** updateRequired.url: the App Store page (client/src/boot/deviceGate.js APP_STORE_URL). */
 const APP_STORE_URL = 'https://apps.apple.com/app/id6759510890';
 
@@ -249,6 +315,18 @@ const APP_STORE_URL = 'https://apps.apple.com/app/id6759510890';
 const UPDATE_MESSAGE = "Update required. Please update BAB Online in the App Store. You'll stay signed in.";
 /** For a socket that sent no restoreSession (no saved session to keep). */
 const UPDATE_MESSAGE_SIGNED_OUT = 'Update required. Please update BAB Online in the App Store.';
+/**
+ * The same for the Android app. The Google Play listing does not exist yet
+ * (2026-12-01): the link is the one its applicationId will have.
+ */
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.babonline.android';
+const ANDROID_UPDATE_MESSAGE = "Update required. Please update BAB Online in Google Play. You'll stay signed in.";
+const ANDROID_UPDATE_MESSAGE_SIGNED_OUT = 'Update required. Please update BAB Online in Google Play.';
+/** What a gated app is told, by its platform. */
+const APPS = Object.freeze({
+    ios: { label: 'iOS', url: APP_STORE_URL, signedIn: UPDATE_MESSAGE, signedOut: UPDATE_MESSAGE_SIGNED_OUT },
+    android: { label: 'Android', url: PLAY_STORE_URL, signedIn: ANDROID_UPDATE_MESSAGE, signedOut: ANDROID_UPDATE_MESSAGE_SIGNED_OUT },
+});
 const SENDER = 'BAB Online';
 
 // Unsolicited signInResponse pushes after connect (ms). Not game pacing: the
@@ -289,6 +367,24 @@ function parseIosUserAgent(ua) {
     return { client: 'ios', build };
 }
 
+// "BABOnlineAndroid/<versionName> (build <versionCode>)" and nothing else: a
+// positive versionCode, no leading zero (Play's highest is 2100000000)
+const ANDROID_UA = /^BABOnlineAndroid\/([\w.+-]{1,32}) \(build ([1-9]\d{0,9})\)$/;
+const ANDROID_BUILD_MAX = 2147483647; // versionCode is an int
+
+/**
+ * Parse the Android app's User-Agent.
+ * @returns {{client: 'android', build: number, version: string} | null} null for anything else
+ */
+function parseAndroidUserAgent(ua) {
+    if (typeof ua !== 'string' || ua.length === 0 || ua.length > UA_MAX) return null;
+    const m = ANDROID_UA.exec(ua);
+    if (!m) return null;
+    const build = Number(m[2]);
+    if (build > ANDROID_BUILD_MAX) return null;
+    return { client: 'android', build, version: m[1] };
+}
+
 /** The handshake's User-Agent, or undefined (never throws). */
 function handshakeUserAgent(socket) {
     try {
@@ -306,20 +402,38 @@ function isOutdatedIosApp(ua) {
     return app !== null && app.build < minIosBuild();
 }
 
+/** Is this an outdated Android app? Positive identification only. */
+function isOutdatedAndroidApp(ua) {
+    const app = parseAndroidUserAgent(ua);
+    return app !== null && app.build < minAndroidBuild();
+}
+
+/** Below its own platform's gate? (`app`: either parser's result) */
+function outdated(app) {
+    return app.build < (app.client === 'android' ? minAndroidBuild() : minIosBuild());
+}
+
 const str = (v, max = 64) => (typeof v === 'string' ? v.slice(0, max) : null);
 
 /**
  * Called first for every connection (setupSocketHandlers). Records the
- * parsed iOS build on socket.data.appBuild; gates the socket when it is the
- * old build and the gate is on.
+ * parsed iOS build on socket.data.appBuild, the Android one on
+ * socket.data.androidBuild (never in each other's place); gates the socket
+ * when it is an old build and the gate is on.
  * @returns {boolean} true when the socket is gated (register nothing else)
  */
 function gate(socket) {
     const ua = handshakeUserAgent(socket);
-    const app = parseIosUserAgent(ua);
-    if (app && socket.data) socket.data.appBuild = app.build;
-    if (app) socketLogger.info('iOS app connected', { socketId: socket.id, build: app.build });
-    if (!app || app.build >= minIosBuild()) return false;
+    const app = parseIosUserAgent(ua) || parseAndroidUserAgent(ua);
+    if (!app) return false;
+    if (app.client === 'android') {
+        if (socket.data) socket.data.androidBuild = app.build;
+        socketLogger.info('Android app connected', { socketId: socket.id, build: app.build, version: app.version });
+    } else {
+        if (socket.data) socket.data.appBuild = app.build;
+        socketLogger.info('iOS app connected', { socketId: socket.id, build: app.build });
+    }
+    if (!outdated(app)) return false;
     if (!gateEnabled()) return false;
     if (typeof socket.on !== 'function' || typeof socket.emit !== 'function') return false;
     attach(socket, app);
@@ -327,6 +441,7 @@ function gate(socket) {
 }
 
 function attach(socket, app) {
+    const texts = APPS[app.client];
     const st = {
         username: null, restored: false, sessionValid: null, refreshTried: false,
         logged: false, emits: [], timers: [], interval: null, connected: true,
@@ -341,7 +456,7 @@ function attach(socket, app) {
         if (payload === undefined) socket.emit(event); else socket.emit(event, payload);
     };
     // "You'll stay signed in" only while the saved session is (or may be) valid
-    const message = () => (st.restored && st.sessionValid !== false ? UPDATE_MESSAGE : UPDATE_MESSAGE_SIGNED_OUT);
+    const message = () => (st.restored && st.sessionValid !== false ? texts.signedIn : texts.signedOut);
     const note = (data) => {
         const u = str(data?.username);
         if (u) st.username = u;
@@ -353,27 +468,27 @@ function attach(socket, app) {
         if (st.logged) return;
         st.logged = true;
         const fields = { socketId: socket.id, build: app.build, username: st.username, savedSession: st.restored };
-        if (quiet && !st.username) socketLogger.debug('Upgrade gate: outdated iOS app (dropped at once)', fields);
-        else socketLogger.info('Upgrade gate: outdated iOS app', fields);
+        if (quiet && !st.username) socketLogger.debug(`Upgrade gate: outdated ${texts.label} app (dropped at once)`, fields);
+        else socketLogger.info(`Upgrade gate: outdated ${texts.label} app`, fields);
     };
 
     function sendUpdateMessage(reserve = 0) {
         send('signInResponse', { success: false, message: message() }, reserve);
     }
-    // The notice this build shows on any screen: build 41 and later the
-    // full-screen update screen (updateRequired), builds 3 to 40 a toast
+    // The notice this build shows on any screen: iOS 41 and later and every
+    // Android build the full-screen update screen (updateRequired), iOS 3 to 40 a toast
     // (serverError), 1.0.0 / 1.1.0 nothing. Timed: with the main push, then
     // once a minute (every UPDATE_EVERY-th repeat), so the timed pushes stay
     // within EMIT_LIMIT - REPLY_RESERVE in any window (13 signInResponse /
     // mainRoomJoined + 1 in the first minute); as a reply, from the budget
     // every reply shares
-    const kind = noticeKind(app.build);
+    const kind = app.client === 'android' ? 'screen' : noticeKind(app.build);
     function sendNotice(reserve = 0) {
         if (kind === 'screen') sendUpdateRequired(reserve);
         else if (kind === 'toast') sendToast(reserve);
     }
     function sendUpdateRequired(reserve) {
-        send('updateRequired', { message: message(), url: APP_STORE_URL }, reserve);
+        send('updateRequired', { message: message(), url: texts.url }, reserve);
     }
     // code 'rejected' and handler null: no screen claims it and no table
     // resyncs for it (see the header), so it is only the toast
@@ -515,6 +630,14 @@ module.exports = {
     UPDATE_EVERY,
     parseIosUserAgent,
     isOutdatedIosApp,
+    MIN_ANDROID_BUILD,
+    MAX_ENV_STEP,
+    minAndroidBuild,
+    PLAY_STORE_URL,
+    ANDROID_UPDATE_MESSAGE,
+    ANDROID_UPDATE_MESSAGE_SIGNED_OUT,
+    parseAndroidUserAgent,
+    isOutdatedAndroidApp,
     gateEnabled,
     gate,
 };

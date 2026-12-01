@@ -99,6 +99,10 @@ function maxRoom(env = process.env) {
 const UPDATE_LINES = {
     ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
     web: 'Reload this page to use voice in this tournament lobby.',
+    // No Android build sends sfuVoice (PR #490 leaves it out of CLIENT_CAPS), so
+    // the newest app gets this line too: an update would not help. Once one
+    // does, this becomes "Update BAB Online in Google Play to use voice in ..."
+    android: 'Voice in this tournament lobby is not on Android yet.',
 };
 const UPDATE_LINE_OTHER = 'Update the app to use voice in this tournament lobby.';
 
@@ -159,7 +163,7 @@ function tableCapable(io, sid) {
     return client.client === 'ios' && iosBuild(socket) >= MUTED_START_IOS_BUILD;
 }
 
-/** The iOS build number the socket reported (clientHello's build, else the User-Agent's), or NaN. */
+/** The iOS build number the socket reported (clientHello's build, else the User-Agent's: appBuild, which an Android app never sets), or NaN. */
 function iosBuild(socket) {
     const hello = Number.parseInt(socket.data?.client?.build, 10);
     if (Number.isFinite(hello)) return hello;
@@ -318,7 +322,7 @@ function onLobbyScreen(io, t, sid) {
  * A member without the cap sfuVoice entered `t`'s SFU room, where it gets no
  * voice: one private system line says what to do (a web tab from before the
  * cap: a reload; iOS 41 to 57, upgrade-gated since MIN_IOS_BUILD 58: the App
- * Store; anything else: an update).
+ * Store; Android: not there yet; anything else: an update).
  * Once per user per tournament per process (`voiceRoom.updateNoted`, by
  * username, never saved), so a reconnect, a return or a relist does not
  * repeat it. Like cutForABuck.legacyLines it is never stored: the shared
