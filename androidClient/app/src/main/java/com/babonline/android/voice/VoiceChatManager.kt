@@ -54,7 +54,7 @@ class VoiceChatManager(
     private val onVoiceDuckChanged: (Boolean) -> Unit = {},
     private val requestMicPermission: () -> Boolean,
     private val onReportError: (kind: String, message: String) -> Unit = { _, _ -> },
-) : SfuVoiceOwner {
+) : SfuVoiceOwner, VoiceController {
     private data class PeerEntry(
         var socketId: String,
         var username: String,
@@ -81,12 +81,24 @@ class VoiceChatManager(
     )
 
     private var hasAudioFocus: Boolean = true
+    private var permanentFocusLost: Boolean = false
+    private var awaitingTournamentRoomSignal: Boolean = false
     private val audioRouter = AndroidAudioRouter(
         context = context,
-        onFocusChanged = { focus ->
+        onFocusChanged = { focus, permanentLoss ->
             scope.launch {
                 hasAudioFocus = focus
+                if (!focus && permanentLoss) {
+                    permanentFocusLost = true
+                    // Reflect permanent focus loss immediately: mute mic so UI never shows a live mic while silent (r3-voice-loss-mic-looks-live).
+                    isSelfMuted = true
+                    selfLastSpeakingAtMs = 0L
+                    runCatching { localAudioTrack?.setEnabled(false) }
+                } else if (focus) {
+                    permanentFocusLost = false
+                }
                 applyOutputSuppression()
+                publishUi()
             }
         },
         onRouteError = { msg -> onReportError("voiceRoute", msg) },
@@ -104,7 +116,7 @@ class VoiceChatManager(
 
     private var wanted: Boolean = false
     private var isActive: Boolean = false
-    val hasActiveSession: Boolean get() = isActive
+    override val hasActiveSession: Boolean get() = isActive
     private var isInitializing: Boolean = false
     private var startGeneration: Int = 0
     private var isSelfMuted: Boolean = true
@@ -115,7 +127,7 @@ class VoiceChatManager(
     private var unmuteAfterPrompt: Boolean = false
     private var isBackgrounded: Boolean = false
 
-    var casualVoiceGameId: String? = null
+    override var casualVoiceGameId: String? = null
     private val tournamentPeers = mutableMapOf<String, String>() // socketId -> username
 
     private val peers = linkedMapOf<String, PeerEntry>()
@@ -191,12 +203,27 @@ class VoiceChatManager(
         if (isBackgrounded) return
         val granted = audioRouter.claim()
         hasAudioFocus = granted
+        if (granted) permanentFocusLost = false
         applyOutputSuppression()
+        publishUi()
     }
 
     private fun releaseAudioFocus() {
         audioRouter.release()
         hasAudioFocus = true
+        permanentFocusLost = false
+    }
+
+    fun resumeAudioFocus() {
+        if (isBackgrounded) return
+        if (peers.values.any { it.pc != null } || sfu.holdsSession) {
+            claimAudioFocus()
+        } else {
+            hasAudioFocus = true
+            permanentFocusLost = false
+            applyOutputSuppression()
+            publishUi()
+        }
     }
 
     override fun sfuPeerConnectionOpened() {
@@ -250,21 +277,28 @@ class VoiceChatManager(
         publishUi()
     }
 
-    fun onSfuRoster(obj: JSONObject) {
-        val roster = SfuRoster.from(obj) ?: return
+    override fun onTournamentVoiceStatusMeshOrGone(reason: String) {
+        awaitingTournamentRoomSignal = false
+        sfu.meshOrGone(reason)
+        publishUi()
+    }
+
+    override fun onSfuRoster(payload: JSONObject) {
+        awaitingTournamentRoomSignal = false
+        val roster = SfuRoster.from(payload) ?: return
         sfu.applyRoster(roster)
     }
 
-    fun onSfuMember(obj: JSONObject) {
-        val ev = SfuMemberEvent.from(obj) ?: return
+    override fun onSfuMember(payload: JSONObject) {
+        val ev = SfuMemberEvent.from(payload) ?: return
         sfu.applyMember(ev)
     }
 
-    fun onSfuReply(obj: JSONObject) {
-        sfu.handleReply(obj)
+    override fun onSfuReply(payload: JSONObject) {
+        sfu.handleReply(payload)
     }
 
-    fun onSocketConnectedChanged(connected: Boolean) {
+    override fun onSocketConnectedChanged(connected: Boolean) {
         sfu.socketChanged(connected)
     }
 
@@ -289,13 +323,14 @@ class VoiceChatManager(
         }.getOrNull()
     }
 
-    fun setWanted(want: Boolean, hasCompany: Boolean?) {
-        wanted = want
-        if (!want) {
+    override fun setWanted(wanted: Boolean, hasCompany: Boolean?) {
+        this.wanted = wanted
+        if (!wanted) {
             shutdown()
             return
         }
         updateCompany(hasCompany)
+        publishUi()
     }
 
     fun updateCompany(hasCompany: Boolean?) {
@@ -321,8 +356,9 @@ class VoiceChatManager(
         }
     }
 
-    fun ensureStarted() {
+    override fun ensureStarted() {
         wanted = true
+        awaitingTournamentRoomSignal = false
         graceJob?.cancel()
         graceJob = null
         if (!isActive && !isInitializing) {
@@ -386,9 +422,10 @@ class VoiceChatManager(
         }
     }
 
-    fun onVoicePeerList(peerPairs: List<Pair<String, String>>, isTournamentLobby: Boolean = false) {
+    override fun onVoicePeerList(peers: List<Pair<String, String>>, isTournamentLobby: Boolean) {
+        awaitingTournamentRoomSignal = false
         sfu.meshOrGone("voicePeerList")
-        for ((sid, uname) in peerPairs) {
+        for ((sid, uname) in peers) {
             if (isTournamentLobby) tournamentPeers[sid] = uname
             if (!isActive) {
                 pendingPeers[sid] = uname
@@ -397,9 +434,11 @@ class VoiceChatManager(
                 connectToPeer(sid, uname)
             }
         }
+        publishUi()
     }
 
-    fun onVoicePeerJoined(socketId: String, username: String, isTournamentLobby: Boolean = false) {
+    override fun onVoicePeerJoined(socketId: String, username: String, isTournamentLobby: Boolean) {
+        awaitingTournamentRoomSignal = false
         sfu.meshOrGone("voicePeerJoined")
         if (isTournamentLobby) {
             tournamentPeers[socketId] = username
@@ -421,7 +460,7 @@ class VoiceChatManager(
         }
     }
 
-    fun onVoicePeerLeft(socketId: String) {
+    override fun onVoicePeerLeft(socketId: String) {
         tournamentPeers.remove(socketId)
         pendingPeers.remove(socketId)
         pendingOffers.remove(socketId)
@@ -432,7 +471,7 @@ class VoiceChatManager(
         }
     }
 
-    fun onVoiceOffer(fromSocketId: String, type: String, sdp: String, username: String?) {
+    override fun onVoiceOffer(fromSocketId: String, type: String, sdp: String, username: String?) {
         if (!isActive) {
             pendingOffers[fromSocketId] = BufferedOffer(fromSocketId, type, sdp, username)
             if (wanted && !isInitializing) {
@@ -504,7 +543,7 @@ class VoiceChatManager(
         }
     }
 
-    fun onVoiceAnswer(fromSocketId: String, type: String, sdp: String) {
+    override fun onVoiceAnswer(fromSocketId: String, type: String, sdp: String) {
         val entry = peers[fromSocketId] ?: return
         val pc = entry.pc ?: return
         val sdpType = SessionDescription.Type.fromCanonicalForm(type) ?: SessionDescription.Type.ANSWER
@@ -520,7 +559,7 @@ class VoiceChatManager(
         )
     }
 
-    fun onVoiceIceCandidate(fromSocketId: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) {
+    override fun onVoiceIceCandidate(fromSocketId: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) {
         val ice = IceCandidate(sdpMid ?: "", sdpMLineIndex ?: 0, candidate)
         val pc = peers[fromSocketId]?.pc
         if (pc != null && pc.remoteDescription != null) {
@@ -531,7 +570,7 @@ class VoiceChatManager(
         }
     }
 
-    fun onVoiceIceServers(payload: JSONObject) {
+    override fun onVoiceIceServers(payload: JSONObject) {
         iceStore.handleServerReply(payload)
     }
 
@@ -885,6 +924,11 @@ class VoiceChatManager(
     }
 
     fun toggleSelfMute() {
+        // Listen-only user who lost audio focus (e.g. music started): tapping the button reclaims focus (r3-voice-loss-mic-looks-live).
+        if (permanentFocusLost && !hasAudioFocus && micPermissionDenied) {
+            resumeAudioFocus()
+            return
+        }
         if (!isSelfMuted) {
             // Manual mute always wins (even if mic prompt is in flight)
             unmuteAfterPrompt = false
@@ -979,7 +1023,7 @@ class VoiceChatManager(
         publishUi()
     }
 
-    fun onBackgroundChanged(backgrounded: Boolean) {
+    override fun onBackgroundChanged(backgrounded: Boolean) {
         isBackgrounded = backgrounded
         if (backgrounded) {
             selfLastSpeakingAtMs = 0L
@@ -991,6 +1035,7 @@ class VoiceChatManager(
                 claimAudioFocus()
             } else {
                 hasAudioFocus = true
+                permanentFocusLost = false
                 applyOutputSuppression()
             }
         }
@@ -998,14 +1043,23 @@ class VoiceChatManager(
         publishUi()
     }
 
-    fun changeRoom(sfuTournamentId: String? = null) {
+    override fun changeRoom(sfuTournamentId: String?) {
         if (sfuTournamentId != null) {
             sfu.awaitRoster(sfuTournamentId)
+            // When sfuVoice is disabled and server runs VOICE_SFU=tournament, no mesh peers will arrive in the lobby;
+            // tear down table voice and hide the mic until tournamentVoiceStatus / voicePeerList confirms mesh lobby voice (r3-voice-sfu-room-dead-mic).
+            if ("sfuVoice" !in com.babonline.android.contract.SocketEvents.CLIENT_CAPS) {
+                awaitingTournamentRoomSignal = true
+                suspend()
+            } else {
+                awaitingTournamentRoomSignal = false
+                closeAllPeers(releaseAudio = !sfu.holdsSession)
+            }
         } else {
+            awaitingTournamentRoomSignal = false
             sfu.meshOrGone("room change")
+            closeAllPeers(releaseAudio = !sfu.holdsSession)
         }
-        // Only release audio router if no kept SFU session is still holding it.
-        closeAllPeers(releaseAudio = !sfu.holdsSession)
         tournamentPeers.clear()
         pendingPeers.clear()
         pendingOffers.clear()
@@ -1032,8 +1086,9 @@ class VoiceChatManager(
         publishUi()
     }
 
-    fun shutdown() {
+    override fun shutdown() {
         wanted = false
+        awaitingTournamentRoomSignal = false
         casualVoiceGameId = null
         tournamentPeers.clear()
         pendingPeers.clear()
@@ -1059,7 +1114,7 @@ class VoiceChatManager(
         factory = null
     }
 
-    fun forgetSessionOnSignOut() {
+    override fun forgetSessionOnSignOut() {
         sessionUnmuted = false
         savedVolumes.clear()
         savedMutes.clear()
@@ -1244,10 +1299,11 @@ class VoiceChatManager(
 
         store.updateVoice { cur ->
             cur.copy(
-                isActive = isActive || wanted,
+                isActive = isActive || (wanted && !awaitingTournamentRoomSignal),
                 isSelfMuted = isSelfMuted,
                 isListenOnly = micPermissionDenied,
                 isSelfSpeaking = selfSpeaking,
+                isFocusLost = permanentFocusLost && !hasAudioFocus,
                 peers = peerUi,
             )
         }

@@ -20,7 +20,7 @@ import android.os.Looper
  */
 class AndroidAudioRouter(
     context: Context,
-    private val onFocusChanged: (hasFocus: Boolean) -> Unit = {},
+    private val onFocusChanged: (hasFocus: Boolean, permanentLoss: Boolean) -> Unit = { _, _ -> },
     private val onRouteError: (String) -> Unit = {},
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -46,21 +46,29 @@ class AndroidAudioRouter(
             AudioManager.AUDIOFOCUS_LOSS -> {
                 // Permanent loss (e.g. user started music): release router so a future claim() re-requests focus.
                 release()
-                onFocusChanged(false)
+                onFocusChanged(false, true)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
             -> {
                 hasFocus = false
-                onFocusChanged(false)
+                // Android drops other apps' SCO links when Telecom takes RINGTONE/IN_CALL mode (r3-voice-sco-stale-flag).
+                scoStarted = false
+                onFocusChanged(false, false)
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
                 if (active) {
-                    runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+                    runCatching {
+                        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                        if (!deviceCallbackRegistered) {
+                            audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+                            deviceCallbackRegistered = true
+                        }
+                    }
                     routeToBestOutput()
                 }
-                onFocusChanged(true)
+                onFocusChanged(true, false)
             }
         }
     }
@@ -136,7 +144,8 @@ class AndroidAudioRouter(
     }
 
     private fun startScoIfNeeded() {
-        if (scoStarted) return
+        @Suppress("DEPRECATION")
+        if (scoStarted && audioManager.isBluetoothScoOn) return
         @Suppress("DEPRECATION")
         audioManager.startBluetoothSco()
         @Suppress("DEPRECATION")

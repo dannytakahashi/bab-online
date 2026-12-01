@@ -47,11 +47,13 @@ fun VoiceMuteButton(
 ) {
     val haptic = LocalHapticFeedback.current
     val bg = when {
+        voice.isFocusLost -> BabPalette.Warning.copy(alpha = 0.25f)
         voice.isListenOnly -> BabPalette.Surface2
         voice.isSelfMuted -> BabPalette.DangerSolid
         else -> BabPalette.Surface2
     }
     val ring = when {
+        voice.isFocusLost -> BabPalette.Warning
         voice.isSelfSpeaking -> BabPalette.Success
         voice.isSelfMuted && !voice.isListenOnly -> BabPalette.DangerSolid
         else -> BabPalette.LineStrong
@@ -62,6 +64,7 @@ fun VoiceMuteButton(
         else -> Icons.Default.Mic
     }
     val contentDesc = when {
+        voice.isFocusLost -> "Voice paused by another audio app. Tap to resume voice."
         voice.isListenOnly -> "Listening only (hold for voice panel)"
         voice.isSelfMuted -> "Unmute microphone (hold for voice panel)"
         else -> "Mute microphone (hold for voice panel)"
@@ -100,6 +103,7 @@ fun VoicePanelSheet(
     voice: VoiceUiState,
     onDismiss: () -> Unit,
     onToggleSelfMute: () -> Unit,
+    onResumeAudioFocus: () -> Unit = onToggleSelfMute,
     onTogglePeerMute: (String) -> Unit,
     onSetPeerVolume: (String, Float) -> Unit,
 ) {
@@ -151,6 +155,23 @@ fun VoicePanelSheet(
                         }
                     }
                     when {
+                        voice.isFocusLost -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "Voice paused because another app is playing audio.",
+                                    color = BabPalette.Warning,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onResumeAudioFocus) {
+                                    Text("Resume", color = BabPalette.Primary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                         voice.isListenOnly -> Text(
                             "No mic access — you can still listen. To talk, allow the microphone for BAB Online in Settings.",
                             color = BabPalette.TextSecondary,
