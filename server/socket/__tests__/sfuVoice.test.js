@@ -8,7 +8,7 @@
  *     entry and kept while anyone is in it
  *   - the mesh is never in an SFU room: no voicePeerList / Joined / Left or
  *     tournamentVoiceStatus there, mesh signals refused, an old client (no
- *     sfuVoice) gets nothing at all
+ *     sfuVoice) gets no voice, only one private line saying how to get it
  *   - the roster: sfuRoster on entry, sfuMember joined / session / published
  *     / unpublished / reconnecting / resumed / left, the bootId, the grace
  *     (38 s) and its expiry, resume with the session token (also after a
@@ -53,7 +53,10 @@ const { createFakeCloudflare } = require('../../testUtils/fakeCloudflare');
 const WEB = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'tournamentVoiceStatus', 'cutForABuck'];
 const KINDS = {
     sfu: { client: 'web', caps: [...WEB, 'sfuVoice'] },
-    web: { client: 'web', caps: WEB }, // today's web: no sfuVoice
+    web: { client: 'web', caps: WEB }, // a web tab from before sfuVoice
+    ios: { client: 'ios', caps: WEB }, // iOS 1.2.7 (41) to 1.2.8 (57)
+    other: { client: 'android', caps: WEB },
+    constructor: { client: 'constructor', caps: WEB }, // a client name an object lookup could trip on
 };
 const MESH = new Set(['voicePeerList', 'voicePeerJoined', 'voicePeerLeft', 'tournamentVoiceStatus']);
 const OFFER = { type: 'offer', sdp: ['v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=mid:0', 'a=sendonly', ''].join('\r\n') };
@@ -289,6 +292,173 @@ describe('the mesh is never in an SFU room', () => {
         for (const s of [a, c]) {
             for (const r of rostersTo(ctx, 0, s.id)) expect(r.members.map((m) => m.username)).not.toContain(old.username);
         }
+    });
+});
+
+// ==================== old clients are told once ====================
+
+describe('an old client in an SFU room is told once how to get voice (PR 4)', () => {
+    const LINES = {
+        ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
+        web: 'Reload this page to use voice in this tournament lobby.',
+        other: 'Update the app to use voice in this tournament lobby.',
+        constructor: 'Update the app to use voice in this tournament lobby.',
+    };
+    const ALL = new Set(Object.values(LINES));
+    /** Every note since `mark`: [target, line] (the stub io logs a socket or a room). */
+    const notes = (ctx, mark = 0) => ctx.log.slice(mark)
+        .filter((l) => l.event === 'tournamentMessage' && ALL.has(l.data.message))
+        .map((l) => [to(l), l.data.message]);
+    const join = (ctx, s) => tournamentHandlers.joinTournament(s, ctx.io, { tournamentId: ctx.t.tournamentId });
+    /** The same user on a new socket (a reload, a reconnect). */
+    function again(ctx, old, kind) {
+        const s = newUser(ctx.io, ctx.log, old.username);
+        s.data.client = { client: KINDS[kind].client, version: '1', build: null, caps: KINDS[kind].caps };
+        voice.rememberBlockList(s, []);
+        s.username = old.username;
+        return s;
+    }
+
+    test.each(['ios', 'web', 'other', 'constructor'])('%s: its line, privately, as a system line, after its tournamentJoined, never stored', async (kind) => {
+        const ctx = await tournament(['sfu', kind, 'sfu']);
+        const old = ctx.sockets[1];
+        expect(ctx.t.voiceRoom.mode).toBe('sfu');
+        expect(notes(ctx)).toEqual([[old.id, LINES[kind]]]);
+        const sent = ctx.log.filter((l) => l.event === 'tournamentMessage' && l.data.message === LINES[kind]);
+        expect(sent[0].data).toEqual({ username: 'System', message: LINES[kind], isSpectator: false, timestamp: expect.any(Number), system: true, type: 'system' });
+        const mine = ctx.log.filter((l) => to(l) === old.id).map((l) => l.event);
+        expect(mine.indexOf('tournamentMessage')).toBeGreaterThan(mine.indexOf('tournamentJoined'));
+        expect(mine.indexOf('tournamentJoined')).toBeGreaterThanOrEqual(0);
+        expect(JSON.stringify(ctx.t.messages)).not.toContain(LINES[kind]);
+        expect(JSON.stringify(ctx.t.getClientState())).not.toContain(LINES[kind]);
+    });
+
+    test('the creator too (the room is SFU from its first member), after tournamentCreated', async () => {
+        const ctx = await tournament(['ios']);
+        expect(notes(ctx)).toEqual([[ctx.sockets[0].id, LINES.ios]]);
+        const mine = ctx.log.filter((l) => to(l) === ctx.sockets[0].id).map((l) => l.event);
+        expect(mine.indexOf('tournamentMessage')).toBeGreaterThan(mine.indexOf('tournamentCreated'));
+        expect(mine.indexOf('tournamentCreated')).toBeGreaterThanOrEqual(0);
+    });
+
+    test('once per user: a relist, a return, a reconnect on a new socket, the room emptied and leaving + rejoining do not repeat it; another user is told', async () => {
+        const ctx = await tournament(['sfu', 'ios']);
+        let old = ctx.sockets[1];
+        expect(notes(ctx)).toHaveLength(1);
+        const mark = ctx.log.length;
+        await join(ctx, old); // a relist
+        tournamentHandlers.returnToTournament(old, ctx.io);
+        const before = old;
+        await kill(ctx.io, old);
+        old = again(ctx, before, 'ios');
+        await join(ctx, old); // a reconnect: a new socket of the same user
+        expect(ctx.t.voiceRoom.members.has(old.id)).toBe(true);
+        // everyone out (a round's tables) and back
+        tournamentVoice.leave(ctx.io, ctx.t, [ctx.sockets[0].id, old.id]);
+        for (const s of [old, ctx.sockets[0]]) tournamentVoice.enter(ctx.io, ctx.t, s.id);
+        expect(ctx.t.voiceRoom.mode).toBe('sfu');
+        // out of the tournament and in again
+        await tournamentHandlers.leaveTournament(old, ctx.io);
+        expect(ctx.t.voiceRoom.members.has(old.id)).toBe(false);
+        await join(ctx, old);
+        expect(ctx.t.voiceRoom.members.has(old.id)).toBe(true);
+        expect(notes(ctx, mark)).toEqual([]);
+        const late = member(ctx, `late_${seq}`, 'web');
+        await join(ctx, late);
+        expect(notes(ctx, mark)).toEqual([[late.id, LINES.web]]);
+        // another tournament tells the same user again
+        await tournamentHandlers.leaveTournament(late, ctx.io);
+        const other = await tournament(['sfu'], { io: ctx });
+        const mark2 = ctx.log.length;
+        await tournamentHandlers.joinTournament(late, ctx.io, { tournamentId: other.t.tournamentId });
+        expect(notes(ctx, mark2)).toEqual([[late.id, LINES.web]]);
+    });
+
+    test('the user back with the cap (reloaded, updated) is told nothing and gets voice', async () => {
+        const ctx = await tournament(['sfu', 'web']);
+        const old = ctx.sockets[1];
+        await kill(ctx.io, old);
+        const s = again(ctx, old, 'sfu');
+        const mark = ctx.log.length;
+        await join(ctx, s);
+        expect(notes(ctx, mark)).toEqual([]);
+        expect(rostersTo(ctx, mark, s.id)[0]).toMatchObject({ status: 'admitted' });
+    });
+
+    test('never to a client with the cap (also one waiting past the ceiling), a spectator, or a socket that enters no voice room', async () => {
+        setEnv({ ...fake.env(), VOICE_SFU_ROOM_MAX: '2' });
+        const ctx = await tournament(['sfu', 'sfu', 'sfu']);
+        const watcher = member(ctx, `w_${seq}`, 'ios');
+        tournamentHandlers.spectateTournament(watcher, ctx.io, { tournamentId: ctx.t.tournamentId });
+        const mute = member(ctx, `m_${seq}`, 'ios');
+        mute.data.client.caps = WEB.filter((c) => c !== 'tournamentVoice');
+        await join(ctx, mute);
+        expect(ctx.t.players.has(mute.id)).toBe(true);
+        expect(notes(ctx)).toEqual([]);
+    });
+
+    test('never in a mesh room: the flag off (app configured or not), or on without the app', async () => {
+        for (const env of [{}, { CF_SFU_APP_ID: fake.appId, CF_SFU_APP_SECRET: fake.secret }, { VOICE_SFU: 'off' }, { VOICE_SFU: 'tournament' }]) {
+            setEnv(env);
+            const ctx = await tournament(['ios', 'web', 'other', 'sfu']);
+            expect(ctx.t.voiceRoom.mode).toBe('mesh');
+            await join(ctx, ctx.sockets[1]);
+            expect(notes(ctx)).toEqual([]);
+        }
+    });
+
+    test('a mesh room stays silent when the flag turns on under it; the user is told once it is an SFU room', async () => {
+        setEnv({});
+        const ctx = await tournament(['ios', 'sfu']);
+        setEnv(fake.env());
+        await join(ctx, ctx.sockets[0]); // a relist
+        // a newcomer enters the live mesh room (it has voice there), whatever the flag says now
+        const late = member(ctx, `late_${seq}`, 'web');
+        await join(ctx, late);
+        expect(ctx.t.voiceRoom.mode).toBe('mesh');
+        expect(ctx.t.voiceRoom.members.has(late.id)).toBe(true);
+        expect(notes(ctx)).toEqual([]);
+        const all = [...ctx.sockets, late];
+        tournamentVoice.leave(ctx.io, ctx.t, all.map((s) => s.id));
+        for (const s of all) tournamentVoice.enter(ctx.io, ctx.t, s.id);
+        expect(ctx.t.voiceRoom.mode).toBe('sfu');
+        expect(notes(ctx)).toEqual([[ctx.sockets[0].id, LINES.ios], [late.id, LINES.web]]);
+    });
+
+    test('a live SFU room still tells a newcomer when the flag turns off under it (the room stays SFU: no voice for it)', async () => {
+        const ctx = await tournament(['sfu']);
+        setEnv({});
+        const late = member(ctx, `late_${seq}`, 'ios');
+        await join(ctx, late);
+        expect(ctx.t.voiceRoom.mode).toBe('sfu');
+        expect(ctx.t.voiceRoom.members.has(late.id)).toBe(true);
+        expect(notes(ctx)).toEqual([[late.id, LINES.ios]]);
+    });
+
+    test('a user first in with the cap, later on an old client, is told then (once)', async () => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const first = ctx.sockets[1];
+        expect(notes(ctx)).toEqual([]);
+        await kill(ctx.io, first);
+        let old = again(ctx, first, 'ios');
+        await join(ctx, old);
+        expect(notes(ctx)).toEqual([[old.id, LINES.ios]]);
+        const mark = ctx.log.length;
+        await kill(ctx.io, old);
+        old = again(ctx, old, 'ios');
+        await join(ctx, old);
+        expect(ctx.t.voiceRoom.members.has(old.id)).toBe(true);
+        expect(notes(ctx, mark)).toEqual([]);
+    });
+
+    test('a seated round (bots at the table) tells nobody else', async () => {
+        const ctx = await tournament(['sfu', 'ios']);
+        const mark = ctx.log.length;
+        for (const s of ctx.sockets) tournamentHandlers.tournamentReady(s, ctx.io);
+        const starting = tournamentHandlers.beginTournament(ctx.sockets[0], ctx.io);
+        await advanceUntil(() => liveTables(ctx.t).length > 0 && liveTables(ctx.t).every((g) => [Phase.BIDDING, Phase.PLAYING].includes(g.stage)), 100, 120000);
+        await starting;
+        expect(notes(ctx, mark)).toEqual([]);
     });
 });
 

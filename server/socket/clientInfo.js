@@ -109,7 +109,9 @@ const { socketLogger } = require('../utils/logger');
  *                     (VOICE_SFU=tournament) only such a member gets voice
  *                     (sfuRoster / sfuMember, the sfu* requests); without
  *                     it a member there gets no voice and never a mesh peer
- *                     (server/voice/sfu/sfuRoom.js). No client sends it yet
+ *                     (server/voice/sfu/sfuRoom.js) and is told once how to
+ *                     get it (tournamentVoice.noteOldClient). The web sends
+ *                     it, and iOS from build 58
  *   rotatePartners    the client shows the game lobby's "Rotate partners"
  *                     switch (2026-11-28; the web and iOS from the build
  *                     after 1.2.8 (54)): when the host role lands on a

@@ -37,7 +37,7 @@ describe('/privacy', () => {
     beforeAll(async () => { html = await page('/privacy'); });
 
     test('shows the effective date', () => {
-        expect(html).toContain('<strong>Last updated:</strong> November 25, 2026');
+        expect(html).toContain('<strong>Last updated:</strong> December 1, 2026');
     });
 
     test('says the /help counts are kept with the game and in its record (server/socket/assistHandlers.js, buildGameEndRecord)', () => {
@@ -87,6 +87,20 @@ describe('/privacy', () => {
         expect(html).toContain('the people in that voice chat can see your IP address');
         expect(html).toContain('In casual games, people watching can listen and, if allowed, talk.');
         expect(html).not.toContain('the players you talk with can see your IP address');
+    });
+
+    test('says how a tournament lobby\'s voice travels, true with VOICE_SFU off, on or fallen back (server/voice/sfu/)', () => {
+        // Direct at tables and in game lobbies, in every mode
+        expect(html).toContain('we never record it. At a table or in a game lobby, audio is encrypted and goes directly, over WebRTC, between the devices');
+        expect(html).toContain('the encrypted audio is relayed through Cloudflare, which sees the IP addresses involved but cannot listen to the audio.');
+        // A tournament's lobby: the mesh, or the Cloudflare SFU
+        expect(html).toContain('<strong>Voice in a tournament\'s lobby</strong> either works the same way, directly between the devices of the people in that lobby, or goes through Cloudflare\'s servers, which receive it from you and pass it on to the others there.');
+        expect(html).toContain('it is encrypted on the way to and from Cloudflare but not end to end, so Cloudflare could technically access it.');
+        expect(html).toContain('The other people there do not see your IP address through it, but Cloudflare does. We never record it either way.');
+        // a table's voice may still be relayed (TURN), so never "always direct"
+        expect(html).toContain('At a tournament\'s tables, voice works as at any other table, as described above.');
+        expect(html).not.toContain('always direct');
+        expect(html).toContain('<strong>Cloudflare</strong> provides the voice relay and its STUN server, and voice in a tournament\'s lobby may go through its servers (see Chat and Voice).');
     });
 
     test('says what a game in progress keeps, and for how long (deploy survival: liveGames / liveTournaments)', () => {
@@ -142,6 +156,8 @@ describe('/support', () => {
         expect(html).not.toMatch(/We only collect your username, a hashed password, and game statistics/);
         // Harmonized with the policy's "Games in progress"
         expect(html).toContain('While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, for a tournament\'s final standings; within a day at most). Main room and game lobby chat is not saved (a tournament\'s chat is, from when it is created), and voice chat goes directly');
+        // Voice: direct, but a tournament's lobby may use the Cloudflare SFU
+        expect(html).toContain('voice chat goes directly between the people in a game\'s voice chat and is never recorded (when needed, Cloudflare relays the encrypted audio and cannot listen to it). Voice in a tournament\'s lobby may instead go through Cloudflare\'s servers, which could technically access it and which see your IP address; we never record that either.');
         // A tournament is saved from creation, its lobby chat included
         expect(html).not.toContain('Main room and lobby chat is not saved');
         expect(html).not.toContain('Chat is not saved');

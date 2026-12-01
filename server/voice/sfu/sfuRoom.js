@@ -9,7 +9,8 @@
  * members whose client sent the clientHello cap `sfuVoice` (recorded at
  * entry: `member.sfu`); a member without it is in the room but gets no voice
  * there at all (never a mesh peer list: an old client cannot be bridged into
- * an SFU room; PR 4 adds its "update to use voice" note).
+ * an SFU room; it is told once, privately, how to get voice:
+ * tournamentVoice.noteOldClient).
  *
  * This module keeps, per username (a member's sockets change, its media
  * session at Cloudflare does not), `t.voiceRoom.sfu.entries`:
