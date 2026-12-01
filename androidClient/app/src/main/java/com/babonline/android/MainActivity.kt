@@ -19,11 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.lifecycle.lifecycleScope
-import com.babonline.android.contract.SocketEvents
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
 import com.babonline.android.platform.AvatarHelper
@@ -56,9 +51,9 @@ import com.babonline.android.voice.VoiceChatManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private val app: BabApplication get() = application as BabApplication
     private lateinit var store: BabAppStore
     private lateinit var credentials: CredentialStore
     private lateinit var sound: SoundManager
@@ -72,10 +67,10 @@ class MainActivity : ComponentActivity() {
 
     private val photoPickerLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            lifecycleScope.launch {
+            app.appScope.launch {
                 store.updateProfile { it.copy(picSaving = true, picNotice = "Processing photo…") }
                 val dataUrl = withContext(Dispatchers.Default) {
-                    AvatarHelper.encodeCustomProfilePic(this@MainActivity, uri)
+                    AvatarHelper.encodeCustomProfilePic(applicationContext, uri)
                 }
                 if (dataUrl != null) {
                     socketService.uploadCustomAvatar(dataUrl)
@@ -94,106 +89,27 @@ class MainActivity : ComponentActivity() {
         )
 
         // Debug serverURL launch extra (e.g. `adb shell am start ... --es serverURL http://10.0.2.2:3000`)
+        var urlChanged = false
         if (BuildConfig.DEBUG) {
             intent?.getStringExtra("serverURL")?.takeIf { it.isNotBlank() }?.let {
-                ServerConfig.overrideUrl = it
+                if (ServerConfig.overrideUrl != it) {
+                    ServerConfig.overrideUrl = it
+                    urlChanged = true
+                }
             }
         }
         val skipSplash = BuildConfig.DEBUG && intent?.getBooleanExtra("skipSplash", false) == true
 
-        store = BabAppStore()
-        credentials = CredentialStore(applicationContext)
-        sound = SoundManager(applicationContext).apply {
-            enabled = credentials.loadSoundEnabled()
-            volume = credentials.loadSoundVolume()
+        store = app.store
+        credentials = app.credentials
+        sound = app.sound
+        haptics = app.haptics
+        socketService = app.socketService
+        voiceManager = app.voiceManager
+        app.micPermissionRequester = {
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
-        haptics = HapticManager(applicationContext).apply {
-            vibrateOnTurn = credentials.loadVibrateOnTurn()
-        }
-        store.updateSoundPrefs {
-            it.copy(
-                soundEnabled = sound.enabled,
-                volume = sound.volume,
-                vibrateOnTurn = haptics.vibrateOnTurn,
-            )
-        }
-
-        socketService = SocketService(
-            scope = lifecycleScope,
-            store = store,
-            credentials = credentials,
-            sound = sound,
-            haptics = haptics,
-        )
-
-        voiceManager = VoiceChatManager(
-            context = applicationContext,
-            scope = lifecycleScope,
-            store = store,
-            getMySocketId = { socketService.currentSocketId },
-            getMyUsername = { store.auth.value.username },
-            emitOffer = { target, type, sdp, username ->
-                socketService.emit(
-                    SocketEvents.Client.VOICE_OFFER,
-                    JSONObject().apply {
-                        put("targetSocketId", target)
-                        put("offer", JSONObject().put("type", type).put("sdp", sdp))
-                        if (username != null) put("username", username)
-                    },
-                )
-            },
-            emitAnswer = { target, type, sdp ->
-                socketService.emit(
-                    SocketEvents.Client.VOICE_ANSWER,
-                    JSONObject().apply {
-                        put("targetSocketId", target)
-                        put("answer", JSONObject().put("type", type).put("sdp", sdp))
-                    },
-                )
-            },
-            emitIceCandidate = { target, candidate, sdpMid, sdpMLineIndex ->
-                socketService.emit(
-                    SocketEvents.Client.VOICE_ICE_CANDIDATE,
-                    JSONObject().apply {
-                        put("targetSocketId", target)
-                        put(
-                            "candidate",
-                            JSONObject().apply {
-                                put("candidate", candidate)
-                                if (sdpMid != null) put("sdpMid", sdpMid)
-                                if (sdpMLineIndex != null) put("sdpMLineIndex", sdpMLineIndex)
-                            },
-                        )
-                    },
-                )
-            },
-            emitGetIceServers = { reqId ->
-                socketService.emit(SocketEvents.Client.GET_VOICE_ICE_SERVERS, JSONObject().put("requestId", reqId))
-            },
-            emitSfu = { event, payload ->
-                socketService.emit(event, payload)
-            },
-            onVoiceDuckChanged = { ducked ->
-                sound.setVoiceDucking(ducked)
-            },
-            requestMicPermission = {
-                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            },
-        )
-        socketService.voice = voiceManager
-        socketService.errorReporter.installUncaughtHandler()
-        socketService.connect()
-
-        // Process lifecycle observer for keep-alive & foreground probing
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) {
-                socketService.onEnterForeground()
-            }
-
-            override fun onStop(owner: LifecycleOwner) {
-                socketService.onEnterBackground()
-            }
-        })
+        app.ensureConnected(forceNewServerUrl = urlChanged)
 
         val savedUsername = credentials.loadSavedUsername().orEmpty()
 
@@ -221,10 +137,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        app.micPermissionRequester = null
         super.onDestroy()
-        voiceManager.shutdown()
-        socketService.disconnect()
-        sound.release()
     }
 }
 
@@ -267,10 +181,25 @@ private fun BabAppRoot(
     var reportTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var blockTarget by remember { mutableStateOf<String?>(null) }
 
-    // Prewarm procedural 4-color card deck off main thread once entering a game/lobby
-    LaunchedEffect(screen) {
+    // Prewarm procedural 4-color card deck off main thread once entering a game/lobby;
+    // dismiss modal sheets whenever entering GAME or signing out (e.g., Delete Account / forceLogout).
+    LaunchedEffect(screen, auth.isSignedIn) {
         if (screen == AppScreen.GAME_LOBBY || screen == AppScreen.TOURNAMENT_LOBBY || screen == AppScreen.GAME) {
             CardBitmapCache.prewarmAll()
+        }
+        if (screen == AppScreen.GAME || !auth.isSignedIn) {
+            statsSheetOpen = false
+            playersSheetOpen = false
+            settingsSheetOpen = false
+            if (gameHistorySheetOpen) {
+                gameHistorySheetOpen = false
+                store.gameHistory.close()
+            }
+            if (!auth.isSignedIn) {
+                voicePanelOpen = false
+                reportTarget = null
+                blockTarget = null
+            }
         }
     }
 

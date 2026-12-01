@@ -19,6 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,20 +81,38 @@ fun GameScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BabPalette.FeltEdge)) {
+        val density = LocalDensity.current
+        val layoutDir = LocalLayoutDirection.current
         val totalWidthDp = maxWidth.value
         val totalHeightDp = maxHeight.value
-        val dockLog = (totalWidthDp - 320f) >= 560f
+        val dockLog = TableLayoutSolver.shouldDockLog(totalWidthDp, totalHeightDp)
         val tableWidthDp = if (dockLog) totalWidthDp - 320f else totalWidthDp
+
+        var measuredScoreBarHeightDp by remember { mutableFloatStateOf(0f) }
+        val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
+        val navBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
+        val cutoutLeftDp = with(density) { WindowInsets.displayCutout.getLeft(density, layoutDir).toDp().value }
+        val cutoutRightDp = with(density) { WindowInsets.displayCutout.getRight(density, layoutDir).toDp().value }
+        val navLeftDp = with(density) { WindowInsets.navigationBars.getLeft(density, layoutDir).toDp().value }
+        val navRightDp = with(density) { WindowInsets.navigationBars.getRight(density, layoutDir).toDp().value }
+        val leftSafeDp = maxOf(cutoutLeftDp, navLeftDp)
+        val rightSafeDp = maxOf(cutoutRightDp, navRightDp)
+        val effectiveScoreBarDp = if (measuredScoreBarHeightDp > 0f) measuredScoreBarHeightDp else (statusTopDp + 72f)
 
         LaunchedEffect(logDrawerOpen, dockLog) {
             onLogOpenChanged(logDrawerOpen || dockLog)
         }
 
-        val layout = remember(tableWidthDp, totalHeightDp, table.mode) {
+        val layout = remember(tableWidthDp, totalHeightDp, table.mode, effectiveScoreBarDp, statusTopDp, navBottomDp, leftSafeDp, rightSafeDp) {
             TableLayoutSolver.compute(
                 paneWidthDp = tableWidthDp,
                 paneHeightDp = totalHeightDp,
                 mode = table.mode,
+                scoreBarHeightDp = effectiveScoreBarDp,
+                topInsetDp = statusTopDp,
+                bottomInsetDp = navBottomDp,
+                leftInsetDp = leftSafeDp,
+                rightInsetDp = rightSafeDp,
             )
         }
 
@@ -109,18 +130,23 @@ fun GameScreen(
                         if (table.isPureSpectator && table.tournamentId == null) {
                             onWatchHand(pos)
                         } else {
-                            table.seats[pos]?.let { s -> if (!s.isBot) onInspectUser(s.username) }
+                            table.seats[pos]?.let { s -> onInspectUser(s.ownerName) }
                         }
                     },
                     onEffectDone = onEffectDone,
                     onBubbleExpired = onBubbleExpired,
                 )
 
-                // 2. Top Score Bar
+                // 2. Top Score Bar (measured dynamically so top seat and corner chrome never overlap)
                 ScoreBar(
                     table = table,
                     onOpenScorecard = { scorecardOpen = true },
-                    modifier = Modifier.align(Alignment.TopCenter).zIndex(300f),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .onSizeChanged { size ->
+                            measuredScoreBarHeightDp = with(density) { size.height.toDp().value }
+                        }
+                        .zIndex(300f),
                 )
 
                 // 3. Top-left Exit pill + Spectator badge + Last Trick preview
@@ -129,31 +155,33 @@ fun GameScreen(
                 LaunchedEffect(table.handNo, table.phase) {
                     if (table.phase != GamePhase.PLAYING) showLastTrick = false
                 }
+                val chromeTopDp = (effectiveScoreBarDp + 8f).dp
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .statusBarsPadding()
-                        .padding(top = 80.dp, start = 10.dp)
+                        .padding(top = chromeTopDp, start = (leftSafeDp + 10f).dp)
                         .zIndex(310f),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            onClick = { leaveDialogOpen = true },
-                            color = BabPalette.Surface1.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(BabRadius.pill),
-                            border = BorderStroke(1.dp, BabPalette.LineStrong),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        if (table.phase != GamePhase.ENDED) {
+                            Surface(
+                                onClick = { leaveDialogOpen = true },
+                                color = BabPalette.Surface1.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(BabRadius.pill),
+                                border = BorderStroke(1.dp, BabPalette.LineStrong),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
-                                Text("Exit", color = BabPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
+                                    Text("Exit", color = BabPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
 
@@ -196,8 +224,7 @@ fun GameScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 80.dp, end = 10.dp)
+                        .padding(top = chromeTopDp, end = (rightSafeDp + 10f).dp)
                         .zIndex(310f),
                 ) {
                     if (!dockLog) {
@@ -303,12 +330,17 @@ fun GameScreen(
                     onDismissIdleOffer = onDismissIdleOffer,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 132.dp)
+                        .padding(top = (effectiveScoreBarDp + 56f).dp)
                         .zIndex(330f),
                 )
 
                 // 7. Assist & Tutorial floating cards
+                val assistBottomPad = when {
+                    table.myTurnToBid && layout.isCompactHeight -> (layout.handCardHeight + 132f).dp
+                    table.myTurnToBid -> (layout.handCardHeight + 230f).dp
+                    layout.isCompactHeight -> (layout.handCardHeight + 36f).dp
+                    else -> (layout.handCardHeight + 56f).dp
+                }
                 AssistColumnOverlay(
                     table = table,
                     onDismissHint = onDismissHint,
@@ -316,10 +348,7 @@ fun GameScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(
-                            bottom = if (table.myTurnToBid) (layout.handCardHeight + 250f).dp
-                            else (layout.handCardHeight + 56f).dp,
-                        )
+                        .padding(top = chromeTopDp, bottom = assistBottomPad)
                         .zIndex(340f),
                 )
 
@@ -339,7 +368,10 @@ fun GameScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = (layout.handCardHeight + 16f).dp)
+                            .padding(
+                                top = chromeTopDp,
+                                bottom = (layout.handCardHeight + (if (layout.isCompactHeight) 8f else 16f)).dp,
+                            )
                             .zIndex(350f),
                     )
                 }
@@ -369,12 +401,13 @@ fun GameScreen(
                     )
                 }
 
-                // 11. Game End Overlay
+                // 11. Game End Overlay (always above chrome, score bar, banners, and pills)
                 if (table.phase == GamePhase.ENDED && table.gameEnd != null) {
                     GameEndOverlay(
                         table = table,
                         hasPlayAgainLobby = hasPlayAgainLobby,
                         onReturn = onReturnFromGameEnd,
+                        modifier = Modifier.zIndex(600f),
                     )
                 }
 
@@ -410,13 +443,14 @@ fun GameScreen(
                     }
                 }
 
-                // 13. Unreadable table error modal
+                // 13. Unreadable table error modal (always topmost over draw/bid/chrome)
                 if (table.unreadableReason != null) {
                     UnreadableTableOverlay(
                         reason = table.unreadableReason,
                         retrying = table.snapshotRetryCount in 1..2 && table.unreadableReason.startsWith("Reloading"),
                         onRetry = onRetrySnapshot,
                         onLeave = onLeaveGame,
+                        modifier = Modifier.zIndex(650f),
                     )
                 }
             }

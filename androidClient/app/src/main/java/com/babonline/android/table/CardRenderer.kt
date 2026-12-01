@@ -572,6 +572,7 @@ fun PlayingCardView(
     suggested: Boolean = false,
     cornerRadius: Dp = 8.dp,
     elevation: Dp = 4.dp,
+    contentDescriptionOverride: String? = card.spokenName,
 ) {
     val bmp = remember(card.id) { CardBitmapCache.getFace(card) }
     val shape = RoundedCornerShape(cornerRadius)
@@ -585,7 +586,7 @@ fun PlayingCardView(
     ) {
         Image(
             bitmap = bmp,
-            contentDescription = card.spokenName,
+            contentDescription = contentDescriptionOverride,
             contentScale = ContentScale.FillBounds,
             colorFilter = if (dimmed) ColorFilter.tint(BabPalette.CardDimTint, BlendMode.Modulate) else null,
             modifier = Modifier.fillMaxSize(),
@@ -600,6 +601,7 @@ fun CardBackView(
     cornerRadius: Dp = 6.dp,
     elevation: Dp = 3.dp,
     smallHint: Boolean = false,
+    decorative: Boolean = false,
 ) {
     val bmp = remember(color, smallHint) {
         CardBitmapCache.getBack(color, if (smallHint) 90 else 300)
@@ -607,7 +609,7 @@ fun CardBackView(
     val shape = RoundedCornerShape(cornerRadius)
     Image(
         bitmap = bmp,
-        contentDescription = "Face-down card",
+        contentDescription = if (decorative) null else "Face-down card",
         contentScale = ContentScale.FillBounds,
         modifier = modifier
             .shadow(elevation, shape, clip = false)

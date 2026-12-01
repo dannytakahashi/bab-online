@@ -368,7 +368,7 @@ object ScorecardLedger {
             rows = table.scorecard,
             solo = table.mode == GameMode.GYB,
             me = viewer,
-            nameOf = { pos -> table.seats[pos]?.username ?: "" },
+            nameOf = { pos -> table.seats[pos]?.ownerName ?: "" },
             current = current,
         )
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
+import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
 import com.babonline.android.store.AdminUiState
 import com.babonline.android.theme.BabPalette
@@ -31,6 +32,100 @@ import com.babonline.android.theme.BabRadius
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * Pure wire parsers for adminResponse payloads (tested in JVM unit tests).
+ */
+object AdminParsers {
+    fun buildResetLinkUrl(origin: String, token: String): String =
+        "${origin.trimEnd('/')}/reset#$token"
+
+    fun parseResetLink(resp: JSONObject, fallbackUser: String, origin: String = ServerConfig.baseUrl): AdminResetLink? {
+        if (!resp.optBoolean("ok", false)) return null
+        val token = resp.optString("token", "")
+        if (token.isEmpty()) return null
+        val uname = resp.optString("username", "").ifEmpty { fallbackUser }
+        return AdminResetLink(
+            username = uname,
+            url = buildResetLinkUrl(origin, token),
+            expiresAt = resp.optString("expiresAt", "").takeIf { it.isNotEmpty() },
+        )
+    }
+
+    fun parsePlayers(arr: JSONArray?): List<AdminPlayerRow> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val p = arr.optJSONObject(i) ?: return@mapNotNull null
+            val uname = p.optString("username", "")
+            if (uname.isEmpty()) return@mapNotNull null
+            AdminPlayerRow(
+                id = p.optString("_id", p.optString("id", uname)),
+                username = uname,
+                isAdmin = p.optBoolean("isAdmin", false),
+                isOnline = p.optBoolean("online", false),
+                mergedInto = p.optString("mergedInto", "").takeIf { it.isNotEmpty() && !p.isNull("mergedInto") },
+                renamed = p.optBoolean("renamed", false),
+                renameUnfinished = p.optString("renameUnfinished", "").takeIf { it.isNotEmpty() && !p.isNull("renameUnfinished") },
+                heldUntil = p.optString("heldUntil", "").takeIf { it.isNotEmpty() && !p.isNull("heldUntil") },
+                createdAt = p.optString("createdAt", "").takeIf { it.isNotEmpty() && !p.isNull("createdAt") },
+                lastSeenAt = p.optString("lastSeenAt", "").takeIf { it.isNotEmpty() && !p.isNull("lastSeenAt") },
+                gamesPlayed = p.optInt("gamesPlayed", 0),
+                botGamesPlayed = p.optInt("botGamesPlayed", 0),
+            )
+        }
+    }
+
+    fun parseMergePlan(resp: JSONObject): AdminMergePlan? {
+        if (!resp.optBoolean("ok", false)) return null
+        val plan = resp.optJSONObject("plan") ?: resp
+        val hash = resp.optString("planHash", plan.optString("planHash", ""))
+        val target = plan.optString("target", "")
+        if (target.isEmpty()) return null
+        fun strList(obj: JSONObject, key: String): List<String> {
+            val a = obj.optJSONArray(key) ?: return emptyList()
+            return (0 until a.length()).mapNotNull { a.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+        }
+        val sources = strList(plan, "sources")
+        val errors = strList(plan, "errors")
+        val warnings = strList(plan, "warnings")
+        val retire = strList(plan, "retire")
+        val changeCount = plan.optInt("changeCount", 0)
+        val gameRecords = plan.optJSONArray("gameRecords")?.length() ?: 0
+        val reports = plan.optJSONArray("reports")?.length() ?: 0
+        val statChanges = plan.optJSONArray("statChanges")?.length() ?: 0
+        val summary = buildList {
+            add("Keep: $target ← ${sources.joinToString(", ")}")
+            add("Changes: $changeCount ($statChanges stats, $gameRecords games, $reports reports)")
+            if (retire.isNotEmpty()) add("Retire: ${retire.joinToString(", ")}")
+        }
+        return AdminMergePlan(
+            target = target,
+            sources = sources,
+            planHash = hash,
+            summaryLines = summary,
+            errors = errors,
+            warnings = warnings,
+            retire = retire,
+            changeCount = changeCount,
+        )
+    }
+
+    fun parseDuplicateGroups(arr: JSONArray?): List<List<String>> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val group = arr.optJSONArray(i) ?: return@mapNotNull null
+            val names = (0 until group.length()).mapNotNull { j ->
+                val item = group.opt(j)
+                when (item) {
+                    is JSONObject -> item.optString("username", "").takeIf { it.isNotEmpty() }
+                    is String -> item.takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+            }
+            if (names.size >= 2) names else null
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,28 +142,20 @@ fun AdminPanelSheet(
 
     var playerFilter by remember { mutableStateOf("") }
     var reportsOpenOnly by remember { mutableStateOf(true) }
-    var mergeKeep by remember { mutableStateOf("") }
+    var mergeTarget by remember { mutableStateOf("") }
     var mergeSources by remember { mutableStateOf("") }
+    var mergeConfirmOpen by remember { mutableStateOf(false) }
+    var mergeConfirmInput by remember { mutableStateOf("") }
     var typedConfirmTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // (action, username)
     var typedInput by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<String?>(null) }
+    var renameNewName by remember { mutableStateOf("") }
+    var renameConfirmInput by remember { mutableStateOf("") }
 
     fun loadPlayers() = scope.launch {
-        val resp = socketService.adminCall("listPlayers", JSONObject().put("query", playerFilter.trim()))
+        val resp = socketService.adminCall("listPlayers", JSONObject())
         if (resp.optBoolean("ok", false)) {
-            val arr = resp.optJSONArray("players") ?: JSONArray()
-            val list = (0 until arr.length()).mapNotNull { i ->
-                val p = arr.optJSONObject(i) ?: return@mapNotNull null
-                AdminPlayerRow(
-                    id = p.optString("_id", p.optString("id", i.toString())),
-                    username = p.optString("username", ""),
-                    isAdmin = p.optBoolean("isAdmin", false),
-                    isOnline = p.optBoolean("online", false),
-                    isTombstone = p.optBoolean("tombstone", false),
-                    mergedInto = p.optString("mergedInto", "").takeIf { it.isNotEmpty() },
-                    gamesPlayed = p.optInt("gamesPlayed", 0),
-                    botGamesPlayed = p.optInt("botGamesPlayed", 0),
-                )
-            }
+            val list = AdminParsers.parsePlayers(resp.optJSONArray("players"))
             socketService.store.updateAdmin { it.copy(players = list, playersTotal = resp.optInt("total", list.size)) }
         } else {
             socketService.store.updateAdmin { it.copy(statusLine = resp.optString("message", "Failed to load players")) }
@@ -76,23 +163,29 @@ fun AdminPanelSheet(
     }
 
     fun loadReports() = scope.launch {
-        val resp = socketService.adminCall("listReports", JSONObject().put("openOnly", reportsOpenOnly))
+        val statusArg = if (reportsOpenOnly) "open" else "all"
+        val resp = socketService.adminCall("listReports", JSONObject().put("status", statusArg))
         if (resp.optBoolean("ok", false)) {
             val arr = resp.optJSONArray("reports") ?: JSONArray()
             val list = (0 until arr.length()).mapNotNull { i ->
                 val r = arr.optJSONObject(i) ?: return@mapNotNull null
                 AdminReportRow(
-                    id = r.optString("_id", r.optString("id", i.toString())),
+                    id = r.optString("id", r.optString("_id", i.toString())),
                     reporter = r.optString("reporter", ""),
                     reported = r.optString("reported", ""),
+                    reporterDeleted = r.optBoolean("reporterDeleted", false),
                     reportedDeleted = r.optBoolean("reportedDeleted", false),
                     reason = r.optString("reason", ""),
                     context = r.optString("context", "").takeIf { it.isNotEmpty() },
                     status = r.optString("status", "open"),
                     createdAt = r.optString("createdAt", "").takeIf { it.isNotEmpty() },
+                    resolvedBy = r.optString("resolvedBy", "").takeIf { it.isNotEmpty() && !r.isNull("resolvedBy") },
+                    resolutionNote = r.optString("note", "").takeIf { it.isNotEmpty() && !r.isNull("note") },
                 )
             }
             socketService.store.updateAdmin { it.copy(reports = list) }
+        } else {
+            socketService.store.updateAdmin { it.copy(statusLine = resp.optString("message", "Failed to load reports")) }
         }
     }
 
@@ -102,9 +195,11 @@ fun AdminPanelSheet(
             val arr = resp.optJSONArray("admins") ?: JSONArray()
             val list = (0 until arr.length()).mapNotNull { i ->
                 val a = arr.optJSONObject(i) ?: return@mapNotNull null
+                val uname = a.optString("username", "")
+                if (uname.isEmpty()) return@mapNotNull null
                 AdminPlayerRow(
-                    id = a.optString("_id", i.toString()),
-                    username = a.optString("username", ""),
+                    id = a.optString("id", a.optString("_id", uname)),
+                    username = uname,
                     isAdmin = true,
                     createdAt = a.optString("adminSince", "").takeIf { it.isNotEmpty() },
                 )
@@ -113,23 +208,47 @@ fun AdminPanelSheet(
         }
     }
 
-    fun loadAudit() = scope.launch {
-        val resp = socketService.adminCall("listAudit")
+    fun loadAudit(append: Boolean = false) = scope.launch {
+        val args = JSONObject().put("limit", 50)
+        if (append) {
+            val last = adminState.audit.lastOrNull()
+            if (last?.at != null) args.put("before", last.at)
+            if (last?.id != null && last.id.length == 24) args.put("beforeId", last.id)
+        }
+        val resp = socketService.adminCall("listAudit", args)
         if (resp.optBoolean("ok", false)) {
             val arr = resp.optJSONArray("entries") ?: JSONArray()
             val list = (0 until arr.length()).mapNotNull { i ->
                 val a = arr.optJSONObject(i) ?: return@mapNotNull null
                 AdminAuditRow(
-                    id = a.optString("_id", i.toString()),
+                    id = a.optString("id", a.optString("_id", "${adminState.audit.size}_$i")),
                     action = a.optString("action", ""),
                     result = a.optString("result", "ok"),
                     actor = a.optString("actor", ""),
-                    target = a.optString("target", "").takeIf { it.isNotEmpty() },
-                    detail = a.optString("detail", "").takeIf { it.isNotEmpty() },
-                    at = a.optString("at", "").takeIf { it.isNotEmpty() },
+                    target = a.optString("target", "").takeIf { it.isNotEmpty() && !a.isNull("target") },
+                    detail = a.optString("detail", "").takeIf { it.isNotEmpty() && !a.isNull("detail") },
+                    at = a.optString("at", "").takeIf { it.isNotEmpty() && !a.isNull("at") },
                 )
             }
-            socketService.store.updateAdmin { it.copy(audit = list, auditHasMore = resp.optBoolean("hasMore", false)) }
+            socketService.store.updateAdmin { cur ->
+                val merged = if (append) (cur.audit + list).distinctBy { it.id } else list
+                cur.copy(audit = merged, auditHasMore = resp.optBoolean("hasMore", false))
+            }
+        }
+    }
+
+    fun loadDuplicates() = scope.launch {
+        val resp = socketService.adminCall("findDuplicates", JSONObject())
+        if (resp.optBoolean("ok", false)) {
+            val groups = AdminParsers.parseDuplicateGroups(resp.optJSONArray("groups"))
+            socketService.store.updateAdmin {
+                it.copy(
+                    lookalikes = groups,
+                    statusLine = if (groups.isEmpty()) "No look-alike accounts found." else "Found ${groups.size} look-alike group(s).",
+                )
+            }
+        } else {
+            socketService.store.updateAdmin { it.copy(statusLine = resp.optString("message", "Could not scan duplicates")) }
         }
     }
 
@@ -138,8 +257,14 @@ fun AdminPanelSheet(
             0 -> loadPlayers()
             2 -> loadReports()
             3 -> loadAdmins()
-            4 -> loadAudit()
+            4 -> loadAudit(append = false)
         }
+    }
+
+    val filteredPlayers = remember(adminState.players, playerFilter) {
+        val q = playerFilter.trim()
+        if (q.isEmpty()) adminState.players
+        else adminState.players.filter { it.username.contains(q, ignoreCase = true) }
     }
 
     ModalBottomSheet(
@@ -190,9 +315,15 @@ fun AdminPanelSheet(
                             Icon(Icons.Default.Refresh, "Refresh players", tint = BabPalette.TextPrimary)
                         }
                     }
+                    Text(
+                        "${filteredPlayers.size} of ${adminState.playersTotal} accounts",
+                        color = BabPalette.TextDim,
+                        fontSize = 11.sp,
+                    )
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                        items(adminState.players, key = { it.id }) { p ->
+                        items(filteredPlayers, key = { it.id }) { p ->
                             var menu by remember { mutableStateOf(false) }
+                            val isSelf = p.username.equals(myUsername, ignoreCase = true)
                             Surface(
                                 color = BabPalette.Surface0,
                                 shape = RoundedCornerShape(BabRadius.md),
@@ -204,56 +335,140 @@ fun AdminPanelSheet(
                                         Text(
                                             text = buildString {
                                                 append(p.username)
-                                                if (p.username.equals(myUsername, ignoreCase = true)) append(" (you)")
+                                                if (isSelf) append(" (you)")
                                                 if (p.isAdmin) append(" · ADMIN")
+                                                if (p.isOnline) append(" · Online")
                                             },
-                                            color = BabPalette.TextPrimary,
+                                            color = if (p.isTombstone) BabPalette.TextDim else BabPalette.TextPrimary,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = if (p.isTombstone) "Merged into ${p.mergedInto ?: "another account"}"
-                                            else "${p.gamesPlayed} games · ${p.botGamesPlayed} bot games",
-                                            color = BabPalette.TextDim,
+                                            text = when {
+                                                p.isHeldName -> "Deleted name hold (until ${p.heldUntil ?: "—"})"
+                                                p.isTombstone && p.renamed -> "Renamed to ${p.mergedInto}"
+                                                p.isTombstone -> "Merged into ${p.mergedInto}"
+                                                p.renameUnfinished != null -> "Unfinished rename from ${p.renameUnfinished}"
+                                                else -> "${p.gamesPlayed} games · ${p.botGamesPlayed} bot games"
+                                            },
+                                            color = if (p.renameUnfinished != null) BabPalette.Warning else BabPalette.TextDim,
                                             fontSize = 11.sp,
                                         )
                                     }
-                                    Box {
-                                        IconButton(onClick = { menu = true }) {
-                                            Icon(Icons.Default.MoreVert, "Actions", tint = BabPalette.TextSecondary)
-                                        }
-                                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = BabPalette.Surface2) {
-                                            DropdownMenuItem(
-                                                text = { Text("Create Reset Link") },
-                                                onClick = {
-                                                    menu = false
-                                                    scope.launch {
-                                                        val r = socketService.adminCall("createResetLink", JSONObject().put("username", p.username))
-                                                        if (r.optBoolean("ok", false)) {
-                                                            socketService.store.updateAdmin {
-                                                                it.copy(resetLink = AdminResetLink(p.username, r.optString("url", ""), r.optString("expiresAt", "")))
+                                    if (!p.isTombstone) {
+                                        Box {
+                                            IconButton(onClick = { menu = true }) {
+                                                Icon(Icons.Default.MoreVert, "Actions", tint = BabPalette.TextSecondary)
+                                            }
+                                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = BabPalette.Surface2) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Create Reset Link") },
+                                                    onClick = {
+                                                        menu = false
+                                                        scope.launch {
+                                                            val r = socketService.adminCall("createResetLink", JSONObject().put("username", p.username))
+                                                            val link = AdminParsers.parseResetLink(r, p.username)
+                                                            if (link != null) {
+                                                                socketService.store.updateAdmin {
+                                                                    it.copy(resetLink = link, statusLine = "Reset link created for ${link.username}.")
+                                                                }
+                                                            } else {
+                                                                socketService.store.updateAdmin {
+                                                                    it.copy(statusLine = r.optString("message", "The server sent no reset link."))
+                                                                }
                                                             }
-                                                        } else {
-                                                            socketService.store.updateAdmin { it.copy(statusLine = r.optString("message", "Failed")) }
                                                         }
-                                                    }
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Sign Out Everywhere") },
-                                                onClick = {
-                                                    menu = false
-                                                    typedConfirmTarget = "signOut" to p.username
-                                                    typedInput = ""
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete Account", color = BabPalette.DangerText) },
-                                                onClick = {
-                                                    menu = false
-                                                    typedConfirmTarget = "delete" to p.username
-                                                    typedInput = ""
-                                                },
-                                            )
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Sign Out Everywhere") },
+                                                    onClick = {
+                                                        menu = false
+                                                        scope.launch {
+                                                            val r = socketService.adminCall("signOutEverywhere", JSONObject().put("username", p.username))
+                                                            socketService.store.updateAdmin {
+                                                                it.copy(
+                                                                    statusLine = if (r.optBoolean("ok", false)) {
+                                                                        "Signed out ${p.username} (${r.optInt("revokedSessions", 0)} sessions revoked)."
+                                                                    } else {
+                                                                        r.optString("message", "Sign out failed.")
+                                                                    },
+                                                                )
+                                                            }
+                                                            loadPlayers()
+                                                        }
+                                                    },
+                                                )
+                                                if (p.renameUnfinished != null) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Finish Rename", color = BabPalette.Warning) },
+                                                        onClick = {
+                                                            menu = false
+                                                            scope.launch {
+                                                                val r = socketService.adminCall(
+                                                                    "renameAccount",
+                                                                    JSONObject()
+                                                                        .put("username", p.renameUnfinished)
+                                                                        .put("newName", p.username)
+                                                                        .put("confirm", p.username),
+                                                                )
+                                                                socketService.store.updateAdmin {
+                                                                    it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Rename finished." else "Rename failed."))
+                                                                }
+                                                                loadPlayers()
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                                if (!isSelf) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Rename Account") },
+                                                        onClick = {
+                                                            menu = false
+                                                            renameTarget = p.username
+                                                            renameNewName = ""
+                                                            renameConfirmInput = ""
+                                                        },
+                                                    )
+                                                }
+                                                DropdownMenuItem(
+                                                    text = { Text(if (p.isAdmin) "Remove Admin" else "Make Admin") },
+                                                    onClick = {
+                                                        menu = false
+                                                        scope.launch {
+                                                            val nextAdmin = !p.isAdmin
+                                                            val r = socketService.adminCall(
+                                                                "setAdmin",
+                                                                JSONObject().put("username", p.username).put("isAdmin", nextAdmin),
+                                                            )
+                                                            if (r.optBoolean("ok", false) && !nextAdmin && isSelf) {
+                                                                socketService.store.updateAuth { it.copy(isAdmin = false) }
+                                                                socketService.store.updateAdmin { it.copy(isOpen = false) }
+                                                                return@launch
+                                                            }
+                                                            socketService.store.updateAdmin {
+                                                                it.copy(
+                                                                    statusLine = if (r.optBoolean("ok", false)) {
+                                                                        "${p.username} is ${if (nextAdmin) "now an admin" else "no longer an admin"}."
+                                                                    } else {
+                                                                        r.optString("message", "Could not update admin status.")
+                                                                    },
+                                                                )
+                                                            }
+                                                            loadPlayers()
+                                                        }
+                                                    },
+                                                )
+                                                if (!isSelf) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Delete Account", color = BabPalette.DangerText) },
+                                                        onClick = {
+                                                            menu = false
+                                                            typedConfirmTarget = "delete" to p.username
+                                                            typedInput = ""
+                                                        },
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -263,25 +478,102 @@ fun AdminPanelSheet(
                 }
 
                 1 -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                        OutlinedTextField(value = mergeKeep, onValueChange = { mergeKeep = it }, label = { Text("Keep username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = mergeSources, onValueChange = { mergeSources = it }, label = { Text("Source usernames (comma-separated)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Button(
-                            enabled = mergeKeep.isNotBlank() && mergeSources.isNotBlank(),
-                            onClick = {
-                                scope.launch {
-                                    val sources = mergeSources.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                                    val r = socketService.adminCall(
-                                        "previewMerge",
-                                        JSONObject().put("keep", mergeKeep.trim()).put("sources", JSONArray(sources)),
-                                    )
-                                    socketService.store.updateAdmin {
-                                        it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Preview loaded" else "Preview failed"))
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                        item {
+                            OutlinedButton(onClick = { loadDuplicates() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Find Duplicate / Look-Alike Accounts", color = BabPalette.TeamA)
+                            }
+                        }
+                        if (adminState.lookalikes.isNotEmpty()) {
+                            items(adminState.lookalikes) { group ->
+                                Surface(color = BabPalette.Surface0, shape = RoundedCornerShape(BabRadius.sm), modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(10.dp),
+                                    ) {
+                                        Text(group.joinToString(" · "), color = BabPalette.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            mergeTarget = group.first()
+                                            mergeSources = group.drop(1).joinToString(", ")
+                                        }) { Text("Use", color = BabPalette.Primary) }
                                     }
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Preview Merge") }
+                            }
+                        }
+                        item {
+                            OutlinedTextField(
+                                value = mergeTarget,
+                                onValueChange = { mergeTarget = it },
+                                label = { Text("Keep (target) username") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        item {
+                            OutlinedTextField(
+                                value = mergeSources,
+                                onValueChange = { mergeSources = it },
+                                label = { Text("Source usernames (comma-separated)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        item {
+                            Button(
+                                enabled = mergeTarget.isNotBlank() && mergeSources.isNotBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        val sources = mergeSources.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                                        val r = socketService.adminCall(
+                                            "planMerge",
+                                            JSONObject().put("target", mergeTarget.trim()).put("sources", JSONArray(sources)),
+                                        )
+                                        val plan = AdminParsers.parseMergePlan(r)
+                                        socketService.store.updateAdmin {
+                                            it.copy(
+                                                mergePlan = plan,
+                                                statusLine = if (plan != null) "Merge plan ready (${plan.changeCount} changes)."
+                                                else r.optString("message", "Merge plan failed."),
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Plan Merge") }
+                        }
+                        adminState.mergePlan?.let { plan ->
+                            item {
+                                Surface(
+                                    color = BabPalette.Surface0,
+                                    shape = RoundedCornerShape(BabRadius.md),
+                                    border = BorderStroke(1.dp, if (plan.errors.isNotEmpty()) BabPalette.DangerText else BabPalette.Warning),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Merge Preview", color = BabPalette.Warning, fontWeight = FontWeight.Bold)
+                                        plan.summaryLines.forEach { line ->
+                                            Text(line, color = BabPalette.TextPrimary, fontSize = 12.sp)
+                                        }
+                                        plan.warnings.forEach { w ->
+                                            Text("Warning: $w", color = BabPalette.Warning, fontSize = 12.sp)
+                                        }
+                                        plan.errors.forEach { e ->
+                                            Text("Error: $e", color = BabPalette.DangerText, fontSize = 12.sp)
+                                        }
+                                        if (plan.errors.isEmpty() && plan.planHash.length == 64) {
+                                            Button(
+                                                onClick = {
+                                                    mergeConfirmInput = ""
+                                                    mergeConfirmOpen = true
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) { Text("Apply Merge", fontWeight = FontWeight.Bold) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -296,6 +588,9 @@ fun AdminPanelSheet(
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("${rep.reported} (reported by ${rep.reporter})", color = BabPalette.TextPrimary, fontWeight = FontWeight.Bold)
                                     Text(rep.reason, color = BabPalette.TextSecondary, fontSize = 13.sp)
+                                    if (!rep.context.isNullOrBlank()) {
+                                        Text(rep.context, color = BabPalette.TextDim, fontSize = 11.sp)
+                                    }
                                     if (rep.status == "open") {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Button(onClick = {
@@ -312,7 +607,11 @@ fun AdminPanelSheet(
                                             }) { Text("Dismiss") }
                                         }
                                     } else {
-                                        Text("Status: ${rep.status}", color = BabPalette.TextDim, fontSize = 12.sp)
+                                        Text(
+                                            "Status: ${rep.status}" + (rep.resolvedBy?.let { " by $it" } ?: ""),
+                                            color = BabPalette.TextDim,
+                                            fontSize = 12.sp,
+                                        )
                                     }
                                 }
                             }
@@ -323,10 +622,36 @@ fun AdminPanelSheet(
                 3 -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                         items(adminState.admins, key = { it.id }) { a ->
+                            val isSelf = a.username.equals(myUsername, ignoreCase = true)
                             Surface(color = BabPalette.Surface0, shape = RoundedCornerShape(BabRadius.md), modifier = Modifier.fillMaxWidth()) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
-                                    Text(a.username, color = BabPalette.TextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    Text(a.createdAt ?: "", color = BabPalette.TextDim, fontSize = 11.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            a.username + if (isSelf) " (you)" else "",
+                                            color = BabPalette.TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (!a.createdAt.isNullOrBlank()) {
+                                            Text(a.createdAt, color = BabPalette.TextDim, fontSize = 11.sp)
+                                        }
+                                    }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            val r = socketService.adminCall(
+                                                "setAdmin",
+                                                JSONObject().put("username", a.username).put("isAdmin", false),
+                                            )
+                                            if (r.optBoolean("ok", false) && isSelf) {
+                                                socketService.store.updateAuth { it.copy(isAdmin = false) }
+                                                socketService.store.updateAdmin { it.copy(isOpen = false) }
+                                                return@launch
+                                            }
+                                            socketService.store.updateAdmin {
+                                                it.copy(statusLine = r.optString("message", if (r.optBoolean("ok", false)) "Removed admin." else "Could not remove admin."))
+                                            }
+                                            loadAdmins()
+                                        }
+                                    }) { Text("Remove", color = BabPalette.DangerText, fontSize = 12.sp) }
                                 }
                             }
                         }
@@ -352,21 +677,29 @@ fun AdminPanelSheet(
                                 }
                             }
                         }
+                        if (adminState.auditHasMore) {
+                            item {
+                                OutlinedButton(
+                                    onClick = { loadAudit(append = true) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("Load older entries") }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // Typed destructive confirmation
-    typedConfirmTarget?.let { (action, targetUser) ->
+    // Typed destructive confirmation for Delete Account
+    typedConfirmTarget?.let { (_, targetUser) ->
         AlertDialog(
             onDismissRequest = { typedConfirmTarget = null },
             containerColor = BabPalette.Surface1,
-            title = { Text("Confirm $action", color = BabPalette.DangerText) },
+            title = { Text("Delete $targetUser?", color = BabPalette.DangerText) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Type “$targetUser” to confirm.", color = BabPalette.TextSecondary)
+                    Text("Type “$targetUser” to permanently delete this account.", color = BabPalette.TextSecondary)
                     OutlinedTextField(value = typedInput, onValueChange = { typedInput = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
@@ -374,21 +707,124 @@ fun AdminPanelSheet(
                 Button(
                     enabled = typedInput == targetUser,
                     onClick = {
+                        val confirmVal = typedInput
                         typedConfirmTarget = null
                         scope.launch {
-                            val rpc = if (action == "delete") "deleteAccount" else "signOutUser"
-                            val resp = socketService.adminCall(rpc, JSONObject().put("username", targetUser))
-                            socketService.store.updateAdmin { it.copy(statusLine = resp.optString("message", "Done")) }
+                            val resp = socketService.adminCall(
+                                "deleteAccount",
+                                JSONObject().put("username", targetUser).put("confirm", confirmVal),
+                            )
+                            socketService.store.updateAdmin {
+                                it.copy(statusLine = resp.optString("message", if (resp.optBoolean("ok", false)) "Deleted $targetUser." else "Delete failed."))
+                            }
                             loadPlayers()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary),
-                ) { Text("Confirm") }
+                ) { Text("Delete Account") }
             },
             dismissButton = {
                 TextButton(onClick = { typedConfirmTarget = null }) { Text("Cancel", color = BabPalette.TextSecondary) }
             },
         )
+    }
+
+    // Rename Account dialog
+    renameTarget?.let { oldName ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = BabPalette.Surface1,
+            title = { Text("Rename $oldName", color = BabPalette.Warning) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = renameNewName,
+                        onValueChange = { renameNewName = it },
+                        label = { Text("New username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = renameConfirmInput,
+                        onValueChange = { renameConfirmInput = it },
+                        label = { Text("Type new username again to confirm") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = renameNewName.isNotBlank() && renameConfirmInput == renameNewName,
+                    onClick = {
+                        val next = renameNewName
+                        val confirm = renameConfirmInput
+                        renameTarget = null
+                        scope.launch {
+                            val resp = socketService.adminCall(
+                                "renameAccount",
+                                JSONObject().put("username", oldName).put("newName", next).put("confirm", confirm),
+                            )
+                            socketService.store.updateAdmin {
+                                it.copy(statusLine = resp.optString("message", if (resp.optBoolean("ok", false)) "Renamed $oldName to $next." else "Rename failed."))
+                            }
+                            loadPlayers()
+                        }
+                    },
+                ) { Text("Rename") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel", color = BabPalette.TextSecondary) }
+            },
+        )
+    }
+
+    // Apply Merge confirmation
+    if (mergeConfirmOpen) {
+        val plan = adminState.mergePlan
+        if (plan != null) {
+            AlertDialog(
+                onDismissRequest = { mergeConfirmOpen = false },
+                containerColor = BabPalette.Surface1,
+                title = { Text("Apply Merge into ${plan.target}?", color = BabPalette.DangerText) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Type “${plan.target}” to merge ${plan.sources.joinToString(", ")} into ${plan.target}. This cannot be undone.", color = BabPalette.TextSecondary)
+                        OutlinedTextField(value = mergeConfirmInput, onValueChange = { mergeConfirmInput = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = mergeConfirmInput == plan.target,
+                        onClick = {
+                            val confirm = mergeConfirmInput
+                            mergeConfirmOpen = false
+                            scope.launch {
+                                val resp = socketService.adminCall(
+                                    "applyMerge",
+                                    JSONObject()
+                                        .put("target", plan.target)
+                                        .put("sources", JSONArray(plan.sources))
+                                        .put("planHash", plan.planHash)
+                                        .put("confirm", confirm),
+                                )
+                                socketService.store.updateAdmin {
+                                    it.copy(
+                                        mergePlan = if (resp.optBoolean("ok", false)) null else it.mergePlan,
+                                        statusLine = resp.optString("message", if (resp.optBoolean("ok", false)) "Merge applied." else "Merge failed."),
+                                    )
+                                }
+                                loadPlayers()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary),
+                    ) { Text("Apply Merge") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { mergeConfirmOpen = false }) { Text("Cancel", color = BabPalette.TextSecondary) }
+                },
+            )
+        }
     }
 
     // Reset Link Sheet (sensitive clipboard flag on Android 13+)

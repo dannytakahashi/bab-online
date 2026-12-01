@@ -26,7 +26,16 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -74,18 +83,6 @@ fun CardTableSurface(
         mutableStateOf<String?>(null)
     }
 
-    // Turn glow pulse
-    val infinite = rememberInfiniteTransition(label = "turnPulse")
-    val turnGlowAlpha by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "turnGlowAlpha",
-    )
-
     Box(modifier = modifier.fillMaxSize()) {
         // 1. Felt radial lamp gradient
         Canvas(modifier = Modifier.fillMaxSize().background(BabPalette.FeltEdge)) {
@@ -116,7 +113,7 @@ fun CardTableSurface(
             val seat = table.seats[pos] ?: continue
             val rawPt = layout.seatPositions[slot] ?: continue
             val pt = if (slot == RelativeSeat.BOTTOM) {
-                TablePoint(rawPt.x, (layout.handCenterY - 66f).coerceAtMost(layout.paneHeight - 178f))
+                TablePoint(rawPt.x, (layout.handCenterY - 66f).coerceAtMost(layout.paneHeight - layout.bottomSafeDp - 140f))
             } else {
                 rawPt
             }
@@ -130,7 +127,6 @@ fun CardTableSurface(
                 mode = table.mode,
                 isDealer = table.dealer == pos,
                 isTurn = isTurn,
-                turnGlowAlpha = turnGlowAlpha,
                 isSpeaking = isSpeaking,
                 isBiddingPhase = table.phase == GamePhase.BIDDING,
                 backColor = backColor,
@@ -160,38 +156,58 @@ fun CardTableSurface(
             )
         }
 
-        // 4. Current trick cards in center cluster
-        for ((idx, played) in table.currentTrick.withIndex()) {
-            val slot = Positions.relativeSeat(played.position, viewerPos, seatCount)
-            val targetPt = layout.trickSlots[slot] ?: layout.trickClusterCenter
-            val originPt = layout.seatPositions[slot] ?: layout.trickClusterCenter
+        // 4. Current trick cards in center cluster (including local provisional play until server confirms)
+        val provisionalCard = table.provisionalPlayCard
+        val trickCardsToRender = buildList {
+            for (played in table.currentTrick) add(played to false)
+            if (provisionalCard != null && table.myPosition != null) {
+                add(com.babonline.android.rules.PlayedCardEntry(table.myPosition, provisionalCard) to true)
+            }
+        }
+        for ((idx, pair) in trickCardsToRender.withIndex()) {
+            val (played, isProvisional) = pair
+            key("trick_${table.trickNumber}_${played.position}_${played.card.id}") {
+                val slot = Positions.relativeSeat(played.position, viewerPos, seatCount)
+                val targetPt = layout.trickSlots[slot] ?: layout.trickClusterCenter
+                val originPt = layout.seatPositions[slot] ?: layout.trickClusterCenter
 
-            var arrived by remember(table.trickNumber, played.position, played.card.id) { mutableStateOf(false) }
-            LaunchedEffect(table.trickNumber, played.position, played.card.id) { arrived = true }
+                var arrived by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { arrived = true }
 
-            val animX by animateFloatAsState(
-                targetValue = if (arrived) targetPt.x else originPt.x,
-                animationSpec = tween(250, easing = FastOutSlowInEasing),
-                label = "trickX_${played.position}",
-            )
-            val animY by animateFloatAsState(
-                targetValue = if (arrived) targetPt.y else originPt.y,
-                animationSpec = tween(250, easing = FastOutSlowInEasing),
-                label = "trickY_${played.position}",
-            )
+                val animX = animateFloatAsState(
+                    targetValue = if (arrived) targetPt.x else originPt.x,
+                    animationSpec = tween(250, easing = FastOutSlowInEasing),
+                    label = "trickX_${played.position}",
+                )
+                val animY = animateFloatAsState(
+                    targetValue = if (arrived) targetPt.y else originPt.y,
+                    animationSpec = tween(250, easing = FastOutSlowInEasing),
+                    label = "trickY_${played.position}",
+                )
+                val playerOwner = table.ownerName(played.position)
+                val desc = if (isProvisional) {
+                    "${played.card.spokenName}, sending your play"
+                } else {
+                    "${played.card.spokenName}, played by $playerOwner"
+                }
 
-            PlayingCardView(
-                card = played.card,
-                cornerRadius = 6.dp,
-                elevation = 6.dp,
-                modifier = Modifier
-                    .offset(
-                        x = (animX - layout.trickCardWidth / 2f).dp,
-                        y = (animY - layout.trickCardHeight / 2f).dp,
-                    )
-                    .size(width = layout.trickCardWidth.dp, height = layout.trickCardHeight.dp)
-                    .zIndex(30f + idx),
-            )
+                PlayingCardView(
+                    card = played.card,
+                    cornerRadius = 6.dp,
+                    elevation = 6.dp,
+                    contentDescriptionOverride = desc,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                ((animX.value - layout.trickCardWidth / 2f) * density).roundToInt(),
+                                ((animY.value - layout.trickCardHeight / 2f) * density).roundToInt(),
+                            )
+                        }
+                        .size(width = layout.trickCardWidth.dp, height = layout.trickCardHeight.dp)
+                        .graphicsLayer { alpha = if (isProvisional) 0.86f else 1f }
+                        .zIndex(30f + idx),
+                )
+            }
         }
 
         // 5. My seat (or over-the-shoulder watched seat) bid bubble & pips bar above the bottom hand
@@ -201,11 +217,14 @@ fun CardTableSurface(
         if (bottomSeatPos != null && !hideStripForBidOverlay && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
             val bottomSeat = table.seats[bottomSeatPos]
             if (bottomSeat != null) {
+                val isSendingPlay = !table.isPureSpectator && table.pending?.action == "play"
                 MySeatStatusStrip(
                     seat = bottomSeat,
                     mode = table.mode,
                     isDealer = table.dealer == bottomSeatPos,
-                    isTurn = table.currentTurn == bottomSeatPos,
+                    isTurn = (table.myTurnToBid || table.myTurnToPlay) ||
+                        (table.isPureSpectator && table.currentTurn == bottomSeatPos),
+                    isSendingPlay = isSendingPlay,
                     isWatchedShoulder = table.isPureSpectator,
                     overrideHsi = if (table.isPureSpectator) table.shoulderHsi else null,
                     modifier = Modifier
@@ -217,7 +236,7 @@ fun CardTableSurface(
         }
 
         // 6. Interactive fanned hand (or over-the-shoulder watched hand)
-        val displayedHand = table.displayedHand
+        val displayedHand = table.displayedHandForRender
         if (displayedHand.isNotEmpty() && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
             val leadCard = table.currentTrick.firstOrNull()?.card
             val leadPos = table.leadPosition ?: table.currentTrick.firstOrNull()?.position
@@ -229,59 +248,84 @@ fun CardTableSurface(
             val startX = (layout.paneWidth - totalW) / 2f
 
             for ((index, card) in displayedHand.withIndex()) {
-                val legality = if (canTapToPlay && table.myPosition != null) {
-                    CardLegality.canPlayCard(
-                        card = card,
-                        hand = displayedHand,
-                        leadCard = leadCard,
-                        trump = table.trump,
-                        trumpBroken = table.trumpBroken,
-                        isLeading = table.currentTrick.isEmpty(),
-                        leadPosition = leadPos,
-                        playerPosition = table.myPosition,
-                        seatCount = seatCount,
+                key(card.id) {
+                    val legality = if (canTapToPlay && table.myPosition != null) {
+                        CardLegality.canPlayCard(
+                            card = card,
+                            hand = displayedHand,
+                            leadCard = leadCard,
+                            trump = table.trump,
+                            trumpBroken = table.trumpBroken,
+                            isLeading = table.currentTrick.isEmpty(),
+                            leadPosition = leadPos,
+                            playerPosition = table.myPosition,
+                            seatCount = seatCount,
+                        )
+                    } else {
+                        com.babonline.android.rules.LegalityResult(true)
+                    }
+
+                    val isLifted = liftedCardId == card.id && canTapToPlay && legality.legal
+                    val liftOffset = animateFloatAsState(
+                        targetValue = if (isLifted) -layout.cardLiftDp else 0f,
+                        animationSpec = tween(150, easing = FastOutSlowInEasing),
+                        label = "lift_${card.id}",
                     )
-                } else {
-                    com.babonline.android.rules.LegalityResult(true)
-                }
+                    val centerFrac = if (displayedHand.size > 1) {
+                        (index.toFloat() / (displayedHand.size - 1)) * 2f - 1f
+                    } else 0f
+                    val angle = centerFrac * (displayedHand.size.coerceAtMost(10) * 0.7f)
+                    val arcDrop = (centerFrac * centerFrac) * 8f
 
-                val isLifted = liftedCardId == card.id && canTapToPlay && legality.legal
-                val liftOffset by animateFloatAsState(
-                    targetValue = if (isLifted) -layout.cardLiftDp else 0f,
-                    animationSpec = tween(150, easing = FastOutSlowInEasing),
-                    label = "lift_${card.id}",
-                )
-                val centerFrac = if (displayedHand.size > 1) {
-                    (index.toFloat() / (displayedHand.size - 1)) * 2f - 1f
-                } else 0f
-                val angle = centerFrac * (displayedHand.size.coerceAtMost(10) * 0.7f)
-                val arcDrop = (centerFrac * centerFrac) * 8f
+                    val xDp = startX + stepDp * index
+                    val baseYDp = layout.handCenterY - layout.handCardHeight / 2f + arcDrop
+                    val isSuggested = suggestedCard == card
+                    val spokenDesc = buildString {
+                        append(card.spokenName)
+                        if (isSuggested) append(", suggested")
+                    }
+                    val spokenState = when {
+                        table.pending?.action == "play" -> "Your card is on its way"
+                        !canTapToPlay -> null
+                        !legality.legal -> "Cannot be played: ${legality.reason ?: "illegal play"}"
+                        isLifted -> "Selected, tap again to play"
+                        else -> "Playable"
+                    }
 
-                val xDp = startX + stepDp * index
-                val yDp = layout.handCenterY - layout.handCardHeight / 2f + arcDrop + liftOffset
-
-                PlayingCardView(
-                    card = card,
-                    dimmed = canTapToPlay && !legality.legal,
-                    suggested = suggestedCard == card,
-                    cornerRadius = 8.dp,
-                    elevation = if (isLifted) 12.dp else 4.dp,
-                    modifier = Modifier
-                        .offset(x = xDp.dp, y = yDp.dp)
-                        .size(width = layout.handCardWidth.dp, height = layout.handCardHeight.dp)
-                        .rotate(angle)
-                        .zIndex(if (isLifted) 140f else 100f + index)
-                        .clickable(enabled = canTapToPlay) {
-                            if (!legality.legal) {
-                                onIllegalCardTap(legality.reason ?: "Illegal play")
-                            } else if (liftedCardId == card.id) {
-                                liftedCardId = null
-                                onPlayCard(card)
-                            } else {
-                                liftedCardId = card.id
+                    PlayingCardView(
+                        card = card,
+                        dimmed = canTapToPlay && !legality.legal,
+                        suggested = isSuggested,
+                        cornerRadius = 8.dp,
+                        elevation = if (isLifted) 12.dp else 4.dp,
+                        contentDescriptionOverride = null,
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (xDp * density).roundToInt(),
+                                    ((baseYDp + liftOffset.value) * density).roundToInt(),
+                                )
                             }
-                        },
-                )
+                            .size(width = layout.handCardWidth.dp, height = layout.handCardHeight.dp)
+                            .rotate(angle)
+                            .zIndex(if (isLifted) 140f else 100f + index)
+                            .semantics {
+                                contentDescription = spokenDesc
+                                if (spokenState != null) stateDescription = spokenState
+                                if (canTapToPlay) role = Role.Button
+                            }
+                            .clickable(enabled = canTapToPlay) {
+                                if (!legality.legal) {
+                                    onIllegalCardTap(legality.reason ?: "Illegal play")
+                                } else if (liftedCardId == card.id) {
+                                    liftedCardId = null
+                                    onPlayCard(card)
+                                } else {
+                                    liftedCardId = card.id
+                                }
+                            },
+                    )
+                }
             }
         }
 
@@ -339,13 +383,33 @@ fun CardTableSurface(
 }
 
 @Composable
+private fun TurnGlowRing(avatarSizeDp: Float) {
+    val infinite = rememberInfiniteTransition(label = "turnPulse")
+    val glowAlpha = infinite.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.55f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "turnGlowAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size((avatarSizeDp + 14f).dp)
+            .graphicsLayer { alpha = glowAlpha.value }
+            .clip(CircleShape)
+            .background(BabPalette.Gold),
+    )
+}
+
+@Composable
 private fun OpponentSeatPlate(
     seat: SeatInfo,
     slot: RelativeSeat,
     mode: GameMode,
     isDealer: Boolean,
     isTurn: Boolean,
-    turnGlowAlpha: Float,
     isSpeaking: Boolean,
     isBiddingPhase: Boolean,
     backColor: CardBackColor,
@@ -355,21 +419,30 @@ private fun OpponentSeatPlate(
     modifier: Modifier = Modifier,
 ) {
     val accent = seatAccentColor(seat.position, mode)
+    val seatSpoken = buildString {
+        append(seat.username)
+        if (isDealer) append(", dealer")
+        if (isTurn) append(", current turn")
+        seat.bid?.let { b ->
+            if (isBiddingPhase) append(", bid $b") else append(", ${seat.tricksWon} of $b tricks")
+        }
+        if (seat.cardsInHand > 0) append(", ${seat.cardsInHand} cards")
+        if (seat.isDisconnected) append(", disconnected")
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(112.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = seatSpoken
+                role = Role.Button
+            }
             .clickable(onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            // Turn gold glow behind avatar
+            // Turn gold glow behind avatar (only animates while this seat is on turn)
             if (isTurn) {
-                Box(
-                    modifier = Modifier
-                        .size((avatarSizeDp + 14f).dp)
-                        .clip(CircleShape)
-                        .background(BabPalette.Gold.copy(alpha = turnGlowAlpha * 0.55f)),
-                )
+                TurnGlowRing(avatarSizeDp = avatarSizeDp)
             }
             // Speaking green ring
             if (isSpeaking) {
@@ -502,13 +575,19 @@ private fun OpponentSeatPlate(
         if (seat.cardsInHand > 0 && (slot == RelativeSeat.TOP || slot == RelativeSeat.BOTTOM)) {
             Spacer(Modifier.height(2.dp))
             val count = seat.cardsInHand.coerceAtMost(10)
-            Box(modifier = Modifier.height(22.dp).width((count * 7 + 16).dp)) {
+            Box(
+                modifier = Modifier
+                    .height(22.dp)
+                    .width((count * 7 + 16).dp)
+                    .clearAndSetSemantics {},
+            ) {
                 for (i in 0 until count) {
                     CardBackView(
                         color = backColor,
                         cornerRadius = 2.dp,
                         elevation = 1.dp,
                         smallHint = true,
+                        decorative = true,
                         modifier = Modifier
                             .offset(x = (i * 7).dp)
                             .size(width = 15.dp, height = 21.dp),
@@ -525,17 +604,26 @@ private fun MySeatStatusStrip(
     mode: GameMode,
     isDealer: Boolean,
     isTurn: Boolean,
+    isSendingPlay: Boolean = false,
     isWatchedShoulder: Boolean = false,
     overrideHsi: Double? = null,
     modifier: Modifier = Modifier,
 ) {
     val accent = seatAccentColor(seat.position, mode)
     val displayHsi = overrideHsi ?: seat.hsi
+    val statusText = when {
+        isSendingPlay -> "Your card is on its way…"
+        isTurn && !isWatchedShoulder -> "Your turn"
+        isTurn && isWatchedShoulder -> "${seat.username}'s turn"
+        else -> seat.username
+    }
     Surface(
         color = BabPalette.Surface2.copy(alpha = 0.88f),
         shape = RoundedCornerShape(BabRadius.pill),
         border = BorderStroke(1.dp, if (isTurn) BabPalette.Gold else accent.copy(alpha = 0.6f)),
-        modifier = modifier,
+        modifier = modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+        },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -546,11 +634,7 @@ private fun MySeatStatusStrip(
                 BundledAssetImage("avatars/frog.webp", "Dealer", modifier = Modifier.size(16.dp))
             }
             Text(
-                text = when {
-                    isTurn && !isWatchedShoulder -> "Your turn"
-                    isTurn && isWatchedShoulder -> "${seat.username}'s turn"
-                    else -> seat.username
-                },
+                text = statusText,
                 color = if (isTurn) BabPalette.Gold else BabPalette.TextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -585,7 +669,7 @@ private fun TrickHistoryPiles(
                     val color = seatAccentColor(pos, GameMode.GYB)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            table.seats[pos]?.username?.take(4) ?: "P$pos",
+                            table.ownerName(pos).take(4),
                             color = color,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
@@ -612,16 +696,24 @@ private fun TrickHistoryPiles(
                 }
             }
         } else {
-            val myTeam = table.myPosition?.let { Positions.teamOf(it) } ?: 1
-            val oppTeam = if (myTeam == 1) 2 else 1
-            val myWon = if (myTeam == 1) table.tricks.team1 else table.tricks.team2
-            val myBid = if (myTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
-            val oppWon = if (oppTeam == 1) table.tricks.team1 else table.tricks.team2
-            val oppBid = if (oppTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
+            val anchorPos = table.shoulderPosition ?: table.myPosition
+            val firstTeam = anchorPos?.let { Positions.teamOf(it) } ?: 1
+            val secondTeam = if (firstTeam == 1) 2 else 1
+            val firstWon = if (firstTeam == 1) table.tricks.team1 else table.tricks.team2
+            val firstBid = if (firstTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
+            val secondWon = if (secondTeam == 1) table.tricks.team1 else table.tricks.team2
+            val secondBid = if (secondTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
+
+            val pA1 = if (firstTeam == 1) 1 else 2
+            val pA2 = if (firstTeam == 1) 3 else 4
+            val pB1 = if (secondTeam == 1) 1 else 2
+            val pB2 = if (secondTeam == 1) 3 else 4
+            val firstLabel = "${table.ownerName(pA1).take(3)}/${table.ownerName(pA2).take(3)}"
+            val secondLabel = "${table.ownerName(pB1).take(3)}/${table.ownerName(pB2).take(3)}"
 
             Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TeamPileRow("Us", myWon, myBid, if (myTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
-                TeamPileRow("Them", oppWon, oppBid, if (oppTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
+                TeamPileRow(firstLabel, firstWon, firstBid, if (firstTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
+                TeamPileRow(secondLabel, secondWon, secondBid, if (secondTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
             }
         }
     }
@@ -631,7 +723,7 @@ private fun TrickHistoryPiles(
 private fun TeamPileRow(label: String, won: Int, bid: Int, teamColor: Color) {
     val pips = maxOf(won, bid).coerceAtMost(13)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, color = teamColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+        Text(label, color = teamColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(44.dp))
         for (i in 0 until pips) {
             val filled = i < won
             val over = filled && i >= bid

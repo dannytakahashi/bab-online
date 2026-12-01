@@ -275,8 +275,8 @@ private fun CenterTrumpColumn(table: TableState, modifier: Modifier = Modifier) 
 }
 
 private fun pairNames(table: TableState, pA: Int, pB: Int): String {
-    val nA = table.seats[pA]?.username?.take(10) ?: return ""
-    val nB = table.seats[pB]?.username?.take(10) ?: return ""
+    val nA = table.seats[pA]?.ownerName?.take(10) ?: return ""
+    val nB = table.seats[pB]?.ownerName?.take(10) ?: return ""
     return "$nA/$nB"
 }
 
@@ -431,6 +431,7 @@ fun BottomSpectatorOrLazyPill(
         table.isPureSpectator -> {
             val label = when {
                 voice.voiceFullNotice != null -> "Spectating • Voice full"
+                table.tournamentId != null -> "Spectating tournament table"
                 else -> "Spectating • Tap any seat to watch their hand"
             }
             Surface(
@@ -458,7 +459,9 @@ fun DisconnectBannerOverlay(
     modifier: Modifier = Modifier,
 ) {
     val disconnectedSeats = table.seats.values.filter { it.isDisconnected && !it.offeredResign }
-    if (disconnectedSeats.isEmpty() && table.disconnectOffers.isEmpty()) return
+    // Only seated/lazy holders (never pure spectators) see "Replace with Bot" resignation offers.
+    val visibleOffers = if (table.isPureSpectator) emptyList() else table.disconnectOffers
+    if (disconnectedSeats.isEmpty() && visibleOffers.isEmpty()) return
 
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -478,7 +481,7 @@ fun DisconnectBannerOverlay(
                 ) {
                     Icon(Icons.Default.WifiOff, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
                     Text(
-                        "${seat.ownerUsername ?: seat.username} disconnected — waiting for reconnection…",
+                        "${seat.ownerName} disconnected — waiting for reconnection…",
                         color = BabPalette.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -487,7 +490,7 @@ fun DisconnectBannerOverlay(
             }
         }
 
-        table.disconnectOffers.forEach { offer ->
+        visibleOffers.forEach { offer ->
             Surface(
                 color = BabPalette.Surface1.copy(alpha = 0.96f),
                 shape = RoundedCornerShape(BabRadius.md),
@@ -532,9 +535,10 @@ fun UnreadableTableOverlay(
     retrying: Boolean,
     onRetry: () -> Unit,
     onLeave: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(BabPalette.Scrim)
             .clickable(enabled = false) {},
@@ -572,6 +576,17 @@ fun UnreadableTableOverlay(
     }
 }
 
+/**
+ * Pure helper mapping play-order trick cards (starting at [lead]) to `(position, card)` pairs.
+ */
+fun lastTrickEntriesInPlayOrder(trick: SnapshotTrickHistoryEntry, seatCount: Int): List<Pair<Int, Card>> {
+    val lead = trick.lead.coerceIn(1, seatCount)
+    return trick.cards.mapIndexed { idx, card ->
+        val pos = ((lead - 1 + idx) % seatCount) + 1
+        pos to card
+    }
+}
+
 @Composable
 fun LastTrickPopup(
     trick: SnapshotTrickHistoryEntry,
@@ -589,11 +604,10 @@ fun LastTrickPopup(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
         ) {
-            for (pos in 1..seatCount) {
-                val card = trick.cards.getOrNull(pos - 1) ?: continue
+            lastTrickEntriesInPlayOrder(trick, seatCount).forEach { (pos, card) ->
                 val won = trick.winner == pos
                 val led = trick.lead == pos
-                val name = seats[pos]?.username?.take(6) ?: "P$pos"
+                val name = seats[pos]?.ownerName?.take(6) ?: "P$pos"
                 val label = if (card.isJoker) "${card.rank.display}\u2605" else "${card.rank.display}${card.suit.textSymbol}"
                 val ink = if (card.isJoker) BabPalette.TextPrimary else suitColorOnDark(card.suit)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {

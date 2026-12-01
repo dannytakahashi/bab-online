@@ -51,8 +51,8 @@ fun StatsSheet(
     onDismiss: () -> Unit,
 ) {
     var tab by remember { mutableIntStateOf(0) } // 0=Leaderboard, 1=Records
-    var sortKey by remember { mutableStateOf("winRate") }
-    var sortDesc by remember { mutableStateOf(true) }
+    var sortColumn by remember { mutableStateOf(LeaderboardColumn.WIN_RATE) }
+    var sortAsc by remember { mutableStateOf(LeaderboardColumn.WIN_RATE.defaultAscending) }
     var expandedUser by remember { mutableStateOf<String?>(null) }
     var periodIdx by remember { mutableIntStateOf(0) }
 
@@ -95,40 +95,39 @@ fun StatsSheet(
             ScopeSelector(selected = profileState.scope, onSelect = onSelectScope)
 
             if (tab == 0) {
-                // Sort controls
+                // Sort controls matching all 8 server/iOS columns
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     var sortMenu by remember { mutableStateOf(false) }
-                    val sortLabels = mapOf(
-                        "winRate" to "Win %",
-                        "gamesPlayed" to "Games",
-                        "avgScore" to "Avg Score",
-                        "bidMakeRate" to "Bid %",
-                        "avgHsi" to "Avg HSI",
-                        "setsCaused" to "Sets",
-                        "bagsPerGame" to "Bags",
-                    )
                     Box {
                         OutlinedButton(onClick = { sortMenu = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                            Text("Sort: ${sortLabels[sortKey] ?: "Win %"}", fontSize = 12.sp, color = BabPalette.TextPrimary)
+                            Text("Sort: ${sortColumn.title}", fontSize = 12.sp, color = BabPalette.TextPrimary)
                         }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, containerColor = BabPalette.Surface2) {
-                            sortLabels.forEach { (k, label) ->
+                            LeaderboardColumn.entries.forEach { col ->
                                 DropdownMenuItem(
-                                    text = { Text(label, color = if (k == sortKey) BabPalette.Primary else BabPalette.TextPrimary) },
-                                    onClick = { sortKey = k; sortMenu = false },
+                                    text = { Text(col.title, color = if (col == sortColumn) BabPalette.Primary else BabPalette.TextPrimary) },
+                                    onClick = {
+                                        if (col == sortColumn) {
+                                            sortAsc = !sortAsc
+                                        } else {
+                                            sortColumn = col
+                                            sortAsc = col.defaultAscending
+                                        }
+                                        sortMenu = false
+                                    },
                                 )
                             }
                         }
                     }
                     OutlinedButton(
-                        onClick = { sortDesc = !sortDesc },
+                        onClick = { sortAsc = !sortAsc },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text(if (sortDesc) "High → Low" else "Low → High", fontSize = 12.sp, color = BabPalette.TextSecondary)
+                        Text(if (sortAsc) "Low → High" else "High → Low", fontSize = 12.sp, color = BabPalette.TextSecondary)
                     }
                 }
 
@@ -136,25 +135,11 @@ fun StatsSheet(
                     Text(profileState.leaderboardError, color = BabPalette.DangerText, fontSize = 13.sp)
                 }
 
-                val sortedRows = remember(profileState.leaderboard, sortKey, sortDesc) {
-                    val pop = profileState.leaderboard.filter { it.isPopulation }
-                    val players = profileState.leaderboard.filterNot { it.isPopulation }
-                    val sel: (LeaderboardRow) -> Double = { r ->
-                        when (sortKey) {
-                            "gamesPlayed" -> r.gamesPlayed.toDouble()
-                            "avgScore" -> r.avgScore
-                            "bidMakeRate" -> r.bidMakeRate
-                            "avgHsi" -> r.avgHsi
-                            "setsCaused" -> r.setsCaused
-                            "bagsPerGame" -> r.bagsPerGame
-                            else -> r.winRate
-                        }
-                    }
-                    val ordered = if (sortDesc) players.sortedByDescending(sel) else players.sortedBy(sel)
-                    pop + ordered
+                val rankedRows = remember(profileState.leaderboard, sortColumn, sortAsc) {
+                    LeaderboardRow.sortAndRank(profileState.leaderboard, sortColumn, sortAsc)
                 }
 
-                if (profileState.leaderboardLoading && sortedRows.isEmpty()) {
+                if (profileState.leaderboardLoading && rankedRows.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = BabPalette.Primary)
                     }
@@ -163,14 +148,14 @@ fun StatsSheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
-                        items(sortedRows, key = { "${it.isPopulation}_${it.username}" }) { row ->
-                            val isSelf = myUsername != null && row.username.equals(myUsername, ignoreCase = true)
-                            val isExpanded = expandedUser == row.username
+                        items(rankedRows, key = { (_, r) -> "${r.isPopulation}_${r.username}" }) { (rank, row) ->
+                            val isSelf = !row.isPopulation && myUsername != null && row.username.equals(myUsername, ignoreCase = true)
+                            val isExpanded = expandedUser == "${row.isPopulation}_${row.username}"
                             val rankColor = when {
-                                row.isPopulation -> BabPalette.TextDim
-                                row.rank == 1 -> BabPalette.Gold
-                                row.rank == 2 -> BabPalette.MedalSilver
-                                row.rank == 3 -> BabPalette.MedalBronze
+                                row.isPopulation || rank == null -> BabPalette.TextDim
+                                rank == 1 -> BabPalette.Gold
+                                rank == 2 -> BabPalette.MedalSilver
+                                rank == 3 -> BabPalette.MedalBronze
                                 else -> BabPalette.TextDim
                             }
                             Surface(
@@ -179,12 +164,15 @@ fun StatsSheet(
                                 border = BorderStroke(1.dp, if (isSelf) BabPalette.Primary else BabPalette.LineSubtle),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { expandedUser = if (isExpanded) null else row.username },
+                                    .clickable {
+                                        val k = "${row.isPopulation}_${row.username}"
+                                        expandedUser = if (expandedUser == k) null else k
+                                    },
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
-                                            text = if (row.isPopulation) "—" else "#${row.rank}",
+                                            text = if (rank == null) "—" else "#$rank",
                                             color = rankColor,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.sp,
@@ -208,10 +196,14 @@ fun StatsSheet(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            Text("${row.gamesPlayed} games · ${row.wins} wins", color = BabPalette.TextDim, fontSize = 11.sp)
+                                            Text(
+                                                "${row.gamesPlayed} games · ${"%.1f".format(row.pointsPerGame)} pts/g · ${"%.1f".format(row.winRate)}% win",
+                                                color = BabPalette.TextDim,
+                                                fontSize = 11.sp,
+                                            )
                                         }
                                         Text(
-                                            text = "${row.winRate.roundToInt()}%",
+                                            text = sortColumn.format(row),
                                             color = BabPalette.Primary,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 16.sp,
@@ -219,11 +211,17 @@ fun StatsSheet(
                                     }
 
                                     if (isExpanded) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                            MiniStatCell("Avg Score", "%.1f".format(row.avgScore), Modifier.weight(1f))
-                                            MiniStatCell("Bid %", "${row.bidMakeRate.roundToInt()}%", Modifier.weight(1f))
-                                            MiniStatCell("Avg HSI", "%.1f".format(row.avgHsi), Modifier.weight(1f))
-                                            MiniStatCell("Bags/G", "%.1f".format(row.bagsPerGame), Modifier.weight(1f))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                            MiniStatCell("Pts/G", LeaderboardColumn.POINTS_PER_GAME.format(row), Modifier.weight(1f))
+                                            MiniStatCell("Bids/G", LeaderboardColumn.BIDS_PER_GAME.format(row), Modifier.weight(1f))
+                                            MiniStatCell("Trk/Bid", LeaderboardColumn.TRICKS_PER_BID.format(row), Modifier.weight(1f))
+                                            MiniStatCell("Set %", LeaderboardColumn.SET_RATE.format(row), Modifier.weight(1f))
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                            MiniStatCell("Drag", LeaderboardColumn.DRAG.format(row), Modifier.weight(1f))
+                                            MiniStatCell("HSI", LeaderboardColumn.AVG_HSI.format(row), Modifier.weight(1f))
+                                            MiniStatCell("Win %", LeaderboardColumn.WIN_RATE.format(row), Modifier.weight(1f))
+                                            MiniStatCell("Games", "${row.gamesPlayed}", Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -298,14 +296,19 @@ private fun RecordRowCard(rec: RecordEntry) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(12.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(rec.label, color = BabPalette.TextSecondary, fontSize = 12.sp)
                 Text(rec.holder, color = BabPalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 if (!rec.detail.isNullOrBlank()) {
                     Text(rec.detail, color = BabPalette.TextDim, fontSize = 11.sp)
                 }
+                rec.extraLines.forEach { extra ->
+                    Text(extra, color = BabPalette.TextDim, fontSize = 11.sp)
+                }
             }
-            Text(rec.value, color = valColor, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            if (rec.value.isNotBlank()) {
+                Text(rec.value, color = valColor, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            }
         }
     }
 }
@@ -392,6 +395,8 @@ fun PlayersSheet(
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = BabPalette.Primary)
                 }
+            } else if (profileState.searchError != null) {
+                Text(profileState.searchError, color = BabPalette.DangerText, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             } else if (profileState.searchResults.isEmpty()) {
                 Text("No players found", color = BabPalette.TextDim, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             } else {
@@ -530,41 +535,55 @@ fun ProfileStatsAndBadgesContent(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         ScopeSelector(selected = scope, onSelect = onSelectScope)
 
-        val st = profile.stats
-        val cells = listOf(
-            "Games" to "${st.gamesPlayed}",
-            "Wins" to "${st.gamesWon}",
-            "Win %" to "${st.winRate.roundToInt()}%",
-            "Avg Score" to "%.1f".format(st.avgScore),
-            "Bid %" to "${st.bidSuccessRate.roundToInt()}%",
-            "Avg HSI" to "%.1f".format(st.avgHsi),
-            "Sets Caused" to "${st.setsCaused}",
-            "Bags / Game" to "%.1f".format(st.bagsPerGame),
-            "Rainbows" to "${st.rainbows}",
-        )
+        val cells = profile.stats.cells
         cells.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { (label, value) ->
-                    MiniStatCell(label = label, value = value, modifier = Modifier.weight(1f))
+                row.forEach { cell ->
+                    MiniStatCell(label = cell.label, value = cell.value, modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        profile.tournaments?.takeIf { it.played > 0 || it.cutWins > 0 }?.let { t ->
+        profile.tournaments?.takeIf { !it.isEmpty }?.let { t ->
             Surface(color = BabPalette.Surface0, shape = RoundedCornerShape(BabRadius.md), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Tournaments", color = BabPalette.Warning, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    val cutSummary = t.cutStat?.let { " · Cut for a buck: $it" } ?: ""
                     Text(
-                        "Played ${t.played} · Won ${t.won} · Cut for a buck wins ${t.cutWins}",
+                        "Played ${t.played} · Won ${t.won}$cutSummary",
                         color = BabPalette.TextSecondary,
                         fontSize = 13.sp,
                     )
                     t.recent.take(5).forEach { r ->
-                        Text(
-                            "• ${r.name}: #${r.rank}/${r.playerCount} (${r.totalScore} pts)${if (r.wonCut) " · Won cut" else ""}",
-                            color = BabPalette.TextDim,
-                            fontSize = 12.sp,
-                        )
+                        val meta = r.metaLine()
+                        val cutLine = r.cutLine(profile.username)
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    r.name.ifEmpty { "Tournament" },
+                                    color = BabPalette.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    r.resultLabel(),
+                                    color = if (r.won) BabPalette.Gold else BabPalette.TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (meta.isNotEmpty()) {
+                                Text(meta, color = BabPalette.TextDim, fontSize = 11.sp)
+                            }
+                            if (cutLine != null) {
+                                Text(
+                                    cutLine,
+                                    color = if (r.cutWinner.equals(profile.username, ignoreCase = true)) BabPalette.Success else BabPalette.TextDim,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -835,24 +854,33 @@ fun AccountSettingsSheet(
                     }
                     if (deleteExpanded) {
                         Text(
-                            "Permanently deletes your account, statistics, and profile. Your username stays reserved for 30 days.",
+                            "Permanently deletes your account, statistics, and profile. This cannot be undone. Your username stays reserved for 30 days.",
                             color = BabPalette.TextSecondary,
                             fontSize = 12.sp,
                         )
                         OutlinedTextField(
                             value = deletePw, onValueChange = { deletePw = it },
-                            label = { Text("Password to confirm") }, singleLine = true,
+                            label = { Text("Confirm password") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
                         )
                         if (!auth.deleteAccountError.isNullOrBlank()) {
                             Text(auth.deleteAccountError, color = BabPalette.DangerText, fontSize = 12.sp)
                         }
-                        Button(
-                            enabled = deletePw.isNotEmpty() && !auth.deleteAccountBusy,
-                            onClick = { onDeleteAccount(deletePw) },
-                            colors = ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Permanently Delete", fontWeight = FontWeight.Bold) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    deleteExpanded = false
+                                    deletePw = ""
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Cancel", color = BabPalette.TextSecondary) }
+                            Button(
+                                enabled = deletePw.isNotEmpty() && !auth.deleteAccountBusy,
+                                onClick = { onDeleteAccount(deletePw) },
+                                colors = ButtonDefaults.buttonColors(containerColor = BabPalette.DangerSolid, contentColor = BabPalette.TextPrimary),
+                                modifier = Modifier.weight(1.4f),
+                            ) { Text("Permanently Delete", fontWeight = FontWeight.Bold) }
+                        }
                     }
                 }
             }

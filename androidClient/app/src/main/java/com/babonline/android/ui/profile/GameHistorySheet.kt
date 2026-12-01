@@ -2,6 +2,7 @@
 
 package com.babonline.android.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,12 +58,23 @@ fun GameHistorySheet(
 ) {
     var step by remember { mutableStateOf<HistoryStep>(HistoryStep.ListPage) }
 
+    fun stepBackOrDismiss() {
+        when (val s = step) {
+            is HistoryStep.HandPage -> step = HistoryStep.GamePage(s.gameId)
+            is HistoryStep.GamePage -> step = HistoryStep.ListPage
+            HistoryStep.ListPage -> onDismiss()
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = BabPalette.Surface1,
         contentColor = BabPalette.TextPrimary,
     ) {
+        BackHandler(enabled = step != HistoryStep.ListPage) {
+            stepBackOrDismiss()
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()

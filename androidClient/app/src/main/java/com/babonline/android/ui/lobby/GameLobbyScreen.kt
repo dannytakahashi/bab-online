@@ -56,9 +56,9 @@ fun GameLobbyScreen(
     onBlockUser: (String) -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
-    BackHandler { onLeave() }
-
     val actionsEnabled = canSendActions && lobby.rejoiningLobbyId == null
+    val canLeave = actionsEnabled || lobby.rejoiningLobbyId != null
+    BackHandler(enabled = canLeave) { onLeave() }
     val me = lobby.members.firstOrNull { myUsername != null && it.username.equals(myUsername, ignoreCase = true) }
     val amReady = me?.ready == true
     val amHost = myUsername != null && lobby.host.equals(myUsername, ignoreCase = true)
@@ -75,7 +75,7 @@ fun GameLobbyScreen(
                     titleContentColor = BabPalette.TextPrimary,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onLeave) {
+                    IconButton(enabled = canLeave, onClick = onLeave) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Leave Lobby", tint = BabPalette.TextPrimary)
                     }
                 },
@@ -340,9 +340,15 @@ private fun LobbyRosterColumn(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Rotate partners", color = BabPalette.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "Pair everyone with a different partner each game.",
+                                        com.babonline.android.store.RotatePartnersCopy.LABEL,
+                                        color = BabPalette.TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        if (amHost) com.babonline.android.store.RotatePartnersCopy.HINT
+                                        else com.babonline.android.store.RotatePartnersCopy.READ_ONLY_HINT,
                                         color = BabPalette.TextDim,
                                         fontSize = 12.sp,
                                     )

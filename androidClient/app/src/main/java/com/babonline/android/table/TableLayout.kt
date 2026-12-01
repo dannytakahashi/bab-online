@@ -15,8 +15,9 @@ data class TableRect(val left: Float, val top: Float, val width: Float, val heig
 
 /**
  * Pure Kotlin geometry solver for the BAB Online card table.
- * Handles 4-player Classic and 3-player Get Your Bid across phones (portrait/landscape),
- * tablets (scaled zoom up to 1.35x), and foldables (book & tabletop hinge splits).
+ * Handles 4-player Classic and 3-player Get Your Bid across portrait phones,
+ * landscape phones, short split-screen panes, and tablets, respecting measured
+ * ScoreBar chrome and system window insets (status bar, navigation bar, display cutouts).
  * All coordinates are in dp with origin at top-left of the table pane.
  */
 data class ComputedTableLayout(
@@ -33,63 +34,96 @@ data class ComputedTableLayout(
     val trickSlots: Map<RelativeSeat, TablePoint>,
     val trickClusterCenter: TablePoint,
     val handCenterY: Float,
+    val topSafeDp: Float,
+    val bottomSafeDp: Float,
     val bidBandRect: TableRect,
     val dockLogSidePanel: Boolean,
     val isCompactWidth: Boolean,
+    val isCompactHeight: Boolean,
 )
 
 object TableLayoutSolver {
+    fun shouldDockLog(totalWidthDp: Float, totalHeightDp: Float): Boolean =
+        (totalWidthDp - 320f) >= 560f && totalHeightDp >= 520f
+
     fun compute(
         paneWidthDp: Float,
         paneHeightDp: Float,
         mode: GameMode,
         scoreBarHeightDp: Float = 72f,
-        hasHorizontalHingeY: Float? = null,
+        topInsetDp: Float = 0f,
+        bottomInsetDp: Float = 0f,
+        leftInsetDp: Float = 0f,
+        rightInsetDp: Float = 0f,
     ): ComputedTableLayout {
-        val w = paneWidthDp.coerceAtLeast(320f)
-        val h = paneHeightDp.coerceAtLeast(480f)
+        val w = paneWidthDp.coerceAtLeast(240f)
+        val h = paneHeightDp.coerceAtLeast(240f)
         val isTablet = min(w, h) >= 700f
         val zoom = if (isTablet) min(1.35f, (min(w, h) / 680f)).coerceIn(1.05f, 1.35f) else 1.0f
 
-        val topSafe = scoreBarHeightDp + 10f
-        val bottomSafe = 12f
-        val usableH = (h - topSafe - bottomSafe).coerceAtLeast(340f)
+        // scoreBarHeightDp already includes statusBarsPadding when measured from ScoreBar;
+        // topInsetDp is used as a minimum floor when scoreBarHeightDp is unmeasured or default.
+        val effectiveTopBar = maxOf(scoreBarHeightDp, topInsetDp + 56f)
+        val topSafe = effectiveTopBar + 8f
+        val bottomSafe = bottomInsetDp + 10f
+        val usableH = (h - topSafe - bottomSafe).coerceAtLeast(140f)
+        val isCompactHeight = usableH < 400f
 
-        // Card scale fits 13 cards comfortably across width without crushing hit targets
-        val baseCardW = (w * 0.21f).coerceIn(72f, 104f) * zoom
-        val maxCardWByHeight = (usableH * 0.22f).coerceIn(66f, 128f)
-        val handCardW = min(baseCardW, maxCardWByHeight).coerceIn(64f, 132f)
+        // Adaptive card scale: stays generous on portrait/tablet and scales cleanly on landscape/short panes
+        val baseCardW = (w * 0.21f).coerceIn(48f, 104f) * zoom
+        val heightFrac = if (isCompactHeight) 0.19f else 0.21f
+        val minCardW = if (isCompactHeight) 42f else 62f
+        val maxCardWByHeight = (usableH * heightFrac).coerceIn(minCardW, 128f)
+        val handCardW = min(baseCardW, maxCardWByHeight).coerceIn(minCardW, 132f)
         val handCardH = handCardW * 1.45f
 
-        val trickCardW = (handCardW * 0.78f).coerceIn(54f, 104f)
+        val trickCardW = (handCardW * 0.76f).coerceIn(if (isCompactHeight) 34f else 52f, 102f)
         val trickCardH = trickCardW * 1.45f
-        val avatarD = (48f * zoom).coerceIn(44f, 64f)
-
-        val handCenterY = h - bottomSafe - handCardH / 2f - 10f
-
-        // Trick cluster sits cleanly between top opponent and player hand (or above horizontal hinge in tabletop pose)
-        val topSeatY = topSafe + avatarD / 2f + 16f
-        val upperLimitY = topSeatY + avatarD / 2f + 26f
-        val lowerLimitY = if (hasHorizontalHingeY != null && hasHorizontalHingeY > upperLimitY + 140f) {
-            hasHorizontalHingeY - 16f
+        val avatarD = if (isCompactHeight) {
+            (usableH * 0.11f).coerceIn(32f, 44f)
         } else {
-            handCenterY - handCardH / 2f - 36f
+            (48f * zoom).coerceIn(44f, 64f)
         }
-        val trickCenterY = ((upperLimitY + lowerLimitY) / 2f).coerceIn(topSafe + 110f, h - handCardH - 110f)
-        val trickCenterX = w / 2f
 
-        val sideMargin = (avatarD / 2f + 18f).coerceAtLeast(38f)
+        val arcPad = 8f
+        val handCenterY = h - bottomSafe - handCardH / 2f - arcPad
+
+        // Top seat plate top is drawn at (topSeatY - avatarD / 2f - 10f); guarantee it starts below topSafe.
+        val topPlateTopMargin = 10f
+        val topSeatY = topSafe + avatarD / 2f + topPlateTopMargin + 2f
+        val topPlateClearance = if (mode == GameMode.CLASSIC) {
+            topSeatY + avatarD / 2f + (if (isCompactHeight) 36f else 54f)
+        } else {
+            topSafe + 16f
+        }
+        val handTopClearance = handCenterY - handCardH / 2f - (if (isCompactHeight) 24f else 44f)
+        val trickCenterY = if (handTopClearance > topPlateClearance) {
+            (topPlateClearance + handTopClearance) / 2f
+        } else {
+            (topSafe + handCenterY - handCardH / 2f) / 2f
+        }
+
+        val usableLeft = leftInsetDp
+        val usableRight = w - rightInsetDp
+        val usableW = (usableRight - usableLeft).coerceAtLeast(200f)
+        val trickCenterX = usableLeft + usableW / 2f
+
+        val sideHalfPlate = maxOf(avatarD / 2f + 16f, 44f)
+        val leftSeatX = (usableLeft + sideHalfPlate).coerceAtMost(trickCenterX - trickCardW)
+        val rightSeatX = (usableRight - sideHalfPlate).coerceAtLeast(trickCenterX + trickCardW)
         val seatPositions = buildMap {
-            put(RelativeSeat.BOTTOM, TablePoint(w / 2f, handCenterY - handCardH / 2f - 26f))
-            put(RelativeSeat.LEFT, TablePoint(sideMargin, trickCenterY))
-            put(RelativeSeat.RIGHT, TablePoint(w - sideMargin, trickCenterY))
+            put(RelativeSeat.BOTTOM, TablePoint(trickCenterX, (handCenterY - handCardH / 2f - 24f).coerceAtLeast(topSafe + 24f)))
+            put(RelativeSeat.LEFT, TablePoint(leftSeatX, trickCenterY))
+            put(RelativeSeat.RIGHT, TablePoint(rightSeatX, trickCenterY))
             if (mode == GameMode.CLASSIC) {
-                put(RelativeSeat.TOP, TablePoint(w / 2f, topSeatY))
+                put(RelativeSeat.TOP, TablePoint(trickCenterX, topSeatY))
             }
         }
 
-        val spreadX = (trickCardW * 0.68f).coerceAtMost((w - sideMargin * 2f - trickCardW) / 2.2f).coerceAtLeast(36f)
-        val spreadY = (trickCardH * 0.44f).coerceAtLeast(34f)
+        val maxSpreadX = ((rightSeatX - leftSeatX) / 2f - sideHalfPlate - trickCardW * 0.55f).coerceAtLeast(18f)
+        val spreadX = (trickCardW * 0.68f).coerceAtMost(maxSpreadX).coerceAtLeast(18f)
+        val maxSpreadY = ((handTopClearance - topPlateClearance) / 2f - trickCardH * 0.5f).coerceAtLeast(12f)
+        val spreadY = (trickCardH * 0.42f).coerceAtMost(maxSpreadY).coerceAtLeast(12f)
         val trickSlots = buildMap {
             put(RelativeSeat.BOTTOM, TablePoint(trickCenterX, trickCenterY + spreadY))
             put(RelativeSeat.LEFT, TablePoint(trickCenterX - spreadX, trickCenterY))
@@ -99,11 +133,11 @@ object TableLayoutSolver {
             }
         }
 
-        val bidW = min(w - 24f, 360f * zoom)
-        val bidH = (210f * zoom).coerceAtMost(usableH * 0.45f)
-        val bidTop = (handCenterY - handCardH / 2f - bidH - 12f).coerceAtLeast(topSafe + 60f)
+        val bidW = min(usableW - 24f, 360f * zoom)
+        val bidH = (210f * zoom).coerceAtMost(usableH * 0.52f)
+        val bidTop = (handCenterY - handCardH / 2f - bidH - 10f).coerceAtLeast(topSafe + 8f)
         val bidBand = TableRect(
-            left = (w - bidW) / 2f,
+            left = trickCenterX - bidW / 2f,
             top = bidTop,
             width = bidW,
             height = bidH,
@@ -117,15 +151,18 @@ object TableLayoutSolver {
             handCardHeight = handCardH,
             trickCardWidth = trickCardW,
             trickCardHeight = trickCardH,
-            cardLiftDp = 20f * zoom,
+            cardLiftDp = (if (isCompactHeight) 14f else 20f) * zoom,
             avatarDiameter = avatarD,
             seatPositions = seatPositions,
             trickSlots = trickSlots,
             trickClusterCenter = TablePoint(trickCenterX, trickCenterY),
             handCenterY = handCenterY,
+            topSafeDp = topSafe,
+            bottomSafeDp = bottomSafe,
             bidBandRect = bidBand,
-            dockLogSidePanel = (w - 320f) >= 560f,
+            dockLogSidePanel = shouldDockLog(w, h),
             isCompactWidth = w < 600f,
+            isCompactHeight = isCompactHeight,
         )
     }
 
@@ -135,9 +172,9 @@ object TableLayoutSolver {
      */
     fun computeHandStep(count: Int, cardWidthDp: Float, paneWidthDp: Float): Float {
         if (count <= 1) return 0f
-        val available = (paneWidthDp - 24f - cardWidthDp).coerceAtLeast(40f)
+        val available = (paneWidthDp - 24f - cardWidthDp).coerceAtLeast(32f)
         val idealStep = cardWidthDp * 0.62f
         val maxFitStep = available / (count - 1).toFloat()
-        return min(idealStep, maxFitStep).coerceAtLeast(18f)
+        return min(idealStep, maxFitStep).coerceAtLeast(14f)
     }
 }

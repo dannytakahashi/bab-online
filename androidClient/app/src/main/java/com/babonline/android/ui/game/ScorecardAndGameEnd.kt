@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -225,8 +227,9 @@ fun ScorecardLedgerTable(
                             else -> BabPalette.Surface1
                         },
                     )
-                    .then(clickableMod)
                     .testTag("scorecard_row_${row.handNo}")
+                    .then(clickableMod)
+                    .clearAndSetSemantics { contentDescription = row.spoken }
                     .padding(vertical = 6.dp, horizontal = 6.dp),
             ) {
                 // Hand size + trump
@@ -400,6 +403,7 @@ fun GameEndOverlay(
     table: TableState,
     hasPlayAgainLobby: Boolean,
     onReturn: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val end = table.gameEnd ?: return
     var tabIndex by remember { mutableIntStateOf(0) }
@@ -427,7 +431,7 @@ fun GameEndOverlay(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(BabPalette.Scrim),
         contentAlignment = Alignment.Center,
@@ -497,7 +501,7 @@ fun GameEndOverlay(
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                table.seats[pos]?.username ?: "Seat $pos",
+                                                table.ownerName(pos),
                                                 color = seatAccentColor(pos, GameMode.GYB),
                                                 fontWeight = FontWeight.Bold,
                                             )
@@ -514,13 +518,13 @@ fun GameEndOverlay(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 EndScoreCard(
-                                    title = "${table.seats[1]?.username ?: "P1"} & ${table.seats[3]?.username ?: "P3"}",
+                                    title = "${table.ownerName(1)} & ${table.ownerName(3)}",
                                     score = end.score.team1,
                                     color = BabPalette.TeamA,
                                     modifier = Modifier.weight(1f),
                                 )
                                 EndScoreCard(
-                                    title = "${table.seats[2]?.username ?: "P2"} & ${table.seats[4]?.username ?: "P4"}",
+                                    title = "${table.ownerName(2)} & ${table.ownerName(4)}",
                                     score = end.score.team2,
                                     color = BabPalette.TeamB,
                                     modifier = Modifier.weight(1f),

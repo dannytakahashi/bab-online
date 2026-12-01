@@ -579,7 +579,7 @@ fun ReportUserDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Tell us what happened. Moderators review all reports.",
+                    "Reports are reviewed and abusive accounts are removed.",
                     color = BabPalette.TextSecondary,
                     fontSize = 14.sp,
                 )

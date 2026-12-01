@@ -24,6 +24,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -185,9 +191,9 @@ fun DrawPhaseOverlay(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(16.dp),
                     ) {
-                        TeamAnnounceBox("Team 1", draw.announcedTeam1, BabPalette.TeamA, Modifier.weight(1f))
+                        TeamAnnounceBox(draw.announcedTeam1, BabPalette.TeamA, Modifier.weight(1f))
                         Text("vs", color = BabPalette.TextDim, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        TeamAnnounceBox("Team 2", draw.announcedTeam2, BabPalette.TeamB, Modifier.weight(1f))
+                        TeamAnnounceBox(draw.announcedTeam2, BabPalette.TeamB, Modifier.weight(1f))
                     }
                 }
             }
@@ -197,7 +203,6 @@ fun DrawPhaseOverlay(
 
 @Composable
 private fun TeamAnnounceBox(
-    label: String,
     members: List<String>,
     color: Color,
     modifier: Modifier = Modifier,
@@ -211,7 +216,6 @@ private fun TeamAnnounceBox(
                 .background(color),
         )
         Spacer(Modifier.height(6.dp))
-        Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         members.forEach { name ->
             Text(name, color = BabPalette.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -483,6 +487,16 @@ private fun BidGridCell(
         else -> BabPalette.LineSubtle
     }
 
+    val bidSpoken = buildString {
+        append("Bid $label")
+        if (suggested) append(", suggested")
+    }
+    val bidState = when {
+        forbidden -> "Forbidden bid: total bids cannot equal cards dealt"
+        selected -> "Selected"
+        else -> null
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -491,6 +505,12 @@ private fun BidGridCell(
             .clip(RoundedCornerShape(BabRadius.sm))
             .background(bg)
             .border(if (suggested) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(BabRadius.sm))
+            .semantics {
+                contentDescription = bidSpoken
+                role = Role.Button
+                this.selected = selected
+                if (bidState != null) stateDescription = bidState
+            }
             .clickable(enabled = enabled, onClick = onClick),
     ) {
         Text(
