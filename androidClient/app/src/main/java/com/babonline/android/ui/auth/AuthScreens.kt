@@ -51,24 +51,24 @@ import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
 import com.babonline.android.ui.components.BundledAssetImage
 
-private val SPLASH_PHRASES = listOf(
+internal val SPLASH_PHRASES = listOf(
     "he sends a boy!",
+    "i got my bid...",
     "out of boolats!",
+    "heartless!",
+    "this one is mandatory.",
+    "i bid on that one.",
+    "you need to get my one.",
+    "surely...",
+    "no guts, no glory!",
+    "the locusts descend!",
+    "eat fast, kick ass!",
+    "5...what's trump?",
+    "this is a man's game!",
+    "you should be dealing already!",
+    "i did it frank's way, that bastard!",
+    "alls we gotta do...",
     "coulda bored!",
-    "no blood, no foul!",
-    "trump's broken!",
-    "send the big joker!",
-    "don't get set!",
-    "rainbows for days!",
-    "watch the over-trump!",
-    "play it or lay it!",
-    "cut for a buck!",
-    "one more trick!",
-    "back alley classic!",
-    "all zeros — redeal!",
-    "lead with the high!",
-    "trust your partner!",
-    "bid bold!",
 )
 
 @Composable

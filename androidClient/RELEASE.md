@@ -34,4 +34,6 @@ Built against **API 36 (`compileSdk = 36`, `targetSdk = 36`)** to meet Google Pl
 ```
 Output: `app/build/outputs/bundle/release/app-release.aab`
 
-Upload `app-release.aab` to **Google Play Console → Testing → Internal testing → Create new release**, add your family members' Google emails to the tester list, and share the opt-in link.
+**Archive every uploaded build:** Keep the exact uploaded `.aab` (which bundles the R8 mapping file needed to deobfuscate Play Console crash reports) and write down the git commit SHA for each `versionCode`. Without the `.aab` / mapping file for a release, crash stack traces from that `versionCode` cannot be read.
+
+Upload the signed `.aab` to **Google Play Console → Testing → Internal testing → Create new release**, add your family members' Google emails to the tester list, and share the opt-in link.
