@@ -320,6 +320,18 @@ jobs:
           yes 2>/dev/null | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" --install 'platforms;android-36' 'build-tools;35.0.0' < /dev/null
 
+      # Robolectric downloads this jar inside the tests; have it first
+      - name: Cache Robolectric's Android jar
+        if: steps.gate.outputs.run != 'false'
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-${{ hashFiles('scripts/ci-android-robolectric.sh') }}
+
+      - name: Robolectric's Android jar
+        if: steps.gate.outputs.run != 'false'
+        run: scripts/ci-android-robolectric.sh
+
       # --no-build-cache: the tests read contract/ without declaring it as an
       # input, so a cached test result would hide a contract change
       - name: Unit tests, lint, debug and release builds
