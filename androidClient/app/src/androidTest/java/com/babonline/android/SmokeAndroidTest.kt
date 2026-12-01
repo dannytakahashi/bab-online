@@ -177,7 +177,10 @@ class SmokeAndroidTest {
                 rule.onAllNodes(playableMatcher).fetchSemanticsNodes().isNotEmpty()
             }
             saveScreenshot("08_playing_table")
-            rule.onAllNodes(playableMatcher).onFirst().performClick()
+            // Tap the visible left strip of the card (center may be overlapped by the next card to the right on a singleton!)
+            rule.onAllNodes(playableMatcher).onFirst().performTouchInput {
+                click(androidx.compose.ui.geometry.Offset(width * 0.14f, height * 0.5f))
+            }
             val selectedMatcher = SemanticsMatcher.expectValue(
                 androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
                 "Selected, tap again to play",
@@ -185,7 +188,9 @@ class SmokeAndroidTest {
             rule.waitUntil(5_000L) {
                 rule.onAllNodes(selectedMatcher).fetchSemanticsNodes().isNotEmpty()
             }
-            rule.onAllNodes(selectedMatcher).onFirst().performClick()
+            rule.onAllNodes(selectedMatcher).onFirst().performTouchInput {
+                click(androidx.compose.ui.geometry.Offset(width * 0.14f, height * 0.5f))
+            }
             // Wait until Trick 1 completes and "Last trick" button appears
             rule.waitUntil(25_000L) {
                 rule.onAllNodesWithText("Last trick").fetchSemanticsNodes().isNotEmpty()

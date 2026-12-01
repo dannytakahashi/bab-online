@@ -224,10 +224,10 @@ class TableComponentsAndroidTest {
             ),
             bidsByPosition = mapOf(2 to "3", 3 to "4", 4 to "3"),
         )
-        var compactMode by androidx.compose.runtime.mutableStateOf(true)
+        var compactMode by mutableStateOf(true)
         composeRule.setContent {
             BabTheme {
-                Box(modifier = Modifier.size(width = 640.dp, height = 250.dp)) {
+                Box(modifier = Modifier.size(width = 640.dp, height = 400.dp)) {
                     BidOverlay(
                         table = table,
                         isCompactHeight = compactMode,
@@ -237,18 +237,20 @@ class TableComponentsAndroidTest {
                 }
             }
         }
-        // M10: With isCompactHeight = true, Submit fits completely inside 250.dp without scrolling!
+        // M10: On a 360dp landscape phone, ScoreBar (~74dp) + hand (~65dp) + nav (~24dp) leave ~180dp for BidOverlay.
+        // With isCompactHeight = true, Submit fits completely inside 180.dp without scrolling!
         val compactSubmit = composeRule.onNodeWithText("Submit").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
-            "M10: compact Submit bottom (${compactSubmit.bottom}) must fit inside 250.dp without scrolling",
-            compactSubmit.bottom <= 250.dp,
+            "M10: compact Submit bottom (${compactSubmit.bottom}) must fit inside 180.dp landscape room without scrolling",
+            compactSubmit.bottom <= 180.dp,
         )
-        // Prove reverting M10 (isCompactHeight = false) would push Submit past 250.dp (r6-rest-3)!
+        // Prove reverting M10 (isCompactHeight = false) pushes Submit past 180.dp (r6-rest-3)!
         composeRule.runOnIdle { compactMode = false }
+        composeRule.waitForIdle()
         val nonCompactSubmit = composeRule.onNodeWithText("Submit").getUnclippedBoundsInRoot()
         assertTrue(
-            "r6-rest-3: non-compact Submit bottom (${nonCompactSubmit.bottom}) must exceed 250.dp to prove M10 shrinks it",
-            nonCompactSubmit.bottom > 250.dp,
+            "r6-rest-3: non-compact Submit bottom (${nonCompactSubmit.bottom}) must exceed 180.dp (and compact ${compactSubmit.bottom} + 40.dp)",
+            nonCompactSubmit.bottom > 180.dp && nonCompactSubmit.bottom > compactSubmit.bottom + 40.dp,
         )
     }
 
