@@ -221,7 +221,7 @@ bab-online/
 ├── scripts/
 │   └── build-tokens.js                # Design tokens (client/tokens/tokens.json -> CSS + JS)
 ├── .github/
-│   └── workflows/ci.yml              # GitHub Actions CI
+│   └── workflows/ci.yml              # GitHub Actions CI (Jest, Vitest, boot checks; the Android build when it changed)
 ├── package.json
 ├── docker-compose.yml
 └── .env.example
