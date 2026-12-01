@@ -1325,14 +1325,14 @@ describe('upgrade gate', () => {
         const { makeSocket } = require('../../testUtils/gameDriver');
         const log = [];
         const socket = makeSocket('gated-android', log);
-        socket.handshake = { headers: { 'user-agent': 'BABOnlineAndroid/1.0.0 (build 1)' } };
+        socket.handshake = { headers: { 'user-agent': `BABOnlineAndroid/1.0.0 (build ${gate.MIN_ANDROID_BUILD + 1})` } };
         const handlers = new Map();
         socket.on = (ev, fn) => handlers.set(ev, fn);
         const prev = process.env.BAB_MIN_ANDROID_BUILD;
         try {
             delete process.env.BAB_MIN_ANDROID_BUILD;
             expect(gate.gate(socket)).toBe(false);
-            process.env.BAB_MIN_ANDROID_BUILD = '2';
+            process.env.BAB_MIN_ANDROID_BUILD = String(gate.MIN_ANDROID_BUILD + 2);
             expect(gate.gate(socket)).toBe(true);
         } finally {
             if (prev === undefined) delete process.env.BAB_MIN_ANDROID_BUILD; else process.env.BAB_MIN_ANDROID_BUILD = prev;

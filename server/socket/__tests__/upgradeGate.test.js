@@ -63,7 +63,7 @@ const TOAST_BUILDS = [['1.2.0 (3)', UA_120, 3], ['1.2.0 (6)', UA_126, 6], ['1.2.
 const SCREEN_BUILDS = [['1.2.7 (41)', UA_127_41, 41], ['1.2.7 (42)', ua(42), 42], ['1.2.8 (43)', ua(43), 43],
     ['1.2.8 (49)', ua(49), 49], ['1.2.8 (50)', ua(50), 50], ['1.2.8 (57)', UA_128_57, 57]];
 // The Android draft (PR #490, ServerConfig.userAgent)
-const UA_ANDROID = 'BABOnlineAndroid/1.0.0 (build 1)';
+const UA_ANDROID = `BABOnlineAndroid/1.0.0 (build ${gate.MIN_ANDROID_BUILD + 1})`;
 // A User-Agent the gate never gates (the real handlers register rejoinGame;
 // a gated socket never does)
 const isGated = (w) => !w.handlers.has('rejoinGame');
@@ -785,6 +785,13 @@ const NOT_ANDROID = [
     andUa(0), andUa('01'), andUa(2147483648), andUa('99999999999'), andUa(1, 'a b'), andUa(1, 'x'.repeat(33)), andUa(1, 'x'.repeat(600)),
 ];
 
+/**
+ * The constant, and the lowest build it lets in (0 is no versionCode). The tests
+ * below count from it, so raising it changes only the one that pins it.
+ */
+const FLOOR = gate.MIN_ANDROID_BUILD;
+const LET_IN = Math.max(FLOOR, 1);
+
 /** BAB_MIN_ANDROID_BUILD for one test, put back after it. */
 const prevAndroidEnv = process.env.BAB_MIN_ANDROID_BUILD;
 const setAndroidMin = (v) => {
@@ -801,7 +808,7 @@ describe('Android: the User-Agent', () => {
     });
 
     test.each([...NOT_ANDROID, ...BROWSERS.filter((b) => b !== UA_ANDROID), ...GARBAGE].map((g) => [JSON.stringify(g)?.slice(0, 60), g]))('not the Android app, never gated: %s', (_l, u) => {
-        setAndroidMin(100);
+        setAndroidMin(FLOOR + gate.MAX_ENV_STEP);
         expect(gate.parseAndroidUserAgent(u)).toBeNull();
         expect(gate.isOutdatedAndroidApp(u)).toBe(false);
         if (typeof u === 'string' || u === undefined) {
@@ -818,38 +825,65 @@ describe('Android: the User-Agent', () => {
 describe('Android: MIN_ANDROID_BUILD and BAB_MIN_ANDROID_BUILD', () => {
     const at = (b) => gate.isOutdatedAndroidApp(andUa(b));
 
-    test('nothing is gated today', () => {
+    // The one test that pins the constant
+    test('the constant: 0, nothing is gated today', () => {
         setAndroidMin(undefined);
         expect(gate.MIN_ANDROID_BUILD).toBe(0);
-        expect(gate.minAndroidBuild()).toBe(0);
         expect([1, 2, 57, 58, 2147483647].map(at)).toEqual([false, false, false, false, false]);
     });
 
-    test.each([['2', 2], [' 5 ', 5], ['005', 5], [String(gate.MIN_ANDROID_BUILD + gate.MAX_ENV_STEP), gate.MIN_ANDROID_BUILD + gate.MAX_ENV_STEP]])('%j raises it to %i: the build below is gated, that one is not', (v, min) => {
+    test('without the env the constant is the gate', () => {
+        setAndroidMin(undefined);
+        expect(gate.minAndroidBuild()).toBe(FLOOR);
+        expect([FLOOR - 1, LET_IN, FLOOR + 1].map(at)).toEqual([FLOOR > 1, false, false]);
+    });
+
+    // The rule itself, with constants other than today's: 0 can show neither that the
+    // env never lowers the gate nor that the ceiling counts from the constant
+    describe.each([[0], [1], [10], [250]])('the rule, constant %i', (floor) => {
+        const min = (v) => gate.minAndroidBuild(v === undefined ? {} : { BAB_MIN_ANDROID_BUILD: v }, floor);
+        const top = floor + gate.MAX_ENV_STEP;
+
+        test.each([[String(floor + 1), floor + 1], [` ${floor + 5} `, floor + 5], [`00${floor + 5}`, floor + 5], [String(top - 1), top - 1], [String(top), top]])('%j raises it to %i', (v, to) => {
+            expect(min(v)).toBe(to);
+        });
+
+        test('it is never lowered', () => {
+            for (const v of [undefined, '0', '1', '2', '9', '99', '100', '249', String(floor - 1), String(floor)].filter((x) => x === undefined || Number(x) <= floor)) {
+                expect([v, min(v)]).toEqual([v, floor]);
+            }
+        });
+
+        // a typo gates nobody: letters, signs, decimals, exponents, hex, lists, and anything
+        // further above the constant than MAX_ENV_STEP (a date, a store id, an iOS style 1000)
+        test.each(['-1', `-${floor + 5}`, `+${floor + 5}`, 'abc', '', ' ', `${floor + 5}x`, `x${floor + 5}`, `${floor + 5}.5`, `${floor + 1}e1`, `0x${(floor + 5).toString(16)}`,
+            `${floor + 5},6`, `${floor + 5} 6`, 'NaN', 'Infinity', '２', String(top + 1), '1000', '20261201', '999999', '2147483647', '99999999999999999999'])('%j changes nothing', (v) => {
+            expect(min(v)).toBe(floor);
+        });
+    });
+
+    test.each([[String(FLOOR + 2), FLOOR + 2], [` ${FLOOR + 5} `, FLOOR + 5], [String(FLOOR + gate.MAX_ENV_STEP), FLOOR + gate.MAX_ENV_STEP]])('process.env %j raises it to %i: the build below is gated, that one is not', (v, min) => {
         setAndroidMin(v);
         expect(gate.minAndroidBuild()).toBe(min);
         expect([min - 1, min, min + 1].map(at)).toEqual([true, false, false]);
     });
 
-    // a typo gates nobody: letters, signs, decimals, exponents, hex, lists, and anything
-    // further above the constant than MAX_ENV_STEP (a date, a store id, an iOS style 1000)
-    test.each(['0', '-1', '-5', '+5', 'abc', '', ' ', '5x', 'x5', '5.5', '1e1', '0x10', '5,6', '5 6', 'NaN', 'Infinity', '２',
-        String(gate.MIN_ANDROID_BUILD + gate.MAX_ENV_STEP + 1), '20261201', '999999', '2147483647', '99999999999999999999'])('%j gates nobody', (v) => {
+    test.each(['0', String(FLOOR - 1), '-5', 'abc', '', `${FLOOR + 5}x`, String(FLOOR + gate.MAX_ENV_STEP + 1), '20261201', '99999999999999999999'])('process.env %j: the gate is the constant', (v) => {
         setAndroidMin(v);
-        expect(gate.minAndroidBuild()).toBe(gate.MIN_ANDROID_BUILD);
-        expect([1, 5, 2147483647].map(at)).toEqual([false, false, false]);
-        const w = wired(andUa(1));
+        expect(gate.minAndroidBuild()).toBe(FLOOR);
+        expect([FLOOR - 1, LET_IN, FLOOR + 5, 2147483647].map(at)).toEqual([FLOOR > 1, false, false, false]);
+        const w = wired(andUa(LET_IN));
         expect(isGated(w)).toBe(false);
         gameManager.removeUserSocket(w.socket.id);
     });
 
     test('read per connection', () => {
-        setAndroidMin(2);
-        const w = wired(andUa(1));
+        setAndroidMin(FLOOR + 2);
+        const w = wired(andUa(FLOOR + 1));
         expect(isGated(w)).toBe(true);
         w.handlers.get('disconnect')();
         setAndroidMin(undefined);
-        const ok = wired(andUa(1));
+        const ok = wired(andUa(FLOOR + 1));
         expect(isGated(ok)).toBe(false);
         gameManager.removeUserSocket(ok.socket.id);
     });
@@ -857,16 +891,16 @@ describe('Android: MIN_ANDROID_BUILD and BAB_MIN_ANDROID_BUILD', () => {
     test('the two gates are apart: neither env moves the other platform, and an Android build is never compared with MIN_IOS_BUILD', () => {
         const prev = process.env.BAB_MIN_IOS_BUILD;
         try {
-            process.env.BAB_MIN_IOS_BUILD = '90';
+            process.env.BAB_MIN_IOS_BUILD = String(FLOOR + 90);
             setAndroidMin(undefined);
-            for (const b of [1, 57, 58, 89]) {
+            for (const b of [1, 57, 58, 89].map((n) => FLOOR + n)) {
                 const w = wired(andUa(b));
                 expect([b, isGated(w)]).toEqual([b, false]);
                 gameManager.removeUserSocket(w.socket.id);
             }
-            expect(gate.minAndroidBuild()).toBe(0);
+            expect(gate.minAndroidBuild()).toBe(FLOOR);
             delete process.env.BAB_MIN_IOS_BUILD;
-            setAndroidMin(100);
+            setAndroidMin(FLOOR + gate.MAX_ENV_STEP);
             expect(gate.minIosBuild()).toBe(gate.MIN_IOS_BUILD);
             for (const b of [58, 60, 99]) {
                 const w = wired(ua(b));
@@ -879,9 +913,9 @@ describe('Android: MIN_ANDROID_BUILD and BAB_MIN_ANDROID_BUILD', () => {
     });
 
     test.each([
-        ['5', 'info', 'Upgrade gate: BAB_MIN_ANDROID_BUILD set', { env: '5', minAndroidBuild: 5 }],
-        ['abc', 'warn', 'Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', { env: 'abc', minAndroidBuild: 0 }],
-        ['20261201', 'warn', 'Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', { env: '20261201', minAndroidBuild: 0 }],
+        [String(FLOOR + 5), 'info', 'Upgrade gate: BAB_MIN_ANDROID_BUILD set', { env: String(FLOOR + 5), minAndroidBuild: FLOOR + 5 }],
+        ['abc', 'warn', 'Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', { env: 'abc', minAndroidBuild: FLOOR }],
+        ['20261201', 'warn', 'Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', { env: '20261201', minAndroidBuild: FLOOR }],
     ])('startup says what %j does (%s)', (v, level, line, fields) => {
         setAndroidMin(v);
         jest.isolateModules(() => {
@@ -894,9 +928,10 @@ describe('Android: MIN_ANDROID_BUILD and BAB_MIN_ANDROID_BUILD', () => {
     });
 });
 
-describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD 5, build 4)', () => {
-    const UA = andUa(4, '1.1.0');
-    beforeEach(() => setAndroidMin(5));
+describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD the constant + 5, the build below it)', () => {
+    const BUILD = FLOOR + 4;
+    const UA = andUa(BUILD, '1.1.0');
+    beforeEach(() => setAndroidMin(FLOOR + 5));
     const gatedSocket = () => {
         const w = wired(UA);
         expect(isGated(w)).toBe(true);
@@ -1011,7 +1046,7 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD 5, build 4)', () => {
     test('no other event does anything: never signed in, never online, no hello, no report, the account untouched', async () => {
         const before = serverState();
         const w = gatedSocket();
-        for (const [ev, d] of [['clientHello', { client: 'android', version: '1.1.0', build: '4', caps: ['avatarUrl'] }],
+        for (const [ev, d] of [['clientHello', { client: 'android', version: '1.1.0', build: String(BUILD), caps: ['avatarUrl'] }],
             ['clientError', { kind: 'socket', message: 'x' }], ['rejoinGame', { gameId: 'g', username: 'Alan', sessionToken: ALAN_TOKEN }],
             ['requestSnapshot', {}], ['getProfile'], ['getLeaderboard'], ['voiceOffer', {}], ['sfuSession', {}], ['adminRequest', {}]]) {
             expect([ev, w.handlers.has(ev)]).toEqual([ev, false]);
@@ -1034,7 +1069,7 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD 5, build 4)', () => {
         expect(isGated(w)).toBe(false);
         await w.send('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
         expect(w.emits('restoreSessionResponse').map((l) => l.data.success)).toEqual([true]);
-        expect(w.socket.data.androidBuild).toBe(4);
+        expect(w.socket.data.androidBuild).toBe(BUILD);
         gameManager.removeUserSocket(w.socket.id);
     });
 
@@ -1045,20 +1080,20 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD 5, build 4)', () => {
         jest.advanceTimersByTime(10000);
         const mine = socketLogger.info.mock.calls.filter(([, d]) => d?.socketId === w.socket.id);
         expect(mine).toEqual([
-            ['Android app connected', { socketId: w.socket.id, build: 4, version: '1.1.0' }],
-            ['Upgrade gate: outdated Android app', { socketId: w.socket.id, build: 4, username: 'Alan', savedSession: true }],
+            ['Android app connected', { socketId: w.socket.id, build: BUILD, version: '1.1.0' }],
+            ['Upgrade gate: outdated Android app', { socketId: w.socket.id, build: BUILD, username: 'Alan', savedSession: true }],
         ]);
         w.handlers.get('disconnect')();
         const d = gatedSocket();
         d.handlers.get('disconnect')();
-        expect(socketLogger.debug).toHaveBeenCalledWith('Upgrade gate: outdated Android app (dropped at once)', { socketId: d.socket.id, build: 4, username: null, savedSession: false });
+        expect(socketLogger.debug).toHaveBeenCalledWith('Upgrade gate: outdated Android app (dropped at once)', { socketId: d.socket.id, build: BUILD, username: null, savedSession: false });
         expect(JSON.stringify(socketLogger.info.mock.calls)).not.toContain(ALAN_TOKEN);
     });
 });
 
 describe('Android: its build is never taken for an iOS build', () => {
     // a number that would pass every iOS rule, on an app no gate touches
-    test.each([4, 18, 58, 500])('build %i is socket.data.androidBuild; appBuild stays unset', (build) => {
+    test.each([4, 18, 58, 500].map((n) => FLOOR + n))('build %i is socket.data.androidBuild; appBuild stays unset', (build) => {
         const w = wired(andUa(build));
         expect(isGated(w)).toBe(false);
         expect([w.socket.data.androidBuild, w.socket.data.appBuild]).toEqual([build, undefined]);
@@ -1070,11 +1105,11 @@ describe('Android: its build is never taken for an iOS build', () => {
         gameManager.removeUserSocket(i.socket.id);
     });
 
-    test('tournamentVoice.tableCapable: an Android build of 500 never counts as iOS 18 or later', () => {
+    test('tournamentVoice.tableCapable: an Android build of 500 or more never counts as iOS 18 or later', () => {
         const { tableCapable } = require('../../voice/tournamentVoice');
         const capable = (socket) => tableCapable({ sockets: { sockets: new Map([[socket.id, socket]]) } }, socket.id);
         const hello = { client: 'ios', version: '1', build: null, caps: ['avatarUrl', 'casualSpectators', 'playAgain'] };
-        const android = wired(andUa(500)).socket;
+        const android = wired(andUa(FLOOR + 500)).socket;
         android.data.client = hello;
         expect(capable(android)).toBe(false);
         const ios = wired(ua(60)).socket; // the control: the same hello with an iOS build from the User-Agent
@@ -1084,10 +1119,10 @@ describe('Android: its build is never taken for an iOS build', () => {
     });
 
     test('a client error before the hello: android with its build in androidBuild, appBuild null', async () => {
-        const w = wired(andUa(58));
+        const w = wired(andUa(FLOOR + 58));
         await w.send('clientError', { kind: 'uncaughtException', message: 'boom' });
         const metas = () => socketLogger.warn.mock.calls.filter(([m]) => m === 'Client error').map(([, d]) => d);
-        expect(metas()).toEqual([expect.objectContaining({ client: 'android', version: null, appBuild: null, androidBuild: 58 })]);
+        expect(metas()).toEqual([expect.objectContaining({ client: 'android', version: null, appBuild: null, androidBuild: FLOOR + 58 })]);
         gameManager.removeUserSocket(w.socket.id);
         const i = wired(ua(58));
         await i.send('clientError', { kind: 'uncaughtException', message: 'boom' });
@@ -1127,15 +1162,15 @@ describe('Android: over a real Socket.IO connection', () => {
     const TRANSPORTS = [['polling only', ['polling']], ['websocket only', ['websocket']], ['polling, then the upgrade (the app\'s)', ['polling', 'websocket']]];
 
     test.each(TRANSPORTS)('%s: the User-Agent reaches the handshake; gated, updateRequired pushed; gated again after a reconnect', async (_l, transports) => {
-        setAndroidMin(5);
-        const UA = andUa(4);
+        setAndroidMin(FLOOR + 5);
+        const UA = andUa(FLOOR + 4);
         const c = connect(transports, UA);
         for (let round = 0; round < 2; round++) {
             const pushed = once(c, 'updateRequired');
             await once(c, 'connect');
             const s = io.sockets.sockets.get(c.id);
             expect(s.handshake.headers['user-agent']).toBe(UA);
-            expect(s.data.androidBuild).toBe(4);
+            expect(s.data.androidBuild).toBe(FLOOR + 4);
             expect(s.data.appBuild).toBeUndefined();
             let restored = null;
             c.once('restoreSessionResponse', (d) => { restored = d; });
@@ -1153,8 +1188,8 @@ describe('Android: over a real Socket.IO connection', () => {
         c.close();
     }, 20000);
 
-    test.each(TRANSPORTS)('%s: build 5 (the floor) and every build without the env are let in', async (_l, transports) => {
-        for (const [min, build] of [[5, 5], [undefined, 1]]) {
+    test.each(TRANSPORTS)('%s: the floor build, and without the env the lowest build the constant lets in', async (_l, transports) => {
+        for (const [min, build] of [[FLOOR + 5, FLOOR + 5], [undefined, LET_IN]]) {
             setAndroidMin(min);
             const c = connect(transports, andUa(build));
             await once(c, 'connect');

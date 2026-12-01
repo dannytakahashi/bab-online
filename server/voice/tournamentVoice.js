@@ -95,7 +95,9 @@ function maxRoom(env = process.env) {
     return Math.min(MAX_ROOM_MAX, Math.max(MAX_ROOM_MIN, Number.parseInt(raw, 10)));
 }
 
-// What a member without the cap sfuVoice is told in an SFU room (noteOldClient)
+// What a member without the cap sfuVoice is told in an SFU room (noteOldClient).
+// Every line keeps the words "voice in this tournament lobby" (any case): the
+// Android app knows the line by its text, to keep it as the lobby's banner
 const UPDATE_LINES = {
     ios: 'Update BAB Online in the App Store to use voice in this tournament lobby.',
     web: 'Reload this page to use voice in this tournament lobby.',

@@ -284,13 +284,14 @@ const MAX_ENV_STEP = 100;
 
 /**
  * BAB_MIN_ANDROID_BUILD as a number, or null when unset or not usable: not a
- * plain whole number, or more than MAX_ENV_STEP above the constant.
+ * plain whole number, or more than MAX_ENV_STEP above the constant (`floor`,
+ * a parameter so the tests can use one above 0).
  */
-function androidEnvBuild() {
-    const raw = process.env.BAB_MIN_ANDROID_BUILD;
+function androidEnvBuild(env = process.env, floor = MIN_ANDROID_BUILD) {
+    const raw = env.BAB_MIN_ANDROID_BUILD;
     if (typeof raw !== 'string' || !/^\s*\d{1,9}\s*$/.test(raw)) return null;
     const n = Number(raw);
-    return n <= MIN_ANDROID_BUILD + MAX_ENV_STEP ? n : null;
+    return n <= floor + MAX_ENV_STEP ? n : null;
 }
 
 /**
@@ -298,8 +299,8 @@ function androidEnvBuild() {
  * that is higher (the env can only raise the gate, and a value androidEnvBuild
  * refuses changes nothing). Read per connection.
  */
-function minAndroidBuild() {
-    return Math.max(MIN_ANDROID_BUILD, androidEnvBuild() ?? 0);
+function minAndroidBuild(env = process.env, floor = MIN_ANDROID_BUILD) {
+    return Math.max(floor, androidEnvBuild(env, floor) ?? 0);
 }
 if (process.env.BAB_MIN_ANDROID_BUILD) {
     const fields = { env: String(process.env.BAB_MIN_ANDROID_BUILD).slice(0, 16), minAndroidBuild: minAndroidBuild() };

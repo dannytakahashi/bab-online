@@ -308,6 +308,12 @@ describe('an old client in an SFU room is told once how to get voice (PR 4)', ()
         constructor: 'Update the app to use voice in this tournament lobby.',
     };
     const ALL = new Set(Object.values(LINES));
+
+    // The Android app keeps the line as its lobby's banner, and knows it by these words
+    test.each(Object.keys(LINES))('%s: its line has the words "voice in this tournament lobby"', (kind) => {
+        expect(LINES[kind]).toMatch(/\bvoice in this tournament lobby\b/i);
+    });
+
     /** Every note since `mark`: [target, line] (the stub io logs a socket or a room). */
     const notes = (ctx, mark = 0) => ctx.log.slice(mark)
         .filter((l) => l.event === 'tournamentMessage' && ALL.has(l.data.message))
