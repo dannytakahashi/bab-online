@@ -97,7 +97,9 @@ describe('/privacy', () => {
         expect(html).toContain('<strong>Voice in a tournament\'s lobby</strong> either works the same way, directly between the devices of the people in that lobby, or goes through Cloudflare\'s servers, which receive it from you and pass it on to the others there.');
         expect(html).toContain('it is encrypted on the way to and from Cloudflare but not end to end, so Cloudflare could technically access it.');
         expect(html).toContain('The other people there do not see your IP address through it, but Cloudflare does. We never record it either way.');
-        expect(html).toContain('At a tournament\'s tables, voice is always direct, as at any table.');
+        // a table's voice may still be relayed (TURN), so never "always direct"
+        expect(html).toContain('At a tournament\'s tables, voice works as at any other table, as described above.');
+        expect(html).not.toContain('always direct');
         expect(html).toContain('<strong>Cloudflare</strong> provides the voice relay and its STUN server, and voice in a tournament\'s lobby may go through its servers (see Chat and Voice).');
     });
 

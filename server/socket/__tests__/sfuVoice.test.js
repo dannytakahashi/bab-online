@@ -406,11 +406,44 @@ describe('an old client in an SFU room is told once how to get voice (PR 4)', ()
         setEnv({});
         const ctx = await tournament(['ios', 'sfu']);
         setEnv(fake.env());
-        await join(ctx, ctx.sockets[0]);
+        await join(ctx, ctx.sockets[0]); // a relist
+        // a newcomer enters the live mesh room (it has voice there), whatever the flag says now
+        const late = member(ctx, `late_${seq}`, 'web');
+        await join(ctx, late);
+        expect(ctx.t.voiceRoom.mode).toBe('mesh');
+        expect(ctx.t.voiceRoom.members.has(late.id)).toBe(true);
         expect(notes(ctx)).toEqual([]);
-        tournamentVoice.leave(ctx.io, ctx.t, ctx.sockets.map((s) => s.id));
-        for (const s of ctx.sockets) tournamentVoice.enter(ctx.io, ctx.t, s.id);
-        expect(notes(ctx)).toEqual([[ctx.sockets[0].id, LINES.ios]]);
+        const all = [...ctx.sockets, late];
+        tournamentVoice.leave(ctx.io, ctx.t, all.map((s) => s.id));
+        for (const s of all) tournamentVoice.enter(ctx.io, ctx.t, s.id);
+        expect(ctx.t.voiceRoom.mode).toBe('sfu');
+        expect(notes(ctx)).toEqual([[ctx.sockets[0].id, LINES.ios], [late.id, LINES.web]]);
+    });
+
+    test('a live SFU room still tells a newcomer when the flag turns off under it (the room stays SFU: no voice for it)', async () => {
+        const ctx = await tournament(['sfu']);
+        setEnv({});
+        const late = member(ctx, `late_${seq}`, 'ios');
+        await join(ctx, late);
+        expect(ctx.t.voiceRoom.mode).toBe('sfu');
+        expect(ctx.t.voiceRoom.members.has(late.id)).toBe(true);
+        expect(notes(ctx)).toEqual([[late.id, LINES.ios]]);
+    });
+
+    test('a user first in with the cap, later on an old client, is told then (once)', async () => {
+        const ctx = await tournament(['sfu', 'sfu']);
+        const first = ctx.sockets[1];
+        expect(notes(ctx)).toEqual([]);
+        await kill(ctx.io, first);
+        let old = again(ctx, first, 'ios');
+        await join(ctx, old);
+        expect(notes(ctx)).toEqual([[old.id, LINES.ios]]);
+        const mark = ctx.log.length;
+        await kill(ctx.io, old);
+        old = again(ctx, old, 'ios');
+        await join(ctx, old);
+        expect(ctx.t.voiceRoom.members.has(old.id)).toBe(true);
+        expect(notes(ctx, mark)).toEqual([]);
     });
 
     test('a seated round (bots at the table) tells nobody else', async () => {
