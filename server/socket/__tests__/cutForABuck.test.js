@@ -759,7 +759,7 @@ describe('secrecy', () => {
 });
 
 describe('the iOS baselines', () => {
-    // (1.2.5 (39) and 1.2.6 (40), which lack the cap, until MIN_IOS_BUILD 41 retired them)
+    // (1.2.5 (39) and 1.2.6 (40), which lack the cap, until MIN_IOS_BUILD 41 retired them; every build from 41 on has it)
     const FROZEN = require('fs').readdirSync(require('path').join(__dirname, '../../../contract/baselines'))
         .map((f) => /^ios-(.+)\.schema\.json$/.exec(f)?.[1]).filter(Boolean).sort();
     test('every cut payload and the changed tournament payloads validate against every frozen iOS baseline (the events it knows)', async () => {

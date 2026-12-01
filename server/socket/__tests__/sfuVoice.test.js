@@ -54,7 +54,7 @@ const WEB = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial',
 const KINDS = {
     sfu: { client: 'web', caps: [...WEB, 'sfuVoice'] },
     web: { client: 'web', caps: WEB }, // a web tab from before sfuVoice
-    ios: { client: 'ios', caps: WEB }, // iOS 1.2.7 (41) to 1.2.8 (57)
+    ios: { client: 'ios', caps: WEB }, // iOS 1.2.7 (41) to 1.2.8 (57), upgrade-gated since MIN_IOS_BUILD 58 (UPGRADE_GATE=off lets them in)
     other: { client: 'android', caps: WEB },
     constructor: { client: 'constructor', caps: WEB }, // a client name an object lookup could trip on
 };

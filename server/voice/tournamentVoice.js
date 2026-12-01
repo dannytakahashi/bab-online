@@ -316,8 +316,9 @@ function onLobbyScreen(io, t, sid) {
 
 /**
  * A member without the cap sfuVoice entered `t`'s SFU room, where it gets no
- * voice: one private system line says what to do (iOS 41 to 57: the App
- * Store; a web tab from before the cap: a reload; anything else: an update).
+ * voice: one private system line says what to do (a web tab from before the
+ * cap: a reload; iOS 41 to 57, upgrade-gated since MIN_IOS_BUILD 58: the App
+ * Store; anything else: an update).
  * Once per user per tournament per process (`voiceRoom.updateNoted`, by
  * username, never saved), so a reconnect, a return or a relist does not
  * repeat it. Like cutForABuck.legacyLines it is never stored: the shared

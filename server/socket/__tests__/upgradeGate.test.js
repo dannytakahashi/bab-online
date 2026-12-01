@@ -1,11 +1,11 @@
 /**
- * server/socket/upgradeGate.js: the old iOS builds (MIN_IOS_BUILD 41: 1.0.0
- * build 1, 1.1.0 build 2 and every 1.2.x build 3 to 40, 1.2.6 the last) see
+ * server/socket/upgradeGate.js: the old iOS builds (MIN_IOS_BUILD 58: 1.0.0
+ * build 1, 1.1.0 build 2 and every 1.2.x build 3 to 57, 1.2.8 the last) see
  * only the update message and keep their saved session; every other client
- * (1.2.7 build 41+, browsers, a missing or garbled User-Agent) is never
- * gated. The 1.2.x builds also get the update toast (serverError) and the
- * Account sheet's refusals; a gated build 41+ (BAB_MIN_IOS_BUILD above 41)
- * gets updateRequired instead. User-Agents below were captured from
+ * (1.2.9 build 58+, browsers, the Android app, a missing or garbled
+ * User-Agent) is never gated. Builds 3 to 40 also get the update toast
+ * (serverError), 41 to 57 (and any later build BAB_MIN_IOS_BUILD gates)
+ * updateRequired instead, and both the Account sheet's refusals. User-Agents below were captured from
  * simulator builds of cc9059f (1.0.0) and f05d264 (1.1.0) against a
  * header-logging server; every later build has the same form.
  */
@@ -46,14 +46,23 @@ const UA_126 = 'BAB%20Online/6 CFNetwork/3896.200.61 Darwin/27.2.0';
 const UA_127 = 'BAB%20Online/7 CFNetwork/3896.200.61 Darwin/27.2.0';
 const UA_128 = 'BAB%20Online/8 CFNetwork/3896.200.61 Darwin/27.2.0';
 const ua = (b) => `BAB%20Online/${b} CFNetwork/3896.200.61 Darwin/27.2.0`;
-const UA_126_40 = ua(40); // 1.2.6 (40), the last build MIN_IOS_BUILD 41 gates
-const UA_127_41 = ua(41); // 1.2.7 (41), the floor
+const UA_126_40 = ua(40); // 1.2.6 (40), the last build with the toast
+const UA_127_41 = ua(41); // 1.2.7 (41), the first with the update screen
+const UA_128_57 = ua(57); // 1.2.8 (57), the last build MIN_IOS_BUILD 58 gates
+const UA_129_58 = ua(58); // 1.2.9 (58), the floor
 // The gated builds with no notice (1.0.0, 1.1.0): [label, User-Agent, build]
 const OLD_BUILDS = [['1.0.0', UA_100, 1], ['1.1.0', UA_110, 2]];
 // The gated 1.2.x builds (the toast): the first TestFlight build, the
 // released ones (6, 9, 13, 30, 39) and 1.2.6 (40)
 const TOAST_BUILDS = [['1.2.0 (3)', UA_120, 3], ['1.2.0 (6)', UA_126, 6], ['1.2.1 (9)', ua(9), 9], ['1.2.2 (13)', ua(13), 13],
     ['1.2.3 (30)', ua(30), 30], ['1.2.5 (39)', ua(39), 39], ['1.2.6 (40)', UA_126_40, 40]];
+// The gated builds with the update screen: 1.2.7 (41, and 42 the released
+// one) and 1.2.8 (43 its first, 49 and 50 around the restore-answer wait, 57
+// the released one)
+const SCREEN_BUILDS = [['1.2.7 (41)', UA_127_41, 41], ['1.2.7 (42)', ua(42), 42], ['1.2.8 (43)', ua(43), 43],
+    ['1.2.8 (49)', ua(49), 49], ['1.2.8 (50)', ua(50), 50], ['1.2.8 (57)', UA_128_57, 57]];
+// The Android draft (PR #490, ServerConfig.userAgent)
+const UA_ANDROID = 'BABOnlineAndroid/1.0.0 (build 1)';
 // A User-Agent the gate never gates (the real handlers register rejoinGame;
 // a gated socket never does)
 const isGated = (w) => !w.handlers.has('rejoinGame');
@@ -64,6 +73,8 @@ const BROWSERS = [
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
     'node-XMLHttpRequest',
+    UA_ANDROID,
+    'okhttp/4.12.0',
 ];
 const GARBAGE = [
     undefined, null, '', ' ', 42, ['BAB%20Online/1 CFNetwork/1 Darwin/1'], {},
@@ -90,32 +101,32 @@ describe('parseIosUserAgent', () => {
         expect(gate.parseIosUserAgent(UA_100)).toEqual({ client: 'ios', build: 1 });
         expect(gate.parseIosUserAgent(UA_110)).toEqual({ client: 'ios', build: 2 });
         expect(gate.parseIosUserAgent(UA_124)).toEqual({ client: 'ios', build: 4 });
-        for (const u of [UA_100, UA_110, UA_120, UA_124, UA_125, UA_126, UA_127, UA_128, UA_126_40]) expect(gate.isOutdatedIosApp(u)).toBe(true);
+        for (const u of [UA_100, UA_110, UA_120, UA_124, UA_125, UA_126, UA_127, UA_128, UA_126_40, UA_127_41, UA_128_57]) expect(gate.isOutdatedIosApp(u)).toBe(true);
         expect(gate.isOutdatedIosApp('BAB%20Online/17 CFNetwork/1500 Darwin/25.0.0')).toBe(true);
-        expect(gate.isOutdatedIosApp(UA_127_41)).toBe(false);
-        expect(gate.isOutdatedIosApp('BAB%20Online/42 CFNetwork/1500 Darwin/25.0.0')).toBe(false);
+        expect(gate.isOutdatedIosApp(UA_129_58)).toBe(false);
+        expect(gate.isOutdatedIosApp('BAB%20Online/60 CFNetwork/1500 Darwin/25.0.0')).toBe(false);
         // the same app on another iOS / CFNetwork, or the unencoded name
-        for (const b of [1, 2, 40]) {
+        for (const b of [1, 2, 40, 41, 57]) {
             expect(gate.isOutdatedIosApp(`BAB%20Online/${b} CFNetwork/1568.100.1 Darwin/24.0.0`)).toBe(true);
             expect(gate.isOutdatedIosApp(`BAB Online/${b} CFNetwork/1568.100.1 Darwin/24.0.0`)).toBe(true);
         }
-        expect(gate.isOutdatedIosApp('BAB Online/41 CFNetwork/1568.100.1 Darwin/24.0.0')).toBe(false);
+        expect(gate.isOutdatedIosApp('BAB Online/58 CFNetwork/1568.100.1 Darwin/24.0.0')).toBe(false);
     });
 
-    test('the boundary: builds 1 to 40 (1.0.0 to 1.2.6) are gated, 41 (1.2.7) and later are not', () => {
-        expect(gate.MIN_IOS_BUILD).toBe(41);
+    test('the boundary: builds 1 to 57 (1.0.0 to 1.2.8) are gated, 58 (1.2.9) and later are not', () => {
+        expect(gate.MIN_IOS_BUILD).toBe(58);
         const at = (b) => gate.isOutdatedIosApp(ua(b));
-        expect([0, 1, 2, 3, 6, 9, 13, 30, 39, 40, 41, 42, 100].map(at))
-            .toEqual([true, true, true, true, true, true, true, true, true, true, false, false, false]);
+        for (let b = 0; b <= 57; b++) expect([b, at(b)]).toEqual([b, true]);
+        for (const b of [58, 59, 60, 61, 100]) expect([b, at(b)]).toEqual([b, false]);
     });
 
     test('what each gated build is told on any screen: nothing (1, 2), the toast (3 to 40), the update screen (41+)', () => {
-        expect([1, 2, 3, 6, 40, 41, 42].map(gate.noticeKind)).toEqual([null, null, 'toast', 'toast', 'toast', 'screen', 'screen']);
+        expect([1, 2, 3, 6, 40, 41, 42, 57, 58].map(gate.noticeKind)).toEqual([null, null, 'toast', 'toast', 'toast', 'screen', 'screen', 'screen', 'screen']);
         expect([gate.TOAST_MIN_BUILD, gate.UPDATE_SCREEN_BUILD]).toEqual([3, 41]);
     });
 
-    test('iOS 1.2.6 (40) and 1.2.7 (41) parse', () => {
-        for (const b of [39, 40, 41]) expect(gate.parseIosUserAgent(ua(b))).toEqual({ client: 'ios', build: b });
+    test('iOS 1.2.6 (40) to 1.2.9 (60) parse', () => {
+        for (const b of [39, 40, 41, 57, 58, 60]) expect(gate.parseIosUserAgent(ua(b))).toEqual({ client: 'ios', build: b });
     });
 
     describe('BAB_MIN_IOS_BUILD raises the gate, never lowers it', () => {
@@ -125,35 +136,34 @@ describe('parseIosUserAgent', () => {
         });
         const at = (b) => gate.isOutdatedIosApp(`BAB%20Online/${b} CFNetwork/3896.200.61 Darwin/27.2.0`);
 
-        test('42 gates 41 too, not 42 or later', () => {
-            process.env.BAB_MIN_IOS_BUILD = '42';
-            expect(gate.minIosBuild()).toBe(42);
-            expect([1, 2, 3, 39, 40, 41, 42, 43].map(at)).toEqual([true, true, true, true, true, true, false, false]);
+        test('59 gates 58 too, not 59 or later', () => {
+            process.env.BAB_MIN_IOS_BUILD = '59';
+            expect(gate.minIosBuild()).toBe(59);
+            expect([1, 2, 3, 40, 41, 57, 58, 59, 60].map(at)).toEqual([true, true, true, true, true, true, true, false, false]);
         });
 
-        test.each(['41', '40', '3', '1', '2', '0', '-5', 'abc', '', ' '])('%j cannot un-gate builds 1 to 40', (v) => {
+        test.each(['58', '57', '42', '41', '40', '3', '1', '2', '0', '-5', 'abc', '', ' '])('%j cannot un-gate builds 1 to 57', (v) => {
             process.env.BAB_MIN_IOS_BUILD = v;
             expect(gate.minIosBuild()).toBe(gate.MIN_IOS_BUILD);
-            expect([1, 2, 3, 40, 41].map(at)).toEqual([true, true, true, true, false]);
+            expect([1, 2, 3, 40, 41, 57, 58].map(at)).toEqual([true, true, true, true, true, true, false]);
         });
 
-        test('read per connection: a gated build 41 under the override gets the update screen, never the toast', async () => {
+        test('read per connection: a gated build 58 under the override gets the update screen, never the toast', async () => {
             jest.useFakeTimers();
-            process.env.BAB_MIN_IOS_BUILD = '42';
-            const w = wired(UA_127_41);
+            process.env.BAB_MIN_IOS_BUILD = '59';
+            const w = wired(UA_129_58);
             expect(isGated(w)).toBe(true);
-            expect(w.socket.data.appBuild).toBe(41);
+            expect(w.socket.data.appBuild).toBe(58);
             jest.advanceTimersByTime(2000);
             expect(w.emits('updateRequired').map((l) => l.data)).toEqual([{ message: MSG_OUT, url: gate.APP_STORE_URL }]);
-            // its taps get the update screen too (it covers every screen); no toast, no account replies
+            // its taps get the update screen too (it covers every screen); no toast
             for (const ev of gate.TOAST_REPLIES) w.handlers.get(ev)({});
             w.handlers.get('chatMessage')({ message: 'hi' });
-            expect(w.handlers.has('deleteAccount')).toBe(false);
             expect(w.emits('updateRequired')).toHaveLength(2 + gate.TOAST_REPLIES.length);
             expect(w.emits('serverError')).toEqual([]);
             w.handlers.get('disconnect')();
             delete process.env.BAB_MIN_IOS_BUILD;
-            const ok = wired(UA_127_41);
+            const ok = wired(UA_129_58);
             expect(isGated(ok)).toBe(false);
             gameManager.removeUserSocket(ok.socket.id);
         });
@@ -231,10 +241,16 @@ function serverState() {
     });
 }
 
-describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD, BUILD) => {
-    // null for 1.0.0 / 1.1.0, 'toast' for the 1.2.x builds (upgradeGate.js noticeKind)
+describe.each([...OLD_BUILDS, ...TOAST_BUILDS, ...SCREEN_BUILDS])('a %s socket', (_version, UA_OLD, BUILD) => {
+    // null for 1.0.0 / 1.1.0, 'toast' for 3 to 40, 'screen' for 41 to 57 (upgradeGate.js noticeKind)
     const KIND = gate.noticeKind(BUILD);
-    const TOAST = KIND === 'toast';
+    // the event the build's notice is, and the one it must never get
+    const NOTICE = { toast: 'serverError', screen: 'updateRequired' }[KIND];
+    const noticeData = (message) => (KIND === 'screen'
+        ? { message, url: 'https://apps.apple.com/app/id6759510890' }
+        : { code: 'rejected', message, handler: null });
+    const never = ['serverError', 'updateRequired'].filter((e) => e !== NOTICE);
+    const expectNever = (w) => { for (const e of never) expect(w.emits(e)).toEqual([]); };
     test('restoreSession: no restoreSessionResponse, a signInResponse failure; the DB token is kept, only its lastUsedAt moves', async () => {
         const users = mockDb.current.users;
         const old = new Date(Date.now() - 10 * 24 * 3600 * 1000);
@@ -247,7 +263,7 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
         const w = wired(UA_OLD);
         expect([...w.handlers.keys()].sort()).toEqual(['chatMessage', 'disconnect', 'draw', 'joinMainRoom', 'leaveLobby', 'leaveTournament',
             'restoreSession', 'returnToTournament', 'signIn', 'signUp',
-            ...(KIND ? gate.TOAST_REPLIES : []), ...(TOAST ? ['deleteAccount', 'changePassword'] : [])].sort());
+            ...(KIND ? [...gate.TOAST_REPLIES, 'deleteAccount', 'changePassword'] : [])].sort());
         await w.send('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
         expect(w.emits('restoreSessionResponse')).toEqual([]);
         expect(w.emits('signInResponse').map((l) => l.data)).toEqual([{ success: false, message: MSG }]);
@@ -343,10 +359,10 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
         const alan = await mockDb.current.users.findOne({ username: 'Alan' });
         expect(await bcrypt.compare('pw', alan.password)).toBe(true);
         // the only replies: the restore's update message and the empty main
-        // room; a 1.2.x build also the toast for its taps and the Account
+        // room; a 1.2.x build also its notice for its taps and the Account
         // sheet's refusals
         expect([...new Set(w.log.map((l) => l.event))].sort()).toEqual(['mainRoomJoined', 'signInResponse',
-            ...(TOAST ? ['changePasswordResponse', 'deleteAccountResponse', 'serverError'] : [])].sort());
+            ...(KIND ? ['changePasswordResponse', 'deleteAccountResponse', NOTICE] : [])].sort());
         const room = w.emits('mainRoomJoined')[0].data;
         expect(room).toMatchObject({ lobbies: [], onlineCount: 0, onlineUsers: [], inProgressGames: [], tournaments: [] });
         expect(room.recentMessages).toEqual([{ username: 'BAB Online', message: MSG, timestamp: expect.any(Number) }]);
@@ -389,12 +405,12 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
             expect(room.messages).toEqual([{ username: 'BAB Online', message: MSG, timestamp: expect.any(Number) }]);
             expect(room.recentMessages).toEqual(room.messages);
         }
-        // (a slow runner may reach the 2 s push: its toast is the timed one)
-        expect(w.log.map((l) => l.event).filter((e) => e !== 'mainRoomJoined' && e !== 'signInResponse' && e !== 'serverError'))
+        // (a slow runner may reach the 2 s push: its notice is the timed one)
+        expect(w.log.map((l) => l.event).filter((e) => e !== 'mainRoomJoined' && e !== 'signInResponse' && e !== NOTICE))
             .toEqual(['leftGame', 'leftGame', 'tournamentLeft', 'leftLobby', 'tournamentLeft']);
         expect(w.emits('error')).toEqual([]);
-        if (TOAST) expect(w.emits('serverError').length).toBeLessThanOrEqual(1);
-        else expect(w.emits('serverError')).toEqual([]);
+        if (NOTICE) expect(w.emits(NOTICE).length).toBeLessThanOrEqual(1);
+        expectNever(w);
         expect(gameManager.getOnlineUsernames()).not.toContain('Alan');
         await w.send('disconnect');
     });
@@ -411,12 +427,12 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
         // the app restores its session on connect: later pushes keep "stay signed in"
         w.handlers.get('restoreSession')({ username: 'Alan', sessionToken: ALAN_TOKEN });
         jest.advanceTimersByTime(1700);
-        expect(at()).toEqual(['signInResponse', 'signInResponse', 'signInResponse', 'mainRoomJoined', ...(TOAST ? ['serverError'] : [])]);
+        expect(at()).toEqual(['signInResponse', 'signInResponse', 'signInResponse', 'mainRoomJoined', ...(NOTICE ? [NOTICE] : [])]);
         expect(w.emits('mainRoomJoined')[0].data.recentMessages[0].message).toBe(MSG);
-        // the update screen is build 41's (no handler before it): never sent to 1 to 40
-        expect(w.emits('updateRequired')).toEqual([]);
-        // a 1.2.x build's toast, over whatever screen it is on
-        if (TOAST) expect(w.emits('serverError')[0].data).toEqual({ code: 'rejected', message: MSG, handler: null });
+        // the update screen is build 41's (no handler before it): never sent to 1 to 40,
+        // which get the toast instead; 41 and later never the toast
+        expectNever(w);
+        if (NOTICE) expect(w.emits(NOTICE)[0].data).toEqual(noticeData(MSG));
         const gated = socketLogger.info.mock.calls.filter(([m]) => m === 'Upgrade gate: outdated iOS app');
         expect(gated).toEqual([['Upgrade gate: outdated iOS app', { socketId: w.socket.id, build: BUILD, username: 'Alan', savedSession: true }]]);
         expect(JSON.stringify(gated)).not.toContain(ALAN_TOKEN);
@@ -462,7 +478,7 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
         expect(jest.getTimerCount()).toBe(0);
     });
 
-    test('the notice (none for 1.0.0 / 1.1.0, the toast for 1.2.x): with the main push, then once a minute; no signInResponse push is lost to it', () => {
+    test('the notice (none for 1.0.0 / 1.1.0, the toast for 3 to 40, the update screen for 41 to 57): with the main push, then once a minute; no signInResponse push is lost to it', () => {
         jest.useFakeTimers();
         const w = wired(UA_OLD);
         const inWindow = () => w.log.filter((l) => Date.now() - l.at < gate.EMIT_WINDOW_MS).length;
@@ -475,12 +491,10 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
         const last = gate.PUSH_DELAYS_MS[gate.PUSH_DELAYS_MS.length - 1];
         const repeats = Math.floor((t - last) / gate.REPEAT_MS);
         expect(w.emits('signInResponse')).toHaveLength(gate.PUSH_DELAYS_MS.length + repeats);
-        expect(w.emits('updateRequired')).toEqual([]);
-        if (TOAST) {
-            expect(w.emits('serverError')).toHaveLength(1 + Math.floor(repeats / gate.UPDATE_EVERY));
-            expect(w.emits('serverError')[0].at).toBe(w.emits('mainRoomJoined')[0].at);
-        } else {
-            expect(w.emits('serverError')).toEqual([]);
+        expectNever(w);
+        if (NOTICE) {
+            expect(w.emits(NOTICE)).toHaveLength(1 + Math.floor(repeats / gate.UPDATE_EVERY));
+            expect(w.emits(NOTICE)[0].at).toBe(w.emits('mainRoomJoined')[0].at);
         }
         w.handlers.get('disconnect')();
     });
@@ -531,10 +545,11 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS])('a %s socket', (_version, UA_OLD
     });
 });
 
-// ---------- what only the gated 1.2.x builds (3 to 40) get ----------
+// ---------- what only the gated 1.2.x builds (3 to 57) get ----------
 
-describe.each(TOAST_BUILDS)('a gated %s socket: the toast and the Account sheet', (_version, UA_OLD) => {
-    test('every tap a stale screen allows gets the update toast; nothing changes on the server', async () => {
+describe.each([...TOAST_BUILDS, ...SCREEN_BUILDS])('a gated %s socket: the notice and the Account sheet', (_version, UA_OLD, BUILD) => {
+    const SCREEN = gate.noticeKind(BUILD) === 'screen';
+    test('every tap a stale screen allows gets the update toast / screen; nothing changes on the server', async () => {
         const before = serverState();
         const w = wired(UA_OLD);
         await w.send('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
@@ -542,9 +557,11 @@ describe.each(TOAST_BUILDS)('a gated %s socket: the toast and the Account sheet'
         for (const ev of gate.TOAST_REPLIES) await w.send(ev, {});
         await w.send('chatMessage', { message: 'anyone here?' });
         await w.send('chatMessage', { message: '?help' });
-        const toast = { code: 'rejected', message: MSG, handler: null };
+        const notice = SCREEN
+            ? ['updateRequired', { message: MSG, url: gate.APP_STORE_URL }]
+            : ['serverError', { code: 'rejected', message: MSG, handler: null }];
         expect(w.log.map((l) => [l.event, l.data])).toEqual(
-            Array.from({ length: gate.TOAST_REPLIES.length + 2 }, () => ['serverError', toast]));
+            Array.from({ length: gate.TOAST_REPLIES.length + 2 }, () => notice));
         // only /leave is still a way out
         await w.send('chatMessage', { message: '/leave' });
         expect(w.log[w.log.length - 1].event).toBe('leftGame');
@@ -580,8 +597,29 @@ describe.each(TOAST_BUILDS)('a gated %s socket: the toast and the Account sheet'
     });
 });
 
+// Builds 50 to 57 replace a connection whose restore went unanswered (SocketService.restoreSent
+// at 815cddb4: after 5, 10, 20, then every 30 s; the gate never answers a restore)
+describe.each(SCREEN_BUILDS.filter(([, , b]) => b >= 50))('a gated %s app rebuilding its connection', (_version, UA_OLD) => {
+    test('each new connection is gated again and gets the update screen before the next rebuild; no answer that could clear the token', () => {
+        jest.useFakeTimers();
+        const before = serverState();
+        for (const wait of [5000, 10000, 20000, 30000, 30000]) {
+            const w = wired(UA_OLD);
+            expect(isGated(w)).toBe(true);
+            w.handlers.get('restoreSession')({ username: 'Alan', sessionToken: ALAN_TOKEN });
+            jest.advanceTimersByTime(wait - 1);
+            expect(w.emits('updateRequired').map((l) => l.data)).toEqual([{ message: MSG, url: gate.APP_STORE_URL }]);
+            for (const ev of ['restoreSessionResponse', 'forceLogout', 'serverError', 'leftGame', 'leftLobby', 'tournamentLeft']) expect(w.emits(ev)).toEqual([]);
+            expect(w.emits('signInResponse').every((l) => l.data.success === false)).toBe(true);
+            w.handlers.get('disconnect')();
+        }
+        expect(serverState()).toBe(before);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+});
+
 describe('never gated', () => {
-    test.each([['1.2.7 build 41', UA_127_41], ['a later build', ua(42)], ['build 100', ua(100)],
+    test.each([['1.2.9 build 58', UA_129_58], ['1.2.9 build 59', ua(59)], ['1.2.9 build 60 (live)', ua(60)], ['a later build', ua(61)], ['build 100', ua(100)],
         ...BROWSERS.map((b) => [b.slice(0, 50), b]), ['no User-Agent', undefined], ...GARBAGE.filter((g) => typeof g === 'string').map((g) => [g.slice(0, 50), g])])(
         '%s: the real handlers', async (_l, ua) => {
             const w = wired(ua);
@@ -610,7 +648,7 @@ describe('never gated', () => {
         expect(web.socket.data.appBuild).toBeUndefined();
     });
 
-    test.each([[41, UA_127_41], [42, ua(42)]])('build %i is current: parsed, recorded, never gated', (build, u) => {
+    test.each([[58, UA_129_58], [59, ua(59)], [60, ua(60)]])('build %i is current: parsed, recorded, never gated', (build, u) => {
         expect(gate.parseIosUserAgent(u)).toEqual({ client: 'ios', build });
         const w = wired(u);
         expect(w.socket.data.appBuild).toBe(build);
@@ -619,7 +657,7 @@ describe('never gated', () => {
         gameManager.removeUserSocket(w.socket.id);
     });
 
-    test.each([[3, UA_120], [4, UA_124], [5, UA_125], [6, UA_126], [7, UA_127], [8, UA_128], [40, UA_126_40]])('1.2.x build %i is gated now: parsed and recorded too', (build, u) => {
+    test.each([[3, UA_120], [4, UA_124], [5, UA_125], [6, UA_126], [7, UA_127], [8, UA_128], [40, UA_126_40], [41, UA_127_41], [57, UA_128_57]])('1.2.x build %i is gated now: parsed and recorded too', (build, u) => {
         const w = wired(u);
         expect(w.socket.data.appBuild).toBe(build);
         expect(isGated(w)).toBe(true);
@@ -664,7 +702,7 @@ describe('over a real Socket.IO connection', () => {
     };
     const serverSocket = (c) => io.sockets.sockets.get(c.id);
 
-    test.each([...OLD_BUILDS, ['1.2.6 (40)', UA_126_40]])('%s: gated after the websocket upgrade and again after a reconnect', async (_v, UA_OLD) => {
+    test.each([...OLD_BUILDS, ['1.2.6 (40)', UA_126_40], ['1.2.7 (42)', ua(42)], ['1.2.8 (57)', UA_128_57]])('%s: gated after the websocket upgrade and again after a reconnect', async (_v, UA_OLD) => {
         const c = connect(UA_OLD);
         await once(c, 'connect');
         await upgraded(c);
@@ -693,7 +731,20 @@ describe('over a real Socket.IO connection', () => {
         c.close();
     });
 
-    test.each([['1.2.7 build 41', UA_127_41], ['build 42', ua(42)], ['a browser', BROWSERS[0]], ['no User-Agent override', null], ['garbage', 'BAB%20Online/1.0 x']])(
+    test('1.2.8 (57): the update screen comes by itself and for a tap, over the real transport', async () => {
+        const c = connect(UA_128_57);
+        const pushed = once(c, 'updateRequired', 5000);
+        await once(c, 'connect');
+        await upgraded(c);
+        c.emit('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
+        expect(await pushed).toEqual({ message: MSG, url: gate.APP_STORE_URL });
+        const tapped = once(c, 'updateRequired');
+        c.emit('playCard', { card: { suit: 'spades', rank: 'A' } });
+        expect(await tapped).toEqual({ message: MSG, url: gate.APP_STORE_URL });
+        c.close();
+    });
+
+    test.each([['1.2.9 build 58', UA_129_58], ['1.2.9 build 60', ua(60)], ['build 61', ua(61)], ['the Android app', UA_ANDROID], ['a browser', BROWSERS[0]], ['no User-Agent override', null], ['garbage', 'BAB%20Online/1.0 x']])(
         '%s: never gated, after the upgrade and after a reconnect', async (_l, ua) => {
             const c = connect(ua);
             let gated = false;

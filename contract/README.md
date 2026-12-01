@@ -381,7 +381,7 @@ lifecycle "Cut for a buck"; `server/socket/cutForABuck.js`, the pure engine
   `fixtures/v2`, whose count iOS `TableSnapshotDecodingTests` pins), from a
   seeded 4-member, 2-round tournament with one legacy member: 13 redraws, a
   reshuffle, a tie of two, the winner (`npm run contract:fixtures`).
-- `MIN_IOS_BUILD` is 41 (iOS 1.2.7 is live), so the no-cap branch (the
+- `MIN_IOS_BUILD` has been 41 or more since 1.2.7, so the no-cap branch (the
   projection and the chat lines) is dead code for iOS (only a cached web tab
   can lack the cap): removed in a cleanup PR, `V1_REMOVALS.md`.
 - Clients: the web sends the cap (`client/src/utils/avatar.js`, 2026-11-25)
