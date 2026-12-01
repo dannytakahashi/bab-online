@@ -305,7 +305,8 @@ class SocketService(
     fun onEnterForeground() {
         val bgAt = backgroundedAtElapsedMs
         backgroundedAtElapsedMs = null
-        sound?.onForegroundChanged(true, store.table.value.bidClock)
+        // A bid clock left over from the table must not start its tune under the update screen.
+        sound?.onForegroundChanged(true, store.table.value.bidClock.takeUnless { isUpdateGated })
         haptics?.isForeground = true
         voice?.onBackgroundChanged(false)
 
@@ -396,20 +397,17 @@ class SocketService(
                 emit(SocketEvents.Client.CLIENT_HELLO, SocketEvents.buildClientHelloPayload())
 
                 // 2. Restore saved session if present; if signed in with no recoverable token, return cleanly to Sign In
-                val saved = credentials.loadCredentials()
-                if (saved != null) {
-                    sendRestoreSession(saved.username, saved.sessionToken, connGen)
-                } else if (store.auth.value.isSignedIn && !gated) {
-                    voice?.forgetSessionOnSignOut()
-                    store.resetForSignOut()
-                    store.showToast("Session couldn't be restored. Please sign in again.", isError = true)
-                }
+                restoreSavedSession(connGen)
                 // 3. Upgrade Gate rules 8 & 11: hold crash report flush until the connection is accepted
                 // (restoreSessionResponse, auth success, or 10s connected without updateRequired).
                 acceptGateJob = scope.launch {
                     delay(10_000L)
                     if (connGen == connectionsOpened && store.connection.value.isConnected) {
+                        val wasGated = isUpdateGated
                         markConnectionAccepted(connGen)
+                        // Still gated here means this connection's restoreSession was never answered, and it
+                        // was sent without a watchdog: start over as on an ordinary connect.
+                        if (wasGated) restoreSavedSession(connGen)
                     }
                 }
             }
@@ -1042,9 +1040,23 @@ class SocketService(
         if (isUpdateGated) {
             credentials.saveUpdateRequired(null)
             store.updateConnection { it.copy(updateRequired = null) }
+            // EVENT_CONNECT kept this from voice while gated; without it tournament voice stays paused.
+            if (store.connection.value.isConnected) voice?.onSocketConnectedChanged(true)
         }
         if (firstAccept) {
             errorReporter.flushPending()
+        }
+    }
+
+    /** Restores the saved session; signed in with no recoverable token returns cleanly to Sign In. */
+    private fun restoreSavedSession(connGen: Int) {
+        val saved = credentials.loadCredentials()
+        if (saved != null) {
+            sendRestoreSession(saved.username, saved.sessionToken, connGen)
+        } else if (store.auth.value.isSignedIn && !isUpdateGated) {
+            voice?.forgetSessionOnSignOut()
+            store.resetForSignOut()
+            store.showToast("Session couldn't be restored. Please sign in again.", isError = true)
         }
     }
 

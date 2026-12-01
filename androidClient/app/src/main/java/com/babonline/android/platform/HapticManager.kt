@@ -18,7 +18,10 @@ data class TurnCueKey(
 /**
  * Tactile feedback matching iOS `HapticManager` + `TurnHaptic` (0.45s delay, once per TurnCueKey).
  */
-class HapticManager(context: Context) {
+class HapticManager(
+    context: Context,
+    private val isSilenced: () -> Boolean = { false },
+) {
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
         vm?.defaultVibrator
@@ -67,7 +70,7 @@ class HapticManager(context: Context) {
 
     private fun vibrate(durationMs: Long, amplitude: Int) {
         val v = vibrator ?: return
-        if (!v.hasVibrator()) return
+        if (!v.hasVibrator() || isSilenced()) return
         runCatching {
             v.vibrate(VibrationEffect.createOneShot(durationMs, amplitude.coerceIn(1, 255)))
         }
@@ -75,7 +78,7 @@ class HapticManager(context: Context) {
 
     private fun vibratePattern(timings: LongArray, amplitudes: IntArray) {
         val v = vibrator ?: return
-        if (!v.hasVibrator()) return
+        if (!v.hasVibrator() || isSilenced()) return
         runCatching {
             v.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
         }
