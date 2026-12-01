@@ -104,6 +104,14 @@ class TableLayoutSolverTest {
                 botTrickBottom <= l.spectatorBottomPlateTopDp + 0.5f,
             )
 
+            // 3b. Plain spectator bottom seat plate clears the bottom "Spectating" pill (`r3-table-3`)
+            val expectedSpecPlateH = if (l.isCompactHeight) l.avatarDiameter + 14f else l.avatarDiameter + 72f
+            val expectedPillTop = c.h - c.bottomInset - (if (l.isCompactHeight) 52f else 56f)
+            assertTrue(
+                "${c.name}: spectator bottom plate (${l.spectatorBottomPlateTopDp + expectedSpecPlateH}) must clear Spectating pill ($expectedPillTop)",
+                l.spectatorBottomPlateTopDp + expectedSpecPlateH <= expectedPillTop + 0.5f,
+            )
+
             // 4. Left & right seats respect horizontal cutouts and clear side trick cards
             val leftPt = l.seatPositions[RelativeSeat.LEFT]!!
             val rightPt = l.seatPositions[RelativeSeat.RIGHT]!!

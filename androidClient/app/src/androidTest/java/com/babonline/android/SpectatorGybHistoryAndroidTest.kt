@@ -26,6 +26,10 @@ class SpectatorGybHistoryAndroidTest {
     @Test
     fun liveGameHistorySpectatorShoulderAndGybFlow() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val app = ctx.applicationContext as BabApplication
+            if (app.store.auth.value.isSignedIn) app.socketService.signOut()
+        }
         ctx.getSharedPreferences("bab_online_prefs", android.content.Context.MODE_PRIVATE).edit().clear().commit()
 
         val intent = Intent(ctx, MainActivity::class.java).apply {
@@ -93,12 +97,22 @@ class SpectatorGybHistoryAndroidTest {
             rule.onNodeWithText("Done").performClick()
             Thread.sleep(400L)
 
-            // 3. Join the live hosted game as a Spectator -> Plain Table View -> Over-the-Shoulder!
+            // 3. Join the live hosted game as a Spectator -> auto-starts Over-the-Shoulder (`gap-parity-1`) -> Table view -> Shoulder!
             rule.waitUntil(15_000L) {
                 rule.onAllNodesWithText("Spectate").fetchSemanticsNodes().isNotEmpty()
             }
             rule.onAllNodesWithText("Spectate").onFirst().performClick()
+            // Casual spectators auto-watch the first human seat immediately (gap-parity-1)
             rule.waitUntil(15_000L) {
+                rule.onAllNodesWithText("Table view").fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithText("Spectating", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (rule.onAllNodesWithText("Table view").fetchSemanticsNodes().isNotEmpty()) {
+                Thread.sleep(700L)
+                saveScreenshot("18_spectator_shoulder")
+                rule.onNodeWithText("Table view").performClick()
+            }
+            rule.waitUntil(10_000L) {
                 rule.onAllNodesWithText("Spectating", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             Thread.sleep(700L)
@@ -109,13 +123,12 @@ class SpectatorGybHistoryAndroidTest {
             rule.onNodeWithTag("seat_plate_4").assertExists()
             saveScreenshot("17_spectator_table")
 
-            // Tap Seat 1 (bottom seat) to enter Over-the-Shoulder view!
+            // Tap Seat 1 (bottom seat) to enter Over-the-Shoulder view again!
             rule.onNodeWithTag("seat_plate_1").performClick()
             rule.waitUntil(10_000L) {
                 rule.onAllNodesWithText("Table view").fetchSemanticsNodes().isNotEmpty()
             }
-            Thread.sleep(700L)
-            saveScreenshot("18_spectator_shoulder")
+            Thread.sleep(500L)
 
             // Return to Table View and Exit back to Main Room
             rule.onNodeWithText("Table view").performClick()

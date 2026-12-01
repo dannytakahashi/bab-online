@@ -31,7 +31,11 @@ class SmokeAndroidTest {
     @Test
     fun fullLiveEndToEndGameAndTournamentFlow() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        // Clear saved prefs so we start fresh on SignIn
+        // Reset process-scoped session & saved prefs so back-to-back test runs start cleanly on Sign In
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val app = ctx.applicationContext as BabApplication
+            if (app.store.auth.value.isSignedIn) app.socketService.signOut()
+        }
         ctx.getSharedPreferences("bab_online_prefs", android.content.Context.MODE_PRIVATE).edit().clear().commit()
 
         val intent = Intent(ctx, MainActivity::class.java).apply {
