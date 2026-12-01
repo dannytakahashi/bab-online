@@ -124,6 +124,7 @@ data class VoiceUiState(
     val peers: List<VoicePeerUi> = emptyList(),
     val voiceFullNotice: String? = null,
     val voiceFullHint: String? = null,
+    val tournamentSfuNotice: String? = null,
 ) {
     val anySpectatorSpeaking: Boolean get() = peers.any { it.isSpectator && it.isSpeaking }
 }

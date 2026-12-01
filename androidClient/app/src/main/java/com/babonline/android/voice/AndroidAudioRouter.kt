@@ -52,8 +52,10 @@ class AndroidAudioRouter(
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
             -> {
                 hasFocus = false
-                // Android drops other apps' SCO links when Telecom takes RINGTONE/IN_CALL mode (r3-voice-sco-stale-flag).
-                scoStarted = false
+                // Balance startBluetoothSco/stopBluetoothSco cleanly on API 26-30 when Telecom takes focus (r4-voice-2).
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    runCatching { stopScoIfNeeded() }
+                }
                 onFocusChanged(false, false)
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
@@ -144,8 +146,7 @@ class AndroidAudioRouter(
     }
 
     private fun startScoIfNeeded() {
-        @Suppress("DEPRECATION")
-        if (scoStarted && audioManager.isBluetoothScoOn) return
+        if (scoStarted) return
         @Suppress("DEPRECATION")
         audioManager.startBluetoothSco()
         @Suppress("DEPRECATION")

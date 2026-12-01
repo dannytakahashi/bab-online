@@ -90,8 +90,10 @@ class VoiceChatManager(
                 hasAudioFocus = focus
                 if (!focus && permanentLoss) {
                     permanentFocusLost = true
-                    // Reflect permanent focus loss immediately: mute mic so UI never shows a live mic while silent (r3-voice-loss-mic-looks-live).
+                    // Reflect permanent focus loss immediately & forget sessionUnmuted so the next table does not
+                    // unmute unexpectedly (r3-voice-loss-mic-looks-live, r4-voice-4).
                     isSelfMuted = true
+                    sessionUnmuted = false
                     selfLastSpeakingAtMs = 0L
                     runCatching { localAudioTrack?.setEnabled(false) }
                 } else if (focus) {
@@ -198,9 +200,12 @@ class VoiceChatManager(
     override val sfuLocalTrack: AudioTrack? get() = localAudioTrack
     override fun sfuEnsureFactory(): PeerConnectionFactory? = ensureFactory()
 
-    private fun claimAudioFocus() {
+    private fun claimAudioFocus(fromUserTap: Boolean = false) {
         releaseAudioJob?.cancel()
         if (isBackgrounded) return
+        // Do not steal focus back from the user's music on new peer connections or foreground return;
+        // require an explicit tap (resumeAudioFocus) or a new session (shutdown resets permanentFocusLost).
+        if (permanentFocusLost && !fromUserTap) return
         val granted = audioRouter.claim()
         hasAudioFocus = granted
         if (granted) permanentFocusLost = false
@@ -208,16 +213,18 @@ class VoiceChatManager(
         publishUi()
     }
 
-    private fun releaseAudioFocus() {
+    private fun releaseAudioFocus(resetPermanentLoss: Boolean = true) {
         audioRouter.release()
-        hasAudioFocus = true
-        permanentFocusLost = false
+        if (resetPermanentLoss) {
+            hasAudioFocus = true
+            permanentFocusLost = false
+        }
     }
 
     fun resumeAudioFocus() {
         if (isBackgrounded) return
         if (peers.values.any { it.pc != null } || sfu.holdsSession) {
-            claimAudioFocus()
+            claimAudioFocus(fromUserTap = true)
         } else {
             hasAudioFocus = true
             permanentFocusLost = false
@@ -279,12 +286,14 @@ class VoiceChatManager(
 
     override fun onTournamentVoiceStatusMeshOrGone(reason: String) {
         awaitingTournamentRoomSignal = false
+        store.updateVoice { it.copy(tournamentSfuNotice = null) }
         sfu.meshOrGone(reason)
         publishUi()
     }
 
     override fun onSfuRoster(payload: JSONObject) {
         awaitingTournamentRoomSignal = false
+        store.updateVoice { it.copy(tournamentSfuNotice = null) }
         val roster = SfuRoster.from(payload) ?: return
         sfu.applyRoster(roster)
     }
@@ -424,6 +433,7 @@ class VoiceChatManager(
 
     override fun onVoicePeerList(peers: List<Pair<String, String>>, isTournamentLobby: Boolean) {
         awaitingTournamentRoomSignal = false
+        if (isTournamentLobby) store.updateVoice { it.copy(tournamentSfuNotice = null) }
         sfu.meshOrGone("voicePeerList")
         for ((sid, uname) in peers) {
             if (isTournamentLobby) tournamentPeers[sid] = uname
@@ -924,8 +934,9 @@ class VoiceChatManager(
     }
 
     fun toggleSelfMute() {
-        // Listen-only user who lost audio focus (e.g. music started): tapping the button reclaims focus (r3-voice-loss-mic-looks-live).
-        if (permanentFocusLost && !hasAudioFocus && micPermissionDenied) {
+        // When voice is paused after permanent AUDIOFOCUS_LOSS (e.g. music started), tapping resumes
+        // listening without auto-unmuting a muted player (r4-voice-3 / r3-voice-loss-mic-looks-live).
+        if (permanentFocusLost && !hasAudioFocus) {
             resumeAudioFocus()
             return
         }
@@ -1029,14 +1040,16 @@ class VoiceChatManager(
             selfLastSpeakingAtMs = 0L
             applyOutputSuppression()
             // Match iOS: no background audio playback or focus hold while app is backgrounded.
-            releaseAudioFocus()
+            // Preserve permanentFocusLost across background/foreground so returning doesn't pause user music.
+            releaseAudioFocus(resetPermanentLoss = false)
         } else {
-            if (peers.values.any { it.pc != null } || sfu.holdsSession) {
-                claimAudioFocus()
-            } else {
-                hasAudioFocus = true
-                permanentFocusLost = false
-                applyOutputSuppression()
+            if (!permanentFocusLost) {
+                if (peers.values.any { it.pc != null } || sfu.holdsSession) {
+                    claimAudioFocus()
+                } else {
+                    hasAudioFocus = true
+                    applyOutputSuppression()
+                }
             }
         }
         sfu.onBackgroundChanged(backgrounded)
@@ -1064,7 +1077,13 @@ class VoiceChatManager(
         pendingPeers.clear()
         pendingOffers.clear()
         pendingCandidates.clear()
-        store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
+        store.updateVoice {
+            it.copy(
+                voiceFullNotice = null,
+                voiceFullHint = null,
+                tournamentSfuNotice = if (sfuTournamentId == null) null else it.tournamentSfuNotice,
+            )
+        }
         publishUi()
     }
 
@@ -1098,7 +1117,7 @@ class VoiceChatManager(
         sfu.forgetRoom()
         iceStore.clear()
         suspend()
-        store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
+        store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null, tournamentSfuNotice = null) }
     }
 
     fun destroy() {
@@ -1299,7 +1318,8 @@ class VoiceChatManager(
 
         store.updateVoice { cur ->
             cur.copy(
-                isActive = isActive || (wanted && !awaitingTournamentRoomSignal),
+                // Only show the mic button when a voice session is actually running (real human company / peers, r4-voice-1).
+                isActive = isActive && !awaitingTournamentRoomSignal,
                 isSelfMuted = isSelfMuted,
                 isListenOnly = micPermissionDenied,
                 isSelfSpeaking = selfSpeaking,
