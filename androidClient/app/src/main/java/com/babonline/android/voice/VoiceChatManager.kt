@@ -53,6 +53,7 @@ class VoiceChatManager(
     private val emitSfu: (event: String, payload: JSONObject) -> Unit = { _, _ -> },
     private val onVoiceDuckChanged: (Boolean) -> Unit = {},
     private val requestMicPermission: () -> Unit,
+    private val onReportError: (kind: String, message: String) -> Unit = { _, _ -> },
 ) : SfuVoiceOwner {
     private data class PeerEntry(
         var socketId: String,
@@ -60,6 +61,7 @@ class VoiceChatManager(
         var viaSocketId: String?,
         var pc: PeerConnection?,
         var remoteAudioTrack: AudioTrack? = null,
+        var remoteReceiver: RtpReceiver? = null,
         var isSpectator: Boolean = false,
         var makingOffer: Boolean = false,
         var answered: Boolean = false,
@@ -67,6 +69,7 @@ class VoiceChatManager(
         var restarts: Int = 0,
         var connectTimer: Job? = null,
         var waitRestartTimer: Job? = null,
+        var rekeyVerifyJob: Job? = null,
         var lastSpeakingAtMs: Long = 0L,
     )
 
@@ -77,7 +80,18 @@ class VoiceChatManager(
         val username: String?,
     )
 
-    private val audioRouter = AndroidAudioRouter(context)
+    private var hasAudioFocus: Boolean = true
+    private val audioRouter = AndroidAudioRouter(
+        context = context,
+        onFocusChanged = { focus ->
+            scope.launch {
+                hasAudioFocus = focus
+                applyOutputSuppression()
+            }
+        },
+        onRouteError = { msg -> onReportError("voiceRoute", msg) },
+    )
+    private var networkCallbackRegistered: Boolean = false
     private val iceStore = IceServerStore(
         scope = scope,
         emitRequest = emitGetIceServers,
@@ -90,6 +104,7 @@ class VoiceChatManager(
 
     private var wanted: Boolean = false
     private var isActive: Boolean = false
+    val hasActiveSession: Boolean get() = isActive
     private var isInitializing: Boolean = false
     private var startGeneration: Int = 0
     private var isSelfMuted: Boolean = true
@@ -138,7 +153,10 @@ class VoiceChatManager(
     init {
         runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            cm?.registerDefaultNetworkCallback(networkCallback)
+            if (cm != null) {
+                cm.registerDefaultNetworkCallback(networkCallback)
+                networkCallbackRegistered = true
+            }
         }
     }
 
@@ -190,8 +208,10 @@ class VoiceChatManager(
         val key = username.lowercase()
         val vol = savedVolumes[key] ?: 1.0f
         val muted = savedMutes[key] ?: false
-        track.setVolume(vol.toDouble())
-        track.setEnabled(!muted)
+        runCatching {
+            track.setVolume(vol.toDouble())
+            track.setEnabled(!muted && !isBackgrounded && hasAudioFocus)
+        }
         publishUi()
     }
 
@@ -414,15 +434,18 @@ class VoiceChatManager(
     private fun handleOfferInternal(fromSocketId: String, type: String, sdp: String, username: String?) {
         val mySid = getMySocketId()
         val existing = peers[fromSocketId]
-        if (existing != null && existing.pc != null && !existing.answered) {
-            val sigState = existing.pc?.signalingState()
-            if (existing.makingOffer || sigState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-                // Glare tie-breaker: lower socketId wins and keeps its offer
-                if (mySid != null && mySid < fromSocketId) {
-                    return
+        if (existing != null && existing.pc != null) {
+            if (!existing.answered) {
+                val sigState = existing.pc?.signalingState()
+                if (existing.makingOffer || sigState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                    // Glare tie-breaker: lower socketId wins and keeps its offer
+                    if (mySid != null && mySid < fromSocketId) {
+                        return
+                    }
                 }
-                closePeer(fromSocketId, keepEntry = false)
             }
+            // Always close & dispose any existing PeerConnection before building a replacement call.
+            closePeer(fromSocketId, keepEntry = false)
         }
 
         // Replace any older calls to the same username
@@ -558,18 +581,35 @@ class VoiceChatManager(
         }
     }
 
+    private fun buildRtcConfig(iceServers: List<PeerConnection.IceServer>): PeerConnection.RTCConfiguration =
+        PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+
+    private fun disposePc(pc: PeerConnection?) {
+        if (pc == null) return
+        runCatching { pc.close() }
+        runCatching { pc.dispose() }
+    }
+
     private fun createPeerConnection(
         socketId: String,
         username: String,
         iceServers: List<PeerConnection.IceServer>,
     ): PeerEntry? {
         val f = factory ?: return null
-        val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        val rtcConfig = buildRtcConfig(iceServers)
+
+        val existing = peers[socketId]
+        if (existing?.pc != null) {
+            disposePc(existing.pc)
+            existing.pc = null
+            existing.remoteAudioTrack = null
+            existing.remoteReceiver = null
         }
 
-        val entry = peers[socketId]?.apply {
+        val entry = existing?.apply {
             this.username = username
             this.viaSocketId = getMySocketId()
             this.isUnavailable = false
@@ -581,15 +621,20 @@ class VoiceChatManager(
             isSpectator = isSpectatorUsername(username),
         )
 
+        var createdPc: PeerConnection? = null
         val pc = f.createPeerConnection(
             rtcConfig,
             object : PeerConnection.Observer {
                 override fun onIceCandidate(candidate: IceCandidate) {
-                    emitIceCandidate(entry.socketId, candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
+                    scope.launch {
+                        if (peers[entry.socketId]?.pc !== createdPc) return@launch
+                        emitIceCandidate(entry.socketId, candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
+                    }
                 }
 
                 override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState) {
                     scope.launch {
+                        if (peers[entry.socketId]?.pc !== createdPc) return@launch
                         when (newState) {
                             PeerConnection.IceConnectionState.CONNECTED,
                             PeerConnection.IceConnectionState.COMPLETED,
@@ -598,6 +643,7 @@ class VoiceChatManager(
                                 entry.connectTimer = null
                                 entry.waitRestartTimer?.cancel()
                                 entry.waitRestartTimer = null
+                                entry.restarts = 0
                                 entry.isUnavailable = false
                                 publishUi()
                             }
@@ -608,8 +654,11 @@ class VoiceChatManager(
                 }
 
                 override fun onTrack(transceiver: org.webrtc.RtpTransceiver?) {
-                    val track = transceiver?.receiver?.track() as? AudioTrack ?: return
+                    val receiver = transceiver?.receiver
+                    val track = receiver?.track() as? AudioTrack ?: return
                     scope.launch {
+                        if (peers[entry.socketId]?.pc !== createdPc) return@launch
+                        entry.remoteReceiver = receiver
                         entry.remoteAudioTrack = track
                         applySavedAudioPrefs(entry)
                         publishUi()
@@ -619,6 +668,7 @@ class VoiceChatManager(
                 override fun onAddStream(stream: MediaStream?) {
                     val track = stream?.audioTracks?.firstOrNull() ?: return
                     scope.launch {
+                        if (peers[entry.socketId]?.pc !== createdPc) return@launch
                         entry.remoteAudioTrack = track
                         applySavedAudioPrefs(entry)
                         publishUi()
@@ -635,6 +685,7 @@ class VoiceChatManager(
                 override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
             }
         ) ?: return null
+        createdPc = pc
 
         // Always add local audio track (muted or unmuted) before offer/answer -> zero renegotiation on unmute
         localAudioTrack?.let { pc.addTrack(it, listOf("stream0")) }
@@ -642,13 +693,15 @@ class VoiceChatManager(
         entry.pc = pc
         peers[socketId] = entry
         releaseAudioJob?.cancel()
-        audioRouter.claim()
+        if (!isBackgrounded) audioRouter.claim()
 
         // 20s connect timeout
         entry.connectTimer?.cancel()
         entry.connectTimer = scope.launch {
             delay(20_000L)
-            handlePeerFailure(entry)
+            if (peers[entry.socketId]?.pc === createdPc) {
+                handlePeerFailure(entry)
+            }
         }
         publishUi()
         return entry
@@ -664,14 +717,18 @@ class VoiceChatManager(
         val mySid = getMySocketId()
         if (mySid != null && mySid < entry.socketId) {
             // Lower socketId restarts as offerer
-            entry.pc?.close()
+            disposePc(entry.pc)
             entry.pc = null
+            entry.remoteAudioTrack = null
+            entry.remoteReceiver = null
             connectToPeer(entry.socketId, entry.username, isRestart = true)
         } else {
             // Higher socketId waits 15s for peer's restart offer
+            val expectedPc = entry.pc
             entry.waitRestartTimer = scope.launch {
                 delay(15_000L)
                 entry.waitRestartTimer = null
+                if (peers[entry.socketId]?.pc !== expectedPc) return@launch
                 val st = entry.pc?.iceConnectionState()
                 if (st != PeerConnection.IceConnectionState.CONNECTED &&
                     st != PeerConnection.IceConnectionState.COMPLETED
@@ -685,9 +742,11 @@ class VoiceChatManager(
     private fun markUnavailable(entry: PeerEntry) {
         entry.connectTimer?.cancel()
         entry.waitRestartTimer?.cancel()
-        entry.pc?.close()
+        entry.rekeyVerifyJob?.cancel()
+        disposePc(entry.pc)
         entry.pc = null
         entry.remoteAudioTrack = null
+        entry.remoteReceiver = null
         entry.isUnavailable = true
         entry.lastSpeakingAtMs = 0L
         publishUi()
@@ -698,7 +757,47 @@ class VoiceChatManager(
         entry.socketId = newId
         entry.viaSocketId = getMySocketId()
         peers[newId] = entry
+        verifyMovedCall(entry)
         publishUi()
+    }
+
+    /**
+     * Verifies a re-keyed call actually carries media bytes over 4s (mirrors iOS verifyMovedCall);
+     * if bytes are stalled, closes and reconnects on the new socket ID.
+     */
+    private fun verifyMovedCall(entry: PeerEntry) {
+        val pc = entry.pc ?: return
+        val receiver = entry.remoteReceiver ?: return
+        entry.rekeyVerifyJob?.cancel()
+        entry.rekeyVerifyJob = scope.launch {
+            val before = readInboundBytes(pc, receiver)
+            delay(4_000L)
+            if (peers[entry.socketId]?.pc !== pc) return@launch
+            val after = readInboundBytes(pc, receiver)
+            if (before != null && after != null && after <= before) {
+                val sid = entry.socketId
+                val uname = entry.username
+                closePeer(sid, keepEntry = false)
+                connectToPeer(sid, uname)
+            }
+        }
+    }
+
+    private suspend fun readInboundBytes(pc: PeerConnection, receiver: RtpReceiver): Long? {
+        val deferred = kotlinx.coroutines.CompletableDeferred<Long?>()
+        runCatching {
+            pc.getStats(receiver) { report ->
+                var bytes: Long? = null
+                for (stat in report.statsMap.values) {
+                    if (stat.type == "inbound-rtp") {
+                        val b = (stat.members["bytesReceived"] as? Number)?.toLong()
+                        if (b != null) bytes = (bytes ?: 0L) + b
+                    }
+                }
+                deferred.complete(bytes)
+            }
+        }.onFailure { deferred.complete(null) }
+        return kotlinx.coroutines.withTimeoutOrNull(1_500L) { deferred.await() }
     }
 
     private fun drainBufferedCandidates(socketId: String, pc: PeerConnection) {
@@ -709,9 +808,7 @@ class VoiceChatManager(
     }
 
     private fun applyRefreshedIceServers(servers: List<PeerConnection.IceServer>) {
-        val cfg = PeerConnection.RTCConfiguration(servers).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-        }
+        val cfg = buildRtcConfig(servers)
         peers.values.forEach { entry ->
             runCatching { entry.pc?.setConfiguration(cfg) }
         }
@@ -721,8 +818,23 @@ class VoiceChatManager(
         val key = entry.username.lowercase()
         val vol = savedVolumes[key] ?: 1.0f
         val muted = savedMutes[key] ?: false
-        entry.remoteAudioTrack?.setVolume(vol.toDouble())
-        entry.remoteAudioTrack?.setEnabled(!muted)
+        runCatching {
+            entry.remoteAudioTrack?.setVolume(vol.toDouble())
+            entry.remoteAudioTrack?.setEnabled(!muted && !isBackgrounded && hasAudioFocus)
+        }
+    }
+
+    private fun applyOutputSuppression() {
+        val allowPlayback = !isBackgrounded && hasAudioFocus
+        peers.values.forEach { entry ->
+            val muted = savedMutes[entry.username.lowercase()] ?: false
+            runCatching { entry.remoteAudioTrack?.setEnabled(!muted && allowPlayback) }
+        }
+        sfuTracks.entries.forEach { (uname, track) ->
+            val muted = savedMutes[uname.lowercase()] ?: false
+            runCatching { track.setEnabled(!muted && allowPlayback) }
+        }
+        runCatching { localAudioTrack?.setEnabled(!isSelfMuted && !isBackgrounded && hasAudioFocus) }
     }
 
     fun toggleSelfMute() {
@@ -787,10 +899,10 @@ class VoiceChatManager(
         val clamped = volume.coerceIn(0f, 2f)
         savedVolumes[username.lowercase()] = clamped
         peers.values.filter { it.username.equals(username, ignoreCase = true) }.forEach {
-            it.remoteAudioTrack?.setVolume(clamped.toDouble())
+            runCatching { it.remoteAudioTrack?.setVolume(clamped.toDouble()) }
         }
         sfuTracks.entries.filter { it.key.equals(username, ignoreCase = true) }.forEach {
-            it.value.setVolume(clamped.toDouble())
+            runCatching { it.value.setVolume(clamped.toDouble()) }
         }
         publishUi()
     }
@@ -799,30 +911,41 @@ class VoiceChatManager(
         val key = username.lowercase()
         val nextMuted = !(savedMutes[key] ?: false)
         savedMutes[key] = nextMuted
+        val allowPlayback = !isBackgrounded && hasAudioFocus
         peers.values.filter { it.username.equals(username, ignoreCase = true) }.forEach {
-            it.remoteAudioTrack?.setEnabled(!nextMuted)
+            runCatching { it.remoteAudioTrack?.setEnabled(!nextMuted && allowPlayback) }
         }
         sfuTracks.entries.filter { it.key.equals(username, ignoreCase = true) }.forEach {
-            it.value.setEnabled(!nextMuted)
+            runCatching { it.value.setEnabled(!nextMuted && allowPlayback) }
         }
         publishUi()
     }
 
     fun onBackgroundChanged(backgrounded: Boolean) {
         isBackgrounded = backgrounded
-        localAudioTrack?.setEnabled(!isSelfMuted && !backgrounded)
-        if (backgrounded) selfLastSpeakingAtMs = 0L
+        if (backgrounded) {
+            selfLastSpeakingAtMs = 0L
+            applyOutputSuppression()
+            // Match iOS: no background audio playback or focus hold while app is backgrounded.
+            audioRouter.release()
+        } else {
+            applyOutputSuppression()
+            if (peers.values.any { it.pc != null } || sfu.holdsSession) {
+                audioRouter.claim()
+            }
+        }
         sfu.onBackgroundChanged(backgrounded)
         publishUi()
     }
 
     fun changeRoom(sfuTournamentId: String? = null) {
-        closeAllPeers()
         if (sfuTournamentId != null) {
             sfu.awaitRoster(sfuTournamentId)
         } else {
             sfu.meshOrGone("room change")
         }
+        // Only release audio router if no kept SFU session is still holding it.
+        closeAllPeers(releaseAudio = !sfu.holdsSession)
         tournamentPeers.clear()
         pendingPeers.clear()
         pendingOffers.clear()
@@ -840,10 +963,10 @@ class VoiceChatManager(
         speakingPollJob?.cancel()
         speakingPollJob = null
         sfu.leave("voice suspended")
-        closeAllPeers()
-        localAudioTrack?.dispose()
+        closeAllPeers(releaseAudio = true)
+        runCatching { localAudioTrack?.dispose() }
         localAudioTrack = null
-        audioSource?.dispose()
+        runCatching { audioSource?.dispose() }
         audioSource = null
         audioRouter.release()
         publishUi()
@@ -863,6 +986,19 @@ class VoiceChatManager(
         store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
     }
 
+    fun destroy() {
+        shutdown()
+        if (networkCallbackRegistered) {
+            networkCallbackRegistered = false
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(networkCallback)
+            }
+        }
+        runCatching { factory?.dispose() }
+        factory = null
+    }
+
     fun forgetSessionOnSignOut() {
         sessionUnmuted = false
         savedVolumes.clear()
@@ -874,15 +1010,17 @@ class VoiceChatManager(
         val entry = if (keepEntry) peers[socketId] else peers.remove(socketId)
         entry?.connectTimer?.cancel()
         entry?.waitRestartTimer?.cancel()
-        entry?.pc?.close()
+        entry?.rekeyVerifyJob?.cancel()
+        disposePc(entry?.pc)
         entry?.pc = null
         entry?.remoteAudioTrack = null
+        entry?.remoteReceiver = null
         statsInFlight.remove(socketId)
-        if (peers.values.none { it.pc != null }) {
+        if (peers.values.none { it.pc != null } && !sfu.holdsSession) {
             releaseAudioJob?.cancel()
             releaseAudioJob = scope.launch {
                 delay(50L)
-                if (peers.values.none { it.pc != null }) {
+                if (peers.values.none { it.pc != null } && !sfu.holdsSession) {
                     audioRouter.release()
                 }
             }
@@ -890,15 +1028,18 @@ class VoiceChatManager(
         publishUi()
     }
 
-    private fun closeAllPeers() {
+    private fun closeAllPeers(releaseAudio: Boolean = true) {
         peers.values.forEach { entry ->
             entry.connectTimer?.cancel()
             entry.waitRestartTimer?.cancel()
-            entry.pc?.close()
+            entry.rekeyVerifyJob?.cancel()
+            disposePc(entry.pc)
         }
         peers.clear()
         statsInFlight.clear()
-        audioRouter.release()
+        if (releaseAudio && !sfu.holdsSession) {
+            audioRouter.release()
+        }
     }
 
     private fun startSpeakingPoll() {
@@ -908,61 +1049,81 @@ class VoiceChatManager(
                 val intervalMs = if (peers.size > 8) 200L else 100L
                 pollSpeakingLevels()
                 delay(intervalMs)
+                publishUi()
             }
         }
     }
 
     private fun pollSpeakingLevels() {
-        val now = SystemClock.elapsedRealtime()
         val snapshot = peers.values.toList()
         val lowestEntry = snapshot.minByOrNull { it.socketId }
 
         for (entry in snapshot) {
             val pc = entry.pc ?: continue
             if (!statsInFlight.add(entry.socketId)) continue
-            pc.getStats { report ->
-                scope.launch {
-                    statsInFlight.remove(entry.socketId)
-                    var remoteLevel = 0.0
-                    var selfLevel = 0.0
-                    for (stat in report.statsMap.values) {
-                        val kind = stat.members["kind"] as? String ?: stat.members["mediaType"] as? String
-                        if (kind != "audio") continue
-                        val level = (stat.members["audioLevel"] as? Number)?.toDouble() ?: continue
-                        when (stat.type) {
-                            "inbound-rtp" -> if (level > remoteLevel) remoteLevel = level
-                            "media-source", "outbound-rtp" -> if (entry == lowestEntry && level > selfLevel) selfLevel = level
+            val receiver = entry.remoteReceiver
+            if (receiver != null && entry != lowestEntry) {
+                // Receiver-scoped stats avoid fetching full PeerConnection reports per peer.
+                runCatching {
+                    pc.getStats(receiver) { report ->
+                        scope.launch {
+                            statsInFlight.remove(entry.socketId)
+                            var remoteLevel = 0.0
+                            for (stat in report.statsMap.values) {
+                                val kind = stat.members["kind"] as? String ?: stat.members["mediaType"] as? String
+                                if (kind != "audio") continue
+                                val level = (stat.members["audioLevel"] as? Number)?.toDouble() ?: continue
+                                if (stat.type == "inbound-rtp" && level > remoteLevel) remoteLevel = level
+                            }
+                            if (remoteLevel >= SPEAKING_THRESHOLD) {
+                                entry.lastSpeakingAtMs = SystemClock.elapsedRealtime()
+                            }
                         }
                     }
-                    if (remoteLevel >= SPEAKING_THRESHOLD) {
-                        entry.lastSpeakingAtMs = SystemClock.elapsedRealtime()
-                    }
-                    if (entry == lowestEntry) {
-                        if (!isSelfMuted && !isBackgrounded && selfLevel >= SPEAKING_THRESHOLD) {
-                            selfLastSpeakingAtMs = SystemClock.elapsedRealtime()
-                        } else if (isSelfMuted || isBackgrounded) {
-                            selfLastSpeakingAtMs = 0L
+                }.onFailure { statsInFlight.remove(entry.socketId) }
+            } else {
+                // Only one call (lowestEntry) queries full stats when needed for local media-source self-level.
+                runCatching {
+                    pc.getStats { report ->
+                        scope.launch {
+                            statsInFlight.remove(entry.socketId)
+                            var remoteLevel = 0.0
+                            var selfLevel = 0.0
+                            for (stat in report.statsMap.values) {
+                                val kind = stat.members["kind"] as? String ?: stat.members["mediaType"] as? String
+                                if (kind != "audio") continue
+                                val level = (stat.members["audioLevel"] as? Number)?.toDouble() ?: continue
+                                when (stat.type) {
+                                    "inbound-rtp" -> if (level > remoteLevel) remoteLevel = level
+                                    "media-source", "outbound-rtp" -> if (entry == lowestEntry && level > selfLevel) selfLevel = level
+                                }
+                            }
+                            if (remoteLevel >= SPEAKING_THRESHOLD) {
+                                entry.lastSpeakingAtMs = SystemClock.elapsedRealtime()
+                            }
+                            if (entry == lowestEntry) {
+                                if (!isSelfMuted && !isBackgrounded && selfLevel >= SPEAKING_THRESHOLD) {
+                                    selfLastSpeakingAtMs = SystemClock.elapsedRealtime()
+                                } else if (isSelfMuted || isBackgrounded) {
+                                    selfLastSpeakingAtMs = 0L
+                                }
+                            }
                         }
                     }
-                    publishUi(now = SystemClock.elapsedRealtime())
-                }
+                }.onFailure { statsInFlight.remove(entry.socketId) }
             }
         }
-        if (snapshot.isEmpty() && !sfu.holdsSession || isSelfMuted || isBackgrounded) {
-            if (selfLastSpeakingAtMs != 0L) {
-                selfLastSpeakingAtMs = 0L
-                publishUi(now)
-            }
+        if ((snapshot.isEmpty() && !sfu.holdsSession) || isSelfMuted || isBackgrounded) {
+            selfLastSpeakingAtMs = 0L
         }
 
-        // SFU downlink stall + speaking levels
+        // SFU downlink stall + speaking levels (batched into the tick's single publishUi)
         if (sfu.holdsSession) {
             sfu.pollStats(
                 onPeerAudioLevel = { uname, level ->
                     if (level >= SPEAKING_THRESHOLD) {
                         sfuLastSpeakingAtMs[uname] = SystemClock.elapsedRealtime()
                     }
-                    publishUi(now = SystemClock.elapsedRealtime())
                 },
                 onSelfAudioLevel = { level ->
                     if (!isSelfMuted && !isBackgrounded && level >= SPEAKING_THRESHOLD) {
@@ -970,7 +1131,6 @@ class VoiceChatManager(
                     } else if (isSelfMuted || isBackgrounded) {
                         selfLastSpeakingAtMs = 0L
                     }
-                    publishUi(now = SystemClock.elapsedRealtime())
                 },
             )
         }

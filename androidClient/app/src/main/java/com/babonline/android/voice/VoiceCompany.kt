@@ -46,7 +46,11 @@ object VoiceCompany {
         }
 
         if (table.entrants.isNotEmpty()) {
-            return table.entrants.any { !it.isBot && it.presence != "left" && it.username.lowercase() != me }
+            return table.entrants.any { entrant ->
+                !entrant.isBot &&
+                    entrant.presence != "left" &&
+                    entrant.username?.let { it.lowercase() != me } == true
+            }
         }
 
         // Pre-seating draw before positionUpdate: hold neither starting nor stopping

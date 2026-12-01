@@ -64,6 +64,7 @@ class SfuVoice(
     data class Pull(
         val key: SfuTrackKey,
         val mid: String,
+        val transceiver: RtpTransceiver? = null,
         val receiver: RtpReceiver?,
         val track: AudioTrack?,
     )
@@ -618,6 +619,8 @@ class SfuVoice(
         }
     }
 
+    private val observedTransceivers = linkedMapOf<String, RtpTransceiver>()
+
     private fun openPeerConnection() {
         closePeerConnection()
         audioHeld = false
@@ -638,15 +641,19 @@ class SfuVoice(
             }
 
             override fun onTrack(transceiver: RtpTransceiver?) {
-                val track = transceiver?.receiver?.track() as? AudioTrack ?: return
-                val mid = transceiver.mid ?: return
+                val tx = transceiver ?: return
+                val mid = tx.mid ?: return
+                val receiver = tx.receiver
+                val track = receiver?.track() as? AudioTrack
                 scope.launch {
+                    if (pc !== createdPc) return@launch
+                    observedTransceivers[mid] = tx
                     val user = midOwners[mid] ?: return@launch
                     val existing = pulls[user]
                     if (existing != null) {
-                        pulls[user] = existing.copy(receiver = transceiver.receiver, track = track)
+                        pulls[user] = existing.copy(transceiver = tx, receiver = receiver, track = track)
                     }
-                    owner.sfuTrackPulled(user, track)
+                    if (track != null) owner.sfuTrackPulled(user, track)
                 }
             }
 
@@ -667,9 +674,11 @@ class SfuVoice(
     }
 
     private fun closePeerConnection(handoff: Boolean = false) {
+        observedTransceivers.clear()
         val current = pc ?: return
-        current.close()
         pc = null
+        runCatching { current.close() }
+        runCatching { current.dispose() }
         if (handoff) audioHeld = true else owner.sfuPeerConnectionClosed()
     }
 
@@ -890,10 +899,15 @@ class SfuVoice(
                 }
             }
 
+            // Never call currentPc.transceivers: in stream-webrtc-android, getTransceivers()
+            // disposes previously returned RtpTransceiver/RtpReceiver/MediaStreamTrack wrappers!
+            // Instead rely strictly on the RtpTransceiver captured from Observer.onTrack(tx).
             for ((user, key, mid) in opened) {
-                val tx = currentPc.transceivers.firstOrNull { it.mid == mid && !it.isStopped }
-                val track = tx?.receiver?.track() as? AudioTrack
-                pulls[user] = Pull(key = key, mid = mid, receiver = tx?.receiver, track = track)
+                val tx = observedTransceivers[mid]?.takeUnless { runCatching { it.isStopped }.getOrDefault(false) }
+                val existingPull = pulls[user]
+                val receiver = tx?.receiver ?: existingPull?.receiver
+                val track = (receiver?.track() as? AudioTrack) ?: existingPull?.track
+                pulls[user] = Pull(key = key, mid = mid, transceiver = tx ?: existingPull?.transceiver, receiver = receiver, track = track)
                 pullRetryCount.remove(user)
                 stall.forget(user)
                 if (track != null) owner.sfuTrackPulled(user, track)
@@ -944,15 +958,19 @@ class SfuVoice(
         if (all.isEmpty()) return
 
         val tag = SfuPlan.bundleTag(currentPc.localDescription?.description)
-            ?: currentPc.transceivers.firstOrNull { !it.isStopped && !it.mid.isNullOrEmpty() }?.mid
+            ?: localMid
+            ?: pulls.values.firstOrNull { it.mid.isNotEmpty() }?.mid
         val onTag = all.filter { it.second.mid == tag }
         val held = all.filter { it.second.mid != tag }
 
         for ((u, p) in all) {
+            val tx = p.transceiver ?: observedTransceivers.remove(p.mid)
             if (p.mid != tag) {
-                val tx = currentPc.transceivers.firstOrNull { it.mid == p.mid }
-                if (tx != null && !tx.isStopped) runCatching { tx.stopInternal() }
+                if (tx != null && runCatching { !tx.isStopped }.getOrDefault(false)) {
+                    runCatching { tx.stopInternal() }
+                }
             }
+            observedTransceivers.remove(p.mid)
             pulls.remove(u)
             midOwners.remove(p.mid)
             stall.forget(u)

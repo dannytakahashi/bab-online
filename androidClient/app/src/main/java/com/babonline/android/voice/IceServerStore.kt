@@ -54,7 +54,8 @@ class IceServerStore(
         }
 
         inFlightDeferred?.let { pending ->
-            return pending.await().servers
+            val awaited = withTimeoutOrNull(FETCH_TIMEOUT_MS + 500L) { pending.await() }
+            return awaited?.servers ?: fallbackServers
         }
 
         val reqId = "ice-${reqCounter.incrementAndGet()}"
@@ -63,13 +64,18 @@ class IceServerStore(
         inFlightDeferred = deferred
         emitRequest(reqId)
 
+        val fallback = IceConfigResult(fallbackServers, isTurn = false, expiresAtMs = null)
         val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
             deferred.await()
-        } ?: IceConfigResult(fallbackServers, isTurn = false, expiresAtMs = null)
+        } ?: fallback
 
         if (inFlightId == reqId) {
             inFlightId = null
             inFlightDeferred = null
+        }
+        // Complete deferred so any concurrent waiters never hang if the server reply was lost.
+        if (!deferred.isCompleted) {
+            deferred.complete(result)
         }
 
         if (result.isTurn && result.expiresAtMs != null) {
