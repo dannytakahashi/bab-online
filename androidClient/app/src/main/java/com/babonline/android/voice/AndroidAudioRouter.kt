@@ -31,6 +31,10 @@ class AndroidAudioRouter(
     private var deviceCallbackRegistered: Boolean = false
     private var scoStarted: Boolean = false
 
+    /** True when another app's music was playing at the moment focus was granted, so our claim paused it. */
+    var pausedMusic: Boolean = false
+        private set
+
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             if (active && hasFocus) routeToBestOutput()
@@ -87,6 +91,7 @@ class AndroidAudioRouter(
      */
     fun claim(): Boolean {
         if (active && hasFocus) return true
+        val musicActive = isOtherMusicActive()
         return runCatching {
             val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
@@ -102,6 +107,8 @@ class AndroidAudioRouter(
 
             when (audioManager.requestAudioFocus(req)) {
                 AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                    // Asking again for a request still held says nothing: our own claim keeps the music quiet.
+                    if (!active) pausedMusic = musicActive
                     active = true
                     hasFocus = true
                     audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -127,6 +134,10 @@ class AndroidAudioRouter(
         }.onFailure { err ->
             onRouteError("claim failed: ${err.message}")
         }.getOrDefault(false)
+    }
+
+    fun forgetPausedMusic() {
+        pausedMusic = false
     }
 
     fun release() {

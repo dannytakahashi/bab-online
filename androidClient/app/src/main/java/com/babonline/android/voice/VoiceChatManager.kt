@@ -8,11 +8,14 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
 import com.babonline.android.store.VoicePeerUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.webrtc.AudioSource
@@ -177,6 +180,13 @@ class VoiceChatManager(
                 networkCallbackRegistered = true
             }
         }
+        // The update screen ends voice. updateRequired's own shutdown() runs before the notice is set, so a room
+        // screen still looks like a restore then.
+        scope.launch {
+            store.connection.map { it.updateRequired != null }.distinctUntilChanged().collect { gated ->
+                if (gated) shutdown()
+            }
+        }
     }
 
     private fun reportNetworkPath() {
@@ -209,7 +219,7 @@ class VoiceChatManager(
         releaseAudioJob?.cancel()
         if (isBackgrounded) return
         // Do not steal focus back from the user's music on new peer connections or foreground return;
-        // require an explicit tap (resumeAudioFocus) or a new session (shutdown resets permanentFocusLost).
+        // require an explicit tap (resumeAudioFocus) or leaving the room (shutdown resets permanentFocusLost).
         if (permanentFocusLost && !fromUserTap) return
         val granted = audioRouter.claim()
         hasAudioFocus = granted
@@ -468,6 +478,8 @@ class VoiceChatManager(
                 connectToPeer(sid, uname)
             }
         }
+        // Someone is here: cancels the grace a tournamentVoiceStatus or a lone stretch before a reconnect has armed.
+        if (isTournamentLobby && peers.isNotEmpty() && wanted) updateCompany(true)
         publishUi()
     }
 
@@ -500,7 +512,7 @@ class VoiceChatManager(
         pendingOffers.remove(socketId)
         pendingCandidates.remove(socketId)
         closePeer(socketId, keepEntry = false)
-        if (wanted && tournamentPeers.isEmpty() && store.screen.value == com.babonline.android.store.AppScreen.TOURNAMENT_LOBBY) {
+        if (wanted && tournamentPeers.isEmpty() && store.screen.value == AppScreen.TOURNAMENT_LOBBY) {
             updateCompany(false)
         }
     }
@@ -1077,6 +1089,7 @@ class VoiceChatManager(
                     hasOpenRoom = hasOpenRoom,
                     permanentFocusLost = permanentFocusLost,
                     otherMusicActive = audioRouter.isOtherMusicActive(),
+                    musicPausedByVoice = audioRouter.pausedMusic,
                 )
             ) {
                 VoiceFocusPolicy.ForegroundAction.CLEAR_PERMANENT_LOSS -> {
@@ -1166,6 +1179,10 @@ class VoiceChatManager(
     override fun shutdown() {
         wanted = false
         hadActiveCallAtBackground = false
+        // A microphone prompt still open belongs to the voice that just ended: its answer must not unmute anything
+        // later, and the mic must work if no answer ever comes.
+        micRequestInFlight = false
+        unmuteAfterPrompt = false
         awaitingTournamentRoomSignal = false
         lastSfuNoticeTournamentId = null
         casualVoiceGameId = null
@@ -1177,8 +1194,12 @@ class VoiceChatManager(
         sfu.forgetRoom()
         iceStore.clear()
         suspend()
-        // M12: Clear permanentFocusLost once no room is open so stopping music later allows the next table/lobby to start normally.
-        releaseAudioFocus(resetPermanentLoss = true)
+        // Clear permanentFocusLost once no room is open so stopping music later allows the next table/lobby to start
+        // normally. Still on a room's screen this is a restore (a spectator's rejoin) or the first step of leaving:
+        // the restored voice must not stop the music the player chose, and leaving shuts down again on its screen.
+        val leaving = store.connection.value.updateRequired != null || store.screen.value !in ROOM_SCREENS
+        releaseAudioFocus(resetPermanentLoss = leaving)
+        if (leaving) audioRouter.forgetPausedMusic()
         store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null, tournamentSfuNotice = null) }
     }
 
@@ -1411,6 +1432,7 @@ class VoiceChatManager(
     companion object {
         private const val SPEAKING_THRESHOLD = 0.005
         private const val SPEAKING_HOLD_MS = 400L
+        private val ROOM_SCREENS = setOf(AppScreen.GAME_LOBBY, AppScreen.TOURNAMENT_LOBBY, AppScreen.GAME)
     }
 }
 
@@ -1418,7 +1440,9 @@ class VoiceChatManager(
  * Pure audio-focus decision logic for foreground transitions (M12 / r5-voice-focus-reset / r6-sfu-focus-cold).
  *
  * - Never enters permanent focus loss on cold start or when no voice session was open at background.
- * - Enters permanent focus loss when returning to an active call/session while another app is playing music.
+ * - Enters permanent focus loss when returning to an active call/session while another app is playing music the user
+ *   started while away. Music our own claim had paused resumes by itself when the background gives focus back: that
+ *   is no choice of the user's, so voice takes focus again.
  * - Clears permanent focus loss once no voice room is open so future rooms do not start silenced after music stops.
  */
 internal object VoiceFocusPolicy {
@@ -1434,9 +1458,11 @@ internal object VoiceFocusPolicy {
         hasOpenRoom: Boolean,
         permanentFocusLost: Boolean,
         otherMusicActive: Boolean,
+        musicPausedByVoice: Boolean,
     ): ForegroundAction = when {
         !hasOpenRoom -> ForegroundAction.CLEAR_PERMANENT_LOSS
-        !permanentFocusLost && hadCallAtBackground && otherMusicActive -> ForegroundAction.ENTER_PERMANENT_LOSS
+        !permanentFocusLost && hadCallAtBackground && otherMusicActive && !musicPausedByVoice ->
+            ForegroundAction.ENTER_PERMANENT_LOSS
         !permanentFocusLost -> ForegroundAction.RECLAIM_IF_CALL_ACTIVE
         else -> ForegroundAction.KEEP_SILENCED
     }
