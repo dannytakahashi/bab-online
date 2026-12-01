@@ -1,12 +1,16 @@
 package com.babonline.android.contract
 
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * Verifies every C2S and S2C constant in `SocketEvents.kt` exists in `contract/events.schema.json`.
+ * Verifies bi-directional contract alignment with `contract/events.schema.json`:
+ * - Every C2S/S2C constant in `SocketEvents` exists in the contract schema.
+ * - `SEQ_EVENTS` equals the exact set of `seq: true` S2C events in the contract schema.
+ * - `CLIENT_CAPS` advertises all 14 supported capabilities.
  */
 class ContractAlignmentTest {
     private fun locateSchema(): File {
@@ -41,13 +45,40 @@ class ContractAlignmentTest {
             assertTrue("S2C event '$ev' missing from contract/events.schema.json", s2cSchema.has(ev))
         }
 
-        // Verify SEQ_EVENTS are all valid S2C events
-        for (ev in SocketEvents.SEQ_EVENTS) {
-            assertTrue("SEQ_EVENT '$ev' missing from contract s2c", s2cSchema.has(ev))
+        // Exact bi-directional equality for SEQ_EVENTS against every s2c event with seq: true
+        val schemaSeqEvents = mutableSetOf<String>()
+        val keys = s2cSchema.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val def = s2cSchema.optJSONObject(k) ?: continue
+            if (def.optBoolean("seq", false)) {
+                schemaSeqEvents.add(k)
+            }
         }
+        assertEquals(
+            "SEQ_EVENTS must match contract/events.schema.json seq:true events exactly",
+            schemaSeqEvents,
+            SocketEvents.SEQ_EVENTS,
+        )
 
-        // Verify full iOS capability parity including sfuVoice
-        assertTrue("avatarUrl cap present", "avatarUrl" in SocketEvents.CLIENT_CAPS)
-        assertTrue("sfuVoice cap present", "sfuVoice" in SocketEvents.CLIENT_CAPS)
+        // Exact set equality for all 14 CLIENT_CAPS
+        val expectedCaps = setOf(
+            "avatarUrl",
+            "casualSpectators",
+            "playAgain",
+            "assist",
+            "tutorial",
+            "shoulderView",
+            "tournamentVoice",
+            "tournamentPairings",
+            "tournamentVoiceStatus",
+            "badges",
+            "cutForABuck",
+            "getYourBid",
+            "rotatePartners",
+            "sfuVoice",
+        )
+        assertEquals(14, SocketEvents.CLIENT_CAPS.size)
+        assertEquals(expectedCaps, SocketEvents.CLIENT_CAPS.toSet())
     }
 }

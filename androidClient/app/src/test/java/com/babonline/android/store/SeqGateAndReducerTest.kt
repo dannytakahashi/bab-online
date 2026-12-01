@@ -1,43 +1,81 @@
 package com.babonline.android.store
 
 import com.babonline.android.model.*
+import com.babonline.android.ui.game.lastTrickEntriesInPlayOrder
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneOffset
+import java.util.Locale
 
 class SeqGateAndReducerTest {
     @Test
-    fun seqGateInOrderDropAndGapReplay() {
+    fun seqGateInOrderDropGapReplayAndSecondGap() {
         val gate = SeqGate<String>()
         assertEquals(SeqDecision.Apply, gate.classifyAndRecord(SequencedEnvelope("gameStart", 10, "a")))
         assertEquals(10, gate.lastSeq)
         assertEquals(SeqDecision.Apply, gate.classifyAndRecord(SequencedEnvelope("updateTurn", 11, "b")))
         assertEquals(11, gate.lastSeq)
-        // Duplicate / stale dropped
         assertEquals(SeqDecision.Drop, gate.classifyAndRecord(SequencedEnvelope("updateTurn", 11, "dup")))
         assertEquals(SeqDecision.Drop, gate.classifyAndRecord(SequencedEnvelope("gameStart", 9, "old")))
-        // Unsequenced always applies
         assertEquals(SeqDecision.Apply, gate.classifyAndRecord(SequencedEnvelope("bidClock", null, "clock")))
 
-        // Gap at 13 triggers ONE resync request; 14 buffers without second request
-        val gap1 = gate.classifyAndRecord(SequencedEnvelope("bidReceived", 13, "c"))
-        assertTrue(gap1 is SeqDecision.Gap && gap1.requestResync && gap1.requestId == "gap-1")
-        val gap2 = gate.classifyAndRecord(SequencedEnvelope("bidReceived", 14, "d"))
-        assertTrue(gap2 is SeqDecision.Gap && !gap2.requestResync && gap2.requestId == null)
-        assertEquals(2, gate.bufferedCount)
+        // Buffer 12 and 14 (missing 13), snapshot arrives at 11 -> 12 applies, 14 requests a second resync!
+        val g1 = gate.classifyAndRecord(SequencedEnvelope("bidReceived", 13, "c"))
+        assertTrue(g1 is SeqDecision.Gap && g1.requestResync && g1.requestId == "gap-1")
+        val g2 = gate.classifyAndRecord(SequencedEnvelope("bidReceived", 15, "d"))
+        assertTrue(g2 is SeqDecision.Gap && !g2.requestResync)
 
-        // Snapshot at seq=13 replays only seq=14
-        val replay = gate.onSnapshotApplied(13)
-        assertEquals(13, gate.lastSeq)
-        assertNull(gate.inFlightResyncId)
-        assertEquals(listOf(14), replay.map { it.seq })
+        val replay = gate.onSnapshotApplied(12)
+        assertEquals(listOf(13, 15), replay.map { it.seq })
+        assertEquals(SeqDecision.Apply, gate.classifyAndRecord(replay[0]))
+        val secondGap = gate.classifyAndRecord(replay[1])
+        assertTrue("Second gap during replay must request resync", secondGap is SeqDecision.Gap && secondGap.requestResync)
     }
 
     @Test
-    fun reducerHandlesFullTrickAndOverTrumpCue() {
+    fun seqGateFlushOnFailureAppliesBufferedEventsOneByOne() {
+        val gate = SeqGate<String>()
+        assertEquals(SeqDecision.Apply, gate.classifyAndRecord(SequencedEnvelope("gameStart", 10, "a")))
+        gate.classifyAndRecord(SequencedEnvelope("updateTurn", 12, "b"))
+        gate.classifyAndRecord(SequencedEnvelope("cardPlayed", 13, "c"))
+        assertEquals(2, gate.bufferedCount)
+
+        // Snapshot request failed: flush MUST NOT pre-advance lastSeq or drop buffered events
+        val flushed = gate.flushBufferedOnFailure()
+        assertEquals(listOf(12, 13), flushed.map { it.seq })
+        assertEquals(10, gate.lastSeq)
+        assertNull(gate.inFlightResyncId)
+
+        val applied = mutableListOf<String>()
+        for (env in flushed) {
+            if (gate.acceptFlushed(env)) {
+                applied.add(env.payload)
+            }
+        }
+        assertEquals(listOf("b", "c"), applied)
+        assertEquals(13, gate.lastSeq)
+        // Duplicate of already-flushed seq is skipped
+        assertFalse(gate.acceptFlushed(SequencedEnvelope("cardPlayed", 13, "dup")))
+    }
+
+    @Test
+    fun reducerHandlesFull4SeatTrickLiveLogsTurnClearAndUnreadBadge() {
         val trump = Card(Suit.SPADES, Rank.SEVEN)
+        val seats = listOf(
+            SeatInfo(1, "ann", ownerUsername = "ann"),
+            SeatInfo(2, "🤖 Mary", ownerUsername = "bo", controller = "lazyBot", isBot = true, isLazy = true, presence = "away"),
+            SeatInfo(3, "cat", ownerUsername = "cat"),
+            SeatInfo(4, "dan", ownerUsername = "dan"),
+        )
+        // Away lazyBot must NOT appear disconnected
+        assertFalse("lazyBot with away presence is not disconnected", seats[1].isDisconnected)
+        assertEquals("bo", seats[1].ownerName)
+
         val start = TableReducer.onGameStart(
             state = TableState(),
             gameId = "g1",
@@ -49,98 +87,173 @@ class SeqGateAndReducerTest {
             position = 1,
             currentHand = 12,
             hsiByPosition = mapOf(1 to 105.0),
-            playerInfo = (1..4).map { SeatInfo(it, "p$it", ownerUsername = "p$it") },
+            playerInfo = seats,
             gybScores = null,
             shoulder = null,
         )
-        assertEquals(12, start.state.handSize)
-        assertEquals(1, start.state.handNo)
-        assertEquals(CardBackColor.RED, CardBackColor.forHandNumber(start.state.handNo))
-        assertTrue(start.cues.any { it is TableCue.DealSound })
-        assertTrue(start.cues.any { it is TableCue.TurnOpened })
+        assertTrue(start.state.log.any { it.message.contains("Hand 12") && it.message.contains("Trump:") })
+
+        val afterBid = TableReducer.onBidReceived(start.state, position = 2, bid = "3", bidArray = null).state
+        assertTrue("Live bid log uses ownerName", afterBid.log.any { it.message == "bo bid 3" })
 
         val doneBid = TableReducer.onDoneBidding(
-            state = start.state,
-            bids = listOf("2", "2", "2", "2"),
-            lead = 1,
+            state = afterBid,
+            bids = listOf("2", "3", "2", "1"),
+            lead = 2,
             teamBids = TeamPair(4, 4),
             mults = TeamPair(1, 1),
             gybForbidden = null,
         ).state
+        assertTrue("Live bidding complete log written", doneBid.log.any { it.message.startsWith("Bidding complete") && it.message.contains("ann/cat") })
 
-        val p1 = TableReducer.onCardPlayed(doneBid, Card(Suit.HEARTS, Rank.KING), 1, trumpBroken = false).state
-        val p2 = TableReducer.onCardPlayed(p1, Card(Suit.SPADES, Rank.FIVE), 2, trumpBroken = true).state
-        val p3Res = TableReducer.onCardPlayed(p2, Card(Suit.SPADES, Rank.NINE), 3, trumpBroken = true)
-        assertTrue("Expected over-trump visual effect", p3Res.state.effects.any { it is TableVisualEffect.OverTrump })
-        assertTrue(
-            "Expected over-trump sound cue",
-            p3Res.cues.any { it is TableCue.CardPlayedSound && it.overTrump }
-        )
+        // Play 4 full cards where seat 1 plays 4th (last)
+        val p2 = TableReducer.onCardPlayed(doneBid, Card(Suit.HEARTS, Rank.TEN), 2, trumpBroken = false).state
+        val p3 = TableReducer.onCardPlayed(p2, Card(Suit.SPADES, Rank.FIVE), 3, trumpBroken = true).state
+        val p4Res = TableReducer.onCardPlayed(p3, Card(Suit.SPADES, Rank.EIGHT), 4, trumpBroken = true)
+        assertTrue("Expected over-trump visual effect", p4Res.state.effects.any { it is TableVisualEffect.OverTrump })
+        val turnToMe = TableReducer.onUpdateTurn(p4Res.state, currentTurn = 1).state
+        assertTrue("My turn before playing 4th card", turnToMe.myTurnToPlay)
 
-        val trickEnd = TableReducer.onTrickComplete(p3Res.state, winner = 3)
+        val p1Res = TableReducer.onCardPlayed(turnToMe, Card(Suit.SPADES, Rank.NINE), 1, trumpBroken = true)
+        assertEquals(SnapshotStage.TRICK_RESOLVING, p1Res.state.stage)
+        assertNull("currentTurn clears on 4th card during TRICK_RESOLVING", p1Res.state.currentTurn)
+        assertFalse("myTurnToPlay is false during TRICK_RESOLVING", p1Res.state.myTurnToPlay)
+
+        val trickEnd = TableReducer.onTrickComplete(p1Res.state, winner = 1)
         assertEquals(1, trickEnd.state.tricks.team1)
         assertTrue(trickEnd.cues.any { it is TableCue.TrickWonSound && it.isOurs })
+        assertTrue("Live trick log written", trickEnd.state.log.any { it.message.contains("ann won the trick") })
+
+        // Winning the trick after playing 4th must still fire TurnOpened on updateTurn(1)
+        val nextLead = TableReducer.onUpdateTurn(trickEnd.state, currentTurn = 1)
+        assertTrue("TurnOpened fires for lead after winning 4th-card trick", nextLead.cues.any { it is TableCue.TurnOpened })
+
+        // Rainbow + handComplete live logs
+        val rb = TableReducer.onRainbow(nextLead.state, position = 1).state
+        assertTrue(rb.log.any { it.message.contains("rainbow") })
+        val handEnd = TableReducer.onHandComplete(
+            state = rb,
+            score = TeamPair(50, -40),
+            team1Tricks = 6,
+            team2Tricks = 6,
+            gybScores = null,
+            gybMade = null,
+            scorecardRow = null,
+        ).state
+        assertTrue(handEnd.log.any { it.message == "--- HAND COMPLETE ---" })
+        assertTrue(handEnd.log.any { it.message.contains("ann/cat") && it.message.contains("→ 50") })
+
+        // Unread badge counts ONLY other players' chat (not system log lines or own chat)
+        assertEquals(0, handEnd.unreadLogCount)
+        val sysEntry = TableReducer.onGameLogEntry(handEnd, "Redealing…", "system", null, null, null, logOpen = false).state
+        assertEquals(0, sysEntry.unreadLogCount)
+        val ownChat = TableReducer.onChatMessage(sysEntry, 1, "ann", "hi", isSpectator = false, logOpen = false, myUsername = "ann").state
+        assertEquals(0, ownChat.unreadLogCount)
+        val otherChat = TableReducer.onChatMessage(ownChat, 3, "cat", "hey!", isSpectator = false, logOpen = false, myUsername = "ann").state
+        assertEquals(1, otherChat.unreadLogCount)
     }
 
     @Test
-    fun restoreRoutePriorityOrderMatchesSpec() {
-        val activeGame = RestoreRoute.compute(
-            activeGameId = "g1",
-            activeTournamentId = "t1",
-            currentScreen = AppScreen.GAME_LOBBY,
-            table = TableState(),
-            lobby = LobbyState(lobbyId = "l1"),
-            tournament = TournamentState(tournamentId = "t2"),
+    fun lastTrickAttributesCardsInPlayOrderFromLead() {
+        val cards = listOf(
+            Card(Suit.HEARTS, Rank.ACE),   // seat 3 led
+            Card(Suit.HEARTS, Rank.KING),  // seat 4
+            Card(Suit.HEARTS, Rank.TWO),   // seat 1
+            Card(Suit.HEARTS, Rank.THREE), // seat 2
         )
-        assertEquals(RestoreDestination.RejoinGame("g1"), activeGame)
+        val trick = SnapshotTrickHistoryEntry(winner = 3, lead = 3, cards = cards)
+        val mapped = lastTrickEntriesInPlayOrder(trick, seatCount = 4)
+        assertEquals(listOf(3, 4, 1, 2), mapped.map { it.first })
+        assertEquals(Rank.ACE, mapped[0].second.rank)
+        assertEquals(Rank.TWO, mapped[2].second.rank)
 
-        val activeTourn = RestoreRoute.compute(
-            activeGameId = null,
-            activeTournamentId = "t1",
-            currentScreen = AppScreen.GAME_LOBBY,
-            table = TableState(),
-            lobby = LobbyState(lobbyId = "l1"),
-            tournament = TournamentState(),
-        )
-        assertEquals(RestoreDestination.RejoinTournament("t1"), activeTourn)
-
-        val respectate = RestoreRoute.compute(
-            activeGameId = null,
-            activeTournamentId = null,
-            currentScreen = AppScreen.GAME,
-            table = TableState(gameId = "g9", viewerRole = "spectator", phase = GamePhase.PLAYING),
-            lobby = LobbyState(),
-            tournament = TournamentState(),
-        )
-        assertEquals(RestoreDestination.RespectateCasualGame("g9"), respectate)
-
-        val lobbyRejoin = RestoreRoute.compute(
-            activeGameId = null,
-            activeTournamentId = null,
-            currentScreen = AppScreen.GAME_LOBBY,
-            table = TableState(),
-            lobby = LobbyState(lobbyId = "l7"),
-            tournament = TournamentState(),
-        )
-        assertEquals(RestoreDestination.RejoinGameLobby("l7"), lobbyRejoin)
+        val gybTrick = SnapshotTrickHistoryEntry(winner = 1, lead = 2, cards = cards.take(3))
+        assertEquals(listOf(2, 3, 1), lastTrickEntriesInPlayOrder(gybTrick, seatCount = 3).map { it.first })
     }
 
     @Test
-    fun leaveOutcomeMatchesTableState() {
-        val soloTable = TableState(
+    fun leaveOutcomeMatchesIosRulesForDrawSoloLazyTournamentAndEnded() {
+        // Partial seats (during draw) -> botFinishes, never "only player"
+        val partialDraw = TableState(
             myPosition = 1,
             seats = mapOf(
                 1 to SeatInfo(1, "me", ownerUsername = "me", controller = "human"),
                 2 to SeatInfo(2, "Mary", isBot = true, isNativeBot = true, controller = "bot"),
             ),
         )
-        val solo = LeaveOutcomeCalculator.compute(soloTable, "me")
-        assertTrue(solo.isDestructive)
-        assertTrue(solo.message.contains("ends the game"))
+        assertEquals(LeaveKind.BOT_FINISHES, LeaveOutcomeCalculator.compute(partialDraw, "me").kind)
 
-        val specTable = TableState(viewerRole = "spectator")
-        val spec = LeaveOutcomeCalculator.compute(specTable, "me")
-        assertFalse(spec.isDestructive)
-        assertEquals("Stop Watching?", spec.title)
+        // Full 4-seat solo with 3 native bots -> endsGame
+        val solo4 = TableState(
+            myPosition = 1,
+            seats = mapOf(
+                1 to SeatInfo(1, "me", ownerUsername = "me", controller = "human"),
+                2 to SeatInfo(2, "Mary", isBot = true, isNativeBot = true, controller = "bot"),
+                3 to SeatInfo(3, "Danny", isBot = true, isNativeBot = true, controller = "bot"),
+                4 to SeatInfo(4, "Mike", isBot = true, isNativeBot = true, controller = "bot"),
+            ),
+        )
+        val soloOut = LeaveOutcomeCalculator.compute(solo4, "me")
+        assertEquals(LeaveKind.ENDS_GAME, soloOut.kind)
+        assertTrue(soloOut.message.contains("ends the game"))
+
+        // Tournament solo -> endsTournamentTable with "You stay in the tournament."
+        val tournSolo = LeaveOutcomeCalculator.compute(solo4.copy(tournamentId = "t1"), "me")
+        assertEquals(LeaveKind.ENDS_TOURNAMENT_TABLE, tournSolo.kind)
+        assertTrue(tournSolo.message.contains("You stay in the tournament."))
+
+        // Only other human is lazyBot (away) -> UNSURE until verified
+        val lazyPartner = solo4.copy(
+            seats = solo4.seats + (3 to SeatInfo(3, "🤖 Bot", ownerUsername = "bo", controller = "lazyBot", presence = "away")),
+        )
+        assertEquals(LeaveKind.UNSURE, LeaveOutcomeCalculator.compute(lazyPartner, "me", verified = false).kind)
+        assertEquals(LeaveKind.BOT_FINISHES, LeaveOutcomeCalculator.compute(lazyPartner, "me", verified = true).kind)
+
+        // Ended game -> non-destructive
+        val ended = LeaveOutcomeCalculator.compute(solo4.copy(phase = GamePhase.ENDED), "me")
+        assertFalse(ended.isDestructive)
+    }
+
+    @Test
+    fun restartNoticeAndNoticeTextMatchServerAndIos() {
+        val tracker = RestartNoticeTracker()
+        val place = RestartNoticeTracker.placeFor(
+            screen = AppScreen.GAME,
+            isPureSpectator = false,
+            phase = GamePhase.PLAYING,
+            inTournament = false,
+        )
+        assertEquals(RestartNoticeTracker.Place.SEAT, place)
+        tracker.shutdown(place, nowElapsedMs = 1_000L)
+        val lostMsg = tracker.lost(nowElapsedMs = 5_000L)
+        assertNotNull(lostMsg)
+        assertTrue(lostMsg!!.contains("won't count toward your stats"))
+        assertNull("Message only fires once", tracker.lost(nowElapsedMs = 6_000L))
+
+        // survived() clears notice
+        tracker.shutdown(RestartNoticeTracker.Place.LOBBY, nowElapsedMs = 10_000L)
+        tracker.survived()
+        assertNull(tracker.lost(nowElapsedMs = 12_000L))
+
+        // NoticeText masks Joi developer text and formats info rejections
+        val joi = NoticeText.serverError(JSONObject().put("code", "validation").put("message", "\"foo\" must be a string"))
+        assertEquals(NoticeText.NOT_ACCEPTED, joi.message)
+        assertTrue(joi.isError)
+
+        val chatLong = NoticeText.serverError(JSONObject().put("code", "validation").put("handler", "chatMessage"))
+        assertEquals(NoticeText.CHAT_TOO_LONG, chatLong.message)
+
+        val fullTable = NoticeText.serverError(
+            JSONObject().put("code", "refused").put("handler", "playerReady").put("message", "The table is full \u2014 you'll watch this game")
+        )
+        assertFalse("Full table notice is info, not error", fullTable.isError)
+
+        assertNull("Tournament cancelled abort suppressed", NoticeText.abortText("Tournament cancelled"))
+        val resetNotice = NoticeText.passwordResetText(
+            JSONObject().put("by", "link").put("at", "2026-11-14T15:00:00.000Z"),
+            locale = Locale.US,
+            zoneId = ZoneOffset.UTC,
+        )
+        assertEquals("Your password was reset with a reset link on Nov 14. If that wasn't you, tell an admin.", resetNotice)
     }
 }

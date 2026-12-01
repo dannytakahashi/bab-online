@@ -165,6 +165,8 @@ class SmokeAndroidTest {
             rule.waitUntil(5_000L) {
                 rule.onAllNodesWithText("Game Log").fetchSemanticsNodes().isNotEmpty()
             }
+            rule.onAllNodesWithText("Trump:", substring = true).onFirst().assertExists()
+            rule.onAllNodesWithText("bid 2", substring = true).onFirst().assertExists()
             saveScreenshot("09_game_log")
             rule.onNodeWithContentDescription("Close log").performClick()
             Thread.sleep(300L)
