@@ -1,5 +1,6 @@
 package com.babonline.android.voice
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -34,6 +35,7 @@ class SfuVoiceTest {
 
         init {
             server.deliver = { reply -> sfu.handleReply(reply) }
+            owner.holdsSession = { sfu.holdsSession }
         }
 
         fun member(
@@ -557,12 +559,18 @@ class SfuVoiceTest {
         h.settle()
         assertEquals(SfuVoice.Status.Out, h.sfu.status)
 
-        // r5-sfu-crash: unexpected RuntimeException inside coroutine caught by CoroutineExceptionHandler
+        // r5-sfu-crash: an unexpected RuntimeException is reported and never leaves a session held without a PC
         h.factory.throwOnNextCreate = IllegalStateException("simulated native WebRTC boom")
         h.sfu.applyRoster(h.roster(h.publishers("ann"), status = "admitted", rev = 4))
         h.settle()
-        assertEquals("CoroutineExceptionHandler caught unexpected crash", 1, h.unhandledErrors.size)
+        assertEquals("the throw is reported", 1, h.unhandledErrors.size)
         assertTrue(h.unhandledErrors[0] is IllegalStateException)
+        assertFalse("no session held without a PeerConnection", h.sfu.holdsSession)
+        assertEquals("the opened session was left", 1, h.server.count("sfuLeave"))
+        assertFalse("focus is not kept without a session", h.owner.focusHeld)
+        h.advance(5_000)
+        assertEquals("the retry works", setOf("ann"), h.sfu.pulledUsernames())
+        assertTrue(h.owner.focusHeld)
     }
 
     @Test
@@ -605,6 +613,17 @@ class SfuVoiceTest {
         assertEquals("slow session retry fired after 5s", 6, h1.server.count("sfuSession"))
         assertEquals(setOf("ann"), h1.sfu.pulledUsernames())
 
+        // Only PeerConnection failures hold back a room event: after a busy server the next one tries at once
+        val busy = Harness(this)
+        busy.server.script("sfuSession", *Array(5) { FakeSfuServer.Scripted.Error("busy", retryable = true) })
+        busy.sfu.applyRoster(busy.roster(busy.publishers("ann")))
+        busy.advance(7_600)
+        assertEquals(5, busy.server.count("sfuSession"))
+        busy.server.publishers["pub-bo"] = "bo"
+        busy.sfu.applyMember(busy.memberEvent("published", busy.member("bo", "pub-bo"), rev = 2))
+        busy.settle()
+        assertEquals(6, busy.server.count("sfuSession"))
+
         // 2. r6-sfu-dead-session: null PeerConnection drops held sessionId and retries cleanly after 5s
         val h2 = Harness(this)
         h2.factory.returnNullOnNextCreate = true
@@ -624,13 +643,24 @@ class SfuVoiceTest {
         assertEquals("serialized queue holds maxBusy == 1 even with async server delay", 1, h3.server.maxBusy)
         val firstSid = h3.sfu.sessionId!!
 
-        // Mark session dead on server -> next pull answers session_gone -> renews session!
-        h3.server.deadSessions.add(firstSid)
+        // Two jobs at once: bo's pull is still unanswered when ann's leaving queues a close behind it.
         h3.server.publishers["pub-bo"] = "bo"
         h3.sfu.applyMember(h3.memberEvent("published", h3.member("bo", "pub-bo"), rev = 2))
+        h3.advance(5)
+        assertEquals("bo's pull is in flight", 1, h3.server.busy)
+        h3.sfu.applyMember(h3.memberEvent("left", h3.member("ann", null), rev = 3))
+        h3.advance(200)
+        assertEquals("the close waited for the pull", 1, h3.server.maxBusy)
+        assertEquals(1, h3.server.count("sfuClose"))
+        assertEquals(setOf("bo"), h3.sfu.pulledUsernames())
+
+        // Mark session dead on server -> next pull answers session_gone -> renews session!
+        h3.server.deadSessions.add(firstSid)
+        h3.server.publishers["pub-cy"] = "cy"
+        h3.sfu.applyMember(h3.memberEvent("published", h3.member("cy", "pub-cy"), rev = 4))
         h3.advance(300)
         assertNotEquals("session_gone triggered new session", firstSid, h3.sfu.sessionId)
-        assertEquals(setOf("ann", "bo"), h3.sfu.pulledUsernames())
+        assertEquals(setOf("bo", "cy"), h3.sfu.pulledUsernames())
 
         // failSetRemote triggers renewSession cleanly
         val h4 = Harness(this)
@@ -650,5 +680,124 @@ class SfuVoiceTest {
         h5.settle()
         assertEquals(2, h5.server.count("sfuSession"))
         assertEquals(setOf("ann"), h5.sfu.pulledUsernames())
+    }
+
+    @Test
+    fun nullPeerConnectionBacksOffReportsOnceAndReleasesFocus() = runTest {
+        val h = Harness(this)
+        h.factory.returnNull = true
+        h.sfu.applyRoster(h.roster(h.publishers("ann")))
+        h.settle()
+        assertFalse(h.sfu.holdsSession)
+        assertFalse("focus is not kept without a session", h.owner.focusHeld)
+        assertEquals(1, h.unhandledErrors.size)
+
+        // 5, 10, 20, 40, then 60 s apart: tries at 0, 5, 15, 35, 75, 135, 195, 255 s
+        h.advance(5_000)
+        assertEquals(2, h.server.count("sfuSession"))
+        h.advance(9_999)
+        assertEquals("the second wait is longer", 2, h.server.count("sfuSession"))
+        // A room event does not get ahead of the wait
+        h.server.publishers["pub-bo"] = "bo"
+        h.sfu.applyMember(h.memberEvent("published", h.member("bo", "pub-bo"), rev = 2))
+        h.settle()
+        assertEquals(2, h.server.count("sfuSession"))
+        h.advance(1)
+        assertEquals(3, h.server.count("sfuSession"))
+        h.advance(285_000)
+        assertEquals(8, h.server.count("sfuSession"))
+        assertEquals("every opened session is left", 8, h.server.count("sfuLeave"))
+        assertEquals("reported once", 1, h.unhandledErrors.size)
+        assertFalse(h.owner.focusHeld)
+
+        // Once one can be made everything works, and a later failure starts over
+        h.factory.returnNull = false
+        h.advance(60_000)
+        assertEquals(setOf("ann", "bo"), h.sfu.pulledUsernames())
+        assertTrue(h.owner.focusHeld)
+        h.factory.returnNull = true
+        h.sfu.renewSession("test")
+        h.settle()
+        assertFalse("focus held over for the new session is given back", h.owner.focusHeld)
+        assertEquals(2, h.unhandledErrors.size)
+        h.factory.returnNull = false
+        h.advance(5_000)
+        assertEquals(setOf("ann", "bo"), h.sfu.pulledUsernames())
+        assertTrue(h.owner.focusHeld)
+    }
+
+    @Test
+    fun aThrowInOneJobIsReportedAndTheQueueGoesOn() = runTest {
+        val h = Harness(this)
+        h.factory.nextPcConfigurer = { it.throwOnNextCreateAnswer = IllegalStateException("simulated native boom") }
+        h.server.replyDelayMs = 20L
+        h.sfu.applyRoster(h.roster(h.publishers("ann")))
+        h.advance(25)
+        assertEquals("ann's pull is in flight", 1, h.server.count("sfuPull"))
+        h.server.publishers["pub-bo"] = "bo"
+        h.sfu.applyMember(h.memberEvent("published", h.member("bo", "pub-bo")))
+        h.advance(500)
+        assertEquals(1, h.unhandledErrors.size)
+        assertFalse(h.sfu.isQueueBusy())
+        assertEquals("the queued sync ran", setOf("ann", "bo"), h.sfu.pulledUsernames())
+
+        // A cancellation is not an error to report
+        val h2 = Harness(this)
+        h2.factory.nextPcConfigurer = { it.throwOnNextCreateAnswer = CancellationException("cancelled") }
+        h2.sfu.applyRoster(h2.roster(h2.publishers("ann")))
+        h2.settle()
+        assertEquals(0, h2.unhandledErrors.size)
+        assertFalse(h2.sfu.isQueueBusy())
+    }
+
+    @Test
+    fun aStatsCallLostWithItsSessionDoesNotStopPolling() = runTest {
+        val h = Harness(this)
+        h.sfu.applyRoster(h.roster(h.publishers("ann")))
+        h.settle()
+        val first = h.factory.current!!
+        first.hangGetStats = true
+        repeat(2) { h.sfu.pollStats(onPeerAudioLevel = { _, _ -> }, onSelfAudioLevel = {}) }
+        assertEquals("one request at a time", 1, first.getStatsCalls)
+
+        h.sfu.renewSession("test")
+        h.settle()
+        val second = h.factory.current!!
+        assertNotEquals(first, second)
+        h.sfu.pollStats(onPeerAudioLevel = { _, _ -> }, onSelfAudioLevel = {})
+        assertEquals("polled on the new session", 1, second.getStatsCalls)
+    }
+
+    @Test
+    fun sessionEndCancelsEveryBackoffNotOnlyTheNewest() = runTest {
+        val h = Harness(this)
+        h.sfu.applyRoster(h.roster(h.publishers("ann")))
+        h.settle()
+        val sid = h.sfu.sessionId!!
+        h.factory.current!!.setConnectionState(SfuConnState.CONNECTED)
+        h.settle()
+
+        // bo's pull waits in the queue, then the resume (which runs beside the queue) waits too
+        h.server.script("sfuPull", FakeSfuServer.Scripted.Error("busy", retryable = true, retryAfterMs = 10_000))
+        h.server.script("sfuResume", FakeSfuServer.Scripted.Error("busy", retryable = true, retryAfterMs = 10_000))
+        h.server.publishers["pub-bo"] = "bo"
+        h.sfu.applyMember(h.memberEvent("published", h.member("bo", "pub-bo")))
+        h.settle()
+        h.sfu.applyRoster(
+            h.roster(
+                h.publishers("ann", "bo"),
+                rev = 3,
+                me = JSONObject().put("sessionId", sid).put("trackName", JSONObject.NULL).put("state", "reconnecting"),
+            ),
+        )
+        h.settle()
+        assertEquals(1, h.server.count("sfuResume"))
+        assertTrue(h.sfu.isQueueBusy())
+        assertTrue(h.sfu.isResuming())
+
+        h.sfu.applyRoster(h.roster(emptyList(), status = "out", rev = 4))
+        h.settle()
+        assertFalse("the pull's wait ended at once", h.sfu.isQueueBusy())
+        assertFalse(h.sfu.isResuming())
     }
 }

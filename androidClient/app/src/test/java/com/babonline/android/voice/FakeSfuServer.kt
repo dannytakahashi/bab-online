@@ -58,6 +58,14 @@ internal class FakeSfuPeerConnection(
     /** When true, setRemoteDescription reports failure. */
     var failSetRemote: Boolean = false
 
+    /** Thrown by the next createAnswer (native WebRTC calls can throw on a broken PeerConnection). */
+    var throwOnNextCreateAnswer: RuntimeException? = null
+
+    /** When true, getStats never invokes onDone (the PC was closed under it). */
+    var hangGetStats: Boolean = false
+    var getStatsCalls: Int = 0
+        private set
+
     /** Optional stats returned by getStats(). */
     var simulatedStats: List<SfuTrackStats> = emptyList()
 
@@ -134,6 +142,10 @@ internal class FakeSfuPeerConnection(
     }
 
     override fun createAnswer(onDone: (SfuSdp?) -> Unit) {
+        throwOnNextCreateAnswer?.let {
+            throwOnNextCreateAnswer = null
+            throw it
+        }
         val mids = activeMids()
         onDone(SfuSdp("answer", buildSdp(mids)))
     }
@@ -186,7 +198,8 @@ internal class FakeSfuPeerConnection(
     }
 
     override fun getStats(onDone: (List<SfuTrackStats>) -> Unit) {
-        onDone(simulatedStats)
+        getStatsCalls++
+        if (!hangGetStats) onDone(simulatedStats)
     }
 
     override fun closeAndDispose() {
@@ -202,11 +215,13 @@ internal class FakeSfuPeerConnectionFactory : SfuPeerConnectionFactory {
         private set
     var nextPcConfigurer: ((FakeSfuPeerConnection) -> Unit)? = null
     var returnNullOnNextCreate: Boolean = false
+    var returnNull: Boolean = false
     var throwOnNextCreate: RuntimeException? = null
 
     val current: FakeSfuPeerConnection? get() = created.lastOrNull()
 
     override fun create(iceServerUrls: List<String>, observer: SfuPeerConnectionObserver): SfuPeerConnection? {
+        if (returnNull) return null
         if (returnNullOnNextCreate) {
             returnNullOnNextCreate = false
             return null
@@ -238,8 +253,18 @@ internal class FakeSfuVoiceOwner : SfuVoiceOwner {
     var roomChangedCount = 0
 
     override fun sfuEnsureFactory(): PeerConnectionFactory? = null
-    override fun sfuPeerConnectionOpened() { pcOpenedCount++ }
-    override fun sfuPeerConnectionClosed() { pcClosedCount++ }
+
+    /** Like VoiceChatManager: a close gives focus back only when no session is held any more. */
+    var holdsSession: () -> Boolean = { false }
+    var focusHeld = false
+    override fun sfuPeerConnectionOpened() {
+        pcOpenedCount++
+        focusHeld = true
+    }
+    override fun sfuPeerConnectionClosed() {
+        pcClosedCount++
+        if (!holdsSession()) focusHeld = false
+    }
     override fun sfuTrackPulled(username: String, track: AudioTrack) {}
     override fun sfuTrackDropped(username: String) { droppedTracks.add(username) }
     override fun sfuRoomChanged() { roomChangedCount++ }
