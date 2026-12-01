@@ -48,14 +48,17 @@ class AndroidAudioRouter(
                 release()
                 onFocusChanged(false, true)
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
-            -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasFocus = false
                 // Balance startBluetoothSco/stopBluetoothSco cleanly on API 26-30 when Telecom takes focus (r4-voice-2).
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                     runCatching { stopScoIfNeeded() }
                 }
+                onFocusChanged(false, false)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Brief ducking sound (e.g. notification chime): do NOT tear down Bluetooth SCO (r5-voice-duck-sco).
+                hasFocus = false
                 onFocusChanged(false, false)
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
@@ -74,6 +77,9 @@ class AndroidAudioRouter(
             }
         }
     }
+
+    /** Returns true when another app (e.g. Spotify/YouTube) is actively playing music audio. */
+    fun isOtherMusicActive(): Boolean = runCatching { audioManager.isMusicActive }.getOrDefault(false)
 
     /**
      * Requests transient communication audio focus and routes output to the best device.

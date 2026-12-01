@@ -82,6 +82,7 @@ class VoiceChatManager(
 
     private var hasAudioFocus: Boolean = true
     private var permanentFocusLost: Boolean = false
+    private var lastSfuNoticeTournamentId: String? = null
     private var awaitingTournamentRoomSignal: Boolean = false
     private val audioRouter = AndroidAudioRouter(
         context = context,
@@ -213,7 +214,7 @@ class VoiceChatManager(
         publishUi()
     }
 
-    private fun releaseAudioFocus(resetPermanentLoss: Boolean = true) {
+    private fun releaseAudioFocus(resetPermanentLoss: Boolean = false) {
         audioRouter.release()
         if (resetPermanentLoss) {
             hasAudioFocus = true
@@ -1043,7 +1044,16 @@ class VoiceChatManager(
             // Preserve permanentFocusLost across background/foreground so returning doesn't pause user music.
             releaseAudioFocus(resetPermanentLoss = false)
         } else {
-            if (!permanentFocusLost) {
+            // r5-voice-focus-reset: if the user started music while we were backgrounded (Home -> music -> back),
+            // do NOT steal audio focus back without an explicit tap; mute and show "Tap to resume voice".
+            if (!permanentFocusLost && audioRouter.isOtherMusicActive()) {
+                permanentFocusLost = true
+                hasAudioFocus = false
+                sessionUnmuted = false
+                isSelfMuted = true
+                runCatching { localAudioTrack?.setEnabled(false) }
+                applyOutputSuppression()
+            } else if (!permanentFocusLost) {
                 if (peers.values.any { it.pc != null } || sfu.holdsSession) {
                     claimAudioFocus()
                 } else {
@@ -1057,7 +1067,11 @@ class VoiceChatManager(
     }
 
     override fun changeRoom(sfuTournamentId: String?) {
+        val clearSfuNotice = sfuTournamentId != null &&
+            lastSfuNoticeTournamentId != null &&
+            sfuTournamentId != lastSfuNoticeTournamentId
         if (sfuTournamentId != null) {
+            lastSfuNoticeTournamentId = sfuTournamentId
             sfu.awaitRoster(sfuTournamentId)
             // When sfuVoice is disabled and server runs VOICE_SFU=tournament, no mesh peers will arrive in the lobby;
             // tear down table voice and hide the mic until tournamentVoiceStatus / voicePeerList confirms mesh lobby voice (r3-voice-sfu-room-dead-mic).
@@ -1077,11 +1091,13 @@ class VoiceChatManager(
         pendingPeers.clear()
         pendingOffers.clear()
         pendingCandidates.clear()
+        // r5-voice-sfu-notice-lost: keep tournamentSfuNotice across round tables (sfuTournamentId == null);
+        // only clear it on shutdown(), SFU/mesh roster confirmation, or switching to a different tournament.
         store.updateVoice {
             it.copy(
                 voiceFullNotice = null,
                 voiceFullHint = null,
-                tournamentSfuNotice = if (sfuTournamentId == null) null else it.tournamentSfuNotice,
+                tournamentSfuNotice = if (clearSfuNotice) null else it.tournamentSfuNotice,
             )
         }
         publishUi()
@@ -1101,13 +1117,15 @@ class VoiceChatManager(
         localAudioTrack = null
         runCatching { audioSource?.dispose() }
         audioSource = null
-        releaseAudioFocus()
+        // Preserve permanentFocusLost across suspend (e.g. last peer leaving) so returning peers don't pause music (r5-voice-focus-reset).
+        releaseAudioFocus(resetPermanentLoss = false)
         publishUi()
     }
 
     override fun shutdown() {
         wanted = false
         awaitingTournamentRoomSignal = false
+        lastSfuNoticeTournamentId = null
         casualVoiceGameId = null
         tournamentPeers.clear()
         pendingPeers.clear()
@@ -1135,6 +1153,8 @@ class VoiceChatManager(
 
     override fun forgetSessionOnSignOut() {
         sessionUnmuted = false
+        permanentFocusLost = false
+        hasAudioFocus = true
         savedVolumes.clear()
         savedMutes.clear()
         shutdown()

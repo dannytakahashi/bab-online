@@ -25,6 +25,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +63,7 @@ private sealed interface HistoryStep {
     data class HandPage(val gameId: String, val handIndex: Int) : HistoryStep
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun GameHistorySheet(
     historyState: GameHistoryUiState,
@@ -87,11 +92,21 @@ fun GameHistorySheet(
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val dismissFlingPxPerSec = with(density) { 450.dp.toPx() }
+    // Focus containment for keyboard/D-pad & TalkBack (r3-social-3)
+    val sheetFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { sheetFocusRequester.requestFocus() }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(700f)
+            .focusRequester(sheetFocusRequester)
+            .focusProperties {
+                onExit = { cancelFocusChange() }
+            }
+            .focusTarget()
             .semantics { isTraversalGroup = true },
         contentAlignment = Alignment.BottomCenter,
     ) {

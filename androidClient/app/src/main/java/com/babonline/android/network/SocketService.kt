@@ -427,7 +427,8 @@ class SocketService(
                 screen = store.screen.value,
                 isPureSpectator = table.isPureSpectator,
                 phase = table.phase,
-                inTournament = table.tournamentId != null || tourn.tournamentId != null,
+                inTournament = table.tournamentId != null ||
+                    (store.screen.value == AppScreen.TOURNAMENT_LOBBY && tourn.tournamentId != null),
                 tournamentComplete = tourn.phase == "complete",
             )
             restartNotice.shutdown(place, nowElapsedMs())
@@ -497,6 +498,10 @@ class SocketService(
                 // Preserve tournament context when `allPlayersReady` follows `tournamentGameAssignment`
                 // for the same game (server sends them in that order on every tournament round start).
                 val keepTournament = gid.isNotEmpty() && prev.gameId == gid && prev.tournamentId != null
+                if (!keepTournament) {
+                    // Entering a casual game: clear any stale tournament state so restarts never misreport a tournament ending (r5-net-2).
+                    store.updateTournament { TournamentState() }
+                }
                 TableState(
                     gameId = gid.ifEmpty { null },
                     mode = mode,
