@@ -139,10 +139,10 @@ class SmokeAndroidTest {
             }
             saveScreenshot("05_draw_phase")
 
-            // 6. Tap Deck to Draw -> Wait for Bidding
+            // 6. Tap Deck to Draw -> Wait for Bidding (D9 removed "Place Your Bid" title; wait for "Submit")
             rule.onNodeWithText("Tap Deck to Draw").performClick()
             rule.waitUntil(25_000L) {
-                rule.onAllNodesWithText("Place Your Bid").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithText("Submit").fetchSemanticsNodes().isNotEmpty()
             }
             Thread.sleep(400L)
             saveScreenshot("06_bidding_table")
@@ -159,7 +159,7 @@ class SmokeAndroidTest {
             rule.onNodeWithTag("bid_cell_2").performClick()
             rule.onNodeWithText("Submit").performClick()
             rule.waitUntil(20_000L) {
-                rule.onAllNodesWithText("Place Your Bid").fetchSemanticsNodes().isEmpty()
+                rule.onAllNodesWithText("Submit").fetchSemanticsNodes().isEmpty()
             }
             // Wait for our play turn and play a legal card (two-tap: lift then play)
             val playableMatcher = SemanticsMatcher.expectValue(
@@ -183,6 +183,8 @@ class SmokeAndroidTest {
             rule.waitUntil(25_000L) {
                 rule.onAllNodesWithText("Last trick").fetchSemanticsNodes().isNotEmpty()
             }
+            Thread.sleep(500L)
+            saveScreenshot("08c_after_trick1")
             rule.onNodeWithText("Last trick").performClick()
             Thread.sleep(300L)
             saveScreenshot("08b_last_trick")

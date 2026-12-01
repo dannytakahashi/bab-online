@@ -27,6 +27,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okhttp3.internal.http2.ErrorCode
+import okhttp3.internal.http2.StreamResetException
+import java.io.IOException
 import java.net.UnknownHostException
 
 /**
@@ -126,6 +129,7 @@ class SocketServiceReplayTest {
         override var hasActiveSession: Boolean = false
         var shutdownCount: Int = 0
         var forgetSessionCount: Int = 0
+        var meshOrGoneCount: Int = 0
         val changeRoomCalls = mutableListOf<String?>()
         val setWantedCalls = mutableListOf<Pair<Boolean, Boolean?>>()
 
@@ -153,7 +157,7 @@ class SocketServiceReplayTest {
         override fun onVoiceAnswer(fromSocketId: String, type: String, sdp: String) {}
         override fun onVoiceIceCandidate(fromSocketId: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) {}
         override fun onVoiceIceServers(payload: JSONObject) {}
-        override fun onTournamentVoiceStatusMeshOrGone(reason: String) {}
+        override fun onTournamentVoiceStatusMeshOrGone(reason: String) { meshOrGoneCount++ }
         override fun onSfuRoster(payload: JSONObject) {}
         override fun onSfuMember(payload: JSONObject) {}
         override fun onSfuReply(payload: JSONObject) {}
@@ -1009,5 +1013,178 @@ class SocketServiceReplayTest {
         )
         runCurrent()
         assertNull("assistState(tutorial=false) must clear activeTip", h.store.table.value.activeTip)
+    }
+
+    @Test
+    fun voiceShutsDownOnJoinTournamentAndJoinAsSpectatorRefusals() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+
+        // M3: Rejoin tournament lobby -> server refuses joinTournament -> voice MUST shut down!
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t-ref").put("name", "Refused Cup").put("phase", "lobby"),
+        )
+        runCurrent()
+        h.latestSocket.simulateDrop()
+        runCurrent()
+        h.latestSocket.simulateAutoReconnect()
+        runCurrent()
+        h.latestSocket.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        runCurrent()
+        h.voice.hasActiveSession = true
+        val beforeTourn = h.voice.shutdownCount
+        h.latestSocket.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("handler", SocketEvents.Client.JOIN_TOURNAMENT).put("message", "Tournament not found"),
+        )
+        runCurrent()
+        assertEquals(AppScreen.MAIN_ROOM, h.store.screen.value)
+        assertTrue("Voice must shut down on joinTournament refusal (M3)", h.voice.shutdownCount > beforeTourn)
+        assertFalse(h.voice.hasActiveSession)
+
+        // M3: Re-spectate casual game -> server refuses joinAsSpectator -> voice MUST shut down!
+        val specSnap = JSONObject()
+            .put("v", 2)
+            .put("gameId", "g-spec-ref")
+            .put("seq", 1)
+            .put("stage", "PLAYING")
+            .put("viewer", JSONObject().put("role", "spectator").put("canAct", false))
+            .put("seats", JSONArray())
+        h.latestSocket.fire(SocketEvents.Server.SPECTATOR_JOINED, JSONObject().put("snapshot", specSnap))
+        runCurrent()
+        h.latestSocket.simulateDrop()
+        runCurrent()
+        h.latestSocket.simulateAutoReconnect()
+        runCurrent()
+        h.latestSocket.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
+        runCurrent()
+        h.voice.hasActiveSession = true
+        val beforeSpec = h.voice.shutdownCount
+        h.latestSocket.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("handler", SocketEvents.Client.JOIN_AS_SPECTATOR).put("message", "Game not found"),
+        )
+        runCurrent()
+        assertEquals(AppScreen.MAIN_ROOM, h.store.screen.value)
+        assertTrue("Voice must shut down on joinAsSpectator refusal (M3)", h.voice.shutdownCount > beforeSpec)
+        assertFalse(h.voice.hasActiveSession)
+    }
+
+    @Test
+    fun casualTableRejoinFailedIgnoresStaleTournamentId() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+
+        // Populate stale tournament state from an earlier tournament
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t-old").put("name", "Old Cup").put("phase", "lobby"),
+        )
+        runCurrent()
+
+        // Enter a CASUAL table (table.tournamentId == null, gameId == "g-casual")
+        h.latestSocket.fire(SocketEvents.Server.ALL_PLAYERS_READY, JSONObject().put("gameId", "g-casual"))
+        runCurrent()
+        assertEquals(AppScreen.GAME, h.store.screen.value)
+        assertNull(h.store.table.value.tournamentId)
+        h.latestSocket.emitted.clear()
+
+        // r4-net-2: rejoinFailed at casual table must return to MAIN_ROOM, never stale tournament t-old
+        h.latestSocket.fire(
+            SocketEvents.Server.REJOIN_FAILED,
+            JSONObject().put("reason", "Game no longer exists"),
+        )
+        runCurrent()
+        assertEquals(AppScreen.MAIN_ROOM, h.store.screen.value)
+        assertTrue(h.latestSocket.emitted.any { it.first == SocketEvents.Client.JOIN_MAIN_ROOM })
+        assertFalse(h.latestSocket.emitted.any { it.first == SocketEvents.Client.RETURN_TO_TOURNAMENT })
+    }
+
+    @Test
+    fun statusAssistHintDoesNotOverwriteLiveAdvice() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+        h.latestSocket.fire(SocketEvents.Server.ALL_PLAYERS_READY, JSONObject().put("gameId", "g-hint"))
+        h.latestSocket.fire(
+            SocketEvents.Server.GAME_START,
+            JSONObject()
+                .put("seq", 1)
+                .put("gameId", "g-hint")
+                .put("position", 1)
+                .put("dealer", 1)
+                .put("currentHand", 1)
+                .put("trump", JSONObject().put("suit", "spades").put("rank", "A"))
+                .put("hand", JSONArray().put(JSONObject().put("suit", "hearts").put("rank", "K"))),
+        )
+        h.latestSocket.fire(
+            SocketEvents.Server.UPDATE_TURN,
+            JSONObject().put("seq", 2).put("currentTurn", 1),
+        )
+        runCurrent()
+
+        val liveKey = "1|BIDDING|1|0|0"
+        h.latestSocket.fire(
+            SocketEvents.Server.ASSIST_HINT,
+            JSONObject().put("source", "help").put("kind", "bid").put("turnKey", liveKey).put("headline", "Bid 4"),
+        )
+        runCurrent()
+        assertEquals("Bid 4", h.store.table.value.activeHint?.headline)
+
+        // r4-table-8: a status reply ("One moment...") must NOT replace live advice
+        h.latestSocket.fire(
+            SocketEvents.Server.ASSIST_HINT,
+            JSONObject().put("source", "help").put("kind", "status").put("headline", "One moment…"),
+        )
+        runCurrent()
+        assertEquals("Live advice must survive status hint (r4-table-8)", "Bid 4", h.store.table.value.activeHint?.headline)
+    }
+
+    @Test
+    fun transientNetworkErrorsInclude502To504AndStreamResetException() = runTest {
+        // gap-deploy-6: HTTP 502/503/504 arrive as IOException("502") and HTTP/2 resets as StreamResetException
+        assertNull(SocketService.classifyConnectError(EngineIOException("xhr poll error", IOException("502"))))
+        assertNull(SocketService.classifyConnectError(EngineIOException("xhr poll error", IOException("503"))))
+        assertNull(SocketService.classifyConnectError(EngineIOException("xhr poll error", IOException("504"))))
+        assertNull(
+            SocketService.classifyConnectError(
+                EngineIOException("websocket error", StreamResetException(ErrorCode.CANCEL))
+            )
+        )
+    }
+
+    @Test
+    fun tournamentSfuNoticePersistsAcrossTournamentJoined() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t-sfu").put("name", "SFU Cup").put("phase", "lobby"),
+        )
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_MESSAGE,
+            JSONObject()
+                .put("system", true)
+                .put("message", "Update the app to use voice in this tournament lobby."),
+        )
+        runCurrent()
+        assertEquals("Update the app to use voice in this tournament lobby.", h.store.voice.value.tournamentSfuNotice)
+
+        // Re-receiving tournamentJoined replaces chat, but the persistent SFU voice notice remains (r4-voice-5)
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t-sfu").put("name", "SFU Cup").put("phase", "lobby").put("messages", JSONArray()),
+        )
+        runCurrent()
+        assertEquals("Update the app to use voice in this tournament lobby.", h.store.voice.value.tournamentSfuNotice)
+
+        // When tournament switches back to mesh / none, voice controller is notified to clear it
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_VOICE_STATUS,
+            JSONObject().put("mode", "mesh"),
+        )
+        runCurrent()
+        assertEquals(1, h.voice.meshOrGoneCount)
     }
 }

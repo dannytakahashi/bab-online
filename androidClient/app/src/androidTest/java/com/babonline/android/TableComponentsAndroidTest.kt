@@ -1,17 +1,22 @@
 package com.babonline.android
 
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.babonline.android.model.*
 import com.babonline.android.table.AnimatedSpritePopup
 import com.babonline.android.table.TablePoint
 import com.babonline.android.theme.BabTheme
+import com.babonline.android.ui.game.BidOverlay
 import com.babonline.android.ui.game.GameEndOverlay
+import com.babonline.android.ui.game.UnreadableTableOverlay
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,22 +87,104 @@ class TableComponentsAndroidTest {
             ),
         )
 
+        val returned = AtomicBoolean(false)
         composeRule.setContent {
             BabTheme {
                 GameEndOverlay(
                     table = table,
                     hasPlayAgainLobby = false,
-                    onReturn = {},
+                    onReturn = { returned.set(true) },
                 )
             }
         }
+
+        // D12: Summary/Scorecard segmented control sits ABOVE the Victory! headline
+        val summaryBounds = composeRule.onNodeWithText("Summary").getUnclippedBoundsInRoot()
+        val headlineBounds = composeRule.onNodeWithText("Victory!").getUnclippedBoundsInRoot()
+        assertTrue(
+            "D12: Summary/Scorecard picker (${summaryBounds.top}) must be above result headline (${headlineBounds.top})",
+            summaryBounds.top < headlineBounds.top,
+        )
 
         // gap-parity-5: Faults and Avg HSI labels (never "Sets")
         composeRule.onNodeWithText("Faults").assertIsDisplayed()
         composeRule.onNodeWithText("Avg HSI").assertIsDisplayed()
 
-        // r3-table-2: Switch to Scorecard tab and confirm row node is individually accessible (not merged into scrim)
-        composeRule.onNodeWithText("Scorecard").performClick()
+        // Capture D12 Game End screenshot before switching to Scorecard
+        val uiAuto = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        uiAuto.executeShellCommand("mkdir -p /sdcard/Download/bab_e2e").close()
+        uiAuto.executeShellCommand("screencap -p /sdcard/Download/bab_e2e/24_game_end_d12.png").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).readBytes()
+        }
+
+        // B2 + r3-table-2: Tap Scorecard tab with 4px finger movement — scrim must NOT cancel the tap!
+        composeRule.onNodeWithText("Scorecard").performTouchInput {
+            down(center)
+            moveBy(Offset(4f, 4f))
+            up()
+        }
         composeRule.onNodeWithTag("scorecard_row_1").assertExists()
+
+        // B2: Tap Return to Lobby with 4px finger movement — must invoke onReturn!
+        composeRule.onNodeWithText("Return to Lobby").performTouchInput {
+            down(center)
+            moveBy(Offset(4f, 4f))
+            up()
+        }
+        assertTrue("B2: Return to Lobby tap with 4px finger slide must fire onReturn", returned.get())
+    }
+
+    @Test
+    fun unreadableTableOverlayRetryWorksWithFingerMovement() {
+        val retried = AtomicBoolean(false)
+        composeRule.setContent {
+            BabTheme {
+                UnreadableTableOverlay(
+                    reason = "Snapshot mismatch",
+                    retrying = false,
+                    onRetry = { retried.set(true) },
+                    onLeave = {},
+                )
+            }
+        }
+        // B2: Tap Retry with 4px finger movement — scrim must NOT consume MOVE in Main pass!
+        composeRule.onNodeWithText("Retry").performTouchInput {
+            down(center)
+            moveBy(Offset(4f, 4f))
+            up()
+        }
+        assertTrue("B2: UnreadableTableOverlay Retry tap with 4px finger slide must fire onRetry", retried.get())
+    }
+
+    @Test
+    fun bidOverlayMatchesD9WithoutTitleAndWithBottomHsi() {
+        val table = TableState(
+            gameId = "g-bid",
+            mode = GameMode.CLASSIC,
+            phase = GamePhase.BIDDING,
+            handSize = 12,
+            viewerRole = "seat",
+            myPosition = 1,
+            currentTurn = 1,
+            seats = mapOf(
+                1 to SeatInfo(1, "ann", ownerUsername = "ann", hsi = 135.8),
+                2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "1"),
+                3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "B"),
+                4 to SeatInfo(4, "dan", ownerUsername = "dan"),
+            ),
+        )
+        composeRule.setContent {
+            BabTheme {
+                BidOverlay(
+                    table = table,
+                    onSubmitBid = {},
+                    onAskHelp = {},
+                )
+            }
+        }
+        // D9: No "Place Your Bid" title, HSI in bottom row, Submit button present
+        composeRule.onNodeWithText("Place Your Bid").assertDoesNotExist()
+        composeRule.onNodeWithText("HSI 135.8").assertIsDisplayed()
+        composeRule.onNodeWithText("Submit").assertIsDisplayed()
     }
 }

@@ -214,11 +214,15 @@ class SocketService(
         val oldHttp = okHttpClient
         okHttpClient = null
         if (oldHttp != null) {
-            oldHttp.dispatcher.cancelAll()
-            oldHttp.dispatcher.executorService.execute {
-                runCatching { oldHttp.connectionPool.evictAll() }
-                runCatching { oldHttp.dispatcher.executorService.shutdown() }
-            }
+            retireHttpClient(oldHttp)
+        }
+    }
+
+    internal fun retireHttpClient(oldHttp: OkHttpClient, onEvict: () -> Unit = { oldHttp.connectionPool.evictAll() }) {
+        oldHttp.dispatcher.cancelAll()
+        oldHttp.dispatcher.executorService.execute {
+            runCatching { onEvict() }
+            runCatching { oldHttp.dispatcher.executorService.shutdown() }
         }
     }
 

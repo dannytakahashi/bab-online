@@ -97,21 +97,19 @@ class SpectatorGybHistoryAndroidTest {
             rule.onNodeWithText("Done").performClick()
             Thread.sleep(400L)
 
-            // 3. Join the live hosted game as a Spectator -> auto-starts Over-the-Shoulder (`gap-parity-1`) -> Table view -> Shoulder!
+            // 3. Join the live hosted game as a Spectator -> MUST auto-start Over-the-Shoulder (`gap-parity-1`)!
             rule.waitUntil(15_000L) {
                 rule.onAllNodesWithText("Spectate").fetchSemanticsNodes().isNotEmpty()
             }
             rule.onAllNodesWithText("Spectate").onFirst().performClick()
-            // Casual spectators auto-watch the first human seat immediately (gap-parity-1)
+            // Strict assertion: casual spectators MUST auto-watch the first human seat ("Table view" button appears without tapping any seat)
             rule.waitUntil(15_000L) {
-                rule.onAllNodesWithText("Table view").fetchSemanticsNodes().isNotEmpty() ||
-                    rule.onAllNodesWithText("Spectating", substring = true).fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithText("Table view").fetchSemanticsNodes().isNotEmpty()
             }
-            if (rule.onAllNodesWithText("Table view").fetchSemanticsNodes().isNotEmpty()) {
-                Thread.sleep(700L)
-                saveScreenshot("18_spectator_shoulder")
-                rule.onNodeWithText("Table view").performClick()
-            }
+            rule.onNodeWithText("Table view").assertExists()
+            Thread.sleep(700L)
+            saveScreenshot("18_spectator_shoulder")
+            rule.onNodeWithText("Table view").performClick()
             rule.waitUntil(10_000L) {
                 rule.onAllNodesWithText("Spectating", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
@@ -162,13 +160,13 @@ class SpectatorGybHistoryAndroidTest {
             }
             rule.onNodeWithText("Ready").performClick()
             rule.waitUntil(25_000L) {
-                rule.onAllNodesWithText("Place Your Bid").fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodesWithText("Submit").fetchSemanticsNodes().isNotEmpty() ||
                     rule.onAllNodesWithText("Tap Deck to Draw").fetchSemanticsNodes().isNotEmpty()
             }
             if (rule.onAllNodesWithText("Tap Deck to Draw").fetchSemanticsNodes().isNotEmpty()) {
                 rule.onNodeWithText("Tap Deck to Draw").performClick()
                 rule.waitUntil(25_000L) {
-                    rule.onAllNodesWithText("Place Your Bid").fetchSemanticsNodes().isNotEmpty()
+                    rule.onAllNodesWithText("Submit").fetchSemanticsNodes().isNotEmpty()
                 }
             }
             Thread.sleep(500L)
