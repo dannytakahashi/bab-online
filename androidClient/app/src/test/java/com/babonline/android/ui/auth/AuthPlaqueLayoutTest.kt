@@ -87,6 +87,9 @@ class AuthPlaqueLayoutTest {
         assertEquals(363f, page(411, 843).plaqueWidth, 0.01f)
         assertEquals(380f, page(600, 928).plaqueWidth, 0.01f)
         assertEquals(380f, page(1280, 728).plaqueWidth, 0.01f)
+        // the room around it
+        listOf(page(411, 843) to listOf(44f, 28f, 32f), page(360, 568) to listOf(16f, 16f, 16f), page(592, 336) to listOf(8f, 8f, 8f))
+            .forEach { (p, room) -> assertEquals("$p", room, listOf(p.top, p.gap, p.bottom)) }
         for (p in listOf(page(592, 336), page(803, 387), page(411, 368))) {
             assertEquals(p.height / 3, p.plaqueHeight, 0.01f)
             assertTrue(p.plaqueWidth < p.width - 2 * p.margin)
