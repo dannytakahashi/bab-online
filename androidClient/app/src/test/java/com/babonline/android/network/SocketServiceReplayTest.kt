@@ -1340,7 +1340,7 @@ class SocketServiceReplayTest {
     }
 
     @Test
-    fun r5Table5DoneBiddingClearsActiveTip() = runTest {
+    fun tipOutlivesDoneBiddingAndEndsWithMyOwnBid() = runTest {
         val h = Harness(this)
         h.connectAndSignIn("ann")
         h.latestSocket.fire(SocketEvents.Server.ALL_PLAYERS_READY, JSONObject().put("gameId", "g-tip"))
@@ -1362,12 +1362,19 @@ class SocketServiceReplayTest {
         runCurrent()
         assertEquals("Bidding tip", h.store.table.value.activeTip?.headline)
 
-        // doneBidding must clear the bidding-phase tip so it never lingers during playing (r5-table-5 / r5-sheets-3)
+        // A tip that came after my bid, or a hand score's, stays; only my own bid or card ends it, as on iOS
         h.latestSocket.fire(
             SocketEvents.Server.DONE_BIDDING,
             JSONObject().put("seq", 2).put("currentTurn", 2).put("bidWinner", 1).put("highestBid", "3"),
         )
         runCurrent()
-        assertNull("doneBidding must clear activeTip", h.store.table.value.activeTip)
+        assertEquals("Bidding tip", h.store.table.value.activeTip?.headline)
+
+        h.latestSocket.fire(
+            SocketEvents.Server.BID_RECEIVED,
+            JSONObject().put("seq", 3).put("position", 1).put("bid", "3"),
+        )
+        runCurrent()
+        assertNull("my own bid must clear activeTip", h.store.table.value.activeTip)
     }
 }

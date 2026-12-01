@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -83,6 +84,7 @@ fun CardTableSurface(
     onToggleVoiceMute: () -> Unit = {},
     onOpenVoicePanel: () -> Unit = {},
     showPlayHelpBulb: Boolean = false,
+    myBidBox: TableRect = TableChromeLayout.myBidBox(layout, pillTopDp = null),
     onEffectDone: (Long) -> Unit,
     onBubbleExpired: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -103,12 +105,7 @@ fun CardTableSurface(
     val fanScale = if (layout.zoom > 1.02f) 0.84f else 0.62f
     val showOpponentFans = !layout.isCompactHeight && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
     // D3: Keep all bid bubbles visible during BIDDING and after doneBidding until the first card of the hand is played.
-    val showBidBubbles = table.phase == GamePhase.BIDDING || (
-        table.phase == GamePhase.PLAYING &&
-            table.currentTrick.isEmpty() &&
-            table.trickHistory.isEmpty() &&
-            table.provisionalPlayCard == null
-        )
+    val showBidBubbles = table.showBidBoxes
 
     val displayedHand = table.displayedHandForRender
     val usableHandPaneW = (layout.paneWidth - layout.leftSafeDp - layout.rightSafeDp).coerceAtLeast(200f)
@@ -150,38 +147,28 @@ fun CardTableSurface(
             val pos = Positions.positionForRelativeSeat(slot, viewerPos, seatCount) ?: continue
             val seat = table.seats[pos] ?: continue
             val rawPt = layout.seatPositions[slot] ?: continue
-            val compactHorizontal = layout.isCompactHeight && (slot == RelativeSeat.TOP || slot == RelativeSeat.BOTTOM)
+            val compactHorizontal = TableChromeLayout.isCompactPlate(layout, slot)
             val isTurn = table.currentTurn == pos && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
             val isSpeaking = seat.username.lowercase() in speakingUsers || (seat.ownerUsername?.lowercase() in speakingUsers)
             val watchersHere = table.spectators.count { it.shoulder == pos }
-            val ringBoxD = layout.avatarDiameter + 18f
-            // r5-table-10: wider plates prevent truncating long player names
-            val plateWidth = if (compactHorizontal) 172f else 120f
-            val ptX = (rawPt.x - plateWidth / 2f).coerceIn(
-                layout.leftSafeDp + 2f,
-                (layout.paneWidth - layout.rightSafeDp - plateWidth - 2f).coerceAtLeast(layout.leftSafeDp + 2f),
-            )
+            val ringBoxD = TableChromeLayout.ringBox(layout)
+            val ptX = TableChromeLayout.plateLeft(layout, slot)
             val ptY = rawPt.y - ringBoxD / 2f
-            // r6-table-6: derive actual on-screen avatar center from clamped ptX so side bid bubbles & fans never drift off the avatar
-            val avatarCenterX = if (compactHorizontal) ptX + ringBoxD / 2f else ptX + plateWidth / 2f
-            val teamTricksWon = if (table.mode == GameMode.CLASSIC) {
-                if (Positions.teamOf(pos) == 1) table.tricks.team1 else table.tricks.team2
-            } else {
-                seat.tricksWon
-            }
+            // r6-table-6: the avatar's on-screen center (the plate is clamped into the pane), so side bid boxes & fans never drift off it
+            val avatarCenterX = TableChromeLayout.avatarCenterX(layout, slot)
+            val bidBoxText = if (showBidBubbles) seat.bid else null
 
             OpponentSeatPlate(
                 seat = seat,
                 slot = slot,
                 mode = table.mode,
-                handSize = table.handSize,
-                teamTricksWon = teamTricksWon,
+                pipsSpec = SeatTexts.pips(table, pos),
+                spoken = SeatTexts.opponentSpoken(table, pos),
                 isDealer = table.dealer == pos,
                 isTurn = isTurn,
                 isSpeaking = isSpeaking,
-                isBiddingPhase = table.phase == GamePhase.BIDDING,
-                isPlayingPhase = table.phase == GamePhase.PLAYING,
                 compactHorizontal = compactHorizontal,
+                compactBid = if (compactHorizontal) bidBoxText else null,
                 avatarSizeDp = layout.avatarDiameter,
                 watchersCount = watchersHere,
                 onClick = { onTapSeat(pos) },
@@ -194,27 +181,13 @@ fun CardTableSurface(
                     .testTag("seat_plate_$pos"),
             )
 
-            // D3 & r6-table-6: Outlined BidBubble anchored to actual avatarCenterX beside TOP/BOTTOM or below LEFT/RIGHT
-            if (showBidBubbles && seat.bid != null) {
-                val bubbleW = 52f
-                val bubbleH = 32f
-                val maxBx = (layout.paneWidth - layout.rightSafeDp - bubbleW - 8f).coerceAtLeast(layout.leftSafeDp + 8f)
-                val (bx, by) = when (slot) {
-                    RelativeSeat.TOP, RelativeSeat.BOTTOM -> {
-                        val rightOfAvatar = avatarCenterX + ringBoxD / 2f + 10f
-                        rightOfAvatar.coerceAtMost(maxBx - 48f).coerceAtLeast(layout.leftSafeDp + 8f) to (rawPt.y - bubbleH / 2f)
-                    }
-                    RelativeSeat.LEFT -> {
-                        (avatarCenterX - bubbleW / 2f).coerceIn(layout.leftSafeDp + 8f, maxBx) to (rawPt.y + ringBoxD / 2f + 24f)
-                    }
-                    RelativeSeat.RIGHT -> {
-                        (avatarCenterX - bubbleW / 2f).coerceIn(layout.leftSafeDp + 8f, maxBx) to (rawPt.y + ringBoxD / 2f + 24f)
-                    }
-                }
+            // D3: the bid box beside TOP/BOTTOM or below LEFT/RIGHT; the compact plate draws its own after the name
+            if (bidBoxText != null && !compactHorizontal) {
+                val box = TableChromeLayout.seatBidBox(layout, slot)
                 BidBubbleBadge(
-                    bid = seat.bid,
+                    bid = bidBoxText,
                     modifier = Modifier
-                        .offset(x = bx.dp, y = by.dp)
+                        .offset(x = box.left.dp, y = box.top.dp)
                         .zIndex(55f),
                 )
             }
@@ -367,15 +340,12 @@ fun CardTableSurface(
                     )
                 }
 
-                // D3 & r6-table-5: Show my own BidBubble strictly ABOVE MySeatRow (so it never overlaps my HSI tag at 411dp)
+                // D3 & r6-table-5: my own bid box above my row, and above the Watching or /lazy pill when one is up
                 if (showBidBubbles && bottomSeat.bid != null) {
                     BidBubbleBadge(
                         bid = bottomSeat.bid,
                         modifier = Modifier
-                            .offset(
-                                x = (layout.trickClusterCenter.x - 26f).dp,
-                                y = (layout.stripTopDp - 36f).coerceAtLeast(layout.topSafeDp + 12f).dp,
-                            )
+                            .offset(x = myBidBox.left.dp, y = myBidBox.top.dp)
                             .zIndex(61f),
                     )
                 }
@@ -384,25 +354,13 @@ fun CardTableSurface(
                 val showMicInRow = voice.isActive && !table.isPureSpectator
                 // M8: Always reserve the /help bulb slot in Classic portrait/split-screen so mic NEVER jumps when turn starts!
                 // M9: Include layout.rightSafeDp so mic is never buried under 3-button navigation bar in landscape!
-                val reserveBulbSlot = !table.isPureSpectator &&
-                    table.mode == GameMode.CLASSIC &&
-                    !(layout.isCompactHeight && !layout.isCompactWidth)
-                val rightEndPad = layout.rightSafeDp + (if (reserveBulbSlot) 64f else 14f)
-                val myTeamTricksWon = if (table.mode == GameMode.CLASSIC) {
-                    if (Positions.teamOf(bottomSeatPos) == 1) table.tricks.team1 else table.tricks.team2
-                } else {
-                    bottomSeat.tricksWon
-                }
+                val rightEndPad = TableChromeLayout.myRowRightPad(layout, table.mode, table.isPureSpectator)
                 MySeatRow(
-                    seat = bottomSeat,
-                    mode = table.mode,
-                    handSize = table.handSize,
-                    teamTricksWon = myTeamTricksWon,
-                    isPlayingPhase = table.phase == GamePhase.PLAYING,
+                    accent = seatAccentColor(bottomSeatPos, table.mode),
+                    pipsSpec = SeatTexts.pips(table, bottomSeatPos),
+                    hsiLabel = SeatTexts.myHsiLabel(table, bottomSeatPos),
+                    spoken = SeatTexts.mySpoken(table, bottomSeatPos),
                     isSendingPlay = isSendingPlay,
-                    isTurn = (table.myTurnToBid || table.myTurnToPlay) ||
-                        (table.isPureSpectator && table.currentTurn == bottomSeatPos),
-                    overrideHsi = if (table.isPureSpectator) table.shoulderHsi else null,
                     voice = if (showMicInRow) voice else null,
                     compactRow = layout.isCompactHeight,
                     onToggleVoiceMute = onToggleVoiceMute,
@@ -565,6 +523,15 @@ fun CardTableSurface(
     }
 }
 
+/** Bid boxes stay up from the first bid until the hand's first card. */
+internal val TableState.showBidBoxes: Boolean
+    get() = phase == GamePhase.BIDDING || (
+        phase == GamePhase.PLAYING &&
+            currentTrick.isEmpty() &&
+            trickHistory.isEmpty() &&
+            provisionalPlayCard == null
+        )
+
 internal data class SeatPipsSpec(
     val slots: Int,
     val need: Int,
@@ -572,7 +539,7 @@ internal data class SeatPipsSpec(
     val isBore: Boolean,
 ) {
     companion object {
-        fun from(seat: SeatInfo, handSize: Int, teamTricksWon: Int = seat.tricksWon): SeatPipsSpec? {
+        fun from(seat: SeatInfo, handSize: Int, teamTricksWon: Int): SeatPipsSpec? {
             val bid = seat.bid ?: return null
             val isBore = BidRules.isBore(bid)
             val need = if (isBore) handSize.coerceIn(1, 13) else (bid.toIntOrNull() ?: 0).coerceIn(0, 13)
@@ -581,6 +548,70 @@ internal data class SeatPipsSpec(
             val slots = maxOf(need, won).coerceAtMost(13)
             if (slots <= 0) return null
             return SeatPipsSpec(slots = slots, need = need, won = won, isBore = isBore)
+        }
+    }
+}
+
+/** What a seat shows and speaks, from the table alone: on a bore the TEAM's tricks count (iOS and the web alike). */
+internal object SeatTexts {
+    fun teamTricksWon(table: TableState, pos: Int): Int = when {
+        table.mode != GameMode.CLASSIC -> table.seats[pos]?.tricksWon ?: 0
+        Positions.teamOf(pos) == 1 -> table.tricks.team1
+        else -> table.tricks.team2
+    }
+
+    fun pips(table: TableState, pos: Int): SeatPipsSpec? {
+        val seat = table.seats[pos] ?: return null
+        if (table.phase != GamePhase.PLAYING) return null
+        return SeatPipsSpec.from(seat, table.handSize, teamTricksWon(table, pos))
+    }
+
+    fun opponentSpoken(table: TableState, pos: Int): String {
+        val seat = table.seats[pos] ?: return ""
+        val inHand = table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING
+        return buildString {
+            append(seat.ownerName)
+            if (table.dealer == pos) append(", dealer")
+            if (inHand && table.currentTurn == pos) append(", current turn")
+            seat.bid?.let { b ->
+                if (table.phase == GamePhase.BIDDING) {
+                    append(", bid $b")
+                } else {
+                    val won = if (BidRules.isBore(b)) teamTricksWon(table, pos) else seat.tricksWon
+                    append(", $won of $b tricks")
+                }
+            }
+            if (seat.cardsInHand > 0) append(", ${seat.cardsInHand} cards")
+            if (seat.isDisconnected) append(", disconnected")
+        }
+    }
+
+    fun myHsiLabel(table: TableState, pos: Int): String? {
+        val hsi = (if (table.isPureSpectator) table.shoulderHsi else null) ?: table.seats[pos]?.hsi
+        return hsi?.let { "HSI ${String.format(Locale.US, "%.1f", it)}" }
+    }
+
+    fun mySpoken(table: TableState, pos: Int): String {
+        val seat = table.seats[pos] ?: return ""
+        val isSending = !table.isPureSpectator && table.pending?.action == "play"
+        val isTurn = table.myTurnToBid || table.myTurnToPlay || (table.isPureSpectator && table.currentTurn == pos)
+        return buildString {
+            if (isSending) append("Your card is on its way. ")
+            else if (isTurn) append("Your turn. ")
+            seat.bid?.let { b ->
+                if (table.phase == GamePhase.PLAYING) {
+                    val isBore = BidRules.isBore(b)
+                    val won = if (isBore) teamTricksWon(table, pos) else seat.tricksWon
+                    val target = if (isBore) "${table.handSize} bore" else b
+                    append("$won of $target tricks")
+                } else {
+                    append("Bid $b")
+                }
+            }
+            myHsiLabel(table, pos)?.let {
+                if (isNotEmpty()) append(", ")
+                append(it)
+            }
         }
     }
 }
@@ -772,39 +803,20 @@ private fun OpponentSeatPlate(
     seat: SeatInfo,
     slot: RelativeSeat,
     mode: GameMode,
-    handSize: Int,
-    teamTricksWon: Int = seat.tricksWon,
+    pipsSpec: SeatPipsSpec?,
+    spoken: String,
     isDealer: Boolean,
     isTurn: Boolean,
     isSpeaking: Boolean,
-    isBiddingPhase: Boolean,
-    isPlayingPhase: Boolean,
     compactHorizontal: Boolean = false,
+    compactBid: String? = null,
     avatarSizeDp: Float,
     watchersCount: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = seatAccentColor(seat.position, mode)
-    val pipsSpec = if (isPlayingPhase) SeatPipsSpec.from(seat, handSize, teamTricksWon) else null
     val ringBoxD = avatarSizeDp + 18f
-
-    // Preserve TalkBack spoken text ("2 of 3 tricks, 11 cards"; on bore count team tricks)
-    val seatSpoken = buildString {
-        append(seat.ownerName)
-        if (isDealer) append(", dealer")
-        if (isTurn) append(", current turn")
-        seat.bid?.let { b ->
-            if (isBiddingPhase) {
-                append(", bid $b")
-            } else {
-                val effectiveWon = if (BidRules.isBore(b) && mode == GameMode.CLASSIC) teamTricksWon else seat.tricksWon
-                append(", $effectiveWon of $b tricks")
-            }
-        }
-        if (seat.cardsInHand > 0) append(", ${seat.cardsInHand} cards")
-        if (seat.isDisconnected) append(", disconnected")
-    }
 
     val avatarWithRing: @Composable () -> Unit = {
         Box(
@@ -893,9 +905,9 @@ private fun OpponentSeatPlate(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = modifier
-                .width(172.dp)
+                .widthIn(min = TableChromeLayout.COMPACT_PLATE_W.dp)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = seatSpoken
+                    contentDescription = spoken
                     role = Role.Button
                 }
                 .clickable(onClick = onClick),
@@ -908,8 +920,12 @@ private fun OpponentSeatPlate(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(max = (TableChromeLayout.COMPACT_PLATE_W - 4f - ringBoxD).dp),
             )
+            // After the name, never over it; the plate's own description already says the bid
+            if (compactBid != null) {
+                BidBubbleBadge(bid = compactBid, modifier = Modifier.clearAndSetSemantics { testTag = "plate_bid" })
+            }
         }
         return
     }
@@ -917,9 +933,9 @@ private fun OpponentSeatPlate(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .width(120.dp)
+            .width(TableChromeLayout.STACKED_PLATE_W.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = seatSpoken
+                contentDescription = spoken
                 role = Role.Button
             }
             .clickable(onClick = onClick),
@@ -944,49 +960,22 @@ private fun OpponentSeatPlate(
  */
 @Composable
 private fun MySeatRow(
-    seat: SeatInfo,
-    mode: GameMode,
-    handSize: Int,
-    teamTricksWon: Int = seat.tricksWon,
-    isPlayingPhase: Boolean,
+    accent: Color,
+    pipsSpec: SeatPipsSpec?,
+    hsiLabel: String?,
+    spoken: String,
     isSendingPlay: Boolean,
-    isTurn: Boolean,
-    overrideHsi: Double?,
     voice: VoiceUiState?,
     compactRow: Boolean,
     onToggleVoiceMute: () -> Unit,
     onOpenVoicePanel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = seatAccentColor(seat.position, mode)
-    val displayHsi = overrideHsi ?: seat.hsi
-    val pipsSpec = if (isPlayingPhase) SeatPipsSpec.from(seat, handSize, teamTricksWon) else null
-    val hsiLabel = displayHsi?.let { "HSI ${String.format(Locale.US, "%.1f", it)}" }
-
-    val spokenSummary = buildString {
-        if (isSendingPlay) append("Your card is on its way. ")
-        else if (isTurn) append("Your turn. ")
-        seat.bid?.let { b ->
-            if (isPlayingPhase) {
-                val isBore = BidRules.isBore(b)
-                val spokenWon = if (isBore) teamTricksWon else seat.tricksWon
-                val spokenTarget = if (isBore) "$handSize bore" else b
-                append("$spokenWon of $spokenTarget tricks")
-            } else {
-                append("Bid $b")
-            }
-        }
-        if (hsiLabel != null) {
-            if (isNotEmpty()) append(", ")
-            append(hsiLabel)
-        }
-    }
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.semantics {
-            if (spokenSummary.isNotEmpty()) contentDescription = spokenSummary
+            if (spoken.isNotEmpty()) contentDescription = spoken
             if (isSendingPlay) liveRegion = LiveRegionMode.Polite
         },
     ) {

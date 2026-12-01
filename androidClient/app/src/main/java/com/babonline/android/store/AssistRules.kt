@@ -15,6 +15,8 @@ object AssistRules {
     const val LATE_LINE = "Help: that turn had passed before the answer came (only you see this)"
     const val ASK_LABEL = "Ask a bot for advice"
     const val WELCOME_TIP_ID = "T.welcome"
+    const val TUTORIAL_ROW_LABEL = "Tutorial: "
+    const val PRIVATE_NOTE = " (only you see this)"
     const val HIDDEN_WELCOME_LOG_LINE =
         "Tutorial: Tips will appear above your cards. Only you see them. Close one with \u00d7, or tap the graduation cap to stop them. (only you see this)"
 
@@ -31,6 +33,9 @@ object AssistRules {
         if (hint.kind == "status" || hint.kind == "tip") null else hint.confidence?.let { confidenceLabels[it] }
 
     fun isWelcome(hint: AssistHint): Boolean = hint.kind == "tip" && hint.tipId == WELCOME_TIP_ID
+
+    /** A tip's private log line, its text or else its title; the log's first one also ends with [PRIVATE_NOTE]. */
+    fun tipLogLine(tip: AssistHint): String = TUTORIAL_ROW_LABEL + (tip.reasons.firstOrNull() ?: tip.headline)
 
     fun isFreeHelpGame(table: TableState): Boolean =
         table.assistState.unlimited || table.seats.values.any { it.controller == "bot" }

@@ -436,7 +436,8 @@ object TableReducer {
             log = startLog,
             bidClock = null,
             activeHint = null,
-            activeTip = null,
+            // A hand score tip arrives with the next deal: up until closed, the next tip, or my own bid or card
+            activeTip = state.activeTip.takeIf { state.gameId == null || state.gameId == gameId },
             pending = null,
             effects = emptyList(),
         )
@@ -458,6 +459,24 @@ object TableReducer {
         position: Int? = null,
     ): List<TableLogEntry> =
         (current + TableLogEntry(id = nextId(), message = message, type = type, position = position)).takeLast(500)
+
+    /**
+     * A rule tip: up over the table for a seat holder, and one private log line (a watched seat's tip
+     * is the card only). Away from the bidding and the play it is the line only, as on iOS.
+     */
+    fun onTutorialTip(state: TableState, tip: AssistHint): ReduceResult {
+        if (tip.watchedPosition != null) return ReduceResult(state.copy(activeTip = tip))
+        val line = AssistRules.tipLogLine(tip)
+        val noted = state.log.any { it.type == "hint" && it.message.startsWith(AssistRules.TUTORIAL_ROW_LABEL) }
+        val logged = state.log.any { it.type == "hint" && it.message.removeSuffix(AssistRules.PRIVATE_NOTE) == line }
+        val atTable = state.phase == GamePhase.BIDDING || state.phase == GamePhase.PLAYING
+        return ReduceResult(
+            state.copy(
+                log = if (logged) state.log else appendLog(state.log, if (noted) line else line + AssistRules.PRIVATE_NOTE, type = "hint"),
+                activeTip = if (atTable && state.viewerRole == "seat") tip else state.activeTip,
+            ),
+        )
+    }
 
     private fun trumpLogLabel(trump: Card): String = when (trump.suit) {
         Suit.SPADES -> "${trump.rank.display}\u2660\uFE0E"
@@ -572,7 +591,6 @@ object TableReducer {
             log = nextLog,
             bidClock = null,
             activeHint = null,
-            activeTip = null,
             pending = null,
         )
         val cues = mutableListOf<TableCue>(TableCue.BidClockUpdated(null, "doneBidding"))
@@ -590,7 +608,6 @@ object TableReducer {
             bidsByPosition = emptyMap(),
             bidClock = null,
             activeHint = null,
-            activeTip = null,
             pending = null,
         ),
         listOf(TableCue.BidClockUpdated(null, "redeal"), TableCue.TurnClosed),
@@ -886,6 +903,7 @@ object TableReducer {
                 bidClock = null,
                 pending = null,
                 activeHint = null,
+                activeTip = null,
             ),
             cues,
         )
