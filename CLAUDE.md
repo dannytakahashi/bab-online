@@ -60,7 +60,7 @@ bab-online/
 │   │   ├── tournamentHandlers.js # Tournament lifecycle
 │   │   ├── authHandlers.js    # Sign-in/up, account deletion, signOutUser (forceLogout flow)
 │   │   ├── adminHandlers.js   # Admin panel API (adminRequest/adminResponse), DB-checked per request
-│   │   ├── upgradeGate.js     # Update screen for old iOS apps (User-Agent build < 58, or BAB_MIN_IOS_BUILD if higher; the toast for 3 to 40, updateRequired from 41; UPGRADE_GATE=off)
+│   │   ├── upgradeGate.js     # Update screen for old iOS apps (User-Agent build < 58, or BAB_MIN_IOS_BUILD if higher; the toast for 3 to 40, updateRequired from 41; UPGRADE_GATE=off) and old Android apps (versionCode < MIN_ANDROID_BUILD, 0 = none, or BAB_MIN_ANDROID_BUILD)
 │   │   ├── badgeAwards.js     # Badges: award once per player after a game's stats, lifetime badges, badgesAwarded
 │   │   ├── historyHandlers.js # Game history: getGameHistory / getGameDetail, only for a player of the game
 │   │   ├── safetyHandlers.js  # Report / block / unblock users
@@ -195,7 +195,7 @@ The nested `CLAUDE.md` files (`server/`, `server/admin/`, `server/demo/`, `contr
 | Account Admin CLIs | `server/admin/CLAUDE.md`, Account Admin | owner-run `scripts/` against production; the database is `DB_NAME`, else `babonline` (never the MONGO_URI path) |
 | Socket contract | `contract/CLAUDE.md`, Socket contract | `contract/src`, `npm run contract:gen`, contract guard, additive-only wire, `contract/V1_REMOVALS.md` |
 | Snapshot v2, `seq` | `contract/CLAUDE.md` | `getSnapshotV2`, `trickHistory`, `watching`; seq stamping, consumer rules R1-R5 |
-| Upgrade gate | `contract/CLAUDE.md`, Upgrade gate | iOS builds before 1.2.9 detected by User-Agent (`MIN_IOS_BUILD` 58, raised and never lowered by the env `BAB_MIN_IOS_BUILD`), update-only replies, the update toast (`serverError`) of builds 3 to 40, `updateRequired` (the update screen of build 41 and later), `UPGRADE_GATE=off` |
+| Upgrade gate | `contract/CLAUDE.md`, Upgrade gate | iOS builds before 1.2.9 detected by User-Agent (`MIN_IOS_BUILD` 58, raised and never lowered by the env `BAB_MIN_IOS_BUILD`), update-only replies, the update toast (`serverError`) of builds 3 to 40, `updateRequired` (the update screen of build 41 and later), `UPGRADE_GATE=off`; the Android gate (`MIN_ANDROID_BUILD` 0, env `BAB_MIN_ANDROID_BUILD`, `socket.data.androidBuild`) |
 | iOS reconnect, table store | `iOSClient/CLAUDE.md` | `forceReconnect` builds a new manager, a foreground keeps a live one (`resumeAfterKeepAlive` probe), session gate, lobby and tournament-lobby re-entry after a restore (`RestoreRoute`); TableReducer store, iOS fixtures; its intro lists iOS topics kept in other files (Leave alert, voice, spectators) |
 | iOS admin panel (1.2.2) | `iOSClient/CLAUDE.md`, iOS admin panel | `AuthState.isAdmin` entry in the Account sheet, `AdminApi` (adminRequest / adminResponse), `AdminState`, typed confirmations, reset link, `-uiAdmin` fixtures |
 | iOS project, builds, releases | `iOSClient/CLAUDE.md`, iOS project | hand-kept xcodeproj, synchronized folders, versions 1.1.0 / 1.2.0 (6, live) / 1.2.1 (9) and what each build adds (1.2.0 bot seats: `positionUpdate.isBot`, `bot:` socket-id fallback), dSYM warning |

@@ -95,8 +95,13 @@ const S2C_REFINED = {
  *   seq at once (TableReducer `guard let seq = ev.seq else { return apply }`),
  *   as the web SeqGate does (unsequenced events apply in arrival order); the
  *   decode floors below hold message / type.
+ *   updateRequired (2026-12-01, the Android update gate): 'ios' is the old
+ *   payload, the only one an iOS socket is sent (upgradeGate.js; iOS reads a
+ *   url that is not the App Store's as its own link anyway); 'android' is the
+ *   same with a Google Play url, for a gated Android socket only.
  */
 const S2C_SPLIT = {
+    's2c.updateRequired': { keeps: 'ios', why: 'the android form (a Google Play url) goes only to a gated Android socket; an iOS socket gets exactly the old payload (upgradeGate.js APPS)' },
     's2c.gameLogEntry': { keeps: 'room', why: 'private /help lines without seq (assistHandlers); shipped builds apply seq-less events' },
 };
 

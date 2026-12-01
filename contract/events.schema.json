@@ -7093,21 +7093,44 @@
     },
     "updateRequired": {
       "payload": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string"
+        "anyOf": [
+          {
+            "variant": "ios",
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://apps\\.apple\\.com/"
+              }
+            },
+            "required": [
+              "message",
+              "url"
+            ],
+            "additionalProperties": false
           },
-          "url": {
-            "type": "string",
-            "pattern": "^https://apps\\.apple\\.com/"
+          {
+            "variant": "android",
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://play\\.google\\.com/store/apps/details\\?id="
+              }
+            },
+            "required": [
+              "message",
+              "url"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "message",
-          "url"
-        ],
-        "additionalProperties": false
+        ]
       },
       "status": "active",
       "to": "self",
@@ -7118,7 +7141,7 @@
       "emittedFrom": [
         "server/socket/upgradeGate.js:sendUpdateRequired"
       ],
-      "notes": "New (2026-11-25, private, unsequenced): only an upgrade-gated iOS socket of build 41 or later (User-Agent build below the gate: MIN_IOS_BUILD, 58 since 1.2.9 is live, so builds 41 to 57; raised and never lowered by the env BAB_MIN_IOS_BUILD) gets it, with the gate's main push (2 s after connect, beside mainRoomJoined), then once a minute (every 10th REPEAT_MS repeat), so the timed pushes stay within the gate's 21 emits per minute, and as the reply to the taps a stale screen allows (upgradeGate.js TOAST_REPLIES). message is the gate's update text, url the App Store page. iOS from build 41 shows it as a full-screen update screen with an App Store button and keeps the saved session. The gated builds 1 to 40 have no handler and never get it (1.2.x builds 3 to 40 get the serverError toast in its place)."
+      "notes": "New (2026-11-25, private, unsequenced): only an upgrade-gated app. ios: an iOS socket of build 41 or later (User-Agent build below the gate: MIN_IOS_BUILD, 58 since 1.2.9 is live, so builds 41 to 57; raised and never lowered by the env BAB_MIN_IOS_BUILD) gets it, with the gate's main push (2 s after connect, beside mainRoomJoined), then once a minute (every 10th REPEAT_MS repeat), so the timed pushes stay within the gate's 21 emits per minute, and as the reply to the taps a stale screen allows (upgradeGate.js TOAST_REPLIES). message is the gate's update text, url the App Store page. iOS from build 41 shows it as a full-screen update screen with an App Store button and keeps the saved session. The gated builds 1 to 40 have no handler and never get it (1.2.x builds 3 to 40 get the serverError toast in its place). android (2026-12-01): a gated Android socket, any build (User-Agent \"BABOnlineAndroid/<versionName> (build <versionCode>)\" with a versionCode below the Android gate: MIN_ANDROID_BUILD, 0 = none gated today; raised and never lowered by the env BAB_MIN_ANDROID_BUILD), at the same moments and on the same budget; message is the gate's Google Play text, url the Google Play page (a constant; the listing does not exist yet). No iOS socket ever gets the android form, nor the reverse."
     },
     "signUpResponse": {
       "payload": {
@@ -7370,7 +7393,7 @@
       },
       "status": "active",
       "to": "self",
-      "notes": "Refused (success false, the message says why) while the player is in a live game (its draw included, a /leave'd seat until the game ends) or a tournament that is not complete (2026-11-15). On success the name is held for 30 days (a deleted-name tombstone: sign-up says it is taken; an admin can free it in the panel). The upgrade gate answers a gated iOS 1.2.x socket (builds 3 to 57) with {success: false, message: the update text} and deletes nothing (upgradeGate.js replyAccount).",
+      "notes": "Refused (success false, the message says why) while the player is in a live game (its draw included, a /leave'd seat until the game ends) or a tournament that is not complete (2026-11-15). On success the name is held for 30 days (a deleted-name tombstone: sign-up says it is taken; an admin can free it in the panel). The upgrade gate answers a gated iOS 1.2.x socket (builds 3 to 57) or a gated Android one with {success: false, message: the update text} and deletes nothing (upgradeGate.js replyAccount).",
       "clientReads": {
         "web": [
           "client/src/main.js:deleteAccountResponse"
@@ -7403,7 +7426,7 @@
       },
       "status": "active",
       "to": "self",
-      "notes": "New (2026-11-15): the reply to changePassword. success true: the password changed, every other device was signed out (forceLogout to its live sockets, its saved session revoked); this device stays signed in. success false: message says why (the 8-100 rule, the same password, a wrong current password (counted in the failed-sign-in throttle), throttled, busy, a database error). Web: the profile page's Change password form; iOS from the next build after 1.2.1 build 9 (Account sheet). Shipped iOS builds never send changePassword, so never get it. The upgrade gate answers a gated iOS 1.2.x socket (builds 3 to 57) with {success: false, message: the update text} and changes nothing (upgradeGate.js replyAccount).",
+      "notes": "New (2026-11-15): the reply to changePassword. success true: the password changed, every other device was signed out (forceLogout to its live sockets, its saved session revoked); this device stays signed in. success false: message says why (the 8-100 rule, the same password, a wrong current password (counted in the failed-sign-in throttle), throttled, busy, a database error). Web: the profile page's Change password form; iOS from the next build after 1.2.1 build 9 (Account sheet). Shipped iOS builds never send changePassword, so never get it. The upgrade gate answers a gated iOS 1.2.x socket (builds 3 to 57) or a gated Android one with {success: false, message: the update text} and changes nothing (upgradeGate.js replyAccount).",
       "clientReads": {
         "web": [
           "client/src/main.js:changePasswordResponse"
@@ -12261,7 +12284,7 @@
         "server/socket/cutForABuck.js:legacyLines",
         "server/voice/tournamentVoice.js:noteOldClient"
       ],
-      "notes": "SFU voice (2026-12-01; VOICE_SFU=tournament only): one private, unstored system line to a member WITHOUT the clientHello cap sfuVoice entering a tournament's SFU voice room, once per user per tournament per process: iOS \"Update BAB Online in the App Store to use voice in this tournament lobby.\", web \"Reload this page to use voice in this tournament lobby.\", any other client \"Update the app to use voice in this tournament lobby.\". Cut for a buck (2026-11-25; server/socket/cutForABuck.js): room system lines at the start (\"Cut for a buck! Everyone still here draws a card. ...\"), the begin (\"Cut for a buck: 9 players.\" plus \"al and cy were not back in time.\"), \"Not enough players for cut for a buck.\", \"<host> ended cut for a buck.\", \"<winner> won cut for a buck.\" and, after a deploy, \"Cut for a buck continues in 30 s after a server update.\"; and private (to: socket, unstored) lines to each member and spectator WITHOUT the clientHello cap cutForABuck, which shows the round in chat: \"Round 2: alice 9♥, bob 3♠, carol 3♦. bob and carol are out.\", \"Round 4: everyone tied on 7s, so draw again.\", \"Reshuffling: the deck ran out.\" (names only, never team words; jokers \"HI joker\" / \"LO joker\"). system: true and type: 'system' (additive, 2026-11-15) mark a server notice (spectateTournament, rollbackRound, the ready deadline, the idle-host hand-off and the server start past the deadline); a player line has neither, so a player who registered \"System\" before it was reserved cannot pass for one. Web styles by system; iOS 1.2.0 (ChatMessage.from reads type) shows type 'system' as a dim line without the name and without the report/block menu. username stays 'System'; iOS 1.2.0 filters lines by blocked username before reading type, so blocking a legacy \"System\" account hides notices there."
+      "notes": "SFU voice (2026-12-01; VOICE_SFU=tournament only): one private, unstored system line to a member WITHOUT the clientHello cap sfuVoice entering a tournament's SFU voice room, once per user per tournament per process: iOS \"Update BAB Online in the App Store to use voice in this tournament lobby.\", web \"Reload this page to use voice in this tournament lobby.\", Android (2026-12-01; no Android build sends the cap, so an update would not help) \"Voice in this tournament lobby is not on Android yet.\", any other client \"Update the app to use voice in this tournament lobby.\". Each line keeps the words \"voice in this tournament lobby\" (any case): the Android app knows the line by them, to keep it as the lobby's banner. Cut for a buck (2026-11-25; server/socket/cutForABuck.js): room system lines at the start (\"Cut for a buck! Everyone still here draws a card. ...\"), the begin (\"Cut for a buck: 9 players.\" plus \"al and cy were not back in time.\"), \"Not enough players for cut for a buck.\", \"<host> ended cut for a buck.\", \"<winner> won cut for a buck.\" and, after a deploy, \"Cut for a buck continues in 30 s after a server update.\"; and private (to: socket, unstored) lines to each member and spectator WITHOUT the clientHello cap cutForABuck, which shows the round in chat: \"Round 2: alice 9♥, bob 3♠, carol 3♦. bob and carol are out.\", \"Round 4: everyone tied on 7s, so draw again.\", \"Reshuffling: the deck ran out.\" (names only, never team words; jokers \"HI joker\" / \"LO joker\"). system: true and type: 'system' (additive, 2026-11-15) mark a server notice (spectateTournament, rollbackRound, the ready deadline, the idle-host hand-off and the server start past the deadline); a player line has neither, so a player who registered \"System\" before it was reserved cannot pass for one. Web styles by system; iOS 1.2.0 (ChatMessage.from reads type) shows type 'system' as a dim line without the name and without the report/block menu. username stays 'System'; iOS 1.2.0 filters lines by blocked username before reading type, so blocking a legacy \"System\" account hides notices there."
     },
     "tournamentSettingsUpdated": {
       "payload": {
@@ -12398,7 +12421,7 @@
         "server/socket/tournamentHandlers.js:startTournamentRound",
         "server/socket/upgradeGate.js:sendVoiceEnd"
       ],
-      "notes": "Also (2026-12-01) once per upgrade-gated iOS socket of build 41 or later, right after the main push's updateRequired, with gameId and tournamentId \"updateRequired\" (no game or tournament has that id): iOS ends every voice call on this event without leaving the screen (VoiceChatManager.changeRoom, builds 41 to 60), and the update screen covers its mute and Leave."
+      "notes": "Also (2026-12-01) once per upgrade-gated iOS socket of build 41 or later, right after the main push's updateRequired, with gameId and tournamentId \"updateRequired\" (no game or tournament has that id): iOS ends every voice call on this event without leaving the screen (VoiceChatManager.changeRoom, builds 41 to 60), and the update screen covers its mute and Leave. Never to a gated Android socket: its handler would move whatever screen it is on to the table."
     },
     "tournamentGameComplete": {
       "payload": {
@@ -15161,7 +15184,7 @@
         "server/socket/chatHandlers.js:sendError",
         "server/socket/upgradeGate.js:sendToast"
       ],
-      "notes": "Every app-level server error (V1_REMOVALS #1): the wrappers' rate limit / Joi validation / unexpected exception, a handler's refusal, a chat command error. Phase A (2026-11-11) added it as the twin of the v1 `error`; phase B (2026-11-12, once iOS 1.1.0 was gated) dropped `error`, so this is the only copy. code: rateLimit / validation / server, or rejected (a handler's {message} refusal); handler: the c2s event it answers (the registered socket.on name: errorHandler options.event, else the schema; or the handler that refused; the chat events: mainRoomChat / lobbyChat / tournamentChat, in-game chat chatMessage), null when unknown. Read by web (main.js onServerFailure: a toast, and a table resync for playCard / playerBid / requestSnapshot; adminApi.js fails a dropped admin request fast as rate_limited on {code:'rateLimit', handler:'adminRequest'}) and iOS 1.2.0 (SocketService handleServerError: toast + routeTableError); its own name because Socket.IO-Client-Swift reserves 'error' for transport errors (clientEvent .error, which 1.2.0 still listens to for those). The upgrade gate (MIN_IOS_BUILD 58) also sends it to a gated iOS socket of builds 3 to 40 as the update toast over any screen: {code: 'rejected', message: the update text, handler: null} (null: no screen claims it, no table resync), with the main push, once a minute and as the reply to the taps a stale screen allows (upgradeGate.js sendToast); gated builds 1 and 2 never get it, nor does a gated build 41 or later (updateRequired instead)."
+      "notes": "Every app-level server error (V1_REMOVALS #1): the wrappers' rate limit / Joi validation / unexpected exception, a handler's refusal, a chat command error. Phase A (2026-11-11) added it as the twin of the v1 `error`; phase B (2026-11-12, once iOS 1.1.0 was gated) dropped `error`, so this is the only copy. code: rateLimit / validation / server, or rejected (a handler's {message} refusal); handler: the c2s event it answers (the registered socket.on name: errorHandler options.event, else the schema; or the handler that refused; the chat events: mainRoomChat / lobbyChat / tournamentChat, in-game chat chatMessage), null when unknown. Read by web (main.js onServerFailure: a toast, and a table resync for playCard / playerBid / requestSnapshot; adminApi.js fails a dropped admin request fast as rate_limited on {code:'rateLimit', handler:'adminRequest'}) and iOS 1.2.0 (SocketService handleServerError: toast + routeTableError); its own name because Socket.IO-Client-Swift reserves 'error' for transport errors (clientEvent .error, which 1.2.0 still listens to for those). The upgrade gate (MIN_IOS_BUILD 58) also sends it to a gated iOS socket of builds 3 to 40 as the update toast over any screen: {code: 'rejected', message: the update text, handler: null} (null: no screen claims it, no table resync), with the main push, once a minute and as the reply to the taps a stale screen allows (upgradeGate.js sendToast); gated builds 1 and 2 never get it, nor does a gated build 41 or later or a gated Android app (updateRequired instead)."
     }
   },
   "builtins": {
