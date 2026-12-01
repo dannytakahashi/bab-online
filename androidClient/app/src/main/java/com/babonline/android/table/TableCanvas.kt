@@ -162,6 +162,8 @@ fun CardTableSurface(
                 (layout.paneWidth - layout.rightSafeDp - plateWidth - 2f).coerceAtLeast(layout.leftSafeDp + 2f),
             )
             val ptY = rawPt.y - ringBoxD / 2f
+            // r6-table-6: derive actual on-screen avatar center from clamped ptX so side bid bubbles & fans never drift off the avatar
+            val avatarCenterX = if (compactHorizontal) ptX + ringBoxD / 2f else ptX + plateWidth / 2f
             val teamTricksWon = if (table.mode == GameMode.CLASSIC) {
                 if (Positions.teamOf(pos) == 1) table.tricks.team1 else table.tricks.team2
             } else {
@@ -192,21 +194,21 @@ fun CardTableSurface(
                     .testTag("seat_plate_$pos"),
             )
 
-            // D3: Outlined BidBubble beside TOP/BOTTOM or below LEFT/RIGHT during BIDDING and until first card played
+            // D3 & r6-table-6: Outlined BidBubble anchored to actual avatarCenterX beside TOP/BOTTOM or below LEFT/RIGHT
             if (showBidBubbles && seat.bid != null) {
                 val bubbleW = 52f
                 val bubbleH = 32f
                 val maxBx = (layout.paneWidth - layout.rightSafeDp - bubbleW - 8f).coerceAtLeast(layout.leftSafeDp + 8f)
                 val (bx, by) = when (slot) {
                     RelativeSeat.TOP, RelativeSeat.BOTTOM -> {
-                        val rightOfAvatar = rawPt.x + ringBoxD / 2f + 10f
+                        val rightOfAvatar = avatarCenterX + ringBoxD / 2f + 10f
                         rightOfAvatar.coerceAtMost(maxBx - 48f).coerceAtLeast(layout.leftSafeDp + 8f) to (rawPt.y - bubbleH / 2f)
                     }
                     RelativeSeat.LEFT -> {
-                        (rawPt.x - bubbleW / 2f).coerceIn(layout.leftSafeDp + 8f, maxBx) to (rawPt.y + ringBoxD / 2f + 24f)
+                        (avatarCenterX - bubbleW / 2f).coerceIn(layout.leftSafeDp + 8f, maxBx) to (rawPt.y + ringBoxD / 2f + 24f)
                     }
                     RelativeSeat.RIGHT -> {
-                        (rawPt.x - bubbleW / 2f).coerceIn(layout.leftSafeDp + 8f, maxBx) to (rawPt.y + ringBoxD / 2f + 24f)
+                        (avatarCenterX - bubbleW / 2f).coerceIn(layout.leftSafeDp + 8f, maxBx) to (rawPt.y + ringBoxD / 2f + 24f)
                     }
                 }
                 BidBubbleBadge(
@@ -217,27 +219,27 @@ fun CardTableSurface(
                 )
             }
 
-            // D2: Small fanned stack of card backs for ALL opponent seats (shrinking as cards are played)
+            // D2 & r6-table-6: Small fanned stack of card backs aligned with avatarCenterX
             if (showOpponentFans && seat.cardsInHand > 0) {
                 val fanW = 96f * fanScale
                 val fanH = 46f * fanScale
                 val maxFx = (layout.paneWidth - layout.rightSafeDp - fanW - 8f).coerceAtLeast(layout.leftSafeDp + 8f)
                 val (fx, fy) = when (slot) {
                     RelativeSeat.TOP -> {
-                        (rawPt.x - fanW / 2f) to (rawPt.y + ringBoxD / 2f + 22f)
+                        (avatarCenterX - fanW / 2f) to (rawPt.y + ringBoxD / 2f + 22f)
                     }
                     RelativeSeat.LEFT -> {
-                        (rawPt.x - fanW / 2f).coerceIn(layout.leftSafeDp + 8f, maxFx) to (rawPt.y - ringBoxD / 2f - fanH - 4f)
+                        (avatarCenterX - fanW / 2f).coerceIn(layout.leftSafeDp + 8f, maxFx) to (rawPt.y - ringBoxD / 2f - fanH - 4f)
                     }
                     RelativeSeat.RIGHT -> {
                         if (hasTopRightCap && layout.isCompactWidth) {
-                            (rawPt.x - ringBoxD / 2f - fanW - 8f).coerceAtLeast(layout.leftSafeDp + 8f) to (rawPt.y - fanH / 2f)
+                            (avatarCenterX - ringBoxD / 2f - fanW - 8f).coerceAtLeast(layout.leftSafeDp + 8f) to (rawPt.y - fanH / 2f)
                         } else {
-                            (rawPt.x - fanW / 2f).coerceIn(layout.leftSafeDp + 8f, maxFx) to (rawPt.y - ringBoxD / 2f - fanH - 4f)
+                            (avatarCenterX - fanW / 2f).coerceIn(layout.leftSafeDp + 8f, maxFx) to (rawPt.y - ringBoxD / 2f - fanH - 4f)
                         }
                     }
                     RelativeSeat.BOTTOM -> {
-                        (rawPt.x - fanW / 2f) to (rawPt.y - ringBoxD / 2f - fanH - 6f)
+                        (avatarCenterX - fanW / 2f) to (rawPt.y - ringBoxD / 2f - fanH - 6f)
                     }
                 }
                 OpponentCardFan(
@@ -365,14 +367,14 @@ fun CardTableSurface(
                     )
                 }
 
-                // D3: Show my own BidBubble during BIDDING and until first card played
+                // D3 & r6-table-5: Show my own BidBubble strictly ABOVE MySeatRow (so it never overlaps my HSI tag at 411dp)
                 if (showBidBubbles && bottomSeat.bid != null) {
                     BidBubbleBadge(
                         bid = bottomSeat.bid,
                         modifier = Modifier
                             .offset(
                                 x = (layout.trickClusterCenter.x - 26f).dp,
-                                y = (handTopY - 40f).coerceAtLeast(layout.topSafeDp + 12f).dp,
+                                y = (layout.stripTopDp - 36f).coerceAtLeast(layout.topSafeDp + 12f).dp,
                             )
                             .zIndex(61f),
                     )
@@ -463,9 +465,10 @@ fun CardTableSurface(
                         else -> "Playable"
                     }
 
-                    // M7: Match iOS — dim my entire hand during PLAYING when it is not my turn (plus illegal cards on my turn)
+                    // M7: Match iOS & web — dim my hand during PLAYING when not my turn AND during BIDDING while others bid
                     val dimCard = when {
                         table.isPureSpectator -> false
+                        table.phase == GamePhase.BIDDING && !table.myTurnToBid -> true
                         table.phase == GamePhase.PLAYING && !canTapToPlay -> true
                         canTapToPlay && !legality.legal -> true
                         else -> false
@@ -532,14 +535,16 @@ fun CardTableSurface(
                     val slot = Positions.relativeSeat(bubble.position, viewerPos, seatCount)
                     layout.seatPositions[slot] ?: layout.trickClusterCenter
                 }
+                val maxBubbleX = (layout.paneWidth - layout.rightSafeDp - 188f).coerceAtLeast(layout.leftSafeDp + 8f)
+                val maxBubbleY = (layout.paneHeight - layout.bottomSafeDp - 100f).coerceAtLeast(layout.topSafeDp + 12f)
                 Surface(
                     color = if (bubble.isSpectator) BabPalette.FeltLight.copy(alpha = 0.95f) else BabPalette.TextPrimary.copy(alpha = 0.93f),
                     shape = RoundedCornerShape(14.dp),
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .offset(
-                            x = (anchor.x - 90f).coerceIn(12f, layout.paneWidth - 192f).dp,
-                            y = (anchor.y - 46f).coerceIn(80f, layout.paneHeight - 120f).dp,
+                            x = (anchor.x - 90f).coerceIn(layout.leftSafeDp + 8f, maxBubbleX).dp,
+                            y = (anchor.y - 46f).coerceIn(layout.topSafeDp + 12f, maxBubbleY).dp,
                         )
                         .widthIn(max = 180.dp)
                         .zIndex(290f),
@@ -962,7 +967,14 @@ private fun MySeatRow(
         if (isSendingPlay) append("Your card is on its way. ")
         else if (isTurn) append("Your turn. ")
         seat.bid?.let { b ->
-            if (isPlayingPhase) append("${seat.tricksWon} of $b tricks") else append("Bid $b")
+            if (isPlayingPhase) {
+                val isBore = BidRules.isBore(b)
+                val spokenWon = if (isBore) teamTricksWon else seat.tricksWon
+                val spokenTarget = if (isBore) "$handSize bore" else b
+                append("$spokenWon of $spokenTarget tricks")
+            } else {
+                append("Bid $b")
+            }
         }
         if (hsiLabel != null) {
             if (isNotEmpty()) append(", ")

@@ -232,10 +232,11 @@ fun GameScreen(
                         )
 
                         // Put "Last trick" beside Exit in wide landscape AND short 360x640 portrait (r5-table-9)
-                        // so it clears the left seat's card fan; in narrow split-screen (411x440, r4-table-6) stack below Exit.
-                        val lastTrickBesideExit = (layout.isCompactHeight && !layout.isCompactWidth) ||
-                            (!layout.isCompactHeight && totalHeightDp <= 680f)
+                        // using compact padding on <= 380dp widths so it also clears the partner's Dealer chip (r6-table-7).
+                        val compactShortPortrait = !layout.isCompactHeight && totalHeightDp <= 680f
+                        val lastTrickBesideExit = (layout.isCompactHeight && !layout.isCompactWidth) || compactShortPortrait
                         if (lastTrickBesideExit && lastTrick != null && table.phase == GamePhase.PLAYING) {
+                            val ultraTight = compactShortPortrait && tableWidthDp <= 380f
                             Surface(
                                 onClick = { showLastTrick = !showLastTrick },
                                 color = BabPalette.Surface1.copy(alpha = 0.85f),
@@ -243,11 +244,14 @@ fun GameScreen(
                                 border = BorderStroke(1.dp, if (showLastTrick) BabPalette.Gold else BabPalette.LineSubtle),
                             ) {
                                 Text(
-                                    text = "Last trick",
+                                    text = if (ultraTight) "Last" else "Last trick",
                                     color = if (showLastTrick) BabPalette.Gold else BabPalette.TextSecondary,
-                                    fontSize = 11.sp,
+                                    fontSize = if (ultraTight) 10.sp else 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = if (ultraTight) 7.dp else 10.dp,
+                                        vertical = 5.dp,
+                                    ),
                                 )
                             }
                         }
@@ -432,17 +436,26 @@ fun GameScreen(
                     }
                 }
 
-                // 5b. Dedicated TalkBack live-region announcer combining multi-line hand results & turn updates (F12, M7)
+                // 5b. Dedicated TalkBack live-region announcer (F12, M7, r6-table-3):
+                // Only announces NEW log lines (so playing a card never re-reads the previous trick),
+                // and combines fresh trick-win lines with "Your turn to play" so winning a trick is never dropped!
+                var lastAnnouncedLogId by remember(table.gameId) { mutableStateOf<Long?>(null) }
+                val latestLog = table.log.lastOrNull()
+                val isFreshLog = latestLog != null && latestLog.id != lastAnnouncedLogId
                 val lastTableEventLine = remember(
-                    table.log.lastOrNull()?.id,
+                    latestLog?.id,
+                    isFreshLog,
                     table.log.size,
                     table.myTurnToBid,
                     table.myTurnToPlay,
                     table.bidClock,
                 ) {
-                    val last = table.log.lastOrNull()
-                    val trailingScores = if (last?.type == "score") {
-                        table.log.takeLastWhile { it.type == "score" }.joinToString(". ") { it.message }
+                    val freshLogText = if (isFreshLog && latestLog != null) {
+                        when (latestLog.type) {
+                            "score" -> table.log.takeLastWhile { it.type == "score" }.joinToString(". ") { it.message }
+                            "bid", "trick" -> latestLog.message
+                            else -> null
+                        }
                     } else null
                     val turnPrompt = when {
                         table.myTurnToBid && table.bidClock != null -> "Your turn to bid, bid clock running"
@@ -451,12 +464,14 @@ fun GameScreen(
                         else -> null
                     }
                     when {
-                        turnPrompt != null && last?.type == "bid" -> "${last.message}. $turnPrompt"
+                        freshLogText != null && turnPrompt != null -> "$freshLogText. $turnPrompt"
                         turnPrompt != null -> turnPrompt
-                        trailingScores != null -> trailingScores
-                        last != null && (last.type == "bid" || last.type == "trick") -> last.message
+                        freshLogText != null -> freshLogText
                         else -> ""
                     }
+                }
+                LaunchedEffect(latestLog?.id) {
+                    if (latestLog != null) lastAnnouncedLogId = latestLog.id
                 }
                 if (lastTableEventLine.isNotEmpty()) {
                     Box(
@@ -514,10 +529,10 @@ fun GameScreen(
                 val bidActualW = minOf(usableW - 24f, 360f * layout.zoom)
                 val rightDockAvail = (usableW - bidActualW) / 2f - 12f
                 val assistSideDock = layout.isCompactHeight && anyBidVisible && rightDockAvail >= 164f
-                // Portrait playing (r5-table-5): keep strictly below the trick card cluster bottom & above MySeatRow/bulb
+                // Portrait & landscape playing (r5-table-5, r6-table-4): strictly bound below trick cluster (no 100dp floor climbing over trick!)
                 val trickClearBottomY = layout.trickClusterCenter.y + layout.trickCardHeight * 0.45f
-                val portraitPlayingClearH = (layout.stripTopDp - trickClearBottomY - 14f).coerceAtLeast(100f)
-                val landscapePlayingClearH = (layout.stripTopDp - layout.topPlateBottomDp - 10f).coerceAtLeast(88f)
+                val portraitPlayingClearH = (layout.stripTopDp - trickClearBottomY - 10f).coerceAtLeast(52f)
+                val landscapePlayingClearH = (layout.stripTopDp - layout.topPlateBottomDp - 10f).coerceAtLeast(52f)
                 val portraitBiddingTopDp = effectiveScoreBarDp + 60f
                 val portraitBiddingMaxH = (layout.bidBandRect.top - portraitBiddingTopDp - 8f).coerceAtLeast(84f)
                 val landscapeBiddingMaxH = (layout.bidBandRect.top - effectiveScoreBarDp - 14f).coerceAtLeast(64f)
@@ -584,31 +599,23 @@ fun GameScreen(
                 )
 
                 // 9. Spectator / Lazy bottom pill
-                // In landscape with watched hand (r4-table-2, r5-sheets-7), anchor at BottomStart ABOVE trick tracks so it covers neither!
+                // In compact landscape, anchor cleanly at BottomCenter right above the hand (6dp) so "Watching" never covers the left
+                // seat (r6-table-2) and "/lazy" never climbs up into the center trick (r6-table-9)!
                 if (table.isPureSpectator || table.isLazy) {
-                    val landscapeShoulderPill = layout.isCompactHeight && table.isPureSpectator && table.shoulderPosition != null
-                    val tracksShown = table.phase == GamePhase.PLAYING && (
-                        table.teamBids != null || table.trickHistory.isNotEmpty() ||
-                            (table.mode == GameMode.GYB && table.seats.values.any { it.bid != null })
-                        )
-                    val pillModifier = if (landscapeShoulderPill) {
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(
-                                start = (leftSafeDp + 10f).dp,
-                                bottom = (navBottomDp + layout.handCardHeight + (if (tracksShown) 54f else 8f)).dp,
-                            )
-                            .zIndex(345f)
-                    } else {
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(
-                                start = leftSafeDp.dp,
-                                end = rightSafeDp.dp,
-                                bottom = (navBottomDp + if (table.displayedHand.isNotEmpty()) layout.handCardHeight + 66f else 16f).dp,
-                            )
-                            .zIndex(345f)
+                    val hasHandBelow = table.displayedHand.isNotEmpty()
+                    val pillBottomDp = when {
+                        hasHandBelow && layout.isCompactHeight -> navBottomDp + layout.handCardHeight + 6f
+                        hasHandBelow -> navBottomDp + layout.handCardHeight + 66f
+                        else -> navBottomDp + 16f
                     }
+                    val pillModifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            start = leftSafeDp.dp,
+                            end = rightSafeDp.dp,
+                            bottom = pillBottomDp.dp,
+                        )
+                        .zIndex(345f)
                     BottomSpectatorOrLazyPill(
                         table = table,
                         voice = voice,

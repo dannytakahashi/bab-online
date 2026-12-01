@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -106,6 +107,7 @@ fun GameHistorySheet(
             .focusProperties {
                 onExit = { cancelFocusChange() }
             }
+            .focusGroup()
             .focusTarget()
             .semantics { isTraversalGroup = true },
         contentAlignment = Alignment.BottomCenter,
