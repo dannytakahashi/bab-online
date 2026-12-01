@@ -211,3 +211,25 @@ describe('/delete-account', () => {
         for (const path of ['/privacy', '/support', '/terms']) expect(await page(path)).toContain('href="/delete-account"');
     });
 });
+
+// Saved passwords shared with the Android app: Google reads this file, and a
+// wrong key or package silently turns the sharing off
+describe('/.well-known/assetlinks.json', () => {
+    test('JSON, no redirect: the site and the Play-signed app, login credentials only', async () => {
+        const res = await fetch(base + '/.well-known/assetlinks.json', { redirect: 'manual' });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toMatch(/^application\/json/);
+        const relation = ['delegate_permission/common.get_login_creds'];
+        expect(await res.json()).toEqual([
+            { relation, target: { namespace: 'web', site: 'https://babonline.io' } },
+            {
+                relation,
+                target: {
+                    namespace: 'android_app',
+                    package_name: 'com.babonline.android',
+                    sha256_cert_fingerprints: ['92:F1:C7:91:B5:82:57:F8:B6:35:98:76:87:B0:1B:87:B0:9E:28:7A:EA:7D:41:8F:C4:B1:53:D0:17:D9:C6:B9']
+                }
+            }
+        ]);
+    });
+});
