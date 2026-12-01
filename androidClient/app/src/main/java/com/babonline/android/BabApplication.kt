@@ -1,0 +1,155 @@
+package com.babonline.android
+
+import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import com.babonline.android.contract.SocketEvents
+import com.babonline.android.network.SocketService
+import com.babonline.android.platform.CredentialStore
+import com.babonline.android.platform.HapticManager
+import com.babonline.android.platform.SoundManager
+import com.babonline.android.store.BabAppStore
+import com.babonline.android.voice.VoiceChatManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.json.JSONObject
+
+/**
+ * Process-scoped holder for BAB Online's session, socket, voice, audio, and stores.
+ * Keeps live sessions, lobbies, tournaments, and tables alive across any Activity recreation
+ * and registers a single ProcessLifecycleOwner observer for the app process.
+ */
+class BabApplication : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    lateinit var store: BabAppStore
+        private set
+    lateinit var credentials: CredentialStore
+        private set
+    lateinit var sound: SoundManager
+        private set
+    lateinit var haptics: HapticManager
+        private set
+    lateinit var socketService: SocketService
+        private set
+    lateinit var voiceManager: VoiceChatManager
+        private set
+
+    @Volatile
+    var micPermissionRequester: (() -> Unit)? = null
+
+    private var connectedOnce = false
+
+    private val processObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            socketService.onEnterForeground()
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            socketService.onEnterBackground()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        store = BabAppStore()
+        credentials = CredentialStore(applicationContext)
+        sound = SoundManager(applicationContext).apply {
+            enabled = credentials.loadSoundEnabled()
+            volume = credentials.loadSoundVolume()
+        }
+        haptics = HapticManager(applicationContext).apply {
+            vibrateOnTurn = credentials.loadVibrateOnTurn()
+        }
+        store.updateSoundPrefs {
+            it.copy(
+                soundEnabled = sound.enabled,
+                volume = sound.volume,
+                vibrateOnTurn = haptics.vibrateOnTurn,
+            )
+        }
+        store.updateProfile {
+            it.copy(scope = credentials.loadStatsScope())
+        }
+
+        socketService = SocketService(
+            scope = appScope,
+            store = store,
+            credentials = credentials,
+            sound = sound,
+            haptics = haptics,
+        )
+
+        voiceManager = VoiceChatManager(
+            context = applicationContext,
+            scope = appScope,
+            store = store,
+            getMySocketId = { socketService.currentSocketId },
+            getMyUsername = { store.auth.value.username },
+            emitOffer = { target, type, sdp, username ->
+                socketService.emit(
+                    SocketEvents.Client.VOICE_OFFER,
+                    JSONObject().apply {
+                        put("targetSocketId", target)
+                        put("offer", JSONObject().put("type", type).put("sdp", sdp))
+                        if (username != null) put("username", username)
+                    },
+                )
+            },
+            emitAnswer = { target, type, sdp ->
+                socketService.emit(
+                    SocketEvents.Client.VOICE_ANSWER,
+                    JSONObject().apply {
+                        put("targetSocketId", target)
+                        put("answer", JSONObject().put("type", type).put("sdp", sdp))
+                    },
+                )
+            },
+            emitIceCandidate = { target, candidate, sdpMid, sdpMLineIndex ->
+                socketService.emit(
+                    SocketEvents.Client.VOICE_ICE_CANDIDATE,
+                    JSONObject().apply {
+                        put("targetSocketId", target)
+                        put(
+                            "candidate",
+                            JSONObject().apply {
+                                put("candidate", candidate)
+                                if (sdpMid != null) put("sdpMid", sdpMid)
+                                if (sdpMLineIndex != null) put("sdpMLineIndex", sdpMLineIndex)
+                            },
+                        )
+                    },
+                )
+            },
+            emitGetIceServers = { reqId ->
+                socketService.emit(SocketEvents.Client.GET_VOICE_ICE_SERVERS, JSONObject().put("requestId", reqId))
+            },
+            emitSfu = { event, payload ->
+                socketService.emit(event, payload)
+            },
+            onVoiceDuckChanged = { ducked ->
+                sound.setVoiceDucking(ducked)
+            },
+            requestMicPermission = {
+                micPermissionRequester?.invoke()
+            },
+            onReportError = { kind, msg ->
+                socketService.errorReporter.report(kind = kind, message = msg, page = store.screen.value.name.lowercase())
+            },
+        )
+        socketService.voice = voiceManager
+        socketService.errorReporter.installUncaughtHandler()
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
+    }
+
+    fun ensureConnected(forceNewServerUrl: Boolean = false) {
+        if (!connectedOnce) {
+            connectedOnce = true
+            socketService.connect()
+        } else if (forceNewServerUrl) {
+            socketService.forceReconnect()
+        }
+    }
+}

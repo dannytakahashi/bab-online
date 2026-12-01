@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import java.io.ByteArrayOutputStream
@@ -14,7 +16,7 @@ import kotlin.math.min
 
 /**
  * Stock avatar helpers (1..82), custom `/avatar/...` URL validation,
- * and 200x200 circular-inset (16% padding) PNG encoder for custom profile picture uploads.
+ * and 200x200 circular-inset (16% padding) PNG encoder with EXIF orientation correction.
  */
 object AvatarHelper {
     const val STOCK_AVATAR_COUNT = 82
@@ -41,11 +43,49 @@ object AvatarHelper {
     }
 
     /**
-     * Decodes a picked photo Uri, center-crops into a 200x200 transparent RGBA canvas
-     * clipped to a 16%-inset circle, and returns a PNG data URL (`<= 682,666` chars).
+     * Computes a transformation matrix for an EXIF orientation tag.
+     * Returns null for NORMAL / UNDEFINED (no transform needed).
+     */
+    fun exifMatrix(orientation: Int): Matrix? {
+        val m = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                m.setRotate(180f)
+                m.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                m.setRotate(90f)
+                m.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                m.setRotate(-90f)
+                m.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.setRotate(-90f)
+            else -> return null
+        }
+        return m
+    }
+
+    /**
+     * Decodes a picked photo Uri, applies EXIF orientation so portrait photos are upright,
+     * center-crops into a 200x200 transparent RGBA canvas clipped to a 16%-inset circle,
+     * and returns a PNG data URL (`<= 682,666` chars).
      */
     fun encodeCustomProfilePic(context: Context, uri: Uri): String? {
         return runCatching {
+            val orientation = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    ExifInterface(stream).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
+                }
+            }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, bounds)
@@ -57,9 +97,18 @@ object AvatarHelper {
             }
 
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val decoded = context.contentResolver.openInputStream(uri)?.use {
+            val rawDecoded = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             } ?: return null
+
+            val matrix = exifMatrix(orientation)
+            val decoded = if (matrix != null) {
+                val oriented = Bitmap.createBitmap(rawDecoded, 0, 0, rawDecoded.width, rawDecoded.height, matrix, true)
+                if (oriented !== rawDecoded) rawDecoded.recycle()
+                oriented
+            } else {
+                rawDecoded
+            }
 
             val out = Bitmap.createBitmap(UPLOAD_CANVAS_PX, UPLOAD_CANVAS_PX, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)

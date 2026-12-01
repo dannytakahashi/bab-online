@@ -1,10 +1,12 @@
 package com.babonline.android.platform
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.babonline.android.model.StatsScope
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -19,6 +21,7 @@ data class StoredCredentials(
 /**
  * Stores BAB Online session credentials encrypted with Android Keystore AES-256-GCM,
  * plus device-local UI/audio preferences.
+ * Never persists unencrypted session tokens if Keystore encryption is unavailable.
  */
 class CredentialStore(context: Context) {
     private val prefs: SharedPreferences =
@@ -35,10 +38,13 @@ class CredentialStore(context: Context) {
 
     fun saveCredentials(username: String, sessionToken: String) {
         val enc = encrypt(sessionToken)
-        prefs.edit()
-            .putString(KEY_USERNAME, username)
-            .putString(KEY_TOKEN_ENC, enc)
-            .apply()
+        val editor = prefs.edit().putString(KEY_USERNAME, username)
+        if (enc != null) {
+            editor.putString(KEY_TOKEN_ENC, enc)
+        } else {
+            editor.remove(KEY_TOKEN_ENC)
+        }
+        editor.apply()
     }
 
     fun clearSessionToken(keepUsername: Boolean = true) {
@@ -56,12 +62,21 @@ class CredentialStore(context: Context) {
     fun loadVibrateOnTurn(): Boolean = prefs.getBoolean(KEY_VIBRATE_TURN, true)
     fun saveVibrateOnTurn(enabled: Boolean) = prefs.edit().putBoolean(KEY_VIBRATE_TURN, enabled).apply()
 
-    fun isVoicePanelTipSeen(): Boolean = prefs.getBoolean(KEY_VOICE_TIP_SEEN, false)
-    fun markVoicePanelTipSeen() = prefs.edit().putBoolean(KEY_VOICE_TIP_SEEN, true).apply()
+    fun loadStatsScope(): StatsScope = StatsScope.fromWire(prefs.getString(KEY_STATS_SCOPE, null))
+    fun saveStatsScope(scope: StatsScope) = prefs.edit().putString(KEY_STATS_SCOPE, scope.wire).apply()
 
+    /**
+     * Uses synchronous `commit()` when saving a crash report because the process is about
+     * to terminate immediately after the uncaught-exception handler returns.
+     */
+    @SuppressLint("ApplySharedPref")
     fun savePendingCrashReport(report: String?) {
-        if (report == null) prefs.edit().remove(KEY_PENDING_CRASH).apply()
-        else prefs.edit().putString(KEY_PENDING_CRASH, report).apply()
+        val editor = if (report == null) {
+            prefs.edit().remove(KEY_PENDING_CRASH)
+        } else {
+            prefs.edit().putString(KEY_PENDING_CRASH, report)
+        }
+        if (report != null) editor.commit() else editor.apply()
     }
 
     fun loadPendingCrashReport(): String? = prefs.getString(KEY_PENDING_CRASH, null)
@@ -84,8 +99,8 @@ class CredentialStore(context: Context) {
         }
     }.getOrNull()
 
-    private fun encrypt(plain: String): String {
-        val key = getOrCreateKey() ?: return Base64.encodeToString(plain.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    private fun encrypt(plain: String): String? {
+        val key = getOrCreateKey() ?: return null
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
@@ -96,15 +111,11 @@ class CredentialStore(context: Context) {
             System.arraycopy(iv, 0, combined, 1, iv.size)
             System.arraycopy(ct, 0, combined, 1 + iv.size, ct.size)
             "gcm:" + Base64.encodeToString(combined, Base64.NO_WRAP)
-        }.getOrElse {
-            Base64.encodeToString(plain.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        }
+        }.getOrNull()
     }
 
     private fun decrypt(encoded: String): String? {
-        if (!encoded.startsWith("gcm:")) {
-            return runCatching { String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8) }.getOrNull()
-        }
+        if (!encoded.startsWith("gcm:")) return null
         val key = getOrCreateKey() ?: return null
         return runCatching {
             val combined = Base64.decode(encoded.removePrefix("gcm:"), Base64.NO_WRAP)
@@ -126,7 +137,7 @@ class CredentialStore(context: Context) {
         private const val KEY_SOUND_ENABLED = "sound_enabled"
         private const val KEY_SOUND_VOLUME = "sound_volume"
         private const val KEY_VIBRATE_TURN = "vibrate_on_turn"
-        private const val KEY_VOICE_TIP_SEEN = "voice_panel_tip_seen"
+        private const val KEY_STATS_SCOPE = "stats_scope"
         private const val KEY_PENDING_CRASH = "pending_crash_report"
     }
 }

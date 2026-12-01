@@ -3,11 +3,12 @@ package com.babonline.android.network
 import com.babonline.android.BuildConfig
 import com.babonline.android.platform.CredentialStore
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Deduplicated `clientError` reporter matching `iOSClient/Networking/ErrorReporter.swift`.
  * - Once per `kind` per launch, max 20 kinds per launch, max 5 buffered offline.
- * - Captures uncaught exceptions to preferences and reports on next launch.
+ * - Captures uncaught exceptions synchronously via `commit()` and reports on next launch.
  */
 class ErrorReporter(
     private val credentialStore: CredentialStore,
@@ -19,6 +20,7 @@ class ErrorReporter(
     private val kindRegex = Regex("^[A-Za-z][A-Za-z0-9_.-]{0,31}$")
 
     fun installUncaughtHandler() {
+        if (!uncaughtHandlerInstalled.compareAndSet(false, true)) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
@@ -71,5 +73,9 @@ class ErrorReporter(
         val toSend = buffered.toList()
         buffered.clear()
         toSend.forEach { emitError(it) }
+    }
+
+    companion object {
+        private val uncaughtHandlerInstalled = AtomicBoolean(false)
     }
 }

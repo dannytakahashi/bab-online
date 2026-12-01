@@ -20,12 +20,12 @@ fun signingProp(propKey: String, envKey: String): String? =
 
 android {
     namespace = "com.babonline.android"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = (findProperty("appId") as? String)?.takeIf { it.isNotBlank() } ?: "com.babonline.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = (findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
         versionName = (findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
 

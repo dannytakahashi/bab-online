@@ -76,12 +76,16 @@ data class ProfileUiState(
     val leaderboardError: String? = null,
     val leaderboardRateLimited: Boolean = false,
     val records: List<PeriodRecords> = emptyList(),
+    val recordsTotalGames: Int? = null,
+    val recordsPeriodGames: Map<String, Int> = emptyMap(),
     val recordsLoading: Boolean = false,
     val recordsError: String? = null,
     val recordsRateLimited: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<PlayerSearchRow> = emptyList(),
     val searchLoading: Boolean = false,
+    val searchError: String? = null,
+    val searchRateLimited: Boolean = false,
     val onlineCards: Map<String, PlayerSearchRow> = emptyMap(),
 )
 
@@ -118,7 +122,6 @@ data class VoiceUiState(
     val peers: List<VoicePeerUi> = emptyList(),
     val voiceFullNotice: String? = null,
     val voiceFullHint: String? = null,
-    val showPanelTip: Boolean = false,
 ) {
     val anySpectatorSpeaking: Boolean get() = peers.any { it.isSpectator && it.isSpeaking }
 }
@@ -188,6 +191,16 @@ class BabAppStore {
             if (next != AppScreen.MAIN_ROOM && _admin.value.isOpen) {
                 _admin.update { it.copy(isOpen = false) }
             }
+            if (next == AppScreen.GAME || next == AppScreen.SIGN_IN || next == AppScreen.REGISTER) {
+                _profile.update {
+                    it.copy(
+                        viewedProfileUsername = null,
+                        viewedProfile = null,
+                        viewedProfileLoading = false,
+                        viewedProfileError = null,
+                    )
+                }
+            }
             _screen.value = next
         }
     }
@@ -235,7 +248,23 @@ class BabAppStore {
         _table.value = TableState()
         _safety.value = SafetyUiState()
         _admin.value = AdminUiState()
-        _profile.update { it.copy(ownProfile = null, viewedProfile = null) }
+        _profile.update {
+            it.copy(
+                ownProfile = null,
+                ownProfileLoading = false,
+                viewedProfile = null,
+                viewedProfileUsername = null,
+                viewedProfileLoading = false,
+                viewedProfileError = null,
+                picSaving = false,
+                picNotice = null,
+                searchQuery = "",
+                searchResults = emptyList(),
+                searchLoading = false,
+                searchError = null,
+                searchRateLimited = false,
+            )
+        }
         _voice.value = VoiceUiState()
         gameHistory.close()
         _screen.value = AppScreen.SIGN_IN

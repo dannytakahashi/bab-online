@@ -25,6 +25,8 @@ keyPassword=YOUR_KEY_PASSWORD
 *(Or in CI, export `BAB_UPLOAD_KEYSTORE`, `BAB_UPLOAD_STORE_PASSWORD`, `BAB_UPLOAD_KEY_ALIAS`, `BAB_UPLOAD_KEY_PASSWORD`.)*
 
 ## 3. Build the Signed Android App Bundle (`.aab`)
+Built against **API 36 (`compileSdk = 36`, `targetSdk = 36`)** to meet Google Play's Android 16 target API requirement.
+
 ```bash
 ./gradlew bundleRelease -PappId=com.babonline.android -PversionCode=1 -PversionName=1.0.0
 ```
