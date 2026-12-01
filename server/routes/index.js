@@ -43,7 +43,7 @@ router.get('/privacy', (req, res) => {
     <h2>What We Collect</h2>
     <ul>
         <li><strong>Account:</strong> your username and your password, stored only as a bcrypt hash. We don't ask for your real name, email address, or phone number.</li>
-        <li><strong>Sign-in sessions:</strong> for each device that stays signed in (up to 5), a hashed sign-in token and when it was created and last used. A session stops working 90 days after its last use. The token itself is kept on your device (the iOS Keychain, or your browser's storage). An account that hasn't been used since November 7, 2026 may still hold one older sign-in token stored as is, without the 90-day limit; it is replaced with a hashed one the next time it is used.</li>
+        <li><strong>Sign-in sessions:</strong> for each device that stays signed in (up to 5), a hashed sign-in token and when it was created and last used. A session stops working 90 days after its last use. The token itself is kept on your device (the iOS Keychain, encrypted with an Android Keystore key on Android, or your browser's storage). An account that hasn't been used since November 7, 2026 may still hold one older sign-in token stored as is, without the 90-day limit; it is replaced with a hashed one the next time it is used.</li>
         <li><strong>Profile:</strong> the stock picture you chose, or a picture you uploaded. Other players only ever see a copy we re-encode with its metadata (such as photo location) removed, and new uploads are normally stored that way too. A picture uploaded before November 8, 2026 may still be stored as it was uploaded, metadata included, until you replace it or delete your account.</li>
         <li><strong>Games:</strong> your statistics (wins, losses, points, bids and tricks) and a record of each finished game: the usernames of the people who played, the bots' names, the scores, each seat's statistics for that game, how many times each seat used /help (and whether that made it a bot-assisted game for that player), and when it ended.</li>
         <li><strong>Games in progress:</strong> while a game or tournament is running, its state is saved to our database so it can continue after a server update: who is in each seat, each player's cards, bids, tricks and scores, how many times each player has used /help, the game log, and its chat (including spectators' messages), and for a game started from a lobby, the lobby's name and the usernames of its members (including members who sat out and watched); for a tournament, from when it is created, also its name, players, scoreboard and chat. It is normally deleted when the game ends, or about 10 minutes after a tournament ends (while its final standings are shown), and always within a day.</li>
@@ -69,7 +69,7 @@ router.get('/privacy', (req, res) => {
     <ul>
         <li><strong>Railway</strong> hosts our server, its logs, and our MongoDB database, in the United States.</li>
         <li><strong>Cloudflare</strong> provides the voice relay and its STUN server, and voice in a tournament's lobby may go through its servers (see Chat and Voice).</li>
-        <li><strong>Google</strong> runs the public STUN servers the app uses for voice when Cloudflare's relay is unavailable; they see your IP address only.</li>
+        <li><strong>Google</strong> runs the public STUN servers the app uses for voice when Cloudflare's relay is unavailable; they see your IP address only. Google also distributes the Android app through Google Play. If you agreed on your device to share usage and diagnostics, Google Play may share anonymous crash reports and usage statistics with us.</li>
         <li><strong>Apple</strong> distributes the iOS app. If you agreed on your device to share analytics with app developers, Apple may share anonymous crash reports and usage statistics with us.</li>
     </ul>
     <p>We don't sell, rent, or share your data with anyone else, unless the law requires it.</p>
@@ -89,7 +89,7 @@ router.get('/privacy', (req, res) => {
     </ul>
 
     <h2>Data Deletion</h2>
-    <p>You can permanently delete your account directly in the app: open <strong>Settings → Delete Account</strong> (iOS) or your <strong>profile page → Delete Account</strong> (web) and confirm with your password. This immediately deletes your account, password hash, sign-in sessions, statistics, profile picture, and block list, cancels any open password reset link, deletes any old usernames that redirect to your account, replaces your username with "[deleted]" in game records and tournament records, and removes your chat messages from the saved state of any game or tournament still in progress.</p>
+    <p>You can permanently delete your account directly in the app: open <strong>Settings → Delete Account</strong> (iOS and Android) or your <strong>profile page → Delete Account</strong> (web) and confirm with your password. <a href="/delete-account">How to delete your account</a> has the steps, also without the app. This immediately deletes your account, password hash, sign-in sessions, statistics, profile picture, and block list, cancels any open password reset link, deletes any old usernames that redirect to your account, replaces your username with "[deleted]" in game records and tournament records, and removes your chat messages from the saved state of any game or tournament still in progress.</p>
     <p>Some records keep your username, and why:</p>
     <ul>
         <li><strong>Reports</strong> you filed or that were filed about you stay, marked as belonging to a deleted account, so the moderation history is not lost.</li>
@@ -156,7 +156,7 @@ router.get('/support', (req, res) => {
 
     <details>
         <summary>How do I delete my account?</summary>
-        <p>You can delete your account directly in the app. On iOS, open <strong>Settings</strong> (the gear icon in the main room) and tap <strong>Delete Account</strong>; on the web, open your <strong>profile page</strong> and click <strong>Delete Account</strong>. You'll confirm with your password, and your account, statistics, profile picture, and block list are deleted immediately, and your username is replaced with "[deleted]" in game records and tournament records. Reports, the admin log, and other players' block lists keep your username, and so do a tournament still running or only just ended that you played in (in its saved standings, until about 10 minutes after it ends) and a casual game whose lobby you were in but did not play in (until it ends); your chat messages are removed from the saved state of any game or tournament still in progress. The <a href="/privacy">Privacy Policy</a> explains why. (When we delete an account for you by email, block lists drop the username too.)</p>
+        <p>You can delete your account directly in the app. On iOS and Android, open <strong>Settings</strong> (the gear icon in the main room) and tap <strong>Delete Account</strong>; on the web, open your <strong>profile page</strong> and click <strong>Delete Account</strong>. You'll confirm with your password, and your account, statistics, profile picture, and block list are deleted immediately, and your username is replaced with "[deleted]" in game records and tournament records. Reports, the admin log, and other players' block lists keep your username, and so do a tournament still running or only just ended that you played in (in its saved standings, until about 10 minutes after it ends) and a casual game whose lobby you were in but did not play in (until it ends); your chat messages are removed from the saved state of any game or tournament still in progress. The <a href="/privacy">Privacy Policy</a> explains why. (When we delete an account for you by email, block lists drop the username too.)</p>
         <p>You may also email <a href="mailto:support@zalberico.com">support@zalberico.com</a> with your username and we will delete your account within 48 hours.</p>
     </details>
 
@@ -186,6 +186,7 @@ router.get('/support', (req, res) => {
 
     <h2>Links</h2>
     <p><a href="/privacy">Privacy Policy</a></p>
+    <p><a href="/delete-account">Delete your account</a></p>
 </body>
 </html>`);
 });
@@ -209,7 +210,7 @@ router.get('/terms', (req, res) => {
 </head>
 <body>
     <h1>BAB Online — Terms of Use</h1>
-    <p><strong>Last updated:</strong> June 9, 2026</p>
+    <p><strong>Last updated:</strong> December 1, 2026</p>
 
     <h2>Acceptance</h2>
     <p>By creating an account or playing BAB Online you agree to these terms. If you do not agree, do not use the service.</p>
@@ -228,13 +229,59 @@ router.get('/terms', (req, res) => {
     <p>You can <strong>report</strong> any player and <strong>block</strong> any player from within the app (block hides their chat messages from you immediately). Reports are reviewed within 24 hours, and offending users may be removed.</p>
 
     <h2>Accounts</h2>
-    <p>You are responsible for your account. You may delete your account at any time in the app (Settings → Delete Account on iOS, profile page on web); see the <a href="/privacy">Privacy Policy</a> for what deletion removes.</p>
+    <p>You are responsible for your account. You may delete your account at any time in the app (Settings → Delete Account on iOS and Android, profile page on web, or see <a href="/delete-account">how to delete your account</a>); see the <a href="/privacy">Privacy Policy</a> for what deletion removes.</p>
 
     <h2>Service</h2>
     <p>BAB Online is provided free of charge, as-is, with no warranty. We may modify or discontinue the service at any time.</p>
 
     <h2>Contact</h2>
     <p>Email: <a href="mailto:support@zalberico.com">support@zalberico.com</a></p>
+</body>
+</html>`);
+});
+
+// How to delete an account, without the app and without signing in: Google
+// Play's account deletion URL. What is kept must match /privacy (Data Deletion)
+router.get('/delete-account', (req, res) => {
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BAB Online - Delete Your Account</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; color: #e0e0e0; background: #1a1a1a; line-height: 1.6; }
+        h1 { color: #4dcc73; }
+        h2 { color: #ccc; margin-top: 2em; }
+        p { margin: 0.8em 0; }
+        a { color: #4dcc73; }
+        ul { margin: 0.8em 0; }
+        li { margin: 0.4em 0; }
+    </style>
+</head>
+<body>
+    <h1>Delete your BAB Online account</h1>
+    <p>You can delete your BAB Online account and its data at any time. You don't need the app for it.</p>
+
+    <h2>How to delete it</h2>
+    <ul>
+        <li><strong>On the website:</strong> sign in at <a href="/">babonline.io</a>, open your <strong>profile page</strong> (your name in the main room), click <strong>Delete Account</strong> and confirm with your password.</li>
+        <li><strong>In the Android or iOS app:</strong> open <strong>Settings</strong> (the gear icon in the main room), tap <strong>Delete Account</strong> and confirm with your password.</li>
+        <li><strong>By email:</strong> if you can't sign in, write to <a href="mailto:support@zalberico.com?subject=Delete%20my%20BAB%20Online%20account">support@zalberico.com</a> with your username. We delete the account within 48 hours, after checking that it is yours.</li>
+    </ul>
+
+    <h2>What is deleted</h2>
+    <p>Right away, for good: your account, password hash, sign-in sessions, statistics, profile picture and block list, and any old usernames that redirect to your account. Your username is replaced with "[deleted]" in game records and tournament records, and your chat messages are removed from the saved state of any game or tournament still in progress.</p>
+
+    <h2>What is kept, and for how long</h2>
+    <ul>
+        <li><strong>Your username</strong> stays reserved for 30 days, so nobody else can sign up with it right away; then it is released.</li>
+        <li><strong>Reports</strong> you filed or that were filed about you, and the <strong>admin log</strong>, stay as a moderation and safety record; they are not deleted automatically.</li>
+        <li><strong>Other players' block lists</strong> keep your username when you delete your account yourself. When we delete it for you (by email), it is removed from them too.</li>
+        <li><strong>A tournament you played in</strong> that is still running or has only just ended keeps your username in its saved state until about 10 minutes after it ends, and <strong>a casual game whose lobby you were in</strong> but did not play in, until it ends.</li>
+        <li><strong>Server logs</strong> are kept for at most 30 days, and <strong>backups</strong>, if we keep any, expire within 3 months.</li>
+    </ul>
+    <p>The <a href="/privacy">Privacy Policy</a> has the details. Questions: <a href="/support">Support</a> or <a href="mailto:support@zalberico.com">support@zalberico.com</a>.</p>
 </body>
 </html>`);
 });

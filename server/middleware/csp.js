@@ -13,7 +13,7 @@
  *   `new Function("return this")` global lookup) is rewritten to globalThis
  *   at build time (client/vite.config.js phaserNoEval)
  * - style-src keeps 'unsafe-inline': the UI sets style attributes and the
- *   /privacy, /support and /terms pages have an inline <style>
+ *   /privacy, /support, /terms and /delete-account pages have an inline <style>
  * - font-src 'self': no Google Fonts (the UI uses the system font stack,
  *   18b); the one web font is the cards' bundled index face, a hashed
  *   /dist/assets woff2 (client/src/phaser/cards/cardFont.js)
