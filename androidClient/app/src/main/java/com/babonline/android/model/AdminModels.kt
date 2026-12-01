@@ -5,19 +5,24 @@ data class AdminPlayerRow(
     val username: String,
     val isAdmin: Boolean = false,
     val isOnline: Boolean = false,
-    val isTombstone: Boolean = false,
     val mergedInto: String? = null,
-    val renameUnfinished: Boolean = false,
+    val renamed: Boolean = false,
+    val renameUnfinished: String? = null,
+    val heldUntil: String? = null,
     val createdAt: String? = null,
     val lastSeenAt: String? = null,
     val gamesPlayed: Int = 0,
     val botGamesPlayed: Int = 0,
-)
+) {
+    val isTombstone: Boolean get() = mergedInto != null
+    val isHeldName: Boolean get() = isTombstone && heldUntil != null
+}
 
 data class AdminReportRow(
     val id: String,
     val reporter: String,
     val reported: String,
+    val reporterDeleted: Boolean = false,
     val reportedDeleted: Boolean = false,
     val reason: String,
     val context: String? = null,
@@ -30,7 +35,7 @@ data class AdminReportRow(
 data class AdminAuditRow(
     val id: String,
     val action: String,
-    val result: String, // ok, forbidden, etc.
+    val result: String, // ok, failed, forbidden
     val actor: String,
     val target: String? = null,
     val detail: String? = null,
@@ -38,10 +43,13 @@ data class AdminAuditRow(
 )
 
 data class AdminMergePlan(
-    val keep: String,
+    val target: String,
     val sources: List<String>,
+    val planHash: String,
     val summaryLines: List<String> = emptyList(),
+    val errors: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
+    val retire: List<String> = emptyList(),
     val changeCount: Int = 0,
 )
 

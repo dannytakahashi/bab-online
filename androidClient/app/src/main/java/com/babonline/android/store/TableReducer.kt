@@ -127,7 +127,7 @@ object TableReducer {
                 drawn = d.drawn.map {
                     DrawEntry(
                         drawOrder = it.drawOrder,
-                        username = it.username,
+                        username = it.username ?: "",
                         card = it.card,
                         isBot = it.isBot,
                         position = it.position,
@@ -136,10 +136,10 @@ object TableReducer {
                 plannedTeams = d.teams,
                 isRotatePartners = d.rotate == true,
                 announcedTeam1 = if (stage == SnapshotStage.TEAMS_ANNOUNCED) {
-                    listOfNotNull(seatsMap[1]?.username, seatsMap[3]?.username).takeIf { it.isNotEmpty() }
+                    listOfNotNull(seatsMap[1]?.ownerName, seatsMap[3]?.ownerName).takeIf { it.isNotEmpty() }
                 } else null,
                 announcedTeam2 = if (stage == SnapshotStage.TEAMS_ANNOUNCED) {
-                    listOfNotNull(seatsMap[2]?.username, seatsMap[4]?.username).takeIf { it.isNotEmpty() }
+                    listOfNotNull(seatsMap[2]?.ownerName, seatsMap[4]?.ownerName).takeIf { it.isNotEmpty() }
                 } else null,
             )
         } ?: DrawState(active = phase == GamePhase.DRAWING)
@@ -394,6 +394,9 @@ object TableReducer {
             else -> state.viewerRole
         }
 
+        val startLogLine = "Hand $handSize — Trump: ${trumpLogLabel(trump)}"
+        val startLog = appendLog(state.log, startLogLine, type = "system")
+
         val next = state.copy(
             gameId = gameId,
             mode = mode,
@@ -428,8 +431,10 @@ object TableReducer {
             shoulderPosition = shoulder?.position ?: state.shoulderPosition,
             shoulderHand = if (shoulder != null) sortedShoulder else state.shoulderHand,
             shoulderHsi = shoulder?.hsi ?: state.shoulderHsi,
+            log = startLog,
             bidClock = null,
             activeHint = null,
+            activeTip = null,
             pending = null,
             effects = emptyList(),
         )
@@ -442,6 +447,22 @@ object TableReducer {
             }
         }
         return ReduceResult(next, cues)
+    }
+
+    private fun appendLog(
+        current: List<TableLogEntry>,
+        message: String,
+        type: String = "system",
+        position: Int? = null,
+    ): List<TableLogEntry> =
+        (current + TableLogEntry(id = nextId(), message = message, type = type, position = position)).takeLast(250)
+
+    private fun trumpLogLabel(trump: Card): String = when (trump.suit) {
+        Suit.SPADES -> "${trump.rank.display}\u2660\uFE0E"
+        Suit.HEARTS -> "${trump.rank.display}\u2665\uFE0E"
+        Suit.DIAMONDS -> "${trump.rank.display}\u2666\uFE0E"
+        Suit.CLUBS -> "${trump.rank.display}\u2663\uFE0E"
+        Suit.JOKER -> if (trump.rank == Rank.HI) "High Joker" else "Low Joker"
     }
 
     fun onBidReceived(
@@ -460,7 +481,7 @@ object TableReducer {
         updatedBids[position] = bid
 
         val updatedSeats = state.seats.toMutableMap()
-        updatedSeats[position]?.let { updatedSeats[position] = it.copy(bid = bid) }
+        updatedSeats[position]?.let { updatedSeats[position] = it.copy(bid = bid, askedHelp = false) }
 
         val pending = if (state.pending?.action == "bid" && state.myPosition == position) null else state.pending
         val effects = if (!catchUp && BidRules.isBore(bid)) {
@@ -478,13 +499,19 @@ object TableReducer {
             cues.add(TableCue.TurnClosed)
         }
 
+        val nextLog = appendLog(state.log, "${state.ownerName(position)} bid $bid", type = "bid", position = position)
+        val clearHint = state.myPosition == position || state.shoulderPosition == position
+        val clearTip = state.myPosition == position
+
         return ReduceResult(
             state.copy(
                 bidsByPosition = updatedBids,
                 seats = updatedSeats,
+                log = nextLog,
                 bidClock = bidClock,
                 pending = pending,
-                activeHint = if (state.myPosition == position) null else state.activeHint,
+                activeHint = if (clearHint) null else state.activeHint,
+                activeTip = if (clearTip) null else state.activeTip,
                 effects = effects,
             ),
             cues,
@@ -502,6 +529,22 @@ object TableReducer {
     ): ReduceResult {
         val bidsMap = (1..state.seatCount).associateWith { pos -> bids.getOrNull(pos - 1) ?: state.bidsByPosition[pos] }
         val updatedSeats = state.seats.mapValues { (pos, s) -> s.copy(bid = bidsMap[pos]) }
+        val viewerBase = if (state.isPureSpectator) 1 else (state.myPosition ?: 1)
+        val summaryLine = if (state.mode == GameMode.GYB) {
+            val order = (0 until 3).map { ((viewerBase - 1 + it) % 3) + 1 }
+            val parts = order.joinToString(", ") { pos -> "${state.ownerName(pos)}: ${bidsMap[pos] ?: "-"}" }
+            "Bidding complete — $parts"
+        } else {
+            val partner = Positions.partnerOf(viewerBase)
+            val opp1 = Positions.nextClockwise(viewerBase, 4)
+            val opp2 = Positions.partnerOf(opp1)
+            val side: (Int, Int) -> String = { a, b ->
+                "${state.ownerName(a)}/${state.ownerName(b)}: ${bidsMap[a] ?: "-"}/${bidsMap[b] ?: "-"}"
+            }
+            "Bidding complete — ${side(viewerBase, partner)}, ${side(opp1, opp2)}"
+        }
+        val nextLog = appendLog(state.log, summaryLine, type = "bid")
+
         val next = state.copy(
             stage = SnapshotStage.PLAYING,
             phase = GamePhase.PLAYING,
@@ -515,6 +558,7 @@ object TableReducer {
             leadPosition = lead,
             trickNumber = 1,
             currentTrick = emptyList(),
+            log = nextLog,
             bidClock = null,
             activeHint = null,
             pending = null,
@@ -604,8 +648,11 @@ object TableReducer {
         }
 
         val isTrickFull = updatedTrick.size >= state.seatCount
+        val clearHint = state.myPosition == position || state.shoulderPosition == position
+        val clearTip = state.myPosition == position
         val next = state.copy(
             stage = if (isTrickFull) SnapshotStage.TRICK_RESOLVING else SnapshotStage.PLAYING,
+            currentTurn = if (isTrickFull) null else state.currentTurn,
             hand = updatedHand,
             shoulderHand = updatedShoulderHand,
             trumpBroken = state.trumpBroken || trumpBroken,
@@ -613,7 +660,8 @@ object TableReducer {
             currentTrick = updatedTrick,
             seats = updatedSeats,
             pending = pending,
-            activeHint = if (state.myPosition == position) null else state.activeHint,
+            activeHint = if (clearHint) null else state.activeHint,
+            activeTip = if (clearTip) null else state.activeTip,
             effects = effects,
         )
         return ReduceResult(next, cues)
@@ -652,15 +700,30 @@ object TableReducer {
         }
         val cues = if (!catchUp) listOf(TableCue.TrickWonSound(winner, isOurs)) else emptyList()
 
+        val trickLogMsg = if (state.mode == GameMode.GYB) {
+            val base = if (state.isPureSpectator && state.shoulderPosition == null) 1 else state.effectiveViewerPosition
+            val order = (0 until 3).map { ((base - 1 + it) % 3) + 1 }
+            val tally = order.joinToString(", ") { p -> "${state.ownerName(p)} ${updatedSeats[p]?.tricksWon ?: 0}" }
+            "${state.ownerName(winner)} won the trick ($tally)"
+        } else {
+            val viewerTeam = Positions.teamOf(state.effectiveViewerPosition)
+            val mine = if (viewerTeam == 1) updatedTricks.team1 else updatedTricks.team2
+            val theirs = if (viewerTeam == 1) updatedTricks.team2 else updatedTricks.team1
+            "${state.ownerName(winner)} won the trick ($mine-$theirs)"
+        }
+        val nextLog = appendLog(state.log, trickLogMsg, type = "trick", position = winner)
+
         return ReduceResult(
             state.copy(
                 stage = SnapshotStage.PLAYING,
+                currentTurn = null,
                 currentTrick = emptyList(),
                 leadPosition = winner,
                 trickNumber = state.trickNumber + 1,
                 tricks = updatedTricks,
                 trickHistory = if (historyEntry != null) state.trickHistory + historyEntry else state.trickHistory,
                 seats = updatedSeats,
+                log = nextLog,
                 effects = effects,
             ),
             cues,
@@ -701,6 +764,53 @@ object TableReducer {
             }
         }
 
+        var nextLog = appendLog(state.log, "--- HAND COMPLETE ---", type = "score")
+        if (state.mode == GameMode.GYB && gybScores != null) {
+            val base = if (state.isPureSpectator) 1 else (state.myPosition ?: 1)
+            val order = (0 until 3).map { ((base - 1 + it) % 3) + 1 }
+            for (pos in order) {
+                val oldSc = state.gybScores.getOrElse(pos - 1) { 0 }
+                val newSc = gybScores.getOrElse(pos - 1) { oldSc }
+                val delta = newSc - oldSc
+                val change = if (delta >= 0) "+$delta" else "$delta"
+                val bidStr = state.bidsByPosition[pos] ?: state.seats[pos]?.bid ?: "-"
+                val won = state.seats[pos]?.tricksWon ?: 0
+                nextLog = appendLog(
+                    nextLog,
+                    "${state.ownerName(pos)}: Bid $bidStr, Won $won, $change → $newSc",
+                    type = "score",
+                    position = pos,
+                )
+            }
+        } else {
+            fun note(mult: Int, rainbows: Int): String {
+                val parts = mutableListOf<String>()
+                if (mult > 1) parts.add("${mult}x")
+                if (rainbows > 0) parts.add("rainbow +${rainbows * 10}")
+                return if (parts.isEmpty()) "" else " (${parts.joinToString(", ")})"
+            }
+            val a1 = note(state.mults.team1, state.rainbows.team1)
+            val a2 = note(state.mults.team2, state.rainbows.team2)
+            val base = if (state.isPureSpectator) 1 else (state.myPosition ?: 1)
+            val partner = Positions.partnerOf(base)
+            val opp1 = Positions.nextClockwise(base, 4)
+            val opp2 = Positions.partnerOf(opp1)
+            fun pairLine(a: Int, b: Int): String {
+                val isTeam1 = Positions.teamOf(a) == 1
+                val won = if (isTeam1) team1Tricks else team2Tricks
+                val now = if (isTeam1) score.team1 else score.team2
+                val was = if (isTeam1) state.score.team1 else state.score.team2
+                val delta = now - was
+                val change = if (delta >= 0) "+$delta" else "$delta"
+                val bA = state.bidsByPosition[a] ?: state.seats[a]?.bid ?: "-"
+                val bB = state.bidsByPosition[b] ?: state.seats[b]?.bid ?: "-"
+                val suffix = if (isTeam1) a1 else a2
+                return "${state.ownerName(a)}/${state.ownerName(b)}: Bid $bA/$bB, Won $won, $change → $now$suffix"
+            }
+            nextLog = appendLog(nextLog, pairLine(base, partner), type = "score")
+            nextLog = appendLog(nextLog, pairLine(opp1, opp2), type = "score")
+        }
+
         return ReduceResult(
             state.copy(
                 stage = SnapshotStage.HAND_RESOLVING,
@@ -709,7 +819,9 @@ object TableReducer {
                 gybScores = gybScores ?: state.gybScores,
                 gybMade = gybMade ?: state.gybMade,
                 scorecard = updatedScorecard,
+                log = nextLog,
                 bidClock = null,
+                activeHint = null,
             ),
             cues,
         )
@@ -761,7 +873,8 @@ object TableReducer {
         } else {
             state.rainbows.copy(team2 = state.rainbows.team2 + 1)
         }
-        return ReduceResult(state.copy(rainbows = rainbows, effects = effects))
+        val nextLog = appendLog(state.log, "${state.ownerName(position)} has a rainbow! (+10)", type = "rainbow", position = position)
+        return ReduceResult(state.copy(rainbows = rainbows, log = nextLog, effects = effects))
     }
 
     fun onChatMessage(
@@ -771,6 +884,7 @@ object TableReducer {
         message: String,
         isSpectator: Boolean,
         logOpen: Boolean,
+        myUsername: String? = null,
     ): ReduceResult {
         val entry = TableLogEntry(
             id = nextId(),
@@ -787,10 +901,15 @@ object TableReducer {
             message = message,
             isSpectator = isSpectator,
         )
+        val isMine = myUsername != null && username.equals(myUsername, ignoreCase = true)
         return ReduceResult(
             state.copy(
                 log = (state.log + entry).takeLast(250),
-                unreadLogCount = if (logOpen) 0 else state.unreadLogCount + 1,
+                unreadLogCount = when {
+                    logOpen -> 0
+                    isMine -> state.unreadLogCount
+                    else -> state.unreadLogCount + 1
+                },
                 chatBubbles = (state.chatBubbles.filterNot { it.position == position && it.isSpectator == isSpectator } + bubble).takeLast(6),
             )
         )
@@ -821,11 +940,12 @@ object TableReducer {
             help = help,
             tutorial = tutorial,
         )
+        // System log lines do not increment unread chat badge (only other players' chat does).
         return ReduceResult(
             state.copy(
                 seats = updatedSeats,
                 log = (state.log + entry).takeLast(250),
-                unreadLogCount = if (logOpen) 0 else state.unreadLogCount + 1,
+                unreadLogCount = if (logOpen) 0 else state.unreadLogCount,
             )
         )
     }

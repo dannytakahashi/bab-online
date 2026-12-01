@@ -77,7 +77,16 @@ object RestoreRoute {
     }
 }
 
+enum class LeaveKind {
+    SPECTATOR,
+    BOT_FINISHES,
+    ENDS_GAME,
+    ENDS_TOURNAMENT_TABLE,
+    UNSURE,
+}
+
 data class LeaveOutcome(
+    val kind: LeaveKind,
     val title: String,
     val message: String,
     val confirmLabel: String,
@@ -88,48 +97,92 @@ data class LeaveOutcome(
  * Computes exact leave/exit confirmation copy matching `iOSClient/State/Table/LeaveOutcome.swift`.
  */
 object LeaveOutcomeCalculator {
-    fun compute(table: TableState, myUsername: String?): LeaveOutcome {
+    private val ownerCanReturn = setOf("connected", "grace", "resignable", "away")
+    private val mayLeaveUnannounced = setOf("lazyBot", "resignBot")
+
+    fun compute(table: TableState, myUsername: String?, verified: Boolean = false): LeaveOutcome {
+        val isTournament = table.tournamentId != null
         if (table.isPureSpectator) {
             return LeaveOutcome(
+                kind = LeaveKind.SPECTATOR,
                 title = "Stop Watching?",
-                message = "You'll return to the main room.",
+                message = if (isTournament) "You'll return to the tournament lobby." else "You'll return to the main room.",
                 confirmLabel = "Leave",
                 isDestructive = false,
             )
         }
 
-        val otherHumansActive = table.seats.values.any { seat ->
-            seat.position != table.myPosition &&
-                !seat.isBot &&
-                !seat.isNativeBot &&
-                !seat.isGone &&
-                seat.controller == "human" &&
-                !seat.username.equals(myUsername, ignoreCase = true)
+        if (table.phase == GamePhase.ENDED) {
+            return LeaveOutcome(
+                kind = LeaveKind.SPECTATOR,
+                title = "Leave Table?",
+                message = if (isTournament) "You'll return to the tournament lobby." else "You'll return to the main room.",
+                confirmLabel = "Leave",
+                isDestructive = false,
+            )
         }
 
-        val isTournament = table.tournamentId != null
-        return when {
-            isTournament && !otherHumansActive -> LeaveOutcome(
-                title = "Exit Tournament Game?",
-                message = "You're the only human player left at this table. Leaving ends the table early and you score at most 0 for this round.",
-                confirmLabel = "Exit Game",
-                isDestructive = true,
-            )
-            isTournament -> LeaveOutcome(
-                title = "Exit Tournament Game?",
-                message = "A bot will finish your hand, and you'll score at most 0 for this round (your team's running score if below zero, otherwise 0).",
-                confirmLabel = "Exit Game",
-                isDestructive = true,
-            )
-            !otherHumansActive -> LeaveOutcome(
-                title = "Exit Game?",
-                message = "You're the only player here, so leaving ends the game.",
-                confirmLabel = "Exit Game",
-                isDestructive = true,
-            )
-            else -> LeaveOutcome(
-                title = "Exit Game?",
+        val seatCount = table.mode.seatCount
+        // A table not fully seated yet (e.g. during draw) keeps the bot message (never says "only player").
+        if (table.seats.size < seatCount) {
+            return LeaveOutcome(
+                kind = LeaveKind.BOT_FINISHES,
+                title = if (isTournament) "Exit Tournament Game?" else "Exit Game?",
                 message = "A bot will finish your hand for you.",
+                confirmLabel = "Exit Game",
+                isDestructive = true,
+            )
+        }
+
+        val otherOwners = table.seats.values.filter { seat ->
+            seat.position != table.myPosition &&
+                seat.controller != "bot" &&
+                seat.presence in ownerCanReturn &&
+                !(myUsername != null && seat.controller == "human" && seat.username.equals(myUsername, ignoreCase = true))
+        }
+
+        if (otherOwners.isEmpty()) {
+            return if (isTournament) {
+                LeaveOutcome(
+                    kind = LeaveKind.ENDS_TOURNAMENT_TABLE,
+                    title = "Exit Tournament Game?",
+                    message = "You're the only player at this table, so leaving ends its game. For this round you score your team's score so far if it's below zero, otherwise 0. You stay in the tournament.",
+                    confirmLabel = "Exit Game",
+                    isDestructive = true,
+                )
+            } else {
+                LeaveOutcome(
+                    kind = LeaveKind.ENDS_GAME,
+                    title = "Exit Game?",
+                    message = "You're the only player here, so leaving ends the game.",
+                    confirmLabel = "Exit Game",
+                    isDestructive = true,
+                )
+            }
+        }
+
+        val definitelyPresent = verified || otherOwners.any { it.controller !in mayLeaveUnannounced }
+        return if (definitelyPresent) {
+            LeaveOutcome(
+                kind = LeaveKind.BOT_FINISHES,
+                title = if (isTournament) "Exit Tournament Game?" else "Exit Game?",
+                message = "A bot will finish your hand for you.",
+                confirmLabel = "Exit Game",
+                isDestructive = true,
+            )
+        } else if (isTournament) {
+            LeaveOutcome(
+                kind = LeaveKind.UNSURE,
+                title = "Exit Tournament Game?",
+                message = "A bot will finish your hand for you, unless everyone else at this table has left too: then leaving ends its game, and for this round you score your team's score so far if it's below zero, otherwise 0. You stay in the tournament.",
+                confirmLabel = "Exit Game",
+                isDestructive = true,
+            )
+        } else {
+            LeaveOutcome(
+                kind = LeaveKind.UNSURE,
+                title = "Exit Game?",
+                message = "A bot will finish your hand for you, unless everyone else has left too: then leaving ends the game.",
                 confirmLabel = "Exit Game",
                 isDestructive = true,
             )

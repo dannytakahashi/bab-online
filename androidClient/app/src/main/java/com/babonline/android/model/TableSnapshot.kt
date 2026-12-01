@@ -143,7 +143,7 @@ data class SnapshotSeat(
 
 @Serializable
 data class SnapshotEntrant(
-    val username: String,
+    val username: String? = null,
     val isBot: Boolean = false,
     val presence: String = "connected",
     val hasDrawn: Boolean = false,
@@ -152,7 +152,7 @@ data class SnapshotEntrant(
 @Serializable
 data class SnapshotDrawEntry(
     val drawOrder: Int,
-    val username: String,
+    val username: String? = null,
     val isBot: Boolean = false,
     val card: Card,
     val position: Int? = null,

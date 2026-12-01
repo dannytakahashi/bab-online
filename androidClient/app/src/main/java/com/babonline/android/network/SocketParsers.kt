@@ -238,45 +238,85 @@ object SocketParsers {
         }
     }
 
+    private fun optDoubleOrZero(obj: JSONObject, key: String): Double {
+        if (!obj.has(key) || obj.isNull(key)) return 0.0
+        val raw = obj.opt(key)
+        if (raw is Boolean) return 0.0
+        val d = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.toDoubleOrNull()
+            else -> null
+        }
+        return if (d != null && d.isFinite()) d else 0.0
+    }
+
+    private fun optNullableDouble(obj: JSONObject, key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val raw = obj.opt(key)
+        if (raw is Boolean) return null
+        val d = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.toDoubleOrNull()
+            else -> null
+        }
+        return if (d != null && d.isFinite()) d else null
+    }
+
+    private fun optStringList(obj: JSONObject, key: String): List<String> {
+        val arr = obj.optJSONArray(key) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            if (arr.isNull(i)) null else arr.optString(i, "").takeIf { it.isNotEmpty() }
+        }
+    }
+
+    private fun formatNumber(n: Double): String =
+        if (n == kotlin.math.round(n) && kotlin.math.abs(n) < 1e15) n.toLong().toString() else n.toString()
+
+    fun parseLeaderboardResponse(payload: JSONObject): List<LeaderboardRow>? {
+        if (!payload.optBoolean("success", false)) return null
+        val arr = payload.optJSONArray("leaderboard") ?: return null
+        val avatarUrls = payload.optJSONObject("avatarUrls")
+        return (0 until arr.length()).mapNotNull { i ->
+            val r = arr.optJSONObject(i) ?: return@mapNotNull null
+            val uname = r.optString("username", "")
+            if (uname.isEmpty()) return@mapNotNull null
+            val isPop = r.optBoolean("isPopulation", false)
+            LeaderboardRow(
+                username = uname,
+                isPopulation = isPop,
+                stockPic = if (isPop) null else (r.opt("profilePic") as? Number)?.toInt() ?: 1,
+                avatarUrl = if (isPop) null else avatarUrls?.optString(uname, "")?.takeIf { it.isNotEmpty() },
+                gamesPlayed = kotlin.math.round(optDoubleOrZero(r, "gamesPlayed")).toInt(),
+                winRate = optDoubleOrZero(r, "winRate"),
+                pointsPerGame = optDoubleOrZero(r, "pointsPerGame"),
+                bidsPerGame = optDoubleOrZero(r, "bidsPerGame"),
+                tricksPerBid = optDoubleOrZero(r, "tricksPerBid"),
+                setRate = optDoubleOrZero(r, "setRate"),
+                drag = optDoubleOrZero(r, "drag"),
+                faultsPerGame = optDoubleOrZero(r, "faultsPerGame"),
+                avgHsi = optDoubleOrZero(r, "avgHSI"),
+            )
+        }
+    }
+
     fun parseProfileData(payload: JSONObject): PlayerProfileData? {
         val prof = payload.optJSONObject("profile") ?: return null
+        val uname = prof.optString("username", "")
+        if (uname.isEmpty()) return null
         val statsObj = prof.optJSONObject("stats") ?: JSONObject()
-        val rawMap = linkedMapOf<String, String>()
-        val keys = statsObj.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val v = statsObj.opt(k)
-            if (v != null && v != JSONObject.NULL) rawMap[k] = v.toString()
-        }
-
-        val gamesPlayed = statsObj.optInt("gamesPlayed", statsObj.optInt("games", 0))
-        val gamesWon = statsObj.optInt("gamesWon", statsObj.optInt("wins", 0))
-        val winRate = statsObj.optDouble("winRate", if (gamesPlayed > 0) (gamesWon * 100.0 / gamesPlayed) else 0.0)
-        val totalScore = statsObj.optInt("totalScore", 0)
-        val avgScore = statsObj.optDouble("avgScore", if (gamesPlayed > 0) totalScore.toDouble() / gamesPlayed else 0.0)
-        val bidsMade = statsObj.optInt("bidsMade", statsObj.optInt("successfulBids", 0))
-        val bidsAttempted = statsObj.optInt("bidsAttempted", statsObj.optInt("totalHands", 0))
-        val bidRate = statsObj.optDouble("bidSuccessRate", if (bidsAttempted > 0) bidsMade * 100.0 / bidsAttempted else 0.0)
 
         val stats = PlayerStatsSummary(
-            gamesPlayed = gamesPlayed,
-            gamesWon = gamesWon,
-            winRate = winRate,
-            totalScore = totalScore,
-            avgScore = avgScore,
-            totalBids = statsObj.optInt("totalBids", 0),
-            totalTricks = statsObj.optInt("totalTricks", 0),
-            bidsMade = bidsMade,
-            bidsAttempted = bidsAttempted,
-            bidSuccessRate = bidRate,
-            setsCaused = statsObj.optInt("setsCaused", 0),
-            setsSuffered = statsObj.optInt("setsSuffered", statsObj.optInt("timesSet", 0)),
-            avgHsi = statsObj.optDouble("avgHSI", statsObj.optDouble("averageHSI", 0.0)),
-            bagsPerGame = statsObj.optDouble("bagsPerGame", statsObj.optDouble("avgBags", 0.0)),
-            rainbows = statsObj.optInt("rainbows", 0),
-            boresMade = statsObj.optInt("boresMade", 0),
-            boresAttempted = statsObj.optInt("boresAttempted", 0),
-            rawFields = rawMap,
+            gamesPlayed = optDoubleOrZero(statsObj, "gamesPlayed"),
+            wins = optDoubleOrZero(statsObj, "wins"),
+            losses = optDoubleOrZero(statsObj, "losses"),
+            totalPoints = optDoubleOrZero(statsObj, "totalPoints"),
+            totalTricksBid = optDoubleOrZero(statsObj, "totalTricksBid"),
+            totalTricksTaken = optDoubleOrZero(statsObj, "totalTricksTaken"),
+            totalHands = optDoubleOrZero(statsObj, "totalHands"),
+            totalSets = optDoubleOrZero(statsObj, "totalSets"),
+            totalSetPoints = optDoubleOrZero(statsObj, "totalSetPoints"),
+            totalFaults = optDoubleOrZero(statsObj, "totalFaults"),
+            totalHSI = optDoubleOrZero(statsObj, "totalHSI"),
         )
 
         val tournObj = prof.optJSONObject("tournaments")
@@ -286,23 +326,25 @@ object SocketParsers {
             val recent = if (recentArr != null) {
                 (0 until recentArr.length()).mapNotNull { i ->
                     val r = recentArr.optJSONObject(i) ?: return@mapNotNull null
+                    val placeVal = optNullableDouble(r, "place")?.toInt()?.takeIf { it >= 1 }
                     TournamentRecentResult(
-                        tournamentId = r.optString("tournamentId", ""),
+                        id = r.optString("id", r.optString("tournamentId", i.toString())),
                         name = r.optString("name", "Tournament"),
-                        rank = r.optInt("rank", 0),
-                        playerCount = r.optInt("playerCount", 0),
-                        totalScore = r.optInt("totalScore", 0),
+                        completedAt = r.optString("completedAt", "").takeIf { it.isNotEmpty() && !r.isNull("completedAt") },
+                        totalRounds = optDoubleOrZero(r, "totalRounds").toInt().coerceAtLeast(0),
+                        players = optDoubleOrZero(r, "players").toInt().coerceAtLeast(0),
+                        place = placeVal,
                         won = r.optBoolean("won", false),
-                        wonCut = r.optBoolean("wonCut", false),
-                        date = r.optString("completedAt", r.optString("date", "")).takeIf { it.isNotEmpty() },
+                        winners = optStringList(r, "winners"),
+                        cutWinner = r.optString("cutWinner", "").takeIf { it.isNotEmpty() && !r.isNull("cutWinner") },
                     )
-                }
+                }.take(5)
             } else emptyList()
             ProfileTournaments(
-                played = tournObj?.optInt("played", 0) ?: 0,
-                won = tournObj?.optInt("won", 0) ?: 0,
-                cutWins = cutObj?.optInt("wins", 0) ?: 0,
-                cutPlayed = cutObj?.optInt("played", 0) ?: 0,
+                played = optDoubleOrZero(tournObj ?: JSONObject(), "played").toInt().coerceAtLeast(0),
+                won = optDoubleOrZero(tournObj ?: JSONObject(), "won").toInt().coerceAtLeast(0),
+                cutWins = optDoubleOrZero(cutObj ?: JSONObject(), "wins").toInt().coerceAtLeast(0),
+                cutPlayed = optDoubleOrZero(cutObj ?: JSONObject(), "played").toInt().coerceAtLeast(0),
                 recent = recent,
             )
         } else null
@@ -311,13 +353,101 @@ object SocketParsers {
         val stockPic = (picVal as? Number)?.toInt()
 
         return PlayerProfileData(
-            username = prof.optString("username", ""),
+            username = uname,
             stockPic = stockPic,
             avatarUrl = payload.optString("avatarUrl", "").takeIf { it.isNotEmpty() },
             stats = stats,
             tournaments = tournaments,
             badges = parseBadges(payload.optJSONArray("badges")),
             scope = StatsScope.fromWire(payload.optString("scope", "human")),
+        )
+    }
+
+    fun parseCutWireState(cutObj: JSONObject, nowElapsedMs: Long = android.os.SystemClock.elapsedRealtime()): CutForABuckState {
+        val stage = CutStage.fromWire(cutObj.optString("stage", "gather"))
+        val inMs = if (cutObj.has("inMs") && !cutObj.isNull("inMs")) cutObj.optLong("inMs", -1L).takeIf { it >= 0L } else null
+        val endsAt = inMs?.let { nowElapsedMs + it }
+        val candidates = optStringList(cutObj, "candidates")
+        val participants = optStringList(cutObj, "participants")
+        val alive = optStringList(cutObj, "alive")
+
+        val elimRounds = mutableMapOf<String, Int>()
+        val leftSet = mutableSetOf<String>()
+        val outArr = cutObj.optJSONArray("out")
+        if (outArr != null) {
+            for (i in 0 until outArr.length()) {
+                val o = outArr.optJSONObject(i) ?: continue
+                val u = o.optString("username", "")
+                if (u.isEmpty()) continue
+                elimRounds[u] = o.optInt("round", 0)
+                if (o.optBoolean("left", false)) leftSet.add(u)
+            }
+        }
+
+        val tableHistory = mutableMapOf<String, List<Card>>()
+        val tableArr = cutObj.optJSONArray("table")
+        if (tableArr != null) {
+            for (i in 0 until tableArr.length()) {
+                val t = tableArr.optJSONObject(i) ?: continue
+                val u = t.optString("username", "")
+                if (u.isEmpty()) continue
+                val cardsArr = t.optJSONArray("cards") ?: continue
+                val cards = (0 until cardsArr.length()).mapNotNull { j -> parseCard(cardsArr.optJSONObject(j)) }
+                tableHistory[u] = cards
+            }
+        }
+
+        val drawnSlots = mutableMapOf<String, Int>()
+        val autoDrawn = mutableSetOf<String>()
+        if (stage == CutStage.DRAWING) {
+            // Wire format is an array [{username, slot, auto?}] (server/game/cutForABuck.js drawnSlots()).
+            val drawnArr = cutObj.optJSONArray("drawn")
+            if (drawnArr != null) {
+                for (i in 0 until drawnArr.length()) {
+                    val d = drawnArr.optJSONObject(i) ?: continue
+                    val u = d.optString("username", "")
+                    if (u.isEmpty()) continue
+                    drawnSlots[u] = d.optInt("slot", 0)
+                    if (d.optBoolean("auto", false)) autoDrawn.add(u)
+                }
+            }
+        }
+
+        val lastRevealObj = cutObj.optJSONObject("lastReveal")
+        val revealedDraws = lastRevealObj?.optJSONArray("draws")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                val card = parseCard(d.optJSONObject("card")) ?: return@mapNotNull null
+                CutDrawReveal(d.optString("username", ""), d.optInt("slot", 0), card)
+            }
+        } ?: emptyList()
+        val elimThisRound = lastRevealObj?.let { optStringList(it, "eliminated").toSet() } ?: emptySet()
+        val redraw = lastRevealObj?.optBoolean("redraw", false) ?: false
+
+        val winner = cutObj.optString("winner", "").takeIf { it.isNotEmpty() && !cutObj.isNull("winner") }
+        val finalStage = if (winner != null) CutStage.WINNER else stage
+        val people = if (participants.isNotEmpty()) participants.size else candidates.size
+        val defaultDeck = 54 * maxOf(1, (people + 53) / 54)
+
+        return CutForABuckState(
+            active = true,
+            stage = finalStage,
+            round = cutObj.optInt("round", 0),
+            candidates = candidates,
+            participants = participants,
+            alive = alive,
+            eliminatedRounds = elimRounds,
+            leftPlayers = leftSet,
+            deckCount = cutObj.optInt("deckCount", defaultDeck),
+            drawnSlotsByUser = drawnSlots,
+            autoDrawnUsers = autoDrawn,
+            revealedDraws = revealedDraws,
+            historyByUser = tableHistory,
+            eliminatedThisRound = elimThisRound,
+            redraw = redraw,
+            winner = winner,
+            startsAtElapsedMs = if (finalStage == CutStage.GATHER) endsAt else null,
+            closesAtElapsedMs = if (finalStage == CutStage.DRAWING || finalStage == CutStage.REVEAL) endsAt else null,
         )
     }
 
@@ -334,33 +464,13 @@ object SocketParsers {
         val cutResult = payload.optJSONObject("cutForABuck")?.let { c ->
             CutResult(
                 winner = c.optString("winner", ""),
-                participants = c.optJSONArray("participants")?.let { a -> (0 until a.length()).map { a.optString(it, "") } } ?: emptyList(),
+                participants = optStringList(c, "participants"),
                 rounds = c.optInt("rounds", 0),
             )
         } ?: existing.cutResult
 
         val cutObj = payload.optJSONObject("cut")
-        val cutState = if (cutObj != null) {
-            val participants = cutObj.optJSONArray("participants")?.let { a -> (0 until a.length()).map { a.optString(it, "") } } ?: emptyList()
-            val alive = cutObj.optJSONArray("alive")?.let { a -> (0 until a.length()).map { a.optString(it, "") } } ?: participants
-            val drawnSlots = mutableMapOf<String, Int>()
-            val drawnObj = cutObj.optJSONObject("drawn")
-            if (drawnObj != null) {
-                val it = drawnObj.keys()
-                while (it.hasNext()) {
-                    val u = it.next()
-                    drawnSlots[u] = drawnObj.optInt(u, 0)
-                }
-            }
-            existing.cut.copy(
-                active = true,
-                round = cutObj.optInt("round", 1),
-                participants = participants,
-                alive = alive,
-                deckCount = cutObj.optInt("deckCount", 54),
-                drawnSlotsByUser = drawnSlots,
-            )
-        } else existing.cut
+        val cutState = if (cutObj != null) parseCutWireState(cutObj) else existing.cut
 
         return existing.copy(
             tournamentId = payload.optString("tournamentId", existing.tournamentId ?: ""),
@@ -473,48 +583,84 @@ object SocketParsers {
     }
 
     fun parseRecordsResponse(payload: JSONObject): List<PeriodRecords> {
-        val recordsObj = payload.optJSONObject("records") ?: return emptyList()
+        val recordsObj = payload.optJSONObject("records") ?: JSONObject()
         val periodGames = payload.optJSONObject("periodGames")
+        val totalGames = optNullableDouble(payload, "totalGames")?.toInt()?.coerceAtLeast(0)
         val periods = listOf(
             "allTime" to "All Time",
             "thisYear" to "This Year",
             "thisMonth" to "This Month",
         )
         return periods.map { (key, title) ->
-            val pObj = recordsObj.optJSONObject(key) ?: JSONObject()
-            val gamesCount = periodGames?.optInt(key, payload.optInt("totalGames", 0)) ?: payload.optInt("totalGames", 0)
+            val pObj = recordsObj.optJSONObject(key)
+            val gamesCount = periodGames?.let { optNullableDouble(it, key)?.toInt()?.coerceAtLeast(0) }
+                ?: if (key == "allTime") (totalGames ?: 0) else 0
             val entries = mutableListOf<RecordEntry>()
             val superlatives = mutableListOf<RecordEntry>()
 
-            fun addRecord(field: String, label: String, tone: String) {
-                val item = pObj.optJSONObject(field) ?: return
-                val valStr = item.opt("value")?.takeIf { it != JSONObject.NULL }?.toString()
-                    ?: item.opt("score")?.takeIf { it != JSONObject.NULL }?.toString()
-                    ?: return
-                val holder = item.optString("username", item.optString("player", item.optString("players", "—")))
-                val detail = item.optString("detail", "").takeIf { it.isNotEmpty() }
-                entries.add(RecordEntry(label = label, value = valStr, holder = holder, detail = detail, tone = tone))
-            }
-
-            addRecord("highestScore", "Highest Score", "success")
-            addRecord("lowestScore", "Lowest Score", "danger")
-            addRecord("biggestWin", "Biggest Win", "warning")
-            addRecord("mostBags", "Most Bags", "warning")
-            addRecord("leastBags", "Least Bags", "success")
-
-            val supArr = pObj.optJSONArray("superlatives")
-            if (supArr != null) {
-                for (i in 0 until supArr.length()) {
-                    val s = supArr.optJSONObject(i) ?: continue
-                    superlatives.add(
+            if (pObj != null) {
+                fun addTeamRecord(field: String, valueKey: String, unit: String, label: String, tone: String) {
+                    val item = pObj.optJSONObject(field) ?: return
+                    val num = optNullableDouble(item, valueKey) ?: return
+                    val players = optStringList(item, "players")
+                    val holder = if (players.isNotEmpty()) players.joinToString(" & ") else "—"
+                    entries.add(
                         RecordEntry(
-                            label = s.optString("title", s.optString("label", "")),
-                            value = s.optString("value", s.optString("stat", "")),
-                            holder = s.optString("username", s.optString("winner", "—")),
-                            detail = s.optString("detail", s.optString("subtitle", "")).takeIf { it.isNotEmpty() },
-                            tone = "gold",
+                            label = label,
+                            value = "${formatNumber(num)} $unit",
+                            holder = holder,
+                            tone = tone,
                         )
                     )
+                }
+
+                addTeamRecord("highestScore", "score", "pts", "Highest Score", "success")
+                addTeamRecord("lowestScore", "score", "pts", "Lowest Score", "danger")
+
+                pObj.optJSONObject("biggestWin")?.let { win ->
+                    val margin = optNullableDouble(win, "margin")
+                    if (margin != null) {
+                        val wScore = optDoubleOrZero(win, "winnerScore")
+                        val lScore = optDoubleOrZero(win, "loserScore")
+                        val wPlayers = optStringList(win, "winnerPlayers").joinToString(" & ").ifEmpty { "—" }
+                        val lPlayers = optStringList(win, "loserPlayers").joinToString(" & ").ifEmpty { "—" }
+                        entries.add(
+                            RecordEntry(
+                                label = "Biggest Win",
+                                value = "${formatNumber(margin)} pt margin",
+                                holder = "${formatNumber(wScore)} - ${formatNumber(lScore)}",
+                                detail = "W: $wPlayers",
+                                extraLines = listOf("L: $lPlayers"),
+                                tone = "warning",
+                            )
+                        )
+                    }
+                }
+
+                addTeamRecord("mostBags", "bags", "bags", "Most Bags", "neutral")
+                addTeamRecord("leastBags", "bags", "bags", "Least Bags", "neutral")
+
+                val supArr = pObj.optJSONArray("superlatives")
+                if (supArr != null) {
+                    val seenIds = mutableSetOf<String>()
+                    for (i in 0 until supArr.length()) {
+                        val s = supArr.optJSONObject(i) ?: continue
+                        val sTitle = s.optString("title", "").takeIf { it.isNotEmpty() } ?: continue
+                        val names = optStringList(s, "names")
+                        if (names.isEmpty()) continue
+                        val id = s.optString("id", "").ifEmpty { sTitle }
+                        if (!seenIds.add(id)) continue
+                        val detail = s.optString("detail", "").takeIf { it.isNotEmpty() }
+                        superlatives.add(
+                            RecordEntry(
+                                label = sTitle,
+                                value = "",
+                                holder = names.joinToString(", "),
+                                detail = detail,
+                                tone = "gold",
+                            )
+                        )
+                    }
                 }
             }
 

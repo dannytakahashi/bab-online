@@ -6,7 +6,9 @@ package com.babonline.android.store
  * - First sequenced event or seq == lastSeq + 1 applies immediately and advances lastSeq.
  * - seq <= lastSeq is dropped (duplicate/stale).
  * - seq > lastSeq + 1 buffers the event and requests a single debounced snapshot resync.
- * - On snapshot apply, sets lastSeq = snapshot.seq and replays buffered events with seq > snapshot.seq in catch-up mode.
+ * - On snapshot apply, sets lastSeq = snapshot.seq and returns buffered events with seq > snapshot.seq sorted ascending.
+ * - On snapshot failure flush, returns buffered events with seq > lastSeq WITHOUT pre-advancing lastSeq;
+ *   each event is applied in order via [acceptFlushed], advancing lastSeq one event at a time.
  */
 data class SequencedEnvelope<T>(
     val eventName: String,
@@ -75,6 +77,8 @@ class SeqGate<T> {
 
     /**
      * Fallback flush if `requestSnapshot` returns `not_in_game` or errors/times out.
+     * Returns buffered envelopes sorted ascending without pre-bumping [lastSeq];
+     * callers advance [lastSeq] one event at a time via [acceptFlushed].
      */
     fun flushBufferedOnFailure(): List<SequencedEnvelope<T>> {
         inFlightResyncId = null
@@ -84,7 +88,18 @@ class SeqGate<T> {
             .filter { (it.seq ?: Int.MAX_VALUE) > floor }
             .sortedBy { it.seq ?: Int.MAX_VALUE }
         buffered.clear()
-        replayable.lastOrNull()?.seq?.let { lastSeq = it }
         return replayable
+    }
+
+    /**
+     * Accepts one event from [flushBufferedOnFailure], skipping duplicates (`seq <= lastSeq`)
+     * and advancing [lastSeq] one event at a time as each is applied.
+     */
+    fun acceptFlushed(envelope: SequencedEnvelope<T>): Boolean {
+        val seq = envelope.seq ?: return true
+        val current = lastSeq
+        if (current != null && seq <= current) return false
+        lastSeq = seq
+        return true
     }
 }

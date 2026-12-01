@@ -1,5 +1,10 @@
 package com.babonline.android.model
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 enum class StatsScope(val wire: String, val label: String) {
     HUMAN("human", "Humans"),
     BOTS("bots", "Bots"),
@@ -17,16 +22,57 @@ data class EarnedBadge(
     val earnedAt: String? = null,
 )
 
+/**
+ * Matches `server/game/tournamentRecord.js` `recentResult` and iOS `TournamentHistory.Result`.
+ */
 data class TournamentRecentResult(
-    val tournamentId: String = "",
+    val id: String = "",
     val name: String = "",
-    val rank: Int = 0,
-    val playerCount: Int = 0,
-    val totalScore: Int = 0,
+    val completedAt: String? = null,
+    val totalRounds: Int = 0,
+    val players: Int = 0,
+    val place: Int? = null,
     val won: Boolean = false,
-    val wonCut: Boolean = false,
-    val date: String? = null,
-)
+    val winners: List<String> = emptyList(),
+    val cutWinner: String? = null,
+) {
+    fun resultLabel(): String = when {
+        won -> if (winners.size > 1) "Won (tied)" else "Won"
+        place != null -> ordinal(place) + if (players > 0) " of $players" else ""
+        else -> "Finished"
+    }
+
+    fun metaLine(locale: Locale = Locale.getDefault(), zoneId: ZoneId = ZoneId.systemDefault()): String {
+        val parts = mutableListOf<String>()
+        completedAt?.let { iso ->
+            runCatching {
+                val inst = Instant.parse(iso)
+                DateTimeFormatter.ofPattern("MMM d, yyyy", locale).withZone(zoneId).format(inst)
+            }.getOrNull()?.let { parts.add(it) }
+        }
+        if (players > 0) parts.add("$players players")
+        if (totalRounds > 0) parts.add(if (totalRounds == 1) "1 round" else "$totalRounds rounds")
+        return parts.joinToString(" · ")
+    }
+
+    fun cutLine(username: String): String? {
+        val w = cutWinner?.takeIf { it.isNotEmpty() } ?: return null
+        return if (w.equals(username, ignoreCase = true)) "Won cut for a buck" else "Cut for a buck: $w"
+    }
+
+    companion object {
+        fun ordinal(k: Int): String {
+            val tens = k % 100
+            if (tens in 11..13) return "${k}th"
+            return when (k % 10) {
+                1 -> "${k}st"
+                2 -> "${k}nd"
+                3 -> "${k}rd"
+                else -> "${k}th"
+            }
+        }
+    }
+}
 
 data class ProfileTournaments(
     val played: Int = 0,
@@ -34,28 +80,59 @@ data class ProfileTournaments(
     val cutWins: Int = 0,
     val cutPlayed: Int = 0,
     val recent: List<TournamentRecentResult> = emptyList(),
+) {
+    val isEmpty: Boolean get() = played == 0 && cutPlayed == 0
+    val cutStat: String? get() = if (cutPlayed > 0) "$cutWins of $cutPlayed" else null
+}
+
+data class ProfileStatCell(
+    val id: String,
+    val label: String,
+    val value: String,
+    val spokenLabel: String,
 )
 
+/**
+ * Exact stored profile totals from `server/socket/profileHandlers.js` and iOS `PlayerProfile.swift`.
+ */
 data class PlayerStatsSummary(
-    val gamesPlayed: Int = 0,
-    val gamesWon: Int = 0,
-    val winRate: Double = 0.0,
-    val totalScore: Int = 0,
-    val avgScore: Double = 0.0,
-    val totalBids: Int = 0,
-    val totalTricks: Int = 0,
-    val bidsMade: Int = 0,
-    val bidsAttempted: Int = 0,
-    val bidSuccessRate: Double = 0.0,
-    val setsCaused: Int = 0,
-    val setsSuffered: Int = 0,
-    val avgHsi: Double = 0.0,
-    val bagsPerGame: Double = 0.0,
-    val rainbows: Int = 0,
-    val boresMade: Int = 0,
-    val boresAttempted: Int = 0,
-    val rawFields: Map<String, String> = emptyMap(),
-)
+    val gamesPlayed: Double = 0.0,
+    val wins: Double = 0.0,
+    val losses: Double = 0.0,
+    val totalPoints: Double = 0.0,
+    val totalTricksBid: Double = 0.0,
+    val totalTricksTaken: Double = 0.0,
+    val totalHands: Double = 0.0,
+    val totalSets: Double = 0.0,
+    val totalSetPoints: Double = 0.0,
+    val totalFaults: Double = 0.0,
+    val totalHSI: Double = 0.0,
+) {
+    val cells: List<ProfileStatCell>
+        get() {
+            fun fixed(v: Double, digits: Int) = "%.${digits}f".format(Locale.US, v)
+            fun count(v: Double) = Math.round(v).toString()
+            fun per(total: Double, digits: Int = 1) = if (gamesPlayed > 0) fixed(total / gamesPlayed, digits) else "0"
+            val winRate = if (gamesPlayed > 0) fixed(wins / gamesPlayed * 100.0, 1) + "%" else "0%"
+            val tricksPerBid = if (totalTricksBid > 0) fixed(totalTricksTaken / totalTricksBid, 2) else "0"
+            val setRate = if (totalHands > 0) fixed(totalSets / totalHands * 100.0, 1) + "%" else "0%"
+            val hsi = if (totalHands > 0) fixed(totalHSI / totalHands, 1) else "0"
+            return listOf(
+                ProfileStatCell("gamesPlayed", "Games Played", count(gamesPlayed), "Games played"),
+                ProfileStatCell("wins", "Wins", count(wins), "Wins"),
+                ProfileStatCell("losses", "Losses", count(losses), "Losses"),
+                ProfileStatCell("winRate", "Win Rate", winRate, "Win rate"),
+                ProfileStatCell("pointsPerGame", "Points/Game", per(totalPoints), "Points per game"),
+                ProfileStatCell("bidsPerGame", "Bids/Game", per(totalTricksBid), "Bids per game"),
+                ProfileStatCell("tricksPerGame", "Tricks/Game", per(totalTricksTaken), "Tricks per game"),
+                ProfileStatCell("tricksPerBid", "Tricks/Bid", tricksPerBid, "Tricks per bid"),
+                ProfileStatCell("setRate", "Set Rate", setRate, "Set rate"),
+                ProfileStatCell("drag", "Drag", per(totalSetPoints), "Drag"),
+                ProfileStatCell("faultsPerGame", "Faults/Game", per(totalFaults, 2), "Faults per game"),
+                ProfileStatCell("hsi", "HSI", hsi, "Hand strength index"),
+            )
+        }
+}
 
 data class PlayerProfileData(
     val username: String,
@@ -67,28 +144,95 @@ data class PlayerProfileData(
     val scope: StatsScope = StatsScope.HUMAN,
 )
 
+enum class LeaderboardColumn(
+    val key: String,
+    val title: String,
+    val defaultAscending: Boolean,
+) {
+    GAMES_PLAYED("gamesPlayed", "Games", false),
+    WIN_RATE("winRate", "Win %", false),
+    POINTS_PER_GAME("pointsPerGame", "Pts/Game", false),
+    BIDS_PER_GAME("bidsPerGame", "Bids/Game", false),
+    TRICKS_PER_BID("tricksPerBid", "Tricks/Bid", true),
+    SET_RATE("setRate", "Set %", true),
+    DRAG("drag", "Drag", true),
+    AVG_HSI("avgHSI", "HSI", false);
+
+    fun value(row: LeaderboardRow): Double = when (this) {
+        GAMES_PLAYED -> row.gamesPlayed.toDouble()
+        WIN_RATE -> row.winRate
+        POINTS_PER_GAME -> row.pointsPerGame
+        BIDS_PER_GAME -> row.bidsPerGame
+        TRICKS_PER_BID -> row.tricksPerBid
+        SET_RATE -> row.setRate
+        DRAG -> row.drag
+        AVG_HSI -> row.avgHsi
+    }
+
+    fun format(row: LeaderboardRow): String = when (this) {
+        GAMES_PLAYED -> "${row.gamesPlayed}"
+        WIN_RATE, SET_RATE -> "%.1f%%".format(Locale.US, value(row))
+        TRICKS_PER_BID -> "%.2f".format(Locale.US, value(row))
+        else -> "%.1f".format(Locale.US, value(row))
+    }
+}
+
+/**
+ * Exact wire fields from `server/socket/profileHandlers.js` `fillLeaderboard` and iOS `LeaderboardEntry.swift`.
+ */
 data class LeaderboardRow(
-    val rank: Int,
     val username: String,
     val isPopulation: Boolean = false,
     val stockPic: Int? = null,
     val avatarUrl: String? = null,
     val gamesPlayed: Int = 0,
-    val wins: Int = 0,
     val winRate: Double = 0.0,
-    val avgScore: Double = 0.0,
-    val bidMakeRate: Double = 0.0,
+    val pointsPerGame: Double = 0.0,
+    val bidsPerGame: Double = 0.0,
+    val tricksPerBid: Double = 0.0,
+    val setRate: Double = 0.0,
+    val drag: Double = 0.0,
+    val faultsPerGame: Double = 0.0,
     val avgHsi: Double = 0.0,
-    val setsCaused: Double = 0.0,
-    val bagsPerGame: Double = 0.0,
-    val boreRate: Double = 0.0,
-)
+) {
+    companion object {
+        /**
+         * Stable sort matching iOS `LeaderboardSort.sorted`, keeping Population in sorted position
+         * and assigning 1-based ranks strictly to non-Population rows.
+         */
+        fun sortAndRank(
+            rows: List<LeaderboardRow>,
+            column: LeaderboardColumn,
+            ascending: Boolean,
+        ): List<Pair<Int?, LeaderboardRow>> {
+            val ordered = rows.withIndex().sortedWith { a, b ->
+                val x = column.value(a.value)
+                val y = column.value(b.value)
+                if (x != y) {
+                    if (ascending) x.compareTo(y) else y.compareTo(x)
+                } else {
+                    a.index.compareTo(b.index)
+                }
+            }.map { it.value }
+
+            var rankCounter = 0
+            return ordered.map { row ->
+                if (row.isPopulation) null to row
+                else {
+                    rankCounter += 1
+                    rankCounter to row
+                }
+            }
+        }
+    }
+}
 
 data class RecordEntry(
     val label: String,
     val value: String,
     val holder: String,
     val detail: String? = null,
+    val extraLines: List<String> = emptyList(),
     val tone: String = "neutral", // success, danger, warning, gold, neutral
 )
 

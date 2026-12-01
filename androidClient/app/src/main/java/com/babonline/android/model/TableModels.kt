@@ -30,7 +30,8 @@ data class SeatInfo(
     val askedHelp: Boolean = false,
     val hsi: Double? = null,
 ) {
-    val isDisconnected: Boolean get() = presence == "grace" || presence == "resignable" || presence == "away"
+    val ownerName: String get() = ownerUsername?.takeIf { it.isNotEmpty() } ?: username
+    val isDisconnected: Boolean get() = controller == "human" && (presence == "grace" || presence == "resignable")
     val isGone: Boolean get() = presence == "gone" || presence == "none"
     val isHumanSeat: Boolean get() = controller != "bot" && !isNativeBot && ownerUsername != null
 }
@@ -228,10 +229,32 @@ data class TableState(
     val effectiveViewerPosition: Int get() = myPosition ?: shoulderPosition ?: 1
     val displayedHand: List<Card>
         get() = if (isPureSpectator && shoulderPosition != null) shoulderHand else hand
+    val provisionalPlayCard: Card?
+        get() {
+            val p = pending ?: return null
+            if (p.action != "play" || p.card == null) return null
+            val pos = myPosition ?: return null
+            if (currentTrick.any { it.position == pos }) return null
+            return p.card
+        }
+    val displayedHandForRender: List<Card>
+        get() {
+            val prov = provisionalPlayCard ?: return displayedHand
+            return if (isPureSpectator) displayedHand else displayedHand.filterNot { it == prov }
+        }
     val myTurnToBid: Boolean
-        get() = !isPureSpectator && !isLazy && phase == GamePhase.BIDDING && myPosition != null && currentTurn == myPosition
+        get() = !isPureSpectator && !isLazy && phase == GamePhase.BIDDING && myPosition != null && currentTurn == myPosition && pending == null
     val myTurnToPlay: Boolean
-        get() = !isPureSpectator && !isLazy && phase == GamePhase.PLAYING && myPosition != null && currentTurn == myPosition && pending == null
+        get() = !isPureSpectator &&
+            !isLazy &&
+            phase == GamePhase.PLAYING &&
+            stage == SnapshotStage.PLAYING &&
+            myPosition != null &&
+            currentTurn == myPosition &&
+            pending == null &&
+            currentTrick.none { it.position == myPosition }
     val hasNativeBot: Boolean
         get() = seats.values.any { it.isNativeBot || it.controller == "bot" }
+
+    fun ownerName(position: Int): String = seats[position]?.ownerName ?: "P$position"
 }

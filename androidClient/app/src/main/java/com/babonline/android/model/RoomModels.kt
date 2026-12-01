@@ -148,16 +148,30 @@ data class CutResult(
     val rounds: Int = 0,
 )
 
+enum class CutStage(val wire: String) {
+    GATHER("gather"),
+    DRAWING("drawing"),
+    REVEAL("reveal"),
+    WINNER("winner");
+
+    companion object {
+        fun fromWire(raw: String?): CutStage = entries.firstOrNull { it.wire == raw } ?: GATHER
+    }
+}
+
 data class CutForABuckState(
     val active: Boolean = false,
+    val stage: CutStage = CutStage.GATHER,
     val round: Int = 0,
     val candidates: List<String> = emptyList(),
     val participants: List<String> = emptyList(),
     val alive: List<String> = emptyList(),
     val eliminatedRounds: Map<String, Int> = emptyMap(),
+    val leftPlayers: Set<String> = emptySet(),
     val deckCount: Int = 54,
     val reshuffled: Boolean = false,
     val drawnSlotsByUser: Map<String, Int> = emptyMap(),
+    val autoDrawnUsers: Set<String> = emptySet(),
     val revealedDraws: List<CutDrawReveal> = emptyList(),
     val historyByUser: Map<String, List<Card>> = emptyMap(),
     val eliminatedThisRound: Set<String> = emptySet(),
@@ -165,7 +179,31 @@ data class CutForABuckState(
     val winner: String? = null,
     val closesAtElapsedMs: Long? = null,
     val startsAtElapsedMs: Long? = null,
-)
+) {
+    val ringPlayers: List<String> get() = participants.ifEmpty { candidates }
+    val deckLeft: Int
+        get() = if (stage == CutStage.DRAWING) (deckCount - drawnSlotsByUser.size).coerceAtLeast(0) else deckCount
+
+    val freeSlots: List<Int>
+        get() {
+            val taken = drawnSlotsByUser.values.toSet()
+            val n = if (stage == CutStage.DRAWING) deckCount else deckLeft
+            return (0 until n.coerceAtLeast(0)).filter { stage != CutStage.DRAWING || it !in taken }
+        }
+
+    fun isAlive(me: String?): Boolean =
+        me != null && alive.any { it.equals(me, ignoreCase = true) }
+
+    fun hasDrawn(me: String?): Boolean =
+        me != null && drawnSlotsByUser.keys.any { it.equals(me, ignoreCase = true) }
+
+    fun canDraw(me: String?, isSpectator: Boolean): Boolean =
+        !isSpectator && stage == CutStage.DRAWING && round > 0 && winner == null && isAlive(me) && !hasDrawn(me)
+
+    fun canSayBack(me: String?, isSpectator: Boolean): Boolean =
+        !isSpectator && stage == CutStage.DRAWING && round > 0 && winner == null && isAlive(me) &&
+            me != null && autoDrawnUsers.any { it.equals(me, ignoreCase = true) }
+}
 
 data class TournamentState(
     val tournamentId: String? = null,
