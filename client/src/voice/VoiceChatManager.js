@@ -60,6 +60,7 @@ import { getGameState } from '../state/GameState.js';
 import { sessionWantsUnmuted, rememberSessionMute, micAlreadyAllowed } from './voiceSessionMute.js';
 import { loadMicChoice, saveMicChoice, toMicChoice, matchMicByLabel } from './micChoice.js';
 import { MicSilenceWatch } from './micSilence.js';
+import { closePc, untilClosed } from './pcLife.js';
 import { SfuTransport } from './sfu/SfuTransport.js';
 
 /** The id of an SFU room member in the peer-facing API (getPeers, volumes, speaking): by username. */
@@ -607,7 +608,8 @@ export class VoiceChatManager {
   /**
    * Put the current send source on every call that has a sender (no
    * renegotiation). Calls without one (the fallback) are re-offered by
-   * _scheduleReofferAll.
+   * _scheduleReofferAll. A call closed meanwhile is not waited for (its
+   * promise may never settle, and the mode changes run in order: pcLife.js).
    */
   async _replaceSenders() {
     const src = this._sendSource();
@@ -616,7 +618,7 @@ export class VoiceChatManager {
       if (!peer.sender || peer.connection.signalingState === 'closed') continue;
       if (peer.sender.track === track) continue;
       try {
-        await peer.sender.replaceTrack(track);
+        await untilClosed(peer.connection, peer.sender.replaceTrack(track));
       } catch (err) {
         console.warn('[Voice] replaceTrack failed:', err?.message);
       }
@@ -1570,7 +1572,7 @@ export class VoiceChatManager {
         if (peer.connection.signalingState === 'closed') continue; // voice unavailable
         const audioSender = peer.sender || peer.connection.getSenders().find(s => s.track?.kind === 'audio');
         if (audioSender) {
-          await audioSender.replaceTrack(newTrack);
+          await untilClosed(peer.connection, audioSender.replaceTrack(newTrack));
         }
       }
       // An SFU room's published sender too
@@ -1899,7 +1901,7 @@ export class VoiceChatManager {
     if (!peer) return;
     console.log(`[Voice] voice unavailable for ${socketId}`);
     this._unavailable.add(socketId);
-    if (peer.connection.signalingState !== 'closed') peer.connection.close();
+    closePc(peer.connection);
     if (peer.audioEl) {
       peer.audioEl.srcObject = null;
     }
@@ -1932,9 +1934,7 @@ export class VoiceChatManager {
     const peer = this.peers.get(socketId);
     if (!peer) return;
 
-    if (peer.connection.signalingState !== 'closed') {
-      peer.connection.close();
-    }
+    closePc(peer.connection);
     if (peer.audioEl) this._releaseAudioEl(peer.audioEl);
 
     this._gainNodes.delete(socketId);

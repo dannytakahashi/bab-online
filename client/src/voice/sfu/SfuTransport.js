@@ -24,6 +24,7 @@
  */
 
 import { CLIENT_EVENTS } from '../../constants/events.js';
+import { closePc, untilClosed } from '../pcLife.js';
 import { createSfuRequester, SerialQueue } from './sfuRequests.js';
 
 /** What the spike used; the SFU is ice-lite, so nothing waits for gathering. */
@@ -71,8 +72,9 @@ export const OPUS_MAX_BITRATE = null;
 /**
  * The loop's one step running longer than this is stuck (a bug: every
  * await in a step settles, the longest a pull with its three renegotiate
- * tries, ~52 s): logged and the loop freed, so SFU voice never dies for
- * the rest of the page.
+ * tries, ~52 s, and the session's close ends it at once: SerialQueue.drop):
+ * logged and the loop freed, so SFU voice never dies for the rest of the
+ * page.
  */
 export const BUSY_STUCK_MS = 60000;
 
@@ -275,21 +277,19 @@ export class SfuTransport {
   /**
    * The gear menu switched microphones: the published sender takes the new
    * track. Rejects when it refuses (the caller keeps the old microphone, as
-   * for a mesh call). A session replaced meanwhile is no refusal: the new
-   * one's sender, if it has one already, takes the track instead.
+   * for a mesh call). A session closed meanwhile is no refusal and is not
+   * waited for (its promise may never settle): the caller opens the new
+   * microphone, and the next session's push sends that one.
    */
   async replaceMicTrack(track) {
-    for (let i = 0; i < 3; i++) {
-      const sender = this._micSender();
-      if (!sender) return;
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await sender.replaceTrack(track);
-      } catch (err) {
-        this._log('replaceTrack failed:', err?.message);
-        if (this._micSender() === sender) throw err;
-      }
-      if (this._micSender() === sender) return;
+    const s = this.session;
+    const sender = this._micSender();
+    if (!sender) return;
+    try {
+      await untilClosed(s.pc, sender.replaceTrack(track));
+    } catch (err) {
+      this._log('replaceTrack failed:', err?.message);
+      if (this.session === s) throw err;
     }
   }
 
@@ -414,11 +414,15 @@ export class SfuTransport {
           this._dirty = false;
           // one step at a time; a step that did something runs the loop again
           // eslint-disable-next-line no-await-in-loop
-          if (await this._step()) this._dirty = true;
+          const more = await this._step();
+          // freed as stuck meanwhile: what this step did or left is not the new loop's
+          if (gen !== this._loopGen) break;
+          if (more) this._dirty = true;
           this._busySince = Date.now();
         }
       } catch (err) {
         this._log('loop error:', err?.message);
+        if (gen !== this._loopGen) return;
         this._abandonAsks();
         this._backoff(null);
       } finally {
@@ -914,6 +918,7 @@ export class SfuTransport {
         const pc = s.pc;
         try {
           await pc.setRemoteDescription(reply.offer);
+          if (!this._alive(s)) return { superseded: true };
           for (const tx of pc.getTransceivers?.() || []) {
             const u = tx.mid !== null ? s.byMid.get(tx.mid) : null;
             const p = u ? s.pulls.get(u) : null;
@@ -1180,6 +1185,7 @@ export class SfuTransport {
           await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
           return { ok: false, error: { code: 'local_error', retryable: false } };
         }
+        if (!this._alive(s)) return { superseded: true };
         const up = await this._waitConnected(s, ICE_RESTART_CONNECT_MS);
         return { ok: true, up };
       });
@@ -1321,14 +1327,19 @@ export class SfuTransport {
 
   // ------------------------------------------------------------ teardown
 
+  /**
+   * End a session now: its queue, its PeerConnection, its audio. A step the loop is in for it (waiting for a reply, or in a WebRTC
+   * promise that never settles once the connection is closed) is abandoned
+   * by the queue's drop, so the loop is free for the next session at once.
+   */
   _closeSession(s, { leave }) {
     if (leave && s.socketId && s.socketId === this._sock()) {
       // best effort, never awaited
       this._req.request(CLIENT_EVENTS.SFU_LEAVE, { sessionId: s.sessionId });
     }
     s.queue.drop();
-    // an ICE restart waiting for connected (the queue's running job) ends
-    // now: its timer goes below, and nothing else would settle it
+    // an ICE restart waiting for connected (the abandoned job): its timer
+    // goes below, so nothing else would end it
     const waiter = s.waitConnected;
     s.waitConnected = null;
     waiter?.(false);
@@ -1341,7 +1352,7 @@ export class SfuTransport {
       s.pc.ontrack = null;
       s.pc.onconnectionstatechange = null;
       s.pc.oniceconnectionstatechange = null;
-      if (s.pc.signalingState !== 'closed') s.pc.close();
+      closePc(s.pc);
     } catch (err) { /* closed already */ }
     for (const u of s.pulls.keys()) this._audio.remove(u);
     s.pulls.clear();

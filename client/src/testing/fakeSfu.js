@@ -9,19 +9,28 @@
  * carries the transport of all: an SDP exchange that rejects it (its
  * transceiver stopped) kills the fake's transport (`dead`: `connecting`,
  * then `new` for good, no more bytes; live with Cloudflare 2026-11-30).
+ * And as in a browser, a promise still pending when the connection closes
+ * NEVER settles (Chromium 156, measured 2026-11-30; pcLife.js). A test holds
+ * an operation pending with `FakeSfuPC.hold(name)` (the next call of it, on
+ * any connection) and lets it go on with the returned `release()`;
+ * `settleLate()` settles it even after a close (a browser that does).
  */
 import { vi } from 'vitest';
 
 let pcSeq = 0;
 
 export class FakeSender {
-  constructor(track) {
+  constructor(track, pc = null) {
     this.track = track;
+    this.pc = pc;
     this.params = { encodings: [{}] };
   }
-  async replaceTrack(t) {
-    if (this.failReplace) throw new Error('replaceTrack refused (scripted)');
-    this.track = t;
+  replaceTrack(t) {
+    const doIt = () => {
+      if (this.failReplace) throw new Error('replaceTrack refused (scripted)');
+      this.track = t;
+    };
+    return this.pc ? this.pc.op('replaceTrack', doIt) : (async () => doIt())();
   }
   getParameters() { return JSON.parse(JSON.stringify(this.params)); }
   async setParameters(p) { this.params = p; }
@@ -47,8 +56,39 @@ export class FakeSfuPC {
     this.offerOpts = [];
     FakeSfuPC.all.push(this);
   }
+  /**
+   * One operation of the connection: `body` runs now (or, held, when it is
+   * released) and its outcome comes a microtask later, unless the
+   * connection closed first: then never. Called on a closed connection it
+   * rejects, as the spec's operations do.
+   */
+  op(name, body) {
+    if (this.signalingState === 'closed') return Promise.reject(new Error(`${name} on a closed connection`));
+    return new Promise((resolve, reject) => {
+      const run = (late) => {
+        if (this.signalingState === 'closed' && !late) return;
+        let out;
+        let err = null;
+        try { out = body(); } catch (e) { err = e; }
+        Promise.resolve().then(() => {
+          if (this.signalingState === 'closed' && !late) return;
+          if (err) reject(err);
+          else resolve(out);
+        });
+      };
+      const held = FakeSfuPC.holds.find((h) => h.name === name && !h.taken);
+      if (!held) {
+        run(false);
+        return;
+      }
+      held.taken = true;
+      held.pc = this;
+      held.run = run;
+      held.reject = reject;
+    });
+  }
   addTransceiver(track, init = {}) {
-    const tx = { mid: null, direction: init.direction, sender: new FakeSender(track), receiver: { track: null }, stopped: false, stop() { this.stopped = true; this.direction = 'stopped'; } };
+    const tx = { mid: null, direction: init.direction, sender: new FakeSender(track, this), receiver: { track: null }, stopped: false, stop() { this.stopped = true; this.direction = 'stopped'; } };
     this.transceivers.push(tx);
     this.log.push(['addTransceiver', init.direction]);
     return tx;
@@ -83,7 +123,7 @@ export class FakeSfuPC {
   }
   // the mesh's calls (VoiceChatManager), so one fake serves both transports
   addTrack(track) {
-    const sender = new FakeSender(track);
+    const sender = new FakeSender(track, this);
     (this.senders ||= []).push(sender);
     this.log.push(['addTrack']);
     return sender;
@@ -92,14 +132,24 @@ export class FakeSfuPC {
   async addIceCandidate() {}
   getConfiguration() { return { ...this.config }; }
   setConfiguration(c) { this.config = c; }
-  async createOffer(opts = {}) {
+  createOffer(opts = {}) {
+    return this.op('createOffer', () => this._createOffer(opts));
+  }
+  createAnswer() {
+    return this.op('createAnswer', () => ({ type: 'answer', sdp: `v=0 answer pc${this.id}${this.sdpBody()}` }));
+  }
+  setLocalDescription(d) {
+    return this.op(d.type === 'rollback' ? 'rollback' : 'setLocalDescription', () => this._setLocal(d));
+  }
+  setRemoteDescription(d) {
+    return this.op('setRemoteDescription', () => this._setRemote(d));
+  }
+  _createOffer(opts) {
     this.offerOpts.push(opts);
     for (const tx of this.transceivers) if (tx.mid === null) tx.mid = String(this.nextMid++);
     return { type: 'offer', sdp: `v=0 offer pc${this.id}${opts.iceRestart ? ' iceRestart' : ''}${this.sdpBody()}` };
   }
-  async createAnswer() { return { type: 'answer', sdp: `v=0 answer pc${this.id}${this.sdpBody()}` }; }
-  async setLocalDescription(d) {
-    if (this.signalingState === 'closed') throw new Error('closed');
+  _setLocal(d) {
     this.log.push(['setLocal', d.type]);
     if (d.type === 'rollback') {
       this.signalingState = 'stable';
@@ -113,8 +163,7 @@ export class FakeSfuPC {
     this.signalingState = d.type === 'offer' ? 'have-local-offer' : 'stable';
     if (d.type === 'answer') this.negotiated();
   }
-  async setRemoteDescription(d) {
-    if (this.signalingState === 'closed') throw new Error('closed');
+  _setRemote(d) {
     if (FakeSfuPC.failRemote) {
       FakeSfuPC.failRemote = false;
       throw new Error('setRemoteDescription failed (scripted)');
@@ -136,7 +185,7 @@ export class FakeSfuPC {
         // a reused mid takes the rejected m-section's place
         this.transceivers = this.transceivers.filter((x) => x.mid !== mid);
         const track = { kind: 'audio', id: `remote-${this.id}-${mid}-${Math.random().toString(36).slice(2, 6)}` };
-        tx = { mid, direction: 'recvonly', sender: new FakeSender(null), receiver: { track }, stopped: false, stop() { this.stopped = true; this.direction = 'stopped'; } };
+        tx = { mid, direction: 'recvonly', sender: new FakeSender(null, this), receiver: { track }, stopped: false, stop() { this.stopped = true; this.direction = 'stopped'; } };
         this.transceivers.push(tx);
         this.ontrack?.({ transceiver: tx, track, streams: [] });
       }
@@ -164,7 +213,24 @@ export class FakeSfuPC {
 }
 FakeSfuPC.all = [];
 FakeSfuPC.failRemote = false;
-FakeSfuPC.reset = () => { FakeSfuPC.all = []; FakeSfuPC.failRemote = false; };
+FakeSfuPC.holds = [];
+FakeSfuPC.reset = () => { FakeSfuPC.all = []; FakeSfuPC.failRemote = false; FakeSfuPC.holds = []; };
+/**
+ * Hold the next `name` operation ('createOffer', 'createAnswer',
+ * 'setLocalDescription', 'rollback', 'setRemoteDescription',
+ * 'replaceTrack') of any connection.
+ * @returns {{taken: boolean, pc: Object, release: Function, settleLate: (err?: Error) => void}}
+ */
+FakeSfuPC.hold = (name) => {
+  const h = {
+    name,
+    taken: false,
+    release: () => h.run(false),
+    settleLate: (err = null) => (err ? h.reject(err) : h.run(true)),
+  };
+  FakeSfuPC.holds.push(h);
+  return h;
+};
 
 /**
  * A scripted server and the socket the transport talks through.

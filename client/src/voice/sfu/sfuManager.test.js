@@ -508,3 +508,60 @@ describe('review of the rollout (2026-11-30)', () => {
     vm.shutdown();
   });
 });
+
+describe('a mesh call closed while its sender takes a new track (the promise never settles: pcLife.js)', () => {
+  /** In a mesh room with bob's call, the microphone about to open. */
+  async function meshCall() {
+    const env = setup();
+    await startVoice(env.vm, env.sm);
+    env.sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 's-bob', username: 'bob' }] });
+    await settle();
+    expect(env.vm.peers.has('s-bob')).toBe(true);
+    return env;
+  }
+
+  it('the first unmute is not stuck: the lobby turned SFU meanwhile publishes the microphone, and mute / unmute go on', async () => {
+    const { vm, server } = await meshCall();
+    const hold = FakeSfuPC.hold('replaceTrack');
+    let muted = null;
+    vm.setMuted(false).then((m) => { muted = m; });
+    await settle();
+    expect(hold.taken).toBe(true);
+    vm.sfu.onRoster(server.roster([A]));
+    vm.closeMeshCalls();
+    await settle();
+    expect(muted).toBe(false);
+    expect(vm.micRequestInFlight).toBe(false);
+    expect(server.sent('sfuPush')).toHaveLength(1);
+    expect(await vm.setTalk(false)).toBe(false);
+    expect(await vm.setTalk(true)).toBe(true);
+  });
+
+  it('listen only: the microphone is let go though the call went', async () => {
+    const { vm } = await meshCall();
+    await vm.setMuted(false);
+    await settle();
+    const mic = micTracks.at(-1);
+    const hold = FakeSfuPC.hold('replaceTrack');
+    const p = vm.setTalk(false);
+    await settle();
+    expect(hold.taken).toBe(true);
+    vm._closePeer('s-bob');
+    expect(await p).toBe(false);
+    expect(mic.stop).toHaveBeenCalled();
+  });
+
+  it('a microphone switch at a shutdown: the new microphone is let go, the switch settles', async () => {
+    const { vm } = await meshCall();
+    await vm.setMuted(false);
+    await settle();
+    const hold = FakeSfuPC.hold('replaceTrack');
+    const p = vm.switchAudioDevice('usb');
+    await settle();
+    expect(hold.taken).toBe(true);
+    const opened = micTracks.at(-1);
+    vm.shutdown();
+    await p;
+    expect(opened.stop).toHaveBeenCalled();
+  });
+});
