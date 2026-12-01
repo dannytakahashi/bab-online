@@ -154,7 +154,8 @@ fun GameScreen(
                         .fillMaxSize()
                         .then(if (fullModalCoveringTable) Modifier.semantics { hideFromAccessibility() } else Modifier),
                 ) {
-                // 1. Interactive felt + seats + tricks + fanned hand
+                val showPlayHelpBulb = table.myTurnToPlay && table.mode == GameMode.CLASSIC
+                // 1. Interactive felt + seats + tricks + flat hand (D1-D5, D7, D8)
                 CardTableSurface(
                     table = table,
                     layout = layout,
@@ -168,6 +169,9 @@ fun GameScreen(
                             table.seats[pos]?.let { s -> onInspectUser(s.ownerName) }
                         }
                     },
+                    onToggleVoiceMute = onToggleVoiceMute,
+                    onOpenVoicePanel = onOpenVoicePanel,
+                    showPlayHelpBulb = showPlayHelpBulb,
                     onEffectDone = onEffectDone,
                     onBubbleExpired = onBubbleExpired,
                 )
@@ -227,8 +231,10 @@ fun GameScreen(
                             onInspectUser = onInspectUser,
                         )
 
-                        // In compact landscape, place "Last trick" beside Exit so it never sits on the left player's avatar (r3-table-4).
-                        if (layout.isCompactHeight && lastTrick != null && table.phase == GamePhase.PLAYING) {
+                        // In wide compact landscape (!isCompactWidth), place "Last trick" beside Exit so it clears left seat;
+                        // in narrow split-screen (411x440, r4-table-6) stack below Exit so it never hits the partner avatar.
+                        val wideLandscapeChrome = layout.isCompactHeight && !layout.isCompactWidth
+                        if (wideLandscapeChrome && lastTrick != null && table.phase == GamePhase.PLAYING) {
                             Surface(
                                 onClick = { showLastTrick = !showLastTrick },
                                 color = BabPalette.Surface1.copy(alpha = 0.85f),
@@ -246,7 +252,7 @@ fun GameScreen(
                         }
                     }
 
-                    if (!layout.isCompactHeight && lastTrick != null && table.phase == GamePhase.PLAYING) {
+                    if (!(layout.isCompactHeight && !layout.isCompactWidth) && lastTrick != null && table.phase == GamePhase.PLAYING) {
                         Surface(
                             onClick = { showLastTrick = !showLastTrick },
                             color = BabPalette.Surface1.copy(alpha = 0.85f),
@@ -256,9 +262,9 @@ fun GameScreen(
                             Text(
                                 text = "Last trick",
                                 color = if (showLastTrick) BabPalette.Gold else BabPalette.TextSecondary,
-                                fontSize = 11.sp,
+                                fontSize = if (layout.isCompactHeight) 10.sp else 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = if (layout.isCompactHeight) 3.dp else 4.dp),
                             )
                         }
                     }
@@ -271,61 +277,18 @@ fun GameScreen(
                     }
                 }
 
-                // 4. Top-right controls (Game Log, Voice Mic, Tutorial Cap, and landscape /help bulb)
-                // Only use a horizontal row on wide landscape phones (!isCompactWidth), never in narrow portrait split-screen (r3-table-5).
+                // 4. D6: Top-right controls — Chat (Game Log) FIRST, then Tutorial cap below it.
+                // Voice mic now lives in MySeatRow (D4) for seated players; voice-enabled pure spectators keep it here.
                 val useHorizontalControls = layout.isCompactHeight && !layout.isCompactWidth
-                val showPlayHelpBulb = table.myTurnToPlay && table.mode == GameMode.CLASSIC
-                val rightControlsContent: @Composable () -> Unit = {
-                    if (showPlayHelpBulb && useHorizontalControls) {
-                        Surface(
-                            onClick = onAskHelp,
-                            color = BabPalette.Surface2,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.75f)),
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
+                val narrowSplitScreen = layout.isCompactHeight && layout.isCompactWidth
+                val ctrlBtnSize = when {
+                    narrowSplitScreen -> 36.dp
+                    layout.isCompactHeight -> 40.dp
+                    else -> 44.dp
+                }
+                val ctrlIconSize = if (narrowSplitScreen) 18.dp else 20.dp
 
-                    if (!table.isPureSpectator && table.mode == GameMode.CLASSIC && table.phase != GamePhase.ENDED) {
-                        val tutOn = table.assistState.tutorial
-                        Surface(
-                            onClick = {
-                                if (tutOn) {
-                                    onToggleTutorial(false)
-                                } else if (table.assistState.assisted || table.hasNativeBot) {
-                                    onToggleTutorial(true)
-                                } else {
-                                    tutorialConfirmOpen = true
-                                }
-                            },
-                            color = BabPalette.Surface1.copy(alpha = 0.88f),
-                            shape = CircleShape,
-                            border = BorderStroke(if (tutOn) 2.dp else 1.dp, if (tutOn) BabPalette.Primary else BabPalette.LineStrong),
-                            modifier = Modifier.size(if (layout.isCompactHeight) 40.dp else 44.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.School,
-                                    contentDescription = if (tutOn) "Tutorial On" else "Turn on Tutorial",
-                                    tint = if (tutOn) BabPalette.Primary else BabPalette.TextSecondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (voice.isActive) {
-                        VoiceMuteButton(
-                            voice = voice,
-                            onToggleMute = onToggleVoiceMute,
-                            onLongPressOpenPanel = onOpenVoicePanel,
-                        )
-                    }
-
+                val chatLogButton: @Composable () -> Unit = {
                     if (!dockLog) {
                         Box {
                             Surface(
@@ -333,14 +296,14 @@ fun GameScreen(
                                 color = BabPalette.Surface1.copy(alpha = 0.88f),
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, BabPalette.LineStrong),
-                                modifier = Modifier.size(if (layout.isCompactHeight) 40.dp else 44.dp),
+                                modifier = Modifier.size(ctrlBtnSize),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (logDrawerOpen) Icons.Default.Close else Icons.AutoMirrored.Filled.Chat,
                                         contentDescription = "Game Log",
                                         tint = BabPalette.TextPrimary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(ctrlIconSize),
                                     )
                                 }
                             }
@@ -365,6 +328,46 @@ fun GameScreen(
                     }
                 }
 
+                val tutorialCapButton: @Composable () -> Unit = {
+                    if (!table.isPureSpectator && table.mode == GameMode.CLASSIC && table.phase != GamePhase.ENDED) {
+                        val tutOn = table.assistState.tutorial
+                        Surface(
+                            onClick = {
+                                if (tutOn) {
+                                    onToggleTutorial(false)
+                                } else if (table.assistState.assisted || table.hasNativeBot) {
+                                    onToggleTutorial(true)
+                                } else {
+                                    tutorialConfirmOpen = true
+                                }
+                            },
+                            color = BabPalette.Surface1.copy(alpha = 0.88f),
+                            shape = CircleShape,
+                            border = BorderStroke(if (tutOn) 2.dp else 1.dp, if (tutOn) BabPalette.Primary else BabPalette.LineStrong),
+                            modifier = Modifier.size(ctrlBtnSize),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.School,
+                                    contentDescription = if (tutOn) "Tutorial On" else "Turn on Tutorial",
+                                    tint = if (tutOn) BabPalette.Primary else BabPalette.TextSecondary,
+                                    modifier = Modifier.size(ctrlIconSize),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val spectatorVoiceButton: @Composable () -> Unit = {
+                    if (voice.isActive && table.isPureSpectator) {
+                        VoiceMuteButton(
+                            voice = voice,
+                            onToggleMute = onToggleVoiceMute,
+                            onLongPressOpenPanel = onOpenVoicePanel,
+                        )
+                    }
+                }
+
                 if (useHorizontalControls) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -374,22 +377,39 @@ fun GameScreen(
                             .padding(top = chromeTopDp, end = (rightSafeDp + 10f).dp)
                             .zIndex(310f),
                     ) {
-                        rightControlsContent()
+                        if (showPlayHelpBulb) {
+                            Surface(
+                                onClick = onAskHelp,
+                                color = BabPalette.Surface2,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.75f)),
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Lightbulb, contentDescription = "Ask a bot for advice", tint = BabPalette.Gold, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                        spectatorVoiceButton()
+                        tutorialCapButton()
+                        chatLogButton()
                     }
                 } else {
                     Column(
                         horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (narrowSplitScreen) 4.dp else 8.dp),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = chromeTopDp, end = (rightSafeDp + 10f).dp)
                             .zIndex(310f),
                     ) {
-                        rightControlsContent()
+                        chatLogButton()
+                        tutorialCapButton()
+                        spectatorVoiceButton()
                     }
                 }
 
-                // 5. Floating /help lightbulb during play turn (when not in wide landscape horizontal bar)
+                // 5. Floating /help lightbulb during play turn (aligned cleanly at bottom-right above hand, beside MySeatRow)
                 if (showPlayHelpBulb && !useHorizontalControls) {
                     Surface(
                         onClick = onAskHelp,
@@ -400,7 +420,7 @@ fun GameScreen(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .navigationBarsPadding()
-                            .padding(end = (rightSafeDp + 14f).dp, bottom = (layout.handCardHeight + 22f).dp)
+                            .padding(end = (rightSafeDp + 14f).dp, bottom = (layout.handCardHeight + 16f).dp)
                             .size(42.dp)
                             .zIndex(320f),
                     ) {
@@ -470,50 +490,79 @@ fun GameScreen(
                             .navigationBarsPadding()
                             .padding(
                                 top = chromeTopDp,
-                                bottom = (layout.handCardHeight + (if (layout.isCompactHeight) 6f else 16f)).dp,
+                                start = leftSafeDp.dp,
+                                end = rightSafeDp.dp,
+                                bottom = (layout.handCardHeight + (if (layout.isCompactHeight) 6f else 12f)).dp,
                             )
                             .zIndex(350f),
                     )
                 }
 
-                // 8. Assist & Tutorial floating cards — never cover BidOverlay (r3-table-1) or center trick cards!
-                val assistSideDock = layout.isCompactHeight && anyBidVisible && tableWidthDp >= 580f
-                val portraitTrickClearH = (
-                    (layout.paneHeight - layout.bottomSafeDp - layout.handCardHeight - 14f) -
-                        (layout.trickClusterCenter.y + layout.trickCardHeight * 0.96f)
-                    ).coerceAtLeast(108f)
+                // 8. Assist & Tutorial floating cards — never cover BidOverlay (r4-table-3), top controls (r4-table-4),
+                // MySeatRow/bulb/hand/partner plate (r4-table-5), or center trick cards!
+                val usableW = (tableWidthDp - leftSafeDp - rightSafeDp).coerceAtLeast(200f)
+                val bidActualW = minOf(usableW - 24f, 360f * layout.zoom)
+                val rightDockAvail = (usableW - bidActualW) / 2f - 12f
+                val assistSideDock = layout.isCompactHeight && anyBidVisible && rightDockAvail >= 164f
+                val portraitPlayingClearH = (layout.stripTopDp - layout.topPlateBottomDp - 20f).coerceAtLeast(108f)
+                val landscapePlayingClearH = (layout.stripTopDp - layout.topPlateBottomDp - 10f).coerceAtLeast(88f)
+                val portraitBiddingTopDp = effectiveScoreBarDp + 60f
+                val portraitBiddingMaxH = (layout.bidBandRect.top - portraitBiddingTopDp - 8f).coerceAtLeast(88f)
+                val landscapeBiddingMaxH = (layout.bidBandRect.top - effectiveScoreBarDp - 14f).coerceAtLeast(64f)
+
                 val assistModifier = when {
                     assistSideDock -> {
-                        val sideW = ((tableWidthDp - 376f) / 2f).coerceIn(176f, 250f)
+                        val sideW = rightDockAvail.coerceIn(164f, 240f)
                         Modifier
                             .align(Alignment.CenterEnd)
                             .navigationBarsPadding()
-                            .padding(top = chromeTopDp + 40.dp, end = (rightSafeDp + 8f).dp, bottom = 8.dp)
+                            .padding(top = chromeTopDp + 44.dp, end = (rightSafeDp + 8f).dp, bottom = 8.dp)
                             .widthIn(max = sideW.dp)
                             .zIndex(360f)
                     }
-                    !layout.isCompactHeight && anyBidVisible -> {
-                        // Portrait with BidOverlay (or watched read-only bid sheet): dock above bid sheet at TopCenter
+                    layout.isCompactHeight && anyBidVisible -> {
+                        // Narrow landscape (e.g. 640x360, r4-table-3): dock cleanly above BidOverlay, clear of Exit/Chat
                         Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = chromeTopDp + 4.dp, start = 12.dp, end = 12.dp)
+                            .padding(
+                                top = chromeTopDp + 4.dp,
+                                start = (leftSafeDp + 72f).dp,
+                                end = (rightSafeDp + 72f).dp,
+                            )
+                            .heightIn(max = landscapeBiddingMaxH.dp)
+                            .zIndex(360f)
+                    }
+                    !layout.isCompactHeight && anyBidVisible -> {
+                        // Portrait with BidOverlay (r4-table-4): strictly below Exit/Chat, clear of Tutorial cap & BidOverlay
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(
+                                top = portraitBiddingTopDp.dp,
+                                start = (leftSafeDp + 12f).dp,
+                                end = (rightSafeDp + 58f).dp,
+                            )
+                            .heightIn(max = portraitBiddingMaxH.dp)
                             .zIndex(360f)
                     }
                     layout.isCompactHeight -> {
-                        // Landscape playing: dock cleanly at TopCenter below score bar
+                        // Landscape playing (r4-table-5): sit strictly below partner plate and above MySeatRow/hand
                         Modifier
                             .align(Alignment.TopCenter)
-                            .navigationBarsPadding()
-                            .padding(top = chromeTopDp + 4.dp, bottom = (layout.handCardHeight + 10f).dp)
+                            .padding(
+                                top = (layout.topPlateBottomDp + 4f).dp,
+                                start = (leftSafeDp + 76f).dp,
+                                end = (rightSafeDp + 76f).dp,
+                            )
+                            .heightIn(max = landscapePlayingClearH.dp)
                             .zIndex(360f)
                     }
                     else -> {
-                        // Portrait playing: sit strictly in the band between bottom trick card and player's hand
+                        // Portrait playing (r4-table-5): strictly above MySeatRow, /help bulb, and hand
                         Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = (layout.handCardHeight + 10f).dp)
-                            .heightIn(max = portraitTrickClearH.dp)
+                            .padding(bottom = (layout.handCardHeight + 70f).dp)
+                            .heightIn(max = portraitPlayingClearH.dp)
                             .zIndex(360f)
                     }
                 }
@@ -525,18 +574,29 @@ fun GameScreen(
                 )
 
                 // 9. Spectator / Lazy bottom pill
+                // In landscape with watched hand (r4-table-2), anchor at BottomStart above hand so it never covers the center trick!
                 if (table.isPureSpectator || table.isLazy) {
+                    val landscapeShoulderPill = layout.isCompactHeight && table.isPureSpectator && table.shoulderPosition != null
+                    val pillModifier = if (landscapeShoulderPill) {
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .navigationBarsPadding()
+                            .padding(start = (leftSafeDp + 10f).dp, bottom = (layout.handCardHeight + 8f).dp)
+                            .zIndex(345f)
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = if (table.displayedHand.isNotEmpty()) (layout.handCardHeight + 66f).dp else 16.dp)
+                            .zIndex(345f)
+                    }
                     BottomSpectatorOrLazyPill(
                         table = table,
                         voice = voice,
                         onTableView = { onWatchHand(null) },
                         onGoActive = { onSendChat("/active") },
                         onInspectUser = onInspectUser,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = if (table.displayedHand.isNotEmpty()) (layout.handCardHeight + 62f).dp else 16.dp)
-                            .zIndex(345f),
+                        modifier = pillModifier,
                     )
                 }
 

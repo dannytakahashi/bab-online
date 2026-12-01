@@ -24,8 +24,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -36,6 +39,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -51,13 +55,20 @@ import com.babonline.android.theme.BabRadius
 import com.babonline.android.theme.seatAccentColor
 import com.babonline.android.ui.components.BabAvatar
 import com.babonline.android.ui.components.BundledAssetImage
+import com.babonline.android.ui.game.VoiceMuteButton
 import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Interactive native Jetpack Compose card table rendering BAB Online's felt, seats,
- * opponent card-back fans, bid bubbles, trick cluster, trick history, visual effects,
- * seat chat bubbles, and two-tap fanned hand.
+ * Interactive native Jetpack Compose card table rendering BAB Online's felt, seats
+ * with horseshoe trick pips (D1), opponent card-back fans (D2), outlined bid bubbles (D3),
+ * compact my-seat row above the hand (D4), unlabelled outlined trick tracks (D5),
+ * high side seats (D7), and straight flat horizontal hand row (D8).
  */
 @Composable
 fun CardTableSurface(
@@ -67,6 +78,9 @@ fun CardTableSurface(
     onPlayCard: (Card) -> Unit,
     onIllegalCardTap: (String) -> Unit,
     onTapSeat: (Int) -> Unit,
+    onToggleVoiceMute: () -> Unit = {},
+    onOpenVoicePanel: () -> Unit = {},
+    showPlayHelpBulb: Boolean = false,
     onEffectDone: (Long) -> Unit,
     onBubbleExpired: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -82,6 +96,20 @@ fun CardTableSurface(
     var liftedCardId by remember(table.dealSeq, table.trickNumber, table.myTurnToPlay) {
         mutableStateOf<String?>(null)
     }
+
+    val hasTopRightCap = !table.isPureSpectator && table.mode == GameMode.CLASSIC && table.phase != GamePhase.ENDED
+    val fanScale = if (layout.zoom > 1.02f) 0.84f else 0.62f
+    val showOpponentFans = !layout.isCompactHeight && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
+
+    val displayedHand = table.displayedHandForRender
+    val handStepDp = if (displayedHand.isNotEmpty()) {
+        TableLayoutSolver.computeHandStep(displayedHand.size, layout.handCardWidth, layout.paneWidth)
+    } else 0f
+    val handTotalW = if (displayedHand.isNotEmpty()) {
+        layout.handCardWidth + handStepDp * (displayedHand.size - 1)
+    } else 0f
+    val handStartX = (layout.paneWidth - handTotalW) / 2f
+    val handTopY = layout.handCenterY - layout.handCardHeight / 2f
 
     Box(modifier = modifier.fillMaxSize()) {
         // 1. Felt radial lamp gradient
@@ -113,27 +141,29 @@ fun CardTableSurface(
             val seat = table.seats[pos] ?: continue
             val rawPt = layout.seatPositions[slot] ?: continue
             val compactHorizontal = layout.isCompactHeight && (slot == RelativeSeat.TOP || slot == RelativeSeat.BOTTOM)
-            val plateWidth = if (compactHorizontal) 156f else 112f
-            val ptX = rawPt.x - plateWidth / 2f
-            val ptY = when {
-                slot == RelativeSeat.BOTTOM -> layout.spectatorBottomPlateTopDp
-                compactHorizontal -> rawPt.y - layout.avatarDiameter / 2f - 4f
-                else -> rawPt.y - layout.avatarDiameter / 2f - 10f
-            }
             val isTurn = table.currentTurn == pos && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
             val isSpeaking = seat.username.lowercase() in speakingUsers || (seat.ownerUsername?.lowercase() in speakingUsers)
             val watchersHere = table.spectators.count { it.shoulder == pos }
+            val ringBoxD = layout.avatarDiameter + 18f
+            val plateWidth = if (compactHorizontal) 156f else 104f
+            val ptX = rawPt.x - plateWidth / 2f
+            val ptY = if (compactHorizontal) {
+                rawPt.y - ringBoxD / 2f
+            } else {
+                rawPt.y - ringBoxD / 2f
+            }
 
             OpponentSeatPlate(
                 seat = seat,
                 slot = slot,
                 mode = table.mode,
+                handSize = table.handSize,
                 isDealer = table.dealer == pos,
                 isTurn = isTurn,
                 isSpeaking = isSpeaking,
                 isBiddingPhase = table.phase == GamePhase.BIDDING,
+                isPlayingPhase = table.phase == GamePhase.PLAYING,
                 compactHorizontal = compactHorizontal,
-                backColor = backColor,
                 avatarSizeDp = layout.avatarDiameter,
                 watchersCount = watchersHere,
                 onClick = { onTapSeat(pos) },
@@ -145,25 +175,103 @@ fun CardTableSurface(
                     .zIndex(50f)
                     .testTag("seat_plate_$pos"),
             )
+
+            // D3: Outlined BidBubble beside TOP/BOTTOM or below LEFT/RIGHT during BIDDING
+            if (table.phase == GamePhase.BIDDING && seat.bid != null) {
+                val bubbleW = 52f
+                val bubbleH = 32f
+                val (bx, by) = when (slot) {
+                    RelativeSeat.TOP, RelativeSeat.BOTTOM -> {
+                        val rightOfAvatar = rawPt.x + ringBoxD / 2f + 10f
+                        rightOfAvatar.coerceAtMost(layout.paneWidth - bubbleW - 58f) to (rawPt.y - bubbleH / 2f)
+                    }
+                    RelativeSeat.LEFT -> {
+                        (rawPt.x - bubbleW / 2f).coerceAtLeast(8f) to (rawPt.y + ringBoxD / 2f + 24f)
+                    }
+                    RelativeSeat.RIGHT -> {
+                        (rawPt.x - bubbleW / 2f).coerceAtMost(layout.paneWidth - bubbleW - 8f) to (rawPt.y + ringBoxD / 2f + 24f)
+                    }
+                }
+                BidBubbleBadge(
+                    bid = seat.bid,
+                    modifier = Modifier
+                        .offset(x = bx.dp, y = by.dp)
+                        .zIndex(55f),
+                )
+            }
+
+            // D2: Small fanned stack of card backs for ALL opponent seats (shrinking as cards are played)
+            if (showOpponentFans && seat.cardsInHand > 0) {
+                val fanW = 96f * fanScale
+                val fanH = 46f * fanScale
+                val (fx, fy) = when (slot) {
+                    RelativeSeat.TOP -> {
+                        // Directly under partner's name
+                        (rawPt.x - fanW / 2f) to (rawPt.y + ringBoxD / 2f + 22f)
+                    }
+                    RelativeSeat.LEFT -> {
+                        // Directly above left avatar (clear of horseshoe pips)
+                        (rawPt.x - fanW / 2f).coerceAtLeast(8f) to (rawPt.y - ringBoxD / 2f - fanH - 4f)
+                    }
+                    RelativeSeat.RIGHT -> {
+                        if (hasTopRightCap && layout.isCompactWidth) {
+                            // Seated portrait phone: beside right avatar inward toward table (clear of Tutorial cap!)
+                            (rawPt.x - ringBoxD / 2f - fanW - 8f) to (rawPt.y - fanH / 2f)
+                        } else {
+                            // Spectator / wide / GYB: directly above right avatar
+                            (rawPt.x - fanW / 2f).coerceAtMost(layout.paneWidth - fanW - 8f) to (rawPt.y - ringBoxD / 2f - fanH - 4f)
+                        }
+                    }
+                    RelativeSeat.BOTTOM -> {
+                        // Plain spectator bottom seat: directly above bottom avatar
+                        (rawPt.x - fanW / 2f) to (rawPt.y - ringBoxD / 2f - fanH - 6f)
+                    }
+                }
+                OpponentCardFan(
+                    count = seat.cardsInHand,
+                    backColor = backColor,
+                    scale = fanScale,
+                    modifier = Modifier
+                        .offset(x = fx.dp, y = fy.dp)
+                        .zIndex(45f),
+                )
+            }
         }
 
-        // 3. Trick History mini-piles (bottom-left of trick cluster)
-        if (table.trickHistory.isNotEmpty() && table.phase == GamePhase.PLAYING) {
-            val pileY = if (layout.isCompactHeight) {
-                // Anchor near bottom-left in compact landscape so left seat's bid pill never collides with trick piles (r3-table-4).
-                (layout.paneHeight - layout.bottomSafeDp - 56f)
-                    .coerceAtLeast((layout.seatPositions[RelativeSeat.LEFT]?.y ?: layout.trickClusterCenter.y) + layout.avatarDiameter / 2f + 46f)
-            } else {
-                layout.trickClusterCenter.y + layout.trickCardHeight * 0.72f
+        // 3. D5: Trick History unlabelled outlined tracks (bottom-left, strictly above hand & dealer chip)
+        val showTrickPiles = table.phase == GamePhase.PLAYING && (
+            table.teamBids != null ||
+                table.trickHistory.isNotEmpty() ||
+                (table.mode == GameMode.GYB && table.seats.values.any { it.bid != null })
+            )
+        if (showTrickPiles) {
+            val bottomSeatPosForDealer = table.myPosition ?: table.shoulderPosition
+            val iAmDealer = bottomSeatPosForDealer != null && table.dealer == bottomSeatPosForDealer && !showBottomAsSeatPlate
+            val pileHeight = if (table.mode == GameMode.GYB) 46f else 44f
+            val pileY = when {
+                showBottomAsSeatPlate -> {
+                    // Plain spectator: sit cleanly at bottom-left above the bottom seat level
+                    (layout.spectatorBottomPlateTopDp - pileHeight - 14f)
+                        .coerceAtLeast(layout.topSafeDp + 96f)
+                }
+                layout.isCompactHeight -> {
+                    // Strictly above handTopY (never under hand, r4-table-6)
+                    (handTopY - pileHeight - (if (iAmDealer) 22f else 6f))
+                        .coerceAtLeast(layout.topSafeDp + 72f)
+                }
+                else -> {
+                    (handTopY - pileHeight - (if (iAmDealer) 28f else 12f))
+                        .coerceAtLeast(layout.topSafeDp + 100f)
+                }
             }
             TrickHistoryPiles(
                 table = table,
                 modifier = Modifier
                     .offset(
-                        x = 12.dp,
+                        x = 10.dp,
                         y = pileY.dp,
                     )
-                    .zIndex(20f),
+                    .zIndex(25f),
             )
         }
 
@@ -221,42 +329,55 @@ fun CardTableSurface(
             }
         }
 
-        // 5. My seat (or over-the-shoulder watched seat) bid bubble & pips bar above the bottom hand
+        // 5. D4: My own seat row just above my hand (my pips pill + HSI tag + voice mic, plus "D" dealer chip at left end of hand)
         val bottomSeatPos = table.myPosition ?: table.shoulderPosition
-        val hideStripForBidOverlay = table.showMyBidSheet ||
+        val hideMyRowForBidOverlay = table.showMyBidSheet ||
             (table.isPureSpectator && table.shoulderPosition != null && table.phase == GamePhase.BIDDING && table.currentTurn == table.shoulderPosition)
-        if (bottomSeatPos != null && !hideStripForBidOverlay && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
+        if (bottomSeatPos != null && !hideMyRowForBidOverlay && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
             val bottomSeat = table.seats[bottomSeatPos]
             if (bottomSeat != null) {
+                // Small gold "D" dealer badge at left end of my hand (just above first card, D4)
+                if (table.dealer == bottomSeatPos && displayedHand.isNotEmpty()) {
+                    DealerChip(
+                        modifier = Modifier
+                            .offset(
+                                x = handStartX.coerceAtLeast(10f).dp,
+                                y = (handTopY - 22f).coerceAtLeast(layout.topSafeDp + 8f).dp,
+                            )
+                            .zIndex(62f),
+                    )
+                }
+
                 val isSendingPlay = !table.isPureSpectator && table.pending?.action == "play"
-                MySeatStatusStrip(
+                val showMicInRow = voice.isActive && !table.isPureSpectator
+                val rightEndPad = if (showPlayHelpBulb && !(layout.isCompactHeight && !layout.isCompactWidth)) 64f else 14f
+                MySeatRow(
                     seat = bottomSeat,
                     mode = table.mode,
-                    isDealer = table.dealer == bottomSeatPos,
+                    handSize = table.handSize,
+                    isPlayingPhase = table.phase == GamePhase.PLAYING,
+                    isSendingPlay = isSendingPlay,
                     isTurn = (table.myTurnToBid || table.myTurnToPlay) ||
                         (table.isPureSpectator && table.currentTurn == bottomSeatPos),
-                    isSendingPlay = isSendingPlay,
-                    isWatchedShoulder = table.isPureSpectator,
                     overrideHsi = if (table.isPureSpectator) table.shoulderHsi else null,
+                    voice = if (showMicInRow) voice else null,
+                    compactRow = layout.isCompactHeight,
+                    onToggleVoiceMute = onToggleVoiceMute,
+                    onOpenVoicePanel = onOpenVoicePanel,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset(y = layout.stripTopDp.dp)
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-rightEndPad).dp, y = layout.stripTopDp.dp)
                         .zIndex(60f),
                 )
             }
         }
 
-        // 6. Interactive fanned hand (or over-the-shoulder watched hand)
-        val displayedHand = table.displayedHandForRender
+        // 6. D8: Straight, flat horizontal hand row, evenly overlapped (no arc, no card rotation)
         if (displayedHand.isNotEmpty() && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
             val leadCard = table.currentTrick.firstOrNull()?.card
             val leadPos = table.leadPosition ?: table.currentTrick.firstOrNull()?.position
             val canTapToPlay = table.myTurnToPlay && !table.isPureSpectator
             val suggestedCard = table.activeHint?.suggestedCard
-
-            val stepDp = TableLayoutSolver.computeHandStep(displayedHand.size, layout.handCardWidth, layout.paneWidth)
-            val totalW = layout.handCardWidth + stepDp * (displayedHand.size - 1)
-            val startX = (layout.paneWidth - totalW) / 2f
 
             for ((index, card) in displayedHand.withIndex()) {
                 key(card.id) {
@@ -282,14 +403,9 @@ fun CardTableSurface(
                         animationSpec = tween(150, easing = FastOutSlowInEasing),
                         label = "lift_${card.id}",
                     )
-                    val centerFrac = if (displayedHand.size > 1) {
-                        (index.toFloat() / (displayedHand.size - 1)) * 2f - 1f
-                    } else 0f
-                    val angle = centerFrac * (displayedHand.size.coerceAtMost(10) * 0.7f)
-                    val arcDrop = (centerFrac * centerFrac) * 8f
 
-                    val xDp = startX + stepDp * index
-                    val baseYDp = layout.handCenterY - layout.handCardHeight / 2f + arcDrop
+                    val xDp = handStartX + handStepDp * index
+                    val baseYDp = handTopY
                     val isSuggested = suggestedCard == card
                     val spokenDesc = buildString {
                         append(card.spokenName)
@@ -310,7 +426,7 @@ fun CardTableSurface(
                         card = card,
                         dimmed = canTapToPlay && !legality.legal,
                         suggested = isSuggested,
-                        cornerRadius = 8.dp,
+                        cornerRadius = 7.dp,
                         elevation = if (isLifted) 12.dp else 4.dp,
                         contentDescriptionOverride = null,
                         modifier = Modifier
@@ -321,7 +437,6 @@ fun CardTableSurface(
                                 )
                             }
                             .size(width = layout.handCardWidth.dp, height = layout.handCardHeight.dp)
-                            .rotate(angle)
                             .zIndex(if (isLifted) 140f else 100f + index)
                             .semantics {
                                 contentDescription = spokenDesc
@@ -396,6 +511,186 @@ fun CardTableSurface(
     }
 }
 
+internal data class SeatPipsSpec(
+    val slots: Int,
+    val need: Int,
+    val won: Int,
+    val isBore: Boolean,
+) {
+    companion object {
+        fun from(seat: SeatInfo, handSize: Int): SeatPipsSpec? {
+            val bid = seat.bid ?: return null
+            val isBore = BidRules.isBore(bid)
+            val need = if (isBore) handSize.coerceIn(1, 13) else (bid.toIntOrNull() ?: 0).coerceIn(0, 13)
+            val won = seat.tricksWon.coerceAtLeast(0)
+            val slots = maxOf(need, won).coerceAtMost(13)
+            if (slots <= 0) return null
+            return SeatPipsSpec(slots = slots, need = need, won = won, isBore = isBore)
+        }
+    }
+}
+
+@Composable
+private fun DealerChip(modifier: Modifier = Modifier) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(BabPalette.Gold)
+            .border(1.dp, BabPalette.Surface0, CircleShape)
+            .semantics { contentDescription = "Dealer" },
+    ) {
+        Text(
+            text = "D",
+            color = BabPalette.TextOnPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
+/**
+ * D1: Horseshoe ring of trick pips around an opponent avatar (open at the bottom over the name).
+ * Matches iOS TableLayout+Pips.swift / SeatPipsNode.swift.
+ */
+@Composable
+private fun SeatPipsRing(
+    spec: SeatPipsSpec,
+    teamColor: Color,
+    avatarSizeDp: Float,
+    modifier: Modifier = Modifier,
+) {
+    val boxD = avatarSizeDp + 18f
+    Canvas(
+        modifier = modifier
+            .size(boxD.dp)
+            .clearAndSetSemantics {},
+    ) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val pipRadius = (avatarSizeDp / 2f + 5f).dp.toPx()
+        val boreRadius = pipRadius + 3.5.dp.toPx()
+        val dotRadius = 2.5.dp.toPx()
+        val halfSpanRad = 128.0 * PI / 180.0
+
+        if (spec.isBore) {
+            val halfSpanDeg = 128f
+            drawArc(
+                color = BabPalette.DangerSolid,
+                startAngle = -90f - halfSpanDeg,
+                sweepAngle = halfSpanDeg * 2f,
+                useCenter = false,
+                topLeft = Offset(center.x - boreRadius, center.y - boreRadius),
+                size = Size(boreRadius * 2f, boreRadius * 2f),
+                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
+
+        val n = spec.slots
+        val step = if (n > 1) min(PI / 4.0, (2.0 * halfSpanRad) / (n - 1)) else 0.0
+        for (i in 0 until n) {
+            val angle = (i - (n - 1) / 2.0) * step
+            val cx = center.x + (pipRadius * sin(angle)).toFloat()
+            val cy = center.y - (pipRadius * cos(angle)).toFloat()
+            val c = Offset(cx, cy)
+            when {
+                i < spec.won && i < spec.need -> {
+                    drawCircle(color = teamColor, radius = dotRadius, center = c)
+                }
+                i < spec.won -> {
+                    drawCircle(color = BabPalette.Gold, radius = dotRadius, center = c)
+                }
+                else -> {
+                    drawCircle(color = BabPalette.Surface0.copy(alpha = 0.72f), radius = dotRadius, center = c)
+                    drawCircle(
+                        color = BabPalette.TextSecondary.copy(alpha = 0.78f),
+                        radius = dotRadius - 0.5.dp.toPx(),
+                        center = c,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * D2: Compact curved fan of card backs for an opponent seat, shrinking as cards are played.
+ * Matches iOS TableLayout+Fans.swift math (`fanStep = 5`, `fanTurn = 0.04 rad`, `fanDrop = 0.0012`).
+ */
+@Composable
+private fun OpponentCardFan(
+    count: Int,
+    backColor: CardBackColor,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val n = count.coerceIn(0, 13)
+    if (n <= 0) return
+    val boxW = 96f * scale
+    val boxH = 46f * scale
+    val cardW = 26f * scale
+    val cardH = 37.7f * scale
+    val step = 5f * scale
+
+    Box(
+        modifier = modifier
+            .size(width = boxW.dp, height = boxH.dp)
+            .clearAndSetSemantics {},
+    ) {
+        for (i in 0 until n) {
+            val t = i - (n - 1) / 2f
+            val rawX = t * 5f
+            val dx = t * step
+            val dy = 0.0012f * rawX * rawX * scale
+            val rotDeg = t * 2.3f
+            val leftDp = boxW / 2f + dx - cardW / 2f
+            val topDp = boxH / 2f + dy - cardH / 2f
+            CardBackView(
+                color = backColor,
+                cornerRadius = 2.dp,
+                elevation = 1.dp,
+                smallHint = true,
+                decorative = true,
+                modifier = Modifier
+                    .offset(x = leftDp.dp, y = topDp.dp)
+                    .size(width = cardW.dp, height = cardH.dp)
+                    .rotate(rotDeg),
+            )
+        }
+    }
+}
+
+/**
+ * D3: Outlined rounded bid bubble shown beside/below seats during BIDDING (matches iOS BidBubbleNode).
+ */
+@Composable
+private fun BidBubbleBadge(
+    bid: String,
+    modifier: Modifier = Modifier,
+) {
+    val isBore = BidRules.isBore(bid)
+    Surface(
+        color = BabPalette.Surface0.copy(alpha = 0.84f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.5.dp, if (isBore) BabPalette.Primary else BabPalette.Primary),
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .size(width = 52.dp, height = 32.dp)
+            .semantics { contentDescription = "Bid $bid" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = bid,
+                color = BabPalette.TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun TurnGlowRing(avatarSizeDp: Float) {
     val infinite = rememberInfiniteTransition(label = "turnPulse")
@@ -410,7 +705,7 @@ private fun TurnGlowRing(avatarSizeDp: Float) {
     )
     Box(
         modifier = Modifier
-            .size((avatarSizeDp + 14f).dp)
+            .size((avatarSizeDp + 16f).dp)
             .graphicsLayer { alpha = glowAlpha.value }
             .clip(CircleShape)
             .background(BabPalette.Gold),
@@ -422,18 +717,23 @@ private fun OpponentSeatPlate(
     seat: SeatInfo,
     slot: RelativeSeat,
     mode: GameMode,
+    handSize: Int,
     isDealer: Boolean,
     isTurn: Boolean,
     isSpeaking: Boolean,
     isBiddingPhase: Boolean,
+    isPlayingPhase: Boolean,
     compactHorizontal: Boolean = false,
-    backColor: CardBackColor,
     avatarSizeDp: Float,
     watchersCount: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = seatAccentColor(seat.position, mode)
+    val pipsSpec = if (isPlayingPhase) SeatPipsSpec.from(seat, handSize) else null
+    val ringBoxD = avatarSizeDp + 18f
+
+    // Preserve TalkBack spoken text unchanged ("2 of 3 tricks, 11 cards")
     val seatSpoken = buildString {
         append(seat.ownerName)
         if (isDealer) append(", dealer")
@@ -444,191 +744,53 @@ private fun OpponentSeatPlate(
         if (seat.cardsInHand > 0) append(", ${seat.cardsInHand} cards")
         if (seat.isDisconnected) append(", disconnected")
     }
-    if (compactHorizontal) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = modifier
-                .width(156.dp)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = seatSpoken
-                    role = Role.Button
-                }
-                .clickable(onClick = onClick),
+
+    val avatarWithRing: @Composable () -> Unit = {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(ringBoxD.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (isTurn) TurnGlowRing(avatarSizeDp = avatarSizeDp)
-                if (isSpeaking) {
-                    Box(
-                        modifier = Modifier
-                            .size((avatarSizeDp + 8f).dp)
-                            .clip(CircleShape)
-                            .border(2.dp, BabPalette.Success, CircleShape),
-                    )
-                }
-                BabAvatar(
-                    username = seat.username,
-                    stockPic = seat.stockPic,
-                    avatarUrl = seat.avatarUrl,
-                    isBot = seat.isBot,
-                    size = avatarSizeDp.dp,
-                    ringColor = accent,
-                    ringWidth = 2.dp,
-                )
-                if (isDealer) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 6.dp, y = (-3).dp)
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(BabPalette.Gold)
-                            .border(1.dp, BabPalette.Surface0, CircleShape),
-                    ) {
-                        BundledAssetImage("avatars/frog.webp", "Dealer", modifier = Modifier.size(13.dp))
-                    }
-                }
-                if (seat.askedHelp || seat.tutorial) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = (-5).dp, y = 3.dp)
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(BabPalette.Surface0.copy(alpha = 0.92f))
-                            .border(1.dp, BabPalette.LineStrong, CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = if (seat.askedHelp) Icons.Default.Lightbulb else Icons.Default.School,
-                            contentDescription = if (seat.askedHelp) "Asked for help" else "Tutorial active",
-                            tint = if (seat.askedHelp) BabPalette.Gold else BabPalette.Primary,
-                            modifier = Modifier.size(10.dp),
-                        )
-                    }
-                }
-                if (watchersCount > 0) {
-                    Surface(
-                        color = BabPalette.Surface0.copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(BabRadius.pill),
-                        border = BorderStroke(1.dp, BabPalette.TeamA.copy(alpha = 0.7f)),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(x = (-6).dp, y = (-4).dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        ) {
-                            Icon(Icons.Default.Visibility, null, tint = BabPalette.TeamA, modifier = Modifier.size(9.dp))
-                            if (watchersCount > 1) {
-                                Text("$watchersCount", color = BabPalette.TextPrimary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                Surface(
-                    color = BabPalette.Surface2.copy(alpha = 0.88f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, if (seat.isDisconnected) BabPalette.Warning else BabPalette.LineSubtle),
-                ) {
-                    Text(
-                        text = seat.username,
-                        color = if (seat.isDisconnected) BabPalette.Warning else BabPalette.TextPrimary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-                if (seat.bid != null || (!isBiddingPhase && seat.tricksWon > 0)) {
-                    val isBore = BidRules.isBore(seat.bid)
-                    Surface(
-                        color = BabPalette.Surface2.copy(alpha = 0.90f),
-                        shape = RoundedCornerShape(BabRadius.pill),
-                        border = BorderStroke(1.dp, if (isBore) BabPalette.DangerSolid else BabPalette.Primary.copy(alpha = 0.7f)),
-                    ) {
-                        Text(
-                            text = if (isBiddingPhase) "Bid ${seat.bid}" else "${seat.tricksWon}/${seat.bid ?: "-"}",
-                            color = if (isBore) BabPalette.Warning else BabPalette.TextPrimary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .width(112.dp)
-            .semantics(mergeDescendants = true) {
-                contentDescription = seatSpoken
-                role = Role.Button
-            }
-            .clickable(onClick = onClick),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            // Turn gold glow behind avatar (only animates while this seat is on turn)
-            if (isTurn) {
-                TurnGlowRing(avatarSizeDp = avatarSizeDp)
-            }
-            // Speaking green ring
+            if (isTurn) TurnGlowRing(avatarSizeDp = avatarSizeDp)
             if (isSpeaking) {
                 Box(
                     modifier = Modifier
-                        .size((avatarSizeDp + 10f).dp)
+                        .size((avatarSizeDp + 8f).dp)
                         .clip(CircleShape)
-                        .border(2.5.dp, BabPalette.Success, CircleShape),
+                        .border(2.dp, BabPalette.Success, CircleShape),
                 )
             }
-
+            if (pipsSpec != null) {
+                SeatPipsRing(
+                    spec = pipsSpec,
+                    teamColor = accent,
+                    avatarSizeDp = avatarSizeDp,
+                )
+            }
             BabAvatar(
                 username = seat.username,
                 stockPic = seat.stockPic,
                 avatarUrl = seat.avatarUrl,
                 isBot = seat.isBot,
                 size = avatarSizeDp.dp,
-                ringColor = accent,
-                ringWidth = 2.dp,
+                ringColor = accent.copy(alpha = 0.72f),
+                ringWidth = 1.5.dp,
             )
-
-            // Dealer frog badge
+            // Small gold "D" dealer chip placed outside the horseshoe ring on the clear side
             if (isDealer) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                val dealerSideStart = slot != RelativeSeat.RIGHT
+                DealerChip(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 8.dp, y = (-4).dp)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(BabPalette.Gold)
-                        .border(1.dp, BabPalette.Surface0, CircleShape),
-                ) {
-                    BundledAssetImage(
-                        assetPath = "avatars/frog.webp",
-                        contentDescription = "Dealer",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                        .align(if (dealerSideStart) Alignment.CenterStart else Alignment.CenterEnd)
+                        .offset(x = if (dealerSideStart) (-14).dp else 14.dp),
+                )
             }
-
-            // /help or /tutorial badge on avatar
             if (seat.askedHelp || seat.tutorial) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .offset(x = (-6).dp, y = 4.dp)
-                        .size(20.dp)
+                        .offset(x = (-2).dp, y = 2.dp)
+                        .size(16.dp)
                         .clip(CircleShape)
                         .background(BabPalette.Surface0.copy(alpha = 0.92f))
                         .border(1.dp, BabPalette.LineStrong, CircleShape),
@@ -637,12 +799,10 @@ private fun OpponentSeatPlate(
                         imageVector = if (seat.askedHelp) Icons.Default.Lightbulb else Icons.Default.School,
                         contentDescription = if (seat.askedHelp) "Asked for help" else "Tutorial active",
                         tint = if (seat.askedHelp) BabPalette.Gold else BabPalette.Primary,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(10.dp),
                     )
                 }
             }
-
-            // Watcher count eye chip
             if (watchersCount > 0) {
                 Surface(
                     color = BabPalette.Surface0.copy(alpha = 0.9f),
@@ -650,85 +810,204 @@ private fun OpponentSeatPlate(
                     border = BorderStroke(1.dp, BabPalette.TeamA.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .offset(x = (-8).dp, y = (-6).dp),
+                        .offset(x = (-4).dp, y = (-2).dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Icon(Icons.Default.Visibility, null, tint = BabPalette.TeamA, modifier = Modifier.size(10.dp))
+                        Icon(Icons.Default.Visibility, null, tint = BabPalette.TeamA, modifier = Modifier.size(9.dp))
                         if (watchersCount > 1) {
-                            Text("$watchersCount", color = BabPalette.TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("$watchersCount", color = BabPalette.TextPrimary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
+    }
 
-        Spacer(Modifier.height(3.dp))
-
-        // Nameplate
-        Surface(
-            color = BabPalette.Surface2.copy(alpha = 0.88f),
-            shape = RoundedCornerShape(6.dp),
-            border = BorderStroke(1.dp, if (seat.isDisconnected) BabPalette.Warning else BabPalette.LineSubtle),
+    if (compactHorizontal) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = modifier
+                .width(156.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = seatSpoken
+                    role = Role.Button
+                }
+                .clickable(onClick = onClick),
         ) {
+            avatarWithRing()
             Text(
                 text = seat.username,
                 color = if (seat.isDisconnected) BabPalette.Warning else BabPalette.TextPrimary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.weight(1f),
             )
         }
+        return
+    }
 
-        // Bid bubble & trick pips
-        if (seat.bid != null || (!isBiddingPhase && seat.tricksWon > 0)) {
-            Spacer(Modifier.height(3.dp))
-            val isBore = BidRules.isBore(seat.bid)
-            Surface(
-                color = BabPalette.Surface2.copy(alpha = 0.90f),
-                shape = RoundedCornerShape(BabRadius.pill),
-                border = BorderStroke(1.dp, if (isBore) BabPalette.DangerSolid else BabPalette.Primary.copy(alpha = 0.7f)),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .width(104.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = seatSpoken
+                role = Role.Button
+            }
+            .clickable(onClick = onClick),
+    ) {
+        avatarWithRing()
+        Text(
+            text = seat.username,
+            color = if (seat.isDisconnected) BabPalette.Warning else BabPalette.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/**
+ * D4: My own seat's compact row just above my hand:
+ * my trick pips in a small dark pill, HSI tag below/beside it, and the voice mic button.
+ * Matches iOS TableLayout+SeatRow.swift / ios-trick-mid-lead3.png.
+ */
+@Composable
+private fun MySeatRow(
+    seat: SeatInfo,
+    mode: GameMode,
+    handSize: Int,
+    isPlayingPhase: Boolean,
+    isSendingPlay: Boolean,
+    isTurn: Boolean,
+    overrideHsi: Double?,
+    voice: VoiceUiState?,
+    compactRow: Boolean,
+    onToggleVoiceMute: () -> Unit,
+    onOpenVoicePanel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = seatAccentColor(seat.position, mode)
+    val displayHsi = overrideHsi ?: seat.hsi
+    val pipsSpec = if (isPlayingPhase) SeatPipsSpec.from(seat, handSize) else null
+    val hsiLabel = displayHsi?.let { "HSI ${String.format(Locale.US, "%.1f", it)}" }
+
+    val spokenSummary = buildString {
+        if (isSendingPlay) append("Your card is on its way. ")
+        else if (isTurn) append("Your turn. ")
+        seat.bid?.let { b ->
+            if (isPlayingPhase) append("${seat.tricksWon} of $b tricks") else append("Bid $b")
+        }
+        if (hsiLabel != null) {
+            if (isNotEmpty()) append(", ")
+            append(hsiLabel)
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.semantics {
+            if (spokenSummary.isNotEmpty()) contentDescription = spokenSummary
+            if (isSendingPlay) liveRegion = LiveRegionMode.Polite
+        },
+    ) {
+        if (compactRow) {
+            // Single compact horizontal row in short landscape panes
+            if (pipsSpec != null) {
+                MySeatPipsPill(spec = pipsSpec, teamColor = accent)
+            }
+            if (hsiLabel != null) {
+                HsiTagBadge(text = hsiLabel)
+            }
+        } else {
+            // iOS `.compact` form: pips pill neatly above HSI tag
+            Column(
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = if (isBiddingPhase) {
-                        "Bid ${seat.bid}"
-                    } else {
-                        "${seat.tricksWon}/${seat.bid ?: "-"}"
-                    },
-                    color = if (isBore) BabPalette.Warning else BabPalette.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                )
+                if (pipsSpec != null) {
+                    MySeatPipsPill(spec = pipsSpec, teamColor = accent)
+                }
+                if (hsiLabel != null) {
+                    HsiTagBadge(text = hsiLabel)
+                }
             }
         }
 
-        // Mini opponent card-back fan (TOP seat, plus BOTTOM seat in plain spectator view)
-        if (seat.cardsInHand > 0 && (slot == RelativeSeat.TOP || slot == RelativeSeat.BOTTOM)) {
-            Spacer(Modifier.height(2.dp))
-            val count = seat.cardsInHand.coerceAtMost(10)
-            Box(
-                modifier = Modifier
-                    .height(22.dp)
-                    .width((count * 7 + 16).dp)
-                    .clearAndSetSemantics {},
-            ) {
-                for (i in 0 until count) {
-                    CardBackView(
-                        color = backColor,
-                        cornerRadius = 2.dp,
-                        elevation = 1.dp,
-                        smallHint = true,
-                        decorative = true,
-                        modifier = Modifier
-                            .offset(x = (i * 7).dp)
-                            .size(width = 15.dp, height = 21.dp),
-                    )
+        if (voice != null && voice.isActive) {
+            VoiceMuteButton(
+                voice = voice,
+                onToggleMute = onToggleVoiceMute,
+                onLongPressOpenPanel = onOpenVoicePanel,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MySeatPipsPill(
+    spec: SeatPipsSpec,
+    teamColor: Color,
+) {
+    val rows = if (spec.slots <= 7) listOf(spec.slots) else listOf((spec.slots + 1) / 2, spec.slots / 2)
+    val cols = rows.maxOrNull() ?: 1
+    val dotDp = 5f
+    val gapDp = 2f
+    val stepDp = dotDp + gapDp
+    val pillW = (cols - 1) * stepDp + dotDp + 8f
+    val pillH = (rows.size - 1) * stepDp + dotDp + 6f
+
+    Surface(
+        color = BabPalette.Surface0.copy(alpha = 0.84f),
+        shape = RoundedCornerShape(BabRadius.pill),
+        border = if (spec.isBore) BorderStroke(1.dp, BabPalette.DangerSolid) else null,
+        modifier = Modifier
+            .size(width = pillW.dp, height = pillH.dp)
+            .clearAndSetSemantics {},
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val dotR = (dotDp / 2f).dp.toPx()
+            val stepPx = stepDp.dp.toPx()
+            var idx = 0
+            val rowCount = rows.size
+            for ((rIdx, countInRow) in rows.withIndex()) {
+                val cy = if (rowCount == 1) {
+                    size.height / 2f
+                } else {
+                    size.height / 2f + (rIdx - 0.5f) * stepPx
+                }
+                val rowW = (countInRow - 1) * stepPx
+                val startX = size.width / 2f - rowW / 2f
+                for (cIdx in 0 until countInRow) {
+                    val c = Offset(startX + cIdx * stepPx, cy)
+                    when {
+                        idx < spec.won && idx < spec.need -> {
+                            drawCircle(color = teamColor, radius = dotR, center = c)
+                        }
+                        idx < spec.won -> {
+                            drawCircle(color = BabPalette.Gold, radius = dotR, center = c)
+                        }
+                        else -> {
+                            drawCircle(color = BabPalette.Surface0.copy(alpha = 0.72f), radius = dotR, center = c)
+                            drawCircle(
+                                color = BabPalette.TextSecondary.copy(alpha = 0.78f),
+                                radius = dotR - 0.5.dp.toPx(),
+                                center = c,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                    }
+                    idx++
                 }
             }
         }
@@ -736,148 +1015,109 @@ private fun OpponentSeatPlate(
 }
 
 @Composable
-private fun MySeatStatusStrip(
-    seat: SeatInfo,
-    mode: GameMode,
-    isDealer: Boolean,
-    isTurn: Boolean,
-    isSendingPlay: Boolean = false,
-    isWatchedShoulder: Boolean = false,
-    overrideHsi: Double? = null,
-    modifier: Modifier = Modifier,
-) {
-    val accent = seatAccentColor(seat.position, mode)
-    val displayHsi = overrideHsi ?: seat.hsi
-    val statusText = when {
-        isSendingPlay -> "Your card is on its way…"
-        isTurn && !isWatchedShoulder -> "Your turn"
-        isTurn && isWatchedShoulder -> "${seat.ownerName}'s turn"
-        else -> seat.ownerName
-    }
+private fun HsiTagBadge(text: String) {
     Surface(
-        color = BabPalette.Surface2.copy(alpha = 0.88f),
-        shape = RoundedCornerShape(BabRadius.pill),
-        border = BorderStroke(1.dp, if (isTurn) BabPalette.Gold else accent.copy(alpha = 0.6f)),
-        modifier = modifier.semantics {
-            liveRegion = LiveRegionMode.Polite
-        },
+        color = BabPalette.Surface0.copy(alpha = 0.84f),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, BabPalette.LineStrong.copy(alpha = 0.8f)),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        ) {
-            if (isDealer) {
-                BundledAssetImage("avatars/frog.webp", "Dealer", modifier = Modifier.size(16.dp))
-            }
-            Text(
-                text = statusText,
-                color = if (isTurn) BabPalette.Gold else BabPalette.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            seat.bid?.let { b ->
-                Text("Bid $b", color = BabPalette.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Text("Won ${seat.tricksWon}", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            displayHsi?.let { h ->
-                Text("HSI ${h.roundToInt()}", color = BabPalette.TextDim, fontSize = 11.sp)
-            }
-        }
+        Text(
+            text = text,
+            color = BabPalette.Gold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
     }
 }
 
+/**
+ * D5: Unlabelled outlined trick-history tracks at bottom-left (matches iOS TrickHistoryNode).
+ * Classic: opponents' row on top, my team's row below (nearer my hand).
+ * GYB: 3 squatter rows stacked bottom-to-top (mine, next in turn, third).
+ */
 @Composable
 private fun TrickHistoryPiles(
     table: TableState,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = BabPalette.Surface1.copy(alpha = 0.78f),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, BabPalette.LineSubtle),
-        modifier = modifier,
-    ) {
-        if (table.mode == GameMode.GYB) {
-            Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                for (pos in 1..3) {
-                    val won = table.seats[pos]?.tricksWon ?: 0
-                    val bid = table.seats[pos]?.bid?.toIntOrNull()
-                    val color = seatAccentColor(pos, GameMode.GYB)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            com.babonline.android.ui.game.shortDisplayName(table.ownerName(pos), 4),
-                            color = color,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(38.dp),
-                        )
-                        val pips = maxOf(won, bid ?: 0).coerceAtMost(13)
-                        for (i in 0 until pips) {
-                            val filled = i < won
-                            val over = bid != null && i >= bid && filled
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 7.dp, height = 10.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(
-                                        when {
-                                            over -> BabPalette.Gold
-                                            filled -> color
-                                            else -> BabPalette.Surface3
-                                        }
-                                    )
-                            )
-                        }
-                    }
-                }
+    if (table.mode == GameMode.GYB) {
+        val viewerPos = table.shoulderPosition ?: table.myPosition ?: 1
+        val nextPos = (viewerPos % 3) + 1
+        val thirdPos = ((viewerPos + 1) % 3) + 1
+        // Bottom to top: mine, next, third (rendered top-to-bottom in Column: third, next, mine)
+        val rows = listOf(thirdPos, nextPos, viewerPos)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = modifier.clearAndSetSemantics {},
+        ) {
+            rows.forEach { pos ->
+                val seat = table.seats[pos]
+                val won = seat?.tricksWon ?: 0
+                val bid = if (BidRules.isBore(seat?.bid)) table.handSize else (seat?.bid?.toIntOrNull() ?: 0)
+                TrickTrackRow(
+                    won = won,
+                    bidTotal = bid,
+                    fillColor = seatAccentColor(pos, GameMode.GYB),
+                    slotWidthDp = 8f,
+                    slotHeightDp = 9f,
+                )
             }
-        } else {
-            val anchorPos = table.shoulderPosition ?: table.myPosition
-            val firstTeam = anchorPos?.let { Positions.teamOf(it) } ?: 1
-            val secondTeam = if (firstTeam == 1) 2 else 1
-            val firstWon = if (firstTeam == 1) table.tricks.team1 else table.tricks.team2
-            val firstBid = if (firstTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
-            val secondWon = if (secondTeam == 1) table.tricks.team1 else table.tricks.team2
-            val secondBid = if (secondTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
+        }
+    } else {
+        val anchorPos = table.shoulderPosition ?: table.myPosition ?: 1
+        val myTeam = Positions.teamOf(anchorPos)
+        val oppTeam = if (myTeam == 1) 2 else 1
+        val myWon = if (myTeam == 1) table.tricks.team1 else table.tricks.team2
+        val oppWon = if (oppTeam == 1) table.tricks.team1 else table.tricks.team2
+        val myBid = if (myTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
+        val oppBid = if (oppTeam == 1) table.teamBids?.team1 ?: 0 else table.teamBids?.team2 ?: 0
+        val myColor = if (myTeam == 1) BabPalette.TeamA else BabPalette.TeamB
+        val oppColor = if (oppTeam == 1) BabPalette.TeamA else BabPalette.TeamB
 
-            val pA1 = if (firstTeam == 1) 1 else 2
-            val pA2 = if (firstTeam == 1) 3 else 4
-            val pB1 = if (secondTeam == 1) 1 else 2
-            val pB2 = if (secondTeam == 1) 3 else 4
-            val firstLabel = "${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pA1), 3)}/${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pA2), 3)}"
-            val secondLabel = "${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pB1), 3)}/${com.babonline.android.ui.game.shortDisplayName(table.ownerName(pB2), 3)}"
-
-            Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TeamPileRow(firstLabel, firstWon, firstBid, if (firstTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
-                TeamPileRow(secondLabel, secondWon, secondBid, if (secondTeam == 1) BabPalette.TeamA else BabPalette.TeamB)
-            }
+        // Opponents' row on top, my team's row below (nearer my hand)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = modifier.clearAndSetSemantics {},
+        ) {
+            TrickTrackRow(won = oppWon, bidTotal = oppBid, fillColor = oppColor, slotWidthDp = 9f, slotHeightDp = 13f)
+            TrickTrackRow(won = myWon, bidTotal = myBid, fillColor = myColor, slotWidthDp = 9f, slotHeightDp = 13f)
         }
     }
 }
 
 @Composable
-private fun TeamPileRow(label: String, won: Int, bid: Int, teamColor: Color) {
-    val pips = maxOf(won, bid).coerceAtMost(13)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, color = teamColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(56.dp))
-        for (i in 0 until pips) {
-            val filled = i < won
-            val over = filled && i >= bid
-            Box(
-                modifier = Modifier
-                    .size(width = 8.dp, height = 12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        when {
-                            over -> BabPalette.Gold
-                            filled -> teamColor
-                            else -> BabPalette.Surface3
-                        }
-                    )
-            )
+private fun TrickTrackRow(
+    won: Int,
+    bidTotal: Int,
+    fillColor: Color,
+    slotWidthDp: Float,
+    slotHeightDp: Float,
+) {
+    val slots = maxOf(1, bidTotal, won).coerceAtMost(13)
+    val safe = won >= bidTotal
+    val borderColor = if (safe) BabPalette.Success.copy(alpha = 0.85f) else BabPalette.DangerSolid.copy(alpha = 0.82f)
+
+    Box(
+        modifier = Modifier
+            .border(1.dp, borderColor, RoundedCornerShape(4.dp))
+            .background(BabPalette.Surface0.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+            .padding(2.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (i in 0 until slots) {
+                val filled = i < won
+                Box(
+                    modifier = Modifier
+                        .size(width = slotWidthDp.dp, height = slotHeightDp.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(
+                            if (filled) fillColor else BabPalette.Surface3.copy(alpha = 0.25f)
+                        ),
+                )
+            }
         }
     }
 }
