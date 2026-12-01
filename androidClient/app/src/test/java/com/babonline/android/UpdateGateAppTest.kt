@@ -2,12 +2,15 @@ package com.babonline.android
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.media.SoundPool
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -16,21 +19,29 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.InputMethodManager
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import com.babonline.android.contract.SocketEvents
 import com.babonline.android.model.BidClockState
+import com.babonline.android.model.PlayerProfileData
 import com.babonline.android.model.TableState
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
 import com.babonline.android.network.SocketTransport
 import com.babonline.android.platform.SoundManager
 import com.babonline.android.store.AppScreen
+import com.babonline.android.store.TableCue
 import com.babonline.android.store.UpdateRequiredNotice
+import com.babonline.android.table.CardBitmapCache
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,6 +56,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
@@ -104,9 +116,48 @@ class UpdateGateAppTest {
         app.haptics.mediumImpact()
         app.haptics.success()
         assertFalse(vibrator.isVibrating)
+        app.haptics.isForeground = false
+        app.socketService.onEnterForeground()
+        assertTrue("the turn vibration works again after the gate", app.haptics.isForeground)
         gate(false)
         app.haptics.mediumImpact()
         assertTrue(vibrator.isVibrating)
+    }
+
+    private fun played(sound: SoundManager): Int =
+        ReflectionHelpers.getField<List<*>>(
+            shadowOf(ReflectionHelpers.getField<SoundPool>(sound, "soundPool")),
+            "playedSounds",
+        ).size
+
+    @Test
+    fun noTableSoundPlaysWhileGated() {
+        val cues = listOf(
+            TableCue.DrawCardSound(1),
+            TableCue.DealSound,
+            TableCue.CardPlayedSound(2, isMine = false, overTrump = false),
+            TableCue.TrickWonSound(2, isOurs = true),
+            TableCue.HandEndedSound(made = true, isPureSpectator = false),
+            TableCue.GameEndedSound("win"),
+            TableCue.TurnOpened("g1", 1, "play", 1),
+        )
+        idle(app.sound)
+        fun playAll(): Int {
+            val before = played(app.sound)
+            for (cue in cues) {
+                app.sound.handleCue(cue)
+                // Past the turn reminder's 5 s.
+                idle(app.sound)
+                idle(app.sound, ms = 6_000)
+            }
+            app.sound.playLocalCardTap()
+            idle(app.sound)
+            return played(app.sound) - before
+        }
+        gate(true)
+        assertEquals(0, playAll())
+        gate(false)
+        assertEquals(cues.size + 1, playAll())
     }
 
     private fun tune(): MediaPlayer? = ReflectionHelpers.getField(app.sound, "tunePlayer")
@@ -120,6 +171,14 @@ class UpdateGateAppTest {
         app.socketService.onEnterForeground()
         idle(app.sound)
         assertNotNull("the tune plays at an ordinary table", tune())
+        gate(true)
+        app.sound.onPrefsUpdated(true, 0.5f, runningClock())
+        repeat(10) { idle(app.sound, ms = 20) }
+        assertNull("a settings change while gated lets it fade out", tune())
+        gate(false)
+        app.sound.syncBidClock(runningClock(), null)
+        idle(app.sound)
+        assertNotNull(tune())
         app.sound.cancelPendingForSnapshotOrReset(hardStopTune = true)
         idle(app.sound)
         assertNull(tune())
@@ -138,7 +197,7 @@ class UpdateGateAppTest {
     }
 
     @Test
-    fun theNoticeStopsATuneThatIsPlaying() {
+    fun theNoticeStopsATuneThatIsPlayingAndEverySoundStillToCome() {
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(30_000, 0) }
         val sound = SoundManager(app)
         val socket = object : SocketTransport {
@@ -156,11 +215,19 @@ class UpdateGateAppTest {
         sound.syncBidClock(BidClockState(1, SystemClock.elapsedRealtime() + 20_000, 30_000), null)
         idle(sound)
         assertNotNull(ReflectionHelpers.getField<MediaPlayer?>(sound, "tunePlayer"))
+        // This sound engine knows nothing of the gate: what waits must be cancelled, or it would play after a quick lift.
+        sound.handleCue(TableCue.TurnOpened("g1", 1, "play", 1))
+        sound.handleCue(TableCue.DrawCardSound(1))
+        sound.handleCue(TableCue.DrawCardSound(2))
+        idle(sound)
+        assertEquals("only the first draw so far", 1, played(sound))
         socket.listeners.getValue(SocketEvents.Server.UPDATE_REQUIRED).invoke(arrayOf(JSONObject()))
         idle(sound)
         idle(sound)
         assertNotNull(app.store.connection.value.updateRequired)
         assertNull(ReflectionHelpers.getField<MediaPlayer?>(sound, "tunePlayer"))
+        idle(sound, ms = 6_000)
+        assertEquals(1, played(sound))
     }
 
     @Test
@@ -210,10 +277,15 @@ class UpdateGateAppTest {
         app.voiceManager.toggleSelfMute()
         assertTrue(shadowOf(activity).lastRequestedPermission !== asked)
 
-        // While gated no prompt is shown, and that is not waited for either.
-        answer(activity, PackageManager.PERMISSION_DENIED)
+        // A refusal shows as listen only, which nothing but the answer itself can set.
         val last = shadowOf(activity).lastRequestedPermission
         gate(true)
+        idle()
+        assertFalse(app.store.voice.value.isListenOnly)
+        answer(activity, PackageManager.PERMISSION_DENIED)
+        assertTrue(app.store.voice.value.isListenOnly)
+
+        // While gated no prompt is shown, and that is not waited for either.
         app.voiceManager.toggleSelfMute()
         assertTrue(shadowOf(activity).lastRequestedPermission === last)
         gate(false)
@@ -223,26 +295,28 @@ class UpdateGateAppTest {
 
     private fun answer(activity: MainActivity, result: Int) {
         val request = shadowOf(activity).lastRequestedPermission
+        // The system clears this with the answer; left set, the next request would be refused at once.
+        ReflectionHelpers.setField(Activity::class.java, activity, "mHasCurrentPermissionsRequest", false)
         @Suppress("DEPRECATION")
         activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions, intArrayOf(result))
     }
 
     // ---------- The screen ----------
 
-    private var launched: MainActivity? = null
+    private var launched: ActivityController<MainActivity>? = null
 
     private fun launch(): MainActivity {
         val intent = Intent(app, MainActivity::class.java).putExtra("skipSplash", true)
-        val activity = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
-        launched = activity
+        val controller = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
+        launched = controller
         frames()
-        return activity
+        return controller.get()
     }
 
     /** Compose has one dispatcher per process: a frame still asked for at the end would stop the next test's. */
     @After
     fun leaveNoFramePending() {
-        launched?.setContentView(View(launched))
+        launched?.get()?.let { it.setContentView(View(it)) }
         frames()
     }
 
@@ -255,7 +329,8 @@ class UpdateGateAppTest {
             else -> emptyList()
         }
         fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { all(it) }
-        return roots(activity.window.decorView).flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }
+        // Sheets and dialogs have windows of their own.
+        return (listOf(activity.window.decorView) + WindowInspector.getGlobalWindowViews()).distinct().flatMap(::roots).onEach { it.measureAndLayoutForTest() }.flatMap { all(it.semanticsOwner.unmergedRootSemanticsNode) }
     }
 
     private fun texts(activity: MainActivity) =
@@ -275,6 +350,133 @@ class UpdateGateAppTest {
         gate(true)
         frames()
         assertEquals(listOf("Update BAB Online", "Please update", "Update Now"), texts(activity))
+    }
+
+    /** The action of the control showing [label] (its text or content description). */
+    private fun action(
+        activity: MainActivity,
+        label: String,
+        key: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>> = SemanticsActions.OnClick,
+    ): () -> Boolean {
+        fun shows(n: SemanticsNode): Boolean =
+            n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } ||
+                label in n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        var node: SemanticsNode? = nodes(activity).firstOrNull(::shows)
+        while (node != null && key !in node.config) node = node.parent
+        return checkNotNull(node) { "no $label in ${texts(activity)}" }.config[key].action!!
+    }
+
+    private fun press(activity: MainActivity, label: String) {
+        action(activity, label)()
+        frames()
+    }
+
+    private fun signIn() {
+        app.store.updateAuth { it.copy(username = "Ann", isSignedIn = true, isAdmin = true) }
+        goTo(AppScreen.MAIN_ROOM)
+    }
+
+    private fun goTo(screen: AppScreen) {
+        app.store.setScreen(screen)
+        // Past the crossfade.
+        repeat(3) { frames() }
+    }
+
+    @Test
+    fun noSheetOrDialogComesBackAfterTheGate() {
+        val activity = launch()
+        signIn()
+        fun check(title: String, open: () -> Unit) {
+            open()
+            frames()
+            assertTrue("$title did not open: ${texts(activity)}", title in texts(activity))
+            gate(true)
+            frames()
+            assertEquals(title, listOf("Update BAB Online", "Please update", "Update Now"), texts(activity))
+            gate(false)
+            frames()
+            assertFalse("$title came back", title in texts(activity))
+        }
+        fun viewBob() = app.store.updateProfile {
+            it.copy(viewedProfileUsername = "Bob", viewedProfile = PlayerProfileData("Bob"))
+        }
+        check("Leaderboard") { press(activity, "Leaderboard & Records") }
+        check("Players") { press(activity, "0 online") }
+        check("Account & Settings") { press(activity, "Account Settings") }
+        check("Game History") {
+            press(activity, "Account Settings")
+            press(activity, "Game History")
+        }
+        assertFalse(app.store.gameHistory.state.value.isOpen)
+        check("Admin Panel") { app.store.updateAdmin { it.copy(isOpen = true) } }
+        check("Bob") { viewBob() }
+        check("Report Bob") {
+            viewBob()
+            frames()
+            press(activity, "Report")
+        }
+        check("Block Bob?") {
+            viewBob()
+            frames()
+            press(activity, "Block")
+        }
+        // Entering a lobby closes the sheets once the deck is drawn, on a background thread: draw it first.
+        runBlocking { CardBitmapCache.prewarmAll() }
+        goTo(AppScreen.GAME_LOBBY)
+        check("Voice Chat") {
+            app.store.updateVoice { it.copy(isActive = true) }
+            frames()
+            action(activity, "Unmute microphone (hold for voice panel)", SemanticsActions.OnLongClick)()
+        }
+    }
+
+    @Test
+    fun thePhotoPickerIsNotOpenedAndItsResultNotUsedWhileGated() {
+        val activity = launch()
+        signIn()
+        press(activity, "Account Settings")
+        val upload = action(activity, "Upload Photo")
+        val photo = Intent().setData(Uri.parse("content://nowhere/1"))
+
+        // A press in the frame the notice arrives in.
+        gate(true)
+        upload()
+        assertNull(shadowOf(activity).nextStartedActivityForResult)
+
+        gate(false)
+        upload()
+        val picker = shadowOf(activity).nextStartedActivityForResult
+        gate(true)
+        shadowOf(activity).receiveResult(picker.intent, Activity.RESULT_OK, photo)
+        idle()
+        assertNull(app.store.profile.value.picNotice)
+
+        gate(false)
+        upload()
+        shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, photo)
+        // The photo is read on a background thread.
+        repeat(100) {
+            idle()
+            if (app.store.profile.value.picSaving) Thread.sleep(50)
+        }
+        assertEquals("Could not process selected photo.", app.store.profile.value.picNotice)
+    }
+
+    @Test
+    fun theKeyboardIsClosedByTheUpdateScreen() {
+        val activity = launch()
+        // No keyboard without it.
+        launched!!.windowFocusChanged(true)
+        frames()
+        val keyboard = shadowOf(activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+        val field = nodes(activity).first { it.config.contains(SemanticsActions.SetText) }
+        field.config[SemanticsActions.OnClick].action!!.invoke()
+        frames()
+        frames()
+        assertTrue(keyboard.isSoftInputVisible)
+        gate(true)
+        frames()
+        assertFalse(keyboard.isSoftInputVisible)
     }
 
     @Test
