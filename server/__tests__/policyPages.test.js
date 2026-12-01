@@ -137,7 +137,13 @@ describe('/privacy', () => {
 
     test('keeps the contact address and the in-app deletion path', () => {
         expect(html).toContain('mailto:support@zalberico.com');
-        expect(html).toContain('Settings → Delete Account');
+        expect(html).toContain('<strong>Settings → Delete Account</strong> (iOS and Android)');
+        expect(html).toContain('<a href="/delete-account">');
+    });
+
+    test('covers the Android app: the saved sign-in token and Google Play', () => {
+        expect(html).toContain('encrypted with an Android Keystore key on Android');
+        expect(html).toContain('Google also distributes the Android app through Google Play.');
     });
 
     test('no longer claims nothing reaches a third party', () => {
@@ -172,5 +178,36 @@ describe('/support', () => {
         expect(html).toContain('Each game you get 3 free uses; if you use /help a 4th time, that game counts as bot-assisted for you');
         // owner 2026-11-21: only a win moves it to the bot-game statistics
         expect(html).toContain('if you win, it goes in your bot-game statistics instead of your human ones and is listed with the bot games in Records; a loss or a tie stays in your human statistics.');
+    });
+});
+
+// Google Play's account deletion URL: read signed out, names the app, says how
+// to ask, what is deleted and what is kept for how long (as /privacy does)
+describe('/delete-account', () => {
+    let html;
+    let privacy;
+    beforeAll(async () => { html = await page('/delete-account'); privacy = await page('/privacy'); });
+
+    test('names the app and every way to delete, one without the app or a sign-in', () => {
+        expect(html).toContain('Delete your BAB Online account');
+        expect(html).toContain('In the Android or iOS app:');
+        expect(html).toContain('On the website:');
+        expect(html).toContain('mailto:support@zalberico.com?subject=');
+        expect(html).toContain('within 48 hours');
+        expect(privacy).toContain('within 48 hours');
+    });
+
+    test('keeps the policy\'s periods (accountDelete.NAME_HOLD_MS; logs; backups)', () => {
+        const days = require('../admin/accountDelete').NAME_HOLD_MS / 86400000;
+        for (const p of [html, privacy]) {
+            expect(p).toContain(`stays reserved for ${days} days`);
+            expect(p).toMatch(/at most 30 days/);
+            expect(p).toMatch(/within 3 months/);
+        }
+        for (const kept of ['Reports', 'admin log', 'block lists', 'about 10 minutes after it ends']) expect(html).toContain(kept);
+    });
+
+    test('is linked from the policy, the support page and the terms', async () => {
+        for (const path of ['/privacy', '/support', '/terms']) expect(await page(path)).toContain('href="/delete-account"');
     });
 });
