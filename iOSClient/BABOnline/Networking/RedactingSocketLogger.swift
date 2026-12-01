@@ -24,7 +24,7 @@ final class RedactingSocketLogger: SocketLogger {
                             "adminrequest", "adminresponse"]
 
     /// `-socketLog YES` (Debug builds only, like `-serverURL`: release code reads no UserDefaults,
-    /// README "Privacy manifest").
+    /// docs/ios-releases.md "Privacy manifest").
     static var isEnabled: Bool {
         #if DEBUG
         return UserDefaults.standard.bool(forKey: "socketLog")

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The boot splash (build 13): the lamp comes up over the night card room, a hand of four
-/// aces fans out from under it, the logo settles in exactly where the sign-in's logo
+/// aces fans out from under it, the logo, on its cream plaque, settles in exactly where the sign-in's
 /// stands, the hand is gathered up and put away, and the app hands off (ContentView): over
 /// the sign-in / register the splash goes in one frame and only the card fades in; any
 /// other screen appears under the fading splash. It starts on the launch screen's colour
@@ -20,13 +20,15 @@ struct SplashView: View {
     var onFinished: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var start = Date()
     @State private var done = false
 
     var body: some View {
         let timeline = SplashTimeline(reduceMotion: reduceMotion || Self.fixtureReduceMotion)
         GeometryReader { g in
-            let layout = SplashLayout(container: g.frame(in: .global), logoTarget: logoTarget)
+            let layout = SplashLayout(container: g.frame(in: .global), logoTarget: logoTarget,
+                                      accessibilityType: typeSize.isAccessibilitySize)
             ZStack {
                 TimelineView(.animation(minimumInterval: nil, paused: done || Self.heldFrame != nil)) { context in
                     // once done, the final frame exactly (the hand-off swaps the screen in under it)
@@ -85,17 +87,17 @@ struct SplashLayout: Equatable {
     let logo: CGRect
     let size: CGSize
 
-    init(container: CGRect, logoTarget: CGRect?) {
+    init(container: CGRect, logoTarget: CGRect?, accessibilityType: Bool = false) {
         size = container.size
         if let target = logoTarget, target.width > 1, target.height > 1 {
             logo = target.offsetBy(dx: -container.minX, dy: -container.minY)
         } else {
-            let w = AuthLogoImage.width(for: container.size), h = w / AuthLogoImage.aspect
+            let w = AuthPlaque.width(for: container.size, accessibilityType: accessibilityType), h = w / AuthPlaque.aspect
             logo = CGRect(x: (container.width - w) / 2, y: container.height * 0.36 - h / 2, width: w, height: h)
         }
     }
 
-    var cardWidth: CGFloat { logo.width * 0.26 }
+    var cardWidth: CGFloat { logo.width * 0.21 }
     var cardHeight: CGFloat { cardWidth * 435 / 300 }
     /// The fanned hand's centre: under the logo.
     var fanY: CGFloat { logo.maxY + Theme.Space.s6 + cardHeight / 2 }
@@ -223,7 +225,8 @@ private struct SplashFrame: View {
                 .compositingGroup()
                 .opacity(hand)
             }
-            AuthLogoImage(width: logoRect.width)
+            AuthPlaque(width: logoRect.width)
+                .compositingGroup()  // the plaque fades as one, the cards behind it never through its lettering
                 .scaleEffect(timeline.reduceMotion ? 1 : 0.94 + 0.06 * logo)
                 .position(x: logoRect.midX, y: logoRect.midY + (timeline.reduceMotion ? 0 : 10 * (1 - logo)))
                 .opacity(logo)

@@ -969,7 +969,7 @@ remembered across launches; the Account sheet's switch and volume slider, and
 the speaker shows what that switch set and its flip is the switch's
 setting). Release code now reads UserDefaults
 (this and the Stats scope), so `PrivacyInfo.xcprivacy` declares it (CA92.1,
-README "Privacy manifest"); the throttle's clock is the wall clock, not
+docs/ios-releases.md "Privacy manifest"); the throttle's clock is the wall clock, not
 `systemUptime` (another required-reason API).
 
 Not verified: nobody has listened on a device (volume against voice chat, the

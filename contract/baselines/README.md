@@ -136,7 +136,7 @@ V1_REMOVALS "What iOS 1.2.0 unblocks"):
 ## Retiring a build
 
 Once `MIN_IOS_BUILD` rises above a build (owner decision: when the build that
-becomes the floor is live; README "Releasing (App Store)"), that build only
+becomes the floor is live; docs/ios-releases.md), that build only
 gets the update message, so delete its two files in the same PR (or right
 after), drop its row and take it out of `DECODE_RELIED` (decodeRules.js).
 `additiveOnly.test.js` fails while a gated build still has a baseline ("a
