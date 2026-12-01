@@ -66,10 +66,12 @@ export class FakeSfuPC {
     if (this.signalingState === 'closed') return Promise.reject(new Error(`${name} on a closed connection`));
     return new Promise((resolve, reject) => {
       const run = (late) => {
-        if (this.signalingState === 'closed' && !late) return;
+        const closed = this.signalingState === 'closed';
+        if (closed && !late) return;
         let out;
         let err = null;
         try { out = body(); } catch (e) { err = e; }
+        if (closed) this.signalingState = 'closed'; // a late settlement reopens nothing
         Promise.resolve().then(() => {
           if (this.signalingState === 'closed' && !late) return;
           if (err) reject(err);

@@ -1535,7 +1535,8 @@ describe('a session closed while the loop is inside one of its steps (live 2026-
       expect(audio.add.mock.calls.filter((c) => c[0] === u).at(-1)[1]).toBe(t.session.pulls.get(u).track);
     }
     expect(t._busy).toBe(false);
-    expect(lines.filter((l) => /stuck|loop error/.test(l))).toEqual([]);
+    expect(t.stats.errors).toBe(0); // a superseded step is no refused one
+    expect(lines.filter((l) => /stuck|loop error|refused/.test(l))).toEqual([]);
   }
 
   it('the fake does as a browser: a promise pending at close never settles, a call after it rejects', async () => {
@@ -1623,8 +1624,9 @@ describe('a session closed while the loop is inside one of its steps (live 2026-
     });
   }
 
-  for (const event of ['sfuClose', 'sfuPull', 'sfuRenegotiate', 'sfuPush', 'sfuIceRestart']) {
-    it(`a request still waiting for its reply (${event}) when the session ends holds nothing up, and its late reply does nothing`, async () => {
+  const LATE_REFUSAL = { ok: false, error: { code: 'cloudflare_error', retryable: true, retryAfterMs: null, status: 503, cfCode: null } };
+  for (const [event, late] of ['sfuClose', 'sfuPull', 'sfuRenegotiate', 'sfuPush', 'sfuIceRestart'].flatMap((e) => [[e, null], [e, LATE_REFUSAL]])) {
+    it(`a request still waiting for its reply (${event}) when the session ends holds nothing up, and its late ${late ? 'refusal' : 'reply'} does nothing`, async () => {
       const env = await inRoom({ mic: event === 'sfuPush' ? null : micTrack() });
       const { t, server, state, oldPc, old } = env;
       server.once(event, () => null); // no reply
@@ -1646,8 +1648,11 @@ describe('a session closed while the loop is inside one of its steps (live 2026-
       const pulls = JSON.stringify([...now.pulls.keys()]);
       const requests = server.requests.length;
       const adds = env.audio.add.mock.calls.length;
-      server.release();
+      const spies = ['createOffer', 'createAnswer', 'setLocalDescription', 'setRemoteDescription'].map((m) => vi.spyOn(oldPc, m));
+      server.release(0, late);
       await settle(REPLY_TIMEOUT_MS);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      expect(t.stats.errors).toBe(0);
       expect(t.session).toBe(now);
       expect(JSON.stringify([...now.pulls.keys()])).toBe(pulls);
       expect(old.pulls.size).toBe(0);
@@ -1655,6 +1660,34 @@ describe('a session closed while the loop is inside one of its steps (live 2026-
       expect(server.requests.slice(requests).filter((r) => r.data.sessionId === old.sessionId)).toEqual([]);
     });
   }
+
+  it('leaving between two tries of a refused renegotiate: the second is never sent', async () => {
+    const env = await inRoom();
+    const { t, server, old } = env;
+    server.once('sfuRenegotiate', () => LATE_REFUSAL);
+    t.onMember(server.member('published', { username: 'dan', sessionId: 'sd', trackName: 'mic' }, { rev: 2 }));
+    await settle();
+    const tries = () => server.sent('sfuRenegotiate').filter((r) => r.data.sessionId === old.sessionId).length;
+    const before = tries();
+    leave(t);
+    back(t, server);
+    await voiceAgain(env, { pushes: 2 });
+    await settle(20000);
+    expect(tries()).toBe(before);
+  });
+
+  it('leaving while a resume waits for its reply', async () => {
+    const env = await inRoom();
+    const { t, server, old } = env;
+    server.once('sfuResume', () => null);
+    server.socket.id = 'sock-2';
+    t.onRoster(server.roster([A, B, C], { rev: 40, self: { sessionId: old.sessionId } }));
+    await settle();
+    expect(server.held.map((h) => h.event)).toEqual(['sfuResume']);
+    leave(t);
+    back(t, server);
+    await voiceAgain(env, { pushes: 2 });
+  });
 
   it('a rollback that never settles (a refused close, then the leave)', async () => {
     const env = await inRoom();
@@ -1697,6 +1730,149 @@ describe('a session closed while the loop is inside one of its steps (live 2026-
     });
   }
 
+  for (const [op, how, err] of [
+    ['setRemoteDescription', 'resolves', null], ['setRemoteDescription', 'rejects', new Error('late')],
+    ['createAnswer', 'resolves', null], ['setLocalDescription', 'resolves', null],
+  ]) {
+    it(`a pull's ${op} that ${how} after all: the dead session goes no further (no answer, no request, no audio)`, async () => {
+      const env = await inRoom();
+      const { t, server, audio, old, oldPc } = env;
+      const hold = FakeSfuPC.hold(op);
+      t.onMember(server.member('published', { username: 'dan', sessionId: 'sd', trackName: 'mic' }, { rev: 2 }));
+      await settle();
+      expect(hold).toMatchObject({ taken: true, pc: oldPc });
+      leave(t);
+      back(t, server);
+      await voiceAgain(env, { pushes: 2 });
+      const requests = server.requests.length;
+      const adds = audio.add.mock.calls.length;
+      const now = t.session;
+      const answers = vi.spyOn(oldPc, 'createAnswer');
+      const mids = JSON.stringify([...now.byMid]);
+      hold.settleLate(err);
+      await settle();
+      expect(oldPc.signalingState).toBe('closed');
+      expect(answers).not.toHaveBeenCalled();
+      expect(server.requests).toHaveLength(requests);
+      expect(audio.add.mock.calls.length).toBe(adds);
+      expect(t.session).toBe(now);
+      expect(JSON.stringify([...now.byMid])).toBe(mids);
+      expect(now.closeBacklog).toEqual([]);
+      expect([old.pulls.size, old.byMid.size, old.closeBacklog.length]).toEqual([0, 0, 0]);
+      expect(t._retryAt).toBe(0);
+    });
+  }
+
+  for (const op of ['createOffer', 'setLocalDescription', 'setRemoteDescription']) {
+    it(`an ICE restart's ${op} that resolves after all: the dead session sends nothing and waits for nothing (no timer)`, async () => {
+      const env = await inRoom();
+      const { t, server, old, oldPc } = env;
+      const hold = FakeSfuPC.hold(op);
+      oldPc.setState('failed');
+      await settle();
+      expect(hold).toMatchObject({ taken: true, pc: oldPc });
+      leave(t);
+      back(t, server);
+      await voiceAgain(env, { pushes: 2 });
+      const requests = server.requests.length;
+      hold.settleLate();
+      await settle();
+      expect(server.requests).toHaveLength(requests);
+      expect(old.timers.size).toBe(0);
+      expect(old.waitConnected).toBeFalsy();
+    });
+
+    it(`the push's ${op} that resolves after all: the dead session sends nothing and is not published`, async () => {
+      const env = await inRoom({ mic: null });
+      const { t, server, state, old, oldPc } = env;
+      const hold = FakeSfuPC.hold(op);
+      state.mic = micTrack();
+      t.micReady();
+      await settle();
+      expect(hold).toMatchObject({ taken: true, pc: oldPc });
+      const pushes = server.sent('sfuPush').length;
+      leave(t);
+      back(t, server);
+      await voiceAgain(env, { pushes: pushes + 1 });
+      const requests = server.requests.length;
+      const { published } = t.session;
+      hold.settleLate();
+      await settle();
+      expect(server.requests).toHaveLength(requests);
+      expect(old.published).toBe(null);
+      expect(t.session.published).toBe(published);
+    });
+
+    it(`a close's ${op} that resolves after all: the dead session sends nothing`, async () => {
+      const env = await inRoom();
+      const { t, server, old, oldPc } = env;
+      const hold = FakeSfuPC.hold(op);
+      t.onMember(server.member('left', { username: 'alice' }, { rev: 2 }));
+      await settle();
+      expect(hold).toMatchObject({ taken: true, pc: oldPc });
+      leave(t);
+      back(t, server);
+      await voiceAgain(env, { pushes: 2 });
+      const requests = server.requests.length;
+      const { closes } = t.stats;
+      hold.settleLate();
+      await settle();
+      expect(server.requests).toHaveLength(requests);
+      expect(t.stats.closes).toBe(closes);
+      expect(old.closeBacklog).toEqual([]);
+    });
+  }
+
+  // a queued job starts one microtask after its step: a stop in between
+  for (const [what, start] of [
+    ['a pull', ({ t, server }) => t.onMember(server.member('published', { username: 'dan', sessionId: 'sd', trackName: 'mic' }, { rev: 2 }))],
+    ['a close', ({ t, server }) => t.onMember(server.member('left', { username: 'alice' }, { rev: 2 }))],
+    ['a push', ({ t, state }) => { state.mic = micTrack(); t.micReady(); }],
+    ['an ICE restart', ({ oldPc }) => oldPc.setState('failed')],
+    ['a close by force', ({ t, old }) => { old.closeBacklog.push('77'); t._kick(); }],
+  ]) {
+    it(`leaving in the same task that started ${what}: none of it runs on the dead session`, async () => {
+      const env = await inRoom({ mic: what === 'a push' ? null : micTrack() });
+      const { t, server, oldPc, old } = env;
+      const pushes = server.sent('sfuPush').length;
+      const requests = server.requests.length;
+      const spies = ['addTransceiver', 'createOffer', 'createAnswer', 'setLocalDescription', 'setRemoteDescription', 'restartIce'].map((m) => vi.spyOn(oldPc, m));
+      start(env);
+      expect(t._busy).toBe(true);
+      leave(t);
+      back(t, server);
+      await voiceAgain(env, { pushes: pushes + 1 });
+      expect(server.requests.slice(requests).filter((r) => r.data.sessionId === old.sessionId).map((r) => r.event)).toEqual(['sfuLeave']);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    });
+  }
+
+  it('a loop freed as stuck whose step ends late: the new loop\'s own stuck clock and dirty flag stay', async () => {
+    const { t, server } = setup({ mic: micTrack() });
+    const lines = [];
+    t._log = (...a) => lines.push(a.join(' '));
+    const step = t._step.bind(t);
+    const ends = [];
+    t._step = () => new Promise((resolve) => { ends.push(resolve); });
+    t.start();
+    t.onRoster(server.roster([A]));
+    await settle(BUSY_STUCK_MS + 1000);
+    t.onMember(server.member('joined', B, { rev: 2 })); // freed; the new loop hangs too
+    await settle(BUSY_STUCK_MS / 2);
+    expect(ends).toHaveLength(2);
+    ends[0](true); // the first loop's step: "run me again"
+    await settle();
+    expect(t._dirty).toBe(false);
+    expect(ends).toHaveLength(2);
+    await settle(BUSY_STUCK_MS / 2 + 1000);
+    t._step = step;
+    t.micReady(); // stuck for longer than BUSY_STUCK_MS by its own clock: freed
+    await settle();
+    expect(lines.filter((l) => l.includes('loop stuck'))).toHaveLength(2);
+    expect(t.session?.published).toBeTruthy();
+    expect([...t.session.pulls.keys()]).toEqual(['alice', 'bob']);
+  });
+
   it('a loop freed as stuck: its late end clears nothing of the new loop (the busy flag, the asks, the backoff)', async () => {
     const { t, server } = setup({ mic: micTrack() });
     const step = t._step.bind(t);
@@ -1735,6 +1911,35 @@ describe('SerialQueue', () => {
     expect(await b).toEqual({ superseded: true });
     expect(await q.run(() => { ran.push('c'); })).toEqual({ superseded: true });
     expect(ran).toEqual(['a']);
+  });
+
+  for (const [how, end] of [['settles', (j) => j.resolve('late')], ['rejects', (j) => j.reject(new Error('late'))]]) {
+    it(`the jobs waiting behind one that ${how} after the drop never run`, async () => {
+      const q = new SerialQueue();
+      const ran = [];
+      const job = {};
+      const a = q.run(() => { ran.push('a'); return new Promise((resolve, reject) => Object.assign(job, { resolve, reject })); });
+      const b = q.run(() => { ran.push('b'); return 1; });
+      const c = q.run(() => { ran.push('c'); return 2; });
+      await settle();
+      expect(ran).toEqual(['a']);
+      q.drop();
+      end(job); // the tail is free: only `dropped` stops b and c now
+      await settle();
+      expect(await Promise.all([a, b, c])).toEqual([{ superseded: true }, { superseded: true }, { superseded: true }]);
+      expect(ran).toEqual(['a']);
+      expect(q.pending).toBe(0);
+    });
+  }
+
+  it('a drop in the same task as the run: the job never starts', async () => {
+    const q = new SerialQueue();
+    const ran = [];
+    const a = q.run(() => { ran.push('a'); return 1; });
+    q.drop();
+    expect(await a).toEqual({ superseded: true });
+    await settle();
+    expect(ran).toEqual([]);
   });
 
   it('a job that rejects after the drop rejects nowhere (no unhandled rejection)', async () => {
