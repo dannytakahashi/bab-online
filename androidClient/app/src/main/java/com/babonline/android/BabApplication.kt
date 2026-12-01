@@ -161,6 +161,9 @@ class BabApplication : Application() {
             },
         )
         socketService.voice = voiceManager
+        if (store.connection.value.updateRequired != null) {
+            voiceManager.shutdown()
+        }
         socketService.errorReporter.installUncaughtHandler()
         // Defense in depth (M3): shut down voice whenever the app lands on a screen with no voice UI.
         installVoiceScreenShutdownGuard(appScope, store.screen) { voiceManager.shutdown() }

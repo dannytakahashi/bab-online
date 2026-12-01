@@ -22,6 +22,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import com.babonline.android.network.ServerConfig
@@ -42,6 +43,7 @@ import com.babonline.android.ui.components.BabSplashOverlay
 import com.babonline.android.ui.components.BlockConfirmDialog
 import com.babonline.android.ui.components.GlobalFloatingOverlays
 import com.babonline.android.ui.components.ReportUserDialog
+import com.babonline.android.ui.components.UpdateRequiredScreen
 import com.babonline.android.ui.game.GameScreen
 import com.babonline.android.ui.game.VoicePanelSheet
 import com.babonline.android.ui.lobby.GameLobbyScreen
@@ -67,10 +69,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var voiceManager: VoiceChatManager
 
     private val micPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (store.connection.value.updateRequired != null) return@registerForActivityResult
         voiceManager.onMicPermissionResult(granted)
     }
 
     private val photoPickerLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (store.connection.value.updateRequired != null) return@registerForActivityResult
         if (uri != null) {
             app.appScope.launch {
                 store.updateProfile { it.copy(picSaving = true, picNotice = "Processing photo…") }
@@ -112,7 +116,9 @@ class MainActivity : ComponentActivity() {
         socketService = app.socketService
         voiceManager = app.voiceManager
         app.attachMicPermissionRequester(this) {
-            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            if (store.connection.value.updateRequired == null) {
+                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
         app.ensureConnected(forceNewServerUrl = urlChanged)
 
@@ -131,16 +137,29 @@ class MainActivity : ComponentActivity() {
                         initialUsername = savedUsername,
                         skipSplash = skipSplash,
                         onPickPhoto = {
-                            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            if (store.connection.value.updateRequired == null) {
+                                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
                         },
-                        onOpenExternalUrl = { url ->
-                            val target = url.ifBlank { "https://play.google.com/store" }
-                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
-                        },
+                        onOpenStoreForUpdate = { safeUrl -> openStoreForUpdate(safeUrl) },
                     )
                 }
             }
         }
+    }
+
+    /**
+     * Upgrade Gate rule 2: open Google Play via `market://details?id=<packageName>` (`com.android.vending`) first,
+     * then fall back to the allowlisted https Play URL in a browser, returning `false` if neither is available
+     * so [UpdateRequiredScreen] displays the link as selectable text.
+     */
+    private fun openStoreForUpdate(safeUrl: String): Boolean {
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
+            setPackage("com.android.vending")
+        }
+        if (runCatching { startActivity(marketIntent) }.isSuccess) return true
+        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
+        return runCatching { startActivity(webIntent) }.isSuccess
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -165,6 +184,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun BabAppRoot(
     store: BabAppStore,
@@ -176,7 +196,7 @@ private fun BabAppRoot(
     initialUsername: String,
     skipSplash: Boolean,
     onPickPhoto: () -> Unit,
-    onOpenExternalUrl: (String) -> Unit,
+    onOpenStoreForUpdate: (String) -> Boolean,
 ) {
     val screen by store.screen.collectAsState()
     val auth by store.auth.collectAsState()
@@ -228,13 +248,56 @@ private fun BabAppRoot(
         }
     }
 
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    // Upgrade Gate rules 1 & 10: when updateRequired is set, close IME and reset every sheet/dialog
+    // so nothing shows over or comes back after the update screen.
+    val isUpdateGated = connection.updateRequired != null
+    LaunchedEffect(isUpdateGated) {
+        if (isUpdateGated) {
+            keyboardController?.hide()
+            statsSheetOpen = false
+            playersSheetOpen = false
+            settingsSheetOpen = false
+            voicePanelOpen = false
+            reportTarget = null
+            blockTarget = null
+            if (gameHistorySheetOpen) {
+                gameHistorySheetOpen = false
+                store.gameHistory.close()
+            }
+            store.updateAdmin { it.copy(isOpen = false) }
+            store.updateProfile { it.copy(viewedProfileUsername = null, viewedProfileError = null) }
+            store.clearNonUpdateAlerts()
+        }
+    }
+
+    // Upgrade Gate rule 1: compose ONLY the full-screen opaque UpdateRequiredScreen (no Crossfade,
+    // sheets, dialogs, splash, or competing BackHandlers behind or above it).
+    connection.updateRequired?.let { req ->
+        UpdateRequiredScreen(
+            req = req,
+            onOpenStore = { onOpenStoreForUpdate(req.url) },
+        )
+        return
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Crossfade(
             targetState = screen,
             animationSpec = tween(260),
             label = "screenSwap",
-            // Clear all descendant semantics behind the in-window Game History sheet (r4-ui-3: hideFromAccessibility doesn't cascade in Compose 1.8).
-            modifier = if (gameHistorySheetOpen) Modifier.clearAndSetSemantics {} else Modifier,
+            // Clear all descendant semantics & block hardware-keyboard focus behind Game History sheet (r4-ui-3, r6-rest-2).
+            modifier = if (gameHistorySheetOpen) {
+                Modifier
+                    .clearAndSetSemantics {}
+                    .focusProperties {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    }
+            } else {
+                Modifier
+            },
         ) { currentScreen ->
             when (currentScreen) {
                 AppScreen.SIGN_IN -> SignInScreen(
@@ -394,7 +457,6 @@ private fun BabAppRoot(
             badgeBatch = badgeQueue.firstOrNull(),
             onDismissToast = { store.clearToast(it) },
             onDismissBadge = { store.dismissCurrentBadgeToast() },
-            onOpenStoreLink = onOpenExternalUrl,
         )
 
         // In-window Game History sheet (lives in the Activity window so BackHandler steps back on Android 16 / API 36)

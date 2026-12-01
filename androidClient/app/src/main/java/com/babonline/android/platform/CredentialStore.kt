@@ -18,6 +18,12 @@ data class StoredCredentials(
     val sessionToken: String,
 )
 
+data class StoredUpdateRequired(
+    val message: String,
+    val url: String,
+    val versionCode: Int,
+)
+
 interface CredentialStorage {
     fun loadCredentials(): StoredCredentials?
     fun loadSavedUsername(): String?
@@ -27,6 +33,8 @@ interface CredentialStorage {
     fun saveStatsScope(scope: StatsScope)
     fun savePendingCrashReport(report: String?)
     fun loadPendingCrashReport(): String?
+    fun saveUpdateRequired(notice: StoredUpdateRequired?) {}
+    fun loadUpdateRequired(): StoredUpdateRequired? = null
 }
 
 /**
@@ -38,6 +46,9 @@ interface CredentialStorage {
 class CredentialStore(context: Context) : CredentialStorage {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("bab_online_prefs", Context.MODE_PRIVATE)
+    // Stored outside the token store (`bab_online_prefs`) so clearing or migrating gate state never touches credentials (Rule 7).
+    private val updateGatePrefs: SharedPreferences =
+        context.getSharedPreferences("bab_online_update_gate_prefs", Context.MODE_PRIVATE)
     @Volatile
     private var inMemoryCredentials: StoredCredentials? = null
 
@@ -105,6 +116,27 @@ class CredentialStore(context: Context) : CredentialStorage {
 
     override fun loadPendingCrashReport(): String? = prefs.getString(KEY_PENDING_CRASH, null)
 
+    override fun saveUpdateRequired(notice: StoredUpdateRequired?) {
+        val editor = updateGatePrefs.edit()
+        if (notice == null) {
+            editor.remove(KEY_GATE_MSG).remove(KEY_GATE_URL).remove(KEY_GATE_VERSION_CODE)
+        } else {
+            editor
+                .putString(KEY_GATE_MSG, notice.message)
+                .putString(KEY_GATE_URL, notice.url)
+                .putInt(KEY_GATE_VERSION_CODE, notice.versionCode)
+        }
+        editor.apply()
+    }
+
+    override fun loadUpdateRequired(): StoredUpdateRequired? {
+        val vc = updateGatePrefs.getInt(KEY_GATE_VERSION_CODE, -1)
+        if (vc <= 0) return null
+        val msg = updateGatePrefs.getString(KEY_GATE_MSG, null) ?: return null
+        val url = updateGatePrefs.getString(KEY_GATE_URL, null) ?: return null
+        return StoredUpdateRequired(message = msg, url = url, versionCode = vc)
+    }
+
     private fun getOrCreateKey(): SecretKey? = runCatching {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         (ks.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
@@ -163,5 +195,8 @@ class CredentialStore(context: Context) : CredentialStorage {
         private const val KEY_VIBRATE_TURN = "vibrate_on_turn"
         private const val KEY_STATS_SCOPE = "stats_scope"
         private const val KEY_PENDING_CRASH = "pending_crash_report"
+        private const val KEY_GATE_MSG = "update_gate_message"
+        private const val KEY_GATE_URL = "update_gate_url"
+        private const val KEY_GATE_VERSION_CODE = "update_gate_version_code"
     }
 }

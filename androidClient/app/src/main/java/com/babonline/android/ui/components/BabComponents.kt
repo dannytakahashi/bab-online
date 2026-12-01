@@ -1,7 +1,9 @@
 package com.babonline.android.ui.components
 
+import android.app.Activity
 import android.graphics.BitmapFactory
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,10 +18,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
@@ -33,11 +38,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -207,7 +217,6 @@ fun GlobalFloatingOverlays(
     badgeBatch: List<EarnedBadge>?,
     onDismissToast: (Long) -> Unit,
     onDismissBadge: () -> Unit,
-    onOpenStoreLink: (String) -> Unit,
 ) {
     // Auto-dismiss error/info toast after 3s
     LaunchedEffect(toast?.id) {
@@ -344,46 +353,116 @@ fun GlobalFloatingOverlays(
             }
         }
     }
-
-    connection.updateRequired?.let { req ->
-        UpdateRequiredOverlay(req = req, onOpenStore = { onOpenStoreLink(req.url) })
-    }
 }
 
+/**
+ * Full-screen opaque, non-dismissable upgrade gate screen (Upgrade Gate rules 1, 2, 3, 9).
+ * Composed alone by [com.babonline.android.BabAppRoot] when `updateRequired != null` so no other
+ * screens, sheets, dialogs, splash, or BackHandlers exist beneath or above it.
+ */
 @Composable
-private fun UpdateRequiredOverlay(
+fun UpdateRequiredScreen(
     req: UpdateRequiredNotice,
-    onOpenStore: () -> Unit,
+    onOpenStore: () -> Boolean,
 ) {
+    val context = LocalContext.current
+    var showFallbackUrl by remember(req.url) { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    // Rule 9: single BackHandler moving the task to the back.
+    BackHandler {
+        (context as? Activity)?.moveTaskToBack(true)
+    }
+
+    LaunchedEffect(req.message, req.url) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BabPalette.Scrim)
-            .clickable(enabled = false) {},
+            .background(BabPalette.Surface0)
+            .systemBarsPadding()
+            .displayCutoutPadding()
+            .focusRequester(focusRequester)
+            .focusTarget(),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            color = BabPalette.Surface1,
-            shape = RoundedCornerShape(BabRadius.lg),
-            border = BorderStroke(1.dp, BabPalette.LineStrong),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .padding(24.dp)
-                .widthIn(max = 380.dp),
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 24.dp),
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(24.dp),
+            Surface(
+                color = BabPalette.Surface1,
+                shape = RoundedCornerShape(BabRadius.lg),
+                border = BorderStroke(1.dp, BabPalette.LineStrong),
+                modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
             ) {
-                Icon(Icons.Default.SystemUpdate, null, tint = BabPalette.Primary, modifier = Modifier.size(44.dp))
-                Text("Update BAB Online", style = MaterialTheme.typography.headlineSmall, color = BabPalette.TextPrimary)
-                Text(req.message, style = MaterialTheme.typography.bodyMedium, color = BabPalette.TextSecondary)
-                Button(
-                    onClick = onOpenStore,
-                    colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Primary, contentColor = BabPalette.TextOnPrimary),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(24.dp),
                 ) {
-                    Text("Update Now", fontWeight = FontWeight.SemiBold)
+                    Icon(
+                        imageVector = Icons.Default.SystemUpdate,
+                        contentDescription = null,
+                        tint = BabPalette.Primary,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Text(
+                        text = "Update BAB Online",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = BabPalette.TextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = req.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BabPalette.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(
+                        onClick = {
+                            if (!onOpenStore()) {
+                                showFallbackUrl = true
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BabPalette.Primary,
+                            contentColor = BabPalette.TextOnPrimary,
+                        ),
+                        shape = RoundedCornerShape(BabRadius.md),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Update Now", fontWeight = FontWeight.SemiBold)
+                    }
+                    if (showFallbackUrl) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Open this link to update:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BabPalette.TextDim,
+                                textAlign = TextAlign.Center,
+                            )
+                            SelectionContainer {
+                                Text(
+                                    text = req.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BabPalette.TeamA,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -42,7 +42,41 @@ data class ToastNotice(
 data class UpdateRequiredNotice(
     val message: String,
     val url: String,
-)
+    val versionCode: Int = com.babonline.android.BuildConfig.VERSION_CODE,
+) {
+    companion object {
+        const val DEFAULT_MESSAGE = "Update required. Please update BAB Online in Google Play."
+        const val ALLOWED_URL_PREFIX = "https://play.google.com/store/apps/details?id="
+        const val DEFAULT_URL = "${ALLOWED_URL_PREFIX}com.babonline.android"
+        const val MAX_MESSAGE_LENGTH = 500
+
+        /**
+         * Sanitizes untrusted server `updateRequired` fields (Upgrade Gate rules 2 & 3):
+         * - Missing, JSON null, or blank message -> [DEFAULT_MESSAGE]; trimmed, <= 500 chars.
+         * - URL accepted ONLY if it starts with [ALLOWED_URL_PREFIX]; otherwise [DEFAULT_URL].
+         */
+        fun sanitize(
+            rawMessage: Any?,
+            rawUrl: Any?,
+            versionCode: Int = com.babonline.android.BuildConfig.VERSION_CODE,
+        ): UpdateRequiredNotice {
+            val cleanMessage = (rawMessage as? String)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.take(MAX_MESSAGE_LENGTH)
+                ?: DEFAULT_MESSAGE
+            val cleanUrl = (rawUrl as? String)
+                ?.trim()
+                ?.takeIf { it.startsWith(ALLOWED_URL_PREFIX) && it.length > ALLOWED_URL_PREFIX.length }
+                ?: DEFAULT_URL
+            return UpdateRequiredNotice(
+                message = cleanMessage,
+                url = cleanUrl,
+                versionCode = versionCode,
+            )
+        }
+    }
+}
 
 data class ConnectionUiState(
     val isConnected: Boolean = false,
@@ -221,6 +255,7 @@ class BabAppStore {
     fun updateSoundPrefs(transform: (SoundPrefsState) -> SoundPrefsState) = _soundPrefs.update(transform)
 
     fun showToast(message: String, isError: Boolean = true) {
+        if (_connection.value.updateRequired != null) return
         _toast.value = ToastNotice(id = toastIdGen.getAndIncrement(), message = message, isError = isError)
     }
 
@@ -231,6 +266,7 @@ class BabAppStore {
     }
 
     fun enqueueBadges(badges: List<EarnedBadge>) {
+        if (_connection.value.updateRequired != null) return
         val fresh = badges.filter { seenBadgeIds.add(it.id) }
         if (fresh.isEmpty()) return
         _badgeQueue.update { q -> (q + listOf(fresh)).take(8) }
@@ -241,7 +277,17 @@ class BabAppStore {
     }
 
     fun setRestartAlert(message: String?) {
+        if (message != null && _connection.value.updateRequired != null) return
         _restartAlert.value = message
+    }
+
+    /** Clears all non-update alerts, banners, toasts, and queued prompts (Upgrade Gate rule 10). */
+    fun clearNonUpdateAlerts() {
+        _toast.value = null
+        _badgeQueue.value = emptyList()
+        _restartAlert.value = null
+        _safety.update { it.copy(feedbackMessage = null) }
+        _auth.update { it.copy(isLoading = false, errorMessage = null, passwordResetNotice = null, restoreRetrying = false) }
     }
 
     fun resetForSignOut() {

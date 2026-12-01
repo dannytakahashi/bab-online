@@ -450,7 +450,7 @@ fun GameScreen(
                     table.myTurnToPlay,
                     table.bidClock,
                 ) {
-                    val freshLogText = if (isFreshLog && latestLog != null) {
+                    val freshLogText = if (isFreshLog) {
                         when (latestLog.type) {
                             "score" -> table.log.takeLastWhile { it.type == "score" }.joinToString(". ") { it.message }
                             "bid", "trick" -> latestLog.message

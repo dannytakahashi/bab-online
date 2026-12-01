@@ -18,6 +18,13 @@ fun signingProp(propKey: String, envKey: String): String? =
     keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
         ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
 
+val explicitVersionCodeProp = (findProperty("versionCode") as? String)?.trim()
+val resolvedVersionName = (findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val versionNameRegex = Regex("^[A-Za-z0-9_.+-]{1,32}$")
+require(versionNameRegex.matches(resolvedVersionName)) {
+    "versionName '$resolvedVersionName' must match ${versionNameRegex.pattern} (Upgrade Gate rule 13)"
+}
+
 android {
     namespace = "com.babonline.android"
     compileSdk = 36
@@ -26,8 +33,8 @@ android {
         applicationId = (findProperty("appId") as? String)?.takeIf { it.isNotBlank() } ?: "com.babonline.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = (findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
-        versionName = (findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        versionCode = explicitVersionCodeProp?.toIntOrNull() ?: 1
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -135,4 +142,29 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Upgrade Gate rule 12: Play Store uploads (`bundleRelease` or signed release builds) must pass an explicit
+// incrementing positive `-PversionCode=<N>` so an upload can never silently ship as versionCode 1.
+// Unsigned CI `assembleRelease` continues to run with default versionCode 1.
+val validateReleaseVersionCode by tasks.registering {
+    doLast {
+        val raw = explicitVersionCodeProp
+        val parsed = raw?.toIntOrNull()
+        if (raw.isNullOrBlank() || parsed == null || parsed < 1) {
+            throw GradleException(
+                "Release upload builds must specify an explicit incrementing integer -PversionCode=<N> (e.g. -PversionCode=2). " +
+                    "Never ship a Play upload with the default versionCode 1.",
+            )
+        }
+    }
+}
+
+val hasReleaseSigning = signingProp("storeFile", "BAB_UPLOAD_KEYSTORE") != null &&
+    signingProp("storePassword", "BAB_UPLOAD_STORE_PASSWORD") != null &&
+    signingProp("keyAlias", "BAB_UPLOAD_KEY_ALIAS") != null &&
+    signingProp("keyPassword", "BAB_UPLOAD_KEY_PASSWORD") != null
+
+tasks.matching { it.name == "bundleRelease" || (hasReleaseSigning && it.name == "assembleRelease") }.configureEach {
+    dependsOn(validateReleaseVersionCode)
 }

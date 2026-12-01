@@ -27,8 +27,10 @@ keyPassword=YOUR_KEY_PASSWORD
 ## 3. Build the Signed Android App Bundle (`.aab`)
 Built against **API 36 (`compileSdk = 36`, `targetSdk = 36`)** to meet Google Play's Android 16 target API requirement.
 
+**Increment `-PversionCode` by 1 on every upload** (1, 2, 3, … — never reuse a number, even for internal testing of the same `versionName`, and never use a date). `bundleRelease` fails if `-PversionCode` is omitted.
+
 ```bash
-./gradlew bundleRelease -PappId=com.babonline.android -PversionCode=1 -PversionName=1.0.0
+./gradlew bundleRelease -PappId=com.babonline.android -PversionCode=2 -PversionName=1.0.0
 ```
 Output: `app/build/outputs/bundle/release/app-release.aab`
 

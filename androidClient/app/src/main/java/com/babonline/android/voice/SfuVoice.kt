@@ -285,7 +285,7 @@ class SfuVoice internal constructor(
         send: (event: String, payload: JSONObject) -> Unit,
         nowMs: () -> Long = { SystemClock.elapsedRealtime() },
         iceServerUrls: List<String> = listOf(SfuPolicy.STUN_SERVER),
-        onUnhandledException: (Throwable) -> Unit = { t -> runCatching { Log.e(TAG, "SFU coroutine error", t) } },
+        onUnhandledException: (Throwable) -> Unit = { t -> try { Log.e("VoiceSFU", "SFU coroutine error", t) } catch (_: Throwable) {} },
     ) : this(
         parentScope = scope,
         owner = owner,

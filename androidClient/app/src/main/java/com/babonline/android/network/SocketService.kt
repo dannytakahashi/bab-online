@@ -1,11 +1,13 @@
 package com.babonline.android.network
 
 import android.os.SystemClock
+import com.babonline.android.BuildConfig
 import com.babonline.android.contract.SocketEvents
 import com.babonline.android.model.*
 import com.babonline.android.platform.CredentialStorage
 import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
+import com.babonline.android.platform.StoredUpdateRequired
 import com.babonline.android.platform.TurnCueKey
 import com.babonline.android.store.*
 import com.babonline.android.voice.VoiceCompany
@@ -46,12 +48,14 @@ class SocketService(
     val haptics: HapticManager? = null,
     private val nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val socketFactory: (() -> SocketTransport)? = null,
+    private val appVersionCode: Int = BuildConfig.VERSION_CODE,
 ) {
     var voice: VoiceController? = null
+    private val isUpdateGated: Boolean get() = store.connection.value.updateRequired != null
     val errorReporter = ErrorReporter(
         credentialStore = credentials,
         emitError = { emit(SocketEvents.Client.CLIENT_ERROR, it) },
-        isConnected = { store.connection.value.isConnected },
+        isConnected = { store.connection.value.isConnected && !isUpdateGated },
     )
 
     private var okHttpClient: OkHttpClient? = null
@@ -94,6 +98,8 @@ class SocketService(
     private var fgProbeJob: Job? = null
     private var fgProbeRequestId: String? = null
     private var fgProbeCounter = AtomicInteger(0)
+    private var acceptGateJob: Job? = null
+    private var connectionAccepted: Boolean = false
     private var ackTimeoutJob: Job? = null
     private var ackCounter = AtomicInteger(0)
     private var lobbyRejoinTimeoutJob: Job? = null
@@ -155,6 +161,17 @@ class SocketService(
             val cancel: () -> Unit = { job.cancel() }
             cancel
         }
+        // Upgrade Gate rule 7: restore persisted update notice on cold start if same versionCode,
+        // or delete it once a newer build is installed.
+        credentials.loadUpdateRequired()?.let { saved ->
+            if (saved.versionCode == appVersionCode) {
+                val notice = UpdateRequiredNotice.sanitize(saved.message, saved.url, appVersionCode)
+                store.updateConnection { it.copy(updateRequired = notice) }
+                store.clearNonUpdateAlerts()
+            } else {
+                credentials.saveUpdateRequired(null)
+            }
+        }
     }
 
     fun connect() {
@@ -192,6 +209,9 @@ class SocketService(
         fgProbeJob?.cancel()
         fgProbeJob = null
         fgProbeRequestId = null
+        acceptGateJob?.cancel()
+        acceptGateJob = null
+        connectionAccepted = false
         restoreWatchdogJob?.cancel()
         restoreWatchdogJob = null
         shutdownReconnectJob?.cancel()
@@ -293,6 +313,14 @@ class SocketService(
         val conn = store.connection.value
         val s = socket
 
+        // Upgrade Gate rule 5: while gated, stay on the one connected socket; only reconnect if socket is down.
+        if (isUpdateGated) {
+            if (s == null || !s.connected()) {
+                forceReconnect()
+            }
+            return
+        }
+
         if (elapsedBg < 25_000L) {
             // Within keep-alive window: only rebuild if not connected and no fresh attempt is in flight.
             val freshAttemptInFlight = s != null && (nowElapsedMs() - connectStartedAtElapsedMs) < 10_000L
@@ -337,7 +365,11 @@ class SocketService(
                 if (connGen != connectionsOpened) return@launch
                 shutdownReconnectJob?.cancel()
                 shutdownReconnectJob = null
-                val wasDisconnected = !store.connection.value.isConnected && store.auth.value.isSignedIn
+                acceptGateJob?.cancel()
+                acceptGateJob = null
+                connectionAccepted = false
+                val gated = isUpdateGated
+                val wasDisconnected = !gated && !store.connection.value.isConnected && store.auth.value.isSignedIn
                 restartNotice.onReconnected()
                 store.updateConnection {
                     it.copy(
@@ -348,7 +380,9 @@ class SocketService(
                         justReconnected = wasDisconnected,
                     )
                 }
-                voice?.onSocketConnectedChanged(true)
+                if (!gated) {
+                    voice?.onSocketConnectedChanged(true)
+                }
                 if (wasDisconnected) {
                     launch {
                         delay(2_000L)
@@ -362,15 +396,18 @@ class SocketService(
                 val saved = credentials.loadCredentials()
                 if (saved != null) {
                     sendRestoreSession(saved.username, saved.sessionToken, connGen)
-                } else if (store.auth.value.isSignedIn) {
+                } else if (store.auth.value.isSignedIn && !gated) {
                     voice?.forgetSessionOnSignOut()
                     store.resetForSignOut()
                     store.showToast("Session couldn't be restored. Please sign in again.", isError = true)
                 }
-                // 3. Flush error reports after 1.5s
-                launch {
-                    delay(1_500L)
-                    errorReporter.flushPending()
+                // 3. Upgrade Gate rules 8 & 11: hold crash report flush until the connection is accepted
+                // (restoreSessionResponse, auth success, or 10s connected without updateRequired).
+                acceptGateJob = scope.launch {
+                    delay(10_000L)
+                    if (connGen == connectionsOpened && store.connection.value.isConnected) {
+                        markConnectionAccepted(connGen)
+                    }
                 }
             }
         }
@@ -380,6 +417,9 @@ class SocketService(
                 if (connGen != connectionsOpened) return@launch
                 fgProbeJob?.cancel()
                 fgProbeRequestId = null
+                acceptGateJob?.cancel()
+                acceptGateJob = null
+                connectionAccepted = false
                 restoreWatchdogJob?.cancel()
                 shutdownReconnectJob?.cancel()
                 shutdownReconnectJob = null
@@ -404,24 +444,40 @@ class SocketService(
         }
 
         // Auth & System
-        onJson(s, connGen, SocketEvents.Server.SIGN_IN_RESPONSE) { handleSignInResponse(it) }
-        onJson(s, connGen, SocketEvents.Server.SIGN_UP_RESPONSE) { handleSignUpResponse(it) }
+        onJson(s, connGen, SocketEvents.Server.SIGN_IN_RESPONSE) { handleSignInResponse(it, connGen) }
+        onJson(s, connGen, SocketEvents.Server.SIGN_UP_RESPONSE) { handleSignUpResponse(it, connGen) }
         onJson(s, connGen, SocketEvents.Server.RESTORE_SESSION_RESPONSE) { handleRestoreSessionResponse(it, connGen) }
         onAny(s, connGen, SocketEvents.Server.FORCE_LOGOUT) { handleForceLogout() }
         onJson(s, connGen, SocketEvents.Server.SESSION_SUPERSEDED) { handleSessionSuperseded(it) }
         onJson(s, connGen, SocketEvents.Server.DELETE_ACCOUNT_RESPONSE) { handleDeleteAccountResponse(it) }
         onJson(s, connGen, SocketEvents.Server.CHANGE_PASSWORD_RESPONSE) { handleChangePasswordResponse(it) }
         onJson(s, connGen, SocketEvents.Server.UPDATE_REQUIRED) { obj ->
+            // Upgrade Gate rules 2, 3, 5, 6, 7, 10: cancel watchdogs, stop voice/sound/haptics at once,
+            // sanitize & persist notice outside token store, and suppress all other alerts/banners.
+            acceptGateJob?.cancel()
+            acceptGateJob = null
+            cancelAllWatchdogs()
+            stopRestoreRetry()
+            fgProbeRequestId = null
+            voice?.shutdown()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
+            val rawMsg = if (obj.has("message") && !obj.isNull("message")) obj.opt("message") else null
+            val rawUrl = if (obj.has("url") && !obj.isNull("url")) obj.opt("url") else null
+            val notice = UpdateRequiredNotice.sanitize(rawMsg, rawUrl, appVersionCode)
+            credentials.saveUpdateRequired(StoredUpdateRequired(notice.message, notice.url, appVersionCode))
             store.updateConnection {
                 it.copy(
-                    updateRequired = UpdateRequiredNotice(
-                        message = obj.optString("message", "Please update BAB Online to continue."),
-                        url = obj.optString("url", ""),
-                    )
+                    updateRequired = notice,
+                    serverShuttingDown = false,
+                    isForegroundProbing = false,
+                    justReconnected = false,
                 )
             }
+            store.clearNonUpdateAlerts()
         }
         onJson(s, connGen, SocketEvents.Server.SERVER_SHUTDOWN) {
+            if (isUpdateGated) return@onJson
             val table = store.table.value
             val tourn = store.tournament.value
             val place = RestartNoticeTracker.placeFor(
@@ -813,6 +869,7 @@ class SocketService(
 
         // Voice P2P WebRTC
         onJson(s, connGen, SocketEvents.Server.VOICE_PEER_LIST) { obj ->
+            if (isUpdateGated) return@onJson
             val arr = obj.optJSONArray("peers") ?: return@onJson
             val list = (0 until arr.length()).mapNotNull { i ->
                 val p = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -822,6 +879,7 @@ class SocketService(
             voice?.onVoicePeerList(list, isTournamentLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY)
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_PEER_JOINED) { obj ->
+            if (isUpdateGated) return@onJson
             val sid = obj.optString("socketId", "")
             if (sid.isNotEmpty()) {
                 voice?.onVoicePeerJoined(sid, obj.optString("username", "Player"), isTournamentLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY)
@@ -871,6 +929,7 @@ class SocketService(
             voice?.onVoiceIceServers(obj)
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_SETTINGS) { obj ->
+            if (isUpdateGated) return@onJson
             val gid = obj.optString("gameId", "")
             if (gid != store.table.value.gameId) return@onJson
             when (obj.optString("role", "")) {
@@ -895,6 +954,7 @@ class SocketService(
             }
         }
         onJson(s, connGen, SocketEvents.Server.TOURNAMENT_VOICE_STATUS) { obj ->
+            if (isUpdateGated) return@onJson
             voice?.onTournamentVoiceStatusMeshOrGone("tournamentVoiceStatus")
             val admitted = obj.optBoolean("admitted", true)
             val cap = obj.optInt("cap", 20)
@@ -914,6 +974,7 @@ class SocketService(
 
         // Voice SFU (Cloudflare Calls, tournament room) — guard against stale/off-screen rooms (r5-sfu-roster-guard)
         onJson(s, connGen, SocketEvents.Server.SFU_ROSTER) { obj ->
+            if (isUpdateGated) return@onJson
             val tid = obj.optString("tournamentId", "")
             if (store.screen.value != AppScreen.TOURNAMENT_LOBBY ||
                 tid.isEmpty() ||
@@ -969,16 +1030,38 @@ class SocketService(
 
     // ---------- Auth & Restore Handlers ----------
 
+    private fun markConnectionAccepted(connGen: Int) {
+        if (connGen != connectionsOpened) return
+        acceptGateJob?.cancel()
+        acceptGateJob = null
+        val firstAccept = !connectionAccepted
+        connectionAccepted = true
+        if (isUpdateGated) {
+            credentials.saveUpdateRequired(null)
+            store.updateConnection { it.copy(updateRequired = null) }
+        }
+        if (firstAccept) {
+            errorReporter.flushPending()
+        }
+    }
+
     private fun sendRestoreSession(username: String, token: String, connGen: Int) {
         emit(
             SocketEvents.Client.RESTORE_SESSION,
             JSONObject().put("username", username).put("sessionToken", token),
         )
         restoreWatchdogJob?.cancel()
+        restoreWatchdogJob = null
+        // Upgrade Gate rule 5: do not arm restore watchdog while gated (no reconnect loop).
+        if (isUpdateGated) return
         val wait = restoreWatchdogWaitMs
         restoreWatchdogJob = scope.launch {
             delay(wait)
-            if (connGen == connectionsOpened && store.connection.value.isConnected && !store.connection.value.isSessionReady) {
+            if (connGen == connectionsOpened &&
+                !isUpdateGated &&
+                store.connection.value.isConnected &&
+                !store.connection.value.isSessionReady
+            ) {
                 restoreWatchdogWaitMs = (restoreWatchdogWaitMs * 2).coerceAtMost(30_000L)
                 errorReporter.report("restoreUnanswered", "Restore unanswered after ${wait}ms")
                 forceReconnect()
@@ -986,9 +1069,10 @@ class SocketService(
         }
     }
 
-    private fun handleSignInResponse(obj: JSONObject) {
+    private fun handleSignInResponse(obj: JSONObject, connGen: Int) {
         val ok = obj.optBoolean("success", false)
         if (ok) {
+            markConnectionAccepted(connGen)
             stopRestoreRetry()
             pendingSignInRawPassword = null
             pendingSignInUsername = null
@@ -999,6 +1083,13 @@ class SocketService(
             }
             applyAuthSuccess(obj, username)
         } else {
+            // Upgrade Gate rule 10: ignore signInResponse failures while gated except stopping spinner.
+            if (isUpdateGated) {
+                pendingSignInRawPassword = null
+                pendingSignInUsername = null
+                store.updateAuth { it.copy(isLoading = false) }
+                return
+            }
             val msg = obj.optString("message", "Sign in failed.")
             // Legacy AsTypedRetry: if trimmed password failed with wrong password and raw had edge whitespace
             val rawPw = pendingSignInRawPassword
@@ -1015,9 +1106,10 @@ class SocketService(
         }
     }
 
-    private fun handleSignUpResponse(obj: JSONObject) {
+    private fun handleSignUpResponse(obj: JSONObject, connGen: Int) {
         val ok = obj.optBoolean("success", false)
         if (ok) {
+            markConnectionAccepted(connGen)
             stopRestoreRetry()
             val username = obj.optString("username", "")
             val token = obj.optString("sessionToken", "")
@@ -1026,11 +1118,17 @@ class SocketService(
             }
             applyAuthSuccess(obj, username)
         } else {
+            if (isUpdateGated) {
+                store.updateAuth { it.copy(isLoading = false) }
+                return
+            }
             store.updateAuth { it.copy(isLoading = false, errorMessage = obj.optString("message", "Registration failed.")) }
         }
     }
 
     private fun handleRestoreSessionResponse(obj: JSONObject, connGen: Int) {
+        // Upgrade Gate rule 8: ANY restoreSessionResponse (success, failure, or retryable) proves the socket is not gated.
+        markConnectionAccepted(connGen)
         restoreWatchdogJob?.cancel()
         restoreWatchdogJob = null
         val ok = obj.optBoolean("success", false)
@@ -2725,6 +2823,11 @@ class SocketService(
 
     fun refreshVoiceCompany() {
         val v = voice ?: return
+        // Upgrade Gate rule 6: never start voice while gated.
+        if (isUpdateGated) {
+            v.shutdown()
+            return
+        }
         val me = store.auth.value.username
         when (store.screen.value) {
             AppScreen.GAME_LOBBY -> {
@@ -2755,6 +2858,13 @@ class SocketService(
         val s = socket ?: return false
         // Never buffer offline emits into socket.io-client-java's sendBuffer ahead of clientHello/restoreSession.
         if (!s.connected()) return false
+        // Upgrade Gate rule 5: while gated, emit nothing except clientHello and restoreSession.
+        if (isUpdateGated &&
+            event != SocketEvents.Client.CLIENT_HELLO &&
+            event != SocketEvents.Client.RESTORE_SESSION
+        ) {
+            return false
+        }
         if (payload != null) s.emit(event, payload) else s.emit(event)
         return true
     }
