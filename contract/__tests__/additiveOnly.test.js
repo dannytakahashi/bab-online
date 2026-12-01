@@ -361,7 +361,7 @@ test('the s2c split exception is narrow: only named payloads, and the named vari
     expect(run('s2c.gameLogEntry', { anyOf: [loose, priv] })).toEqual(['s2c.gameLogEntry|room.seq: no longer required']);
 });
 
-// On the oldest frozen build (iOS 1.2.0 (6) until MIN_IOS_BUILD 41 retired it)
+// On the oldest frozen build (iOS 1.2.9 (58) since MIN_IOS_BUILD 58)
 (BUILDS.length ? describe : describe.skip)('fault injection: what the per-build guards catch', () => {
     const oldest = BUILDS[0];
     const L = oldest ? esc(oldest.label) : '';

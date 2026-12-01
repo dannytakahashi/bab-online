@@ -27,7 +27,7 @@
  * `teams` + `rotate: true` and the room gets "Partners rotate: ...".
  * Compatibility: only when every human at the table announced the
  * clientHello cap tournamentPairings (every iOS build the upgrade gate lets
- * in, 41 and later, and the web since 2026-11-25): such a client shows the
+ * in, 58 and later, and the web since 2026-11-25): such a client shows the
  * planned teams in the draw. Otherwise (a cached web tab from before then,
  * whose draw would say "The two highest cards are partners") the game is an
  * ordinary draw, logged ('Rotate partners skipped'), and the room gets one

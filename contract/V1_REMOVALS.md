@@ -709,7 +709,7 @@ merged after they were cut), so it was held by `DECODE_RELIED` in
 `contract/lib/decodeRules.js` (required, non-null). Since `MIN_IOS_BUILD` 41
 (2026-11-25) builds 3 to 40 are all gated (6 to 40 retired, the DECODE_RELIED
 entry with them), so (3) and (3b) hold nothing back: re-check only what the
-frozen builds (41 and later) read; (4) a pre-#233 web
+frozen builds (58 and later, since `MIN_IOS_BUILD` 58) read; (4) a pre-#233 web
 tab keeps `sockets` only in `playerData.socket` for its glow (report only).
 
 `positionUpdate.sockets` / `usernames[].socketId`, `playerDrew.socketId`,
@@ -1240,8 +1240,8 @@ above; after it, what 1.2.0 itself still reads is the remaining blocker:
 
 ## Pending: Cut for a buck's legacy branch (2026-11-25)
 
-`MIN_IOS_BUILD` is 41 (the build that sends the clientHello cap
-`cutForABuck`; raised once 1.2.7 was live), so every iOS tournament member
+`MIN_IOS_BUILD` is 58 (41 is the first build that sends the clientHello cap
+`cutForABuck`; 58 since 1.2.9 is live), so every iOS tournament member
 has the cap: remove the projection
 of phase `'cut'` to `'round_active'` for sockets without it
 (`TournamentState.getClientState({cutCap})`, `GameManager.getAllTournaments`

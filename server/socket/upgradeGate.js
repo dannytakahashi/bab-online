@@ -1,12 +1,15 @@
 /**
  * Update screen for the old App Store iOS builds: 1.0.0 (build 1, source
  * cc9059f; gated since 2026-11-11), 1.1.0 (build 2, source f05d264; gated
- * once 1.2.0 was live, MIN_IOS_BUILD 3) and, once 1.2.7 (build 41) is live
+ * once 1.2.0 was live, MIN_IOS_BUILD 3), once 1.2.7 (build 41) was live
  * (owner decision 2026-11-25: hard-block the old versions; MIN_IOS_BUILD
  * 41), every 1.2.x build before it: 1.2.0 (3 to 6) to 1.2.6 (40, source
- * 51463a5). All a player on an old build should see is "please update the
- * app", while the app keeps its saved session so the update finds the
- * player signed in.
+ * 51463a5), and since 1.2.9 (60) is live (2026-11-30; owner decision
+ * 2026-11-30: everyone on 1.2.9 before VOICE_SFU=tournament goes on, whose
+ * clientHello cap sfuVoice builds 58 and later send; MIN_IOS_BUILD 58) 1.2.7
+ * (41, 42) and 1.2.8 (43 to 57, source 815cddb4). All a player on an old
+ * build should see is "please update the app", while the app keeps its saved
+ * session so the update finds the player signed in.
  *
  * Detection: positive identification only, fail open. Every iOS build opens
  * with HTTP long-polling through URLSession (Socket.IO-Client-Swift
@@ -19,13 +22,14 @@
  *          + the new app icon; build 3 was uploaded, never submitted; build 4
  *          was pulled from review)
  *   1.2.1  "BAB%20Online/7 ..." on TestFlight; every later build the same
- *          form up to 1.2.6 "BAB%20Online/40 ..." and 1.2.7 ".../41 ..."
+ *          form up to 1.2.8 "BAB%20Online/57 ..." and 1.2.9 ".../58 ..."
  *          (CFBundleName and the URLSession transport never changed)
  * The websocket upgrade request (Starscream) carries no User-Agent, but
  * socket.handshake keeps the polling handshake's headers for the socket's
  * life. A socket is gated only when that header parses as the iOS app with a
- * build number below MIN_IOS_BUILD; a browser, a missing or unparseable
- * header, and build 41 or later are never gated. `clientHello` cannot be the
+ * build number below MIN_IOS_BUILD; a browser, the Android app
+ * ("BABOnlineAndroid/1.0.0 (build 1)": no CFNetwork), a missing or unparseable
+ * header, and build 58 or later are never gated. `clientHello` cannot be the
  * signal: 1.0.0 and 1.1.0 never send it (and the gate registers no handler
  * for it, so a gated 1.2.x build's caps are never read).
  *
@@ -108,6 +112,64 @@
  * the full-screen update screen, which also answers their taps); 1.0.0 and
  * 1.1.0 get neither (noticeKind null: exactly their replies above).
  *
+ * iOS 1.2.7 and 1.2.8 (builds 41 to 57; read at every build's archive commit,
+ * 34014b99 (41) to 815cddb4 (57). UpdateRequired.swift, UpdateRequiredView,
+ * ContentView, AuthState (the Keychain), AppState, LobbySocketHandler and
+ * GameSocketHandler are the same file in all 17 (and in 1.2.9);
+ * AuthSocketHandler and SocketService are the same in 41 to 49 (but for a
+ * DEBUG line from 43) and in 50 to 57; TournamentSocketHandler changes only a
+ * host toast from 43):
+ *   updateRequired    ContentView draws UpdateRequiredView (opaque, zIndex 2, no
+ *       dismiss, VoiceOver modal) over every screen: sign-in, main room, lobby,
+ *       tournament lobby, table, spectator. The notice is process-wide and never
+ *       cleared (a reconnect keeps it), so the first one settles the whole run;
+ *       under the 1.3 s splash it shows at the hand-off. Its button opens
+ *       `url` (accepted: https://apps.apple.com/, else the app's own link).
+ *       Only a modal already up (a sheet, an alert) stays over it: every one
+ *       can be closed (the admin sheets once their 15 s request times out).
+ *   signInResponse / signUpResponse {success:false}  authState.error only (red
+ *       on SignInView / RegisterView, under the update screen); token and
+ *       screen untouched.
+ *   restoreSessionResponse  never sent, so nothing clears the token. A cold start
+ *       is the sign-in for 2 s, then the update screen. Builds 50 to 57 rebuild the
+ *       connection when a restore goes unanswered (SocketService.restoreSent,
+ *       #453: after 5, 10, 20, then every 30 s, no limit): the main push (2 s)
+ *       comes before the first one, each new socket is gated again, and nothing
+ *       else happens (the report it files is a clientError, ignored here). 41 to 49
+ *       just stay connected.
+ *   mainRoomJoined    the main room's lists and chat; no navigation.
+ *   leftGame / leftLobby / tournamentLeft  as in 1.2.6: only as the reply to a Leave
+ *       (the UIKit leave alert can be up over the update screen); they land in
+ *       the main room, whose joinMainRoom gets the update-only room, under the
+ *       update screen.
+ *   deleteAccountResponse / changePasswordResponse {success:false, message}  the
+ *       Account sheet, the one place a request can be made over the update
+ *       screen: the message in red, as in 1.2.6 (unanswered they would spin 5 s /
+ *       10 s and say nothing / "No answer from the server").
+ *   serverError       never sent to them.
+ *   tournamentGameAssignment  how a live call ends (`sendVoiceEnd`, 2026-12-01).
+ *       Calls are peer to peer: nothing in the reconnect after a deploy ends one,
+ *       and the update screen covers the table's, the lobby's and the tournament
+ *       lobby's mute and Leave, so an unmuted player's mic would stay live with no
+ *       way to mute (and a foreground would turn it on again). This is the one
+ *       event that ends voice with no navigation: its handler is the same lines in
+ *       every build 41 to 60 (read at each archive commit): changeRoom (every call
+ *       closed, the mic track off, the audio session released, the gate's company
+ *       forgotten, so nothing starts again: no peer is announced to a gated socket),
+ *       then enterGameContext of a game that does not exist
+ *       (VOICE_END_ID): the table under the update screen is emptied, the screen,
+ *       the token and the rest stay. Sent once per socket, right after the main
+ *       push's updateRequired, so a call is never cut without its reason on screen.
+ *       With no call it only sets that table id (a cold start included). The empty
+ *       table counts as a tournament's: a Leave alert already up over the update
+ *       screen gets leftGame, so returnToTournament, so tournamentLeft, and within
+ *       2 minutes of a serverShutdown its "Server restarted" alert (OK closes it).
+ *       leftGame / leftLobby / tournamentLeft unasked would end voice too, but they
+ *       move a sign-in screen to the main room and always bring that alert. Builds
+ *       3 to 40 do not need it: their mute and Leave stay reachable under the toast.
+ *       A build after 60 that changes its tournamentGameAssignment handler must be
+ *       checked here before BAB_MIN_IOS_BUILD or MIN_IOS_BUILD passes it.
+ *
  * Nothing else is registered for a gated socket (setupSocketHandlers returns
  * before its handlers), so every other event is ignored: it never signs in,
  * is never registered as online, never joins a room, never touches a game,
@@ -127,18 +189,18 @@
  * signed-out message from then on. A database error changes nothing.
  *
  * updateRequired {message, url} (2026-11-25, additive, private): to a gated
- * build 41 or later only, pushed with the main push and then once a minute
- * (it counts toward the same per-socket emit limit, and the timed pushes
- * stay under it). From build 41 the app shows it as a full-screen update
- * screen with an App Store button (keeping its session), so whatever build
- * the gate passes next (BAB_MIN_IOS_BUILD above 41) is told on every screen,
- * not only on sign-in. Builds 1 to 40 have no handler for it.
+ * build 41 or later only (41 to 57 since MIN_IOS_BUILD 58; later ones when
+ * BAB_MIN_IOS_BUILD passes them), pushed with the main push and then once a
+ * minute (it counts toward the same per-socket emit limit, and the timed
+ * pushes stay under it). From build 41 the app shows it as a full-screen
+ * update screen with an App Store button (keeping its session), so it is told
+ * on every screen, not only on sign-in. Builds 1 to 40 have no handler for it.
  *
  * BAB_MIN_IOS_BUILD (env, read at each connection) raises the gate without a
  * deploy (release day: the new build is live, the old ones are gated from
  * Railway's environment); it can never lower it below MIN_IOS_BUILD
- * (minIosBuild). Logged at startup when set. Once this constant is 41 the
- * env var is redundant at 41 and can be removed from Railway (or left: it
+ * (minIosBuild). Logged at startup when set. At or below this constant (58)
+ * the env var does nothing and can be removed from Railway (or left: it
  * cannot lower the gate).
  *
  * Kill switch: UPGRADE_GATE=off (also false / 0 / disabled / no), read at each
@@ -157,11 +219,12 @@ const { verifySession } = require('../utils/sessionTokens');
 const { gateEnabled } = require('../utils/upgradeGateSwitch');
 
 /**
- * First iOS build number that is never gated: 1.2.7 (41; owner decision
- * 2026-11-25, merged once 1.2.7 is READY_FOR_SALE). Gated: 1.0.0 (1), 1.1.0
- * (2) and every 1.2.x build before 1.2.7: 1.2.0 (3 to 6) to 1.2.6 (40).
+ * First iOS build number that is never gated: 58, the first 1.2.9 build (58
+ * and 59 were TestFlight builds, 60 is live since 2026-11-30; owner decision
+ * 2026-11-30). Gated: 1.0.0 (1), 1.1.0 (2) and every 1.2.x build before
+ * 1.2.9: 1.2.0 (3 to 6) to 1.2.8 (43 to 57).
  */
-const MIN_IOS_BUILD = 41;
+const MIN_IOS_BUILD = 58;
 
 /** First build that shows a `serverError` as a toast (1.2.0 build 3, 29f3536). */
 const TOAST_MIN_BUILD = 3;
@@ -191,7 +254,7 @@ const TOAST_REPLIES = Object.freeze([
 /**
  * The gate in force: MIN_IOS_BUILD, or BAB_MIN_IOS_BUILD when that is higher
  * (an env override can only raise the gate: a lower value never un-gates
- * builds 1 to 40). Read per connection.
+ * builds 1 to 57). Read per connection.
  */
 function minIosBuild() {
     return Math.max(MIN_IOS_BUILD, Number.parseInt(process.env.BAB_MIN_IOS_BUILD, 10) || 0);
@@ -202,6 +265,8 @@ if (process.env.BAB_MIN_IOS_BUILD) {
 
 /** updateRequired.url: the App Store page (client/src/boot/deviceGate.js APP_STORE_URL). */
 const APP_STORE_URL = 'https://apps.apple.com/app/id6759510890';
+/** sendVoiceEnd's game and tournament id: no game ever has it. */
+const VOICE_END_ID = 'updateRequired';
 
 // Short: SignInView shows it as a caption that truncates once the keyboard
 // is up (measured: about 2 lines at 375 pt wide), and as one main-room chat line
@@ -223,7 +288,7 @@ const REPEAT_MS = 6000;
 // At most EMIT_LIMIT gate emits per socket per EMIT_WINDOW_MS (taps on Sign In,
 // a client looping on something); over it, emits are dropped silently. The
 // timed pushes stop at EMIT_LIMIT - REPLY_RESERVE, so replies always have room.
-const EMIT_LIMIT = 20;
+const EMIT_LIMIT = 21;
 const REPLY_RESERVE = 6;
 const EMIT_WINDOW_MS = 60 * 1000;
 // updateRequired again with every UPDATE_EVERY-th repeat (once a minute)
@@ -324,7 +389,7 @@ function attach(socket, app) {
     // (serverError), 1.0.0 / 1.1.0 nothing. Timed: with the main push, then
     // once a minute (every UPDATE_EVERY-th repeat), so the timed pushes stay
     // within EMIT_LIMIT - REPLY_RESERVE in any window (13 signInResponse /
-    // mainRoomJoined + 1 in the first minute); as a reply, from the budget
+    // mainRoomJoined + 1 in the first minute, + 1 voice end on 41+); as a reply, from the budget
     // every reply shares
     const kind = noticeKind(app.build);
     function sendNotice(reserve = 0) {
@@ -334,13 +399,18 @@ function attach(socket, app) {
     function sendUpdateRequired(reserve) {
         send('updateRequired', { message: message(), url: APP_STORE_URL }, reserve);
     }
+    // ends a 41+ app's calls (its mute and Leave are under the update screen; see the header)
+    function sendVoiceEnd(reserve) {
+        send('tournamentGameAssignment', { gameId: VOICE_END_ID, tournamentId: VOICE_END_ID, roundNumber: 1 }, reserve);
+    }
     // code 'rejected' and handler null: no screen claims it and no table
     // resyncs for it (see the header), so it is only the toast
     function sendToast(reserve) {
         send('serverError', { code: 'rejected', message: message(), handler: null }, reserve);
     }
-    // Delete Account / Change Password in the Account sheet (builds 3 to 40
-    // read these by hand; nothing is deleted or changed)
+    // Delete Account / Change Password in the Account sheet (builds 3 to 57
+    // read these by hand; nothing is deleted or changed). On 41 and later the
+    // sheet stays up over the update screen, so this is what tells its user
     function replyAccount(event) {
         send(event, { success: false, message: message() });
     }
@@ -381,8 +451,6 @@ function attach(socket, app) {
     });
     if (kind) {
         for (const event of TOAST_REPLIES) socket.on(event, () => sendNotice());
-    }
-    if (kind === 'toast') {
         socket.on('deleteAccount', () => replyAccount('deleteAccountResponse'));
         socket.on('changePassword', () => replyAccount('changePasswordResponse'));
     }
@@ -409,6 +477,7 @@ function attach(socket, app) {
             if (i === MAIN_PUSH) {
                 sendMainRoom();
                 sendNotice(REPLY_RESERVE);
+                if (kind === 'screen') sendVoiceEnd(REPLY_RESERVE);
                 logOnce();
             }
             if (i === last && st.connected) {
@@ -464,6 +533,7 @@ module.exports = {
     TOAST_REPLIES,
     noticeKind,
     APP_STORE_URL,
+    VOICE_END_ID,
     minIosBuild,
     UPDATE_MESSAGE,
     UPDATE_MESSAGE_SIGNED_OUT,
