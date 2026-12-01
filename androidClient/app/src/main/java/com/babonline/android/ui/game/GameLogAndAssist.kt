@@ -110,8 +110,7 @@ fun AssistColumnOverlay(
                 watchedName = hint.watchedPosition?.let { table.seats[it]?.ownerName },
                 onDismiss = onDismissHint,
             )
-        }
-        if (tip != null) {
+        } else if (tip != null) {
             TutorialTipCard(
                 tip = tip,
                 watchedName = tip.watchedPosition?.let { table.seats[it]?.ownerName },

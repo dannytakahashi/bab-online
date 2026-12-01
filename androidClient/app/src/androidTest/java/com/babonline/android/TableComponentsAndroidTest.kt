@@ -199,7 +199,7 @@ class TableComponentsAndroidTest {
     fun m10CompactLandscapeBidOverlayKeepsSubmitVisibleWithoutScrolling() {
         val table = TableState(
             gameId = "g-bid-compact",
-            mode = GameMode.CLASSIC,
+            mode = GameMode.GYB,
             phase = GamePhase.BIDDING,
             handSize = 12,
             dealer = 1,
@@ -208,14 +208,15 @@ class TableComponentsAndroidTest {
             currentTurn = 1,
             seats = mapOf(
                 1 to SeatInfo(1, "ann", ownerUsername = "ann", hsi = 110.2),
-                2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "3"),
-                3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "4"),
-                4 to SeatInfo(4, "dan", ownerUsername = "dan", bid = "3"),
+                2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "5"),
+                3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "5"),
             ),
+            bidsByPosition = mapOf(2 to "5", 3 to "5"),
         )
         composeRule.setContent {
             BabTheme {
-                Box(modifier = Modifier.size(width = 640.dp, height = 360.dp)) {
+                // Available vertical room on a 360dp landscape phone after ScoreBar (~74dp) + nav (~24dp) = ~262dp
+                Box(modifier = Modifier.size(width = 640.dp, height = 270.dp)) {
                     BidOverlay(
                         table = table,
                         isCompactHeight = true,
@@ -225,13 +226,13 @@ class TableComponentsAndroidTest {
                 }
             }
         }
-        // D9 / r5-sheets-8: dealer forbidden bid copy restored
+        // D9 / r5-sheets-8: GYB dealer forbidden bid copy restored ("Forbidden Bid: 2")
         composeRule.onNodeWithText("Forbidden Bid: 2").assertIsDisplayed()
-        // M10: Submit button stays visible inside 360dp landscape height without scrolling
+        // M10: Submit button stays fully visible inside compact landscape height without scrolling
         val submitBounds = composeRule.onNodeWithText("Submit").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
-            "M10: Submit bottom (${submitBounds.bottom}) must fit inside 360.dp height",
-            submitBounds.bottom <= 360.dp,
+            "M10: Submit bottom (${submitBounds.bottom}) must fit inside 270.dp available height without scrolling",
+            submitBounds.bottom <= 270.dp,
         )
     }
 
