@@ -1312,6 +1312,9 @@ describe('upgrade gate', () => {
         const update = events(log, 'updateRequired');
         expect(update).toHaveLength(1);
         expect(update[0].data).toEqual({ message: gate.UPDATE_MESSAGE_SIGNED_OUT, url: gate.APP_STORE_URL });
+        // and its voice ends with it (contract-checked: a real assignment's shape)
+        expect(events(log, 'tournamentGameAssignment').map((l) => l.data))
+            .toEqual([{ gameId: gate.VOICE_END_ID, tournamentId: gate.VOICE_END_ID, roundNumber: 1 }]);
         handlers.get('deleteAccount')({ password: 'pw' });
         handlers.get('changePassword')({});
         expect(events(log, 'deleteAccountResponse').map((l) => l.data)).toEqual([{ success: false, message: gate.UPDATE_MESSAGE_SIGNED_OUT }]);

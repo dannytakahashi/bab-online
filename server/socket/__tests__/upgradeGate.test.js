@@ -427,7 +427,11 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS, ...SCREEN_BUILDS])('a %s socket',
         // the app restores its session on connect: later pushes keep "stay signed in"
         w.handlers.get('restoreSession')({ username: 'Alan', sessionToken: ALAN_TOKEN });
         jest.advanceTimersByTime(1700);
-        expect(at()).toEqual(['signInResponse', 'signInResponse', 'signInResponse', 'mainRoomJoined', ...(NOTICE ? [NOTICE] : [])]);
+        expect(at()).toEqual(['signInResponse', 'signInResponse', 'signInResponse', 'mainRoomJoined', ...(NOTICE ? [NOTICE] : []),
+            // the update screen covers the mute and Leave: a 41+ app's calls end with it
+            ...(KIND === 'screen' ? ['tournamentGameAssignment'] : [])]);
+        expect(w.emits('tournamentGameAssignment').map((l) => l.data)).toEqual(KIND === 'screen'
+            ? [{ gameId: 'updateRequired', tournamentId: 'updateRequired', roundNumber: 1 }] : []);
         expect(w.emits('mainRoomJoined')[0].data.recentMessages[0].message).toBe(MSG);
         // the update screen is build 41's (no handler before it): never sent to 1 to 40,
         // which get the toast instead; 41 and later never the toast
@@ -496,6 +500,8 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS, ...SCREEN_BUILDS])('a %s socket',
             expect(w.emits(NOTICE)).toHaveLength(1 + Math.floor(repeats / gate.UPDATE_EVERY));
             expect(w.emits(NOTICE)[0].at).toBe(w.emits('mainRoomJoined')[0].at);
         }
+        // the voice end: once per socket, never to a build whose mute stays reachable
+        expect(w.emits('tournamentGameAssignment')).toHaveLength(KIND === 'screen' ? 1 : 0);
         w.handlers.get('disconnect')();
     });
 
@@ -610,6 +616,7 @@ describe.each(SCREEN_BUILDS.filter(([, , b]) => b >= 50))('a gated %s app rebuil
             jest.advanceTimersByTime(wait - 1);
             expect(w.emits('updateRequired').map((l) => l.data)).toEqual([{ message: MSG, url: gate.APP_STORE_URL }]);
             for (const ev of ['restoreSessionResponse', 'forceLogout', 'serverError', 'leftGame', 'leftLobby', 'tournamentLeft']) expect(w.emits(ev)).toEqual([]);
+            expect(w.emits('tournamentGameAssignment')).toHaveLength(1);
             expect(w.emits('signInResponse').every((l) => l.data.success === false)).toBe(true);
             w.handlers.get('disconnect')();
         }

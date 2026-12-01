@@ -7118,7 +7118,7 @@
       "emittedFrom": [
         "server/socket/upgradeGate.js:sendUpdateRequired"
       ],
-      "notes": "New (2026-11-25, private, unsequenced): only an upgrade-gated iOS socket of build 41 or later (User-Agent build below the gate: MIN_IOS_BUILD, 58 since 1.2.9 is live, so builds 41 to 57; raised and never lowered by the env BAB_MIN_IOS_BUILD) gets it, with the gate's main push (2 s after connect, beside mainRoomJoined), then once a minute (every 10th REPEAT_MS repeat), so the timed pushes stay within the gate's 20 emits per minute, and as the reply to the taps a stale screen allows (upgradeGate.js TOAST_REPLIES). message is the gate's update text, url the App Store page. iOS from build 41 shows it as a full-screen update screen with an App Store button and keeps the saved session. The gated builds 1 to 40 have no handler and never get it (1.2.x builds 3 to 40 get the serverError toast in its place)."
+      "notes": "New (2026-11-25, private, unsequenced): only an upgrade-gated iOS socket of build 41 or later (User-Agent build below the gate: MIN_IOS_BUILD, 58 since 1.2.9 is live, so builds 41 to 57; raised and never lowered by the env BAB_MIN_IOS_BUILD) gets it, with the gate's main push (2 s after connect, beside mainRoomJoined), then once a minute (every 10th REPEAT_MS repeat), so the timed pushes stay within the gate's 21 emits per minute, and as the reply to the taps a stale screen allows (upgradeGate.js TOAST_REPLIES). message is the gate's update text, url the App Store page. iOS from build 41 shows it as a full-screen update screen with an App Store button and keeps the saved session. The gated builds 1 to 40 have no handler and never get it (1.2.x builds 3 to 40 get the serverError toast in its place)."
     },
     "signUpResponse": {
       "payload": {
@@ -12395,8 +12395,10 @@
         ]
       },
       "emittedFrom": [
-        "server/socket/tournamentHandlers.js:startTournamentRound"
-      ]
+        "server/socket/tournamentHandlers.js:startTournamentRound",
+        "server/socket/upgradeGate.js:sendVoiceEnd"
+      ],
+      "notes": "Also (2026-12-01) once per upgrade-gated iOS socket of build 41 or later, right after the main push's updateRequired, with gameId and tournamentId \"updateRequired\" (no game or tournament has that id): iOS ends every voice call on this event without leaving the screen (VoiceChatManager.changeRoom, builds 41 to 60), and the update screen covers its mute and Leave."
     },
     "tournamentGameComplete": {
       "payload": {
