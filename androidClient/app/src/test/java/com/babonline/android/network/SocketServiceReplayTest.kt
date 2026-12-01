@@ -158,8 +158,10 @@ class SocketServiceReplayTest {
         override fun onVoiceIceCandidate(fromSocketId: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) {}
         override fun onVoiceIceServers(payload: JSONObject) {}
         override fun onTournamentVoiceStatusMeshOrGone(reason: String) { meshOrGoneCount++ }
-        override fun onSfuRoster(payload: JSONObject) {}
-        override fun onSfuMember(payload: JSONObject) {}
+        val sfuRosters = mutableListOf<JSONObject>()
+        val sfuMembers = mutableListOf<JSONObject>()
+        override fun onSfuRoster(payload: JSONObject) { sfuRosters.add(payload) }
+        override fun onSfuMember(payload: JSONObject) { sfuMembers.add(payload) }
         override fun onSfuReply(payload: JSONObject) {}
     }
 
@@ -1186,5 +1188,182 @@ class SocketServiceReplayTest {
         )
         runCurrent()
         assertEquals(1, h.voice.meshOrGoneCount)
+    }
+
+    @Test
+    fun r5Net2ServerShutdownAtCasualTableAfterPriorTournamentShowsGameEndedNotTournamentEnded() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+
+        // User previously visited a tournament lobby
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t-old").put("name", "Old Cup").put("phase", "lobby"),
+        )
+        runCurrent()
+
+        // User then enters a CASUAL game (`allPlayersReady` with no tournament assignment)
+        h.latestSocket.fire(SocketEvents.Server.ALL_PLAYERS_READY, JSONObject().put("gameId", "g-casual"))
+        runCurrent()
+        assertEquals(AppScreen.GAME, h.store.screen.value)
+        assertNull("Casual game clears stale tournament state (r5-net-2)", h.store.tournament.value.tournamentId)
+
+        // Server announces shutdown, drops socket, reconnects, and replies rejoinFailed
+        h.latestSocket.fire(SocketEvents.Server.SERVER_SHUTDOWN, JSONObject())
+        runCurrent()
+        h.latestSocket.simulateDrop()
+        runCurrent()
+        h.latestSocket.simulateAutoReconnect()
+        runCurrent()
+        h.latestSocket.fire(
+            SocketEvents.Server.REJOIN_FAILED,
+            JSONObject().put("reason", "Game no longer exists"),
+        )
+        runCurrent()
+
+        val alert = h.store.restartAlert.value
+        assertNotNull("Expected restart alert after serverShutdown + rejoinFailed", alert)
+        assertFalse(
+            "Casual game shutdown alert must NOT say tournament ended (r5-net-2), got: $alert",
+            alert!!.contains("tournament", ignoreCase = true),
+        )
+    }
+
+    @Test
+    fun r5SfuRosterAndMemberIgnoredUnlessInMatchingTournamentLobby() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+
+        // On MAIN_ROOM: sfuRoster & sfuMember must be ignored (r5-sfu-roster-guard)
+        h.latestSocket.fire(
+            SocketEvents.Server.SFU_ROSTER,
+            JSONObject().put("tournamentId", "t-1").put("bootId", "b1").put("status", "admitted").put("members", JSONArray()),
+        )
+        h.latestSocket.fire(
+            SocketEvents.Server.SFU_MEMBER,
+            JSONObject().put("tournamentId", "t-1").put("event", "published").put("member", JSONObject().put("username", "bob")),
+        )
+        runCurrent()
+        assertTrue("sfuRoster ignored on MAIN_ROOM", h.voice.sfuRosters.isEmpty())
+        assertTrue("sfuMember ignored on MAIN_ROOM", h.voice.sfuMembers.isEmpty())
+
+        // Join tournament t-1 -> mismatched t-2 still ignored, matching t-1 forwarded
+        h.latestSocket.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t-1").put("name", "Cup").put("phase", "lobby"),
+        )
+        runCurrent()
+        h.latestSocket.fire(
+            SocketEvents.Server.SFU_ROSTER,
+            JSONObject().put("tournamentId", "t-2").put("bootId", "b1").put("status", "admitted").put("members", JSONArray()),
+        )
+        h.latestSocket.fire(
+            SocketEvents.Server.SFU_MEMBER,
+            JSONObject().put("tournamentId", "t-2").put("event", "published").put("member", JSONObject().put("username", "bob")),
+        )
+        runCurrent()
+        assertTrue("sfuRoster for wrong tournament ignored", h.voice.sfuRosters.isEmpty())
+        assertTrue("sfuMember for wrong tournament ignored", h.voice.sfuMembers.isEmpty())
+
+        h.latestSocket.fire(
+            SocketEvents.Server.SFU_ROSTER,
+            JSONObject().put("tournamentId", "t-1").put("bootId", "b1").put("status", "admitted").put("members", JSONArray()),
+        )
+        h.latestSocket.fire(
+            SocketEvents.Server.SFU_MEMBER,
+            JSONObject().put("tournamentId", "t-1").put("event", "published").put("member", JSONObject().put("username", "bob")),
+        )
+        runCurrent()
+        assertEquals("matching sfuRoster forwarded", 1, h.voice.sfuRosters.size)
+        assertEquals("matching sfuMember forwarded", 1, h.voice.sfuMembers.size)
+    }
+
+    @Test
+    fun foregroundWithinKeepAliveSkipsForceReconnectDuringFresh10sAttemptAndRebuildsAfter10s() = runTest {
+        val h = Harness(this)
+        h.nowMs = 10_000L
+        h.service.connect()
+        runCurrent()
+        assertEquals(1, h.sockets.size)
+
+        // Socket drops while connecting / early; background and foreground within 10s of connectStartedAtElapsedMs
+        h.latestSocket.simulateDrop()
+        runCurrent()
+        h.nowMs = 12_000L
+        h.service.onEnterBackground()
+        h.nowMs = 15_000L // elapsedBg = 3s (< 25s), since connect = 5s (< 10s freshAttemptInFlight)
+        h.service.onEnterForeground()
+        runCurrent()
+        assertEquals("Must NOT rebuild during fresh <10s connect attempt", 1, h.sockets.size)
+
+        // Background & foreground again once > 10s has elapsed since connectStartedAtElapsedMs (still < 25s bg)
+        h.nowMs = 21_000L
+        h.service.onEnterBackground()
+        h.nowMs = 23_000L // elapsedBg = 2s (< 25s), since connect = 13s (>= 10s)
+        h.service.onEnterForeground()
+        runCurrent()
+        assertEquals("Must rebuild once connect attempt is >= 10s old", 2, h.sockets.size)
+    }
+
+    @Test
+    fun babApplicationVoiceScreenShutdownGuardShutsDownOnlyOnNonVoiceScreens() = runTest {
+        val store = BabAppStore()
+        var shutdowns = 0
+        com.babonline.android.BabApplication.installVoiceScreenShutdownGuard(
+            scope = backgroundScope,
+            screenFlow = store.screen,
+            onShutdown = { shutdowns++ },
+        )
+        runCurrent()
+        // Initial screen is SIGN_IN -> 1 shutdown
+        assertEquals(1, shutdowns)
+
+        store.setScreen(AppScreen.GAME_LOBBY)
+        runCurrent()
+        store.setScreen(AppScreen.GAME)
+        runCurrent()
+        store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+        runCurrent()
+        assertEquals("Voice-capable screens must not trigger shutdown", 1, shutdowns)
+
+        store.setScreen(AppScreen.MAIN_ROOM)
+        runCurrent()
+        assertEquals("Landing on MAIN_ROOM must shut down voice (M3)", 2, shutdowns)
+
+        store.setScreen(AppScreen.REGISTER)
+        runCurrent()
+        assertEquals("Landing on REGISTER must shut down voice (M3)", 3, shutdowns)
+    }
+
+    @Test
+    fun r5Table5DoneBiddingClearsActiveTip() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("ann")
+        h.latestSocket.fire(SocketEvents.Server.ALL_PLAYERS_READY, JSONObject().put("gameId", "g-tip"))
+        h.latestSocket.fire(
+            SocketEvents.Server.GAME_START,
+            JSONObject()
+                .put("seq", 1)
+                .put("gameId", "g-tip")
+                .put("position", 1)
+                .put("dealer", 1)
+                .put("currentHand", 1)
+                .put("trump", JSONObject().put("suit", "spades").put("rank", "A"))
+                .put("hand", JSONArray().put(JSONObject().put("suit", "hearts").put("rank", "K"))),
+        )
+        h.latestSocket.fire(
+            SocketEvents.Server.ASSIST_HINT,
+            JSONObject().put("source", "tip").put("kind", "tip").put("headline", "Bidding tip"),
+        )
+        runCurrent()
+        assertEquals("Bidding tip", h.store.table.value.activeTip?.headline)
+
+        // doneBidding must clear the bidding-phase tip so it never lingers during playing (r5-table-5 / r5-sheets-3)
+        h.latestSocket.fire(
+            SocketEvents.Server.DONE_BIDDING,
+            JSONObject().put("seq", 2).put("currentTurn", 2).put("bidWinner", 1).put("highestBid", "3"),
+        )
+        runCurrent()
+        assertNull("doneBidding must clear activeTip", h.store.table.value.activeTip)
     }
 }

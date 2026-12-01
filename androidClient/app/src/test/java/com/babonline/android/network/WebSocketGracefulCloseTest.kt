@@ -5,11 +5,15 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -192,5 +196,88 @@ class WebSocketGracefulCloseTest {
         }
         assertTrue("evictAll must run asynchronously on OkHttp dispatcher", latch.await(3, TimeUnit.SECONDS))
         assertNotEquals("evictAll must NOT run on the caller/main thread (B1)", callerThread, evictThread.get())
+    }
+
+    @Test
+    fun realSocketServiceForceReconnectAgainstMockWebServerReplacesAndRetiresHttpClient() {
+        // Real SocketService (NO socketFactory) against a MockWebServer speaking Engine.IO v4 / Socket.IO v4
+        // HTTP long-polling handshake: proves connect() -> forceReconnect() builds a fresh OkHttpClient,
+        // retires the previous client off-thread, and completes a second real Socket.IO handshake (B1 / r5-net-1).
+        val server = MockWebServer()
+        val handshakeCounter = AtomicInteger(0)
+        val connectedSids = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl ?: return MockResponse().setResponseCode(404)
+                val sid = url.queryParameter("sid")
+                if (request.method == "GET" && sid == null) {
+                    val newSid = "mock-sid-${handshakeCounter.incrementAndGet()}"
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Content-Type", "text/plain; charset=UTF-8")
+                        .setBody("""0{"sid":"$newSid","upgrades":[],"pingInterval":25000,"pingTimeout":20000}""")
+                }
+                if (request.method == "POST" && sid != null) {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Content-Type", "text/plain; charset=UTF-8")
+                        .setBody("ok")
+                }
+                if (request.method == "GET" && sid != null) {
+                    if (connectedSids.add(sid)) {
+                        return MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Content-Type", "text/plain; charset=UTF-8")
+                            .setBody("""40{"sid":"ns-$sid"}""")
+                    }
+                    // Keep subsequent long-poll brief so shutdown doesn't block
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setBodyDelay(500, TimeUnit.MILLISECONDS)
+                        .addHeader("Content-Type", "text/plain; charset=UTF-8")
+                        .setBody("2")
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+
+        val previousOverride = ServerConfig.overrideUrl
+        val service = newTestSocketService()
+        try {
+            ServerConfig.overrideUrl = server.url("/").toString().trimEnd('/')
+            service.connect()
+
+            val deadline1 = System.currentTimeMillis() + 5_000L
+            while (!service.store.connection.value.isConnected && System.currentTimeMillis() < deadline1) {
+                Thread.sleep(20)
+            }
+            assertTrue("First real Socket.IO handshake against MockWebServer must connect", service.store.connection.value.isConnected)
+            val http1 = service.activeOkHttpClient
+            assertNotNull("SocketService must own an active OkHttpClient", http1)
+
+            // Now forceReconnect() on the real stack
+            service.forceReconnect()
+
+            val deadline2 = System.currentTimeMillis() + 5_000L
+            while (!service.store.connection.value.isConnected && System.currentTimeMillis() < deadline2) {
+                Thread.sleep(20)
+            }
+            assertTrue("Second real Socket.IO handshake after forceReconnect() must connect", service.store.connection.value.isConnected)
+            val http2 = service.activeOkHttpClient
+            assertNotNull(http2)
+            assertNotSame("forceReconnect() must create a fresh OkHttpClient instance (M4 / B1)", http1, http2)
+            assertTrue("MockWebServer must have served at least 2 Engine.IO handshakes", handshakeCounter.get() >= 2)
+
+            val retireDeadline = System.currentTimeMillis() + 3_000L
+            while (!http1!!.dispatcher.executorService.isShutdown && System.currentTimeMillis() < retireDeadline) {
+                Thread.sleep(20)
+            }
+            assertTrue("Retired OkHttpClient executor must shut down asynchronously (B1)", http1.dispatcher.executorService.isShutdown)
+        } finally {
+            service.disconnect()
+            ServerConfig.overrideUrl = previousOverride
+            server.shutdown()
+        }
     }
 }

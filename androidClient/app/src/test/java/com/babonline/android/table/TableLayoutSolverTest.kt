@@ -149,4 +149,92 @@ class TableLayoutSolverTest {
         assertFalse("600x960 small tablet portrait does not dock log", TableLayoutSolver.shouldDockLog(600f, 960f))
         assertTrue("1280x800 tablet landscape docks log", TableLayoutSolver.shouldDockLog(1280f, 800f))
     }
+
+    @Test
+    fun b3CrashViewportsComputeWithoutCoerceInException() {
+        // B3: 8-inch tablet GYB, split-screen GYB, 540dpi / font-scale 1.3 landscape, and ultra-short panes
+        // previously threw IllegalArgumentException from coerceIn(min, max) when max < min.
+        val crashCases = listOf(
+            PaneCase("1000x600 8-inch tablet GYB", 1000f, 600f, GameMode.GYB, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
+            PaneCase("1000x600 8-inch tablet Classic", 1000f, 600f, GameMode.CLASSIC, scoreBarH = 88f, topInset = 24f, bottomInset = 24f),
+            PaneCase("411x550 split-screen GYB", 411f, 550f, GameMode.GYB, scoreBarH = 114f, topInset = 24f, bottomInset = 48f),
+            PaneCase("720x540 540dpi Classic", 720f, 540f, GameMode.CLASSIC, scoreBarH = 120f, topInset = 24f, bottomInset = 48f),
+            PaneCase("720x540 540dpi GYB", 720f, 540f, GameMode.GYB, scoreBarH = 120f, topInset = 24f, bottomInset = 48f),
+            PaneCase("640x360 tall ScoreBar font-1.3 Classic", 640f, 360f, GameMode.CLASSIC, scoreBarH = 120f, topInset = 0f, bottomInset = 48f, leftInset = 32f, rightInset = 48f),
+            PaneCase("600x260 ultra-short pane", 600f, 260f, GameMode.GYB, scoreBarH = 96f, topInset = 0f, bottomInset = 24f),
+        )
+        for (c in crashCases) {
+            for (isSpec in listOf(false, true)) {
+                val l = TableLayoutSolver.compute(
+                    paneWidthDp = c.w,
+                    paneHeightDp = c.h,
+                    mode = c.mode,
+                    scoreBarHeightDp = c.scoreBarH,
+                    topInsetDp = c.topInset,
+                    bottomInsetDp = c.bottomInset,
+                    leftInsetDp = c.leftInset,
+                    rightInsetDp = c.rightInset,
+                    isPlainSpectator = isSpec,
+                )
+                assertTrue("${c.name} (spec=$isSpec): trickCardHeight > 0", l.trickCardHeight > 0f)
+                assertTrue("${c.name} (spec=$isSpec): handCardHeight > 0", l.handCardHeight > 0f)
+                assertEquals("${c.name}: leftSafeDp preserved", c.leftInset, l.leftSafeDp, 0.01f)
+                assertEquals("${c.name}: rightSafeDp preserved", c.rightInset, l.rightSafeDp, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun r4Table9PlainSpectatorTrickCardsShrinkStrictlyBelowSeatedOnTightPortrait() {
+        // On a tight non-compact Classic portrait pane (360x580 + 3-btn nav), the seated player's strip
+        // sits lower than the plain spectator's full bottom avatar plate, so seated trick cards MUST stay
+        // strictly larger (not clamped by spectator clearance). Reverting isPlainSpectator fails this test.
+        val seated = TableLayoutSolver.compute(
+            paneWidthDp = 360f,
+            paneHeightDp = 580f,
+            mode = GameMode.CLASSIC,
+            scoreBarHeightDp = 98f,
+            topInsetDp = 24f,
+            bottomInsetDp = 48f,
+            isPlainSpectator = false,
+        )
+        val spec = TableLayoutSolver.compute(
+            paneWidthDp = 360f,
+            paneHeightDp = 580f,
+            mode = GameMode.CLASSIC,
+            scoreBarHeightDp = 98f,
+            topInsetDp = 24f,
+            bottomInsetDp = 48f,
+            isPlainSpectator = true,
+        )
+        assertTrue(
+            "Seated trickCardHeight (${seated.trickCardHeight}) must strictly exceed plain spectator (${spec.trickCardHeight}) on 360x580 Classic (r4-table-9)",
+            seated.trickCardHeight > spec.trickCardHeight + 5f,
+        )
+    }
+
+    @Test
+    fun d1BoreSeatPipsCountTeamTricksWonNotIndividualSeat() {
+        val boreSeat = com.babonline.android.model.SeatInfo(
+            position = 1,
+            username = "ann",
+            bid = "B",
+            tricksWon = 3,
+        )
+        val spec = SeatPipsSpec.from(boreSeat, handSize = 8, teamTricksWon = 7)!!
+        assertTrue(spec.isBore)
+        assertEquals(8, spec.need)
+        assertEquals("On a bore, filled pips must count team tricks won (7), not individual tricks (3)", 7, spec.won)
+
+        val numericSeat = com.babonline.android.model.SeatInfo(
+            position = 2,
+            username = "bob",
+            bid = "4",
+            tricksWon = 2,
+        )
+        val numSpec = SeatPipsSpec.from(numericSeat, handSize = 8, teamTricksWon = 6)!!
+        assertFalse(numSpec.isBore)
+        assertEquals(4, numSpec.need)
+        assertEquals("Numeric bid pips count individual tricks won (2)", 2, numSpec.won)
+    }
 }

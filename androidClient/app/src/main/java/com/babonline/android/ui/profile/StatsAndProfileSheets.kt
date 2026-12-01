@@ -42,6 +42,7 @@ import com.babonline.android.store.ProfileUiState
 import com.babonline.android.store.SoundPrefsState
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
+import com.babonline.android.ui.auth.passwordKeyboardOptions
 import com.babonline.android.ui.components.BabAvatar
 import com.babonline.android.ui.components.BundledAssetImage
 import kotlin.math.roundToInt
@@ -802,11 +803,7 @@ fun AccountSettingsSheet(
                             value = currentPw, onValueChange = { currentPw = it },
                             label = { Text("Current password") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Next,
-                            ),
+                            keyboardOptions = passwordKeyboardOptions(ImeAction.Next),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics { contentType = ContentType.Password },
@@ -815,11 +812,7 @@ fun AccountSettingsSheet(
                             value = newPw, onValueChange = { newPw = it },
                             label = { Text("New password (8+ chars)") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Next,
-                            ),
+                            keyboardOptions = passwordKeyboardOptions(ImeAction.Next),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics { contentType = ContentType.NewPassword },
@@ -828,11 +821,7 @@ fun AccountSettingsSheet(
                             value = confirmPw, onValueChange = { confirmPw = it },
                             label = { Text("Confirm new password") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Done,
-                            ),
+                            keyboardOptions = passwordKeyboardOptions(ImeAction.Done),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics { contentType = ContentType.NewPassword },
@@ -907,11 +896,7 @@ fun AccountSettingsSheet(
                             value = deletePw, onValueChange = { deletePw = it },
                             label = { Text("Confirm password") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Done,
-                            ),
+                            keyboardOptions = passwordKeyboardOptions(ImeAction.Done),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics { contentType = ContentType.Password },

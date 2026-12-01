@@ -163,14 +163,24 @@ class BabApplication : Application() {
         socketService.voice = voiceManager
         socketService.errorReporter.installUncaughtHandler()
         // Defense in depth (M3): shut down voice whenever the app lands on a screen with no voice UI.
-        appScope.launch {
-            store.screen.collect { screen ->
-                if (screen == AppScreen.MAIN_ROOM || screen == AppScreen.SIGN_IN || screen == AppScreen.REGISTER) {
-                    voiceManager.shutdown()
+        installVoiceScreenShutdownGuard(appScope, store.screen) { voiceManager.shutdown() }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
+    }
+
+    companion object {
+        internal fun installVoiceScreenShutdownGuard(
+            scope: CoroutineScope,
+            screenFlow: kotlinx.coroutines.flow.StateFlow<AppScreen>,
+            onShutdown: () -> Unit,
+        ) {
+            scope.launch {
+                screenFlow.collect { screen ->
+                    if (screen == AppScreen.MAIN_ROOM || screen == AppScreen.SIGN_IN || screen == AppScreen.REGISTER) {
+                        onShutdown()
+                    }
                 }
             }
         }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
     }
 
     fun ensureConnected(forceNewServerUrl: Boolean = false) {

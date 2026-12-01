@@ -131,6 +131,7 @@ class SocketService(
     private var backgroundedAtElapsedMs: Long? = null
 
     val currentSocketId: String? get() = socket?.id
+    internal val activeOkHttpClient: OkHttpClient? get() = okHttpClient
 
     init {
         store.gameHistory.sendList = { before ->

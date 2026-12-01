@@ -1,21 +1,28 @@
 package com.babonline.android
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.babonline.android.model.*
+import com.babonline.android.store.VoiceUiState
 import com.babonline.android.table.AnimatedSpritePopup
 import com.babonline.android.table.TablePoint
 import com.babonline.android.theme.BabTheme
 import com.babonline.android.ui.game.BidOverlay
 import com.babonline.android.ui.game.GameEndOverlay
+import com.babonline.android.ui.game.GameScreen
 import com.babonline.android.ui.game.UnreadableTableOverlay
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertTrue
@@ -186,5 +193,133 @@ class TableComponentsAndroidTest {
         composeRule.onNodeWithText("Place Your Bid").assertDoesNotExist()
         composeRule.onNodeWithText("HSI 135.8").assertIsDisplayed()
         composeRule.onNodeWithText("Submit").assertIsDisplayed()
+    }
+
+    @Test
+    fun m10CompactLandscapeBidOverlayKeepsSubmitVisibleWithoutScrolling() {
+        val table = TableState(
+            gameId = "g-bid-compact",
+            mode = GameMode.CLASSIC,
+            phase = GamePhase.BIDDING,
+            handSize = 12,
+            dealer = 1,
+            viewerRole = "seat",
+            myPosition = 1,
+            currentTurn = 1,
+            seats = mapOf(
+                1 to SeatInfo(1, "ann", ownerUsername = "ann", hsi = 110.2),
+                2 to SeatInfo(2, "bob", ownerUsername = "bob", bid = "3"),
+                3 to SeatInfo(3, "cat", ownerUsername = "cat", bid = "4"),
+                4 to SeatInfo(4, "dan", ownerUsername = "dan", bid = "3"),
+            ),
+        )
+        composeRule.setContent {
+            BabTheme {
+                Box(modifier = Modifier.size(width = 640.dp, height = 360.dp)) {
+                    BidOverlay(
+                        table = table,
+                        isCompactHeight = true,
+                        onSubmitBid = {},
+                        onAskHelp = {},
+                    )
+                }
+            }
+        }
+        // D9 / r5-sheets-8: dealer forbidden bid copy restored
+        composeRule.onNodeWithText("Forbidden Bid: 2").assertIsDisplayed()
+        // M10: Submit button stays visible inside 360dp landscape height without scrolling
+        val submitBounds = composeRule.onNodeWithText("Submit").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "M10: Submit bottom (${submitBounds.bottom}) must fit inside 360.dp height",
+            submitBounds.bottom <= 360.dp,
+        )
+    }
+
+    @Test
+    fun r4Ui3GameEndOverlayClearsBackgroundTableSemantics() {
+        val table = TableState(
+            gameId = "g-a11y",
+            mode = GameMode.CLASSIC,
+            phase = GamePhase.ENDED,
+            viewerRole = "seat",
+            myPosition = 1,
+            seats = mapOf(
+                1 to SeatInfo(1, "ann", ownerUsername = "ann"),
+                2 to SeatInfo(2, "bob", ownerUsername = "bob"),
+                3 to SeatInfo(3, "cat", ownerUsername = "cat"),
+                4 to SeatInfo(4, "dan", ownerUsername = "dan"),
+            ),
+            gameEnd = GameEndData(
+                score = TeamPair(120, 80),
+                playerStats = listOf(PlayerEndStats(1, "ann", 10, 10, 0, 9.0)),
+            ),
+        )
+        composeRule.setContent {
+            BabTheme {
+                GameScreen(
+                    table = table,
+                    myUsername = "ann",
+                    blockedUsers = emptySet(),
+                    hasPlayAgainLobby = false,
+                    soundEnabled = true,
+                    voice = VoiceUiState(),
+                    onDrawCard = {},
+                    onSubmitBid = {},
+                    onPlayCard = {},
+                    onIllegalCardTap = {},
+                    onAskHelp = {},
+                    onToggleTutorial = {},
+                    onDismissHint = {},
+                    onDismissTip = {},
+                    onSendChat = {},
+                    onLeaveGame = {},
+                    onReturnFromGameEnd = {},
+                    onForceResign = {},
+                    onDismissIdleOffer = {},
+                    onWatchHand = {},
+                    onToggleSound = {},
+                    onToggleVoiceMute = {},
+                    onOpenVoicePanel = {},
+                    onInspectUser = {},
+                    onReportUser = { _, _ -> },
+                    onBlockUser = {},
+                    onRetrySnapshot = {},
+                    onLogOpenChanged = {},
+                    onEffectDone = {},
+                    onBubbleExpired = {},
+                )
+            }
+        }
+        // GameEndOverlay content is present in semantics tree
+        composeRule.onNodeWithText("Return to Lobby").assertIsDisplayed()
+        // r4-ui-3: background table controls behind GameEndOverlay MUST be stripped by clearAndSetSemantics {}
+        // (reverting to hideFromAccessibility() leaves "Exit" / "Leave game" reachable in TalkBack!)
+        composeRule.onNodeWithText("Exit").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Leave game").assertDoesNotExist()
+    }
+
+    @Test
+    fun m5SignInScreenSetsPasswordSemanticsAndAutofillContentType() {
+        composeRule.setContent {
+            BabTheme {
+                com.babonline.android.ui.auth.SignInScreen(
+                    auth = com.babonline.android.store.AuthUiState(),
+                    initialUsername = "",
+                    isConnected = true,
+                    onSignIn = { _, _ -> },
+                    onGoToRegister = {},
+                )
+            }
+        }
+        // M5: Password field has Password semantics AND ContentType.Password autofill metadata
+        composeRule.onNode(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Password),
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.ContentType,
+                androidx.compose.ui.autofill.ContentType.Password,
+            ),
+        ).assertIsDisplayed()
     }
 }

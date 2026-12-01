@@ -396,6 +396,12 @@ fun RegisterScreen(
     }
 }
 
+internal fun passwordKeyboardOptions(imeAction: ImeAction = ImeAction.Done): KeyboardOptions = KeyboardOptions(
+    keyboardType = KeyboardType.Password,
+    autoCorrectEnabled = false,
+    imeAction = imeAction,
+)
+
 @Composable
 private fun BabAuthField(
     label: String,
@@ -426,11 +432,15 @@ private fun BabAuthField(
                     }
                 }
             } else null,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text,
-                autoCorrectEnabled = false,
-                imeAction = imeAction,
-            ),
+            keyboardOptions = if (isPassword) {
+                passwordKeyboardOptions(imeAction)
+            } else {
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    autoCorrectEnabled = false,
+                    imeAction = imeAction,
+                )
+            },
             keyboardActions = KeyboardActions(
                 onNext = { onImeAction() },
                 onGo = { onImeAction() },
