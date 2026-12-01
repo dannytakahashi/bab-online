@@ -89,6 +89,28 @@ afterAll(async () => {
 });
 
 const now = Date.now();
+/**
+ * When the records fixtures were played, and the clock the records page is
+ * read on (atPlayed): noon on the 15th of this month, so "seconds ago" and
+ * "an hour ago" are always this month and this year, also when the suite
+ * runs in a month's first hour or across its midnight.
+ */
+const played = (() => {
+    const d = new Date(now);
+    return new Date(d.getFullYear(), d.getMonth(), 15, 12).getTime();
+})();
+const EVERY_TIMER = ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'];
+/** Run `fn` with Date (only Date: timers and the driver stay real) at `played`. */
+async function atPlayed(fn) {
+    jest.useFakeTimers({ now: played, doNotFake: EVERY_TIMER });
+    try {
+        return await fn();
+    } finally {
+        jest.useRealTimers();
+    }
+}
+/** getRecords (ours, or the reference's) on the fixtures' clock. */
+const recordsAt = (handlers, ...args) => atPlayed(() => handlers.getRecords(...args));
 async function seed() {
     for (const name of ['users', 'gameRecords', 'reports', 'tournamentRecords']) {
         await db.collection(name).drop().catch(() => {});
@@ -112,14 +134,14 @@ async function seed() {
         { username: 'Dot', password: hash, profilePic: 7, stats: stats(0, 0) },
         { username: 'Eve', password: hash, stats: { gamesPlayed: 3, wins: 3 } }
     ]);
-    const lastYear = new Date(new Date(now).getFullYear() - 1, 5, 15);
+    const lastYear = new Date(new Date(played).getFullYear() - 1, 5, 15);
     // Natural (insertion) order is oldest first; the two 700s tie
     await mockHolder.gameRecords.insertMany([
         { gameId: 'g0', team1Score: 300, team2Score: -200, team1Players: ['Alan', 'Cy'], team2Players: ['Eve', 'alan'], completedAt: lastYear },
         { gameId: 'g1', team1Score: 120, team2Score: 90, team1Players: ['Bea', 'Cy'], team2Players: ['Alan', 'Eve'], completedAt: new Date(lastYear.getTime() + 86400000) },
-        { gameId: 'g2', team1Score: 700, team2Score: 650, team1Players: ['Alan', 'Bea'], team2Players: ['Cy', 'Eve'], team1Bags: 3, team2Bags: 1, completedAt: new Date(now - 2000) },
-        { gameId: 'g3', team1Score: 700, team2Score: 650, team1Players: ['alan', 'Cy'], team2Players: ['Bea', 'Eve'], team1Bags: 3, team2Bags: 1, completedAt: new Date(now - 1000) },
-        { gameId: 'g4', team1Score: -50, team2Score: 210, team1Players: ['Eve', 'Cy'], team2Players: ['Alan', 'alan'], team1Bags: -1, team2Bags: 5, completedAt: new Date(now - 1500) }
+        { gameId: 'g2', team1Score: 700, team2Score: 650, team1Players: ['Alan', 'Bea'], team2Players: ['Cy', 'Eve'], team1Bags: 3, team2Bags: 1, completedAt: new Date(played - 2000) },
+        { gameId: 'g3', team1Score: 700, team2Score: 650, team1Players: ['alan', 'Cy'], team2Players: ['Bea', 'Eve'], team1Bags: 3, team2Bags: 1, completedAt: new Date(played - 1000) },
+        { gameId: 'g4', team1Score: -50, team2Score: 210, team1Players: ['Eve', 'Cy'], team2Players: ['Alan', 'alan'], team1Bags: -1, team2Bags: 5, completedAt: new Date(played - 1500) }
     ]);
     await database.ensureIndexes(mockHolder);
 }
@@ -356,11 +378,11 @@ describe('real mongod', () => {
         const ref = makeReference(database);
         const a = sock();
         const b = sock();
-        await ref.getRecords(a, io);
+        await recordsAt(ref, a, io);
         // the 3db87b1 reply predates periodGames: only the reference's emit is
         // dropped from the contract guard, ours is checked
         require('../testUtils/contractCheck').takeViolations();
-        await profile.getRecords(b, io);
+        await recordsAt(profile, b, io);
         const before = log.filter(l => l.to === `self:${a.id}`).pop().data;
         const after = withoutSuperlatives(log.filter(l => l.to === `self:${b.id}`).pop().data);
         // the 3db87b1 reply plus periodGames (additive 2026-11-14)
@@ -802,40 +824,40 @@ describe('real mongod', () => {
             return s === b && data.records ? withoutSuperlatives(data, expected) : data;
         };
         // 'all' on human-only data is the reference exactly (plus the echo)
-        await ref.getRecords(a, io);
+        await recordsAt(ref, a, io);
         require('../testUtils/contractCheck').takeViolations(); // the reference predates periodGames
-        await profile.getRecords(b, io, { scope: 'all' });
+        await recordsAt(profile, b, io, { scope: 'all' });
         const { scope, periodGames: allPeriods, ...allRest } = reply(b);
         expect(scope).toBe('all');
         expect(allRest).toEqual(reply(a));
         expect(allPeriods).toEqual({ allTime: 5, thisYear: 3, thisMonth: 3 });
 
         // the human thisMonth / thisYear queries keep the completedAt_-1 index
-        const startOfMonth = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1);
+        const startOfMonth = new Date(new Date(played).getFullYear(), new Date(played).getMonth(), 1);
         const plan = planOf(await mockHolder.gameRecords.find({ withBots: { $ne: true }, completedAt: { $gte: startOfMonth } }).explain('queryPlanner'));
         expect(usesIndex(plan, 'completedAt_-1')).toBe(true);
 
         // bot games appear: the human reply stays the pre-bot reference
         const humanBefore = reply(a);
         await mockHolder.gameRecords.insertMany([
-            { gameId: 'b1', withBots: true, team1Score: 990, team2Score: -500, team1Players: ['Cy'], team2Players: [], team1Bots: ['🤖 Mary'], team2Bots: ['🤖 Zach', '🤖 Mike'], team1Bags: 7, team2Bags: -3, completedAt: new Date(now - 500) },
-            { gameId: 'b2', withBots: true, team1Score: 100, team2Score: 120, team1Players: ['Alan', 'Bea'], team2Players: ['Eve'], team1Bots: [], team2Bots: ['🤖 Sharon'], team1Bags: 0, team2Bags: 2, completedAt: new Date(now - 400) }
+            { gameId: 'b1', withBots: true, team1Score: 990, team2Score: -500, team1Players: ['Cy'], team2Players: [], team1Bots: ['🤖 Mary'], team2Bots: ['🤖 Zach', '🤖 Mike'], team1Bags: 7, team2Bags: -3, completedAt: new Date(played - 500) },
+            { gameId: 'b2', withBots: true, team1Score: 100, team2Score: 120, team1Players: ['Alan', 'Bea'], team2Players: ['Eve'], team1Bots: [], team2Bots: ['🤖 Sharon'], team1Bags: 0, team2Bags: 2, completedAt: new Date(played - 400) }
         ]);
         await mockHolder.users.updateOne({ username: 'Cy' }, { $inc: { 'botStats.gamesPlayed': 1, 'botStats.wins': 1 } });
         profile.invalidateRecords();
         profile.invalidateLeaderboard();
-        await profile.getRecords(b, io);
+        await recordsAt(profile, b, io);
         const { periodGames: humanPeriods, ...humanRest } = reply(b);
         expect(humanRest).toEqual(humanBefore);
         expect(humanPeriods).toEqual({ allTime: 5, thisYear: 3, thisMonth: 3 });
-        await profile.getRecords(b, io, { scope: 'bots' });
+        await recordsAt(profile, b, io, { scope: 'bots' });
         // nobody has 5 games in botStats: no account titles there
         const bots = reply(b, { allTime: [] });
         expect(bots.totalGames).toBe(2);
         expect(bots.periodGames).toEqual({ allTime: 2, thisYear: 2, thisMonth: 2 });
         expect(bots.records.thisMonth.highestScore).toEqual({ score: 990, players: ['Cy', '🤖 Mary'] });
         expect(bots.records.thisMonth.lowestScore).toEqual({ score: 100, players: ['Alan', 'Bea'] });
-        await profile.getRecords(b, io, { scope: 'all' });
+        await recordsAt(profile, b, io, { scope: 'all' });
         // Cy's solo game b1 has no statsDeltas (like every seed game) but
         // names its one human: with Cy's 4 older games all time, 5 games
         // and one solo game (no per-seat values from any of them). His
@@ -874,7 +896,7 @@ describe('real mongod', () => {
             const legacy = i >= 3; // the last two are older records: no names map (rebuilt from the teams), no bags (the net)
             recs.push({
                 gameId: `s${i}`, team1Score: 300, team2Score: 200, team1Players: ['Alan', 'Cy'], team2Players: ['Bea', 'Eve'], team1Bags: 0, team2Bags: 0,
-                completedAt: new Date(now - 100 - i),
+                completedAt: new Date(played - 100 - i),
                 statsDeltas: {
                     bucket: 'stats',
                     byPosition: { 1: seat(legacy ? { totalTricksTaken: 23 } : {}), 2: seat(), 3: seat({ totalHSI: 2600 }), 4: seat() },
@@ -884,19 +906,19 @@ describe('real mongod', () => {
             });
             recs.push({
                 gameId: `solo${i}`, withBots: true, team1Score: 400, team2Score: 100, team1Players: ['Dot'], team2Players: [],
-                team1Bots: ['🤖 Zach'], team2Bots: ['🤖 Ivy', '🤖 Mary'], team1Bags: 1, team2Bags: 0, completedAt: new Date(now - 50 - i),
+                team1Bots: ['🤖 Zach'], team2Bots: ['🤖 Ivy', '🤖 Mary'], team1Bags: 1, team2Bags: 0, completedAt: new Date(played - 50 - i),
                 statsDeltas: { bucket: 'botStats', byPosition: { 1: seat() }, bags: { 1: 0 }, names: { 1: 'Dot' } }
             });
             // all time only: a table from last year (a Date before this year) ...
             recs.push({
                 gameId: `old${i}`, team1Score: 300, team2Score: 200, team1Players: ['Gil', 'Ike'], team2Players: ['Hal', 'Jan'], team1Bags: 0, team2Bags: 0,
-                completedAt: new Date(new Date(now).getFullYear() - 1, 5, 15),
+                completedAt: new Date(new Date(played).getFullYear() - 1, 5, 15),
                 statsDeltas: { bucket: 'stats', byPosition: { 1: seat(), 2: seat(), 3: seat(), 4: seat() }, bags: { 1: 9, 2: 0, 3: 0, 4: 0 }, names: { 1: 'Gil', 2: 'Hal', 3: 'Ike', 4: 'Jan' } }
             });
             // ... and one whose completedAt is not a Date: the period finds' $gte never matches it
             recs.push({
                 gameId: `str${i}`, team1Score: 300, team2Score: 200, team1Players: ['Kai', 'Max'], team2Players: ['Lou', 'Ned'], team1Bags: 0, team2Bags: 0,
-                completedAt: new Date(now).toISOString(),
+                completedAt: new Date(played).toISOString(),
                 statsDeltas: { bucket: 'stats', byPosition: { 1: seat(), 2: seat(), 3: seat(), 4: seat() }, names: { 1: 'Kai', 2: 'Lou', 3: 'Max', 4: 'Ned' }, assist: { 1: { help: 20 } } }
             });
         }
@@ -904,7 +926,7 @@ describe('real mongod', () => {
         profile.invalidateRecords();
 
         const b = sock();
-        await profile.getRecords(b, io);
+        await recordsAt(profile, b, io);
         const human = Object.fromEntries(reply(b).records.thisMonth.superlatives.map((x) => [x.id, x]));
         expect(Object.keys(human)).toEqual(['bagBoy', 'luckyDuck', 'cursed', 'helpFromFriends', 'delusionsOfGrandeur']);
         expect(human.bagBoy).toEqual({ id: 'bagBoy', title: 'Bag Boy', names: ['Alan'], detail: '3.0 bags a game' });
@@ -925,19 +947,19 @@ describe('real mongod', () => {
         const alan = reply(b).leaderboard.find((r) => r.username === 'Alan');
         expect(all.delusionsOfGrandeur).toEqual({ id: 'delusionsOfGrandeur', title: 'Delusions of Grandeur', names: ['Alan'], detail: `${alan.setRate.toFixed(1)}% of hands set` });
         expect(all.luckyDuck).toEqual({ id: 'luckyDuck', title: 'Lucky Duck', names: ['Alan'], detail: `${alan.avgHSI.toFixed(1)} avg HSI` });
-        await profile.getRecords(b, io);
+        await recordsAt(profile, b, io);
         const { computeSuperlatives } = require('../utils/superlatives');
-        for (const [period, filter] of [['thisYear', { completedAt: { $gte: new Date(new Date(now).getFullYear(), 0, 1) } }],
-            ['thisMonth', { completedAt: { $gte: new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1) } }]]) {
+        for (const [period, filter] of [['thisYear', { completedAt: { $gte: new Date(new Date(played).getFullYear(), 0, 1) } }],
+            ['thisMonth', { completedAt: { $gte: new Date(new Date(played).getFullYear(), new Date(played).getMonth(), 1) } }]]) {
             const docs = await mockHolder.gameRecords.find({ withBots: { $ne: true }, ...filter }).toArray();
             expect(reply(b).records[period].superlatives).toEqual(computeSuperlatives(docs));
         }
 
-        await profile.getRecords(b, io, { scope: 'bots' });
+        await recordsAt(profile, b, io, { scope: 'bots' });
         expect(reply(b).records.thisMonth.superlatives.find((x) => x.id === 'botFriends'))
             .toEqual({ id: 'botFriends', title: 'Some of my best friends are bots', names: ['Dot'], detail: '5 solo games' });
         expect(reply(b).records.thisMonth.superlatives.flatMap((x) => x.names)).toEqual(expect.not.arrayContaining(['Alan', '🤖 Zach']));
-        await profile.getRecords(b, io, { scope: 'all' });
+        await recordsAt(profile, b, io, { scope: 'all' });
         expect(reply(b).records.thisMonth.superlatives.map((x) => x.id)).toEqual(['bagBoy', 'luckyDuck', 'cursed', 'botFriends', 'helpFromFriends', 'delusionsOfGrandeur']);
 
         // rename, merge and delete on the real driver keep the map in step
@@ -1064,7 +1086,7 @@ describe('real mongod', () => {
         await database.ensureIndexes(mockHolder); // idempotent
         const t = (id, over) => ({
             tournamentId: id, phase: 'complete', name: `Cup ${id}`, creatorUsername: 'Alan',
-            createdAt: now - 7200000, completedAt: now - 3600000 + Number(id.slice(1)), totalRounds: 2, currentRound: 2,
+            createdAt: played - 7200000, completedAt: played - 3600000 + Number(id.slice(1)), totalRounds: 2, currentRound: 2,
             finalMembers: ['Alan', 'Bea', 'Cy'], winnersFinal: () => ['Bea'], players: new Map(),
             getScoreboard: () => [{ username: 'Bea', totalScore: 400, roundScores: [200, 200] }, { username: 'Alan', totalScore: 300, roundScores: [100, 200] }, { username: 'Cy', totalScore: 10, roundScores: [5, 5] }],
             ...over
@@ -1089,9 +1111,9 @@ describe('real mongod', () => {
         expect(p.tournaments.recent[1]).toMatchObject({ place: 2, won: false, winners: ['Bea'], cutWinner: 'Alan', players: 3 });
         expect(p.cutForABuck).toEqual({ wins: 2, played: 2 });
         // Lucky Buck from the dotted projection
-        mockHolder.gameRecords.insertOne({ gameId: 'gl', team1Score: 1, team2Score: 0, team1Players: ['Alan'], team2Players: ['Bea'], completedAt: new Date(now) });
+        await mockHolder.gameRecords.insertOne({ gameId: 'gl', team1Score: 1, team2Score: 0, team1Players: ['Alan'], team2Players: ['Bea'], completedAt: new Date(played) });
         profile.invalidateRecords();
-        await profile.getRecords(s, io);
+        await recordsAt(profile, s, io);
         expect(last('recordsResponse').records.thisMonth.superlatives.find((x) => x.id === 'luckyBuck'))
             .toEqual({ id: 'luckyBuck', title: 'Lucky Buck', names: ['Alan'], detail: '2 wins in 2 cuts' });
         // rename, merge, delete through arrayFilters on the real driver
