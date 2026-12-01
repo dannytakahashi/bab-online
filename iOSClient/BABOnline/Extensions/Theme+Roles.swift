@@ -90,22 +90,22 @@ extension Theme {
         static let dividerText = Palette.Text.dim.color
         /// The terms link (the web's `.auth-terms a`: team.a).
         static let link = Palette.Team.a.color
-        /// The logo's cream plaque: radial-gradient(ellipse 60% 110%, #fffdf8, #f5efe0 72%, #e9dfc9).
+        /// The logo's cream plaque: the web's radial-gradient(ellipse 60% 110%).
         static let plaqueStops: [Gradient.Stop] = [
-            .init(color: ThemeColor(0xfffdf8).color, location: 0),
-            .init(color: ThemeColor(0xf5efe0).color, location: 0.72),
-            .init(color: ThemeColor(0xe9dfc9).color, location: 1),
+            .init(color: Palette.Card.backPaper.color, location: 0),
+            .init(color: Palette.Plaque.paper.color, location: 0.72),
+            .init(color: Palette.Plaque.edge.color, location: 1),
         ]
-        static let plaqueMid = ThemeColor(0xf5efe0).color
+        static let plaqueMid = Palette.Plaque.paper.color
         static let plaqueShadow = ThemeColor(0x000000, alpha: 0.5).color
         /// Its rules, the corner suits and the drawing's shadow.
-        static let plaqueGold = ThemeColor(0xc5a04d, alpha: 0.75).color
+        static let plaqueGold = Palette.Plaque.rule.opacity(0.75).color
         static let plaqueForest = Palette.Felt.base.opacity(0.30).color
         static let plaqueSuit = Palette.Felt.base.opacity(0.34).color
         static let plaqueInkShadow = ThemeColor(0x000000, alpha: 0.16).color
         /// The Minecraft-style phrase on it (`.auth-splash`): felt green with a cream halo.
         static let phrase = Palette.Felt.base.color
-        static let phraseHalo = ThemeColor(0xfffdf8).color
+        static let phraseHalo = Palette.Card.backPaper.color
         /// The splash's cards: the game's faces (CardTextureGenerator.renderStandardCard).
         static let cardFace = Palette.Card.face.color
         static let cardBorder = Palette.Card.border.color

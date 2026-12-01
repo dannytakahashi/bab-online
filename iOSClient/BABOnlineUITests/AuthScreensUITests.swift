@@ -183,7 +183,8 @@ final class AuthScreensUITests: XCTestCase {
         }
     }
 
-    /// Landscape (short heights): the form scrolls to every control.
+    /// Landscape: the form scrolls to every control. Only the iPad and the open Duo turn (phones are
+    /// portrait-locked here); a short page's smaller plaque is AuthSplashTests.testPlaqueOnShortPages.
     func testLandscape() {
         let app = Fixture.launch("sign-in", extra: ["-uiPhrase", "14"])
         XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 20))

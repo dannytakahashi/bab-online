@@ -73,7 +73,7 @@ struct AuthVignette: View {
 
 /// Where everything stands on the cream plaque, from its width alone, so it scales as a
 /// whole (owner 2026-12-01, "cream plaque"; the same proportions as the web's). The logo
-/// frame is the old assets/logo.png's 723 x 337, with the vector lettering and the
+/// frame is the original bitmap logo's 723 x 337, with the vector lettering and the
 /// hand-drawn jokers at their places in it.
 struct AuthPlaqueLayout: Equatable {
     let width: CGFloat
@@ -121,9 +121,8 @@ struct AuthPlaqueLayout: Equatable {
     }
 
     static let phraseDegrees: Double = -15
-    /// A long phrase shrinks to not less than this (about 0.62 at a phone's 360; the system font
-    /// sets small sizes wider, so a short page's small plaque takes the rest).
-    static let phraseMinScale: CGFloat = 0.60
+    /// A long phrase shrinks to not less than this.
+    static let phraseMinScale: CGFloat = 0.61
 
     /// A phrase set on one line: its width, and how far its first letter reaches below the
     /// line box's middle (a "y" there is what comes nearest the rule).
@@ -166,7 +165,7 @@ struct AuthPlaqueLayout: Equatable {
 
     private static let angle = CGFloat(-phraseDegrees * .pi / 180)
     /// The letters' reach above and below the line box's middle, per point of font size.
-    private static let inkUp: CGFloat = 0.40, inkDown: CGFloat = 0.57
+    private static let inkUp: CGFloat = 0.41, inkDown: CGFloat = 0.57
 
     /// How far a phrase reaches from its centre, turned.
     private static func reach(_ ink: PhraseInk, fontSize: CGFloat) -> (left: CGFloat, right: CGFloat, up: CGFloat, down: CGFloat) {
@@ -175,10 +174,11 @@ struct AuthPlaqueLayout: Equatable {
                 half * sin(angle) + up * cos(angle), half * sin(angle) + ink.startDepth * cos(angle))
     }
 
-    /// The phrase's font (bold italic, the system's), one for measuring and drawing.
+    /// The plaque's printed face (the web's `PLAQUE_FONT`): the corner suits'.
+    static let face = "Georgia"
+    /// The phrase's bold italic of it, one font for measuring and drawing.
     static func phraseFont(size: CGFloat) -> CTFont {
-        let bold = PlatformFont.systemFont(ofSize: size, weight: .bold) as CTFont
-        return CTFontCreateCopyWithSymbolicTraits(bold, size, nil, .traitItalic, .traitItalic) ?? bold
+        CTFontCreateWithName("Georgia-BoldItalic" as CFString, size, nil)
     }
 
     static func phraseInk(_ text: String, size: CGFloat) -> PhraseInk {
@@ -195,8 +195,8 @@ struct AuthPlaqueLayout: Equatable {
 }
 
 /// The logo on its cream plaque: the vector lettering (Misc.xcassets `logo-lettering`) and
-/// the two jokers a relative of the owner drew (`logo-jokers`: assets/logo.png's, never
-/// redrawn), inside a gold and a forest rule with a faint suit in each corner.
+/// the two jokers a relative of the owner drew (`logo-jokers`: the web's assets/logo-jokers.png,
+/// never redrawn), inside a gold and a forest rule with a faint suit in each corner.
 struct AuthPlaque: View {
     let width: CGFloat
 
@@ -245,7 +245,7 @@ struct AuthPlaque: View {
 
     private func suit(_ glyph: String, _ corner: Alignment) -> some View {
         Text(glyph + "\u{FE0E}")  // as text, never the emoji form
-            .font(.custom("Georgia", fixedSize: width * 0.036))
+            .font(.custom(AuthPlaqueLayout.face, fixedSize: width * 0.036))
             .foregroundStyle(Theme.Auth.plaqueSuit)
             .padding(.horizontal, width * 0.052)
             .padding(.vertical, width * 0.052 * 0.8)
