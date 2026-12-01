@@ -1,10 +1,10 @@
 # BAB Online
 
-A 4-player online multiplayer trick-taking card game built with Phaser 3, SpriteKit, and Socket.IO.
+An online multiplayer trick-taking card game for the web, iPhone and iPad, and Android. One Socket.IO server; the web client is Phaser 3, the iOS app SwiftUI and SpriteKit, the Android app Kotlin and Jetpack Compose.
 
 ## Game Overview
 
-BAB is a partnership trick-taking game where players bid on tricks and score points based on their performance. Players are divided into two teams (positions 1 & 3 vs positions 2 & 4) and compete across multiple hands.
+BAB (Back Alley Bridge) is a partnership trick-taking game where players bid on tricks and score points based on their performance. Players are divided into two teams (positions 1 & 3 vs positions 2 & 4) and compete across multiple hands. There is also **Get Your Bid** (3 players, no teams) and tournaments of several rounds.
 
 For complete game rules including bidding, scoring, and special mechanics, see [docs/RULES.md](docs/RULES.md).
 
@@ -12,13 +12,15 @@ For complete game rules including bidding, scoring, and special mechanics, see [
 
 | Layer | Technology |
 |-------|------------|
-| Web Frontend | Phaser 3.55.2, ES6 Modules, Socket.IO Client 4.0.1 |
+| Web Client | Phaser 3.55.2, ES6 Modules, Socket.IO Client 4.8.1 |
 | iOS Client | SwiftUI, SpriteKit, Socket.IO-Client-Swift 16, Combine |
-| Build | Vite (web), Xcode 16+ (iOS) |
-| Backend | Node.js 24 (LTS), Express.js 4.21.2, Socket.IO 4.8.1 |
+| Android Client | Kotlin 2.1, Jetpack Compose, socket.io-client-java, WebRTC (stream-webrtc-android); Android 8.0 (API 26) and later |
+| Build | Vite (web), Xcode 16+ (iOS), Gradle with JDK 17 (Android) |
+| Backend | Node.js 26, Express.js 4.21.2, Socket.IO 4.8.1 |
+| Voice | WebRTC peer to peer; Cloudflare Realtime (SFU) in tournament lobbies, Cloudflare TURN |
 | Database | MongoDB (native driver) — `users`, `gameRecords`, `reports` collections |
 | Security | Helmet, bcryptjs |
-| Testing | Vitest (client), Jest (server) |
+| Testing | Vitest (web), Jest (server), XCTest (iOS), JUnit and Compose UI tests (Android) |
 | Deployment | Railway.app |
 
 ## Getting Started
@@ -26,7 +28,8 @@ For complete game rules including bidding, scoring, and special mechanics, see [
 ### Prerequisites
 - Node.js 26 (`.nvmrc`)
 - MongoDB (local or Atlas)
-- Xcode 16+ (for iOS client)
+- Xcode 16+ (for the iOS client)
+- JDK 17 and the Android SDK, platform 36 (for the Android client)
 
 ### Installation
 
@@ -112,6 +115,23 @@ Fixture mode never opens a socket (every connect path, foreground and Settings i
 - **Usage strings**: `NSMicrophoneUsageDescription` (voice chat). `NSCameraUsageDescription` stays although the app never opens the camera: WebRTC.framework links `AVCaptureDevice`, and App Store Connect rejects an upload whose binary references camera APIs without the string. No background modes; the only entitlement is `webcredentials:babonline.io` (served by `/.well-known/apple-app-site-association`). The ATS exception (`NSAllowsLocalNetworking`, `localhost`) only affects simulator builds, which talk to `localhost:3000`.
 - **TestFlight checks before submitting**: stay signed in across a force-quit and relaunch (Keychain token restore); the microphone prompt and voice on rejoining a game; one hand against staging for the pacing feel-check in server/CLAUDE.md, Pacing (bot cards 0.3-0.75 s apart, trick view 1.1 s, bot lead 0.6 s after the collect, next hand 1.0 s after the last trick, teams overlay readable).
 
+### Android Client
+
+`androidClient/` is a Gradle project (one module, `app`, package `com.babonline.android`, Kotlin and Jetpack Compose). Open it in Android Studio, or use the wrapper with JDK 17 and an SDK (`ANDROID_HOME`, or `sdk.dir` in a git-ignored `local.properties`):
+
+```bash
+cd androidClient
+./gradlew assembleDebug                      # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest lintVitalRelease # JVM tests (some run on Robolectric) and release lint
+./gradlew assembleRelease                    # R8 build; unsigned without a keystore
+```
+
+- **Server**: the app connects to `https://babonline.io`. A debug build can be pointed at another server when it is started: `adb shell am start -n com.babonline.android/.MainActivity --es serverURL http://10.0.2.2:3000` (`10.0.2.2` is the computer, seen from an emulator).
+- **Tests**: JVM tests are in `app/src/test`, on-device tests in `app/src/androidTest` (`./gradlew connectedDebugAndroidTest`, with a device or emulator; two of them play a live game and need a server at the device's `localhost:3000`, for example `adb reverse tcp:3000 tcp:3000`).
+- **Contract**: the Kotlin tests read `contract/` (events, legality cases, snapshot fixtures). What a contract change must also do in Kotlin is in `contract/README.md`, "The Android app".
+- **CI**: the `android` job builds and tests it when `androidClient/` or `contract/` changed (`scripts/ci-android-*.sh`).
+- **Releasing** (Google Play): `androidClient/RELEASE.md`. Raise `versionCode` by 1 for every upload; the server's Android update gate reads it (see "Android update gate" above). Never change the `User-Agent`, the `bab_online_prefs` preferences or the Keystore alias: installed apps would be signed out or could no longer be recognised.
+
 ### Environment Variables
 
 ```bash
@@ -121,6 +141,10 @@ MONGO_URI=mongodb://localhost:27017/bab-online
 # Voice TURN (optional; both or neither; never logged). Unset = STUN only
 CLOUDFLARE_TURN_KEY_ID=...
 CLOUDFLARE_TURN_API_TOKEN=...
+# Tournament lobby voice through Cloudflare Realtime (optional; docs/claude/voice.md)
+VOICE_SFU=tournament
+CF_SFU_APP_ID=...
+CF_SFU_APP_SECRET=...
 ```
 
 ## Project Structure
@@ -171,6 +195,22 @@ bab-online/
 │       ├── GameLobby/                 # GameLobbyView, LobbyChatView, LobbyPlayerRow
 │       ├── MainRoom/                  # MainRoomView, MainRoomChatView, LobbyListView, AccountSettingsView
 │       └── Tournament/                # TournamentLobby, PlayerList, Chat, Scoreboard, ActiveGames, Results
+├── androidClient/                     # Android client (Kotlin + Jetpack Compose)
+│   ├── RELEASE.md                     # Google Play release steps
+│   └── app/src/main/java/com/babonline/android/
+│       ├── BabApplication.kt          # App graph: stores, socket, voice
+│       ├── MainActivity.kt            # Root screen switch, sheets, update screen
+│       ├── contract/                  # SocketEvents.kt
+│       ├── model/                     # Card, table, room, profile, admin models
+│       ├── network/                   # SocketService (Socket.IO), parsers, error reports
+│       ├── store/                     # AppStores, TableReducer, SeqGate, assist, restore routing
+│       ├── rules/                     # Legality, bid and trick rules
+│       ├── table/                     # TableLayout solver, TableCanvas, CardRenderer
+│       ├── voice/                     # Voice chat: direct calls, SFU, audio routing
+│       ├── platform/                  # Saved session (Keystore), sounds, haptics, avatars
+│       ├── theme/                     # Design tokens
+│       └── ui/                        # auth, mainroom, lobby, tournament, game, profile, admin, components
+├── contract/                          # Socket event contract, fixtures and rule cases, checked by all clients
 ├── server/
 │   ├── index.js                       # Entry point
 │   ├── config/
@@ -203,6 +243,8 @@ bab-online/
 │   │   ├── validators.js              # Joi validation schemas
 │   │   ├── errorHandler.js            # Handler wrappers
 │   │   └── rateLimiter.js             # Per-socket rate limiting
+│   ├── voice/                         # Voice rooms, TURN credentials, SFU
+│   ├── admin/                         # Admin panel
 │   ├── routes/
 │   │   └── index.js                   # Express routes
 │   ├── middleware/
@@ -343,13 +385,13 @@ node scripts/backfill-badges.js --apply  # shows the list, then asks you to type
 ### Safety & Account Management
 
 - All chat (main room, lobby, in-game, tournament), usernames, and lobby names are profanity-filtered server-side.
-- **Report or block any player**: on iOS, long-press a chat message; on web, open a player's profile (leaderboard/search) for Report/Block buttons. Blocking hides that user's messages everywhere and persists across sessions; manage blocks on iOS under Account Settings → Blocked Users.
-- **Sign out / delete account**: on iOS, main room gear icon → Account Settings; on web, your profile page. Account deletion confirms with your password, removes the account and stats immediately, and anonymizes the username in match records.
+- **Report or block any player**: on iOS and Android, long-press a chat message; on web, open a player's profile (leaderboard/search) for Report/Block buttons. Blocking hides that user's messages everywhere and persists across sessions; manage blocks on iOS and Android under Account Settings → Blocked Users.
+- **Sign out / delete account**: on iOS and Android, main room account button → Account Settings; on web, your profile page. Account deletion confirms with your password, removes the account and stats immediately, and anonymizes the username in match records.
 - Legal pages served by the app: `/privacy`, `/terms`, `/support`.
 
 ### Admin
 
-Admins get an **Admin** entry in the web main room's menu (web only; the iOS app has no admin screens). The panel has five tabs:
+Admins get an **Admin** entry: on the web in the Account section of their profile, in the iOS and Android apps in the main room. The panel has five tabs:
 
 - **Players**: every account in one table, newest first (up to 500; above that a note says how many are not shown): name, created, last seen, games, admin, and for an old name what it points at ("into X" for a merged account, "renamed to X" for a rename). Click a column header to sort; type in **Filter by name** to narrow it as you type. Per player: **Reset link** (a one-time password link, see below) and a **More** menu: **Rename…**, **Make admin…**, then the destructive ones: **Sign out everywhere…** (revokes every saved session and signs out live connections, including the iOS app), **Remove admin…**, **Delete account…**. An old (merged or renamed) name offers only **Show X** and **Delete…**.
 - **Merge**: find look-alike names, preview a merge of duplicate accounts (the same plan `scripts/merge-accounts.js` prints), type the kept account's name to confirm, apply. If anything changed since the preview, the merge is refused and you preview again.
@@ -390,6 +432,7 @@ Trump suit beats all other suits. Must follow suit if possible.
 ```
 Web Client (Phaser/ES6)  ←→ Socket.IO ←→ Server (Node/Express) ←→ MongoDB
 iOS Client (SwiftUI/SK)  ←→ Socket.IO ←↗
+Android Client (Compose) ←→ Socket.IO ←↗
 ```
 
 ### Server Architecture
@@ -429,6 +472,16 @@ The iOS client uses SwiftUI for UI and SpriteKit for the game canvas:
 - **Emitters / Handlers** - Static emitter methods and handler classes matching the web client's socket event structure
 - **Design tokens (item 29)** - `iOSClient/BABOnline/Generated/Theme.swift` is generated from the web's `client/tokens/tokens.json` by `npm run tokens` (never hand-edit it): `Theme.Palette` (every color as a `ThemeColor` with `.color` / `.uiColor`), `TypeScale`, `Space`, `Radius`, `Weight`, `Elevation`, `Motion`, `hitTarget` and the tokens.json contrast pairs. Views and SpriteKit nodes use the semantic roles in `Extensions/Theme+Roles.swift` (`Theme.background`, `Theme.buttonBackground` + `buttonForeground`, `Theme.team(_:)` (absolute: team 1 = A, as the web), `Theme.SK.*` for nodes, `themeFont` for Dynamic Type), never a color literal; the felt is the web's radial gradient (`GameSKScene.feltTexture`). Every text-on-surface pair a role is used for is a tokens.json `contrast` entry (iOS-only ones say "iOS:"), checked by `tokens.test.js`, `tokens:check` and `ThemeTests` (which also checks Theme.swift against tokens.json). SpriteKit labels use Helvetica Neue (the first font.ui family SpriteKit can load by name). Off-grid paddings (2, 6, 10, 14 pt) that the table layout and bid band are sized around are still literals
 - **Chat times** - every chat line keeps the server's time (`timestamp` on main room / lobby / tournament lines, `at` on snapshot log entries; a live table line has none and is stamped on arrival: `ChatMessage.serverDate`). The four chat lists show a Messages-style divider (`ChatTimeDivider`, `Utils/ChatTimestamps.swift`) above the first message and after a gap of more than 15 minutes: "Today 2:14 PM", "Yesterday 9:03 PM", a weekday within the week ("Mon 4:10 PM"), else "Nov 3, 4:10 PM" (with the year when it is not this year), in the user's locale and 12/24-hour setting; VoiceOver reads the full date. No per-message times
+
+### Android Client Architecture
+
+The Android client is one activity with Compose screens over unidirectional stores:
+
+- **SocketService** - one Socket.IO connection (`User-Agent: BABOnlineAndroid/<versionName> (build <versionCode>)`), session restore, watchdogs, and the wire handlers; emits nothing but `clientHello` and `restoreSession` while the update screen is up
+- **AppStores / TableReducer / SeqGate** - state as `StateFlow`s; table events go through the sequence gate (next / stale / gap, then a snapshot) into a pure reducer, as on the web and iOS
+- **TableLayout / TableCanvas / CardRenderer** - a pure layout solver (phones, foldables, split screen, tablets, large fonts) and the Compose table it places
+- **Voice** - `VoiceChatManager` (direct calls, audio focus, Bluetooth routing) and `SfuVoice` (tournament lobbies)
+- **CredentialStore** - the saved session, encrypted with an Android Keystore key
 
 ### Key Socket Events
 
