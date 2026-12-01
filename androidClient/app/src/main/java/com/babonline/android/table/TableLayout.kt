@@ -58,6 +58,7 @@ object TableLayoutSolver {
         bottomInsetDp: Float = 0f,
         leftInsetDp: Float = 0f,
         rightInsetDp: Float = 0f,
+        isPlainSpectator: Boolean = false,
     ): ComputedTableLayout {
         val w = paneWidthDp.coerceAtLeast(240f)
         val h = paneHeightDp.coerceAtLeast(240f)
@@ -111,9 +112,9 @@ object TableLayoutSolver {
         val spectatorBottomPlateTop = (h - bottomSafe - specBottomPlateH - specPillClearance)
             .coerceAtLeast(topPlateBottom + 56f)
 
-        // Trick band strictly between topPlateBottom and min(stripTop, spectatorBottomPlateTop)
+        // Trick band: seated players use stripTop directly so spectator clearance never shrinks their trick (r4-table-9).
         val trickBandTop = topPlateBottom + 4f
-        val trickBandBottom = min(stripTop, spectatorBottomPlateTop) - 4f
+        val trickBandBottom = (if (isPlainSpectator) min(stripTop, spectatorBottomPlateTop) else stripTop) - 4f
         val trickBandH = (trickBandBottom - trickBandTop).coerceAtLeast(48f)
 
         // Size trick cards so top & bottom trick cards fit inside [trickBandTop, trickBandBottom] without overlap!

@@ -26,8 +26,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -81,12 +84,15 @@ fun GameHistorySheet(
     BackHandler { stepBackOrDismiss() }
 
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 120.dp.toPx() }
+    val dismissFlingPxPerSec = with(density) { 450.dp.toPx() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(700f),
+            .zIndex(700f)
+            .semantics { isTraversalGroup = true },
         contentAlignment = Alignment.BottomCenter,
     ) {
         // Scrim uses pointerInput (not clickable) so TalkBack never exposes an unlabelled full-screen clickable node (r3-social-1).
@@ -109,11 +115,11 @@ fun GameHistorySheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
                 .offset { IntOffset(0, dragOffsetPx.roundToInt().coerceAtLeast(0)) }
-                // Consume background pointers without clickable semantics so TalkBack visits every card/trick/row (r3-social-1).
+                // Listen in Final pass without consuming so inner taps/scrolls work with finger movement (B2/r3-social-1).
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
-                            awaitPointerEvent()
+                            awaitPointerEvent(PointerEventPass.Final)
                         }
                     }
                 },
@@ -123,47 +129,48 @@ fun GameHistorySheet(
                     .fillMaxSize()
                     .navigationBarsPadding(),
             ) {
-                // Drag handle with swipe-down-to-dismiss (r3-social-3)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .draggable(
-                            orientation = Orientation.Vertical,
-                            state = rememberDraggableState { delta ->
-                                dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
-                            },
-                            onDragStopped = { velocity ->
-                                if (dragOffsetPx > dismissThresholdPx || velocity > 1200f) {
-                                    onDismiss()
-                                } else {
-                                    dragOffsetPx = 0f
-                                }
-                            },
-                        )
-                        .padding(top = 10.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+                // Full header (handle + title bar) accepts swipe-down-to-dismiss with density-scaled fling velocity (r3-social-3).
+                val headerDragMod = Modifier.draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta ->
+                        dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
+                    },
+                    onDragStopped = { velocity ->
+                        if (dragOffsetPx > dismissThresholdPx || velocity > dismissFlingPxPerSec) {
+                            onDismiss()
+                        } else {
+                            dragOffsetPx = 0f
+                        }
+                    },
+                )
+                Column(modifier = Modifier.fillMaxWidth().then(headerDragMod)) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
-                            .background(BabPalette.LineStrong, RoundedCornerShape(2.dp)),
-                    )
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 4.dp)
+                                .background(BabPalette.LineStrong, RoundedCornerShape(2.dp)),
+                        )
+                    }
+                // Top bar
+                val title = when (val s = step) {
+                    HistoryStep.ListPage -> "Game History"
+                    is HistoryStep.GamePage -> "Game"
+                    is HistoryStep.HandPage -> {
+                        val m = historyState.details[s.gameId]?.let { GameHistory.hand(it, s.handIndex) }
+                        m?.place ?: "Hand"
+                    }
                 }
-            // Top bar
-            val title = when (val s = step) {
-                HistoryStep.ListPage -> "Game History"
-                is HistoryStep.GamePage -> "Game"
-                is HistoryStep.HandPage -> {
-                    val m = historyState.details[s.gameId]?.let { GameHistory.hand(it, s.handIndex) }
-                    m?.place ?: "Hand"
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
                 if (step != HistoryStep.ListPage) {
                     IconButton(
                         onClick = {
@@ -187,6 +194,7 @@ fun GameHistorySheet(
                 TextButton(onClick = onDismiss) {
                     Text("Done", color = BabPalette.Primary, fontWeight = FontWeight.SemiBold)
                 }
+            }
             }
             HorizontalDivider(color = BabPalette.LineSubtle)
 

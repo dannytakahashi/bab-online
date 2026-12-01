@@ -42,8 +42,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import com.babonline.android.util.ChatTimestamps
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -413,6 +415,14 @@ fun ChatPanel(
     var menuForLine by remember { mutableStateOf<ChatLine?>(null) }
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
+    // Refresh once per minute so "Today" relabels to "Yesterday" after midnight (r4-ui-5).
+    var nowMinuteMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMinuteMs = System.currentTimeMillis()
+        }
+    }
     val dividers = remember(visible) {
         ChatTimestamps.dividerIndices(visible.map { it.timestampMs })
     }
@@ -446,7 +456,7 @@ fun ChatPanel(
                 Column {
                     if (idx in dividers) {
                         Text(
-                            text = ChatTimestamps.label(line.timestampMs, is24Hour = is24Hour),
+                            text = ChatTimestamps.label(line.timestampMs, nowMs = nowMinuteMs, is24Hour = is24Hour),
                             color = BabPalette.TextDim,
                             fontSize = 11.sp,
                             textAlign = TextAlign.Center,
@@ -460,6 +470,7 @@ fun ChatPanel(
                                 color = BabPalette.TextDim,
                                 fontSize = 13.sp,
                                 fontStyle = FontStyle.Italic,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                             )
                         } else {
                             Row(
@@ -483,6 +494,7 @@ fun ChatPanel(
                                     text = line.message,
                                     color = BabPalette.TextPrimary,
                                     fontSize = 14.sp,
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -536,6 +548,7 @@ fun ChatPanel(
                 onValueChange = { if (it.length <= 500) onDraftChange(it) },
                 placeholder = { Text("Type a message…", color = BabPalette.TextDim, fontSize = 14.sp) },
                 singleLine = true,
+                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = BabPalette.Surface0,
                     unfocusedContainerColor = BabPalette.Surface0,

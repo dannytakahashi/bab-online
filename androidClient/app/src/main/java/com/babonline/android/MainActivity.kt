@@ -20,6 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
@@ -227,6 +229,8 @@ private fun BabAppRoot(
             targetState = screen,
             animationSpec = tween(260),
             label = "screenSwap",
+            // Keep TalkBack from reaching controls behind the in-window Game History sheet (r4-ui-3).
+            modifier = if (gameHistorySheetOpen) Modifier.semantics { hideFromAccessibility() } else Modifier,
         ) { currentScreen ->
             when (currentScreen) {
                 AppScreen.SIGN_IN -> SignInScreen(

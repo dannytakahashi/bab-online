@@ -115,8 +115,7 @@ fun GameLobbyScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .imePadding(),
+                .padding(padding),
         ) {
             val isWide = maxWidth >= 600.dp
             if (isWide) {

@@ -120,8 +120,9 @@ fun TournamentLobbyScreen(
                             )
                         }
                         Text(subtitle, color = BabPalette.TextSecondary, fontSize = 12.sp)
-                        if (voice.voiceFullNotice != null) {
-                            Text(voice.voiceFullNotice, color = BabPalette.Warning, fontSize = 11.sp)
+                        val voiceBanner = voice.voiceFullNotice ?: voice.tournamentSfuNotice
+                        if (voiceBanner != null) {
+                            Text(voiceBanner, color = BabPalette.Warning, fontSize = 11.sp, maxLines = 2)
                         }
                     }
                 },
@@ -146,8 +147,7 @@ fun TournamentLobbyScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .imePadding(),
+                .padding(padding),
         ) {
             val isWide = maxWidth >= 600.dp
             val mainContent: @Composable (Modifier) -> Unit = { mod ->

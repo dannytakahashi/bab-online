@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -542,11 +543,12 @@ fun UnreadableTableOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(BabPalette.Scrim)
-            // Consume touches without clickable semantics so TalkBack navigates dialog text and buttons individually (r3-social-1).
+            // Listen in Final pass without consuming so child Retry/Leave buttons handle finger movement (B2)
+            // while blocking taps behind the scrim and keeping TalkBack un-merged (r3-social-1).
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        awaitPointerEvent().changes.forEach { it.consume() }
+                        awaitPointerEvent(PointerEventPass.Final)
                     }
                 }
             },

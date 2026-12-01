@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -127,7 +128,8 @@ fun GameScreen(
             onLogOpenChanged(logDrawerOpen || dockLog)
         }
 
-        val layout = remember(tableWidthDp, totalHeightDp, table.mode, effectiveScoreBarDp, statusTopDp, navBottomDp, leftSafeDp, rightSafeDp) {
+        val isPlainSpectator = table.isPureSpectator && table.shoulderPosition == null
+        val layout = remember(tableWidthDp, totalHeightDp, table.mode, effectiveScoreBarDp, statusTopDp, navBottomDp, leftSafeDp, rightSafeDp, isPlainSpectator) {
             TableLayoutSolver.compute(
                 paneWidthDp = tableWidthDp,
                 paneHeightDp = totalHeightDp,
@@ -137,12 +139,21 @@ fun GameScreen(
                 bottomInsetDp = navBottomDp,
                 leftInsetDp = leftSafeDp,
                 rightInsetDp = rightSafeDp,
+                isPlainSpectator = isPlainSpectator,
             )
         }
+
+        val fullModalCoveringTable = (table.phase == GamePhase.ENDED && table.gameEnd != null) || table.unreadableReason != null
 
         Row(modifier = Modifier.fillMaxSize()) {
             // Table Pane
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // Underlying table + chrome (hidden from TalkBack when GameEnd or UnreadableTable modal covers it, r4-ui-3)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (fullModalCoveringTable) Modifier.semantics { hideFromAccessibility() } else Modifier),
+                ) {
                 // 1. Interactive felt + seats + tricks + fanned hand
                 CardTableSurface(
                     table = table,
@@ -537,6 +548,7 @@ fun GameScreen(
                         modifier = Modifier.zIndex(400f),
                     )
                 }
+                } // end underlying table + chrome box (hidden from TalkBack behind GameEnd/UnreadableTable)
 
                 // 11. Game End Overlay (always above chrome, score bar, banners, and pills)
                 if (table.phase == GamePhase.ENDED && table.gameEnd != null) {

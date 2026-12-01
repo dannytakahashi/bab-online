@@ -38,7 +38,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.AssistHint
@@ -312,6 +314,13 @@ fun GameLogPanel(
     }
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
+    var nowMinuteMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMinuteMs = System.currentTimeMillis()
+        }
+    }
     val logDividers = remember(visibleEntries) {
         ChatTimestamps.dividerIndices(visibleEntries.map { it.timestampMs })
     }
@@ -324,7 +333,8 @@ fun GameLogPanel(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                // Drawer sits on the right edge: pad End + Top only so left-side camera cutouts don't shrink it (r4-ui-6).
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top))
                 .imePadding(),
         ) {
             Row(
@@ -356,7 +366,7 @@ fun GameLogPanel(
                 itemsIndexed(visibleEntries, key = { _, e -> e.id }) { idx, entry ->
                     if (idx in logDividers) {
                         Text(
-                            text = ChatTimestamps.label(entry.timestampMs, is24Hour = is24Hour),
+                            text = ChatTimestamps.label(entry.timestampMs, nowMs = nowMinuteMs, is24Hour = is24Hour),
                             color = BabPalette.TextDim,
                             fontSize = 11.sp,
                             textAlign = TextAlign.Center,
@@ -410,6 +420,7 @@ fun GameLogPanel(
                     onValueChange = { if (it.length <= 500) draft = it },
                     placeholder = { Text("Chat or /command…", color = BabPalette.TextDim, fontSize = 13.sp) },
                     singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
@@ -489,7 +500,13 @@ private fun GameLogRow(
                     .padding(vertical = 2.dp),
             ) {
                 Text("${entry.username}: ", color = nameColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(entry.message, color = BabPalette.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(
+                    entry.message,
+                    color = BabPalette.TextPrimary,
+                    fontSize = 13.sp,
+                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                    modifier = Modifier.weight(1f),
+                )
             }
         } else {
             Text(

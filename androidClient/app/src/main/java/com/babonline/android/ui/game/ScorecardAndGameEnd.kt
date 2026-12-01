@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -474,12 +475,12 @@ fun GameEndOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(BabPalette.Scrim)
-            // Consume touches without adding a TalkBack clickable node that merges every descendant (r3-table-2).
+            // Listen in Final pass without consuming so child buttons/tabs work even with finger movement (B2)
+            // while still blocking taps from reaching the felt behind the overlay and keeping TalkBack un-merged (r3-table-2).
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        val ev = awaitPointerEvent()
-                        ev.changes.forEach { it.consume() }
+                        awaitPointerEvent(PointerEventPass.Final)
                     }
                 }
             },
@@ -628,13 +629,14 @@ fun GameEndOverlay(
 
                 val isTournament = end.tournamentId != null || table.tournamentId != null
                 val activeCut = tournamentCut?.takeIf { it.active }
+                val cutInProgress = activeCut != null && activeCut.stage != CutStage.WINNER
                 if (isTournament && activeCut != null) {
                     val statusLine = when (activeCut.stage) {
-                        CutStage.GATHER -> cutCountdownSec?.let { "Cut for a Buck starting in ${it}s" } ?: "Cut for a Buck starting soon!"
-                        CutStage.DRAWING -> cutCountdownSec?.let { "Cut for a Buck — Round ${activeCut.round} (${it}s left)" }
-                            ?: "Cut for a Buck — Round ${activeCut.round} in progress!"
-                        CutStage.REVEAL -> "Cut for a Buck — Round ${activeCut.round} reveal"
-                        CutStage.WINNER -> activeCut.winner?.let { "Cut for a Buck winner: $it" } ?: "Cut for a Buck complete"
+                        CutStage.GATHER -> cutCountdownSec?.let { "Cut for a buck starting in ${it}s" } ?: "Cut for a buck starting soon!"
+                        CutStage.DRAWING -> cutCountdownSec?.let { "Cut for a buck — Round ${activeCut.round} (${it}s left)" }
+                            ?: "Cut for a buck — Round ${activeCut.round} in progress!"
+                        CutStage.REVEAL -> "Cut for a buck — Round ${activeCut.round} reveal"
+                        CutStage.WINNER -> activeCut.winner?.let { "Cut for a buck winner: $it" } ?: "Cut for a buck complete"
                     }
                     Surface(
                         color = BabPalette.Warning.copy(alpha = 0.18f),
@@ -642,14 +644,27 @@ fun GameEndOverlay(
                         border = BorderStroke(1.dp, BabPalette.Warning),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = statusLine,
-                            color = BabPalette.Warning,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        )
+                        ) {
+                            Text(
+                                text = statusLine,
+                                color = BabPalette.Warning,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (cutInProgress && isCutParticipant) {
+                                Text(
+                                    text = "If you don't join, the server draws for you.",
+                                    color = BabPalette.TextSecondary,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
                     }
                 }
                 Button(
@@ -663,8 +678,8 @@ fun GameEndOverlay(
                 ) {
                     Text(
                         text = when {
-                            isTournament && cutActive && isCutParticipant -> "Join Cut for a Buck"
-                            isTournament && cutActive -> "Watch Cut for a Buck"
+                            isTournament && cutInProgress && isCutParticipant -> "Join Cut for a buck"
+                            isTournament && cutInProgress -> "Watch Cut for a buck"
                             isTournament -> "Return to Tournament"
                             hasPlayAgainLobby -> "Return to Lobby"
                             else -> "Return to Lobby"

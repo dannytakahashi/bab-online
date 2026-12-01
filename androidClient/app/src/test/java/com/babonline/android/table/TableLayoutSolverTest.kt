@@ -92,24 +92,42 @@ class TableLayoutSolverTest {
                 assertEquals(3, l.seatPositions.size)
             }
 
-            // 3. BOTTOM trick card clears MySeatStatusStrip AND plain spectator bottom seat plate (`table-2`)
+            // 3. BOTTOM trick card clears MySeatStatusStrip for seated players (`table-2`, `r4-table-9`)
             val botTrickPt = l.trickSlots[RelativeSeat.BOTTOM]!!
             val botTrickBottom = botTrickPt.y + l.trickCardHeight / 2f
             assertTrue(
                 "${c.name}: BOTTOM trick card bottom ($botTrickBottom) must clear stripTop (${l.stripTopDp})",
                 botTrickBottom <= l.stripTopDp + 0.5f,
             )
-            assertTrue(
-                "${c.name}: BOTTOM trick card bottom ($botTrickBottom) must clear spectator bottom plate (${l.spectatorBottomPlateTopDp})",
-                botTrickBottom <= l.spectatorBottomPlateTopDp + 0.5f,
-            )
 
-            // 3b. Plain spectator bottom seat plate clears the bottom "Spectating" pill (`r3-table-3`)
-            val expectedSpecPlateH = if (l.isCompactHeight) l.avatarDiameter + 14f else l.avatarDiameter + 72f
-            val expectedPillTop = c.h - c.bottomInset - (if (l.isCompactHeight) 52f else 56f)
+            // 3b. Plain spectator layout: BOTTOM trick card clears spectator bottom plate, and plate clears Spectating pill (`r3-table-3`, `r4-table-9`)
+            val spec = TableLayoutSolver.compute(
+                paneWidthDp = c.w,
+                paneHeightDp = c.h,
+                mode = c.mode,
+                scoreBarHeightDp = c.scoreBarH,
+                topInsetDp = c.topInset,
+                bottomInsetDp = c.bottomInset,
+                leftInsetDp = c.leftInset,
+                rightInsetDp = c.rightInset,
+                isPlainSpectator = true,
+            )
+            val specBotTrickPt = spec.trickSlots[RelativeSeat.BOTTOM]!!
+            val specBotTrickBottom = specBotTrickPt.y + spec.trickCardHeight / 2f
             assertTrue(
-                "${c.name}: spectator bottom plate (${l.spectatorBottomPlateTopDp + expectedSpecPlateH}) must clear Spectating pill ($expectedPillTop)",
-                l.spectatorBottomPlateTopDp + expectedSpecPlateH <= expectedPillTop + 0.5f,
+                "${c.name} (spectator): BOTTOM trick card bottom ($specBotTrickBottom) must clear spectator bottom plate (${spec.spectatorBottomPlateTopDp})",
+                specBotTrickBottom <= spec.spectatorBottomPlateTopDp + 0.5f,
+            )
+            val expectedSpecPlateH = if (spec.isCompactHeight) spec.avatarDiameter + 14f else spec.avatarDiameter + 72f
+            val expectedPillTop = c.h - c.bottomInset - (if (spec.isCompactHeight) 52f else 56f)
+            assertTrue(
+                "${c.name} (spectator): spectator bottom plate (${spec.spectatorBottomPlateTopDp + expectedSpecPlateH}) must clear Spectating pill ($expectedPillTop)",
+                spec.spectatorBottomPlateTopDp + expectedSpecPlateH <= expectedPillTop + 0.5f,
+            )
+            // Seated trick cards must never be smaller than plain spectator trick cards (r4-table-9)
+            assertTrue(
+                "${c.name}: seated trickCardHeight (${l.trickCardHeight}) must be >= spectator (${spec.trickCardHeight})",
+                l.trickCardHeight >= spec.trickCardHeight - 0.1f,
             )
 
             // 4. Left & right seats respect horizontal cutouts and clear side trick cards

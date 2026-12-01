@@ -55,20 +55,27 @@ class SocketService(
     )
 
     private var okHttpClient: OkHttpClient? = null
-    private fun getOrCreateOkHttp(): OkHttpClient {
-        okHttpClient?.let { return it }
-        return OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(35, TimeUnit.SECONDS)
-            .pingInterval(15, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val req = chain.request().newBuilder()
-                    .header("User-Agent", ServerConfig.userAgent)
-                    .build()
-                chain.proceed(req)
-            }
-            .build()
-            .also { okHttpClient = it }
+    internal fun buildOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val req = chain.request().newBuilder()
+                .header("User-Agent", ServerConfig.userAgent)
+                .build()
+            chain.proceed(req)
+        }
+        .build()
+
+    internal fun createSocketOptions(http: OkHttpClient): IO.Options = IO.Options().apply {
+        reconnection = true
+        reconnectionAttempts = Int.MAX_VALUE
+        reconnectionDelay = 1000
+        reconnectionDelayMax = 5000
+        timeout = 10_000
+        transports = arrayOf("polling", "websocket")
+        callFactory = http
+        webSocketFactory = GracefulCloseWebSocketFactory(http)
     }
 
     private var socket: SocketTransport? = null
@@ -201,10 +208,17 @@ class SocketService(
             old.disconnect()
             old.close()
         }
-        // Cancel hung polling calls and drop dead HTTP/2 pooled connections on forced reconnects (M4).
-        okHttpClient?.let { client ->
-            client.dispatcher.cancelAll()
-            client.connectionPool.evictAll()
+        // Retire the previous OkHttpClient off the main thread: closing an idle TLS socket in
+        // connectionPool.evictAll() writes to the network and throws NetworkOnMainThreadException on HTTPS (B1).
+        // Building a fresh OkHttpClient per socket also prevents hung HTTP/2 connections from being reused (M4).
+        val oldHttp = okHttpClient
+        okHttpClient = null
+        if (oldHttp != null) {
+            oldHttp.dispatcher.cancelAll()
+            oldHttp.dispatcher.executorService.execute {
+                runCatching { oldHttp.connectionPool.evictAll() }
+                runCatching { oldHttp.dispatcher.executorService.shutdown() }
+            }
         }
     }
 
@@ -226,17 +240,8 @@ class SocketService(
         connectStartedAtElapsedMs = nowElapsedMs()
         val connGen = connectionsOpened
         val s: SocketTransport = socketFactory?.invoke() ?: run {
-            val http = getOrCreateOkHttp()
-            val opts = IO.Options().apply {
-                reconnection = true
-                reconnectionAttempts = Int.MAX_VALUE
-                reconnectionDelay = 1000
-                reconnectionDelayMax = 5000
-                timeout = 10_000
-                transports = arrayOf("polling", "websocket")
-                callFactory = http
-                webSocketFactory = GracefulCloseWebSocketFactory(http)
-            }
+            val http = buildOkHttpClient().also { okHttpClient = it }
+            val opts = createSocketOptions(http)
             SocketIoTransport(IO.socket(URI.create(ServerConfig.baseUrl), opts))
         }
         socket = s
@@ -520,7 +525,11 @@ class SocketService(
             ) {
                 return@onJson
             }
-            val tid = store.table.value.tournamentId ?: store.tournament.value.tournamentId
+            val tableTid = store.table.value.tournamentId
+            val isTournamentRestore = store.table.value.gameId == null &&
+                store.screen.value == AppScreen.TOURNAMENT_LOBBY &&
+                store.tournament.value.tournamentId != null
+            val tid = tableTid ?: if (isTournamentRestore) store.tournament.value.tournamentId else null
             if (tid != null && reason.equals("Game no longer exists", ignoreCase = true)) {
                 // The tournament may have survived while this table ended/was dropped (r3-network-1):
                 // return to the tournament lobby instead of dropping the player into Main Room.
@@ -674,6 +683,9 @@ class SocketService(
         }
         onJson(s, connGen, SocketEvents.Server.TOURNAMENT_MESSAGE) { obj ->
             val line = SocketParsers.parseChatLine(obj) ?: return@onJson
+            if (line.isSystem && line.message.contains("Update the app to use voice", ignoreCase = true)) {
+                store.updateVoice { it.copy(tournamentSfuNotice = line.message) }
+            }
             store.updateTournament { it.copy(messages = (it.messages + line).takeLast(200)) }
         }
         onJson(s, connGen, SocketEvents.Server.TOURNAMENT_ROUND_START) { obj ->
@@ -2280,8 +2292,16 @@ class SocketService(
                         ReduceResult(current.copy(activeHint = hint, assistState = updatedAssistState))
                     }
                 } else {
-                    // kind == "status"
-                    ReduceResult(current.copy(activeHint = hint))
+                    // kind == "status": do not overwrite a live bid/card advice card with a status line like "One moment..." (r4-table-8).
+                    val existing = current.activeHint
+                    if (existing != null &&
+                        (existing.kind == "bid" || existing.kind == "card") &&
+                        AssistRules.isLive(existing, current)
+                    ) {
+                        ReduceResult(current)
+                    } else {
+                        ReduceResult(current.copy(activeHint = hint))
+                    }
                 }
             }
 
@@ -3237,14 +3257,23 @@ class SocketService(
             return if (msg.isNotEmpty()) "$cls: $msg" else cls
         }
 
-        private fun isTransientNetworkThrowable(t: Throwable): Boolean =
-            t is UnknownHostException ||
+        private fun isTransientNetworkThrowable(t: Throwable): Boolean {
+            if (t is UnknownHostException ||
                 t is ConnectException ||
                 t is SocketTimeoutException ||
                 t is SocketException ||
                 t is SSLException ||
                 t is NoRouteToHostException ||
                 t is EOFException ||
-                t.javaClass.simpleName == "StreamResetException"
+                t is okhttp3.internal.http2.StreamResetException
+            ) {
+                return true
+            }
+            if (t is java.io.IOException) {
+                val status = t.message?.trim()?.toIntOrNull()
+                if (status != null && status in 502..504) return true
+            }
+            return false
+        }
     }
 }
