@@ -911,11 +911,25 @@ class SocketService(
             }
         }
 
-        // Voice SFU (Cloudflare Calls, tournament room)
+        // Voice SFU (Cloudflare Calls, tournament room) — guard against stale/off-screen rooms (r5-sfu-roster-guard)
         onJson(s, connGen, SocketEvents.Server.SFU_ROSTER) { obj ->
+            val tid = obj.optString("tournamentId", "")
+            if (store.screen.value != AppScreen.TOURNAMENT_LOBBY ||
+                tid.isEmpty() ||
+                store.tournament.value.tournamentId != tid
+            ) {
+                return@onJson
+            }
             voice?.onSfuRoster(obj)
         }
         onJson(s, connGen, SocketEvents.Server.SFU_MEMBER) { obj ->
+            val tid = obj.optString("tournamentId", "")
+            if (store.screen.value != AppScreen.TOURNAMENT_LOBBY ||
+                tid.isEmpty() ||
+                store.tournament.value.tournamentId != tid
+            ) {
+                return@onJson
+            }
             voice?.onSfuMember(obj)
         }
         onJson(s, connGen, SocketEvents.Server.SFU_REPLY) { obj ->

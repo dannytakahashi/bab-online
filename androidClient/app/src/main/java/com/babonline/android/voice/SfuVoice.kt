@@ -3,9 +3,12 @@ package com.babonline.android.voice
 import android.os.SystemClock
 import android.util.Log
 import com.babonline.android.contract.SocketEvents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -15,7 +18,6 @@ import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
-import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpReceiver
@@ -29,6 +31,7 @@ interface SfuVoiceOwner {
     val sfuVoiceStarting: Boolean
     val sfuWantsToPublish: Boolean
     val sfuLocalTrack: AudioTrack?
+    val sfuHasLocalTrack: Boolean get() = sfuLocalTrack != null
     fun sfuEnsureFactory(): PeerConnectionFactory?
     fun sfuPeerConnectionOpened()
     fun sfuPeerConnectionClosed()
@@ -37,23 +40,268 @@ interface SfuVoiceOwner {
     fun sfuRoomChanged()
 }
 
+internal enum class SfuConnState { NEW, CONNECTING, CONNECTED, DISCONNECTED, FAILED, CLOSED }
+internal enum class SfuSigState { STABLE, HAVE_LOCAL_OFFER, HAVE_REMOTE_OFFER, CLOSED }
+internal data class SfuSdp(val type: String, val sdp: String)
+internal data class SfuTrackStats(
+    val mid: String?,
+    val kind: String?,
+    val type: String,
+    val packetsReceived: Long?,
+    val audioLevel: Double?,
+)
+
+internal interface SfuTransceiverHandle {
+    val mid: String?
+    val isStopped: Boolean
+    val receiver: RtpReceiver?
+    val sender: RtpSender?
+    val audioTrack: AudioTrack?
+    fun stop()
+    fun setTrack(track: AudioTrack?)
+}
+
+internal interface SfuPeerConnectionObserver {
+    fun onConnectionChange(state: SfuConnState)
+    fun onTrack(mid: String, handle: SfuTransceiverHandle)
+}
+
+internal interface SfuPeerConnection {
+    fun connectionState(): SfuConnState
+    fun signalingState(): SfuSigState
+    fun localDescriptionSdp(): String?
+    fun addSendOnlyAudio(track: AudioTrack?): SfuTransceiverHandle?
+    fun createOffer(iceRestart: Boolean, onDone: (SfuSdp?) -> Unit)
+    fun createAnswer(onDone: (SfuSdp?) -> Unit)
+    fun setLocalDescription(sdp: SfuSdp, onDone: (Boolean) -> Unit)
+    fun setRemoteDescription(sdp: SfuSdp, onDone: (Boolean) -> Unit)
+    fun restartIce()
+    fun getStats(onDone: (List<SfuTrackStats>) -> Unit)
+    fun closeAndDispose()
+}
+
+internal interface SfuPeerConnectionFactory {
+    fun create(iceServerUrls: List<String>, observer: SfuPeerConnectionObserver): SfuPeerConnection?
+}
+
+private class RealSfuTransceiverHandle(private val tx: RtpTransceiver) : SfuTransceiverHandle {
+    override val mid: String? get() = tx.mid
+    override val isStopped: Boolean get() = runCatching { tx.isStopped }.getOrDefault(false)
+    override val receiver: RtpReceiver? get() = tx.receiver
+    override val sender: RtpSender? get() = tx.sender
+    override val audioTrack: AudioTrack? get() = tx.receiver?.track() as? AudioTrack
+    override fun stop() {
+        if (!isStopped) runCatching { tx.stopInternal() }
+    }
+    override fun setTrack(track: AudioTrack?) {
+        if (!isStopped) runCatching { tx.sender.setTrack(track, false) }
+    }
+}
+
+private class RealSfuPeerConnection(private val pc: PeerConnection) : SfuPeerConnection {
+    override fun connectionState(): SfuConnState = when (pc.connectionState()) {
+        PeerConnection.PeerConnectionState.NEW -> SfuConnState.NEW
+        PeerConnection.PeerConnectionState.CONNECTING -> SfuConnState.CONNECTING
+        PeerConnection.PeerConnectionState.CONNECTED -> SfuConnState.CONNECTED
+        PeerConnection.PeerConnectionState.DISCONNECTED -> SfuConnState.DISCONNECTED
+        PeerConnection.PeerConnectionState.FAILED -> SfuConnState.FAILED
+        PeerConnection.PeerConnectionState.CLOSED -> SfuConnState.CLOSED
+    }
+
+    override fun signalingState(): SfuSigState = when (runCatching { pc.signalingState() }.getOrNull()) {
+        PeerConnection.SignalingState.STABLE -> SfuSigState.STABLE
+        PeerConnection.SignalingState.HAVE_LOCAL_OFFER -> SfuSigState.HAVE_LOCAL_OFFER
+        PeerConnection.SignalingState.HAVE_REMOTE_OFFER -> SfuSigState.HAVE_REMOTE_OFFER
+        PeerConnection.SignalingState.CLOSED -> SfuSigState.CLOSED
+        else -> SfuSigState.STABLE
+    }
+
+    override fun localDescriptionSdp(): String? = runCatching { pc.localDescription?.description }.getOrNull()
+
+    override fun addSendOnlyAudio(track: AudioTrack?): SfuTransceiverHandle? {
+        val t = track ?: return null
+        val init = RtpTransceiver.RtpTransceiverInit(
+            RtpTransceiver.RtpTransceiverDirection.SEND_ONLY,
+            listOf("stream0"),
+        )
+        val tx = pc.addTransceiver(t, init) ?: return null
+        return RealSfuTransceiverHandle(tx)
+    }
+
+    override fun createOffer(iceRestart: Boolean, onDone: (SfuSdp?) -> Unit) {
+        val constraints = MediaConstraints().apply {
+            if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+        }
+        pc.createOffer(
+            object : SdpObserver {
+                override fun onCreateSuccess(desc: SessionDescription?) {
+                    onDone(desc?.let { SfuSdp(it.type.canonicalForm(), it.description) })
+                }
+                override fun onSetSuccess() {}
+                override fun onCreateFailure(err: String?) { onDone(null) }
+                override fun onSetFailure(err: String?) {}
+            },
+            constraints,
+        )
+    }
+
+    override fun createAnswer(onDone: (SfuSdp?) -> Unit) {
+        pc.createAnswer(
+            object : SdpObserver {
+                override fun onCreateSuccess(desc: SessionDescription?) {
+                    onDone(desc?.let { SfuSdp(it.type.canonicalForm(), it.description) })
+                }
+                override fun onSetSuccess() {}
+                override fun onCreateFailure(err: String?) { onDone(null) }
+                override fun onSetFailure(err: String?) {}
+            },
+            MediaConstraints(),
+        )
+    }
+
+    override fun setLocalDescription(sdp: SfuSdp, onDone: (Boolean) -> Unit) {
+        val type = SessionDescription.Type.fromCanonicalForm(sdp.type) ?: run { onDone(false); return }
+        pc.setLocalDescription(
+            object : SdpObserver {
+                override fun onCreateSuccess(d: SessionDescription?) {}
+                override fun onSetSuccess() { onDone(true) }
+                override fun onCreateFailure(err: String?) {}
+                override fun onSetFailure(err: String?) { onDone(false) }
+            },
+            SessionDescription(type, sdp.sdp),
+        )
+    }
+
+    override fun setRemoteDescription(sdp: SfuSdp, onDone: (Boolean) -> Unit) {
+        val type = SessionDescription.Type.fromCanonicalForm(sdp.type) ?: run { onDone(false); return }
+        pc.setRemoteDescription(
+            object : SdpObserver {
+                override fun onCreateSuccess(d: SessionDescription?) {}
+                override fun onSetSuccess() { onDone(true) }
+                override fun onCreateFailure(err: String?) {}
+                override fun onSetFailure(err: String?) { onDone(false) }
+            },
+            SessionDescription(type, sdp.sdp),
+        )
+    }
+
+    override fun restartIce() {
+        runCatching { pc.restartIce() }
+    }
+
+    override fun getStats(onDone: (List<SfuTrackStats>) -> Unit) {
+        pc.getStats { report ->
+            val list = report.statsMap.values.map { stat ->
+                SfuTrackStats(
+                    mid = stat.members["mid"] as? String,
+                    kind = stat.members["kind"] as? String ?: stat.members["mediaType"] as? String,
+                    type = stat.type,
+                    packetsReceived = (stat.members["packetsReceived"] as? Number)?.toLong(),
+                    audioLevel = (stat.members["audioLevel"] as? Number)?.toDouble(),
+                )
+            }
+            onDone(list)
+        }
+    }
+
+    override fun closeAndDispose() {
+        runCatching { pc.close() }
+        runCatching { pc.dispose() }
+    }
+}
+
+private class RealSfuPeerConnectionFactory(
+    private val getFactory: () -> PeerConnectionFactory?,
+) : SfuPeerConnectionFactory {
+    override fun create(iceServerUrls: List<String>, observer: SfuPeerConnectionObserver): SfuPeerConnection? {
+        val f = getFactory() ?: return null
+        val iceServers = iceServerUrls.map { PeerConnection.IceServer.builder(it).createIceServer() }
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+        }
+        val rtcObserver = object : PeerConnection.Observer {
+            override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+                val mapped = when (newState) {
+                    PeerConnection.PeerConnectionState.NEW -> SfuConnState.NEW
+                    PeerConnection.PeerConnectionState.CONNECTING -> SfuConnState.CONNECTING
+                    PeerConnection.PeerConnectionState.CONNECTED -> SfuConnState.CONNECTED
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> SfuConnState.DISCONNECTED
+                    PeerConnection.PeerConnectionState.FAILED -> SfuConnState.FAILED
+                    PeerConnection.PeerConnectionState.CLOSED -> SfuConnState.CLOSED
+                }
+                observer.onConnectionChange(mapped)
+            }
+
+            override fun onTrack(transceiver: RtpTransceiver?) {
+                val tx = transceiver ?: return
+                val mid = tx.mid ?: return
+                observer.onTrack(mid, RealSfuTransceiverHandle(tx))
+            }
+
+            override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {}
+            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
+            override fun onIceCandidate(candidate: IceCandidate?) {}
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
+            override fun onAddStream(stream: MediaStream?) {}
+            override fun onRemoveStream(stream: MediaStream?) {}
+            override fun onDataChannel(dc: DataChannel?) {}
+            override fun onRenegotiationNeeded() {}
+            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
+        }
+        val pc = f.createPeerConnection(config, rtcObserver) ?: return null
+        return RealSfuPeerConnection(pc)
+    }
+}
+
 /**
  * Cloudflare Calls SFU voice transport for the tournament lobby room (Kotlin port of iOS `SfuVoice.swift`).
  * Follows all 13 steps of the BAB Online SFU client protocol:
  * - Lazy single max-bundle PeerConnection (`stun:stun.cloudflare.com:3478`)
- * - Serialized queue with generation bump on session replacement
- * - Push on first unmute (`sendOnly`, track `"mic"`), batched pulls (<= 64), `sfuRenegotiate`
+ * - Serialized queue with generation bump, cancellable backoff & WebRTC SDP unblocking on session end (`r5-sfu-loop-held`)
+ * - Push on first unmute (`sendOnly`, track `"mic"`), push retry on transient failure (`r5-sfu-push-retry`)
+ * - Batched pulls (<= 64), `sfuRenegotiate`, immediate session renewal on pull `timeout`/406 (`r5-sfu-pull-timeout`)
+ * - Slow pull retries while live member persists & retry-count reset on resume (`r5-sfu-notfound-giveup`)
  * - BUNDLE-tag-safe force-close, negotiated close + rollback/force fallback for other mids
- * - `sfuResume` ahead of queue on socket reconnect or `bootId` change (20s restart hold)
+ * - Ordered `sfuResume` ahead of parked requests (`r5-sfu-resume-order`) + 20s restart hold on `bootId` change
  * - Step 9 ICE restart (< 25s away, <= 2 tries, everConnected) & Step 10 downlink stall detector
+ * - Supervised scope with `CoroutineExceptionHandler` (`r5-sfu-crash`)
  */
-class SfuVoice(
-    private val scope: CoroutineScope,
+class SfuVoice internal constructor(
+    parentScope: CoroutineScope,
     private val owner: SfuVoiceOwner,
     private val send: (event: String, payload: JSONObject) -> Unit,
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val iceServerUrls: List<String> = listOf(SfuPolicy.STUN_SERVER),
+    private val pcFactory: SfuPeerConnectionFactory = RealSfuPeerConnectionFactory { owner.sfuEnsureFactory() },
+    private val onUnhandledException: (Throwable) -> Unit = { t -> runCatching { Log.e(TAG, "SFU coroutine error", t) } },
 ) {
+    // Public constructor preserving existing production call sites
+    constructor(
+        scope: CoroutineScope,
+        owner: SfuVoiceOwner,
+        send: (event: String, payload: JSONObject) -> Unit,
+        nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+        iceServerUrls: List<String> = listOf(SfuPolicy.STUN_SERVER),
+    ) : this(
+        parentScope = scope,
+        owner = owner,
+        send = send,
+        nowMs = nowMs,
+        iceServerUrls = iceServerUrls,
+        pcFactory = RealSfuPeerConnectionFactory { owner.sfuEnsureFactory() },
+    )
+
+    // r5-sfu-crash: supervised scope with CoroutineExceptionHandler so an unexpected throw never kills the process.
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            onUnhandledException(throwable)
+        }
+    }
+    private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]) + exceptionHandler)
+
     sealed interface Status {
         data object None : Status
         data object Admitted : Status
@@ -61,10 +309,10 @@ class SfuVoice(
         data object Out : Status
     }
 
-    data class Pull(
+    internal data class Pull(
         val key: SfuTrackKey,
         val mid: String,
-        val transceiver: RtpTransceiver? = null,
+        val transceiver: SfuTransceiverHandle? = null,
         val receiver: RtpReceiver?,
         val track: AudioTrack?,
     )
@@ -103,18 +351,21 @@ class SfuVoice(
     private var awaitRosterJob: Job? = null
 
     // Session state
-    private var pc: PeerConnection? = null
+    private var pc: SfuPeerConnection? = null
     var sessionId: String? = null; private set
     private var sessionToken: String? = null
-    private var localMid: String? = null
-    private var publishedTrackName: String? = null
-    private var localTransceiver: RtpTransceiver? = null
+    var localMid: String? = null; private set
+    var publishedTrackName: String? = null; private set
+    private var localTransceiver: SfuTransceiverHandle? = null
     private var sessionGone: Boolean = false
     private val pulls = linkedMapOf<String, Pull>()
     private val midOwners = mutableMapOf<String, String>()
     private val pullsInFlight = mutableSetOf<String>()
     private val pullRetryCount = mutableMapOf<String, Int>()
     private val pullRetryWaiting = mutableSetOf<String>()
+    private val pullRetryJobs = mutableMapOf<String, Job>()
+    private var pushRetryCount: Int = 0
+    private var pushRetryJob: Job? = null
     private val refused = mutableMapOf<String, SfuTrackKey>()
     private var holdUntilMs: Long? = null
     private var restartHoldJob: Job? = null
@@ -149,7 +400,10 @@ class SfuVoice(
     private var needsRoster: Boolean = false
     private var resuming: Boolean = false
     private var resumeToken: Int = 0
+    private var resumeJob: Job? = null
     private var idleJob: Job? = null
+    private var activeDelayJob: Job? = null
+    private val pendingWebRtcUnblockers = mutableListOf<() -> Unit>()
     private val duplicateCloses = mutableSetOf<String>()
     private val connectedWaiters = mutableListOf<CompletableDeferred<Boolean>>()
 
@@ -159,7 +413,7 @@ class SfuVoice(
     val holdsSession: Boolean get() = sessionId != null
     val memberNames: List<String> get() = members.keys.toList()
     val paused: Boolean get() = !socketUp || needsRoster || awaitingRoster || resuming
-    val isConnected: Boolean get() = pc?.connectionState() == PeerConnection.PeerConnectionState.CONNECTED
+    val isConnected: Boolean get() = pc?.connectionState() == SfuConnState.CONNECTED
     val localSender: RtpSender? get() = if (localMid == null) null else localTransceiver?.sender
 
     fun pulledReceivers(): List<Pair<String, RtpReceiver>> =
@@ -167,13 +421,22 @@ class SfuVoice(
 
     fun pulledUsernames(): Set<String> = pulls.keys.toSet()
 
+    internal fun pullRetryCountFor(username: String): Int = pullRetryCount[username] ?: 0
+    internal fun isQueueBusy(): Boolean = draining
+    internal fun pulledMid(username: String): String? = pulls[username]?.mid
+    internal fun midOwner(mid: String): String? = midOwners[mid]
+    internal fun currentGeneration(): Int = generation
+    internal fun isResuming(): Boolean = resuming
+    internal fun isEverConnected(): Boolean = everConnected
+    internal fun setEverConnectedForTest(value: Boolean) { everConnected = value }
+
     private val pcAlive: Boolean
         get() {
             val p = pc ?: return false
             val st = p.connectionState()
-            return st != PeerConnection.PeerConnectionState.FAILED &&
-                st != PeerConnection.PeerConnectionState.CLOSED &&
-                p.signalingState() != PeerConnection.SignalingState.CLOSED
+            return st != SfuConnState.FAILED &&
+                st != SfuConnState.CLOSED &&
+                p.signalingState() != SfuSigState.CLOSED
         }
 
     private val staleAfterBackground: Boolean
@@ -196,11 +459,11 @@ class SfuVoice(
         get() {
             if (!everConnected) return false
             val st = pc?.connectionState() ?: return false
-            return st == PeerConnection.PeerConnectionState.NEW || st == PeerConnection.PeerConnectionState.CONNECTING
+            return st == SfuConnState.NEW || st == SfuConnState.CONNECTING
         }
 
     private fun log(msg: String) {
-        Log.d(TAG, msg)
+        runCatching { Log.d(TAG, msg) }
     }
 
     // ---- S2C room events ----
@@ -296,7 +559,9 @@ class SfuVoice(
             }
 
             owner.sfuRoomChanged()
-            scheduleSync()
+            if (!resuming) {
+                scheduleSync()
+            }
             armIdle()
         } finally {
             flushParked()
@@ -312,8 +577,11 @@ class SfuVoice(
             members[e.member.username] = e.member
         }
         rev = maxOf(rev, e.rev)
-        if (before?.track != e.member.track || e.isLeft) {
+        // r5-sfu-notfound-giveup: reset retry count & waiting timer on track change, leave, OR state resume on the same track!
+        if (before?.track != e.member.track || e.isLeft || before?.state != e.member.state) {
             pullRetryCount.remove(e.member.username)
+            pullRetryWaiting.remove(e.member.username)
+            pullRetryJobs.remove(e.member.username)?.cancel()
         }
         if (before?.state != e.member.state) {
             stall.forget(e.member.username)
@@ -353,6 +621,8 @@ class SfuVoice(
         awaitingRoster = false
         awaitRosterJob?.cancel(); awaitRosterJob = null
         needsRoster = false
+        resuming = false
+        resumeJob?.cancel(); resumeJob = null
         flushParked()
         members.clear()
         status = Status.None
@@ -386,11 +656,14 @@ class SfuVoice(
     }
 
     fun publishWanted() {
+        pushRetryCount = 0
+        pushRetryJob?.cancel(); pushRetryJob = null
         scheduleSync()
     }
 
     fun leave(why: String) {
         if (!holdsSession) {
+            bumpGeneration()
             releaseHeldAudio()
             return
         }
@@ -400,7 +673,7 @@ class SfuVoice(
     fun localTrackReplaced(track: AudioTrack?) {
         val tx = localTransceiver ?: return
         if (!tx.isStopped) {
-            runCatching { tx.sender.setTrack(track, false) }
+            tx.setTrack(track)
         }
     }
 
@@ -441,7 +714,7 @@ class SfuVoice(
         inBackground = false
         if (!holdsSession) return
         val st = pc?.connectionState() ?: return
-        if (recoveryPending || st == PeerConnection.PeerConnectionState.FAILED || st == PeerConnection.PeerConnectionState.DISCONNECTED) {
+        if (recoveryPending || st == SfuConnState.FAILED || st == SfuConnState.DISCONNECTED) {
             recoveryPending = false
             if (lostAtMs == null) lostAtMs = backgroundedAtMs ?: now
             recover(force = false, why = "foreground")
@@ -465,12 +738,6 @@ class SfuVoice(
 
     private var statsInFlight = false
 
-    /**
-     * Reads WebRTC stats from the single SFU PeerConnection to drive:
-     * 1) Per-peer speaking rings (by `mid` -> `midOwners`)
-     * 2) Self speaking ring (`media-source` / `outbound-rtp`)
-     * 3) Step 10 downlink stall detection (`inbound-rtp.packetsReceived`)
-     */
     fun pollStats(
         onPeerAudioLevel: (username: String, level: Double) -> Unit,
         onSelfAudioLevel: (level: Double) -> Unit,
@@ -478,25 +745,21 @@ class SfuVoice(
         val currentPc = pc ?: return
         if (!holdsSession || statsInFlight) return
         statsInFlight = true
-        currentPc.getStats { report ->
+        currentPc.getStats { stats ->
             scope.launch {
                 statsInFlight = false
                 if (pc !== currentPc || !holdsSession) return@launch
                 var selfLevel = 0.0
-                for (stat in report.statsMap.values) {
-                    val kind = stat.members["kind"] as? String ?: stat.members["mediaType"] as? String
-                    if (kind != "audio") continue
+                for (stat in stats) {
+                    if (stat.kind != "audio") continue
                     when (stat.type) {
                         "inbound-rtp" -> {
-                            val mid = stat.members["mid"] as? String
-                            val user = mid?.let { midOwners[it] } ?: continue
-                            val packets = (stat.members["packetsReceived"] as? Number)?.toLong()
-                            if (packets != null) noteInbound(user, packets)
-                            val level = (stat.members["audioLevel"] as? Number)?.toDouble()
-                            if (level != null) onPeerAudioLevel(user, level)
+                            val user = stat.mid?.let { midOwners[it] } ?: continue
+                            stat.packetsReceived?.let { noteInbound(user, it) }
+                            stat.audioLevel?.let { onPeerAudioLevel(user, it) }
                         }
                         "media-source", "outbound-rtp" -> {
-                            val level = (stat.members["audioLevel"] as? Number)?.toDouble() ?: continue
+                            val level = stat.audioLevel ?: continue
                             if (level > selfLevel) selfLevel = level
                         }
                     }
@@ -549,7 +812,7 @@ class SfuVoice(
             return
         }
         val gen = generation
-        if (owner.sfuWantsToPublish && localMid == null && !publishing && owner.sfuLocalTrack != null) {
+        if (owner.sfuWantsToPublish && localMid == null && !publishing && pushRetryJob == null && owner.sfuHasLocalTrack) {
             push(gen)
             if (gen != generation) return
         }
@@ -619,67 +882,56 @@ class SfuVoice(
         }
     }
 
-    private val observedTransceivers = linkedMapOf<String, RtpTransceiver>()
+    private val observedTransceivers = linkedMapOf<String, SfuTransceiverHandle>()
 
     private fun openPeerConnection() {
         closePeerConnection()
         audioHeld = false
         everConnected = false
-        val f = owner.sfuEnsureFactory() ?: return
-        val iceServers = iceServerUrls.map { PeerConnection.IceServer.builder(it).createIceServer() }
-        val config = PeerConnection.RTCConfiguration(iceServers).apply {
-            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-        }
         owner.sfuPeerConnectionOpened()
-        var createdPc: PeerConnection? = null
-        val observer = object : PeerConnection.Observer {
-            override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+        var createdPc: SfuPeerConnection? = null
+        val observer = object : SfuPeerConnectionObserver {
+            override fun onConnectionChange(state: SfuConnState) {
                 scope.launch {
-                    createdPc?.let { handleConnection(it, newState) }
+                    createdPc?.let { handleConnection(it, state) }
                 }
             }
 
-            override fun onTrack(transceiver: RtpTransceiver?) {
-                val tx = transceiver ?: return
-                val mid = tx.mid ?: return
-                val receiver = tx.receiver
-                val track = receiver?.track() as? AudioTrack
+            override fun onTrack(mid: String, handle: SfuTransceiverHandle) {
                 scope.launch {
                     if (pc !== createdPc) return@launch
-                    observedTransceivers[mid] = tx
+                    observedTransceivers[mid] = handle
                     val user = midOwners[mid] ?: return@launch
                     val existing = pulls[user]
                     if (existing != null) {
-                        pulls[user] = existing.copy(transceiver = tx, receiver = receiver, track = track)
+                        pulls[user] = existing.copy(transceiver = handle, receiver = handle.receiver, track = handle.audioTrack)
                     }
-                    if (track != null) owner.sfuTrackPulled(user, track)
+                    handle.audioTrack?.let { owner.sfuTrackPulled(user, it) }
                 }
             }
-
-            override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
-            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {}
-            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
-            override fun onIceCandidate(candidate: IceCandidate?) {}
-            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
-            override fun onAddStream(stream: MediaStream?) {}
-            override fun onRemoveStream(stream: MediaStream?) {}
-            override fun onDataChannel(dc: DataChannel?) {}
-            override fun onRenegotiationNeeded() {}
-            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
         }
-        createdPc = f.createPeerConnection(config, observer)
+        createdPc = pcFactory.create(iceServerUrls, observer)
+        if (createdPc == null) {
+            owner.sfuPeerConnectionClosed()
+            return
+        }
         pc = createdPc
     }
 
     private fun closePeerConnection(handoff: Boolean = false) {
         observedTransceivers.clear()
+        // r5-sfu-loop-held: unblock any awaiting WebRTC SDP callbacks immediately before closing PC
+        unblockPendingWebRtcOps()
         val current = pc ?: return
         pc = null
-        runCatching { current.close() }
-        runCatching { current.dispose() }
+        current.closeAndDispose()
         if (handoff) audioHeld = true else owner.sfuPeerConnectionClosed()
+    }
+
+    private fun unblockPendingWebRtcOps() {
+        val ops = pendingWebRtcUnblockers.toList()
+        pendingWebRtcUnblockers.clear()
+        for (op in ops) runCatching { op() }
     }
 
     private fun end(leave: Boolean, why: String) {
@@ -735,6 +987,19 @@ class SfuVoice(
         generation++
         jobs.clear()
         syncQueued = false
+        // r5-sfu-loop-held: cancel in-flight retry backoff delay, pull/push retry timers, and any pending WebRTC SDP waits at once!
+        activeDelayJob?.cancel()
+        activeDelayJob = null
+        for (j in pullRetryJobs.values) j.cancel()
+        pullRetryJobs.clear()
+        pushRetryJob?.cancel()
+        pushRetryJob = null
+        pushRetryCount = 0
+        resumeToken++
+        resuming = false
+        resumeJob?.cancel()
+        resumeJob = null
+        unblockPendingWebRtcOps()
         val old = waiters.values.toList()
         waiters.clear()
         parked.clear()
@@ -749,17 +1014,13 @@ class SfuVoice(
     private suspend fun push(gen: Int) {
         val currentPc = pc ?: return
         val sid = sessionId ?: return
-        val track = owner.sfuLocalTrack ?: return
+        if (!owner.sfuHasLocalTrack) return
         if (localMid != null || publishing) return
         publishing = true
         try {
-            val init = RtpTransceiver.RtpTransceiverInit(
-                RtpTransceiver.RtpTransceiverDirection.SEND_ONLY,
-                listOf("stream0"),
-            )
-            val tx = currentPc.addTransceiver(track, init) ?: return
+            val tx = currentPc.addSendOnlyAudio(owner.sfuLocalTrack) ?: return
             localTransceiver = tx
-            val offer = currentPc.awaitCreateOffer(MediaConstraints())
+            val offer = currentPc.awaitCreateOffer(iceRestart = false)
             if (gen != generation || pc !== currentPc) return
             if (offer == null || !currentPc.awaitSetLocal(offer) || gen != generation || pc !== currentPc) {
                 if (gen == generation && pc === currentPc) abandonPush(tx)
@@ -776,7 +1037,15 @@ class SfuVoice(
             when (r) {
                 is CallResult.Err -> {
                     abandonPush(tx)
+                    val action = SfuErrorAction.of(r.error)
                     failed(r.error, "push")
+                    // r5-sfu-push-retry: if push failed transiently or due to socket drop/replace, schedule a retry
+                    // instead of leaving the user's mic silently unpublished forever!
+                    if (gen == generation && owner.sfuWantsToPublish &&
+                        (action == SfuErrorAction.RETRY || action == SfuErrorAction.REDO)
+                    ) {
+                        schedulePushRetry(gen, r.error.retryAfterMs)
+                    }
                 }
                 is CallResult.Ok -> {
                     val tracks = r.payload.optJSONArray("tracks")
@@ -790,11 +1059,12 @@ class SfuVoice(
                             }
                         }
                     }
-                    val answer = parseSdp(r.payload.optJSONObject("answer"), SessionDescription.Type.ANSWER)
+                    val answer = parseSdp(r.payload.optJSONObject("answer"), "answer")
                     if (answer == null || !currentPc.awaitSetRemote(answer) || gen != generation) {
                         if (gen == generation) renewSession("push answer not applied")
                         return
                     }
+                    pushRetryCount = 0
                     localMid = mid
                     publishedTrackName = SfuPolicy.TRACK_NAME
                     log("published mic on mid $mid")
@@ -805,15 +1075,26 @@ class SfuVoice(
         }
     }
 
-    private suspend fun abandonPush(tx: RtpTransceiver) {
-        val currentPc = pc
-        if (currentPc != null) {
-            val state = runCatching { currentPc.signalingState() }.getOrNull()
-            if (state == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-                runCatching { currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
+    private fun schedulePushRetry(gen: Int, retryAfterMs: Int?) {
+        if (pushRetryJob != null) return
+        val waitMs = SfuPolicy.backoffDelayMs(pushRetryCount, retryAfterMs)
+        pushRetryCount = (pushRetryCount + 1).coerceAtMost(SfuPolicy.BACKOFF_MS.lastIndex)
+        pushRetryJob = scope.launch {
+            delay(waitMs)
+            pushRetryJob = null
+            if (gen != generation) return@launch
+            if (owner.sfuWantsToPublish && localMid == null) {
+                scheduleSync()
             }
         }
-        runCatching { if (!tx.isStopped) tx.stopInternal() }
+    }
+
+    private suspend fun abandonPush(tx: SfuTransceiverHandle) {
+        val currentPc = pc
+        if (currentPc != null && currentPc.signalingState() == SfuSigState.HAVE_LOCAL_OFFER) {
+            runCatching { currentPc.awaitSetLocal(SfuSdp("rollback", "")) }
+        }
+        tx.stop()
         if (localTransceiver === tx) localTransceiver = null
     }
 
@@ -838,6 +1119,11 @@ class SfuVoice(
             )
             if (gen != generation) return
             if (r is CallResult.Err) {
+                // r5-sfu-pull-timeout: a pull answered `timeout` or HTTP 406 must make a new session at once (voice.md step 8).
+                if (r.error.code == "timeout" || r.error.status == 406) {
+                    renewSession("pull ${r.error.code}${r.error.status?.let { " ($it)" } ?: ""}")
+                    return
+                }
                 failed(r.error, "pull")
                 return
             }
@@ -881,10 +1167,10 @@ class SfuVoice(
                 }
             }
 
-            val offer = parseSdp(d.optJSONObject("offer"), SessionDescription.Type.OFFER)
+            val offer = parseSdp(d.optJSONObject("offer"), "offer")
             if (offer != null) {
                 val remoteOk = currentPc.awaitSetRemote(offer)
-                val answer = if (remoteOk && gen == generation) currentPc.awaitCreateAnswer(MediaConstraints()) else null
+                val answer = if (remoteOk && gen == generation) currentPc.awaitCreateAnswer() else null
                 val localOk = if (answer != null && gen == generation) currentPc.awaitSetLocal(answer) else false
                 if (!remoteOk || answer == null || !localOk || gen != generation) {
                     if (gen == generation) renewSession("SFU offer could not be answered")
@@ -905,16 +1191,14 @@ class SfuVoice(
                 }
             }
 
-            // Never call currentPc.transceivers: in stream-webrtc-android, getTransceivers()
-            // disposes previously returned RtpTransceiver/RtpReceiver/MediaStreamTrack wrappers!
-            // Instead rely strictly on the RtpTransceiver captured from Observer.onTrack(tx).
             for ((user, key, mid) in opened) {
-                val tx = observedTransceivers[mid]?.takeUnless { runCatching { it.isStopped }.getOrDefault(false) }
+                val tx = observedTransceivers[mid]?.takeUnless { it.isStopped }
                 val existingPull = pulls[user]
                 val receiver = tx?.receiver ?: existingPull?.receiver
-                val track = (receiver?.track() as? AudioTrack) ?: existingPull?.track
+                val track = tx?.audioTrack ?: existingPull?.track
                 pulls[user] = Pull(key = key, mid = mid, transceiver = tx ?: existingPull?.transceiver, receiver = receiver, track = track)
                 pullRetryCount.remove(user)
+                pullRetryJobs.remove(user)?.cancel()
                 stall.forget(user)
                 if (track != null) owner.sfuTrackPulled(user, track)
             }
@@ -939,16 +1223,26 @@ class SfuVoice(
     }
 
     private fun schedulePullRetry(username: String, code: String) {
+        val member = members[username] ?: return
         val n = (pullRetryCount[username] ?: 0) + 1
         pullRetryCount[username] = n
-        if (n > SfuPolicy.PULL_RETRIES) {
-            members[username]?.track?.let { refused[username] = it }
-            return
+        // r5-sfu-notfound-giveup: never permanently give up a pair after 10 tries while that member is live;
+        // ask fast (1s) for the first 10 tries, then ask slowly (5s) as long as the member stays in the room.
+        val waitMs = if (n <= SfuPolicy.PULL_RETRIES) {
+            SfuPolicy.PULL_RETRY_DELAY_MS
+        } else {
+            if (member.state != SfuMemberRecord.State.LIVE) {
+                // While reconnecting past 10 tries, wait until applyMember resumes them (which resets retry count).
+                return
+            }
+            SfuPolicy.PULL_RETRY_SLOW_MS
         }
         pullRetryWaiting.add(username)
         val gen = generation
-        scope.launch {
-            delay(SfuPolicy.PULL_RETRY_DELAY_MS)
+        pullRetryJobs.remove(username)?.cancel()
+        pullRetryJobs[username] = scope.launch {
+            delay(waitMs)
+            pullRetryJobs.remove(username)
             if (gen != generation) return@launch
             pullRetryWaiting.remove(username)
             scheduleSync()
@@ -963,7 +1257,7 @@ class SfuVoice(
         val all = usernames.mapNotNull { u -> pulls[u]?.let { u to it } }
         if (all.isEmpty()) return
 
-        val tag = SfuPlan.bundleTag(currentPc.localDescription?.description)
+        val tag = SfuPlan.bundleTag(currentPc.localDescriptionSdp())
             ?: localMid
             ?: pulls.values.firstOrNull { it.mid.isNotEmpty() }?.mid
         val onTag = all.filter { it.second.mid == tag }
@@ -972,9 +1266,7 @@ class SfuVoice(
         for ((u, p) in all) {
             val tx = p.transceiver ?: observedTransceivers.remove(p.mid)
             if (p.mid != tag) {
-                if (tx != null && runCatching { !tx.isStopped }.getOrDefault(false)) {
-                    runCatching { tx.stopInternal() }
-                }
+                tx?.stop()
             }
             observedTransceivers.remove(p.mid)
             pulls.remove(u)
@@ -1003,8 +1295,8 @@ class SfuVoice(
         }
     }
 
-    private suspend fun closeMids(mids: List<String>, currentPc: PeerConnection, sid: String, gen: Int) {
-        val offer = currentPc.awaitCreateOffer(MediaConstraints())
+    private suspend fun closeMids(mids: List<String>, currentPc: SfuPeerConnection, sid: String, gen: Int) {
+        val offer = currentPc.awaitCreateOffer(iceRestart = false)
         if (gen != generation || pc !== currentPc) return
         if (offer != null && currentPc.awaitSetLocal(offer) && gen == generation && pc === currentPc) {
             val r = call(
@@ -1020,7 +1312,7 @@ class SfuVoice(
                 is CallResult.Ok -> {
                     val ansObj = r.payload.optJSONObject("answer")
                     if (ansObj == null) return
-                    val ans = parseSdp(ansObj, SessionDescription.Type.ANSWER)
+                    val ans = parseSdp(ansObj, "answer")
                     if (ans != null && currentPc.awaitSetRemote(ans)) return
                 }
                 is CallResult.Err -> {
@@ -1032,9 +1324,8 @@ class SfuVoice(
                 }
             }
             if (gen != generation || pc !== currentPc) return
-            val sigState = runCatching { currentPc.signalingState() }.getOrNull()
-            if (sigState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-                runCatching { currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
+            if (currentPc.signalingState() == SfuSigState.HAVE_LOCAL_OFFER) {
+                runCatching { currentPc.awaitSetLocal(SfuSdp("rollback", "")) }
             }
         }
         if (gen != generation) return
@@ -1047,23 +1338,30 @@ class SfuVoice(
         if (gen == generation && f is CallResult.Err) failed(f.error, "close (force)")
     }
 
-    // ---- Resume (steps 11, 12) ----
+    // ---- Resume (steps 11, 12, r5-sfu-resume-order) ----
 
     private fun startResume(why: String) {
         failSentWaiters(SfuError.SOCKET_REPLACED)
         val token = ++resumeToken
         resuming = true
-        scope.launch {
-            resume(why, ahead = true)
+        resumeJob?.cancel()
+        resumeJob = scope.launch {
+            val ok = resume(why, ahead = true)
             if (resumeToken != token) return@launch
             resuming = false
             flushParked()
+            if (ok) {
+                scheduleSync()
+                if (pc != null && everConnected && !isConnected) {
+                    recover(force = false, why = "after resume")
+                }
+            }
         }
     }
 
-    private suspend fun resume(why: String, ahead: Boolean = false) {
-        val sid = sessionId ?: return
-        val token = sessionToken ?: return
+    private suspend fun resume(why: String, ahead: Boolean = false): Boolean {
+        val sid = sessionId ?: return false
+        val token = sessionToken ?: return false
         val gen = generation
         log("resume ($why)")
         val pullArr = JSONArray()
@@ -1082,17 +1380,15 @@ class SfuVoice(
             .put("mid", if (publishedTrackName == null) JSONObject.NULL else (localMid ?: JSONObject.NULL))
             .put("pulls", pullArr)
         val r = call(SocketEvents.Client.SFU_RESUME, body, gen, ahead = ahead)
-        if (gen != generation) return
-        when (r) {
-            is CallResult.Ok -> {
-                scheduleSync()
-                if (pc != null && everConnected && !isConnected) {
-                    recover(force = false, why = "after resume")
+        if (gen != generation) return false
+        return when (r) {
+            is CallResult.Ok -> true
+            is CallResult.Err -> {
+                when (r.error.code) {
+                    "session_gone", "bad_token", "invalid" -> renewSession("resume refused (${r.error.code})")
+                    else -> failed(r.error, "resume")
                 }
-            }
-            is CallResult.Err -> when (r.error.code) {
-                "session_gone", "bad_token", "invalid" -> renewSession("resume refused (${r.error.code})")
-                else -> failed(r.error, "resume")
+                false
             }
         }
     }
@@ -1154,10 +1450,7 @@ class SfuVoice(
         val currentPc = pc ?: return false
         val sid = sessionId ?: return false
         currentPc.restartIce()
-        val constraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
-        }
-        val offer = currentPc.awaitCreateOffer(constraints)
+        val offer = currentPc.awaitCreateOffer(iceRestart = true)
         if (gen != generation || pc !== currentPc) return false
         if (offer == null || !currentPc.awaitSetLocal(offer) || gen != generation || pc !== currentPc) return false
         val r = call(
@@ -1169,9 +1462,8 @@ class SfuVoice(
         if (gen != generation || pc !== currentPc) return false
         return when (r) {
             is CallResult.Err -> {
-                val sigState = runCatching { currentPc.signalingState() }.getOrNull()
-                if (sigState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
-                    runCatching { currentPc.awaitSetLocal(SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
+                if (currentPc.signalingState() == SfuSigState.HAVE_LOCAL_OFFER) {
+                    runCatching { currentPc.awaitSetLocal(SfuSdp("rollback", "")) }
                 }
                 if (r.error.code == "session_gone") sessionGone = true
                 if (r.error.code == "no_local_track") {
@@ -1182,7 +1474,7 @@ class SfuVoice(
                 false
             }
             is CallResult.Ok -> {
-                val answer = parseSdp(r.payload.optJSONObject("answer"), SessionDescription.Type.ANSWER)
+                val answer = parseSdp(r.payload.optJSONObject("answer"), "answer")
                 if (answer == null || !currentPc.awaitSetRemote(answer) || gen != generation) return false
                 waitConnected(SfuPolicy.ICE_RESTART_CONNECT_WAIT_MS)
             }
@@ -1204,11 +1496,11 @@ class SfuVoice(
         }
     }
 
-    private fun handleConnection(changed: PeerConnection, state: PeerConnection.PeerConnectionState) {
+    private fun handleConnection(changed: SfuPeerConnection, state: SfuConnState) {
         if (changed !== pc) return
         log("connection: $state")
         when (state) {
-            PeerConnection.PeerConnectionState.CONNECTED -> {
+            SfuConnState.CONNECTED -> {
                 lostAtMs = null
                 restartTries = 0
                 everConnected = true
@@ -1218,11 +1510,11 @@ class SfuVoice(
                 for (w in ws) w.complete(true)
                 scheduleSync()
             }
-            PeerConnection.PeerConnectionState.DISCONNECTED -> armDisconnectWait(changed, "disconnected")
-            PeerConnection.PeerConnectionState.NEW,
-            PeerConnection.PeerConnectionState.CONNECTING,
+            SfuConnState.DISCONNECTED -> armDisconnectWait(changed, "disconnected")
+            SfuConnState.NEW,
+            SfuConnState.CONNECTING,
             -> if (everConnected) armDisconnectWait(changed, state.name.lowercase())
-            PeerConnection.PeerConnectionState.FAILED -> {
+            SfuConnState.FAILED -> {
                 if (lostAtMs == null) lostAtMs = nowMs()
                 recover(force = false, why = "failed")
             }
@@ -1230,16 +1522,16 @@ class SfuVoice(
         }
     }
 
-    private fun armDisconnectWait(changed: PeerConnection, what: String) {
+    private fun armDisconnectWait(changed: SfuPeerConnection, what: String) {
         if (lostAtMs == null) lostAtMs = nowMs()
         disconnectWaitJob?.cancel()
         disconnectWaitJob = scope.launch {
             delay(SfuPolicy.DISCONNECT_WAIT_MS)
             if (pc !== changed) return@launch
             val st = pc?.connectionState() ?: return@launch
-            val stillLost = st == PeerConnection.PeerConnectionState.DISCONNECTED ||
-                st == PeerConnection.PeerConnectionState.FAILED ||
-                (everConnected && (st == PeerConnection.PeerConnectionState.NEW || st == PeerConnection.PeerConnectionState.CONNECTING))
+            val stillLost = st == SfuConnState.DISCONNECTED ||
+                st == SfuConnState.FAILED ||
+                (everConnected && (st == SfuConnState.NEW || st == SfuConnState.CONNECTING))
             if (stillLost) recover(force = false, why = "still $what")
         }
     }
@@ -1253,8 +1545,13 @@ class SfuVoice(
                 renewSession("$op: ${e.code}")
             }
             SfuErrorAction.RESUME -> {
-                if (pcAlive) enqueue("resume") { resume("not_your_session") }
-                else renewSession("not_your_session, dead PC")
+                if (pcAlive) {
+                    enqueue("resume") {
+                        if (resume("not_your_session")) scheduleSync()
+                    }
+                } else {
+                    renewSession("not_your_session, dead PC")
+                }
             }
             SfuErrorAction.STOP_UNTIL_ROSTER -> {
                 end(leave = false, why = "not in room")
@@ -1286,6 +1583,16 @@ class SfuVoice(
         }
     }
 
+    private suspend fun cancellableDelay(ms: Long) {
+        val j = scope.launch { delay(ms) }
+        activeDelayJob = j
+        try {
+            j.join()
+        } finally {
+            if (activeDelayJob === j) activeDelayJob = null
+        }
+    }
+
     private suspend fun call(
         event: String,
         payload: JSONObject,
@@ -1302,7 +1609,13 @@ class SfuVoice(
                 redone++
                 continue
             }
-            val failedPc = pc?.connectionState() == PeerConnection.PeerConnectionState.FAILED
+            // r5-sfu-pull-timeout: never retry `timeout` on sfuPull; caller immediately renews the session!
+            if (r is CallResult.Err && event == SocketEvents.Client.SFU_PULL &&
+                (r.error.code == "timeout" || r.error.status == 406)
+            ) {
+                return r
+            }
+            val failedPc = pc?.connectionState() == SfuConnState.FAILED
             if (r is CallResult.Err &&
                 SfuErrorAction.of(r.error) == SfuErrorAction.RETRY &&
                 attempt < SfuPolicy.BACKOFF_MS.size &&
@@ -1310,9 +1623,10 @@ class SfuVoice(
             ) {
                 val waitMs = SfuPolicy.backoffDelayMs(attempt, r.error.retryAfterMs)
                 attempt++
-                delay(waitMs)
+                // r5-sfu-loop-held: cancellableDelay is cancelled immediately by bumpGeneration()!
+                cancellableDelay(waitMs)
                 if (gen != generation) return CallResult.Err(SfuError.SUPERSEDED)
-                if (pc?.connectionState() == PeerConnection.PeerConnectionState.FAILED &&
+                if (pc?.connectionState() == SfuConnState.FAILED &&
                     event != SocketEvents.Client.SFU_SESSION
                 ) {
                     return r
@@ -1382,73 +1696,65 @@ class SfuVoice(
         }
     }
 
-    // ---- WebRTC suspend helpers ----
+    // ---- WebRTC suspend helpers (unblocked immediately on bumpGeneration / close, r5-sfu-loop-held) ----
 
-    private suspend fun PeerConnection.awaitCreateOffer(constraints: MediaConstraints): SessionDescription? {
-        val def = CompletableDeferred<SessionDescription?>()
-        createOffer(
-            object : SdpObserver {
-                override fun onCreateSuccess(desc: SessionDescription?) { def.complete(desc) }
-                override fun onSetSuccess() {}
-                override fun onCreateFailure(err: String?) { def.complete(null) }
-                override fun onSetFailure(err: String?) {}
-            },
-            constraints,
-        )
-        return def.await()
+    private suspend fun SfuPeerConnection.awaitCreateOffer(iceRestart: Boolean): SfuSdp? {
+        val def = CompletableDeferred<SfuSdp?>()
+        val unblocker = { def.complete(null); Unit }
+        pendingWebRtcUnblockers.add(unblocker)
+        try {
+            createOffer(iceRestart) { desc -> def.complete(desc) }
+            return def.await()
+        } finally {
+            pendingWebRtcUnblockers.remove(unblocker)
+        }
     }
 
-    private suspend fun PeerConnection.awaitCreateAnswer(constraints: MediaConstraints): SessionDescription? {
-        val def = CompletableDeferred<SessionDescription?>()
-        createAnswer(
-            object : SdpObserver {
-                override fun onCreateSuccess(desc: SessionDescription?) { def.complete(desc) }
-                override fun onSetSuccess() {}
-                override fun onCreateFailure(err: String?) { def.complete(null) }
-                override fun onSetFailure(err: String?) {}
-            },
-            constraints,
-        )
-        return def.await()
+    private suspend fun SfuPeerConnection.awaitCreateAnswer(): SfuSdp? {
+        val def = CompletableDeferred<SfuSdp?>()
+        val unblocker = { def.complete(null); Unit }
+        pendingWebRtcUnblockers.add(unblocker)
+        try {
+            createAnswer { desc -> def.complete(desc) }
+            return def.await()
+        } finally {
+            pendingWebRtcUnblockers.remove(unblocker)
+        }
     }
 
-    private suspend fun PeerConnection.awaitSetLocal(desc: SessionDescription): Boolean {
+    private suspend fun SfuPeerConnection.awaitSetLocal(desc: SfuSdp): Boolean {
         val def = CompletableDeferred<Boolean>()
-        setLocalDescription(
-            object : SdpObserver {
-                override fun onCreateSuccess(d: SessionDescription?) {}
-                override fun onSetSuccess() { def.complete(true) }
-                override fun onCreateFailure(err: String?) {}
-                override fun onSetFailure(err: String?) { def.complete(false) }
-            },
-            desc,
-        )
-        return def.await()
+        val unblocker = { def.complete(false); Unit }
+        pendingWebRtcUnblockers.add(unblocker)
+        try {
+            setLocalDescription(desc) { ok -> def.complete(ok) }
+            return def.await()
+        } finally {
+            pendingWebRtcUnblockers.remove(unblocker)
+        }
     }
 
-    private suspend fun PeerConnection.awaitSetRemote(desc: SessionDescription): Boolean {
+    private suspend fun SfuPeerConnection.awaitSetRemote(desc: SfuSdp): Boolean {
         val def = CompletableDeferred<Boolean>()
-        setRemoteDescription(
-            object : SdpObserver {
-                override fun onCreateSuccess(d: SessionDescription?) {}
-                override fun onSetSuccess() { def.complete(true) }
-                override fun onCreateFailure(err: String?) {}
-                override fun onSetFailure(err: String?) { def.complete(false) }
-            },
-            desc,
-        )
-        return def.await()
+        val unblocker = { def.complete(false); Unit }
+        pendingWebRtcUnblockers.add(unblocker)
+        try {
+            setRemoteDescription(desc) { ok -> def.complete(ok) }
+            return def.await()
+        } finally {
+            pendingWebRtcUnblockers.remove(unblocker)
+        }
     }
 
-    private fun wireSdp(desc: SessionDescription): JSONObject =
-        JSONObject().put("type", desc.type.canonicalForm()).put("sdp", desc.description)
+    private fun wireSdp(desc: SfuSdp): JSONObject =
+        JSONObject().put("type", desc.type).put("sdp", desc.sdp)
 
-    private fun parseSdp(obj: JSONObject?, expected: SessionDescription.Type): SessionDescription? {
+    private fun parseSdp(obj: JSONObject?, expectedType: String): SfuSdp? {
         if (obj == null) return null
         val sdp = SfuPolicy.nonEmpty(obj, "sdp") ?: return null
-        val type = SessionDescription.Type.fromCanonicalForm(obj.optString("type")) ?: return null
-        if (type != expected) return null
-        return SessionDescription(type, sdp)
+        val type = SfuPolicy.nonEmpty(obj, "type") ?: return null
+        if (!type.equals(expectedType, ignoreCase = true)) return null
+        return SfuSdp(type.lowercase(), sdp)
     }
 
     companion object {

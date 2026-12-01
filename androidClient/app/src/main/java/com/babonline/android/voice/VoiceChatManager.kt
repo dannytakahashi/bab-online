@@ -269,18 +269,25 @@ class VoiceChatManager(
     }
 
     override fun sfuRoomChanged() {
-        if (sfu.isWaiting) {
-            val cap = sfu.waitingCap
-            val label = if (cap != null) "Voice is full ($cap people)" else "Voice is full"
-            store.updateVoice {
-                it.copy(
-                    voiceFullNotice = label,
-                    voiceFullHint = "You'll join voice when someone leaves it.",
-                )
+        when {
+            sfu.isWaiting -> {
+                val cap = sfu.waitingCap
+                val label = if (cap != null) "Voice is full ($cap people)" else "Voice is full"
+                store.updateVoice {
+                    it.copy(
+                        voiceFullNotice = label,
+                        voiceFullHint = "You'll join voice when someone leaves it.",
+                    )
+                }
+                if (wanted) updateCompany(false)
             }
-        } else if (sfu.isAdmitted) {
-            store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
-            if (wanted) updateCompany(sfu.memberNames.isNotEmpty())
+            sfu.status is SfuVoice.Status.Out -> {
+                if (wanted) updateCompany(false)
+            }
+            sfu.isAdmitted -> {
+                store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
+                if (wanted) updateCompany(sfu.memberNames.isNotEmpty())
+            }
         }
         publishUi()
     }
@@ -339,7 +346,12 @@ class VoiceChatManager(
             shutdown()
             return
         }
-        updateCompany(hasCompany)
+        val effectiveCompany = hasCompany ?: when {
+            sfu.isAdmitted -> sfu.memberNames.isNotEmpty()
+            sfu.isWaiting || sfu.status is SfuVoice.Status.Out -> false
+            else -> null
+        }
+        updateCompany(effectiveCompany)
         publishUi()
     }
 
@@ -1200,7 +1212,8 @@ class VoiceChatManager(
         speakingPollJob?.cancel()
         speakingPollJob = scope.launch {
             while (isActive) {
-                val intervalMs = if (peers.size > 8) 200L else 100L
+                // Slow stats poll to 200ms past 8 mesh peers OR past 8 SFU pulls (r5-sfu-stats-rate)
+                val intervalMs = if (peers.size > 8 || sfu.pulledUsernames().size > 8) 200L else 100L
                 pollSpeakingLevels()
                 delay(intervalMs)
                 publishUi()

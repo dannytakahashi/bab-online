@@ -22,6 +22,7 @@ object SfuPolicy {
     const val STALL_COOLDOWN_MS = 10_000L
     const val RESTART_HOLD_MS = 20_000L
     const val PULL_RETRY_DELAY_MS = 1_000L
+    const val PULL_RETRY_SLOW_MS = 5_000L
     const val PULL_RETRIES = 10
     const val MAX_PULL_BATCH = 64
     const val AWAIT_ROSTER_LIMIT_MS = 10_000L
