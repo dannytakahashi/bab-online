@@ -504,10 +504,19 @@ object TableReducer {
         val nextLog = appendLog(state.log, "${state.ownerName(position)} bid $bid", type = "bid", position = position)
         val clearHint = state.myPosition == position || state.shoulderPosition == position
         val clearTip = clearHint
+        val liveMults = if (state.mode == GameMode.CLASSIC) {
+            TeamPair(
+                BidRules.teamMultiplier(updatedBids[1], updatedBids[3]),
+                BidRules.teamMultiplier(updatedBids[2], updatedBids[4]),
+            )
+        } else {
+            state.mults
+        }
 
         return ReduceResult(
             state.copy(
                 bidsByPosition = updatedBids,
+                mults = liveMults,
                 seats = updatedSeats,
                 log = nextLog,
                 bidClock = bidClock,
@@ -530,7 +539,7 @@ object TableReducer {
         catchUp: Boolean = false,
     ): ReduceResult {
         val bidsMap = (1..state.seatCount).associateWith { pos -> bids.getOrNull(pos - 1) ?: state.bidsByPosition[pos] }
-        val updatedSeats = state.seats.mapValues { (pos, s) -> s.copy(bid = bidsMap[pos]) }
+        val updatedSeats = state.seats.mapValues { (pos, s) -> s.copy(bid = bidsMap[pos], askedHelp = false) }
         val viewerBase = if (state.isPureSpectator) 1 else (state.myPosition ?: 1)
         val summaryLine = if (state.mode == GameMode.GYB) {
             val order = (0 until 3).map { ((viewerBase - 1 + it) % 3) + 1 }
@@ -587,10 +596,16 @@ object TableReducer {
 
     fun onUpdateTurn(state: TableState, currentTurn: Int, catchUp: Boolean = false): ReduceResult {
         val prevTurn = state.currentTurn
-        val next = state.copy(
+        val updatedSeats = state.seats.mapValues { (pos, s) ->
+            if (pos != currentTurn && s.askedHelp) s.copy(askedHelp = false) else s
+        }
+        val candidate = state.copy(
             currentTurn = currentTurn,
             turnAction = if (state.phase == GamePhase.BIDDING) "bid" else "play",
+            seats = updatedSeats,
         )
+        val keepHint = candidate.activeHint?.takeIf { AssistRules.stillLiveOnTurnUpdate(it, candidate) }
+        val next = if (keepHint === candidate.activeHint) candidate else candidate.copy(activeHint = keepHint)
         val cues = mutableListOf<TableCue>()
         if (state.bidClock != null && state.bidClock.position != currentTurn) {
             cues.add(TableCue.BidClockUpdated(null, "turn"))
@@ -628,7 +643,10 @@ object TableReducer {
 
         val updatedSeats = state.seats.toMutableMap()
         updatedSeats[position]?.let { s ->
-            updatedSeats[position] = s.copy(cardsInHand = (s.cardsInHand - 1).coerceAtLeast(0))
+            updatedSeats[position] = s.copy(
+                cardsInHand = (s.cardsInHand - 1).coerceAtLeast(0),
+                askedHelp = false,
+            )
         }
 
         val confirmedMyPending = state.pending?.action == "play" && state.myPosition == position && state.pending.card == card

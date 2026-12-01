@@ -81,7 +81,7 @@ class SoundManager(private val context: Context) {
 
     private fun mayPlay(): Boolean = enabled && volume > 0.001f && isForeground
 
-    fun handleCue(cue: TableCue) {
+    fun handleCue(cue: TableCue, isStillMyTurn: () -> Boolean = { true }) {
         when (cue) {
             is TableCue.DrawCardSound -> scheduleDrawSound()
             is TableCue.DealSound -> scheduleDealSound()
@@ -110,7 +110,10 @@ class SoundManager(private val context: Context) {
                 }
                 scheduleDelayed(delay) { play(kind, 1.0f) }
             }
-            is TableCue.TurnOpened -> armTurnReminder(afterDealDelayMs = if (cue.action == "bid" && cue.trickNo == 0) 500L else 0L)
+            is TableCue.TurnOpened -> armTurnReminder(
+                afterDealDelayMs = if (cue.action == "bid" && cue.trickNo == 0) 500L else 0L,
+                isStillMyTurn = isStillMyTurn,
+            )
             is TableCue.TurnClosed -> cancelTurnReminder()
             is TableCue.BidClockUpdated -> syncBidClock(cue.clock, cue.reason)
         }
@@ -172,12 +175,14 @@ class SoundManager(private val context: Context) {
         }
     }
 
-    private fun armTurnReminder(afterDealDelayMs: Long) {
+    private fun armTurnReminder(afterDealDelayMs: Long, isStillMyTurn: () -> Boolean) {
         handler.post {
             cancelTurnReminderInternal()
             val r = Runnable {
                 pendingTurnRunnable = null
-                playInternal(SoundKind.TURN, 1.0f)
+                if (isStillMyTurn()) {
+                    playInternal(SoundKind.TURN, 1.0f)
+                }
             }
             pendingTurnRunnable = r
             handler.postDelayed(r, 5000L + afterDealDelayMs)

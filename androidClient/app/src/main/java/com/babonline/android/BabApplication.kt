@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.babonline.android.contract.SocketEvents
+import com.babonline.android.store.AppScreen
 import com.babonline.android.network.SocketService
 import com.babonline.android.platform.CredentialStore
 import com.babonline.android.platform.HapticManager
@@ -14,6 +15,7 @@ import com.babonline.android.voice.VoiceChatManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -160,6 +162,14 @@ class BabApplication : Application() {
         )
         socketService.voice = voiceManager
         socketService.errorReporter.installUncaughtHandler()
+        // Defense in depth (M3): shut down voice whenever the app lands on a screen with no voice UI.
+        appScope.launch {
+            store.screen.collect { screen ->
+                if (screen == AppScreen.MAIN_ROOM || screen == AppScreen.SIGN_IN || screen == AppScreen.REGISTER) {
+                    voiceManager.shutdown()
+                }
+            }
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
     }
 

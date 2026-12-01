@@ -8,10 +8,11 @@ import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
 import com.babonline.android.platform.TurnCueKey
 import com.babonline.android.store.*
-import com.babonline.android.voice.VoiceChatManager
 import com.babonline.android.voice.VoiceCompany
+import com.babonline.android.voice.VoiceController
 import io.socket.client.IO
 import io.socket.client.Socket
+import io.socket.engineio.client.EngineIOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,9 +22,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.EOFException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLException
 
 /**
  * Full Socket.IO v4 client and application controller for BAB Online.
@@ -39,17 +47,20 @@ class SocketService(
     private val nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val socketFactory: (() -> SocketTransport)? = null,
 ) {
-    var voice: VoiceChatManager? = null
+    var voice: VoiceController? = null
     val errorReporter = ErrorReporter(
         credentialStore = credentials,
         emitError = { emit(SocketEvents.Client.CLIENT_ERROR, it) },
         isConnected = { store.connection.value.isConnected },
     )
 
-    private val okHttp by lazy {
-        OkHttpClient.Builder()
+    private var okHttpClient: OkHttpClient? = null
+    private fun getOrCreateOkHttp(): OkHttpClient {
+        okHttpClient?.let { return it }
+        return OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("User-Agent", ServerConfig.userAgent)
@@ -57,10 +68,12 @@ class SocketService(
                 chain.proceed(req)
             }
             .build()
+            .also { okHttpClient = it }
     }
 
     private var socket: SocketTransport? = null
     private var connectionsOpened: Int = 0
+    private var connectStartedAtElapsedMs: Long = 0L
     private val seqGate = SeqGate<JSONObject>()
 
     // Watchdogs & reconnect state
@@ -69,6 +82,8 @@ class SocketService(
     private var restoreRetryJob: Job? = null
     private var restoreRetrySocketId: String? = null
     private var restoreRetryWaitMs: Long = 1_000L
+    private var shutdownReconnectJob: Job? = null
+    private var rejoinWatchdogJob: Job? = null
     private var fgProbeJob: Job? = null
     private var fgProbeRequestId: String? = null
     private var fgProbeCounter = AtomicInteger(0)
@@ -85,6 +100,12 @@ class SocketService(
     private var abandonedTournamentRejoinId: String? = null
     private var pendingSpectateRejoinGameId: String? = null
     private var voiceFullNotifiedGameId: String? = null
+
+    // Over-the-shoulder watch choices & auto-watch tracking per gameId (iOS Shoulder.swift)
+    private val watchChoices = mutableMapOf<String, Int?>() // absent = auto; null = Table view; Int = seat
+    private val watchSelectedByGame = mutableMapOf<String, Int>()
+    private val watchOwnSeatByGame = mutableMapOf<String, Int>()
+    private val welcomeLoggedGameIds = mutableSetOf<String>()
 
     // SignIn & ChangePassword AsTypedRetry
     private var pendingSignInRawPassword: String? = null
@@ -165,6 +186,10 @@ class SocketService(
         fgProbeRequestId = null
         restoreWatchdogJob?.cancel()
         restoreWatchdogJob = null
+        shutdownReconnectJob?.cancel()
+        shutdownReconnectJob = null
+        rejoinWatchdogJob?.cancel()
+        rejoinWatchdogJob = null
         stopRestoreRetry()
         sound?.syncBidClock(null, "retire")
         voice?.onSocketConnectedChanged(false)
@@ -175,6 +200,11 @@ class SocketService(
             old.off()
             old.disconnect()
             old.close()
+        }
+        // Cancel hung polling calls and drop dead HTTP/2 pooled connections on forced reconnects (M4).
+        okHttpClient?.let { client ->
+            client.dispatcher.cancelAll()
+            client.connectionPool.evictAll()
         }
     }
 
@@ -193,8 +223,10 @@ class SocketService(
 
     private fun buildNewSocket() {
         connectionsOpened += 1
+        connectStartedAtElapsedMs = nowElapsedMs()
         val connGen = connectionsOpened
         val s: SocketTransport = socketFactory?.invoke() ?: run {
+            val http = getOrCreateOkHttp()
             val opts = IO.Options().apply {
                 reconnection = true
                 reconnectionAttempts = Int.MAX_VALUE
@@ -202,8 +234,8 @@ class SocketService(
                 reconnectionDelayMax = 5000
                 timeout = 10_000
                 transports = arrayOf("polling", "websocket")
-                callFactory = okHttp
-                webSocketFactory = okHttp
+                callFactory = http
+                webSocketFactory = GracefulCloseWebSocketFactory(http)
             }
             SocketIoTransport(IO.socket(URI.create(ServerConfig.baseUrl), opts))
         }
@@ -215,6 +247,8 @@ class SocketService(
     private fun cancelAllWatchdogs() {
         restoreWatchdogJob?.cancel()
         restoreRetryJob?.cancel()
+        shutdownReconnectJob?.cancel()
+        rejoinWatchdogJob?.cancel()
         fgProbeJob?.cancel()
         ackTimeoutJob?.cancel()
         lobbyRejoinTimeoutJob?.cancel()
@@ -242,13 +276,17 @@ class SocketService(
         haptics?.isForeground = true
         voice?.onBackgroundChanged(false)
 
-        val elapsedBg = if (bgAt != null) nowElapsedMs() - bgAt else 0L
+        // First ON_START on cold launch: connect() was just initiated by MainActivity.onCreate().
+        if (bgAt == null) return
+
+        val elapsedBg = nowElapsedMs() - bgAt
         val conn = store.connection.value
         val s = socket
 
         if (elapsedBg < 25_000L) {
-            // Within keep-alive window: only rebuild if not connected
-            if (s == null || !s.connected() || !conn.isConnected) {
+            // Within keep-alive window: only rebuild if not connected and no fresh attempt is in flight.
+            val freshAttemptInFlight = s != null && (nowElapsedMs() - connectStartedAtElapsedMs) < 10_000L
+            if ((s == null || !s.connected() || !conn.isConnected) && !freshAttemptInFlight) {
                 forceReconnect()
             }
             return
@@ -287,6 +325,8 @@ class SocketService(
         s.on(Socket.EVENT_CONNECT) {
             scope.launch {
                 if (connGen != connectionsOpened) return@launch
+                shutdownReconnectJob?.cancel()
+                shutdownReconnectJob = null
                 val wasDisconnected = !store.connection.value.isConnected && store.auth.value.isSignedIn
                 restartNotice.onReconnected()
                 store.updateConnection {
@@ -331,6 +371,10 @@ class SocketService(
                 fgProbeJob?.cancel()
                 fgProbeRequestId = null
                 restoreWatchdogJob?.cancel()
+                shutdownReconnectJob?.cancel()
+                shutdownReconnectJob = null
+                rejoinWatchdogJob?.cancel()
+                rejoinWatchdogJob = null
                 stopRestoreRetry()
                 sound?.syncBidClock(null, "disconnect")
                 store.updateConnection {
@@ -344,7 +388,7 @@ class SocketService(
         s.on(Socket.EVENT_CONNECT_ERROR) { args ->
             scope.launch {
                 if (connGen != connectionsOpened) return@launch
-                val detail = args.firstOrNull()?.toString() ?: "connect_error"
+                val detail = classifyConnectError(args.firstOrNull()) ?: return@launch
                 errorReporter.report("socket", detail, page = store.screen.value.name.lowercase())
             }
         }
@@ -379,6 +423,14 @@ class SocketService(
             )
             restartNotice.shutdown(place, nowElapsedMs())
             store.updateConnection { it.copy(serverShuttingDown = true) }
+            // Second line of defense behind onClosing (M1): if still connected 8s after serverShutdown, force reconnect.
+            shutdownReconnectJob?.cancel()
+            shutdownReconnectJob = scope.launch {
+                delay(8_000L)
+                if (connGen == connectionsOpened && store.connection.value.isConnected) {
+                    forceReconnect()
+                }
+            }
         }
         onJson(s, connGen, SocketEvents.Server.SERVER_ERROR) { handleServerError(it) }
 
@@ -457,6 +509,8 @@ class SocketService(
         onJson(s, connGen, SocketEvents.Server.ACTION_REJECTED) { handleActionRejected(it) }
         onJson(s, connGen, SocketEvents.Server.STATE_SNAPSHOT) { handleStateSnapshot(it) }
         onJson(s, connGen, SocketEvents.Server.REJOIN_FAILED) { obj ->
+            rejoinWatchdogJob?.cancel()
+            rejoinWatchdogJob = null
             val reason = obj.optString("reason", "Could not rejoin game.")
             // Only ignore duplicate-rejoin refusals ("Already connected") when already seated at the live table.
             // Real losses ("Game no longer exists", "Not a player in this game") must still surface restart alerts and leave.
@@ -466,13 +520,29 @@ class SocketService(
             ) {
                 return@onJson
             }
+            val tid = store.table.value.tournamentId ?: store.tournament.value.tournamentId
+            if (tid != null && reason.equals("Game no longer exists", ignoreCase = true)) {
+                // The tournament may have survived while this table ended/was dropped (r3-network-1):
+                // return to the tournament lobby instead of dropping the player into Main Room.
+                seqGate.reset()
+                sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+                haptics?.resetTurnCueHistory()
+                voiceFullNotifiedGameId = null
+                store.updateTable { TableState() }
+                voice?.changeRoom(sfuTournamentId = tid)
+                store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+                emit(SocketEvents.Client.RETURN_TO_TOURNAMENT, JSONObject())
+                refreshVoiceCompany()
+                return@onJson
+            }
+            seqGate.reset()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
             val restartMsg = restartNotice.lost(nowElapsedMs())
             if (restartMsg != null) {
                 store.setRestartAlert(restartMsg)
-            } else {
-                val notice = NoticeText.serverError(JSONObject().put("message", reason))
-                store.showToast(notice.message, isError = notice.isError)
             }
+            // Match iOS (F32): do not toast raw server reason on cold-start rejoinFailed when not a server restart.
             store.updateTable { TableState() }
             voice?.shutdown()
             store.setScreen(AppScreen.MAIN_ROOM)
@@ -685,6 +755,8 @@ class SocketService(
         onAny(s, connGen, SocketEvents.Server.TOURNAMENT_LEFT) {
             abandonedTournamentRejoinId = null
             tournamentRejoinTimeoutJob?.cancel()
+            rejoinWatchdogJob?.cancel()
+            rejoinWatchdogJob = null
             store.updateTournament { TournamentState() }
             voice?.shutdown()
             restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
@@ -694,6 +766,11 @@ class SocketService(
             }
         }
         onAny(s, connGen, SocketEvents.Server.TOURNAMENT_CANCELLED) {
+            rejoinWatchdogJob?.cancel()
+            rejoinWatchdogJob = null
+            seqGate.reset()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
             store.updateTournament { TournamentState() }
             voice?.shutdown()
             store.showToast("The host ended the tournament", isError = false)
@@ -796,7 +873,7 @@ class SocketService(
             }
         }
         onJson(s, connGen, SocketEvents.Server.TOURNAMENT_VOICE_STATUS) { obj ->
-            voice?.sfu?.meshOrGone("tournamentVoiceStatus")
+            voice?.onTournamentVoiceStatusMeshOrGone("tournamentVoiceStatus")
             val admitted = obj.optBoolean("admitted", true)
             val cap = obj.optInt("cap", 20)
             store.updateTournament { it.copy(voiceStatusFull = !admitted, voiceCap = cap) }
@@ -1007,9 +1084,11 @@ class SocketService(
                         if (saved != null) put("sessionToken", saved.sessionToken)
                     },
                 )
+                armRejoinWatchdog()
             }
             is RestoreDestination.RejoinTournament -> {
                 emit(SocketEvents.Client.JOIN_TOURNAMENT, JSONObject().put("tournamentId", dest.tournamentId))
+                armRejoinWatchdog()
             }
             is RestoreDestination.RespectateCasualGame -> {
                 voice?.shutdown()
@@ -1028,6 +1107,7 @@ class SocketService(
             }
             RestoreDestination.MainRoom -> {
                 restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
+                voice?.shutdown()
                 store.setScreen(AppScreen.MAIN_ROOM)
                 emitJoinMainRoom()
             }
@@ -1036,6 +1116,28 @@ class SocketService(
         // Session gate opens AFTER follow-up emit is queued
         store.updateConnection { it.copy(isSessionReady = true) }
         store.gameHistory.sessionRestored()
+        retryOfflineProfileQueries()
+    }
+
+    private fun armRejoinWatchdog() {
+        val gen = connectionsOpened
+        rejoinWatchdogJob?.cancel()
+        rejoinWatchdogJob = scope.launch {
+            delay(12_000L)
+            if (gen == connectionsOpened && store.connection.value.isConnected) {
+                forceReconnect()
+            }
+        }
+    }
+
+    private fun retryOfflineProfileQueries() {
+        val p = store.profile.value
+        if (p.leaderboardError == OFFLINE_RECONNECT_MSG) fetchLeaderboard(p.scope)
+        if (p.recordsError == OFFLINE_RECONNECT_MSG) fetchRecords(p.scope)
+        if (p.viewedProfileUsername != null && p.viewedProfileError == OFFLINE_RECONNECT_MSG) {
+            fetchPlayerProfile(p.viewedProfileUsername, p.scope)
+        }
+        if (p.ownProfileError == OFFLINE_RECONNECT_MSG) fetchOwnProfile(p.scope)
     }
 
     private fun handleForceLogout() {
@@ -1127,6 +1229,7 @@ class SocketService(
         if (handler == SocketEvents.Client.JOIN_LOBBY && store.lobby.value.rejoiningLobbyId != null) {
             lobbyRejoinTimeoutJob?.cancel()
             store.updateLobby { LobbyState() }
+            voice?.shutdown()
             store.setScreen(AppScreen.MAIN_ROOM)
             emitJoinMainRoom()
             val restartMsg = restartNotice.lost(nowElapsedMs())
@@ -1139,9 +1242,14 @@ class SocketService(
         }
 
         // Claim tournament rejoin failure
-        if (handler == SocketEvents.Client.JOIN_TOURNAMENT && store.tournament.value.rejoiningTournamentId != null) {
+        if (handler == SocketEvents.Client.JOIN_TOURNAMENT &&
+            (store.tournament.value.rejoiningTournamentId != null || rejoinWatchdogJob != null)
+        ) {
             tournamentRejoinTimeoutJob?.cancel()
+            rejoinWatchdogJob?.cancel()
+            rejoinWatchdogJob = null
             store.updateTournament { TournamentState() }
+            voice?.shutdown()
             store.setScreen(AppScreen.MAIN_ROOM)
             emitJoinMainRoom()
             val restartMsg = restartNotice.lost(nowElapsedMs())
@@ -1157,6 +1265,7 @@ class SocketService(
         if (handler == SocketEvents.Client.JOIN_AS_SPECTATOR && pendingSpectateRejoinGameId != null) {
             pendingSpectateRejoinGameId = null
             store.updateTable { TableState() }
+            voice?.shutdown()
             store.setScreen(AppScreen.MAIN_ROOM)
             emitJoinMainRoom()
             val restartMsg = restartNotice.lost(nowElapsedMs())
@@ -1448,6 +1557,12 @@ class SocketService(
 
     fun abandonTournamentRejoin(toastMessage: String? = null) {
         tournamentRejoinTimeoutJob?.cancel()
+        rejoinWatchdogJob?.cancel()
+        rejoinWatchdogJob = null
+        if (toastMessage == null) {
+            // User-initiated leave while rejoining: do not misattribute the resulting tournamentLeft to a restart (r3-network-2).
+            restartNotice.survived()
+        }
         abandonedTournamentRejoinId = store.tournament.value.rejoiningTournamentId ?: store.tournament.value.tournamentId
         store.updateTournament { TournamentState() }
         voice?.shutdown()
@@ -1460,6 +1575,8 @@ class SocketService(
     // ---------- Table & Snapshot Handlers ----------
 
     private fun handleSnapshotCarrier(obj: JSONObject, isRejoin: Boolean, fromSpectatorJoined: Boolean = false) {
+        rejoinWatchdogJob?.cancel()
+        rejoinWatchdogJob = null
         val snap = SocketParsers.parseSnapshot(obj.optJSONObject("snapshot"))
         if (snap == null || !snap.isSupported) {
             handleBadSnapshot("Unsupported table snapshot")
@@ -1490,6 +1607,7 @@ class SocketService(
             pendingSpectateRejoinGameId = null
             store.setScreen(AppScreen.GAME)
         }
+        syncAutoWatchAfterFullState(result.state, snap.viewer.shoulder?.position, isWatchReply = false)
         refreshVoiceCompany()
     }
 
@@ -1537,6 +1655,9 @@ class SocketService(
                 val t = store.table.value
                 if (t.phase != GamePhase.ENDED && (wasFgProbe || t.unreadableReason != null)) {
                     val tid = t.tournamentId
+                    seqGate.reset()
+                    sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+                    haptics?.resetTurnCueHistory()
                     store.updateTable { TableState() }
                     if (tid != null) {
                         voice?.changeRoom(sfuTournamentId = tid)
@@ -1579,6 +1700,8 @@ class SocketService(
         val replay = seqGate.onSnapshotApplied(snap.seq)
         dispatchCues(result.cues)
         replayBufferedEvents(replay)
+        val isWatchReply = obj.optString("reason", "") == "watchHand"
+        syncAutoWatchAfterFullState(nextTable, snap.viewer.shoulder?.position, isWatchReply = isWatchReply)
         refreshVoiceCompany()
     }
 
@@ -1876,7 +1999,9 @@ class SocketService(
 
             SocketEvents.Server.ABORT_GAME -> {
                 val reason = obj.optString("reason", "")
-                sound?.syncBidClock(null, "abort")
+                seqGate.reset()
+                sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+                haptics?.resetTurnCueHistory()
                 val restartMsg = restartNotice.lost(nowElapsedMs())
                 if (restartMsg != null) {
                     store.setRestartAlert(restartMsg)
@@ -2045,7 +2170,15 @@ class SocketService(
                     )
                 }
                 val newRole = if (current.myPosition == pos) "seat" else current.viewerRole
-                ReduceResult(current.copy(seats = seats, viewerRole = newRole))
+                val next = current.copy(seats = seats, viewerRole = newRole)
+                val cues = mutableListOf<TableCue>()
+                val wasMyTurn = current.myTurnToBid || current.myTurnToPlay
+                val isMyTurn = next.myTurnToBid || next.myTurnToPlay
+                if (!catchUp && !wasMyTurn && isMyTurn && next.gameId != null) {
+                    val action = if (next.phase == GamePhase.BIDDING) "bid" else "play"
+                    cues.add(TableCue.TurnOpened(next.gameId, next.dealSeq, action, next.trickNumber))
+                }
+                ReduceResult(next, cues)
             }
 
             SocketEvents.Server.SEAT_LEFT -> {
@@ -2066,31 +2199,90 @@ class SocketService(
                     ReduceResult(current.copy(bidClock = clock), listOf(TableCue.BidClockUpdated(clock)))
                 } else {
                     val reason = obj.optString("reason", "")
+                    val timedOutPos = if (obj.has("position") && !obj.isNull("position")) obj.optInt("position", -1) else current.bidClock?.position ?: -1
+                    if (!catchUp &&
+                        reason == "timeout" &&
+                        timedOutPos == current.myPosition &&
+                        !current.isPureSpectator &&
+                        !current.isLazy
+                    ) {
+                        store.showToast("Time ran out: you bid 0", isError = false)
+                    }
                     ReduceResult(current.copy(bidClock = null), listOf(TableCue.BidClockUpdated(null, reason)))
                 }
             }
 
             SocketEvents.Server.WATCH_HAND_REFUSED -> {
-                store.showToast(obj.optString("message", "Can't watch that hand right now."), isError = false)
+                val gid = obj.optString("gameId", "").ifEmpty { current.gameId ?: "" }
+                val reason = obj.optString("reason", "")
+                val ownPos = if (obj.has("ownPosition") && !obj.isNull("ownPosition")) obj.optInt("ownPosition", -1).takeIf { it in 1..current.seatCount } else null
+                when (reason) {
+                    "own_seat" -> {
+                        if (gid.isNotEmpty() && ownPos != null) {
+                            watchOwnSeatByGame[gid] = ownPos
+                            val explicitTable = watchChoices.containsKey(gid) && watchChoices[gid] == null
+                            if (!explicitTable) {
+                                watchSelectedByGame[gid] = ownPos
+                                emitWatchHandRaw(gid, ownPos)
+                            }
+                        }
+                    }
+                    "tournament", "not_spectating" -> {
+                        if (gid.isNotEmpty()) watchSelectedByGame.remove(gid)
+                        store.updateTable { it.copy(shoulderPosition = null, shoulderHand = emptyList(), shoulderHsi = null) }
+                    }
+                    "not_dealt", "unavailable" -> {
+                        // Will re-request on deal / next snapshot without alarming the spectator.
+                    }
+                    else -> {
+                        store.showToast(obj.optString("message", "Can't watch that hand right now."), isError = false)
+                    }
+                }
                 ReduceResult(current)
             }
 
             SocketEvents.Server.ASSIST_HINT -> {
                 val hint = SocketParsers.parseAssistHint(obj)
-                val next = if (hint.kind == "tip") {
-                    current.copy(activeTip = hint)
-                } else {
-                    current.copy(
-                        activeHint = hint,
-                        assistState = current.assistState.copy(
+                if (AssistRules.isWelcome(hint)) {
+                    // Match iOS TutorialRules.hiddenWelcomeText (gap-parity-4): no card with missing Turn off button.
+                    val gid = current.gameId ?: ""
+                    val nextLog = if (gid.isNotEmpty() && welcomeLoggedGameIds.add(gid)) {
+                        current.log + TableLogEntry(
+                            id = System.nanoTime(),
+                            message = AssistRules.HIDDEN_WELCOME_LOG_LINE,
+                            type = "hint",
+                        )
+                    } else {
+                        current.log
+                    }
+                    ReduceResult(current.copy(log = nextLog.takeLast(500)))
+                } else if (hint.kind == "tip") {
+                    ReduceResult(current.copy(activeTip = hint))
+                } else if (hint.kind == "bid" || hint.kind == "card") {
+                    val updatedAssistState = if (hint.watchedPosition == null) {
+                        current.assistState.copy(
                             uses = hint.uses,
                             freeUses = hint.freeUses,
                             assisted = hint.assisted,
                             unlimited = hint.unlimited,
-                        ),
-                    )
+                        )
+                    } else {
+                        current.assistState
+                    }
+                    if (!AssistRules.isLive(hint, current)) {
+                        val nextLog = if (hint.watchedPosition == null && hint.source != "tutorial") {
+                            (current.log + TableLogEntry(id = System.nanoTime(), message = AssistRules.LATE_LINE, type = "hint")).takeLast(500)
+                        } else {
+                            current.log
+                        }
+                        ReduceResult(current.copy(assistState = updatedAssistState, log = nextLog))
+                    } else {
+                        ReduceResult(current.copy(activeHint = hint, assistState = updatedAssistState))
+                    }
+                } else {
+                    // kind == "status"
+                    ReduceResult(current.copy(activeHint = hint))
                 }
-                ReduceResult(next)
             }
 
             SocketEvents.Server.ASSIST_STATE -> {
@@ -2102,7 +2294,14 @@ class SocketService(
                     assisted = obj.optBoolean("assisted", false),
                     unlimited = obj.optBoolean("unlimited", false),
                 )
-                ReduceResult(current.copy(assistState = st))
+                val clearTut = !st.tutorial
+                ReduceResult(
+                    current.copy(
+                        assistState = st,
+                        activeTip = if (clearTut) null else current.activeTip,
+                        activeHint = if (clearTut && current.activeHint?.source == "tutorial") null else current.activeHint,
+                    )
+                )
             }
 
             SocketEvents.Server.VOICE_PEER_LEFT -> {
@@ -2116,6 +2315,10 @@ class SocketService(
 
         store.updateTable { result.state }
         dispatchCues(result.cues)
+        if (eventName == SocketEvents.Server.GAME_START && result.state.isPureSpectator) {
+            val servedPos = obj.optJSONObject("shoulder")?.optInt("position", -1)?.takeIf { it in 1..result.state.seatCount }
+            syncAutoWatchAfterDeal(result.state, servedPos)
+        }
         if (eventName in setOf(
                 SocketEvents.Server.POSITION_UPDATE,
                 SocketEvents.Server.SEAT_LEFT,
@@ -2129,15 +2332,20 @@ class SocketService(
 
     private fun dispatchCues(cues: List<TableCue>) {
         for (cue in cues) {
-            sound?.handleCue(cue)
+            val isStillMyTurn: () -> Boolean = {
+                val t = store.table.value
+                val cueGameId = (cue as? TableCue.TurnOpened)?.gameId
+                store.screen.value == AppScreen.GAME &&
+                    t.gameId != null &&
+                    (cueGameId == null || t.gameId == cueGameId) &&
+                    (t.myTurnToBid || t.myTurnToPlay)
+            }
+            sound?.handleCue(cue, isStillMyTurn = isStillMyTurn)
             when (cue) {
                 is TableCue.TrickWonSound -> if (cue.isOurs) haptics?.success()
                 is TableCue.TurnOpened -> {
                     val key = TurnCueKey(cue.gameId, cue.dealSeq, cue.action, cue.trickNo)
-                    haptics?.scheduleTurnHaptic(key) {
-                        val t = store.table.value
-                        t.gameId == cue.gameId && (t.myTurnToBid || t.myTurnToPlay)
-                    }
+                    haptics?.scheduleTurnHaptic(key, isStillMyTurn)
                 }
                 is TableCue.TurnClosed -> haptics?.cancelPendingTurnHaptic()
                 else -> {}
@@ -2148,9 +2356,13 @@ class SocketService(
     // ---------- Tournament & Cut Handlers ----------
 
     private fun handleTournamentEntered(obj: JSONObject) {
+        rejoinWatchdogJob?.cancel()
+        rejoinWatchdogJob = null
         val tid = obj.optString("tournamentId", "")
         if (abandonedTournamentRejoinId != null && abandonedTournamentRejoinId == tid) {
             abandonedTournamentRejoinId = null
+            // The tournament survived the restart; do not let the follow-up tournamentLeft claim it died (r3-network-2).
+            restartNotice.survived()
             return
         }
         tournamentRejoinTimeoutJob?.cancel()
@@ -2348,13 +2560,13 @@ class SocketService(
             if (!matchesCurrentScope(obj)) return
             val data = SocketParsers.parseProfileData(obj)
             store.updateProfile {
-                if (isOwn) it.copy(ownProfile = data, ownProfileLoading = false)
+                if (isOwn) it.copy(ownProfile = data, ownProfileLoading = false, ownProfileError = null)
                 else it.copy(viewedProfile = data, viewedProfileLoading = false, viewedProfileError = null)
             }
         } else {
             val msg = obj.optString("message", "This player has no profile.")
             store.updateProfile {
-                if (isOwn) it.copy(ownProfileLoading = false)
+                if (isOwn) it.copy(ownProfileLoading = false, ownProfileError = msg)
                 else it.copy(viewedProfileLoading = false, viewedProfileError = msg)
             }
         }
@@ -2687,13 +2899,74 @@ class SocketService(
     fun forceResign(position: Int) = emit(SocketEvents.Client.FORCE_RESIGN, JSONObject().put("position", position))
     fun watchHand(position: Int?) {
         val gid = store.table.value.gameId ?: return
+        watchChoices[gid] = position
+        if (position == null) {
+            watchSelectedByGame.remove(gid)
+            store.updateTable { it.copy(shoulderPosition = null, shoulderHand = emptyList(), shoulderHsi = null) }
+        } else {
+            watchSelectedByGame[gid] = position
+        }
+        emitWatchHandRaw(gid, position)
+    }
+
+    private fun emitWatchHandRaw(gameId: String, position: Int?) {
         emit(
             SocketEvents.Client.WATCH_HAND,
             JSONObject().apply {
-                put("gameId", gid)
+                put("gameId", gameId)
                 put("position", position ?: JSONObject.NULL)
             },
         )
+    }
+
+    private fun desiredWatchSeat(table: TableState): Int? {
+        val gid = table.gameId ?: return null
+        if (!table.isPureSpectator || table.tournamentId != null) return null
+        if (watchChoices.containsKey(gid) && watchChoices[gid] == null) return null
+        val myUser = store.auth.value.username.orEmpty()
+        val ownSeat = watchOwnSeatByGame[gid] ?: if (myUser.isNotEmpty()) {
+            (1..table.seatCount).firstOrNull { pos ->
+                table.seats[pos]?.ownerUsername.equals(myUser, ignoreCase = true)
+            }
+        } else null
+        if (ownSeat != null) return ownSeat
+        watchChoices[gid]?.let { return it }
+        watchSelectedByGame[gid]?.let { return it }
+        val firstHuman = (1..table.seatCount).firstOrNull { pos ->
+            val seat = table.seats[pos]
+            seat != null && seat.controller != "bot" && seat.presence != "gone" && !seat.ownerUsername.isNullOrEmpty()
+        }
+        return firstHuman ?: 1
+    }
+
+    private fun syncAutoWatchAfterFullState(table: TableState, servedPosition: Int?, isWatchReply: Boolean) {
+        val gid = table.gameId ?: return
+        if (!table.isPureSpectator || table.tournamentId != null) return
+        if (isWatchReply) {
+            if (servedPosition != null) watchSelectedByGame[gid] = servedPosition else watchSelectedByGame.remove(gid)
+            return
+        }
+        if (servedPosition != null) {
+            watchSelectedByGame[gid] = servedPosition
+        }
+        if (table.trump == null || table.phase == GamePhase.DRAWING || table.phase == GamePhase.ENDED || table.phase == GamePhase.WAITING) {
+            return
+        }
+        val want = desiredWatchSeat(table)
+        if (want != null && want != servedPosition) {
+            watchSelectedByGame[gid] = want
+            emitWatchHandRaw(gid, want)
+        }
+    }
+
+    private fun syncAutoWatchAfterDeal(table: TableState, servedPosition: Int?) {
+        val gid = table.gameId ?: return
+        if (!table.isPureSpectator || table.tournamentId != null) return
+        val want = desiredWatchSeat(table)
+        if (want != null && want != servedPosition) {
+            watchSelectedByGame[gid] = want
+            emitWatchHandRaw(gid, want)
+        }
     }
     fun emitRequestSnapshot(requestId: String? = null) {
         emit(
@@ -2787,9 +3060,9 @@ class SocketService(
         store.profile.value.viewedProfileUsername?.let { fetchPlayerProfile(it, scope) }
     }
     fun fetchOwnProfile(scope: StatsScope = store.profile.value.scope) {
-        store.updateProfile { it.copy(ownProfileLoading = true) }
+        store.updateProfile { it.copy(ownProfileLoading = true, ownProfileError = null) }
         if (!emit(SocketEvents.Client.GET_PROFILE, JSONObject().put("scope", scope.wire))) {
-            store.updateProfile { it.copy(ownProfileLoading = false) }
+            store.updateProfile { it.copy(ownProfileLoading = false, ownProfileError = OFFLINE_RECONNECT_MSG) }
         }
     }
     fun fetchPlayerProfile(username: String, scope: StatsScope = store.profile.value.scope) {
@@ -2804,7 +3077,7 @@ class SocketService(
         }
         if (!emit(SocketEvents.Client.GET_PLAYER_PROFILE, JSONObject().put("username", username).put("scope", scope.wire))) {
             store.updateProfile {
-                it.copy(viewedProfileLoading = false, viewedProfileError = "Not connected. Reconnecting…")
+                it.copy(viewedProfileLoading = false, viewedProfileError = OFFLINE_RECONNECT_MSG)
             }
         }
     }
@@ -2812,7 +3085,7 @@ class SocketService(
         store.updateProfile { it.copy(leaderboardLoading = true, leaderboardError = null, leaderboardRateLimited = false) }
         if (!emit(SocketEvents.Client.GET_LEADERBOARD, JSONObject().put("scope", scope.wire))) {
             store.updateProfile {
-                it.copy(leaderboardLoading = false, leaderboardError = "Not connected. Reconnecting…")
+                it.copy(leaderboardLoading = false, leaderboardError = OFFLINE_RECONNECT_MSG)
             }
         }
     }
@@ -2820,7 +3093,7 @@ class SocketService(
         store.updateProfile { it.copy(recordsLoading = true, recordsError = null, recordsRateLimited = false) }
         if (!emit(SocketEvents.Client.GET_RECORDS, JSONObject().put("scope", scope.wire))) {
             store.updateProfile {
-                it.copy(recordsLoading = false, recordsError = "Not connected. Reconnecting…")
+                it.copy(recordsLoading = false, recordsError = OFFLINE_RECONNECT_MSG)
             }
         }
     }
@@ -2921,5 +3194,57 @@ class SocketService(
         pendingAdminCalls.remove(reqId)
         store.updateAdmin { it.copy(busyCount = (it.busyCount - 1).coerceAtLeast(0)) }
         return reply
+    }
+
+    companion object {
+        const val OFFLINE_RECONNECT_MSG = "Not connected. Reconnecting\u2026"
+
+        /**
+         * Filters out expected network-loss / deploy-gap `connect_error` causes (`gap-deploy-6`)
+         * and returns a concise `"<Class>: <message>"` detail only for unexpected errors.
+         */
+        internal fun classifyConnectError(arg: Any?): String? {
+            if (arg == null) return "connect_error"
+            if (arg is String) {
+                return if (arg.equals("timeout", ignoreCase = true)) null else arg
+            }
+            if (arg !is Throwable) return arg.toString()
+
+            var cur: Throwable? = arg
+            var root: Throwable = arg
+            var depth = 0
+            while (cur != null && depth < 10) {
+                if (isTransientNetworkThrowable(cur)) return null
+                if (cur is EngineIOException) {
+                    val codeNum = (cur.code as? Number)?.toInt()
+                    if (codeNum == 502 || codeNum == 503 || codeNum == 504) return null
+                }
+                root = cur
+                val next = cur.cause
+                if (next === cur) break
+                cur = next
+                depth++
+            }
+            val msg = root.message?.takeIf { it.isNotBlank() } ?: arg.message?.takeIf { it.isNotBlank() } ?: ""
+            if (msg.equals("timeout", ignoreCase = true)) return null
+            // Engine.IO "xhr poll error" / "websocket error" with no cause occurs on deploy close / offline drop.
+            if (arg is EngineIOException && root === arg &&
+                (msg.equals("xhr poll error", ignoreCase = true) || msg.equals("websocket error", ignoreCase = true))
+            ) {
+                return null
+            }
+            val cls = root.javaClass.simpleName.ifEmpty { "Error" }
+            return if (msg.isNotEmpty()) "$cls: $msg" else cls
+        }
+
+        private fun isTransientNetworkThrowable(t: Throwable): Boolean =
+            t is UnknownHostException ||
+                t is ConnectException ||
+                t is SocketTimeoutException ||
+                t is SocketException ||
+                t is SSLException ||
+                t is NoRouteToHostException ||
+                t is EOFException ||
+                t.javaClass.simpleName == "StreamResetException"
     }
 }
