@@ -47,6 +47,7 @@ final class AuthScreensUITests: XCTestCase {
         let logo = app.images["auth.logo"]
         XCTAssertTrue(logo.exists, "the logo")
         XCTAssertEqual(logo.label, "BAB Online")
+        XCTAssertFalse(app.staticTexts["you should be dealing already!"].exists, "the phrase is decorative")
         let name = app.textFields["Username"], pass = app.secureTextFields["Password"]
         XCTAssertTrue(name.exists)
         XCTAssertTrue(pass.exists)
@@ -54,6 +55,7 @@ final class AuthScreensUITests: XCTestCase {
         XCTAssertEqual(name.label, "Username")
         XCTAssertEqual(pass.label, "Password")
         XCTAssertEqual(name.value as? String, "ivy", "the saved username is pre-filled")
+        checkPlaque(app, above: name)
         XCTAssertTrue(app.staticTexts["New user?"].exists)
         let signIn = button(app, "Sign In")
         XCTAssertTrue(signIn.exists)
@@ -95,6 +97,7 @@ final class AuthScreensUITests: XCTestCase {
         XCTAssertEqual(app.secureTextFields["Password"].label, "Password")
         XCTAssertEqual(app.secureTextFields["Confirm Password"].label, "Confirm Password")
         XCTAssertFalse(button(app, "Register").isEnabled)
+        checkPlaque(app, above: app.textFields["Username"])
         shot("register")
         let back = button(app, "Back to Sign In")
         reveal(app, back)
@@ -112,6 +115,17 @@ final class AuthScreensUITests: XCTestCase {
         dismissAutoFill(app, wait: 2)  // the strong-password suggestion comes up after the focus
         reg.typeText("short")
         XCTAssertTrue(element(app, "register.passwordRule").waitForExistence(timeout: 3))
+    }
+
+    /// The plaque is inside the window and above the form, and takes a third of a short height at most.
+    private func checkPlaque(_ app: XCUIApplication, above field: XCUIElement) {
+        let plaque = app.images["auth.logo"].frame, window = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(plaque.minX, window.minX + 16 - 0.5)
+        XCTAssertLessThanOrEqual(plaque.maxX, window.maxX - 16 + 0.5)
+        XCTAssertGreaterThanOrEqual(plaque.minY, window.minY)
+        XCTAssertLessThanOrEqual(plaque.maxY, field.frame.minY)
+        XCTAssertLessThanOrEqual(plaque.height, window.height / 3)
+        XCTAssertLessThanOrEqual(plaque.width, 440.5)
     }
 
     /// Closes the system's AutoFill prompts when they show ("Save Password?" -> Not Now, the
@@ -176,6 +190,7 @@ final class AuthScreensUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         shot("signin-landscape")
+        checkPlaque(app, above: app.textFields["Username"])
         let create = button(app, "Create Account")
         reveal(app, create)
         XCTAssertTrue(create.isHittable)

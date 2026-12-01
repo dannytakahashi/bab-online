@@ -94,7 +94,7 @@ final class AuthSplashTests: XCTestCase {
     /// The splash's logo stands exactly on the sign-in logo's frame (global, as measured under
     /// the splash), whatever the splash's own origin; without one, at the sign-in's size.
     func testSplashLogoIsTheSignInsLogo() {
-        let target = CGRect(x: 52.5, y: 118.25, width: 270, height: 270 / AuthLogoImage.aspect)
+        let target = CGRect(x: 52.5, y: 118.25, width: 270, height: 270 / AuthPlaque.aspect)
         let full = SplashLayout(container: CGRect(x: 0, y: 0, width: 375, height: 667), logoTarget: target)
         XCTAssertEqual(full.logo, target)
         // a canvas whose origin is not the window's (an iPad window, a Duo pose)
@@ -102,7 +102,7 @@ final class AuthSplashTests: XCTestCase {
         XCTAssertEqual(offset.logo, target.offsetBy(dx: -10, dy: 20))
         XCTAssertGreaterThan(full.fanY - full.cardHeight / 2, target.maxY, "the hand is below the logo")
         let none = SplashLayout(container: CGRect(x: 0, y: 0, width: 375, height: 667), logoTarget: nil)
-        XCTAssertEqual(none.logo.width, AuthLogoImage.width(for: CGSize(width: 375, height: 667)), accuracy: 0.01)
+        XCTAssertEqual(none.logo.width, AuthPlaque.width(for: CGSize(width: 375, height: 667)), accuracy: 0.01)
         XCTAssertEqual(none.logo.midX, 187.5, accuracy: 0.01)
         XCTAssertEqual(SplashLayout(container: CGRect(x: 0, y: 0, width: 375, height: 667), logoTarget: .zero).logo, none.logo)
     }
@@ -132,11 +132,79 @@ final class AuthSplashTests: XCTestCase {
         XCTAssertEqual(SplashTimeline.cubicBezier(0.37, x1: 1.0 / 3, y1: 1.0 / 3, x2: 2.0 / 3, y2: 2.0 / 3), 0.37, accuracy: 1e-6)
     }
 
-    /// The logo keeps the form near on short screens and stays the web's size class elsewhere.
-    func testLogoWidth() {
-        XCTAssertEqual(AuthLogoImage.width(for: CGSize(width: 375, height: 667)), 270, accuracy: 0.5)   // SE: 72%
-        XCTAssertEqual(AuthLogoImage.width(for: CGSize(width: 1032, height: 1376)), 340)              // iPad: capped
-        let landscape = AuthLogoImage.width(for: CGSize(width: 874, height: 370))
-        XCTAssertLessThanOrEqual(landscape / AuthLogoImage.aspect, 370 * 0.3, "a third of a landscape phone at most")
+    /// The plaque is as wide as the sign-in card, at most 440, and at most a third of a short page.
+    func testPlaqueWidth() {
+        XCTAssertEqual(AuthPlaque.width(for: CGSize(width: 375, height: 667)), 343, accuracy: 0.01)    // SE: the card's
+        XCTAssertEqual(AuthPlaque.width(for: CGSize(width: 320, height: 568)), 288, accuracy: 0.01)
+        XCTAssertEqual(AuthPlaque.width(for: CGSize(width: 402, height: 780)), 360)                    // the card's 360
+        XCTAssertEqual(AuthPlaque.width(for: CGSize(width: 1032, height: 1376)), 360)                  // iPad
+        XCTAssertEqual(AuthPlaque.width(for: CGSize(width: 1032, height: 1376), accessibilityType: true), 440)
+        for size in [CGSize(width: 874, height: 370), CGSize(width: 667, height: 355), CGSize(width: 568, height: 320)] {
+            let w = AuthPlaque.width(for: size)
+            XCTAssertLessThanOrEqual(w / AuthPlaque.aspect, size.height / 3 + 0.01, "a third of a landscape phone at most")
+            XCTAssertGreaterThan(w, 200)
+        }
+    }
+
+    /// The owner's geometry: the logo frame 0.80 of the width, the padding, the height, and
+    /// the vector letters where the old bitmap's stood (x 52...502, y 31...298 of 723 x 337).
+    func testPlaqueGeometry() {
+        let p = AuthPlaqueLayout(width: 440)
+        XCTAssertEqual(p.logo.width, 352, accuracy: 0.01)
+        XCTAssertEqual(p.logo.midX, 220, accuracy: 0.01)
+        XCTAssertEqual(p.logo.minY, 24.2, accuracy: 0.01)
+        XCTAssertEqual(p.logo.width / p.logo.height, 723.0 / 337.0, accuracy: 0.001)
+        XCTAssertEqual(p.height, 24.2 + 0.95 * p.logo.height + 33, accuracy: 0.01)
+        let k = p.logo.width / 723, s = 450 / (466.72 - 16) * k
+        XCTAssertEqual(p.lettering.minX + 8 * s, p.logo.minX + 52 * k, accuracy: 0.01)
+        XCTAssertEqual(p.lettering.minY + 8 * s, p.logo.minY + 31 * k, accuracy: 0.01)
+        XCTAssertEqual(p.lettering.minX + 458.72 * s, p.logo.minX + 502 * k, accuracy: 0.01)
+        XCTAssertTrue(p.lettering.contains(p.edition))
+        // it scales as a whole
+        let half = AuthPlaqueLayout(width: 220)
+        XCTAssertEqual(half.height, p.height / 2, accuracy: 0.01)
+        XCTAssertEqual(half.edition.maxX, p.edition.maxX / 2, accuracy: 0.01)
+    }
+
+    /// Every phrase, at every plaque width, stays inside the inner rule, off ONLINE EDITION
+    /// and not below 0.62 of its size (0.60 on the smallest plaques); a short one stands where the owner put it.
+    func testEveryPhraseFits() {
+        for width in stride(from: CGFloat(160), through: 440, by: 4) {
+            let p = AuthPlaqueLayout(width: width)
+            for text in SplashPhrases.all {
+                let fit = p.phrase { AuthPlaqueLayout.phraseInk(text, size: $0) }
+                XCTAssertTrue(p.clears(fit, ink: AuthPlaqueLayout.phraseInk(text, size: fit.fontSize)), "\(text) at \(width)")
+                XCTAssertGreaterThanOrEqual(fit.fontSize, p.logo.width * 0.058 * (width >= 280 ? 0.615 : 0.595), "\(text) at \(width)")
+                XCTAssertLessThanOrEqual(fit.center.x, p.logo.minX + p.logo.width * 0.80 + 0.01, "only shifts left")
+                XCTAssertEqual(fit.center.y, p.logo.minY + p.logo.height * 0.86, accuracy: 0.01)
+            }
+        }
+        // a first letter that hangs below the line is what comes nearest the rule
+        XCTAssertGreaterThan(AuthPlaqueLayout.phraseInk("you", size: 20).startDepth, AuthPlaqueLayout.phraseInk("i", size: 20).startDepth + 3)
+        let p = AuthPlaqueLayout(width: 440)
+        let short = p.phrase { AuthPlaqueLayout.phraseInk("out of boolats!", size: $0) }
+        XCTAssertEqual(short.fontSize, 352 * 0.058, accuracy: 0.01)
+        XCTAssertEqual(short.center.x, p.logo.minX + 352 * 0.80, accuracy: 0.01)
+    }
+
+    /// The fit refuses what it should: a phrase over ONLINE EDITION or past the rule.
+    func testPhraseClearance() {
+        let p = AuthPlaqueLayout(width: 440), size: CGFloat = 20
+        let ink = AuthPlaqueLayout.PhraseInk(length: 120, startDepth: 8)
+        let y = p.logo.minY + p.logo.height * 0.86
+        XCTAssertTrue(p.clears(.init(fontSize: size, center: CGPoint(x: 325, y: y)), ink: ink))
+        XCTAssertFalse(p.clears(.init(fontSize: size, center: CGPoint(x: 260, y: y)), ink: ink), "over ONLINE EDITION")
+        XCTAssertFalse(p.clears(.init(fontSize: size, center: CGPoint(x: 400, y: y)), ink: ink), "past the rule")
+        XCTAssertFalse(p.clears(.init(fontSize: size, center: CGPoint(x: 325, y: p.height - 20)), ink: ink), "below the rule")
+    }
+
+    /// The plaque's art: the vector lettering and the jokers' cut-out, in the boxes the layout
+    /// draws them in (a sharper cut-out may replace the file).
+    func testPlaqueAssets() throws {
+        let letters = try XCTUnwrap(UIImage(named: "logo-lettering"))
+        XCTAssertEqual(letters.size.width, 467, accuracy: 0.5)
+        XCTAssertEqual(letters.size.height, 283, accuracy: 0.5)
+        let jokers = try XCTUnwrap(UIImage(named: "logo-jokers"))
+        XCTAssertEqual(jokers.size.width / jokers.size.height, 281.0 / 337.0, accuracy: 0.01)
     }
 }

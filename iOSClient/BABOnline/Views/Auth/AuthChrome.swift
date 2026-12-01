@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The web's sign-in / register look (client/src/ui/screens/SignIn.js, Register.js;
 /// styles/screens.css "Sign in / register"), natively: the night card room behind
-/// (`AuthVignette`), the logo with its glow and the Minecraft-style phrase (`AuthLogo`),
+/// (`AuthVignette`), the logo on its cream plaque with the Minecraft-style phrase (`AuthLogo`),
 /// an elevated kit panel (`AuthCard`), labelled 16 pt fields (`AuthField`), 44 pt kit
 /// buttons (`AuthButtonStyle`) and the "New user?" rule (`AuthDivider`). The boot splash
 /// (SplashView) ends on the same vignette, so the hand-off to these screens only
@@ -10,7 +10,7 @@ import SwiftUI
 
 // MARK: - Phrases
 
-/// The phrases by the logo: the web's `SPLASH_PHRASES` (SignIn.js), in its order. Kept in
+/// The phrases on the logo's plaque: the web's `SPLASH_PHRASES` (SignIn.js), in its order. Kept in
 /// sync by `AuthSplashTests.testPhrasesMatchTheWeb`, which reads the web file from the checkout.
 enum SplashPhrases {
     static let all: [String] = [
@@ -71,39 +71,219 @@ struct AuthVignette: View {
 
 // MARK: - Logo
 
-/// The logo (Misc.xcassets `logo`, the web's assets/logo.png) with the web's glow, so its
-/// black lettering keeps an edge on the dark room. VoiceOver reads "BAB Online".
-struct AuthLogoImage: View {
+/// Where everything stands on the cream plaque, from its width alone, so it scales as a
+/// whole (owner 2026-12-01, "cream plaque"; the same proportions as the web's). The logo
+/// frame is the old assets/logo.png's 723 x 337, with the vector lettering and the
+/// hand-drawn jokers at their places in it.
+struct AuthPlaqueLayout: Equatable {
     let width: CGFloat
 
-    /// assets/logo.png is 723 x 337.
-    static let aspect: CGFloat = 723.0 / 337.0
+    /// The plaque is drawn in points at this width, its largest.
+    static let designWidth: CGFloat = 440
+    private static let logoPart: CGFloat = 0.80, padTop: CGFloat = 0.055, padBottom: CGFloat = 0.075
+    private static let logoSize = CGSize(width: 723, height: 337)
+    /// The lettering's asset and, in it, its glyph box's margin and the ONLINE EDITION line.
+    private static let letteringSize = CGSize(width: 467, height: 283)
+    private static let letteringMargin: CGFloat = 8
+    private static let editionInLettering = CGRect(x: 112, y: 206, width: 348, height: 54.5)
+    /// The lettering's glyph box in the logo frame: the old bitmap letters'.
+    private static let lettersX: CGFloat = 52, lettersY: CGFloat = 31, lettersWidth: CGFloat = 450
+    private static let letteringGlyphWidth: CGFloat = 466.72 - 16
 
-    var body: some View {
-        Image("logo")
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(Self.aspect, contentMode: .fit)
-            .frame(width: width)
-            .shadow(color: Theme.Auth.logoGlow, radius: 3)
-            .accessibilityLabel("BAB Online")
-            .accessibilityAddTraits(.isImage)
+    static let aspect: CGFloat = 1 / (padTop + logoPart * logoSize.height / logoSize.width * 0.95 + padBottom)
+
+    /// Points per design point.
+    var unit: CGFloat { width / Self.designWidth }
+    var height: CGFloat { width / Self.aspect }
+    var cornerRadius: CGFloat { 22 * unit }
+    var logo: CGRect {
+        let w = width * Self.logoPart
+        return CGRect(x: (width - w) / 2, y: width * Self.padTop, width: w, height: w * Self.logoSize.height / Self.logoSize.width)
+    }
+    private var letteringScale: CGFloat { Self.lettersWidth / Self.letteringGlyphWidth * logo.width / Self.logoSize.width }
+    var lettering: CGRect {
+        let k = logo.width / Self.logoSize.width, s = letteringScale
+        return CGRect(x: logo.minX + Self.lettersX * k - Self.letteringMargin * s,
+                      y: logo.minY + Self.lettersY * k - Self.letteringMargin * s,
+                      width: Self.letteringSize.width * s, height: Self.letteringSize.height * s)
+    }
+    /// The ONLINE EDITION line, which the phrase never covers.
+    var edition: CGRect {
+        let e = Self.editionInLettering, s = letteringScale
+        return CGRect(x: lettering.minX + e.minX * s, y: lettering.minY + e.minY * s, width: e.width * s, height: e.height * s)
+    }
+    /// The inside of the forest rule, with a little air.
+    var inner: CGRect { CGRect(x: 0, y: 0, width: width, height: height).insetBy(dx: 14.5 * unit, dy: 14.5 * unit) }
+
+    /// The phrase's font size and its centre.
+    struct Phrase: Equatable {
+        let fontSize: CGFloat, center: CGPoint
     }
 
-    /// The logo's width on a screen of `size`: about 70% of a phone's width (the web's 26 vw
-    /// is a desktop size), at most 340 pt (an iPad), and a short landscape height keeps it
-    /// to about a third of the screen so the form stays near.
-    static func width(for size: CGSize) -> CGFloat {
-        max(160, min(size.width * 0.72, 340, size.height * 0.62))
+    static let phraseDegrees: Double = -15
+    /// A long phrase shrinks to not less than this (about 0.62 at a phone's 360; the system font
+    /// sets small sizes wider, so a short page's small plaque takes the rest).
+    static let phraseMinScale: CGFloat = 0.60
+
+    /// A phrase set on one line: its width, and how far its first letter reaches below the
+    /// line box's middle (a "y" there is what comes nearest the rule).
+    struct PhraseInk: Equatable {
+        let length: CGFloat, startDepth: CGFloat
+    }
+
+    /// The phrase at 0.80 / 0.86 of the logo frame, 0.058 of its width; a long one shrinks
+    /// and shifts left until it stays inside the inner rule and clear of ONLINE EDITION.
+    /// `measure` gives its ink at a font size.
+    func phrase(measure: (CGFloat) -> PhraseInk) -> Phrase {
+        let nominal = CGPoint(x: logo.minX + logo.width * 0.80, y: logo.minY + logo.height * 0.86)
+        let full = logo.width * 0.058
+        var fit = Phrase(fontSize: full, center: nominal)
+        var scale: CGFloat = 1
+        while scale > Self.phraseMinScale - 0.005 {
+            let size = full * scale, ink = measure(size)
+            // it only shifts left, and only as far as its right end needs
+            let x = min(nominal.x, inner.maxX - Self.reach(ink, fontSize: size).right)
+            fit = Phrase(fontSize: size, center: CGPoint(x: x, y: nominal.y))
+            if clears(fit, ink: ink) { break }
+            scale -= 0.01
+        }
+        return fit
+    }
+
+    /// Whether the phrase stays inside the inner rule and off ONLINE EDITION.
+    func clears(_ phrase: Phrase, ink: PhraseInk) -> Bool {
+        let c = phrase.center, r = Self.reach(ink, fontSize: phrase.fontSize)
+        guard c.x - r.left >= inner.minX, c.x + r.right <= inner.maxX + 0.01,
+              c.y - r.up >= inner.minY, c.y + r.down <= inner.maxY else { return false }
+        // in the phrase's own axes: ONLINE EDITION is above its line, or before its start
+        let a = Self.angle
+        func along(_ p: CGPoint) -> CGFloat { (p.x - c.x) * cos(a) - (p.y - c.y) * sin(a) }
+        func above(_ p: CGPoint) -> CGFloat { -(p.x - c.x) * sin(a) - (p.y - c.y) * cos(a) }
+        let gap = 1.5 * unit
+        return above(CGPoint(x: edition.maxX, y: edition.maxY)) >= Self.inkUp * phrase.fontSize + gap
+            || along(CGPoint(x: edition.maxX, y: edition.minY)) <= -ink.length / 2 - gap
+    }
+
+    private static let angle = CGFloat(-phraseDegrees * .pi / 180)
+    /// The letters' reach above and below the line box's middle, per point of font size.
+    private static let inkUp: CGFloat = 0.40, inkDown: CGFloat = 0.57
+
+    /// How far a phrase reaches from its centre, turned.
+    private static func reach(_ ink: PhraseInk, fontSize: CGFloat) -> (left: CGFloat, right: CGFloat, up: CGFloat, down: CGFloat) {
+        let half = ink.length / 2, up = inkUp * fontSize, down = inkDown * fontSize
+        return (half * cos(angle) + up * sin(angle), half * cos(angle) + down * sin(angle),
+                half * sin(angle) + up * cos(angle), half * sin(angle) + ink.startDepth * cos(angle))
+    }
+
+    /// The phrase's font (bold italic, the system's), one for measuring and drawing.
+    static func phraseFont(size: CGFloat) -> CTFont {
+        let bold = PlatformFont.systemFont(ofSize: size, weight: .bold) as CTFont
+        return CTFontCreateCopyWithSymbolicTraits(bold, size, nil, .traitItalic, .traitItalic) ?? bold
+    }
+
+    static func phraseInk(_ text: String, size: CGFloat) -> PhraseInk {
+        let font = phraseFont(size: size)
+        func line(_ s: String) -> CTLine {
+            CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+            ]))
+        }
+        let middle = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
+        let first = CTLineGetBoundsWithOptions(line(String(text.prefix(1))), .useGlyphPathBounds)
+        return PhraseInk(length: CGFloat(CTLineGetTypographicBounds(line(text), nil, nil, nil)), startDepth: middle - first.minY)
     }
 }
 
-/// The logo with the phrase, which plays in once (none under Reduce Motion), as the web's
+/// The logo on its cream plaque: the vector lettering (Misc.xcassets `logo-lettering`) and
+/// the two jokers a relative of the owner drew (`logo-jokers`: assets/logo.png's, never
+/// redrawn), inside a gold and a forest rule with a faint suit in each corner.
+struct AuthPlaque: View {
+    let width: CGFloat
+
+    static let aspect = AuthPlaqueLayout.aspect
+
+    var body: some View {
+        let layout = AuthPlaqueLayout(width: width), u = layout.unit
+        let shape = RoundedRectangle(cornerRadius: layout.cornerRadius, style: .circular)
+        ZStack(alignment: .topLeading) {
+            shape.fill(Theme.Auth.plaqueMid)
+                .shadow(color: Theme.Auth.plaqueShadow, radius: 17 * u, y: 14 * u)
+            AuthPlaqueSheen(size: CGSize(width: width, height: layout.height)).clipShape(shape)
+            RoundedRectangle(cornerRadius: 15 * u, style: .circular)
+                .strokeBorder(Theme.Auth.plaqueGold, lineWidth: max(0.75, 1.5 * u))
+                .padding(8 * u)
+            RoundedRectangle(cornerRadius: 12 * u, style: .circular)
+                .strokeBorder(Theme.Auth.plaqueForest, lineWidth: max(0.5, u))
+                .padding(12 * u)
+            suit("\u{2660}", .topLeading)
+            suit("\u{2665}", .topTrailing)
+            suit("\u{2666}", .bottomLeading)
+            suit("\u{2663}", .bottomTrailing)
+            ZStack(alignment: .topLeading) {
+                // the cut-out is the logo frame's right side at its full height, whatever its resolution
+                Image("logo-jokers")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: layout.logo.width, height: layout.logo.height, alignment: .trailing)
+                    .offset(x: layout.logo.minX, y: layout.logo.minY)
+                Image("logo-lettering")
+                    .resizable()
+                    .frame(width: layout.lettering.width, height: layout.lettering.height)
+                    .offset(x: layout.lettering.minX, y: layout.lettering.minY)
+            }
+            .frame(width: width, height: layout.height, alignment: .topLeading)
+            .compositingGroup()  // one shadow for the drawing, none of the letters on the cards
+            .shadow(color: Theme.Auth.plaqueInkShadow, radius: 1.5 * u, y: 2 * u)
+        }
+        .frame(width: width, height: layout.height)
+        .contentShape(.accessibility, shape)  // the plaque's edge, not its gradient's
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("BAB Online")
+        .accessibilityAddTraits(.isImage)
+    }
+
+    private func suit(_ glyph: String, _ corner: Alignment) -> some View {
+        Text(glyph + "\u{FE0E}")  // as text, never the emoji form
+            .font(.custom("Georgia", fixedSize: width * 0.036))
+            .foregroundStyle(Theme.Auth.plaqueSuit)
+            .padding(.horizontal, width * 0.052)
+            .padding(.vertical, width * 0.052 * 0.8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
+    }
+
+    /// The plaque's width on a page of `size` (no keyboard): the sign-in card's, at most 440,
+    /// and at most a third of a short page's height, so the form stays near.
+    static func width(for size: CGSize, accessibilityType: Bool = false) -> CGFloat {
+        let card = min(size.width - AuthMetrics.pageMargin * 2, AuthMetrics.cardMaxWidth(accessibilityType: accessibilityType))
+        return max(160, min(card, AuthPlaqueLayout.designWidth, size.height / 3 * aspect))
+    }
+}
+
+/// The plaque's cream: radial-gradient(ellipse 60% 110% at 50% 50%, ...).
+private struct AuthPlaqueSheen: View {
+    let size: CGSize
+
+    var body: some View {
+        // a unit circle gradient stretched to the CSS ellipse's radii
+        let rx = size.width * 0.6, ry = size.height * 1.1
+        RadialGradient(stops: Theme.Auth.plaqueStops, center: .center, startRadius: 0, endRadius: rx)
+            .frame(width: rx * 2, height: rx * 2)
+            .scaleEffect(x: 1, y: ry / rx)
+            .frame(width: size.width, height: size.height)
+    }
+}
+
+enum AuthMetrics {
+    static let pageMargin: CGFloat = Theme.Space.s4
+    /// The auth card: 360 pt, wider at accessibility type sizes, so the fields keep their words.
+    static func cardMaxWidth(accessibilityType: Bool) -> CGFloat { accessibilityType ? 520 : 360 }
+}
+
+/// The plaque with the phrase, which plays in once (none under Reduce Motion), as the web's
 /// `.auth-logo-wrap` + `.auth-splash`. The phrase is decorative (hidden from VoiceOver).
 struct AuthLogo: View {
     let width: CGFloat
-    /// The screen's width, so a long phrase is kept on screen.
-    let screenWidth: CGFloat
     var phrase: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// True while the boot splash stands over this screen (ContentView): the phrase waits
@@ -112,7 +292,7 @@ struct AuthLogo: View {
     @State private var phraseIn = false
 
     var body: some View {
-        AuthLogoImage(width: width)
+        AuthPlaque(width: width)
             .accessibilityIdentifier("auth.logo")
             .overlay(alignment: .topLeading) {
                 if let phrase { phraseView(phrase) }
@@ -129,26 +309,20 @@ struct AuthLogo: View {
     }
 
     private func phraseView(_ text: String) -> some View {
-        let height = width / AuthLogoImage.aspect
-        // centred under the jokers' corner, rotated -15 degrees as the web's; never wider
-        // than the room to the screen's edges (a long phrase shrinks, it is never cut)
-        let cx = width * 0.78, cy = height * 0.84
-        let logoLeft = (screenWidth - width) / 2
-        let room = min(logoLeft + cx, screenWidth - logoLeft - cx) - Theme.Space.s3
-        let maxWidth = max(80, room * 2 / 0.97)
-        let size = max(Theme.TypeScale.sm - 1, width * 0.054)
+        let layout = AuthPlaqueLayout(width: width)
+        let fit = layout.phrase { AuthPlaqueLayout.phraseInk(text, size: $0) }
         return Text(text)
-            .font(.system(size: size, weight: Theme.Weight.bold).italic())
+            .font(Font(AuthPlaqueLayout.phraseFont(size: fit.fontSize)))
             .foregroundStyle(Theme.Auth.phrase)
-            .shadow(color: Theme.Auth.phraseShadow, radius: 2, y: 2)
+            .shadow(color: Theme.Auth.phraseHalo, radius: 0, y: layout.unit)
+            .shadow(color: Theme.Auth.phraseHalo, radius: 2 * layout.unit)
             .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .frame(width: maxWidth)
-            .rotationEffect(.degrees(-15))
+            .fixedSize()
+            .rotationEffect(.degrees(AuthPlaqueLayout.phraseDegrees))
             .scaleEffect(phraseIn || reduceMotion ? 1 : 0.85)
             .opacity(phraseIn || reduceMotion ? 1 : 0)
-            .position(x: cx, y: cy)
-            .frame(width: width, height: height, alignment: .topLeading)
+            .position(fit.center)
+            .frame(width: width, height: layout.height, alignment: .topLeading)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
             .onAppear { if !splashShowing { playPhrase() } }
@@ -211,7 +385,7 @@ struct AuthCard<Content: View>: View {
     var body: some View {
         VStack(spacing: Theme.Space.s3) { content }
             .padding(Theme.Space.s6)
-            .frame(maxWidth: typeSize.isAccessibilitySize ? 520 : 360)
+            .frame(maxWidth: AuthMetrics.cardMaxWidth(accessibilityType: typeSize.isAccessibilitySize))
             .background {
                 RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(Theme.Auth.cardFill)
@@ -379,6 +553,9 @@ struct AuthDivider: View {
 struct AuthScreen<Card: View>: View {
     var phrase: String?
     @ViewBuilder let card: Card
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The page without the keyboard, so typing never resizes the plaque.
+    @State private var page: CGSize?
 
     var body: some View {
         ZStack {
@@ -387,18 +564,26 @@ struct AuthScreen<Card: View>: View {
                 ScrollView {
                     VStack(spacing: Theme.Space.s4) {
                         Spacer(minLength: Theme.Space.s4)
-                        AuthLogo(width: AuthLogoImage.width(for: g.size), screenWidth: g.size.width, phrase: phrase)
-                            .padding(.bottom, phrase == nil ? 0 : Theme.Space.s3)  // the phrase hangs under the logo
+                        AuthLogo(width: AuthPlaque.width(for: page ?? g.size, accessibilityType: typeSize.isAccessibilitySize),
+                                 phrase: phrase)
                         // its ideal height: the page grows and scrolls rather than squeezing a line
                         card.fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: Theme.Space.s4)
                     }
-                    .padding(.horizontal, Theme.Space.s4)
+                    .padding(.horizontal, AuthMetrics.pageMargin)
                     .frame(maxWidth: .infinity, minHeight: g.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
             }
+        }
+        .background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { page = g.size }
+                    .onChange(of: g.size) { _, size in page = size }
+            }
+            .ignoresSafeArea(.keyboard)
         }
     }
 }
