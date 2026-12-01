@@ -1294,7 +1294,7 @@ describe('upgrade gate', () => {
         return { gate, log, handlers };
     };
 
-    test('a gated iOS 1.2.6 (40) socket (MIN_IOS_BUILD 41) gets the update toast with the main push and the Account sheet refusals', () => {
+    test('a gated iOS 1.2.6 (40) socket gets the update toast with the main push and the Account sheet refusals', () => {
         const { gate, log, handlers } = gated(40);
         jest.advanceTimersByTime(2100);
         expect(events(log, 'serverError').map((l) => l.data)).toEqual([{ code: 'rejected', message: gate.UPDATE_MESSAGE_SIGNED_OUT, handler: null }]);
@@ -1306,12 +1306,19 @@ describe('upgrade gate', () => {
         handlers.get('disconnect')();
     });
 
-    test('a gated build 41 (BAB_MIN_IOS_BUILD 42) gets updateRequired with the main push, never the toast', () => {
-        const { gate, log, handlers } = gated(41, 42);
+    test.each([[57, undefined, 'MIN_IOS_BUILD 58'], [58, 59, 'BAB_MIN_IOS_BUILD 59']])('a gated build %i (minBuild %p: %s) gets updateRequired with the main push and the Account sheet refusals, never the toast', (build, minBuild) => {
+        const { gate, log, handlers } = gated(build, minBuild);
         jest.advanceTimersByTime(2100);
         const update = events(log, 'updateRequired');
         expect(update).toHaveLength(1);
         expect(update[0].data).toEqual({ message: gate.UPDATE_MESSAGE_SIGNED_OUT, url: gate.APP_STORE_URL });
+        // and its voice ends with it (contract-checked: a real assignment's shape)
+        expect(events(log, 'tournamentGameAssignment').map((l) => l.data))
+            .toEqual([{ gameId: gate.VOICE_END_ID, tournamentId: gate.VOICE_END_ID, roundNumber: 1 }]);
+        handlers.get('deleteAccount')({ password: 'pw' });
+        handlers.get('changePassword')({});
+        expect(events(log, 'deleteAccountResponse').map((l) => l.data)).toEqual([{ success: false, message: gate.UPDATE_MESSAGE_SIGNED_OUT }]);
+        expect(events(log, 'changePasswordResponse').map((l) => l.data)).toEqual([{ success: false, message: gate.UPDATE_MESSAGE_SIGNED_OUT }]);
         expect(events(log, 'serverError')).toEqual([]);
         handlers.get('disconnect')();
     });
