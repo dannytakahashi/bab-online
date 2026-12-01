@@ -3,6 +3,7 @@ package com.babonline.android.voice
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
@@ -26,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAudioManager
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -34,6 +36,7 @@ import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpSender
+import java.time.Duration
 
 /**
  * The real [VoiceChatManager] and [AndroidAudioRouter], without native WebRTC: Robolectric instruments org.webrtc, so
@@ -85,9 +88,9 @@ class VoiceChatManagerTest {
             callBo()
         }
 
-        fun home() {
+        fun home(ms: Long = 5_000) {
             voice.onBackgroundChanged(true)
-            advance(100)
+            advance(ms)
         }
 
         fun back() {
@@ -112,7 +115,17 @@ class VoiceChatManagerTest {
             callBo()
         }
 
+        /** Players right now, next to voice itself; isMusicActive counts all of these. */
+        fun playing(vararg usages: Int) {
+            shadowAudio.setActivePlaybackConfigurationsFor(
+                (usages.toList() + AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .map { AudioAttributes.Builder().setUsage(it).build() },
+            )
+            shadowAudio.setIsMusicActive(usages.isNotEmpty())
+        }
+
         fun advance(ms: Long) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
             scope.advanceTimeBy(ms)
             scope.runCurrent()
         }
@@ -169,10 +182,16 @@ class VoiceChatManagerTest {
     fun returningToACallWithNoMusicTakesFocusAgain() = runTest {
         val h = Harness(this)
         h.openTable()
-        h.home()
+        h.home(500)
         h.back()
         assertFalse(h.silenced)
         assertTrue(h.inCall)
+
+        // A quick return invents no paused music
+        h.home()
+        h.shadowAudio.setIsMusicActive(true)
+        h.back()
+        assertTrue(h.silenced)
     }
 
     @Test
@@ -201,6 +220,104 @@ class VoiceChatManagerTest {
         h.shadowAudio.setIsMusicActive(true)
         h.back()
         assertTrue("music started while away wins", h.silenced)
+    }
+
+    @Test
+    fun claimingAgainBeforeThePausedMusicResumesDoesNotForgetIt() = runTest {
+        val h = Harness(this)
+        h.shadowAudio.setIsMusicActive(true)
+        h.openTable()
+        h.shadowAudio.setIsMusicActive(false)
+
+        // A quick Home and return
+        h.home(500)
+        h.back()
+        h.home()
+        h.shadowAudio.setIsMusicActive(true)
+        h.back()
+        assertFalse(h.silenced)
+        h.shadowAudio.setIsMusicActive(false)
+
+        // The only other player's call is rebuilt
+        h.voice.onVoicePeerLeft("b-bo")
+        h.advance(200)
+        assertFalse(h.inCall)
+        h.voice.sfuPeerConnectionOpened()
+        assertTrue(h.inCall)
+        h.home()
+        h.shadowAudio.setIsMusicActive(true)
+        h.back()
+        assertFalse(h.silenced)
+    }
+
+    @Test
+    fun aRestoreKeepsThatVoicePausedTheMusic() = runTest {
+        val h = Harness(this)
+        h.shadowAudio.setIsMusicActive(true)
+        h.openTable()
+        h.shadowAudio.setIsMusicActive(false)
+        h.voice.shutdown()
+        h.voice.setWanted(false, false)
+        h.voice.ensureStarted()
+        h.advance(4_100)
+        assertTrue(h.running)
+
+        // Away before the new call opens
+        h.home()
+        h.shadowAudio.setIsMusicActive(true)
+        h.back()
+        assertFalse(h.silenced)
+    }
+
+    @Test
+    fun musicStartedAwayWinsOverARestoreThatRanAway() = runTest {
+        val h = Harness(this)
+        h.openTable()
+        h.home()
+        h.shadowAudio.setIsMusicActive(true)
+        h.respectate()
+        h.back()
+        assertTrue(h.silenced)
+        assertFalse(h.inCall)
+
+        // Leaving while away ends that: the next room starts as usual
+        h.voice.resumeAudioFocus()
+        h.home()
+        h.store.setScreen(AppScreen.MAIN_ROOM)
+        h.voice.shutdown()
+        h.store.setScreen(AppScreen.GAME_LOBBY)
+        h.voice.setWanted(true, false)
+        h.back()
+        assertFalse(h.silenced)
+    }
+
+    @Test
+    fun tableSoundsAreNotMusic() = runTest {
+        val h = Harness(this)
+        h.playing(AudioAttributes.USAGE_GAME)
+        h.openTable()
+        h.playing()
+        h.home()
+        h.playing(AudioAttributes.USAGE_MEDIA)
+        h.back()
+        assertTrue("music started while away wins", h.silenced)
+        h.voice.resumeAudioFocus()
+        assertFalse(h.silenced)
+
+        // Nor does a table sound already playing on the return count, once the music is off
+        h.playing()
+        h.home()
+        h.back()
+        h.home()
+        h.playing(AudioAttributes.USAGE_GAME)
+        h.back()
+        assertFalse(h.silenced)
+
+        // Music under a table sound is still music
+        h.home()
+        h.playing(AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
+        h.back()
+        assertTrue(h.silenced)
     }
 
     @Test
@@ -243,6 +360,18 @@ class VoiceChatManagerTest {
         h.respectate()
         assertFalse(h.silenced)
         assertTrue(h.inCall)
+    }
+
+    @Test
+    fun aLobbysTemporaryShutdownKeepsTheMusicTheUserChose() = runTest {
+        for (screen in listOf(AppScreen.GAME_LOBBY, AppScreen.TOURNAMENT_LOBBY)) {
+            val h = Harness(this)
+            h.openTable()
+            h.loseFocus()
+            h.store.setScreen(screen)
+            h.respectate()
+            assertTrue("$screen", h.silenced)
+        }
     }
 
     @Test
@@ -346,6 +475,27 @@ class VoiceChatManagerTest {
         h.advance(29_000)
         assertTrue(h.running)
         h.advance(2_000)
+        assertFalse(h.running)
+    }
+
+    @Test
+    fun anEmptyPeerListLeavesTheAloneGraceRunning() = runTest {
+        val h = Harness(this)
+        h.store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+        h.voice.ensureStarted()
+        h.advance(4_100)
+        h.voice.onVoicePeerList(emptyList(), isTournamentLobby = true)
+        h.advance(31_000)
+        assertFalse(h.running)
+    }
+
+    @Test
+    fun aTablesPeerListDoesNotStartVoiceOnItsOwn() = runTest {
+        val h = Harness(this)
+        h.store.setScreen(AppScreen.GAME)
+        h.voice.setWanted(true, false)
+        h.voice.onVoicePeerList(listOf("b-bo" to "bo"))
+        h.advance(4_100)
         assertFalse(h.running)
     }
 

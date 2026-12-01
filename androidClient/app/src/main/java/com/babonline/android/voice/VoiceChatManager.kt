@@ -479,7 +479,7 @@ class VoiceChatManager(
             }
         }
         // Someone is here: cancels the grace a tournamentVoiceStatus or a lone stretch before a reconnect has armed.
-        if (isTournamentLobby && peers.isNotEmpty() && wanted) updateCompany(true)
+        if (isTournamentLobby && peers.isNotEmpty()) updateCompany(true)
         publishUi()
     }
 
@@ -1178,7 +1178,6 @@ class VoiceChatManager(
 
     override fun shutdown() {
         wanted = false
-        hadActiveCallAtBackground = false
         // A microphone prompt still open belongs to the voice that just ended: its answer must not unmute anything
         // later, and the mic must work if no answer ever comes.
         micRequestInFlight = false
@@ -1199,7 +1198,11 @@ class VoiceChatManager(
         // the restored voice must not stop the music the player chose, and leaving shuts down again on its screen.
         val leaving = store.connection.value.updateRequired != null || store.screen.value !in ROOM_SCREENS
         releaseAudioFocus(resetPermanentLoss = leaving)
-        if (leaving) audioRouter.forgetPausedMusic()
+        if (leaving) {
+            // A restore can also run while away: music started there must still win on return.
+            hadActiveCallAtBackground = false
+            audioRouter.forgetPausedMusic()
+        }
         store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null, tournamentSfuNotice = null) }
     }
 

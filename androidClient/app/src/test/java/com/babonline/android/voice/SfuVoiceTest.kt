@@ -613,6 +613,17 @@ class SfuVoiceTest {
         assertEquals("slow session retry fired after 5s", 6, h1.server.count("sfuSession"))
         assertEquals(setOf("ann"), h1.sfu.pulledUsernames())
 
+        // Only PeerConnection failures hold back a room event: after a busy server the next one tries at once
+        val busy = Harness(this)
+        busy.server.script("sfuSession", *Array(5) { FakeSfuServer.Scripted.Error("busy", retryable = true) })
+        busy.sfu.applyRoster(busy.roster(busy.publishers("ann")))
+        busy.advance(7_600)
+        assertEquals(5, busy.server.count("sfuSession"))
+        busy.server.publishers["pub-bo"] = "bo"
+        busy.sfu.applyMember(busy.memberEvent("published", busy.member("bo", "pub-bo"), rev = 2))
+        busy.settle()
+        assertEquals(6, busy.server.count("sfuSession"))
+
         // 2. r6-sfu-dead-session: null PeerConnection drops held sessionId and retries cleanly after 5s
         val h2 = Harness(this)
         h2.factory.returnNullOnNextCreate = true
