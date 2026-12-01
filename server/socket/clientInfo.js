@@ -10,7 +10,7 @@
  * (both iOS App Store builds, 1.0.0 and 1.1.0, and web bundles cached before
  * this change) get exactly the legacy payload shapes. The iOS build number
  * comes from the handshake User-Agent instead (upgradeGate.js,
- * socket.data.appBuild). The last hello wins: one without
+ * socket.data.appBuild; the Android app's versionCode is socket.data.androidBuild). The last hello wins: one without
  * 'avatarUrl' downgrades the socket again. Unknown caps are dropped.
  *
  * Over its rate limit (rateLimiter.limits.clientHello) a hello is dropped

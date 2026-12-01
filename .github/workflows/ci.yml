@@ -268,10 +268,82 @@ jobs:
           docker logs boot-check || true
           docker rm -f boot-check || true
 
+  # The Android app (androidClient/): unit tests, lint, the debug and release
+  # builds (no keystore here: the release APK is left unsigned). No job-level
+  # `if`: `test` below fails on a skipped job, so the gate step decides and
+  # every later step is off when neither androidClient/, contract/ (the Kotlin
+  # tests read it), this file nor the gate script changed, or androidClient/
+  # does not exist. `!= 'false'`: no answer means run
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      # 2: the gate needs a pull request's merge commit and its first parent
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Anything for Android?
+        id: gate
+        run: scripts/ci-android-gate.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Before anything runs ./gradlew: the jar is an official Gradle one
+      - name: Validate the Gradle wrapper
+        if: steps.gate.outputs.run != 'false'
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Setup Java
+        if: steps.gate.outputs.run != 'false'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            androidClient/**/*.gradle.kts
+            androidClient/gradle.properties
+            androidClient/gradle/libs.versions.toml
+            androidClient/gradle/wrapper/gradle-wrapper.properties
+
+      # The runner image has an SDK; these are compileSdk 36 and AGP 8.9's
+      # default build tools, whatever the image of the day carries
+      - name: Android SDK packages
+        if: steps.gate.outputs.run != 'false'
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes 2>/dev/null | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install 'platforms;android-36' 'build-tools;35.0.0' < /dev/null
+
+      # --no-build-cache: the tests read contract/ without declaring it as an
+      # input, so a cached test result would hide a contract change
+      - name: Unit tests, lint, debug and release builds
+        if: steps.gate.outputs.run != 'false'
+        working-directory: androidClient
+        run: >-
+          ../scripts/ci-android-build.sh --no-daemon --no-build-cache --console=plain
+          testDebugUnitTest assembleDebug lintVitalRelease assembleRelease
+
+      - name: Upload the test and lint reports
+        if: failure() && steps.gate.outputs.run != 'false'
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-reports
+          path: |
+            androidClient/app/build/reports
+            androidClient/app/build/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   # One stable check name for the whole run: passes only when every job did
   test:
     runs-on: ubuntu-latest
-    needs: [checks, jest-coverage, jest-live-write, race, build]
+    needs: [checks, jest-coverage, jest-live-write, race, build, android]
     if: always()
     steps:
       - name: Every CI job passed

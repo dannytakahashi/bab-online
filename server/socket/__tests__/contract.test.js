@@ -1322,6 +1322,34 @@ describe('upgrade gate', () => {
         expect(events(log, 'serverError')).toEqual([]);
         handlers.get('disconnect')();
     });
+
+    test('a gated Android app (BAB_MIN_ANDROID_BUILD) gets the android form of updateRequired and the Account refusals', () => {
+        const gate = require('../upgradeGate');
+        const { makeSocket } = require('../../testUtils/gameDriver');
+        const log = [];
+        const socket = makeSocket('gated-android', log);
+        socket.handshake = { headers: { 'user-agent': `BABOnlineAndroid/1.0.0 (build ${gate.MIN_ANDROID_BUILD + 1})` } };
+        const handlers = new Map();
+        socket.on = (ev, fn) => handlers.set(ev, fn);
+        const prev = process.env.BAB_MIN_ANDROID_BUILD;
+        try {
+            delete process.env.BAB_MIN_ANDROID_BUILD;
+            expect(gate.gate(socket)).toBe(false);
+            process.env.BAB_MIN_ANDROID_BUILD = String(gate.MIN_ANDROID_BUILD + 2);
+            expect(gate.gate(socket)).toBe(true);
+        } finally {
+            if (prev === undefined) delete process.env.BAB_MIN_ANDROID_BUILD; else process.env.BAB_MIN_ANDROID_BUILD = prev;
+        }
+        jest.advanceTimersByTime(2100);
+        expect(events(log, 'updateRequired').map((l) => l.data)).toEqual([{ message: gate.ANDROID_UPDATE_MESSAGE_SIGNED_OUT, url: gate.PLAY_STORE_URL }]);
+        expect(events(log, 'tournamentGameAssignment')).toEqual([]); // iOS only
+        handlers.get('deleteAccount')({ password: 'pw' });
+        handlers.get('changePassword')({});
+        expect(events(log, 'deleteAccountResponse').map((l) => l.data)).toEqual([{ success: false, message: gate.ANDROID_UPDATE_MESSAGE_SIGNED_OUT }]);
+        expect(events(log, 'changePasswordResponse').map((l) => l.data)).toEqual([{ success: false, message: gate.ANDROID_UPDATE_MESSAGE_SIGNED_OUT }]);
+        expect(events(log, 'serverError')).toEqual([]);
+        handlers.get('disconnect')();
+    });
 });
 
 // ==================== coverage ====================

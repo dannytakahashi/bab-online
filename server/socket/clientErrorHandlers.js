@@ -157,9 +157,11 @@ function clientError(socket, io, data, now = Date.now()) {
         where: report.where ? scrub(report.where) : undefined,
         build: report.build ? scrub(report.build) : undefined,
         page: report.page || undefined,
-        client: client?.client ?? (socket.data?.appBuild != null ? 'ios' : null),
+        client: client?.client ?? (socket.data?.appBuild != null ? 'ios' : socket.data?.androidBuild != null ? 'android' : null),
         version: client?.version ?? null,
+        // the User-Agent's build: iOS in appBuild, Android in androidBuild
         appBuild: socket.data?.appBuild ?? null,
+        androidBuild: socket.data?.androidBuild ?? undefined,
         username,
         socketId: socket.id
     });
