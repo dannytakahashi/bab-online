@@ -2406,7 +2406,7 @@ class SocketService(
                     }
                     ReduceResult(current.copy(log = nextLog.takeLast(500)))
                 } else if (hint.kind == "tip") {
-                    ReduceResult(current.copy(activeTip = hint))
+                    TableReducer.onTutorialTip(current, hint)
                 } else if (hint.kind == "bid" || hint.kind == "card") {
                     val updatedAssistState = if (hint.watchedPosition == null) {
                         current.assistState.copy(

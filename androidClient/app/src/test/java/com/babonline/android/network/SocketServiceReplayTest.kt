@@ -996,6 +996,19 @@ class SocketServiceReplayTest {
         assertNull("T.welcome must not populate activeTip card", h.store.table.value.activeTip)
         assertTrue(h.store.table.value.log.any { it.message.contains("graduation cap") })
 
+        h.latestSocket.fire(
+            SocketEvents.Server.GAME_START,
+            JSONObject()
+                .put("seq", 1)
+                .put("gameId", "g-tip")
+                .put("position", 1)
+                .put("dealer", 1)
+                .put("currentHand", 1)
+                .put("trump", JSONObject().put("suit", "spades").put("rank", "A"))
+                .put("hand", JSONArray().put(JSONObject().put("suit", "hearts").put("rank", "K"))),
+        )
+        runCurrent()
+
         // Regular tip shows, then assistState(tutorial=false) clears it (`gap-parity-3`)
         h.latestSocket.fire(
             SocketEvents.Server.ASSIST_HINT,
@@ -1008,6 +1021,7 @@ class SocketServiceReplayTest {
         )
         runCurrent()
         assertNotNull(h.store.table.value.activeTip)
+        assertTrue("a tip is in the log too", h.store.table.value.log.any { it.type == "hint" && it.message.contains("Spades are trump.") })
 
         h.latestSocket.fire(
             SocketEvents.Server.ASSIST_STATE,
