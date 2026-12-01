@@ -428,7 +428,11 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS, ...SCREEN_BUILDS])('a %s socket',
         // the app restores its session on connect: later pushes keep "stay signed in"
         w.handlers.get('restoreSession')({ username: 'Alan', sessionToken: ALAN_TOKEN });
         jest.advanceTimersByTime(1700);
-        expect(at()).toEqual(['signInResponse', 'signInResponse', 'signInResponse', 'mainRoomJoined', ...(NOTICE ? [NOTICE] : [])]);
+        expect(at()).toEqual(['signInResponse', 'signInResponse', 'signInResponse', 'mainRoomJoined', ...(NOTICE ? [NOTICE] : []),
+            // the update screen covers the mute and Leave: a 41+ app's calls end with it
+            ...(KIND === 'screen' ? ['tournamentGameAssignment'] : [])]);
+        expect(w.emits('tournamentGameAssignment').map((l) => l.data)).toEqual(KIND === 'screen'
+            ? [{ gameId: 'updateRequired', tournamentId: 'updateRequired', roundNumber: 1 }] : []);
         expect(w.emits('mainRoomJoined')[0].data.recentMessages[0].message).toBe(MSG);
         // the update screen is build 41's (no handler before it): never sent to 1 to 40,
         // which get the toast instead; 41 and later never the toast
@@ -497,6 +501,8 @@ describe.each([...OLD_BUILDS, ...TOAST_BUILDS, ...SCREEN_BUILDS])('a %s socket',
             expect(w.emits(NOTICE)).toHaveLength(1 + Math.floor(repeats / gate.UPDATE_EVERY));
             expect(w.emits(NOTICE)[0].at).toBe(w.emits('mainRoomJoined')[0].at);
         }
+        // the voice end: once per socket, never to a build whose mute stays reachable
+        expect(w.emits('tournamentGameAssignment')).toHaveLength(KIND === 'screen' ? 1 : 0);
         w.handlers.get('disconnect')();
     });
 
@@ -611,6 +617,7 @@ describe.each(SCREEN_BUILDS.filter(([, , b]) => b >= 50))('a gated %s app rebuil
             jest.advanceTimersByTime(wait - 1);
             expect(w.emits('updateRequired').map((l) => l.data)).toEqual([{ message: MSG, url: gate.APP_STORE_URL }]);
             for (const ev of ['restoreSessionResponse', 'forceLogout', 'serverError', 'leftGame', 'leftLobby', 'tournamentLeft']) expect(w.emits(ev)).toEqual([]);
+            expect(w.emits('tournamentGameAssignment')).toHaveLength(1);
             expect(w.emits('signInResponse').every((l) => l.data.success === false)).toBe(true);
             w.handlers.get('disconnect')();
         }
@@ -950,15 +957,18 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD the constant + 5, the b
 
     // Everything a client can do to a gated socket, over more than two minutes: an
     // Android socket must get exactly what iOS 1.2.8 (57) gets, at the same
-    // moment, but for the store's text and link
-    test('the same handlers, replies and pushes as a gated iOS 1.2.8 (57), with the Google Play text and link', () => {
+    // moment, but for the store's text and link and the one voice end (which would
+    // move the Android app to an empty table: the upgradeGate.js header). 'early' taps
+    // in the first seconds and stays under the limit; 'late' taps only once the voice
+    // end has left the emit window (it takes a slot there) and goes over the limit
+    test.each(['early', 'late'])('%s taps: the same handlers, replies and pushes as a gated iOS 1.2.8 (57) but the voice end, with the Google Play text and link', (when) => {
         jest.useFakeTimers();
         const run = (w) => {
             const t0 = Date.now();
             const out = [];
             const flush = () => { out.push(...w.log.map((l) => ({ event: l.event, data: l.data, to: l.to === `self:${w.socket.id}`, at: l.at - t0 }))); w.log.length = 0; };
             const on = (ev, d) => w.handlers.get(ev)?.(d);
-            jest.advanceTimersByTime(400);
+            jest.advanceTimersByTime(when === 'early' ? 400 : 2000 + gate.EMIT_WINDOW_MS);
             on('signIn', { username: 'Alan', password: 'pw' });
             on('restoreSession', { username: 'Alan', sessionToken: ALAN_TOKEN });
             on('signUp', { username: 'Newbie', password: 'secret1' });
@@ -966,13 +976,15 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD the constant + 5, the b
             on('joinMainRoom');
             on('chatMessage', { message: '/leave' });
             on('chatMessage', { message: 'hi' });
-            jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
+            jest.advanceTimersByTime(when === 'early' ? 5000 : gate.EMIT_WINDOW_MS);
             on('draw', { num: 1 }); on('leaveLobby'); on('leaveTournament'); on('returnToTournament');
             on('deleteAccount', { password: 'pw' }); on('changePassword', {});
-            jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
-            for (const ev of gate.TOAST_REPLIES) on(ev, {});
-            for (let i = 0; i < 50; i++) on('playCard', {});
-            jest.advanceTimersByTime(2 * gate.EMIT_WINDOW_MS);
+            if (when === 'late') {
+                jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
+                for (const ev of gate.TOAST_REPLIES) on(ev, {});
+                for (let i = 0; i < 50; i++) on('playCard', {});
+                jest.advanceTimersByTime(2 * gate.EMIT_WINDOW_MS);
+            }
             const keys = [...w.handlers.keys()].sort();
             on('disconnect');
             jest.advanceTimersByTime(gate.EMIT_WINDOW_MS);
@@ -985,8 +997,12 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD the constant + 5, the b
         const asAndroid = (o) => JSON.parse(JSON.stringify(o).split(MSG).join(AND_MSG).split(MSG_OUT).join(AND_MSG_OUT).split(gate.APP_STORE_URL).join(PLAY_URL)
             .replace(/"timestamp":\d+/g, '"timestamp":0'));
         const norm = (o) => JSON.parse(JSON.stringify(o).replace(/"timestamp":\d+/g, '"timestamp":0'));
-        expect(norm(android.out)).toEqual(asAndroid(ios.out));
-        expect(android.out.length).toBeGreaterThan(50);
+        const voiceEnds = ios.out.filter((l) => l.event === 'tournamentGameAssignment');
+        expect(voiceEnds).toEqual([{ event: 'tournamentGameAssignment', to: true, at: gate.PUSH_DELAYS_MS[1],
+            data: { gameId: gate.VOICE_END_ID, tournamentId: gate.VOICE_END_ID, roundNumber: 1 } }]);
+        expect(norm(android.out)).toEqual(asAndroid(ios.out.filter((l) => !voiceEnds.includes(l))));
+        expect(android.out.length).toBeGreaterThan(when === 'early' ? 15 : 50);
+        if (when === 'early') expect(ios.out.length).toBeLessThan(gate.EMIT_LIMIT);
         expect(new Set(android.out.map((l) => l.event))).toEqual(new Set(['signInResponse', 'signUpResponse', 'mainRoomJoined', 'updateRequired',
             'leftGame', 'leftLobby', 'tournamentLeft', 'deleteAccountResponse', 'changePasswordResponse']));
         // nothing of the App Store on Android, nothing of Google Play on iOS
@@ -1006,8 +1022,12 @@ describe('Android: a gated socket (BAB_MIN_ANDROID_BUILD the constant + 5, the b
         const inWindow = () => w.log.filter((l) => Date.now() - l.at < gate.EMIT_WINDOW_MS).length;
         for (let s = 0; s < 180; s++) {
             jest.advanceTimersByTime(1000);
-            expect(inWindow()).toBeLessThanOrEqual(gate.EMIT_LIMIT - gate.REPLY_RESERVE + 1); // + the restore's reply
+            // one timed push less than an iOS 41+ (no voice end), + the restore's reply
+            expect(inWindow()).toBeLessThanOrEqual(gate.EMIT_LIMIT - gate.REPLY_RESERVE - 1 + 1);
         }
+        expect(w.emits('tournamentGameAssignment')).toEqual([]);
+        // none lost to the limit: three, then one every REPEAT_MS from 5 s to 182 s, and the restore's reply
+        expect(w.emits('signInResponse')).toHaveLength(gate.PUSH_DELAYS_MS.length + Math.floor((182000 - 5000) / gate.REPEAT_MS) + 1);
         expect(w.emits('updateRequired').slice(1).map((l) => l.data)).toEqual(Array.from({ length: 2 }, () => ({ message: AND_MSG, url: PLAY_URL })));
         w.handlers.get('disconnect')();
     });
