@@ -3,7 +3,8 @@
  * plan's 2.3), LIVE_PERSIST write, real games over persistHarness's liveDb:
  *   - gameEnd turns the game's doc into the ENDED tombstone (kind 'ended',
  *     ended.record = the gameRecords doc) BEFORE its stats start, and the
- *     tombstone goes only once that record's insert is acknowledged;
+ *     tombstone goes only once that record's insert is acknowledged (a
+ *     delete that fails is sent again on every heartbeat);
  *   - a tournament table's tombstone also waits for a tournament write
  *     that lists it in completedGames;
  *   - a kill between the record's fire and its insert leaves the
@@ -133,6 +134,27 @@ describe('gameEnd', () => {
         expect(plain(withoutId(records()[0]))).toEqual(plain({ ...tomb.ended.record, statsPending: undefined }));
         expect(kit.savedGame(db(), game.gameId)).toBeNull();
         expect(store.health().docsOwned).toBe(0);
+    }, 60000);
+
+    test.each([['fails', false], ['applies but loses its reply', true]])('a tombstone delete that %s is sent again on the next heartbeat until it is acknowledged', async (_what, lostReply) => {
+        const store = install();
+        await store.start({ io });
+        const { game } = await halsGame(store);
+        // Two goes fail (a Mongo blip outlasting one beat); the third lands
+        const deletes = () => db().faults.calls.filter((c) => c.collection === 'liveGames' && c.op === 'deleteOne');
+        db().faults.fail({ collections: 'liveGames', ops: 'deleteOne', times: 2, lostReply });
+        await playToEnd(game);
+        await h.flushStore(store);
+        for (let i = 0; i < 4; i++) {
+            await jest.advanceTimersByTimeAsync(liveStore.HEARTBEAT_MS);
+            await h.flushStore(store);
+        }
+        expect(records()).toHaveLength(1);
+        expect(deletes().map((c) => c.outcome)).toEqual([...Array(2).fill(lostReply ? 'lostReply' : 'failed'), 'ok']);
+        expect(kit.savedGame(db(), game.gameId)).toBeNull();
+        expect(store._tombstone(game.gameId)).toBeNull();
+        expect(store.health().docsOwned).toBe(0);
+        store.close();
     }, 60000);
 
     test('a game with no human owner (nothing to record): the tombstone goes at once', async () => {
