@@ -23,7 +23,7 @@ and the iOS app, checked against the real server in every test run.
 | `lib/validate.js` | Dependency-free validator for the JSON Schema subset used here (throws on any other keyword) |
 | `index.js` | `schema`, `validateS2C(event, data)`, `validateC2S`, `s2cNames()`, `c2sNames()` |
 | `fixtures/v2/` | Server-generated snapshot v2 fixtures (`npm run contract:fixtures`) |
-| `rules/legality-cases.json` | Hand-written card-rules case table (legal cards, trick winners, over-trumps) run by Jest, Vitest and XCTest against the three copies of the rules; not wire, not generated |
+| `rules/legality-cases.json` | Hand-written card-rules case table (legal cards, trick winners, over-trumps) run by Jest, Vitest, XCTest and (once `androidClient/` is in) Gradle against each copy of the rules; not wire, not generated |
 | `V1_REMOVALS.md` | The non-additive changes, to run after the new iOS build ships |
 
 ## The rule: additive only
@@ -55,7 +55,9 @@ as today:
 New events and new fields are fine: both clients read payloads by name (iOS
 casts `[String: Any]` keys one by one, web reads `data.x`), neither iterates
 top-level keys, and neither has an `onAny`. Keys in an event's `reserved`
-list must never be added (a shipped client would misread them).
+list must never be added (a shipped client would misread them). One kind of
+new event needs a Kotlin edit in the same PR: a numbered one (`seq: true`),
+see "The Android app".
 
 **Deliberate, visible changes to the App Store iOS build.** Two additive keys
 switch on read paths the shipped app already has, so its screen changes
@@ -88,7 +90,10 @@ builders), `transcripts.test.js` and `wireProjection.test.js` (legacy keys).
    `clientReads` with `#reads:key`). Add per variant; never merge variants.
 3. A new event also goes in `layout.json` for each platform, or in `exclude`
    with a reason.
-4. `npm run contract:gen`, then `npm test`.
+4. An event added to (or taken out of) `SEQ_EVENTS` in `src/s2c.js`: once
+   `androidClient/` is in the repo, the same change by hand in the Kotlin
+   `SocketEvents.SEQ_EVENTS` ("The Android app" below).
+5. `npm run contract:gen`, then `npm test`.
 
 Status values: `active`; `deprecated` (still emitted or handled, listed in
 V1_REMOVALS); `clientOnly` (clients listen, the server never sends it - the
@@ -96,6 +101,30 @@ guard fails if it does); `unsent` (handled, no client sends it). A c2s event
 going from `unsent` to `active` (a client starts sending what the server
 already handles) is additive: `additiveOnly.test.js` lets it pass every frozen
 baseline (2026-11-21: `watchHand`, frozen `unsent` in iOS 1.2.3 (29)).
+
+## The Android app
+
+CI's `android` job (`docs/claude/server-infra.md`, CI) runs the Kotlin unit
+tests on every change under `contract/` while `androidClient/` is in the repo,
+and no Jest or Vitest run shows these failures. A failure blocks the merge;
+one that reaches main blocks every deploy, server-only ones included (the job
+runs on each push until one is green). `contract/gen.js` writes no Kotlin, so
+fix it in the same PR:
+
+- **`seq: true` events**: the hand-written `SocketEvents.SEQ_EVENTS`
+  (`androidClient/app/src/main/java/com/babonline/android/contract/SocketEvents.kt`)
+  must equal the schema's set exactly (`ContractAlignmentTest`). A new event:
+  its constant in `SocketEvents.Server`, its entry in the set, and its entry
+  in `SocketService`'s `tableEvents` (no test checks this one, but an event
+  the app does not listen for never reaches its seq gate, so each one is a gap
+  and a requestSnapshot; a build already installed has that gap anyway, see
+  R1's unsequenced events). Any other new event or field needs nothing.
+- **Names the app uses** (`SocketEvents.Client` / `Server`) must stay in the
+  schema's `c2s` / `s2c`: a removal (V1_REMOVALS) takes the Kotlin constant
+  out first or with it.
+- **`fixtures/v2/`** must decode and reduce (`SnapshotV2FixturesTest`; unknown
+  keys are ignored) and **`rules/legality-cases.json`** must hold in the
+  Kotlin rules too (`LegalityCaseTableTest`), in their current format.
 
 ## The contract guard
 
@@ -134,7 +163,9 @@ that was one object may become named variants only when listed in
 payload) and why every frozen build reads the new forms (today:
 `gameLogEntry`, 2026-11-18: its `room` variant is the old sequenced line,
 `private` the unsequenced /help line; every shipped iOS build decodes
-`seq` as optional and applies a seq-less event at once). A baseline `$def` is
+`seq` as optional and applies a seq-less event at once; `updateRequired`,
+2026-12-01: `ios` is the old payload, `android` the Google Play form only a
+gated Android socket gets). A baseline `$def` is
 held the same way as a payload, recursively: it may gain optional
 properties (e.g. `tournamentChatLine.system` / `.type`, the tournament
 server notice), never lose, retype or un-require one.
@@ -381,7 +412,7 @@ lifecycle "Cut for a buck"; `server/socket/cutForABuck.js`, the pure engine
   `fixtures/v2`, whose count iOS `TableSnapshotDecodingTests` pins), from a
   seeded 4-member, 2-round tournament with one legacy member: 13 redraws, a
   reshuffle, a tie of two, the winner (`npm run contract:fixtures`).
-- `MIN_IOS_BUILD` is 41 (iOS 1.2.7 is live), so the no-cap branch (the
+- `MIN_IOS_BUILD` has been 41 or more since 1.2.7, so the no-cap branch (the
   projection and the chat lines) is dead code for iOS (only a cached web tab
   can lack the cap): removed in a cleanup PR, `V1_REMOVALS.md`.
 - Clients: the web sends the cap (`client/src/utils/avatar.js`, 2026-11-25)
@@ -560,7 +591,9 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   `sfuRenegotiate` / `sfuClose` / `sfuIceRestart` / `sfuResume` /
   `sfuLeave`, each answered by one private `sfuReply`; s2c `sfuRoster` and
   `sfuMember`). Only in a tournament's SFU room (`VOICE_SFU=tournament`):
-  there only such a member gets voice, and no member is ever sent the mesh
+  there only such a member gets voice (one without it is told once, by a
+  private `tournamentMessage` system line, to update or reload), and no
+  member is ever sent the mesh
   events (voicePeerList / voicePeerJoined / voicePeerLeft,
   tournamentVoiceStatus). New events only, no changed field; the c2s are
   `unsent` and listed for no platform until the web (PR 2) and iOS (PR 3)

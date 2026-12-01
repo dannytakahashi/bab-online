@@ -184,7 +184,7 @@ async function abortGame(io, game, reason) {
  * clientHello cap tournamentPairings shows the draw for first deal), and
  * the room gets one stored system log line naming them. The staged draw
  * (cards chosen so the casual "two highest cards are partners" seated the
- * plan) is gone: every iOS build the upgrade gate lets in (41 and later)
+ * plan) is gone: every iOS build the upgrade gate lets in (58 and later)
  * has the cap. A cached web tab from before 2026-11-25 does not: it shows
  * its old casual copy over an honest draw, and the log line (in its game
  * log, and through the snapshot log for one who comes later) plus

@@ -10,7 +10,7 @@
  * (both iOS App Store builds, 1.0.0 and 1.1.0, and web bundles cached before
  * this change) get exactly the legacy payload shapes. The iOS build number
  * comes from the handshake User-Agent instead (upgradeGate.js,
- * socket.data.appBuild). The last hello wins: one without
+ * socket.data.appBuild; the Android app's versionCode is socket.data.androidBuild). The last hello wins: one without
  * 'avatarUrl' downgrades the socket again. Unknown caps are dropped.
  *
  * Over its rate limit (rateLimiter.limits.clientHello) a hello is dropped
@@ -109,7 +109,9 @@ const { socketLogger } = require('../utils/logger');
  *                     (VOICE_SFU=tournament) only such a member gets voice
  *                     (sfuRoster / sfuMember, the sfu* requests); without
  *                     it a member there gets no voice and never a mesh peer
- *                     (server/voice/sfu/sfuRoom.js). No client sends it yet
+ *                     (server/voice/sfu/sfuRoom.js) and is told once how to
+ *                     get it (tournamentVoice.noteOldClient). The web sends
+ *                     it, and iOS from build 58
  *   rotatePartners    the client shows the game lobby's "Rotate partners"
  *                     switch (2026-11-28; the web and iOS from the build
  *                     after 1.2.8 (54)): when the host role lands on a

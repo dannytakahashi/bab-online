@@ -9,12 +9,13 @@
  * members whose client sent the clientHello cap `sfuVoice` (recorded at
  * entry: `member.sfu`); a member without it is in the room but gets no voice
  * there at all (never a mesh peer list: an old client cannot be bridged into
- * an SFU room; PR 4 adds its "update to use voice" note).
+ * an SFU room; it is told once, privately, how to get voice:
+ * tournamentVoice.noteOldClient).
  *
  * This module keeps, per username (a member's sockets change, its media
  * session at Cloudflare does not), `t.voiceRoom.sfu.entries`:
  *   {username, socketId, sessionId, sessionSocket, trackName, localMid, pulls,
- *    recent, blocks, pending}
+ *    recent, blocks, pending, hold}
  *   socketId       the member's socket in the room, null while it is away
  *   sessionId      its Cloudflare session (null until it needs one: a muted
  *                  listener in a room where nobody talks makes none)
@@ -32,6 +33,8 @@
  *                  missing; a pair with an unknown list is treated as blocked
  *                  (fail closed, like voiceHandlers.blockedBy)
  *   pending        `${sessionId}|${trackName}` of pulls asked and not yet answered
+ *   hold           {sessionId, trackName} of a track pushed and not yet told
+ *                  to the room: its publisher is still connecting (`published`)
  * state: 'reconnecting' while it has a session that its current socket has
  * not resumed (it dropped, or came back on a new socket, or the server
  * restarted), else 'live'. A dropped member with a session stays listed as
@@ -110,7 +113,11 @@ function newStats() {
 const isSfuRoom = (t) => t?.voiceRoom?.mode === 'sfu';
 const liveSocket = (io, sid) => !!sid && !!io?.sockets?.sockets?.get(sid);
 const stateOf = (e) => (e.sessionId && e.sessionSocket !== e.socketId ? 'reconnecting' : 'live');
-const wire = (e) => ({ username: e.username, sessionId: e.sessionId, trackName: e.trackName, state: stateOf(e) });
+// A published track nobody is told of yet (see `published`); a hold of another session or a closed track counts for nothing
+const held = (e) => !!e.hold && !!e.trackName && e.hold.sessionId === e.sessionId && e.hold.trackName === e.trackName;
+// The track the room knows of (the roster's, and the only one that may be pulled)
+const openTrack = (e) => (held(e) ? null : e.trackName);
+const wire = (e) => ({ username: e.username, sessionId: e.sessionId, trackName: openTrack(e), state: stateOf(e) });
 
 function registered(t) {
     return !!t && !t.retired && gameManager.tournaments.get(t.tournamentId) === t;
@@ -431,7 +438,7 @@ function sync(io, t, { closing = false } = {}) {
         if (!entry) {
             const e = {
                 username, socketId, sessionId: null, sessionSocket: null, trackName: null, localMid: null, pulls: new Map(), graceTimer: null,
-                recent: [], blocks: socketBlocks(io, socketId), blocksLoading: false, blocksTriedAt: 0, pending: new Set(),
+                recent: [], blocks: socketBlocks(io, socketId), blocksLoading: false, blocksTriedAt: 0, pending: new Set(), hold: null,
             };
             s.entries.set(username, e);
             sendRoster(io, t, socketId, e, 'admitted');
@@ -573,13 +580,75 @@ function ownerOfSession(t, sessionId) {
     return null;
 }
 
-/** The member's track is published (its push answered with no track error). */
+/**
+ * Is `hold`'s publisher connected? GET sessions/{sid} is the server's only
+ * signal of it: Cloudflare answers that only once the session's
+ * PeerConnection is up (measured 2026-11-30: within ~0.1 s on a connected
+ * session, seen waiting 7.5 s on a late one; it disturbs nothing, so it runs
+ * beside the session's queue). An ask that waited is answered late (Cloudflare
+ * looks again after ~0.1, 0.3, 0.7 s ...), so it is asked again at
+ * HOLD_ASKS_MS until one answers: the median hold 0.4 s instead of 0.64.
+ * @returns {Promise<?string>} null at the first answer, the last error code when every ask failed
+ */
+const HOLD_ASKS_MS = [0, 150, 400, 900];
+
+function whenConnected(t, entry, hold) {
+    let code = null;
+    const ask = async (ms) => {
+        if (ms) {
+            await new Promise((resolve) => {
+                const timer = safeTimeout(resolve, ms, 'sfuHoldAsk');
+                if (timer && typeof timer.unref === 'function') timer.unref();
+            });
+            // answered already, or nothing to ask for any more
+            if (entry.hold !== hold || !held(entry)) return;
+        }
+        const g = await cf.getSession(hold.sessionId);
+        countCall(t, 'get(published)', g);
+        if (g.ok) return;
+        code = g.error?.code ?? null;
+        throw new Error('not answered');
+    };
+    return Promise.any(HOLD_ASKS_MS.map(ask)).then(() => null, () => code);
+}
+
+/**
+ * The member's track is published (its push answered with no track error).
+ * The room hears of it once the publisher is connected (whenConnected): a
+ * pull that reaches Cloudflare BEFORE that answers not_found_track_error, and
+ * in about 7 % of fresh-session pushes (measured live 2026-11-30: 18 of 260,
+ * against 0 of 410 held like this) the track then stays not_found for every
+ * session for good, though the publisher connects, sends, and GET lists it
+ * active. The push itself is answered at once. Until then the track is in no
+ * roster and not pullable (openTrack); when every ask fails it is announced
+ * all the same.
+ */
 function published(io, t, entry, trackName, mid) {
+    // The same push again (its reply was lost): a hold on it goes on
+    const again = entry.trackName === trackName && entry.localMid === mid;
     entry.trackName = trackName;
     entry.localMid = mid;
     entry.publishedAt = Date.now();
     sfuState(t).stats.pushed++;
-    announce(io, t, entry, 'published');
+    if (again) {
+        if (!held(entry)) announce(io, t, entry, 'published');
+        return;
+    }
+    const hold = { sessionId: entry.sessionId, trackName };
+    entry.hold = hold;
+    const heldAt = Date.now();
+    whenConnected(t, entry, hold).then((code) => {
+        if (entry.hold !== hold) return;
+        const open = held(entry) && registered(t) && isCurrentEntry(t, entry);
+        entry.hold = null;
+        if (!open) return;
+        // the track-lost check counts from here: nobody could pull it before
+        entry.publishedAt = Date.now();
+        socketLogger.debug('Voice SFU: published track announced', { tournamentId: t.tournamentId, username: entry.username, heldMs: Date.now() - heldAt, code });
+        announce(sfuState(t).io || io, t, entry, 'published');
+    }).catch((err) => {
+        socketLogger.error('Voice SFU: announcing a published track failed', { tournamentId: t.tournamentId, error: err?.message });
+    });
 }
 
 /** Tracks closed on the member's session: its own (unpublished) and / or pulls. */
@@ -700,7 +769,7 @@ function checkPulls(io, t, entry, tracks) {
     const held = new Set([...entry.pulls.values()].map((p) => `${p.sessionId}|${p.trackName}`));
     for (const tr of tracks) {
         const key = `${tr.sessionId}|${tr.trackName}`;
-        const owner = [...s.entries.values()].find((e) => e.sessionId === tr.sessionId && e.trackName === tr.trackName && e.trackName);
+        const owner = [...s.entries.values()].find((e) => e.sessionId === tr.sessionId && openTrack(e) && openTrack(e) === tr.trackName);
         const out = { username: owner?.username ?? null, sessionId: tr.sessionId, trackName: tr.trackName };
         let code = null;
         let description = null;
@@ -863,6 +932,7 @@ module.exports = {
     pullsNotFound,
     TRACK_CHECK_AFTER_MS,
     TRACK_CHECK_EVERY_MS,
+    HOLD_ASKS_MS,
     checkPulls,
     releasePulls,
     pulledOk,

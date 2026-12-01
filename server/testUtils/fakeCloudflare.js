@@ -12,6 +12,11 @@
  *     answer; renegotiate with an offer: 406 (as live)
  *   - renegotiate (answer), tracks/close (negotiated or force), GET
  *   - a session marked gone answers 410 session_error to everything
+ *   - opt-in, `fake.connecting = true`: a session's PeerConnection is not up
+ *     until `fake.connect(id)`. GET of one answers only then; a pull of its
+ *     track before that answers not_found_track_error and LOSES the track:
+ *     not_found for good, while GET lists it active (measured 2026-11-30: the
+ *     real one loses about 7 % of them, this one all)
  * Faults: `fail(op, sessionId, body) -> {status, json} | 'hang' | null`
  * (hang: never answers until the request's abort signal fires).
  * Every call is recorded in `calls` ({op, sessionId, auth, body}); the
@@ -26,7 +31,7 @@ const crypto = require('crypto');
 function createFakeCloudflare({ appId = 'fakeapp', secret = 'fake-secret-for-tests', delayMs = 0 } = {}) {
     const sessions = new Map();
     const calls = [];
-    const fake = { sessions, calls, fail: null, delayMs, appId, secret };
+    const fake = { sessions, calls, fail: null, delayMs, appId, secret, connecting: false };
 
     const json = (status, body) => ({ status, ok: status >= 200 && status < 300, text: async () => JSON.stringify(body) });
     const offer = (s) => ({ type: 'offer', sdp: `v=0\r\no=- fake ${s.id}\r\n${[...s.tracks.keys()].map((m) => `a=mid:${m}`).join('\r\n')}\r\n` });
@@ -56,7 +61,9 @@ function createFakeCloudflare({ appId = 'fakeapp', secret = 'fake-secret-for-tes
     async function handle(method, rest, body) {
         if (method === 'POST' && rest === '/sessions/new') {
             const id = crypto.randomBytes(16).toString('hex');
-            sessions.set(id, { id, tracks: new Map(), gone: false, empty: new Set() });
+            const s = { id, tracks: new Map(), gone: false, empty: new Set(), lost: new Set(), up: null, connected: !fake.connecting };
+            if (!s.connected) s.up = new Promise((r) => { s.connect = () => { s.connected = true; r(); }; });
+            sessions.set(id, s);
             return json(201, { sessionId: id });
         }
         const m = /^\/sessions\/([^/]+)(\/.*)?$/.exec(rest);
@@ -66,6 +73,7 @@ function createFakeCloudflare({ appId = 'fakeapp', secret = 'fake-secret-for-tes
         if (s.gone) return json(410, { errorCode: 'session_error', errorDescription: 'Session appears to be disconnected. Please check if the PeerConnection is connected.' });
         const sub = m[2] || '';
         if (method === 'GET' && sub === '') {
+            if (!s.connected) await s.up;
             return json(200, { tracks: [...s.tracks.entries()].map(([mid, t]) => ({ location: t.location, mid, trackName: t.trackName, sessionId: t.sessionId, status: 'active' })), dataChannels: [] });
         }
         if (method === 'POST' && sub === '/tracks/new') {
@@ -79,7 +87,8 @@ function createFakeCloudflare({ appId = 'fakeapp', secret = 'fake-secret-for-tes
             const out = tracks.map((t) => {
                 const pub = sessions.get(t.sessionId);
                 const has = pub && !pub.gone && [...pub.tracks.values()].some((x) => x.location === 'local' && x.trackName === t.trackName);
-                if (!has) return { sessionId: t.sessionId, trackName: t.trackName, mid: '', errorCode: 'not_found_track_error', errorDescription: 'Track not found on remote peer' };
+                if (has && !pub.connected) pub.lost.add(t.trackName);
+                if (!has || pub.lost.has(t.trackName)) return { sessionId: t.sessionId, trackName: t.trackName, mid: '', errorCode: 'not_found_track_error', errorDescription: 'Track not found on remote peer' };
                 if (pub.empty.has(t.trackName)) return { sessionId: t.sessionId, trackName: t.trackName, mid: '', errorCode: 'empty_track_error', errorDescription: 'No track data from remote peer' };
                 const mid = nextMid(s);
                 s.tracks.set(mid, { location: 'remote', trackName: t.trackName, sessionId: t.sessionId });
@@ -132,6 +141,7 @@ function createFakeCloudflare({ appId = 'fakeapp', secret = 'fake-secret-for-tes
         ...extra,
     });
     fake.goneSession = (id) => { const s = sessions.get(id); if (s) s.gone = true; };
+    fake.connect = (id) => sessions.get(id)?.connect?.();
     fake.callsOf = (op) => calls.filter((c) => c.op === op);
     return fake;
 }

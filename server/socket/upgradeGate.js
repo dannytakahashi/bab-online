@@ -1,12 +1,15 @@
 /**
  * Update screen for the old App Store iOS builds: 1.0.0 (build 1, source
  * cc9059f; gated since 2026-11-11), 1.1.0 (build 2, source f05d264; gated
- * once 1.2.0 was live, MIN_IOS_BUILD 3) and, once 1.2.7 (build 41) is live
+ * once 1.2.0 was live, MIN_IOS_BUILD 3), once 1.2.7 (build 41) was live
  * (owner decision 2026-11-25: hard-block the old versions; MIN_IOS_BUILD
  * 41), every 1.2.x build before it: 1.2.0 (3 to 6) to 1.2.6 (40, source
- * 51463a5). All a player on an old build should see is "please update the
- * app", while the app keeps its saved session so the update finds the
- * player signed in.
+ * 51463a5), and since 1.2.9 (60) is live (2026-11-30; owner decision
+ * 2026-11-30: everyone on 1.2.9 before VOICE_SFU=tournament goes on, whose
+ * clientHello cap sfuVoice builds 58 and later send; MIN_IOS_BUILD 58) 1.2.7
+ * (41, 42) and 1.2.8 (43 to 57, source 815cddb4). All a player on an old
+ * build should see is "please update the app", while the app keeps its saved
+ * session so the update finds the player signed in.
  *
  * Detection: positive identification only, fail open. Every iOS build opens
  * with HTTP long-polling through URLSession (Socket.IO-Client-Swift
@@ -19,13 +22,14 @@
  *          + the new app icon; build 3 was uploaded, never submitted; build 4
  *          was pulled from review)
  *   1.2.1  "BAB%20Online/7 ..." on TestFlight; every later build the same
- *          form up to 1.2.6 "BAB%20Online/40 ..." and 1.2.7 ".../41 ..."
+ *          form up to 1.2.8 "BAB%20Online/57 ..." and 1.2.9 ".../58 ..."
  *          (CFBundleName and the URLSession transport never changed)
  * The websocket upgrade request (Starscream) carries no User-Agent, but
  * socket.handshake keeps the polling handshake's headers for the socket's
  * life. A socket is gated only when that header parses as the iOS app with a
- * build number below MIN_IOS_BUILD; a browser, a missing or unparseable
- * header, and build 41 or later are never gated. `clientHello` cannot be the
+ * build number below MIN_IOS_BUILD (or as the Android app with one below its
+ * own gate: "Android" below); a browser, a missing or unparseable header, and
+ * iOS build 58 or later are never gated. `clientHello` cannot be the
  * signal: 1.0.0 and 1.1.0 never send it (and the gate registers no handler
  * for it, so a gated 1.2.x build's caps are never read).
  *
@@ -108,6 +112,64 @@
  * the full-screen update screen, which also answers their taps); 1.0.0 and
  * 1.1.0 get neither (noticeKind null: exactly their replies above).
  *
+ * iOS 1.2.7 and 1.2.8 (builds 41 to 57; read at every build's archive commit,
+ * 34014b99 (41) to 815cddb4 (57). UpdateRequired.swift, UpdateRequiredView,
+ * ContentView, AuthState (the Keychain), AppState, LobbySocketHandler and
+ * GameSocketHandler are the same file in all 17 (and in 1.2.9);
+ * AuthSocketHandler and SocketService are the same in 41 to 49 (but for a
+ * DEBUG line from 43) and in 50 to 57; TournamentSocketHandler changes only a
+ * host toast from 43):
+ *   updateRequired    ContentView draws UpdateRequiredView (opaque, zIndex 2, no
+ *       dismiss, VoiceOver modal) over every screen: sign-in, main room, lobby,
+ *       tournament lobby, table, spectator. The notice is process-wide and never
+ *       cleared (a reconnect keeps it), so the first one settles the whole run;
+ *       under the 1.3 s splash it shows at the hand-off. Its button opens
+ *       `url` (accepted: https://apps.apple.com/, else the app's own link).
+ *       Only a modal already up (a sheet, an alert) stays over it: every one
+ *       can be closed (the admin sheets once their 15 s request times out).
+ *   signInResponse / signUpResponse {success:false}  authState.error only (red
+ *       on SignInView / RegisterView, under the update screen); token and
+ *       screen untouched.
+ *   restoreSessionResponse  never sent, so nothing clears the token. A cold start
+ *       is the sign-in for 2 s, then the update screen. Builds 50 to 57 rebuild the
+ *       connection when a restore goes unanswered (SocketService.restoreSent,
+ *       #453: after 5, 10, 20, then every 30 s, no limit): the main push (2 s)
+ *       comes before the first one, each new socket is gated again, and nothing
+ *       else happens (the report it files is a clientError, ignored here). 41 to 49
+ *       just stay connected.
+ *   mainRoomJoined    the main room's lists and chat; no navigation.
+ *   leftGame / leftLobby / tournamentLeft  as in 1.2.6: only as the reply to a Leave
+ *       (the UIKit leave alert can be up over the update screen); they land in
+ *       the main room, whose joinMainRoom gets the update-only room, under the
+ *       update screen.
+ *   deleteAccountResponse / changePasswordResponse {success:false, message}  the
+ *       Account sheet, the one place a request can be made over the update
+ *       screen: the message in red, as in 1.2.6 (unanswered they would spin 5 s /
+ *       10 s and say nothing / "No answer from the server").
+ *   serverError       never sent to them.
+ *   tournamentGameAssignment  how a live call ends (`sendVoiceEnd`, 2026-12-01).
+ *       Calls are peer to peer: nothing in the reconnect after a deploy ends one,
+ *       and the update screen covers the table's, the lobby's and the tournament
+ *       lobby's mute and Leave, so an unmuted player's mic would stay live with no
+ *       way to mute (and a foreground would turn it on again). This is the one
+ *       event that ends voice with no navigation: its handler is the same lines in
+ *       every build 41 to 60 (read at each archive commit): changeRoom (every call
+ *       closed, the mic track off, the audio session released, the gate's company
+ *       forgotten, so nothing starts again: no peer is announced to a gated socket),
+ *       then enterGameContext of a game that does not exist
+ *       (VOICE_END_ID): the table under the update screen is emptied, the screen,
+ *       the token and the rest stay. Sent once per socket, right after the main
+ *       push's updateRequired, so a call is never cut without its reason on screen.
+ *       With no call it only sets that table id (a cold start included). The empty
+ *       table counts as a tournament's: a Leave alert already up over the update
+ *       screen gets leftGame, so returnToTournament, so tournamentLeft, and within
+ *       2 minutes of a serverShutdown its "Server restarted" alert (OK closes it).
+ *       leftGame / leftLobby / tournamentLeft unasked would end voice too, but they
+ *       move a sign-in screen to the main room and always bring that alert. Builds
+ *       3 to 40 do not need it: their mute and Leave stay reachable under the toast.
+ *       A build after 60 that changes its tournamentGameAssignment handler must be
+ *       checked here before BAB_MIN_IOS_BUILD or MIN_IOS_BUILD passes it.
+ *
  * Nothing else is registered for a gated socket (setupSocketHandlers returns
  * before its handlers), so every other event is ignored: it never signs in,
  * is never registered as online, never joins a room, never touches a game,
@@ -127,24 +189,68 @@
  * signed-out message from then on. A database error changes nothing.
  *
  * updateRequired {message, url} (2026-11-25, additive, private): to a gated
- * build 41 or later only, pushed with the main push and then once a minute
- * (it counts toward the same per-socket emit limit, and the timed pushes
- * stay under it). From build 41 the app shows it as a full-screen update
- * screen with an App Store button (keeping its session), so whatever build
- * the gate passes next (BAB_MIN_IOS_BUILD above 41) is told on every screen,
- * not only on sign-in. Builds 1 to 40 have no handler for it.
+ * iOS build 41 or later, or a gated Android app, only (41 to 57 since MIN_IOS_BUILD 58; later ones when
+ * BAB_MIN_IOS_BUILD passes them), pushed with the main push and then once a
+ * minute (it counts toward the same per-socket emit limit, and the timed
+ * pushes stay under it). From build 41 the app shows it as a full-screen
+ * update screen with an App Store button (keeping its session), so it is told
+ * on every screen, not only on sign-in. Builds 1 to 40 have no handler for it.
+ *
+ * Android (owner 2026-12-01; the app is PR #490, not in Google Play yet).
+ * Same rules: positive identification, fail open. The app's OkHttp client sets
+ *   "BABOnlineAndroid/<versionName> (build <versionCode>)"
+ * (ServerConfig.userAgent) in an application interceptor, which OkHttp runs for
+ * the polling requests and for the websocket upgrade, and engine.io keeps the
+ * request that opened the connection (Socket.request; socket.handshake.headers),
+ * so the header is there for a polling handshake (kept through the upgrade) and
+ * for a websocket-only one (both tested). That form is frozen: anything that is
+ * not exactly it, a versionCode of 0 included, is not the Android app and is
+ * never gated. Its versionCode is socket.data.androidBuild, never
+ * socket.data.appBuild (iOS only): the two count separately, so an iOS rule
+ * (tournamentVoice.iosBuild, the client error log) never reads an Android number.
+ * MIN_ANDROID_BUILD is 0: nothing is gated today. BAB_MIN_ANDROID_BUILD (env,
+ * read at each connection) raises the gate, never lowers it (minAndroidBuild).
+ * It must be a plain whole number at most MAX_ENV_STEP above the constant;
+ * anything else ('abc', '-5', '5x', '1e9', a date, 999999) is ignored and
+ * warned about at startup, so a typo gates nobody instead of everybody. (A
+ * wrong number inside that range still gates every app below it, as it must:
+ * take the variable out, or UPGRADE_GATE=off.) BAB_MIN_IOS_BUILD is parsed
+ * more loosely (parseInt, no ceiling): letters and negatives are ignored there
+ * too, but '5x' reads as 5 and a huge number does gate every iOS build.
+ * A gated Android socket is handled as a gated iOS build 41 or later ('screen'):
+ * the same replies and pushes but one (sendVoiceEnd, below), with the Google Play
+ * texts and url (ANDROID_UPDATE_MESSAGE, PLAY_STORE_URL). Read in the app at ffb60c66: it
+ * has handlers for updateRequired (an update box over the screen, memory only),
+ * signInResponse / signUpResponse {success:false} (the red line), mainRoomJoined
+ * (lists and chat, no navigation), leftGame / leftLobby / tournamentLeft (to the
+ * main room, then joinMainRoom) and the two Account refusals; of what a server
+ * sends on its own only restoreSessionResponse {success:false} and forceLogout
+ * clear its saved token, and the gate sends neither. It rebuilds a connection
+ * whose restore goes unanswered (5, 10, 20, then every 30 s), as iOS 50 to 57 do.
+ * It never gets sendVoiceEnd: what tournamentGameAssignment does there (read at
+ * 72f1bb18, SocketService.kt) is not what iOS does. voice.changeRoom() closes
+ * every peer call and leaves an SFU session, as on iOS, but the handler then
+ * builds an empty entrant's table for the id and always calls setScreen(GAME):
+ * from the sign-in, the main room or a lobby the app, signed in or not, lands on
+ * an empty table (which also shuts the open sheets and drops the tournament lobby's
+ * voice notice), and refreshVoiceCompany there keeps voice wanted. Its update box
+ * lets Back through to that table's Leave dialog (leftGame, returnToTournament,
+ * tournamentLeft, and within 2 minutes of a serverShutdown the "Server Restarted"
+ * alert over the box). So the server never ends an Android app's voice: the app must,
+ * when its update screen shows (72f1bb18 does not yet: a requirement on PR #490 before
+ * its first release).
  *
  * BAB_MIN_IOS_BUILD (env, read at each connection) raises the gate without a
  * deploy (release day: the new build is live, the old ones are gated from
  * Railway's environment); it can never lower it below MIN_IOS_BUILD
- * (minIosBuild). Logged at startup when set. Once this constant is 41 the
- * env var is redundant at 41 and can be removed from Railway (or left: it
+ * (minIosBuild). Logged at startup when set. At or below this constant (58)
+ * the env var does nothing and can be removed from Railway (or left: it
  * cannot lower the gate).
  *
  * Kill switch: UPGRADE_GATE=off (also false / 0 / disabled / no), read at each
  * connection. Telemetry: one info line per gated connection (build, the
  * username it sent if any; never a token or password), plus the parsed build
- * of every iOS socket (adoption).
+ * of every iOS and Android socket (adoption).
  */
 
 'use strict';
@@ -157,11 +263,12 @@ const { verifySession } = require('../utils/sessionTokens');
 const { gateEnabled } = require('../utils/upgradeGateSwitch');
 
 /**
- * First iOS build number that is never gated: 1.2.7 (41; owner decision
- * 2026-11-25, merged once 1.2.7 is READY_FOR_SALE). Gated: 1.0.0 (1), 1.1.0
- * (2) and every 1.2.x build before 1.2.7: 1.2.0 (3 to 6) to 1.2.6 (40).
+ * First iOS build number that is never gated: 58, the first 1.2.9 build (58
+ * and 59 were TestFlight builds, 60 is live since 2026-11-30; owner decision
+ * 2026-11-30). Gated: 1.0.0 (1), 1.1.0 (2) and every 1.2.x build before
+ * 1.2.9: 1.2.0 (3 to 6) to 1.2.8 (43 to 57).
  */
-const MIN_IOS_BUILD = 41;
+const MIN_IOS_BUILD = 58;
 
 /** First build that shows a `serverError` as a toast (1.2.0 build 3, 29f3536). */
 const TOAST_MIN_BUILD = 3;
@@ -169,7 +276,7 @@ const TOAST_MIN_BUILD = 3;
 const UPDATE_SCREEN_BUILD = 41;
 
 /**
- * What a gated build can be told on any screen: 'screen' (updateRequired),
+ * What a gated iOS build can be told on any screen (Android: always 'screen'): 'screen' (updateRequired),
  * 'toast' (serverError) or null (1.0.0 / 1.1.0: only the replies they read).
  */
 function noticeKind(build) {
@@ -191,7 +298,7 @@ const TOAST_REPLIES = Object.freeze([
 /**
  * The gate in force: MIN_IOS_BUILD, or BAB_MIN_IOS_BUILD when that is higher
  * (an env override can only raise the gate: a lower value never un-gates
- * builds 1 to 40). Read per connection.
+ * builds 1 to 57). Read per connection.
  */
 function minIosBuild() {
     return Math.max(MIN_IOS_BUILD, Number.parseInt(process.env.BAB_MIN_IOS_BUILD, 10) || 0);
@@ -200,14 +307,63 @@ if (process.env.BAB_MIN_IOS_BUILD) {
     socketLogger.info('Upgrade gate: BAB_MIN_IOS_BUILD set', { env: String(process.env.BAB_MIN_IOS_BUILD).slice(0, 16), minIosBuild: minIosBuild() });
 }
 
+/**
+ * First Android versionCode that is never gated: 0, nothing is gated (owner
+ * 2026-12-01). Raise it only once the build that becomes the floor is live in
+ * Google Play.
+ */
+const MIN_ANDROID_BUILD = 0;
+/** How far above MIN_ANDROID_BUILD the env may go; a higher value is taken for a typo. */
+const MAX_ENV_STEP = 100;
+
+/**
+ * BAB_MIN_ANDROID_BUILD as a number, or null when unset or not usable: not a
+ * plain whole number, or more than MAX_ENV_STEP above the constant (`floor`,
+ * a parameter so the tests can use one above 0).
+ */
+function androidEnvBuild(env = process.env, floor = MIN_ANDROID_BUILD) {
+    const raw = env.BAB_MIN_ANDROID_BUILD;
+    if (typeof raw !== 'string' || !/^\s*\d{1,9}\s*$/.test(raw)) return null;
+    const n = Number(raw);
+    return n <= floor + MAX_ENV_STEP ? n : null;
+}
+
+/**
+ * The Android gate in force: MIN_ANDROID_BUILD, or BAB_MIN_ANDROID_BUILD when
+ * that is higher (the env can only raise the gate, and a value androidEnvBuild
+ * refuses changes nothing). Read per connection.
+ */
+function minAndroidBuild(env = process.env, floor = MIN_ANDROID_BUILD) {
+    return Math.max(floor, androidEnvBuild(env, floor) ?? 0);
+}
+if (process.env.BAB_MIN_ANDROID_BUILD) {
+    const fields = { env: String(process.env.BAB_MIN_ANDROID_BUILD).slice(0, 16), minAndroidBuild: minAndroidBuild() };
+    if (androidEnvBuild() === null) socketLogger.warn('Upgrade gate: BAB_MIN_ANDROID_BUILD ignored (not a whole number, or too high)', fields);
+    else socketLogger.info('Upgrade gate: BAB_MIN_ANDROID_BUILD set', fields);
+}
+
 /** updateRequired.url: the App Store page (client/src/boot/deviceGate.js APP_STORE_URL). */
 const APP_STORE_URL = 'https://apps.apple.com/app/id6759510890';
+/** sendVoiceEnd's game and tournament id: no game ever has it. */
+const VOICE_END_ID = 'updateRequired';
 
 // Short: SignInView shows it as a caption that truncates once the keyboard
 // is up (measured: about 2 lines at 375 pt wide), and as one main-room chat line
 const UPDATE_MESSAGE = "Update required. Please update BAB Online in the App Store. You'll stay signed in.";
 /** For a socket that sent no restoreSession (no saved session to keep). */
 const UPDATE_MESSAGE_SIGNED_OUT = 'Update required. Please update BAB Online in the App Store.';
+/**
+ * The same for the Android app. The Google Play listing does not exist yet
+ * (2026-12-01): the link is the one its applicationId will have.
+ */
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.babonline.android';
+const ANDROID_UPDATE_MESSAGE = "Update required. Please update BAB Online in Google Play. You'll stay signed in.";
+const ANDROID_UPDATE_MESSAGE_SIGNED_OUT = 'Update required. Please update BAB Online in Google Play.';
+/** What a gated app is told, by its platform. */
+const APPS = Object.freeze({
+    ios: { label: 'iOS', url: APP_STORE_URL, signedIn: UPDATE_MESSAGE, signedOut: UPDATE_MESSAGE_SIGNED_OUT },
+    android: { label: 'Android', url: PLAY_STORE_URL, signedIn: ANDROID_UPDATE_MESSAGE, signedOut: ANDROID_UPDATE_MESSAGE_SIGNED_OUT },
+});
 const SENDER = 'BAB Online';
 
 // Unsolicited signInResponse pushes after connect (ms). Not game pacing: the
@@ -223,7 +379,7 @@ const REPEAT_MS = 6000;
 // At most EMIT_LIMIT gate emits per socket per EMIT_WINDOW_MS (taps on Sign In,
 // a client looping on something); over it, emits are dropped silently. The
 // timed pushes stop at EMIT_LIMIT - REPLY_RESERVE, so replies always have room.
-const EMIT_LIMIT = 20;
+const EMIT_LIMIT = 21;
 const REPLY_RESERVE = 6;
 const EMIT_WINDOW_MS = 60 * 1000;
 // updateRequired again with every UPDATE_EVERY-th repeat (once a minute)
@@ -248,6 +404,24 @@ function parseIosUserAgent(ua) {
     return { client: 'ios', build };
 }
 
+// "BABOnlineAndroid/<versionName> (build <versionCode>)" and nothing else: a
+// positive versionCode, no leading zero (Play's highest is 2100000000)
+const ANDROID_UA = /^BABOnlineAndroid\/([\w.+-]{1,32}) \(build ([1-9]\d{0,9})\)$/;
+const ANDROID_BUILD_MAX = 2147483647; // versionCode is an int
+
+/**
+ * Parse the Android app's User-Agent.
+ * @returns {{client: 'android', build: number, version: string} | null} null for anything else
+ */
+function parseAndroidUserAgent(ua) {
+    if (typeof ua !== 'string' || ua.length === 0 || ua.length > UA_MAX) return null;
+    const m = ANDROID_UA.exec(ua);
+    if (!m) return null;
+    const build = Number(m[2]);
+    if (build > ANDROID_BUILD_MAX) return null;
+    return { client: 'android', build, version: m[1] };
+}
+
 /** The handshake's User-Agent, or undefined (never throws). */
 function handshakeUserAgent(socket) {
     try {
@@ -265,20 +439,38 @@ function isOutdatedIosApp(ua) {
     return app !== null && app.build < minIosBuild();
 }
 
+/** Is this an outdated Android app? Positive identification only. */
+function isOutdatedAndroidApp(ua) {
+    const app = parseAndroidUserAgent(ua);
+    return app !== null && app.build < minAndroidBuild();
+}
+
+/** Below its own platform's gate? (`app`: either parser's result) */
+function outdated(app) {
+    return app.build < (app.client === 'android' ? minAndroidBuild() : minIosBuild());
+}
+
 const str = (v, max = 64) => (typeof v === 'string' ? v.slice(0, max) : null);
 
 /**
  * Called first for every connection (setupSocketHandlers). Records the
- * parsed iOS build on socket.data.appBuild; gates the socket when it is the
- * old build and the gate is on.
+ * parsed iOS build on socket.data.appBuild, the Android one on
+ * socket.data.androidBuild (never in each other's place); gates the socket
+ * when it is an old build and the gate is on.
  * @returns {boolean} true when the socket is gated (register nothing else)
  */
 function gate(socket) {
     const ua = handshakeUserAgent(socket);
-    const app = parseIosUserAgent(ua);
-    if (app && socket.data) socket.data.appBuild = app.build;
-    if (app) socketLogger.info('iOS app connected', { socketId: socket.id, build: app.build });
-    if (!app || app.build >= minIosBuild()) return false;
+    const app = parseIosUserAgent(ua) || parseAndroidUserAgent(ua);
+    if (!app) return false;
+    if (app.client === 'android') {
+        if (socket.data) socket.data.androidBuild = app.build;
+        socketLogger.info('Android app connected', { socketId: socket.id, build: app.build, version: app.version });
+    } else {
+        if (socket.data) socket.data.appBuild = app.build;
+        socketLogger.info('iOS app connected', { socketId: socket.id, build: app.build });
+    }
+    if (!outdated(app)) return false;
     if (!gateEnabled()) return false;
     if (typeof socket.on !== 'function' || typeof socket.emit !== 'function') return false;
     attach(socket, app);
@@ -286,6 +478,7 @@ function gate(socket) {
 }
 
 function attach(socket, app) {
+    const texts = APPS[app.client];
     const st = {
         username: null, restored: false, sessionValid: null, refreshTried: false,
         logged: false, emits: [], timers: [], interval: null, connected: true,
@@ -300,7 +493,7 @@ function attach(socket, app) {
         if (payload === undefined) socket.emit(event); else socket.emit(event, payload);
     };
     // "You'll stay signed in" only while the saved session is (or may be) valid
-    const message = () => (st.restored && st.sessionValid !== false ? UPDATE_MESSAGE : UPDATE_MESSAGE_SIGNED_OUT);
+    const message = () => (st.restored && st.sessionValid !== false ? texts.signedIn : texts.signedOut);
     const note = (data) => {
         const u = str(data?.username);
         if (u) st.username = u;
@@ -312,35 +505,41 @@ function attach(socket, app) {
         if (st.logged) return;
         st.logged = true;
         const fields = { socketId: socket.id, build: app.build, username: st.username, savedSession: st.restored };
-        if (quiet && !st.username) socketLogger.debug('Upgrade gate: outdated iOS app (dropped at once)', fields);
-        else socketLogger.info('Upgrade gate: outdated iOS app', fields);
+        if (quiet && !st.username) socketLogger.debug(`Upgrade gate: outdated ${texts.label} app (dropped at once)`, fields);
+        else socketLogger.info(`Upgrade gate: outdated ${texts.label} app`, fields);
     };
 
     function sendUpdateMessage(reserve = 0) {
         send('signInResponse', { success: false, message: message() }, reserve);
     }
-    // The notice this build shows on any screen: build 41 and later the
-    // full-screen update screen (updateRequired), builds 3 to 40 a toast
+    // The notice this build shows on any screen: iOS 41 and later and every
+    // Android build the full-screen update screen (updateRequired), iOS 3 to 40 a toast
     // (serverError), 1.0.0 / 1.1.0 nothing. Timed: with the main push, then
     // once a minute (every UPDATE_EVERY-th repeat), so the timed pushes stay
     // within EMIT_LIMIT - REPLY_RESERVE in any window (13 signInResponse /
-    // mainRoomJoined + 1 in the first minute); as a reply, from the budget
+    // mainRoomJoined + 1 in the first minute, + 1 voice end on iOS 41+, never on Android); as a reply, from the budget
     // every reply shares
-    const kind = noticeKind(app.build);
+    const kind = app.client === 'android' ? 'screen' : noticeKind(app.build);
     function sendNotice(reserve = 0) {
         if (kind === 'screen') sendUpdateRequired(reserve);
         else if (kind === 'toast') sendToast(reserve);
     }
     function sendUpdateRequired(reserve) {
-        send('updateRequired', { message: message(), url: APP_STORE_URL }, reserve);
+        send('updateRequired', { message: message(), url: texts.url }, reserve);
+    }
+    // ends an iOS 41+ app's calls (its mute and Leave are under the update screen; see the
+    // header). Never Android: it would move the app to an empty table ("Android" there)
+    function sendVoiceEnd(reserve) {
+        send('tournamentGameAssignment', { gameId: VOICE_END_ID, tournamentId: VOICE_END_ID, roundNumber: 1 }, reserve);
     }
     // code 'rejected' and handler null: no screen claims it and no table
     // resyncs for it (see the header), so it is only the toast
     function sendToast(reserve) {
         send('serverError', { code: 'rejected', message: message(), handler: null }, reserve);
     }
-    // Delete Account / Change Password in the Account sheet (builds 3 to 40
-    // read these by hand; nothing is deleted or changed)
+    // Delete Account / Change Password in the Account sheet (builds 3 to 57
+    // read these by hand; nothing is deleted or changed). On 41 and later the
+    // sheet stays up over the update screen, so this is what tells its user
     function replyAccount(event) {
         send(event, { success: false, message: message() });
     }
@@ -381,8 +580,6 @@ function attach(socket, app) {
     });
     if (kind) {
         for (const event of TOAST_REPLIES) socket.on(event, () => sendNotice());
-    }
-    if (kind === 'toast') {
         socket.on('deleteAccount', () => replyAccount('deleteAccountResponse'));
         socket.on('changePassword', () => replyAccount('changePasswordResponse'));
     }
@@ -409,6 +606,7 @@ function attach(socket, app) {
             if (i === MAIN_PUSH) {
                 sendMainRoom();
                 sendNotice(REPLY_RESERVE);
+                if (kind === 'screen' && app.client === 'ios') sendVoiceEnd(REPLY_RESERVE);
                 logOnce();
             }
             if (i === last && st.connected) {
@@ -464,6 +662,7 @@ module.exports = {
     TOAST_REPLIES,
     noticeKind,
     APP_STORE_URL,
+    VOICE_END_ID,
     minIosBuild,
     UPDATE_MESSAGE,
     UPDATE_MESSAGE_SIGNED_OUT,
@@ -475,6 +674,14 @@ module.exports = {
     UPDATE_EVERY,
     parseIosUserAgent,
     isOutdatedIosApp,
+    MIN_ANDROID_BUILD,
+    MAX_ENV_STEP,
+    minAndroidBuild,
+    PLAY_STORE_URL,
+    ANDROID_UPDATE_MESSAGE,
+    ANDROID_UPDATE_MESSAGE_SIGNED_OUT,
+    parseAndroidUserAgent,
+    isOutdatedAndroidApp,
     gateEnabled,
     gate,
 };

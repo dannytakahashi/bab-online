@@ -95,8 +95,13 @@ const S2C_REFINED = {
  *   seq at once (TableReducer `guard let seq = ev.seq else { return apply }`),
  *   as the web SeqGate does (unsequenced events apply in arrival order); the
  *   decode floors below hold message / type.
+ *   updateRequired (2026-12-01, the Android update gate): 'ios' is the old
+ *   payload, the only one an iOS socket is sent (upgradeGate.js; iOS reads a
+ *   url that is not the App Store's as its own link anyway); 'android' is the
+ *   same with a Google Play url, for a gated Android socket only.
  */
 const S2C_SPLIT = {
+    's2c.updateRequired': { keeps: 'ios', why: 'the android form (a Google Play url) goes only to a gated Android socket; an iOS socket gets exactly the old payload (upgradeGate.js APPS)' },
     's2c.gameLogEntry': { keeps: 'room', why: 'private /help lines without seq (assistHandlers); shipped builds apply seq-less events' },
 };
 
@@ -361,7 +366,7 @@ test('the s2c split exception is narrow: only named payloads, and the named vari
     expect(run('s2c.gameLogEntry', { anyOf: [loose, priv] })).toEqual(['s2c.gameLogEntry|room.seq: no longer required']);
 });
 
-// On the oldest frozen build (iOS 1.2.0 (6) until MIN_IOS_BUILD 41 retired it)
+// On the oldest frozen build (iOS 1.2.9 (58) since MIN_IOS_BUILD 58)
 (BUILDS.length ? describe : describe.skip)('fault injection: what the per-build guards catch', () => {
     const oldest = BUILDS[0];
     const L = oldest ? esc(oldest.label) : '';

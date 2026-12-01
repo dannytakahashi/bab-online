@@ -88,8 +88,8 @@ final class ReleaseMetadataTests: XCTestCase {
         XCTAssertNotEqual(version, "1.0", "Info.plist must use $(MARKETING_VERSION)")
     }
 
-    /// server/socket/upgradeGate.js answers builds below MIN_IOS_BUILD (41: 1.0.0 (1) to
-    /// 1.2.6 (40)) with an update message only; 1.2.7 (41) to (42), 1.2.8 (43) to (57) and 1.2.9 (58) to (60) are current, pinned
+    /// server/socket/upgradeGate.js answers builds below MIN_IOS_BUILD (58: 1.0.0 (1) to
+    /// 1.2.8 (57)) with an update message only; 1.2.9 (58) to (60) are current, pinned
     /// server-side by upgradeGate.test.js. The build number only grows:
     /// builds 3 to 6 went to App Store Connect and 1.2.0 (6) was released, so build 7 is 1.2.1.
     func testBuildIsNeverGatedByTheServer() throws {

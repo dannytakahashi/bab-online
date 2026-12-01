@@ -160,7 +160,7 @@ final class LiveSfuVoiceTests: XCTestCase {
         name.tap(); name.typeText(user)
         app.secureTextFields["Password"].tap(); app.secureTextFields["Password"].typeText(pass)
         app.secureTextFields["Confirm Password"].tap(); app.secureTextFields["Confirm Password"].typeText(pass)
-        let tournament = app.buttons["Tournament"]
+        let tournament = app.buttons["New Game"].firstMatch
         for _ in 0..<3 where !tournament.exists {
             sleep(1)
             app.buttons.matching(NSPredicate(format: "label == %@", "Register")).firstMatch.tap()
@@ -198,10 +198,10 @@ final class LiveSfuVoiceTests: XCTestCase {
         phases = Set((env["BAB_LIVE_PHASES"] ?? "core,ice,relay,background,relaunch").split(separator: ",").map(String.init))
         launch(fresh: true)
         register(user, pass)
-        let tournament = app.buttons["Tournament"]
+        let tournament = app.buttons["New Game"].firstMatch
         let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: tournament)
         wait(for: [enabled], timeout: 15)
-        tournament.tap()
+        Fixture.createTournament(app)
         XCTAssertTrue(app.descendants(matching: .any)["screen.tournamentLobby"].waitForExistence(timeout: 20), "no tournament lobby")
         XCTAssertTrue(app.descendants(matching: .any)["voice.sfu.probe"].waitForExistence(timeout: 10), "the probe (-sfuProbe YES)")
         // alone (if the pages are not in yet): no session
