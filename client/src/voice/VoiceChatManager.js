@@ -1189,7 +1189,6 @@ export class VoiceChatManager {
     this._pendingPeers = [];
     this._pendingOffers = [];
     this._pendingCandidates = new Map();
-    this._reofferPending.clear();
     this._latestId.clear();
     if (this.peers.size > 0) console.log('[Voice] SFU room: closing', this.peers.size, 'mesh calls');
     for (const [socketId, peer] of [...this.peers]) {

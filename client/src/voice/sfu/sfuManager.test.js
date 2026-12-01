@@ -431,12 +431,36 @@ describe('review of the rollout (2026-11-30)', () => {
     vm.shutdown();
   });
 
+  it('waiting in the SFU room\'s line closes them too (that room has no mesh)', async () => {
+    const { vm, sm, server, pcs } = await meshLobby();
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([], { status: 'waiting', cap: 2 }));
+    await settle();
+    expect(pcs.map((p) => p.connectionState)).toEqual(['closed', 'closed']);
+    expect(vm.peers.size).toBe(0);
+    vm.shutdown();
+  });
+
+  it('a re-offer owed to a closed call, and the socket each player was last on, go with the calls', async () => {
+    const { vm, sm, server } = await meshLobby();
+    vm._reofferPending.add('peer-a'); // the fallback: re-offered once alice answers
+    expect([...vm._latestId.keys()]).toEqual(['alice', 'bob']);
+    vm.sfu.enterRoom();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    expect([...vm._reofferPending]).toEqual([]);
+    expect([...vm._latestId]).toEqual([]);
+    vm.shutdown();
+  });
+
   it('buffered mesh peers and offers (voice not started yet) are dropped too', async () => {
     const { vm, sm, server } = setup();
     sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 'peer-a', username: 'alice' }] });
     sm.fire(SERVER_EVENTS.VOICE_OFFER, { fromSocketId: 'peer-b', offer: { type: 'offer', sdp: 'v=0' }, username: 'bob' });
+    sm.fire(SERVER_EVENTS.VOICE_ICE_CANDIDATE, { fromSocketId: 'peer-b', candidate: { candidate: 'c' } });
+    expect(vm._pendingCandidates.size).toBe(1);
     vm.sfu.enterRoom();
     sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    expect(vm._pendingCandidates.size).toBe(0);
     await startVoice(vm, sm);
     await settle();
     expect(vm.peers.size).toBe(0);

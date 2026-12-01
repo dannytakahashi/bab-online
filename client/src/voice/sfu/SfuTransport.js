@@ -663,12 +663,13 @@ export class SfuTransport {
   }
 
   /**
-   * Up? `new` is never up whatever ICE says: Chromium reports it (with ICE
-   * still `connected`) when the bundle's transport went away.
+   * Up? `connectionState` alone says it, as on iOS: ICE may still say
+   * `connected` while it reads `new` (the bundle's transport went away) or
+   * `connecting` (DTLS is down, or not up yet). ICE answers only in a
+   * browser without it (Firefox before 113).
    */
   _isUp(pc) {
-    if (pc.connectionState === 'connected') return true;
-    if (pc.connectionState === 'new') return false;
+    if (pc.connectionState !== undefined) return pc.connectionState === 'connected';
     return pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
   }
 
@@ -680,7 +681,7 @@ export class SfuTransport {
    */
   _lostTransport(s) {
     const pc = s.pc;
-    return !!s.connectedOnce && !this._isUp(pc) && (pc.connectionState === 'new' || pc.connectionState === 'connecting');
+    return !!s.connectedOnce && (pc.connectionState === 'new' || pc.connectionState === 'connecting');
   }
 
   /** After a negotiation: remember the m-section whose transport carries the bundle. */
@@ -1229,7 +1230,7 @@ export class SfuTransport {
    * Connected again within `ms`? A connection that says connected already
    * (a forced restart: the stall detector or the network-up event) is not
    * waited on: its state never changes, and the stall detector checks the
-   * media again.
+   * media again. ICE alone is not enough (_isUp): DTLS must be up too.
    */
   _waitConnected(s, ms) {
     const pc = s.pc;
@@ -1265,7 +1266,6 @@ export class SfuTransport {
     const pc = s.pc;
     if (pc.signalingState === 'closed') return;
     if (!s.recover && this._bundleStopped(s)) {
-      if (s.downSince === null) s.downSince = Date.now();
       this._requestRecover(s, 'the bundle m-section was rejected', { force: true });
       return;
     }

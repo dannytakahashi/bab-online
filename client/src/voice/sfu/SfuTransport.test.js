@@ -1249,6 +1249,39 @@ describe('the BUNDLE-tag m-section (step 6; live 2026-11-30: deaf and mute when 
     expect(pc().connectionState).toBe('connected');
   });
 
+  it('a local description with no BUNDLE line: the first live m-section counts as the tag', async () => {
+    const { t, server, pc, flow } = await listener();
+    const first = t.session.pulls.get('alice').mid;
+    pc().localDescription = { ...pc().localDescription, sdp: pc().localDescription.sdp.replace(/\r\na=group:BUNDLE[^\r]*/, '') };
+    expect(bundleTagOf(pc().localDescription)).toBe(null);
+    t.onMember(server.member('left', A, { rev: 2 }));
+    await settle();
+    expect(server.sent('sfuClose').map((r) => [r.data.mids, !!r.data.force])).toEqual([[[first], true]]);
+    clearInterval(flow);
+  });
+
+  it('should the SFU\'s answer reject it, the dead transport is replaced: a new session, everyone else pulled and heard again', async () => {
+    const { t, server, audio, pc, flow } = await listener();
+    const s = t.session;
+    const dead = pc();
+    const tag = s.pulls.get('alice').mid;
+    server.once('sfuClose', (d, defaults) => ({ ...defaults(), answer: { type: 'answer', sdp: `v=0 close answer reject=${tag}` } }));
+    t.onMember(server.member('left', B, { rev: 2 })); // bob's own close is negotiated
+    await settle();
+    expect(dead.dead).toBe(true);
+    expect(dead.connectionState).toBe('new');
+    audio.add.mockClear();
+    await settle(600);
+    expect(t.session).not.toBe(s);
+    expect(dead.signalingState).toBe('closed');
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    expect(audio.add.mock.calls.map((c) => c[0])).toEqual(['alice', 'dan']);
+    pc().setState('connected');
+    await settle(1000);
+    expect(t.pulledBytes().dan).toBeGreaterThan(0);
+    clearInterval(flow);
+  });
+
   it('a force close the server could not take goes again (the backlog), never a stop', async () => {
     const { t, server, pc, flow } = await listener();
     const tag = t.session.pulls.get('alice').mid;
@@ -1297,6 +1330,73 @@ describe('a transport that went away under the session (connected once, then new
     expect(t.session).not.toBe(s);
   });
 
+  it('a browser without connectionState (Firefox before 113): ICE says it', async () => {
+    const { t, server, pc } = setup({ mic: micTrack() });
+    t.start();
+    t.onRoster(server.roster([A]));
+    await settle();
+    const s = t.session;
+    pc().setState(undefined, 'checking');
+    expect(s.connectedOnce).toBeFalsy();
+    pc().setState(undefined, 'connected');
+    await settle(CONNECT_TIMEOUT_MS * 2);
+    expect(t.session).toBe(s);
+    pc().setState(undefined, 'completed');
+    pc().setState(undefined, 'disconnected');
+    await settle(2000);
+    expect(server.sent('sfuIceRestart')).toHaveLength(1);
+  });
+
+  it('connecting with ICE still connected (DTLS down) is not up: a publisher with nobody to pull recovers too', async () => {
+    const { t, server, pc } = setup({ mic: micTrack() });
+    t.start();
+    t.onRoster(server.roster([QUIET]));
+    await settle();
+    pc().setState('connected');
+    await settle();
+    const s = t.session;
+    expect(s.pulls.size).toBe(0);
+    pc().setState('connecting', 'connected');
+    await settle(1900);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    await settle(100);
+    expect(server.sent('sfuIceRestart')).toHaveLength(1);
+    // the restart's answer does not bring DTLS back: 6 s, the second try, 6 s, a new session
+    await settle(5900);
+    expect(server.sent('sfuIceRestart')).toHaveLength(1);
+    await settle(100);
+    expect(server.sent('sfuIceRestart')).toHaveLength(2);
+    await settle(6000);
+    expect(t.session).not.toBe(s);
+    expect(server.sent('sfuPush')).toHaveLength(2);
+  });
+
+  it('new, then connecting with ICE connected: the recovery armed by new still comes', async () => {
+    const { t, server, pc } = await connected({ mic: micTrack() });
+    pc().setState('new', 'connected');
+    await settle(1000);
+    pc().setState('connecting', 'connected');
+    await settle(900);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    await settle(100);
+    expect(server.sent('sfuIceRestart')).toHaveLength(1);
+    expect(t.session.downSince).not.toBe(null);
+  });
+
+  it('a first connect stuck in DTLS (ICE connected, connecting) is not connected: replaced at the connect timeout', async () => {
+    const { t, server, pc } = setup({ mic: micTrack() });
+    t.start();
+    t.onRoster(server.roster([A]));
+    await settle();
+    const s = t.session;
+    pc().setState('connecting', 'connected');
+    await settle(CONNECT_TIMEOUT_MS - 100);
+    expect(t.session).toBe(s);
+    await settle(200);
+    expect(t.session).not.toBe(s);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+  });
+
   it('connecting: the 2 s wait, then an ICE restart on the same session; healed meanwhile: nothing', async () => {
     const { t, server, pc } = await connected({ mic: micTrack() });
     const s = t.session;
@@ -1343,6 +1443,56 @@ describe('a transport that went away under the session (connected once, then new
     expect(s.bundleTx.mid).toBe(s.published.mid);
     expect(pc().connectionState).toBe('connected');
     await settle(600);
+    expect(t.session).not.toBe(s);
+    expect(server.sent('sfuIceRestart')).toHaveLength(0);
+    expect(server.sent('sfuPush')).toHaveLength(2);
+  });
+
+  it.each([
+    ['a listener that never unmutes: its first pull', null, [A], (s) => s.pulls.get('alice').mid],
+    ['a publisher with nobody to pull: its push', micTrack(), [QUIET], (s) => s.published.mid],
+  ])('the bundle m-section is noted by the first negotiation: %s', async (_name, mic, members, mid) => {
+    const { t, server, pc } = setup({ mic });
+    t.start();
+    t.onRoster(server.roster(members));
+    await settle();
+    pc().setState('connected');
+    const s = t.session;
+    const tx = pc().transceivers.find((x) => x.mid === mid(s));
+    tx.currentDirection = 'stopped';
+    await settle(600);
+    expect(t.session).not.toBe(s);
+    expect(t.session.sessionId).toBe('sess2');
+  });
+
+  it.each([['currentDirection', 'stopped'], ['direction', 'stopped'], ['stopped', true]])('a stopped bundle transceiver is seen by its %s alone', async (field, value) => {
+    const { t, pc } = await connected();
+    const s = t.session;
+    const tx = pc().transceivers.find((x) => x.mid === s.pulls.get('alice').mid);
+    await settle(1100);
+    expect(t.session).toBe(s);
+    tx[field] = value;
+    await settle(600);
+    expect(t.session).not.toBe(s);
+  });
+
+  it('a rejected bundle m-section while the socket is away: asked once, no state event or late media cancels it, a new session once the room is back', async () => {
+    const { t, server, pc } = await connected({ mic: micTrack() });
+    const s = t.session;
+    const recover = vi.spyOn(t, '_requestRecover');
+    server.socket.isConnected = false;
+    t.onSocketDisconnect();
+    s.bundleTx.currentDirection = 'stopped';
+    await settle(3000);
+    expect(recover).toHaveBeenCalledTimes(1);
+    pc().setState('connected'); // an up event with no transport behind it
+    for (const p of s.pulls.values()) pc().bytes[p.mid] = 100; // a last read of old packets
+    await settle(600);
+    expect(recover).toHaveBeenCalledTimes(1);
+    server.socket.id = 'sock-2';
+    server.socket.isConnected = true;
+    t.onRoster(server.roster([A, B], { rev: 2, self: { sessionId: s.sessionId, trackName: 'mic', state: 'reconnecting' } }));
+    await settle();
     expect(t.session).not.toBe(s);
     expect(server.sent('sfuIceRestart')).toHaveLength(0);
     expect(server.sent('sfuPush')).toHaveLength(2);

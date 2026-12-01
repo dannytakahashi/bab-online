@@ -122,7 +122,12 @@ export class FakeSfuPC {
     this.log.push(['setRemote', d.type]);
     this.remoteDescription = d;
     this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable';
-    if (d.type === 'answer') this.negotiated();
+    if (d.type === 'answer') {
+      // an answer that rejects m-sections (`reject=<mid>,<mid>`) stops their transceivers
+      const reject = /reject=([0-9,]+)/.exec(d.sdp || '')?.[1].split(',') || [];
+      for (const tx of this.transceivers) if (reject.includes(tx.mid)) tx.stop();
+      this.negotiated();
+    }
     const m = /mids=([0-9,]+)/.exec(d.sdp || '');
     if (d.type === 'offer' && m) {
       for (const mid of m[1].split(',')) {
@@ -143,11 +148,11 @@ export class FakeSfuPC {
     for (const [mid, bytes] of Object.entries(this.dead ? this.frozen : this.bytes)) out.set(`in-${mid}`, { type: 'inbound-rtp', kind: 'audio', mid, bytesReceived: bytes });
     return out;
   }
-  /** Move the connection (both state machines) and fire the handlers. */
-  setState(state) {
+  /** Move the connection (both state machines, or ICE's to `ice`) and fire the handlers. */
+  setState(state, ice = state) {
     if (this.dead) return;
     this.connectionState = state;
-    this.iceConnectionState = state === 'connected' ? 'connected' : state;
+    this.iceConnectionState = ice;
     this.onconnectionstatechange?.();
     this.oniceconnectionstatechange?.();
   }
