@@ -320,6 +320,7 @@ private struct LobbyHeaderProbeView: View {
             .opacity(0.01)
             .allowsHitTesting(false)
             .accessibilityElement()
+            .exposesValueOnMac()
             .accessibilityLabel("lobby.headerCheck")
             .accessibilityIdentifier("lobby.headerCheck")
             .accessibilityValue(check)
