@@ -264,6 +264,37 @@ final class AuthScreensUITests: XCTestCase {
         }
     }
 
+    /// The sign-in's logo and card stand on the screen's centre, under the lamp (the open
+    /// Duo keeps its status bar on one edge: centred in the safe area, they stood 41 pt off),
+    /// and the splash's hand is under the logo.
+    func testTheSignInAndTheSplashHandAreOnTheScreensCentre() {
+        let signIn = Fixture.launch("sign-in", extra: ["-uiPhrase", "13"])
+        XCTAssertTrue(element(signIn, "screen.signIn").waitForExistence(timeout: 20))
+        let logo = signIn.images["auth.logo"]
+        XCTAssertTrue(logo.waitForExistence(timeout: 5))
+        sleep(1)
+        let window = signIn.windows.firstMatch.frame
+        XCTAssertEqual(logo.frame.midX, window.midX, accuracy: 1, "the logo \(logo.frame) on the window's centre \(window)")
+        let signInButton = button(signIn, "Sign In")
+        XCTAssertEqual(signInButton.frame.midX, window.midX, accuracy: 1, "the card on the window's centre")
+        signIn.terminate()
+
+        let held = Fixture.launch("sign-in", extra: ["-uiPhrase", "13", "-uiSplashFrame", "0.8"])
+        XCTAssertTrue(element(held, "splash").waitForExistence(timeout: 10))
+        sleep(1)
+        let parts = Fixture.probe(held, "splash.logo").split(separator: " ").compactMap { Double($0) }
+        XCTAssertEqual(parts.count, 4, "splash.logo probe")
+        guard parts.count == 4 else { return }
+        XCTAssertEqual(parts[0] + parts[2] / 2, held.windows.firstMatch.frame.midX, accuracy: 1,
+                       "the splash's logo on the window's centre")
+        let hand = Fixture.probe(held, "splash.hand").split(separator: " ").compactMap { Double($0) }
+        XCTAssertEqual(hand.count, 1, "splash.hand probe")
+        if let x = hand.first {
+            XCTAssertEqual(x, parts[0] + parts[2] / 2, accuracy: 1, "the hand under the logo")
+        }
+        shot("splash-centre")
+    }
+
     /// The splash's frames (held by `-uiSplashFrame`), full motion and Reduce Motion.
     func testSplashFrames() {
         for (tag, t, extra) in [("0.00", 0.0, []), ("0.15", 0.15, []), ("0.30", 0.3, []), ("0.45", 0.45, []),
