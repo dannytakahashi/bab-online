@@ -7,6 +7,8 @@
 //   icon_1024_tinted.png  tinted: grayscale on black (iOS colourises it)
 // Run from the repo root: swift iOSClient/generate_icon.swift
 // then npm run build:icons for the web favicon, touch icon and phone gate art.
+// With --mac it writes only the macOS set, AppIconMac.appiconset (the same fan on the
+// macOS rounded-square plate with its shadow, 16 to 1024 px), and leaves AppIcon alone.
 //
 // Palette from client/tokens/tokens.json (felt greens, card red/black/joker);
 // suit shapes are the SUIT_PATHS of client/src/phaser/cards/cardFaces.js
@@ -326,6 +328,42 @@ let lightStyle = Style(face: cream, faceShade: creamShade, border: cardBorder, b
                        ink: ["hearts": cardRed, "spades": cardBlack],
                        joker: JokerInk(outline: jokerOutline, frame: jokerFrame, flourish: jokerFlourish, glyph: jokerGlyph, word: cardRed),
                        backDim: gray(0, 0.05))
+
+// --mac: the macOS icon (Apple's macOS grid: an 824 px plate at 100 px in on the 1024
+// canvas, corner radius 185.4, a soft drop shadow below it; transparent outside), at
+// every size of AppIconMac.appiconset
+if CommandLine.arguments.contains("--mac") {
+    let macDir = "iOSClient/BABOnline/Resources/Assets.xcassets/AppIconMac.appiconset"
+    let plate = CGRect(x: 100, y: 100, width: 824, height: 824)
+    let platePath = CGPath(roundedRect: plate, cornerWidth: 185.4, cornerHeight: 185.4, transform: nil)
+    let ctx = makeCtx(1024, 1024, opaque: false)
+    // the plate's shadow (y down in this context: a positive offset falls below the plate)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: hex("#000000", 0.45))
+    ctx.addPath(platePath); ctx.setFillColor(feltEdge); ctx.fillPath()
+    ctx.restoreGState()
+    // the felt and the fan, scaled onto the plate
+    ctx.saveGState()
+    ctx.addPath(platePath); ctx.clip()
+    ctx.translateBy(x: plate.minX, y: plate.minY)
+    ctx.scaleBy(x: plate.width / S, y: plate.height / S)
+    feltBackground(ctx)
+    drawHand(ctx, lightStyle)
+    ctx.restoreGState()
+    let master = ctx.makeImage()!
+    for px in [16, 32, 64, 128, 256, 512, 1024] {
+        let small = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        small.interpolationQuality = .high
+        small.draw(master, in: CGRect(x: 0, y: 0, width: px, height: px))
+        let url = URL(fileURLWithPath: macDir).appendingPathComponent("icon_\(px).png")
+        let d = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, small.makeImage()!, nil)
+        precondition(CGImageDestinationFinalize(d), "write icon_\(px).png")
+    }
+    print("wrote icon_16.png ... icon_1024.png in \(macDir)")
+    exit(0)
+}
 
 // light.png: opaque, no alpha
 do {

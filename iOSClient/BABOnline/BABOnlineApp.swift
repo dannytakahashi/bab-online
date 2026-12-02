@@ -5,6 +5,9 @@ struct BABOnlineApp: App {
     #if os(iOS)
     /// Orientation policy per window scene (item 27-1).
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #elseif os(macOS)
+    /// One window is the app; quitting sends the SFU leave first (App/MacAppDelegate.swift).
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
     /// The state objects and the socket's wiring (App/AppGraph.swift).
     @StateObject private var graph: AppGraph
@@ -17,18 +20,28 @@ struct BABOnlineApp: App {
     }
 
     var body: some Scene {
+        #if os(iOS)
         WindowGroup {
             ContentView()
                 .inject(graph)
                 .onAppear {
                     graph.setupSocket()
                 }
-                #if os(iOS)
                 // the background keep-alive, the mic and the connection check (AppPresence+iOS)
                 .onChange(of: scenePhase) { _, newPhase in
                     AppPresence.shared.handleScenePhase(newPhase)
                 }
-                #elseif os(macOS)
+                // a profile sheet of the screen that went away no longer holds the Safety alerts back
+                .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
+        }
+        #elseif os(macOS)
+        // one main window, never a second: one socket per process means one ContentView (§3.1)
+        Window("BAB Online", id: "main") {
+            ContentView()
+                .inject(graph)
+                .onAppear {
+                    graph.setupSocket()
+                }
                 // the Mac always takes the iPad's regular layouts (size classes are nil on macOS,
                 // and a nil `== .regular` check would take the phone branch)
                 .environment(\.horizontalSizeClass, .regular)
@@ -39,9 +52,15 @@ struct BABOnlineApp: App {
                     AppPresence.shared.startMacPresence()
                     AppNapGuard.shared.start(appState: graph.appState)
                 }
-                #endif
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
+                .frame(minWidth: MacWindow.minSize.width, minHeight: MacWindow.minSize.height)
         }
+        .defaultSize(MacWindow.defaultSize)
+        .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
+        // a hosted unit-test run opens no window
+        .defaultLaunchBehavior(MacAppDelegate.underXCTest ? .suppressed : .automatic)
+        #endif
     }
 }

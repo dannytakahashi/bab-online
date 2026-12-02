@@ -370,8 +370,10 @@ final class VoiceChatManager: ObservableObject {
     }
 
     /// The app is being terminated: sfuLeave (best effort) and the PeerConnection closed, so the
-    /// room drops my track at once instead of after the reconnect grace (step 13).
-    private func appWillTerminate() {
+    /// room drops my track at once instead of after the reconnect grace (step 13). Also run by
+    /// the macOS app delegate's applicationShouldTerminate, before it replies (a second run finds
+    /// no session and does nothing).
+    func appWillTerminate() {
         guard sfu.holdsSession else { return }
         sfu.leave(why: "app terminating")
         // give the socket a moment to write the sfuLeave
