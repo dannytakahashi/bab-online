@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 61 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 62 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -33,7 +33,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 ## Contract baseline
 
 - On every upload, TestFlight or review: from the commit the archive was made from, `npm run contract:baseline -- --build <n>` (or `-- --build <n> --commit <sha>`) freezes what that build relies on in `contract/baselines/` (the contract it was cut from and what its Swift decodes); commit both files and add the build's row to `contract/baselines/README.md`, which also says when a baseline may be edited and how it is retired once `MIN_IOS_BUILD` gates the build.
-- Builds 6 to 57 were frozen and are retired (`MIN_IOS_BUILD` 58 gates them); 1.2.9 (58), (59), (60) and 1.2.10 (61) are frozen from their release branches' commits, which they are archived from; `contract/__tests__/additiveOnly.test.js` fails a change that would break any of them and names the build.
+- Builds 6 to 57 were frozen and are retired (`MIN_IOS_BUILD` 58 gates them); 1.2.9 (58), (59), (60) and 1.2.10 (61) and (62) are frozen from their release branches' commits, which they are archived from; `contract/__tests__/additiveOnly.test.js` fails a change that would break any of them and names the build.
 
 ## TestFlight checks before submitting
 
@@ -83,6 +83,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.10
 
+- **1.2.10 (62)**: 61 plus the sign-in column and the launch's hand of aces on the screen's centre on the open Duo, where the status bar's one-sided safe area had moved them 41 pt off the lamp (#512); no wire change; uploaded 2026-12-01 and swapped into the 1.2.10 review in place of 61
 - **1.2.10 (61)**: 1.2.9 (60) was released: the sign-in, register and launch logo on a cream plaque, with the lettering as vectors, the hand-drawn jokers sharpened and the one-liner in a serif (#507); no wire change; uploaded and submitted for review 2026-12-01
 
 ### 1.2.9
