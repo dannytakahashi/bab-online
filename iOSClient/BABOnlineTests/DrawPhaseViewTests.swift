@@ -182,9 +182,12 @@ final class DrawPhaseViewTests: XCTestCase {
             // the top card of the deck: the art's size at the deck frame's top right (it is offset 2 pt per card)
             let m = DrawMetrics(width: DrawLayoutProbe.lastContainer.width)
             let top = CGRect(x: deck.maxX - m.card.width, y: deck.minY, width: m.card.width, height: m.card.height)
-            // the back is rendered at the draw card's own size (1:1) and is the red lattice
+            // the back is rendered at the draw card's own size (1:1 at the render scale) and is the
+            // red lattice. The render scale is the app's (`CardTextureGenerator.displayScale`), not
+            // this window's: on iOS they are the same; on macOS bitmaps render at the densest
+            // display and at least 2x, so a 1x display (GitHub's runner) still gets 2x art
             let back = CardTextureGenerator.cardBackImage(width: m.card.width)
-            XCTAssertEqual(CGFloat(back.cgImageValue!.width), (m.card.width * deckWindow.scale).rounded(.up), "back at \(Int(size.width)): 1:1")
+            XCTAssertEqual(CGFloat(back.cgImageValue!.width), (m.card.width * CardTextureGenerator.displayScale).rounded(.up), "back at \(Int(size.width)): 1:1")
             assertShows(back, in: top, of: snapshot(deckWindow), window: deckWindow, "back at \(Int(size.width))", block: 4)
             assertLattice(back, in: top, of: snapshot(deckWindow), window: deckWindow, "deck at \(Int(size.width))")
         }
