@@ -155,9 +155,13 @@ jobs:
             -clonedSourcePackagesDirPath SourcePackages \
             -disableAutomaticPackageResolution \
             -resultBundlePath mac-unit.xcresult \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=NO
+      # also when the job is cancelled or times out, so a hang shows which test it was
       - name: Upload the result bundle
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: mac-unit-xcresult
