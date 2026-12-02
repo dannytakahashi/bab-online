@@ -83,7 +83,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.10
 
-- **1.2.10 (62)**: 61 plus the sign-in column and the launch's hand of aces on the screen's centre on the open Duo, where the status bar's one-sided safe area had moved them 41 pt off the lamp (#512); no wire change
+- **1.2.10 (62)**: 61 plus the sign-in column and the launch's hand of aces on the screen's centre on the open Duo, where the status bar's one-sided safe area had moved them 41 pt off the lamp (#512); no wire change; uploaded 2026-12-01 and swapped into the 1.2.10 review in place of 61
 - **1.2.10 (61)**: 1.2.9 (60) was released: the sign-in, register and launch logo on a cream plaque, with the lettering as vectors, the hand-drawn jokers sharpened and the one-liner in a serif (#507); no wire change; uploaded and submitted for review 2026-12-01
 
 ### 1.2.9
