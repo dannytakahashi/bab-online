@@ -74,9 +74,6 @@ enum MacInput {
     /// laid out in the window). An element that does not exist is left to `click()` (it waits, then fails).
     private static func bringIntoView(_ e: XCUIElement) {
         guard e.exists, !e.isHittable else { return }
-        // no frame at all (`{{inf, inf}, {0, 0}}`: a sheet that did not lay its content out) is
-        // nowhere a scroll can reach
-        guard e.frame.origin.x.isFinite, e.frame.origin.y.isFinite else { return }
         let app = XCUIApplication()
         let view = Fixture.scrollView(app, holding: e)
         let f = e.frame, v = view.frame
