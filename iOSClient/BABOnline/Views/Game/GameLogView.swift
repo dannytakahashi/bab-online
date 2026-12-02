@@ -29,12 +29,19 @@ struct GameLogView: View {
 }
 
 /// Game log + chat: the drawer's content, or a side panel docked beside the
-/// table (the Duo's inner display in landscape or book pose, item 27-4).
+/// table (the Duo's inner display in landscape or book pose, item 27-4), or one
+/// segment of the Mac table's inspector (`.inspector`: GameInspector+macOS.swift).
 struct GameLogPanel: View {
-    enum Style { case drawer, docked }
+    /// `inspector`: the Mac inspector's segment, docked with no header of its own (the
+    /// inspector draws the Chat | Log switch and the sound toggle above it).
+    enum Style { case drawer, docked, inspector }
+    /// Which rows show: every row (iOS), the people's lines with the chat field (the Mac
+    /// inspector's Chat), or the game's own rows with no field (its Log).
+    enum Rows { case all, chat, log }
 
     @EnvironmentObject var gameState: GameState
     var style: Style = .drawer
+    var rows: Rows = .all
     var onClose: (() -> Void)?
     @State private var chatMessage = ""
     @State private var showAutocomplete = false
@@ -73,8 +80,21 @@ struct GameLogPanel: View {
         return availableCommands.filter { $0.command.hasPrefix(query) }
     }
 
+    /// The rows shown (`rows`): the whole log, or the chat or log part of it.
+    private var shownLog: [ChatMessage] {
+        switch rows {
+        case .all: return gameState.gameLog
+        case .chat: return gameState.gameLog.filter { $0.type != .system }
+        case .log: return gameState.gameLog.filter { $0.type == .system }
+        }
+    }
+
+    /// What it shows is read while it is on screen: docked, or the inspector's chat.
+    private var marksRead: Bool { style == .docked || (style == .inspector && rows != .log) }
+
     var body: some View {
                 VStack(spacing: 0) {
+                    if style != .inspector {
                     // Header
                     HStack {
                         Text("Game Log")
@@ -93,13 +113,15 @@ struct GameLogPanel: View {
                     .padding(Theme.Space.s3)
 
                     Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: [])  // not into the vertical bar
+                    }
 
                     // Messages
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: Theme.Space.s1) {
-                                let dividers = ChatTimestamps.dividerIndices(gameState.gameLog.map(\.timestamp))
-                                ForEach(Array(gameState.gameLog.enumerated()), id: \.element.id) { i, entry in
+                                let log = shownLog
+                                let dividers = ChatTimestamps.dividerIndices(log.map(\.timestamp))
+                                ForEach(Array(log.enumerated()), id: \.element.id) { i, entry in
                                     GameLogEntryView(entry: entry)
                                         .id(entry.id)
                                         .reportBlockMenu(for: entry, currentUsername: gameState.username ?? "", reportTarget: $reportTarget)
@@ -109,13 +131,25 @@ struct GameLogPanel: View {
                             .padding(.horizontal, Theme.Space.s3)
                             .padding(.vertical, 6)
                         }
+                        .overlay {
+                            if rows == .chat && shownLog.isEmpty {
+                                Text("No chat yet")
+                                    .font(.caption)
+                                    .foregroundColor(Theme.textDim)
+                            }
+                        }
                         .onAppear {
-                            if let last = gameState.gameLog.last {
+                            if let last = shownLog.last {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
+                        }
+                        .onChange(of: rows) {
+                            if let last = shownLog.last {
                                 proxy.scrollTo(last.id, anchor: .bottom)
                             }
                         }
                         .onChange(of: gameState.gameLog.count) {
-                            if let last = gameState.gameLog.last {
+                            if let last = shownLog.last {
                                 withAnimation(.easeOut(duration: 0.2)) {
                                     proxy.scrollTo(last.id, anchor: .bottom)
                                 }
@@ -123,6 +157,7 @@ struct GameLogPanel: View {
                         }
                     }
 
+                    if rows != .log {
                     Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: [])  // not into the vertical bar
 
                     // Slash command autocomplete; after an unknown command, why nothing was sent
@@ -185,10 +220,12 @@ struct GameLogPanel: View {
                         .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
                     }
                     .padding(Theme.Space.s2)
+                    }
                 }
         // docked and visible: what it shows is read
-        .onAppear { if style == .docked { gameState.apply(.local(.chatRead)) } }
-        .onChange(of: gameState.gameLog.count) { if style == .docked { gameState.apply(.local(.chatRead)) } }
+        .onAppear { if marksRead { gameState.apply(.local(.chatRead)) } }
+        .onChange(of: gameState.gameLog.count) { if marksRead { gameState.apply(.local(.chatRead)) } }
+        .onChange(of: rows) { if marksRead { gameState.apply(.local(.chatRead)) } }
         .safetyAlerts(reportTarget: $reportTarget, reportContext: "game chat")
     }
 

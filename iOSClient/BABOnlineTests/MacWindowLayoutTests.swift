@@ -66,6 +66,74 @@ final class MacWindowLayoutTests: XCTestCase {
         print("[MacWindow] \(checked) layouts, zoom \(zooms.min() ?? 0)...\(zooms.max() ?? 0); \(known.count) known without fans")
     }
 
+    /// The Mac's own chrome (Mac PR3): the table's controls are window toolbar items, so no
+    /// corner buttons; the score bar at its usual and tallest height, and the pill.
+    static let macChromes: [(String, TableChrome)] = [
+        ("toolbar, score bar 75.5", TableLayoutTests.chrome(topBar: 75.5, corner: .zero)),
+        ("toolbar, score bar 109", TableLayoutTests.chrome(topBar: 109, corner: .zero)),
+        ("toolbar, pill", TableLayoutTests.chrome(topBar: 75.5, corner: .zero, bottomBar: 56)),
+    ]
+
+    /// The Chat | Log inspector open at 300 pt with its auto-collapse rule applied
+    /// (MacInspectorState: open by itself only where the table pane keeps 900 x 600), with the
+    /// iPad's corner buttons and with the Mac's toolbar chrome: never a degraded table, my seat's
+    /// row fitting, every fan shown (but the known minimum-height pill case, where the inspector
+    /// is collapsed anyway), the zoom never above the cap.
+    func testTheInspectorOpenWithItsCollapseRuleKeepsAWholeTable() {
+        var problems: [String] = []
+        var open = 0, checked = 0
+        for w in widths {
+            for h in heights {
+                let content = CGSize(width: w, height: h - Self.toolbar)
+                let state = MacInspectorState()
+                let isOpen = state.isOpen(in: content)
+                if isOpen { open += 1 }
+                let pane = state.tablePane(in: content)
+                for (name, chrome) in Self.chromes + Self.macChromes {
+                    let L = TableLayout(size: pane, chrome: chrome)
+                    checked += 1
+                    let tag = "\(Int(w)) x \(Int(h)) window, inspector \(isOpen ? "open" : "collapsed") (\(name)): pane \(pane), zoom \(L.zoom)"
+                    if L.isDegraded { problems.append("\(tag): degraded") }
+                    if !L.seatRow.fits { problems.append("\(tag): my seat's row does not fit (\(L.seatRow.mode))") }
+                    if L.zoom > TableLayout.maxZoom + 1e-9 { problems.append("\(tag): zoom above \(TableLayout.maxZoom)") }
+                    let knownNoFans = h == 640 && name.hasSuffix("pill")
+                    if !knownNoFans, L.fans(spectating: false)?.count != 3 { problems.append("\(tag): not every fan") }
+                }
+            }
+        }
+        XCTAssertGreaterThan(open, 0, "the rule opened the inspector in no window size")
+        XCTAssertTrue(problems.isEmpty, "\(problems.count) of \(checked) layouts:\n" + problems.prefix(40).joined(separator: "\n"))
+        print("[MacWindow] inspector open by itself in \(open) of \(widths.count * heights.count) window sizes")
+    }
+
+    /// The player opens the inspector where the rule would not (MacInspectorState
+    /// `openedWithoutRoom`: the default 1180 x 820 window, down to the minimum): the table pane is
+    /// then 659 to 899 pt wide, and the table still lays out whole, with my seat's row.
+    func testTheInspectorOpenedWithoutRoomStillKeepsAWholeTable() {
+        var problems: [String] = []
+        var checked = 0
+        for w in widths {
+            for h in heights {
+                let content = CGSize(width: w, height: h - Self.toolbar)
+                guard !MacInspectorState.hasRoom(content) else { continue }
+                var state = MacInspectorState()
+                state.toggle(in: content)
+                XCTAssertTrue(state.isOpen(in: content))
+                let pane = state.tablePane(in: content)
+                for (name, chrome) in Self.chromes + Self.macChromes {
+                    let L = TableLayout(size: pane, chrome: chrome)
+                    checked += 1
+                    let tag = "\(Int(w)) x \(Int(h)) window, opened without room (\(name)): pane \(pane), zoom \(L.zoom)"
+                    if L.isDegraded { problems.append("\(tag): degraded") }
+                    if !L.seatRow.fits { problems.append("\(tag): my seat's row does not fit (\(L.seatRow.mode))") }
+                    if L.zoom > TableLayout.maxZoom + 1e-9 { problems.append("\(tag): zoom above \(TableLayout.maxZoom)") }
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 0)
+        XCTAssertTrue(problems.isEmpty, "\(problems.count) of \(checked) layouts:\n" + problems.prefix(40).joined(separator: "\n"))
+    }
+
     /// The first window height (1 pt steps from the minimum) at which `width` shows every fan.
     static func firstHeightWithFans(width: CGFloat, chrome: TableChrome) -> CGFloat? {
         stride(from: MacWindow.minSize.height, through: 1600, by: 1).first { h in
