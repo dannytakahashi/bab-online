@@ -14,11 +14,11 @@ struct DisconnectBannerView: View {
                         .font(.caption)
                         .accessibilityHidden(true)
 
-                    Text("\(username) disconnected")
+                    Text("\(username) disconnected").latinLines()
                         .font(.caption.bold())
                         .foregroundColor(Theme.dangerForeground)
 
-                    Text("— waiting for reconnection...")
+                    Text("— waiting for reconnection...").latinLines()
                         .font(.caption)
                         .foregroundColor(Theme.dangerForeground)
 
@@ -45,11 +45,11 @@ struct DisconnectBannerView: View {
                                 .accessibilityHidden(true)
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(resign.title)
+                            Text(resign.title).latinLines()
                                 .font(resign.idle ? .caption.bold() : .caption)
                                 .foregroundColor(Theme.textPrimary)
                             if resign.idle {
-                                Text(resign.question)
+                                Text(resign.question).latinLines()
                                     .font(.caption)
                                     .foregroundColor(Theme.textSecondary)
                             }
@@ -66,7 +66,7 @@ struct DisconnectBannerView: View {
                         if resign.idle {
                             // the web dialog's Wait: the offer goes until the server asks again
                             Button(action: { gameState.waitOnOffer() }) {
-                                Text("Wait")
+                                Text("Wait").latinLines()
                                     .font(.caption.bold())
                                     .foregroundColor(Theme.textPrimary)
                                     .padding(.horizontal, Theme.Space.s3)
@@ -77,7 +77,7 @@ struct DisconnectBannerView: View {
                             .accessibilityIdentifier("resignOffer.wait")
                         }
                         Button(action: { replaceWithBot(position: resign.position) }) {
-                            Text("Replace with Bot")
+                            Text("Replace with Bot").latinLines()
                                 .font(.caption.bold())
                                 .foregroundColor(Theme.dangerForeground)
                                 .padding(.horizontal, Theme.Space.s3)
