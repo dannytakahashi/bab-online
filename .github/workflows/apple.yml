@@ -1,0 +1,91 @@
+name: Apple
+
+# Builds the native app for macOS and iOS (Mac PR2: the app compiles for both platforms;
+# iOSClient/CLAUDE.md, "macOS app"). Build jobs only: the macOS unit-test job comes with the
+# macOS test plan (PR2b), and no job here ever runs a UI test.
+#
+# Never on push to main and never on a schedule: Railway waits for every check suite of a
+# main commit (checkSuites, .railway/railway.ts), and a slow macOS job must never hold a
+# deploy. Pull requests that touch the app, and a manual run.
+#
+# The app needs Xcode 27.2 (the iOS 27 SDK). Until a GitHub macOS image ships it, both jobs
+# are continue-on-error, and agents run the same two builds locally before merging (into a
+# scratch derived-data folder; no simulator).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'iOSClient/**'
+      - 'contract/fixtures/**'
+      - 'client/tokens/**'
+      - 'scripts/check-apple-platform.js'
+      - '.github/workflows/apple.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: macos-26
+    continue-on-error: true
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            destination: generic/platform=macOS
+          - platform: iOS
+            # generic: builds for the simulator SDK without booting a simulator
+            destination: generic/platform=iOS Simulator
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 27.2
+        run: |
+          if [ ! -d /Applications/Xcode_27.2.app ]; then
+            echo "::error::Xcode 27.2 is not on this runner image (the app needs the iOS 27 SDK)"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      # Package.resolved is gitignored (iOSClient/.gitignore: the project's embedded
+      # workspace), so the cache keys on the project's package references instead.
+      - name: Package cache key
+        id: pkgkey
+        run: |
+          key=$(awk '/Begin XCRemoteSwiftPackageReference section/,/End XCRemoteSwiftPackageReference section/' \
+            iOSClient/BABOnline.xcodeproj/project.pbxproj | shasum -a 256 | cut -c1-16)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: SourcePackages
+          key: spm-${{ runner.os }}-${{ steps.pkgkey.outputs.key }}
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project iOSClient/BABOnline.xcodeproj -scheme BABOnline \
+            -clonedSourcePackagesDirPath SourcePackages
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project iOSClient/BABOnline.xcodeproj -scheme BABOnline \
+            -destination '${{ matrix.destination }}' \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            -disableAutomaticPackageResolution \
+            CODE_SIGNING_ALLOWED=NO
