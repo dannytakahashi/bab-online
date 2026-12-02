@@ -7,7 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { checkSource, checkApp, checkTests, onMacOS } = require('../../scripts/check-apple-platform');
+const { checkSource, checkApp, checkTests, onMacOS, onPlatform, stripCommentsAndStrings } = require('../../scripts/check-apple-platform');
 
 describe('Apple platform rule', () => {
     test('the checkout has no UIKit or AppKit outside its platform files', () => {
@@ -66,7 +66,7 @@ describe('Apple platform rule', () => {
             'let t = """',
             'import UIKit',
             '"""',
-            '@UIApplicationDelegateAdaptor(AppDelegate.self) var d',
+            'let n = myUIApplication',
         ].join('\n');
         expect(checkSource('BABOnlineApp.swift', source)).toEqual([]);
     });
@@ -102,7 +102,7 @@ describe('Apple platform rule', () => {
         });
 
         test('longer names, comments and strings are not uses', () => {
-            expect(flagged('let a = UIColorish()\nlet b = myUIImage\n// UIColor\nlet s = "UIDevice.current"\nXCUIDevice.shared.press(.home)\n')).toEqual([]);
+            expect(flagged('let a = UIcolorish()\nlet b = myUIImage\n// UIColor\nlet s = "UIDevice.current"\nlet u: UInt8 = 0\nlet id = UUID()\n')).toEqual([]);
         });
 
         test('Platform/ may hold them in the app', () => {
@@ -171,6 +171,112 @@ describe('Apple platform rule', () => {
 
         test('with no Platform/ exemption (the tests) Platform/ is checked', () => {
             expect(flagged('let c = UIColor.red\n', 'Platform/Foo.swift', { platformExempt: false })).toEqual(['UIColor']);
+        });
+    });
+
+    describe('the review gaps (each case passed before and is flagged now)', () => {
+        const flagged = (source, rel = 'Views/Foo.swift', options) => checkSource(rel, source, options).map((p) => p.what);
+        const lines = (source, rel = 'Views/Foo.swift') => checkSource(rel, source).map((p) => `${p.line} ${p.what}`);
+
+        test('1. code inside a string interpolation is read', () => {
+            expect(flagged('let s = "scale \\(UIScreen.main.scale)"\n')).toEqual(['UIScreen']);
+            // nested parentheses and a nested string inside the interpolation
+            expect(flagged('let s = "a \\(f((1), "x)") + UIDevice.current.name) b"\n')).toEqual(['UIDevice']);
+            expect(flagged('let s = "a \\(g("in \\(h(")")) UIColor") + 1) \\(UIColor.red)"\n')).toEqual(['UIColor']);
+            // an interpolation's own string is still a string
+            expect(flagged('let s = "\\(name("UIColor.red"))"\n')).toEqual([]);
+            // whole-file rules read interpolations too
+            expect(flagged('let s = "\\(UIApplication.shared.applicationState)"\n')).toEqual(['UIApplication']);
+            // multi-line strings, the interpolation on a later line keeps its line number
+            expect(lines('let t = """\n  first UIColor\n  second \\(UIImage(named: "x") == nil)\n  """\nlet u = 1\n')).toEqual(['3 UIImage']);
+            // a line continuation inside a """ string keeps the line count
+            expect(lines('let t = """\n  a \\\n  b\n  """\nlet c = UIColor.red\n')).toEqual(['5 UIColor']);
+        });
+
+        test('1. stripping keeps the length and the line breaks', () => {
+            const src = 'let s = "a \\(f("b")) c"\nlet t = #"raw \\(x)"#\n';
+            const out = stripCommentsAndStrings(src);
+            expect(out).toHaveLength(src.length);
+            expect(out.split('\n')).toHaveLength(src.split('\n').length);
+            expect(out).toContain('f(');
+            expect(out).not.toContain('raw');
+        });
+
+        test('2. raw strings: no escapes, the closing quote needs as many #', () => {
+            // `\"` does not end a raw string... and `"` alone does not either: before, the
+            // string ended at the first quote and the rest of the line was read as code
+            expect(flagged('let s = #"say "UIColor" here"#\n')).toEqual([]);
+            expect(flagged('let s = #"a \\" UIColor"#\n')).toEqual([]);
+            // before: `\"` was read as an escape, so the string swallowed the code after it
+            expect(flagged('let s = #"back\\"#; let c = UIColor.red\n')).toEqual(['UIColor']);
+            expect(flagged('let s = ##"a "# UIColor "##; let d = UIDevice.current\n')).toEqual(['UIDevice']);
+            // \( in a raw string is text, \#( is code
+            expect(flagged('let s = #"\\(UIColor.red)"#\n')).toEqual([]);
+            expect(flagged('let s = #"\\#(UIColor.red)"#\n')).toEqual(['UIColor']);
+            expect(flagged('let s = ##"\\#(UIColor.red) \\##(UIImage())"##\n')).toEqual(['UIImage']);
+            // raw multi-line strings
+            expect(lines('let t = #"""\n  a """ UIColor\n  \\#(UIFont.systemFont(ofSize: 1))\n  """#\nlet d = UIDevice.current\n')).toEqual(['3 UIFont', '5 UIDevice']);
+            // #if and other # keywords are code, not raw strings
+            expect(flagged('#if DEBUG\nlet c = UIColor.red\n#endif\n')).toEqual(['UIColor']);
+        });
+
+        test.each([
+            ['UIHostingController', 'let h = UIHostingController(rootView: v)'],
+            ['UIWindow', 'let w: UIWindow? = nil'],
+            ['UIWindowScene', 'let s = scene as? UIWindowScene'],
+            ['UIView', 'let v = UIView()'],
+            ['UIGraphicsImageRenderer', 'let r = UIGraphicsImageRenderer(size: s)'],
+            ['UIAccessibility', 'UIAccessibility.post(notification: .announcement, argument: m)'],
+            ['UIAlertController', 'let a = UIAlertController(title: t, message: m, preferredStyle: .alert)'],
+            ['UITraitCollection', 'let t = UITraitCollection.current'],
+            ['UIApplicationDelegateAdaptor', '@UIApplicationDelegateAdaptor(AppDelegate.self) var d'],
+            ['UIViewRepresentable', 'struct V: UIViewRepresentable {}'],
+            ['AVAudioSessionRouteChangeReasonKey', 'let k = AVAudioSessionRouteChangeReasonKey'],
+            ['RTCAudioSessionConfiguration', 'let c = RTCAudioSessionConfiguration()'],
+        ])('3. any UIKit name: %s', (what, line) => {
+            expect(checkSource('Views/Foo.swift', `import SwiftUI\n${line}\n`)).toEqual([{ line: 2, what, os: 'iOS', block: true }]);
+        });
+
+        test('3. this project\'s own UI names, the module and UIApplication (a whole-file rule) are not UIKit uses', () => {
+            expect(flagged('enum UIFixture {}\nextension UIFixture { static let a = 1 }\nlet f = UIFixture.a\n', 'Debug/UIFixture.swift')).toEqual([]);
+            expect(flagged('#if canImport(UIKit)\nlet a = 1\n#endif\n')).toEqual([]);
+            expect(flagged('let s = UIApplication.shared\n')).toEqual(['UIApplication']);
+        });
+
+        test('3. a scoped import of an iOS-only type of another module', () => {
+            expect(checkSource('Views/Foo.swift', 'import class AVFAudio.AVAudioSession\n')).toEqual([
+                { line: 1, what: 'AVAudioSession', os: 'iOS', block: true },
+            ]);
+            expect(flagged('#if os(iOS)\nimport class AVFAudio.AVAudioSession\n#endif\n')).toEqual([]);
+            expect(flagged('import AVFAudio\nimport WebRTC\n')).toEqual([]);
+        });
+
+        test('4. XCUIDevice: split across lines, through a variable, the Home button', () => {
+            expect(lines('XCUIDevice.shared\n    .orientation = .landscapeLeft\n')).toEqual(['1 XCUIDevice', '2 orientation =']);
+            expect(lines('let d = XCUIDevice.shared\nd.orientation = .portrait\n')).toEqual(['1 XCUIDevice', '2 orientation =']);
+            expect(lines('func f(_ d: Any) { device(d).orientation = .portrait }\n')).toEqual(['1 orientation =']);
+            expect(flagged('XCUIDevice.shared.press(.home)\n')).toEqual(['XCUIDevice']);
+            expect(flagged('let b: XCUIDevice.Button = .home\n')).toEqual(['XCUIDevice']);
+            // a comparison is not a turn, and Fixture's seams are fine
+            expect(flagged('if pose.orientation == .portrait {}\nFixture.pressHome()\nFixture.setOrientation(.portrait)\n')).toEqual([]);
+            // Fixture's iOS half may use it
+            expect(flagged('#if os(iOS)\nextension Fixture {\n    static func pressHome() { XCUIDevice.shared.press(.home) }\n}\n#endif\n', 'FixtureSupport.swift')).toEqual([]);
+        });
+
+        test('5. code after a leading #if os(iOS) block, or in its #else, is checked by the whole-file rules', () => {
+            expect(lines('#if os(iOS)\nimport UIKit\n#endif\nlet s = UIApplication.shared\n', 'Views/Foo+iOS.swift')).toEqual(['4 UIApplication']);
+            expect(lines('#if os(iOS)\nlet a = 1\n#endif\nimport UIKit\n', 'Views/Foo+iOS.swift')).toEqual(['4 import UIKit']);
+            expect(lines('#if os(iOS)\nlet a = 1\n#else\nlet s = UIApplication.shared\n#endif\n', 'Views/Foo+iOS.swift')).toEqual(['4 UIApplication']);
+            expect(lines('#if os(macOS)\nimport AppKit\n#endif\nlet w = NSApp.keyWindow\n', 'App/Foo+macOS.swift')).toEqual(['4 NSApp']);
+            // nested blocks inside the leading one stay whole-file
+            expect(flagged('#if os(iOS)\n#if DEBUG\nlet s = UIApplication.shared\n#endif\nimport UIKit\n#endif\n', 'Views/Foo+iOS.swift')).toEqual([]);
+        });
+
+        test('onPlatform reads conditions for iOS too', () => {
+            expect(onPlatform(' os(iOS)', 'iOS')).toBe(true);
+            expect(onPlatform(' os(macOS)', 'iOS')).toBe(false);
+            expect(onPlatform(' canImport(UIKit)', 'iOS')).toBe(true);
+            expect(onPlatform(' targetEnvironment(simulator)', 'iOS')).toBe(null);
         });
     });
 
