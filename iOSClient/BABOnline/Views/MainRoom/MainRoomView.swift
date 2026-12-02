@@ -30,11 +30,21 @@ private struct MainRoomScreen: View {
     /// The admin panel (admins only): opened from the Account sheet once that sheet has closed.
     @ObservedObject private var admin = AdminState.shared
     @State private var openAdminAfterAccount = false
+    #if os(macOS)
+    /// Stats and Admin are windows of their own on the Mac (App/MacAuxWindows.swift).
+    @Environment(\.openWindow) private var openWindow
+    /// The main-room chat as the window's inspector (plan §3.2), closed by the player and remembered.
+    @AppStorage("macMainRoomInspectorClosed") private var inspectorClosed = false
+    #endif
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
+            #if os(macOS)
+            // the lobby browser fills the window; the chat is the inspector's (below)
+            lobbyBrowserPanel
+            #else
             // Regular width (iPad, the open Duo): side by side; compact: stacked.
             // One AnyLayout keeps the children's identity (and the chat field's
             // focus and draft) across a size-class change.
@@ -56,7 +66,17 @@ private struct MainRoomScreen: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            #endif
         }
+        #if os(macOS)
+        .inspector(isPresented: inspectorShown) {
+            MainRoomChatView()
+                .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { inspectorToggle }
+        }
+        #endif
         .modifier(HingeTick(tick: $hingeTick))
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
@@ -79,6 +99,7 @@ private struct MainRoomScreen: View {
                 LobbyEmitter.joinMainRoom()
             }
         }
+        // iOS: the sheets (the Mac opens the Stats and Admin windows instead: openStats, openAdmin)
         .sheet(isPresented: $showLeaderboard) {
             StatsView()
                 .pageSheetSizing()
@@ -95,17 +116,51 @@ private struct MainRoomScreen: View {
             AccountSettingsView(openAdmin: { openAdminAfterAccount = true })
                 .pageSheetSizing()
         }
+        #if os(iOS)
         .sheet(isPresented: $admin.isPresented, onDismiss: { admin.close() }) {
             AdminPanelView(admin: admin)
                 .pageSheetSizing()
         }
+        #endif
     }
+
+    /// The trophy: the Stats sheet (iOS) or window (macOS).
+    private func openStats() {
+        #if os(macOS)
+        openWindow(id: MacWindowID.stats)
+        #else
+        showLeaderboard = true
+        #endif
+    }
+
+    #if os(macOS)
+    /// The inspector shows unless the player closed it.
+    private var inspectorShown: Binding<Bool> {
+        Binding(get: { !inspectorClosed }, set: { inspectorClosed = !$0 })
+    }
+
+    /// The toolbar's chat toggle (Opt-Cmd-I, the system's Show/Hide Inspector).
+    private var inspectorToggle: some View {
+        Button {
+            inspectorClosed.toggle()
+        } label: {
+            Label(inspectorClosed ? "Show Chat" : "Hide Chat", systemImage: "sidebar.trailing")
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .accessibilityIdentifier("mainRoom.inspector")
+        .help(inspectorClosed ? "Show the main room chat (\u{2325}\u{2318}I)" : "Hide the main room chat (\u{2325}\u{2318}I)")
+    }
+    #endif
 
     /// Only on the main room and only with the flag (`AdminState.open` checks it): either
     /// can have gone while the Account sheet was closing (a forceLogout, a game starting).
     private func openAdmin() {
         guard appState.screen == .mainRoom else { return }
         admin.open()
+        #if os(macOS)
+        // the panel opened (an admin): its window (AdminWindowView closes with the panel)
+        if admin.isPresented { openWindow(id: MacWindowID.admin) }
+        #endif
     }
 
     // MARK: - Lobby Browser
@@ -183,6 +238,7 @@ private struct MainRoomScreen: View {
                     .fixedSize()
                     .foregroundColor(Theme.textSecondary)
             }
+            .macTooltip("Who is online, and find a player")
 
             if authState.isAdmin {
                 // admins only, as the web's main room header
@@ -195,6 +251,7 @@ private struct MainRoomScreen: View {
                 }
                 .accessibilityLabel("Admin")
                 .accessibilityIdentifier("mainRoom.admin")
+                .macTooltip("Admin panel")
             }
 
             Button(action: { showAccountSettings = true }) {
@@ -205,6 +262,7 @@ private struct MainRoomScreen: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Account settings")
+            .macTooltip("Account settings")
         }
     }
 
@@ -219,9 +277,11 @@ private struct MainRoomScreen: View {
             Menu { newGameChoices } label: { label }
                 .menuIndicator(.hidden)
                 .controlTraits(item)
+                .macTooltip(MainRoomControls.hint(item))
         case .leaderboard:
-            Button { showLeaderboard = true } label: { label }
+            Button { openStats() } label: { label }
                 .controlTraits(item)
+                .macTooltip(MainRoomControls.hint(item))
         }
     }
 
@@ -276,7 +336,7 @@ private struct MainRoomScreen: View {
                 .tint(color(item, in: .bar))
                 .controlTraits(item)
         case .leaderboard:
-            Button { showLeaderboard = true } label: { label }
+            Button { openStats() } label: { label }
                 .tint(color(item, in: .bar))
                 .controlTraits(item)
         }

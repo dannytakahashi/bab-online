@@ -74,5 +74,6 @@ struct TournamentRoundsPicker: View {
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
+        .macTooltip(enabled ? "Choose how many rounds the tournament plays" : "How many rounds the tournament plays")
     }
 }

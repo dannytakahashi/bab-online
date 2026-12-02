@@ -14,8 +14,10 @@ import AppKit
 /// - The hover: an NSTrackingArea on the SKView (installed from `didMove(to:)`, owned by the
 ///   scene) sends `.hover`, so a playable card rises, a dimmed one shows its reason, and the
 ///   cursor is the pointing hand over a playable card or a seat's avatar.
-/// - A right click (or a Control click) on a seat's avatar opens its menu: View Profile, and
-///   Watch Hand for a pure spectator (`ShoulderRules`). Right-clicking elsewhere does nothing.
+/// - A right click (or a Control click) on a seat's avatar opens its menu: View Profile, Watch
+///   Hand for a pure spectator (`ShoulderRules`), then Report and Block / Unblock for another
+///   person's seat (SeatSafetyHost asks for the reason and confirms). Right-clicking elsewhere
+///   does nothing. Hovering a seat's avatar rings it (`setSeatHover`) with the pointing hand.
 /// - The keys (HandKeyboard): the arrows, Home and End move the hand's focus, Return and Space
 ///   do what a click does, Esc clears the focus. The scene gets them only while its SKView is the
 ///   first responder (after a click on the table, or my turn taking the keys from nowhere), so a
@@ -58,7 +60,7 @@ extension GameSKScene {
         super.willMove(from: view)
         // the area does not retain its owner: it goes with the scene
         removePointerTracking(from: view)
-        if isSetUp { handNode.setHovered(nil) }
+        if isSetUp { handle(.hover(nil)) }
     }
 
     // MARK: - Clicks
@@ -129,7 +131,13 @@ extension GameSKScene {
         guard let (seat, entries) = seatMenuEntries(at: point) else { return nil }
         let menu = NSMenu(title: seat.name)
         menu.autoenablesItems = false
+        var separated = false
         for entry in entries {
+            // Report and Block / Unblock below a separator, set apart from looking and watching
+            if entry.action.isSafety, !separated, !menu.items.isEmpty {
+                menu.addItem(.separator())
+                separated = true
+            }
             let item = SeatMenuItem(title: entry.action.title, id: entry.action.id) { [weak self] in
                 self?.perform(entry.action, position: seat.position, name: seat.name)
             }

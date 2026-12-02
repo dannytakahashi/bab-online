@@ -44,6 +44,7 @@ struct TournamentActiveGamesView: View {
                                 .padding(.vertical, Theme.Space.s2)
                                 .secondaryButtonStyle()
                         }
+                        .macTooltip("Watch this table")
                     }
                     .padding(.horizontal)
                     .padding(.vertical, Theme.Space.s2)

@@ -78,6 +78,9 @@ struct BABOnlineApp: App {
                 .environment(\.horizontalSizeClass, .regular)
                 .environment(\.verticalSizeClass, .regular)
         }
+
+        // the Stats and Admin windows, with sidebars (App/MacAuxWindows.swift); iOS keeps sheets
+        MacAuxWindows(graph: graph)
         #endif
     }
 }
