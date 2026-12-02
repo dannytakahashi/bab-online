@@ -105,6 +105,7 @@ struct ProfileStatsGrid: View {
                 .accessibilityLabel(cell.spokenLabel)
                 .accessibilityValue(cell.value)
                 .accessibilityIdentifier("profile.stat.\(cell.id)")
+                .exposesValueOnMac()
             }
         }
         .accessibilityElement(children: .contain)

@@ -504,6 +504,7 @@ struct SoloScoreColumn: View {
         .accessibilityIdentifier("scoreBar.seat.\(column.position)")
         #if DEBUG
         .accessibilityValue("\(column.score)")  // the fixture UI tests read the score
+        .exposesValueOnMac()
         #endif
     }
 }

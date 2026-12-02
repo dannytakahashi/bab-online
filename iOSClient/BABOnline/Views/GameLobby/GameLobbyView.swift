@@ -93,7 +93,7 @@ private struct GameLobbyScreen: View {
                 .font(.caption)
                 .foregroundColor(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)  // the switch's hint says it
+                .accessibilityHiddenExceptOnMac()  // the switch's hint says it (on iOS)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.s4)
