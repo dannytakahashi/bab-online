@@ -64,8 +64,9 @@ jobs:
       - name: Design tokens are current
         run: npm run tokens:check
 
-      # No UIKit / AppKit in a shared Swift file of the Apple app (iOSClient/CLAUDE.md,
-      # "iOS project": the platform rules); a source check, no Xcode needed
+      # No UIKit / AppKit in a shared Swift file of the Apple app, and no iOS-only API in
+      # code macOS compiles, app and tests (iOSClient/CLAUDE.md, "iOS project": the
+      # platform rules); a source check, no Xcode needed
       - name: Apple platform rule
         run: node scripts/check-apple-platform.js
 
