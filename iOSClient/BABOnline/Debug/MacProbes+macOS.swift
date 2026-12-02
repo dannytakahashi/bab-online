@@ -11,7 +11,7 @@ import SpriteKit
 ///   TableDebugProbe's values as JSON every second (atomically, so a reader never sees half);
 /// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, with each
 ///   SKView's scene from `texture(from:)` composited under it, since the cached display leaves
-///   the Metal content out) and,
+///   the Metal content out), `frame.png` (the window's frame view, its toolbar included) and,
 ///   when a table is showing, `scene.png`, `-uiSnapshotDelay <s>` seconds after the window
 ///   appears (default 3), then quits.
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
@@ -118,6 +118,12 @@ enum MacProbes {
         let skViews = skViews(in: view)
         let picture = skViews.isEmpty ? rep : composite(rep, scenes: skViews, in: view)
         write(picture.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("window.png"))
+        // the whole window frame (its toolbar's items: the score in the principal slot, Mac PR4),
+        // drawn the same way (the frame view's cached display; Metal content left out)
+        if let frame = view.superview, let frameRep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+            frame.cacheDisplay(in: frame.bounds, to: frameRep)
+            write(frameRep.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("frame.png"))
+        }
         if let sk = skViews.first, let scene = sk.scene, let image = sk.texture(from: scene)?.cgImage() {
             write(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                   to: dir.appendingPathComponent("scene.png"))

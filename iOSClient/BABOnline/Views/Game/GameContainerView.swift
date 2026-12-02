@@ -270,6 +270,12 @@ private struct GameScreen: View {
                     }
                     if micInBar && Self.barMicLast { micBarItem }
                 }
+                #if os(macOS)
+                // the score in the window toolbar's principal slot (Mac PR4, MacScoreBar)
+                if MacScoreBar.inToolbar && showsTable {
+                    ToolbarItem(placement: .principal) { ScoreToolbarItem(windowWidth: macWindowWidth) }
+                }
+                #endif
             }
             // the Mac's menus (BABCommands: Game, Voice, View) and the table's bare keys
             // (TableKeyboard: M, hold `, the bid panel's keys, Esc); nothing on iOS
@@ -453,6 +459,9 @@ private struct GameScreen: View {
     #if os(macOS)
     // MARK: - The Mac inspector (Chat | Log)
 
+    /// The window's width (the toolbar's): the content below the toolbar, the inspector included.
+    private var macWindowWidth: CGFloat { windowContent.width > 0 ? windowContent.width : MacWindow.standardSize.width }
+
     /// The player's choices (remembered across games).
     private var inspectorState: MacInspectorState {
         get { MacInspectorState(closedByPlayer: inspectorClosed, openedWithoutRoom: inspectorOpenedWithoutRoom) }
@@ -629,9 +638,10 @@ private struct GameScreen: View {
                     .overlay(alignment: .topLeading) { layoutOverlays(layout, full: full) }
                     .ignoresSafeArea()
 
-                // Score bar pinned to the top of the safe area
+                // Score bar pinned to the top of the safe area (on the Mac a toolbar item instead:
+                // MacScoreBar, ScoreToolbarItem)
                 VStack(spacing: 0) {
-                    if showsTable {
+                    if showsTable && !MacScoreBar.inToolbar {
                         ScoreBarView()
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scoreBarHeight = $0 }
                     }
@@ -771,15 +781,25 @@ private struct GameScreen: View {
     /// The table's chrome, derived from the measured inputs (0 when hidden).
     private var chrome: TableChrome {
         TableChrome(safeArea: paneSafeArea,
-                    topBar: showsTable ? scoreBarHeight : 0,
+                    topBar: showsTable && !MacScoreBar.inToolbar ? scoreBarHeight : 0,
                     cornerButton: inGame && !controlsInBar ? cornerSize : .zero,
                     tutorialButton: showsCornerTutorial ? tutorialButtonSize : .zero,
                     bottomBar: showsPill && pillHeight > 0 ? pillHeight + 12 : 0,
                     fold: paneFoldRect,
                     occlusions: paneOcclusions,
                     // a zoomed table steps down while a banner taller than its reserve shows (TableLayout.zoom)
-                    banner: showsTable && gameState.showsPresenceBanner ? bannerHeight : 0)
+                    banner: showsTable && gameState.showsPresenceBanner ? bannerHeight : 0,
+                    // Mac PR4 (plan §3.6): the Mac's table capped at the pane where the zoom
+                    // reaches its cap, centred in a larger window (nil on iOS), the player's table
+                    // size ceiling, and the score as a toolbar item
+                    maxTablePane: TableLayout.platformMaxTablePane,
+                    zoomCeiling: tableZoomCeiling,
+                    scoreBarInToolbar: MacScoreBar.inToolbar)
     }
+
+    /// The player's ceiling on the table's zoom (View > Table Size, Cmd-+ / Cmd-- / Cmd-0; nil:
+    /// automatic). Mac PR4's TableZoomCeiling model (part A) supplies it; nil until then and on iOS.
+    private var tableZoomCeiling: CGFloat? { nil }
 
     // MARK: - Corner buttons
 
@@ -1382,7 +1402,7 @@ private struct GameScreen: View {
             seats: otherSeats(layout, sides: false),
             sides: otherSeats(layout, sides: true))
         let f = AssistLayout.frame(paneWidth: full.width, handMidX: box.midX, handWidth: box.width,
-                                   top: paneSafeArea.top + scoreBarHeight + Theme.Space.s2, keeps: keeps,
+                                   top: paneSafeArea.top + (MacScoreBar.inToolbar ? 0 : scoreBarHeight) + Theme.Space.s2, keeps: keeps,
                                    safeLeft: paneSafeArea.left, safeRight: paneSafeArea.right)
         let hasCards = showsAssistColumn
         // the cards scroll when the room is short (the column is bottom-aligned in its box, so a
