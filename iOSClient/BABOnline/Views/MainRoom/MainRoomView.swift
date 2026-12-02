@@ -213,7 +213,7 @@ private struct MainRoomScreen: View {
     @ViewBuilder
     private func headerControl(_ item: MainRoomControls.Item, iconsOnly: Bool) -> some View {
         let label = headerLabel(MainRoomControls.title(item), icon: MainRoomControls.icon(item),
-                                color: color(item), iconsOnly: iconsOnly)
+                                color: color(item, in: .header), iconsOnly: iconsOnly)
         switch item {
         case .newGame:
             Menu { newGameChoices } label: { label }
@@ -225,9 +225,10 @@ private struct MainRoomScreen: View {
         }
     }
 
-    private func color(_ item: MainRoomControls.Item) -> Color {
-        switch MainRoomControls.tint(item) {
+    private func color(_ item: MainRoomControls.Item, in place: MainRoomControls.Place) -> Color {
+        switch MainRoomControls.tint(item, in: place) {
         case .primary: return Theme.primary
+        case .gold: return Theme.gold
         case .plain: return Theme.textPrimary
         }
     }
@@ -272,11 +273,11 @@ private struct MainRoomScreen: View {
         switch item {
         case .newGame:
             Menu { newGameChoices } label: { label }
-                .tint(color(item))
+                .tint(color(item, in: .bar))
                 .controlTraits(item)
         case .leaderboard:
             Button { showLeaderboard = true } label: { label }
-                .tint(color(item))
+                .tint(color(item, in: .bar))
                 .controlTraits(item)
         }
     }
