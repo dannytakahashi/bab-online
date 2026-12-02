@@ -4,6 +4,10 @@ import XCTest
 /// setting, "Sound" with an On / Off value, remembered across launches. Fixture mode never
 /// plays a sound, so this checks the control, not audio.
 final class SoundToggleUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

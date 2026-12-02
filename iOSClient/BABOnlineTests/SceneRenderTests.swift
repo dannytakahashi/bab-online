@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -101,12 +100,11 @@ final class SceneRenderTests: XCTestCase {
 
     // 3
     func testLiveAnimationsConverge() throws {
-        let window = UIWindow(frame: CGRect(origin: .zero, size: Self.size))
-        if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
+        let window = TestWindow(size: Self.size)
         let view = SKView(frame: window.bounds)
-        window.addSubview(view)
-        window.isHidden = false
-        defer { window.isHidden = true }
+        window.add(view)
+        window.show()
+        defer { window.hide() }
 
         let game = try RecordedGame("events-bots-s12")
         let viewer = game.viewer("seat1")
@@ -279,4 +277,3 @@ final class SceneRenderTests: XCTestCase {
         _ = h
     }
 }
-#endif

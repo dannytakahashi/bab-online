@@ -11,6 +11,10 @@ enum TableZoomLimits {
 /// (TableLayout+SeatRow.swift), and while I bid HSI shows inside the bid panel,
 /// between the bore button and Submit, without moving either (BidOverlayView).
 final class SeatRowUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     override func setUp() {
         continueAfterFailure = true
     }

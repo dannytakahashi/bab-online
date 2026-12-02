@@ -7,6 +7,10 @@ import XCTest
 /// and `TEST_RUNNER_BAB_LIVE_PASS=<random>` (the account is created by the test; keep the
 /// password out of logs and the repo).
 final class LiveLobbyBotTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -38,7 +42,7 @@ final class LiveLobbyBotTests: XCTestCase {
             throw XCTSkip("opt-in: TEST_RUNNER_BAB_LIVE_SERVER (a localhost origin), TEST_RUNNER_BAB_LIVE_USER, TEST_RUNNER_BAB_LIVE_PASS")
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-serverURL", server]
+        app.launchArguments = ["-serverURL", server] + Fixture.macLaunchArguments
         app.launch()
 
         // register (a fresh simulator has no saved session)

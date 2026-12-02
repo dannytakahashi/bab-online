@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -49,24 +48,23 @@ final class DrawPhaseViewTests: XCTestCase {
         return s
     }
 
-    private var windows: [UIWindow] = []
+    private var windows: [TestWindow] = []
 
     override func tearDown() {
-        windows.forEach { $0.isHidden = true }
+        windows.forEach { $0.hide() }
         windows = []
         super.tearDown()
     }
 
     /// Hosts DrawPhaseView at `size` and lets it settle (the 4th card's flip ends 1.4 s after it appears).
     @discardableResult
-    private func host(_ s: GameState, _ size: CGSize, type: DynamicTypeSize = .large, teams: Bool = false) -> UIWindow {
+    private func host(_ s: GameState, _ size: CGSize, type: DynamicTypeSize = .large, teams: Bool = false) -> TestWindow {
         DrawLayoutProbe.record([:], container: .zero)
-        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
-        if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
-        window.rootViewController = UIHostingController(rootView: DrawPhaseView().environmentObject(s).environment(\.dynamicTypeSize, type))
-        window.isHidden = false
+        let window = TestWindow(size: size)
+        window.host(DrawPhaseView().environmentObject(s).environment(\.dynamicTypeSize, type))
+        window.show()
         windows.append(window)
-        window.layoutIfNeeded()
+        window.layout()
         RunLoop.main.run(until: Date().addingTimeInterval(1.6))
         if teams {
             s.apply(T.ev("teamsAnnounced", ["team1": ["fay", "Bartholomew_Longname"], "team2": ["🤖 Mike", "eve"], "resumeInMs": 3000, "seq": 4]))
@@ -178,7 +176,7 @@ final class DrawPhaseViewTests: XCTestCase {
                 let r = try XCTUnwrap(DrawLayoutProbe.lastFrames["card.\(i)"], "card.\(i)")
                 assertShows(CardTextureGenerator.image(for: card), in: r, of: shot, window: window, "\(card.id) at \(Int(size.width))")
             }
-            window.isHidden = true
+            window.hide()
             let deckWindow = host(try store(.start), size)
             let deck = try XCTUnwrap(DrawLayoutProbe.lastFrames["deck"])
             // the top card of the deck: the art's size at the deck frame's top right (it is offset 2 pt per card)
@@ -186,7 +184,7 @@ final class DrawPhaseViewTests: XCTestCase {
             let top = CGRect(x: deck.maxX - m.card.width, y: deck.minY, width: m.card.width, height: m.card.height)
             // the back is rendered at the draw card's own size (1:1) and is the red lattice
             let back = CardTextureGenerator.cardBackImage(width: m.card.width)
-            XCTAssertEqual(CGFloat(back.cgImage!.width), (m.card.width * deckWindow.screen.scale).rounded(.up), "back at \(Int(size.width)): 1:1")
+            XCTAssertEqual(CGFloat(back.cgImageValue!.width), (m.card.width * deckWindow.scale).rounded(.up), "back at \(Int(size.width)): 1:1")
             assertShows(back, in: top, of: snapshot(deckWindow), window: deckWindow, "back at \(Int(size.width))", block: 4)
             assertLattice(back, in: top, of: snapshot(deckWindow), window: deckWindow, "deck at \(Int(size.width))")
         }
@@ -201,7 +199,7 @@ final class DrawPhaseViewTests: XCTestCase {
             XCTAssertLessThanOrEqual(4 * m.slotWidth, width - 2 * m.gutter + 0.01, "\(width): four slots fit")
         }
         let image = CardTextureGenerator.image(for: Card(suit: .spades, rank: .ace))
-        XCTAssertEqual(image.size.width * image.scale, CardTextureGenerator.pixelSize().width)
+        XCTAssertEqual(image.size.width * TestImage.scale(of: image), CardTextureGenerator.pixelSize().width)
         // the bitmap covers the device's largest on-screen card (a phone's hand card, 100 x 145 pt;
         // an iPad's at the table's largest zoom, 140 x 203 pt), so a draw card at most the hand
         // card's size only ever samples down
@@ -234,7 +232,7 @@ final class DrawPhaseViewTests: XCTestCase {
 
         // the same pixels the table's texture shows
         let card = Card(suit: .hearts, rank: .king)
-        let mine = try XCTUnwrap(CardTextureGenerator.image(for: card).cgImage)
+        let mine = try XCTUnwrap(CardTextureGenerator.image(for: card).cgImageValue)
         let table = CardTextureGenerator.texture(for: card).cgImage()
         XCTAssertEqual(mine.width, table.width)
         XCTAssertEqual(mine.height, table.height)
@@ -258,14 +256,8 @@ final class DrawPhaseViewTests: XCTestCase {
 
     // MARK: pixels
 
-    private func snapshot(_ window: UIWindow) -> CGImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = window.screen.scale
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        return image.cgImage!
+    private func snapshot(_ window: TestWindow) -> CGImage {
+        window.snapshot(standardRange: true)
     }
 
     /// RGBA bytes of `image` drawn into `size` pixels.
@@ -283,15 +275,15 @@ final class DrawPhaseViewTests: XCTestCase {
     /// `block` > 1 compares block-averaged pixels: the lattice back's 1-3 px lines move with
     /// the view's sub-pixel position (the deck can sit half a point off the pixel grid), its
     /// tones do not.
-    private func assertShows(_ art: UIImage, in rect: CGRect, of shot: CGImage, window: UIWindow, _ what: String, block: Int = 1,
+    private func assertShows(_ art: PlatformImage, in rect: CGRect, of shot: CGImage, window: TestWindow, _ what: String, block: Int = 1,
                              file: StaticString = #filePath, line: UInt = #line) {
-        let scale = window.screen.scale
+        let scale = window.scale
         let origin = DrawLayoutProbe.lastContainer.origin
         let inset = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: rect.width * 0.08, dy: rect.width * 0.08)
         let px = CGRect(x: inset.minX * scale, y: inset.minY * scale, width: inset.width * scale, height: inset.height * scale).integral
         guard let crop = shot.cropping(to: px) else { return XCTFail("\(what): no pixels at \(px)", file: file, line: line) }
         // the art's same inner part, resampled to the crop's pixels
-        let full = art.cgImage!
+        let full = art.cgImageValue!
         let k = CGFloat(full.width) / rect.width
         let artInner = CGRect(x: rect.width * 0.08 * k, y: rect.width * 0.08 * k, width: inset.width * k, height: inset.height * k).integral
         let ref = full.cropping(to: artInner)!
@@ -314,15 +306,15 @@ final class DrawPhaseViewTests: XCTestCase {
     /// pixel's place between card.backRed (0) and card.backPaper (1) averaged over the part,
     /// which resampling and sub-pixel shifts keep, and compared with the back's own bitmap
     /// over the same part of the card.
-    private func assertLattice(_ art: UIImage, in rect: CGRect, of shot: CGImage, window: UIWindow, _ what: String,
+    private func assertLattice(_ art: PlatformImage, in rect: CGRect, of shot: CGImage, window: TestWindow, _ what: String,
                                file: StaticString = #filePath, line: UInt = #line) {
-        let scale = window.screen.scale
+        let scale = window.scale
         let origin = DrawLayoutProbe.lastContainer.origin
         let inner = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: rect.width * 0.15, dy: rect.width * 0.15)
         let px = CGRect(x: inner.minX * scale, y: inner.minY * scale, width: inner.width * scale, height: inner.height * scale).integral
         guard let crop = shot.cropping(to: px) else { return XCTFail("\(what): no pixels at \(px)", file: file, line: line) }
         // the art's same inner part, at the crop's pixels
-        let full = art.cgImage!
+        let full = art.cgImageValue!
         let k = CGFloat(full.width) / rect.width
         let artInner = CGRect(x: rect.width * 0.15 * k, y: rect.width * 0.15 * k, width: inner.width * k, height: inner.height * k).integral
         guard let ref = full.cropping(to: artInner) else { return XCTFail("\(what): no art at \(artInner)", file: file, line: line) }
@@ -353,4 +345,3 @@ final class DrawPhaseViewTests: XCTestCase {
         XCTAssertEqual(share(a, Theme.Palette.Card.back, 12), 0, "\(what): the old green back", file: file, line: line)
     }
 }
-#endif

@@ -13,6 +13,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_GATE_AWAY=home` uses it anyway. `TEST_RUNNER_BAB_GATE_ROUNDS` /
 /// `_MS` / `_MODES` widen a run.
 final class SessionGateBarTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     private var env: [String: String] { ProcessInfo.processInfo.environment }

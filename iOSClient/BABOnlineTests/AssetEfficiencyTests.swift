@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -62,7 +61,7 @@ final class AssetEfficiencyTests: XCTestCase {
         XCTAssertEqual(CardTextureGenerator.pixelSize(scale: 2, zoom: TableLayout.maxZoom), CGSize(width: 280, height: 406))
         XCTAssertEqual(TableLayout.maxScreenCardPoints(zoom: TableLayout.maxZoom).width, 140, accuracy: 0.001)
         // a phone's panes never zoom, so its textures stay at zoom 1; everything else renders for maxZoom
-        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        let phone = DeviceClass.current == .phone
         XCTAssertEqual(CardTextureGenerator.textureZoom, phone ? 1 : TableLayout.maxZoom)
         let scale = CardTextureGenerator.displayScale, z = CardTextureGenerator.textureZoom
         let want = CGSize(width: (100 * z * scale).rounded(.up), height: (145 * z * scale).rounded(.up))
@@ -192,33 +191,46 @@ final class AssetEfficiencyTests: XCTestCase {
             XCTAssertLessThanOrEqual(sprite.size.height, box.height + 0.001)
             XCTAssertTrue(abs(sprite.size.width - box.width) < 0.001 || abs(sprite.size.height - box.height) < 0.001, "\(e.anchor) \(sprite.size) \(t) fills its box")
         }
+        #if os(iOS)
         // the bore art is registered as 3x (its pixels are ~3x its 80 pt box), the rainbow as 1x
-        XCTAssertEqual(UIImage(named: "3b")?.scale, 3)
-        XCTAssertEqual(UIImage(named: "ot")?.scale, 3)
-        XCTAssertEqual(UIImage(named: "rainbow1")?.scale, 1)
+        XCTAssertEqual(PlatformImage(named: "3b").map(TestImage.scale(of:)), 3)
+        XCTAssertEqual(PlatformImage(named: "ot").map(TestImage.scale(of:)), 3)
+        #else
+        // a Mac catalog keeps 1x and 2x only, so the same art is the mac idiom's 2x (without it
+        // the Mac had no bore or over-trump art at all)
+        for name in ["b", "2b", "3b", "4b", "ot"] {
+            XCTAssertEqual(PlatformImage(named: name).map(TestImage.scale(of:)), 2, name)
+        }
+        #endif
+        XCTAssertEqual(PlatformImage(named: "rainbow1").map(TestImage.scale(of:)), 1)
     }
 
     /// The 64 x 64 card PNGs are gone (the faces are drawn); the launch screen uses
     /// LaunchBackground (no white flash before the dark UI).
     func testBundleAssets() throws {
-        for name in ["ace_spades", "10_hearts", "card_back", "hi_joker"] { XCTAssertNil(UIImage(named: name), name) }
+        for name in ["ace_spades", "10_hearts", "card_back", "hi_joker"] { XCTAssertNil(PlatformImage(named: name), name) }
+        #if os(iOS)
         let launch = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "UILaunchScreen") as? [String: Any])
         XCTAssertEqual(launch["UIColorName"] as? String, "LaunchBackground")
         XCTAssertNotNil(UIColor(named: "LaunchBackground"))
+        #else
+        // a Mac app has no launch screen; the colour it names still ships in the catalog
+        XCTAssertNotNil(NSColor(named: "LaunchBackground"))
+        #endif
     }
 
     // MARK: ios-7 avatars
 
     final class HeldAvatarLoader: AvatarLoading {
-        var pending: [(Int, (UIImage?) -> Void)] = []
-        func load(_ picNumber: Int, completion: @escaping (UIImage?) -> Void) { pending.append((picNumber, completion)) }
-        func answer(_ n: Int, _ image: UIImage?) {
+        var pending: [(Int, (PlatformImage?) -> Void)] = []
+        func load(_ picNumber: Int, completion: @escaping (PlatformImage?) -> Void) { pending.append((picNumber, completion)) }
+        func answer(_ n: Int, _ image: PlatformImage?) {
             let mine = pending.filter { $0.0 == n }
             pending.removeAll { $0.0 == n }
             mine.forEach { $0.1(image) }
         }
-        static func image(_ color: UIColor) -> UIImage {
-            UIGraphicsImageRenderer(size: CGSize(width: 192, height: 192)).image { ctx in color.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 192, height: 192)) }
+        static func image(_ color: PlatformColor) -> PlatformImage {
+            TestImage.solid(color, size: CGSize(width: 192, height: 192))
         }
     }
 
@@ -247,7 +259,7 @@ final class AssetEfficiencyTests: XCTestCase {
         // the texture is the pre-cut circle at the screen scale
         let tex = c.avatarTexture!
         XCTAssertEqual(tex.size(), CGSize(width: 40, height: 40))
-        XCTAssertEqual(tex.cgImage().width, Int((40 * UIGraphicsImageRendererFormat.preferred().scale * CardTextureGenerator.textureZoom).rounded()),
+        XCTAssertEqual(tex.cgImage().width, Int((40 * Platform.displayScale * CardTextureGenerator.textureZoom).rounded()),
                        "the screen scale times the device's largest table zoom")
     }
 
@@ -300,4 +312,3 @@ final class AssetEfficiencyTests: XCTestCase {
         return scene
     }
 }
-#endif

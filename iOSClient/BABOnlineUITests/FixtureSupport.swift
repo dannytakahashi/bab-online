@@ -52,7 +52,7 @@ enum Fixture {
 
     static func launch(_ fixture: String, extra: [String] = [], env: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiFixture", fixture] + extra
+        app.launchArguments = ["-uiFixture", fixture] + extra + macLaunchArguments
         app.launchEnvironment = env
         app.launch()
         return app
@@ -125,9 +125,12 @@ enum Fixture {
 
 #if os(iOS)
 /// The device a UI test runs on, so the tests never name UIDevice, turn XCUIDevice or press
-/// its Home button themselves (the platform rules, iOSClient/CLAUDE.md). iOS only for now:
-/// the macOS half comes with the macOS UI tests.
+/// its Home button themselves (the platform rules, iOSClient/CLAUDE.md). The macOS half is
+/// below.
 extension Fixture {
+    /// Nothing on iOS (the macOS half's hermetic window arguments).
+    static let macLaunchArguments: [String] = []
+
     /// The run is on an iPad.
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     /// The run is on an iPhone.
@@ -143,6 +146,48 @@ extension Fixture {
     /// Presses the simulator's Home button (the app goes to the background).
     static func pressHome() {
         XCUIDevice.shared.press(.home)
+    }
+}
+#endif
+
+#if os(macOS)
+/// The Mac (BABOnlineUI-macOS.xctestplan, in a VM only: MacUIGuard). A Mac is neither an iPad
+/// nor an iPhone (it has the iPad's regular size classes, no haptics and no Home button), and its
+/// window never turns.
+///
+/// No tap shim: the macOS 27 SDK's XCUIElement and XCUICoordinate already have `tap()`,
+/// `doubleTap()`, `press(forDuration:)`, `press(forDuration:thenDragTo:…)`, `swipeUp()` /
+/// `swipeDown()` (with and without a velocity) and `adjust(toNormalizedSliderPosition:)` (only
+/// tvOS lacks them; XCUIElement.h), as clicks, click-holds and scrolls, so the iOS-shaped calls
+/// compile and run unchanged and a same-named extension would shadow the real API. What macOS
+/// lacks is the device: `isPad` / `isPhone`, `Orientation`, `setOrientation(_:)`, `pressHome()`.
+extension Fixture {
+    /// Every launch on the Mac: no restored window frame, and the window at 1180 x 820 (the iPad
+    /// Air 11 landscape pane, MacWindow.standardSize) at a fixed origin (MacProbes), so
+    /// window-relative checks repeat (plan "macOS UI tests" rule 4).
+    static let macLaunchArguments = ["-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", "1180x820"]
+
+    /// Never on the Mac.
+    static var isPad: Bool { false }
+    /// Never on the Mac.
+    static var isPhone: Bool { false }
+
+    /// UIDeviceOrientation's cases and raw values, for the call sites' loops and messages.
+    enum Orientation: Int {
+        case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+
+        var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }
+        var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown }
+    }
+
+    /// Nothing: a Mac window does not rotate (the rotation suites skip on macOS: MacUIGuard).
+    static func setOrientation(_ orientation: Orientation) {}
+
+    /// The Mac's nearest gesture: Cmd-H hides the app. It is no background there (MacPresence
+    /// keeps the socket, sound and mic for a hidden window), so the suites that need iOS's
+    /// background skip on macOS (MacUIGuard.Reason.background).
+    static func pressHome() {
+        XCUIApplication().typeKey("h", modifierFlags: .command)
     }
 }
 #endif

@@ -13,6 +13,10 @@ import XCTest
 /// symbol under "Leave game", the lobby's "trophy.fill"); VoiceOver does not
 /// visit them. So these checks look at structure: which element an icon sits in.
 final class TableAccessibilityTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     override func setUp() {
         continueAfterFailure = true
     }

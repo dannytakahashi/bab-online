@@ -11,6 +11,10 @@ import XCTest
 /// With `TEST_RUNNER_BAB_SHOTS=<folder>` (and `TEST_RUNNER_BAB_DEVICE=<tag>`) each `shot` is
 /// also written there as a PNG.
 final class PlayersSearchUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

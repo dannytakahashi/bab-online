@@ -12,6 +12,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_LIVE_PASS=<random>`, `TEST_RUNNER_BAB_LIVE_HOST=<the host's name>`. Screenshots
 /// are kept attachments `live-cut-*`.
 final class LiveCutForABuckTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

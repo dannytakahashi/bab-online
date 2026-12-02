@@ -14,6 +14,11 @@ import XCTest
 /// - `testLobbyLostInARestartGoesToTheMainRoom`: the server restarts (its lobbies are in
 ///   memory): the re-entry is refused, the main room and the restart alert.
 final class LiveLobbyRejoinTests: XCTestCase {
+    override func setUpWithError() throws {
+        // the restart case runs on the Mac; only the slow wake-up presses Home
+        try MacUIGuard.require(self, .background, for: ["testLobbySeatSurvivesASlowWakeUp"])
+    }
+
     /// Past pingInterval + pingTimeout (25 s + 20 s) and inside the 30 s grace after it.
     static let suspendSeconds: TimeInterval = 52
 
@@ -30,7 +35,7 @@ final class LiveLobbyRejoinTests: XCTestCase {
             throw XCTSkip("opt-in: TEST_RUNNER_BAB_LIVE_SERVER (a localhost origin), TEST_RUNNER_BAB_LIVE_USER, TEST_RUNNER_BAB_LIVE_PASS, TEST_RUNNER_BAB_LIVE_CTL")
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-serverURL", server, "-keepAliveLimit", "5"]
+        app.launchArguments = ["-serverURL", server, "-keepAliveLimit", "5"] + Fixture.macLaunchArguments
         return app
     }
 

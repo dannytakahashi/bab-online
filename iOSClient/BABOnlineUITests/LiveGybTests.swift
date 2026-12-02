@@ -9,6 +9,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_LIVE_USER=<new name>`, `TEST_RUNNER_BAB_LIVE_PASS=<random>`;
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs (`live-gyb-<step>.png`).
 final class LiveGybTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

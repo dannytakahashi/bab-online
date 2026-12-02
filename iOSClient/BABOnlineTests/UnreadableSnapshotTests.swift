@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -343,21 +342,24 @@ final class UnreadableSnapshotTests: XCTestCase {
     func testTheViewDrawsBothStates() throws {
         var drawn: [Data] = []
         for (name, trouble) in [("retrying", SnapshotTrouble.retrying(attempt: 1)), ("unreadable", .unreadable)] {
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
-            if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
-            window.rootViewController = UIHostingController(rootView: UnreadableTableView(trouble: trouble, onLeave: {}))
-            window.isHidden = false
-            window.layoutIfNeeded()
+            let window = TestWindow(size: CGSize(width: 393, height: 852))
+            window.host(UnreadableTableView(trouble: trouble, onLeave: {}))
+            window.show()
+            window.layout()
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            #if os(iOS)
+            let image = UIGraphicsImageRenderer(bounds: window.window.bounds).image { _ in
+                window.window.drawHierarchy(in: window.window.bounds, afterScreenUpdates: true)
             }
+            #else
+            let image = PlatformImage(cgImage: window.snapshot(), scale: window.scale)
+            #endif
             let png = try XCTUnwrap(image.pngData(), name)
             drawn.append(png)
             let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("unreadable-\(name).png")
             try png.write(to: url)
             print("[UnreadableSnapshotTests] \(url.path)")
-            window.isHidden = true
+            window.hide()
         }
         XCTAssertNotEqual(drawn[0], drawn[1])
     }
@@ -368,4 +370,3 @@ final class UnreadableSnapshotTests: XCTestCase {
         XCTAssertTrue(UnreadableTableView.updateMessage.contains("Update BAB Online from the App Store"))
     }
 }
-#endif

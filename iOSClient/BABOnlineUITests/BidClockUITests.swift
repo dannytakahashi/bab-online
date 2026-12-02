@@ -7,6 +7,10 @@ import XCTest
 /// bubble, card back or fold (probe "table.bidClock"). Run on 375 pt, 390 pt, an iPad and
 /// the Duo (and `-uiFold book|tabletop`).
 final class BidClockUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

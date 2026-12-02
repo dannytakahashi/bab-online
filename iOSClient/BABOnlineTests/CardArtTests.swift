@@ -1,7 +1,6 @@
-#if os(iOS)
 import XCTest
 import CryptoKit
-import UIKit
+import SpriteKit
 @testable import BAB_Online
 
 /// The card art of iOS 1.2.1 (owner 2026-11-13): the back is the web's red lattice
@@ -17,8 +16,8 @@ final class CardArtTests: XCTestCase {
         let w: Int, h: Int
         let bytes: [UInt8]
 
-        init(_ image: UIImage) {
-            let cg = image.cgImage!
+        init(_ image: PlatformImage) {
+            let cg = image.cgImageValue!
             w = cg.width
             h = cg.height
             var buf = [UInt8](repeating: 0, count: w * h * 4)
@@ -88,7 +87,7 @@ final class CardArtTests: XCTestCase {
     /// card.backRed panel, a paper trellis across the field and the medallion in the middle;
     /// no green anywhere. At the textures' size and at the draw's sizes (phone, Duo, iPad).
     func testBackIsTheRedLattice() {
-        let backs: [(String, UIImage)] = [("texture size", CardTextureGenerator.cardBackImage())]
+        let backs: [(String, PlatformImage)] = [("texture size", CardTextureGenerator.cardBackImage())]
             + [60, 73, 90, 100].map { w in ("draw \(Int(w)) pt", CardTextureGenerator.renderBackForTesting(pixelSize: CardTextureGenerator.backPixelSize(width: w))) }
         XCTAssertEqual(Theme.CardBack.ink, Theme.Palette.Card.backRed)
         XCTAssertEqual(Theme.CardBack.paper, Theme.Palette.Card.backPaper)
@@ -137,7 +136,7 @@ final class CardArtTests: XCTestCase {
             let card = DrawMetrics(width: width).card
             let image = CardTextureGenerator.cardBackImage(width: card.width)
             let px = CardTextureGenerator.backPixelSize(width: card.width)
-            XCTAssertEqual(CGFloat(image.cgImage!.width), px.width, "\(width)")
+            XCTAssertEqual(CGFloat(image.cgImageValue!.width), px.width, "\(width)")
             XCTAssertEqual(px.width, (card.width * CardTextureGenerator.displayScale).rounded(.up), "\(width): 1:1 at the screen scale")
             XCTAssertEqual(image.size.width, card.width, accuracy: 1 / CardTextureGenerator.displayScale, "\(width)")
             XCTAssertEqual(image.size.height, card.height, accuracy: 1, "\(width)")
@@ -213,7 +212,7 @@ final class CardArtTests: XCTestCase {
     /// The unused SpriteKit back (cardBackTexture / CardSpriteNode.cardBack) draws the same lattice.
     func testBackTextureIsTheLatticeToo() {
         let tex = CardTextureGenerator.cardBackTexture()
-        let p = Pixels(UIImage(cgImage: tex.cgImage()))
+        let p = Pixels(PlatformImage(cgImage: tex.cgImage()))
         XCTAssertEqual(CGFloat(p.w), CardTextureGenerator.pixelSize().width)
         assertRedLattice(p, "SpriteKit texture")
     }
@@ -257,7 +256,7 @@ final class CardArtTests: XCTestCase {
     /// The word is the rank index in the system bold: its cap top where a rank's is, never
     /// further right than the widest rank ("10"), at the rank's size unless "LO" would pass it.
     func testJokerWordIsSizedLikeTheRankIndex() {
-        let rank = UIFont.systemFont(ofSize: CardTextureGenerator.indexFontSize, weight: .bold)
+        let rank = PlatformFont.systemFont(ofSize: CardTextureGenerator.indexFontSize, weight: .bold)
         let font = CardTextureGenerator.jokerWordFont
         XCTAssertEqual(font.fontName, rank.fontName, "the system bold, no bundled font")
         XCTAssertLessThanOrEqual(font.pointSize, CardTextureGenerator.indexFontSize)
@@ -282,7 +281,7 @@ final class CardArtTests: XCTestCase {
     /// the glyphs' anti-aliased edge; the tightest, the Duo's book pose at 63.9 units, cuts the
     /// 10 by as much).
     func testJokerWordShowsInTheTightestHandStrip() {
-        let rank = UIFont.systemFont(ofSize: CardTextureGenerator.indexFontSize, weight: .bold)
+        let rank = PlatformFont.systemFont(ofSize: CardTextureGenerator.indexFontSize, weight: .bold)
         let tenRight = CardTextureGenerator.indexOrigin.x + CardTextureGenerator.inkBounds("10", rank).maxX
         let jokerRight = max(CardTextureGenerator.jokerWordInk("HI").ink.maxX, CardTextureGenerator.jokerWordInk("LO").ink.maxX)
         let edge: CGFloat = 0.5
@@ -349,10 +348,16 @@ final class CardArtTests: XCTestCase {
         ]
         let key = String(format: "%.0fx-z%.1f", CardTextureGenerator.displayScale, CardTextureGenerator.textureZoom)
         let digest = Self.standardFacesDigest()
+        #if os(macOS)
+        _ = golden
+        print("[CardArt] standard faces \(key) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString): \(digest)")
+        throw XCTSkip("macOS: the pin is the iOS 27.2 simulator's faces; the Mac's own pin is recorded once the owner approves its contact sheet (plan §5, PR3)")
+        #else
         print("[CardArt] standard faces \(key) on iOS \(UIDevice.current.systemVersion): \(digest)")
         guard UIDevice.current.systemVersion == "27.2" else { throw XCTSkip("recorded on iOS 27.2, this is \(UIDevice.current.systemVersion)") }
         let want = try XCTUnwrap(golden[key], "no recording for \(key)")
         XCTAssertEqual(digest, want, "a standard face changed (\(key))")
+        #endif
     }
 
     static func standardFacesDigest() -> String {
@@ -366,4 +371,3 @@ final class CardArtTests: XCTestCase {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
-#endif

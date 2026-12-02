@@ -15,7 +15,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         if Self.underXCTest { NSApp.setActivationPolicy(.accessory) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Closing the window quits, except in a hosted test run: there is no main window then, and
+    /// the windows the unit tests put views in (TestWindow) must not end the run when they go.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Self.underXCTest }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 

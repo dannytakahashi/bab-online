@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -360,9 +359,16 @@ final class BlockedCardTests: XCTestCase {
         let sprite = try XCTUnwrap(scene.cardManager.handNode.sprite(for: h.store.state.table.hand[0].id))
         XCTAssertFalse(sprite.isLegal)
         XCTAssertEqual(sprite.blockedReason, B.notYourTurn)
-        XCTAssertEqual(sprite.accessibilityHint, B.notYourTurn)
         XCTAssertNil(h.store.notice)
+        #if os(iOS)
+        XCTAssertEqual(sprite.accessibilityHint, B.notYourTurn)
         XCTAssertTrue(sprite.accessibilityActivate())
+        #else
+        // macOS: the table's VoiceOver traits come with mouse input (PR3); a click and VoiceOver's
+        // activation both run handleTap, which is what is checked here
+        XCTAssertTrue(sprite.isUserInteractionEnabled)
+        sprite.handleTap()
+        #endif
         XCTAssertEqual(h.store.notice?.text, B.notYourTurn, "the toast says why")
         XCTAssertNil(h.store.state.pending, "nothing was played")
 
@@ -373,9 +379,14 @@ final class BlockedCardTests: XCTestCase {
         h.store.apply(T.ev("updateTurn", ["currentTurn": 1, "seq": 7]))
         let lit = try XCTUnwrap(scene.cardManager.handNode.sprite(for: h.store.state.table.hand[0].id))
         XCTAssertTrue(lit.isLegal)
-        XCTAssertNil(lit.accessibilityHint)
         let before = h.store.notice?.id
+        #if os(iOS)
+        XCTAssertNil(lit.accessibilityHint)
         XCTAssertTrue(lit.accessibilityActivate())
+        #else
+        XCTAssertTrue(lit.isUserInteractionEnabled)
+        lit.handleTap()
+        #endif
         XCTAssertEqual(h.store.notice?.id, before)
     }
 }
@@ -494,4 +505,3 @@ final class ChatCommandTests: XCTestCase {
         XCTAssertEqual(ChatCommand.resolve("  /lazy", commands: seat), .send("/lazy"))
     }
 }
-#endif

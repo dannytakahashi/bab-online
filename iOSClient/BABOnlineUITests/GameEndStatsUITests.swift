@@ -6,6 +6,10 @@ import XCTest
 /// Store 05-game-end shot), `game-end-spectator`, `game-end-tournament`; `-uiNoEndStats YES`
 /// sends a gameEnd without them (an older server).
 final class GameEndStatsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = true
     }

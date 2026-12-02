@@ -38,6 +38,10 @@ import XCTest
 /// The server-side proof (no new handshake, the probe's requestSnapshot and its answer) is in
 /// the harness's server log (`[keeplog]` lines, `<dir>/server.log` by default).
 final class LiveForegroundResumeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.background)
+    }
+
     /// Suspended for less than the server's ping timeout (20 s after an unanswered ping), so
     /// an untouched server still holds the connection.
     static let suspendSeconds: TimeInterval = 15

@@ -1,6 +1,4 @@
-#if os(iOS)
 import XCTest
-import UIKit
 @testable import BAB_Online
 
 /// The admin panel's guards (iOS 1.2.2), each against a scripted server whose answers can
@@ -157,11 +155,20 @@ final class AdminPanelGuardTests: XCTestCase {
         let admin = panel(server(), notifications: center)
         await admin.createResetLink("kim")
         XCTAssertFalse(admin.linkCovered)
-        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        #if os(iOS)
+        center.post(name: TestAppNotifications.willResignActive, object: nil)
         XCTAssertTrue(admin.linkCovered, "set in the notification itself, before the app switcher's snapshot")
         XCTAssertNotNil(admin.resetLink, "covered, not forgotten: it is shown once")
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.post(name: TestAppNotifications.didBecomeActive, object: nil)
         XCTAssertFalse(admin.linkCovered)
+        #else
+        // a Mac takes no app-switcher snapshot: nothing covers the link (AppPresence+macOS)
+        XCTAssertTrue(AppPresence.coverNotifications.isEmpty)
+        center.post(name: TestAppNotifications.didResignActive, object: nil)
+        center.post(name: MacPresence.wentAwayNotification, object: nil)
+        XCTAssertFalse(admin.linkCovered)
+        XCTAssertNotNil(admin.resetLink)
+        #endif
     }
 
     func testAResetLinkThatArrivesOnAnotherSectionIsStillShownAndOnlyOneIsMade() async {
@@ -381,4 +388,3 @@ final class AdminPanelGuardTests: XCTestCase {
         XCTAssertEqual(admin.inFlight, 0)
     }
 }
-#endif

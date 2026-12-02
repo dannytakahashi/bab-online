@@ -6,6 +6,10 @@ import XCTest
 /// empty, error, rate-limited and failed-refresh states. Runs on any device: the iPad (and
 /// regular width with standard type) shows the table, phones and the Duo the list.
 final class StatsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

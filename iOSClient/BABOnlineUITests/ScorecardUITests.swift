@@ -9,6 +9,10 @@ import XCTest
 /// assert the Duo's pose, as FixtureScreenshotTests). `TEST_RUNNER_BAB_SHOTS=<folder>`
 /// (+ `TEST_RUNNER_BAB_DEVICE=<tag>`) saves PNGs.
 final class ScorecardUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() { continueAfterFailure = true }

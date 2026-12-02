@@ -10,6 +10,10 @@ import XCTest
 /// or below. The table is found by the score bar's names (`scoreBar.teamNames`: the players'
 /// names since owner 2026-11-17, no longer the "Your Team" text).
 final class TableChromeAnimationTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

@@ -10,6 +10,10 @@ import XCTest
 /// short hand's lightbulb off my seat's row (`-uiAssistHandSize`).
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
 final class AssistCardUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

@@ -6,6 +6,10 @@ import XCTest
 /// (`-uiSessionPending YES` holds that moment) the actions that go to the server wait;
 /// the ones that only open a sheet do not.
 final class SessionPendingTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

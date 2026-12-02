@@ -10,6 +10,10 @@ import XCTest
 /// With `TEST_RUNNER_BAB_SHOTS=<folder>` every `shot` is also written there as a PNG, and with
 /// `TEST_RUNNER_BAB_AVATARS=<repo>/client/assets` the stock avatars show their art.
 final class ProfileUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(self, .tableInput, for: ["testSeatAvatarOpensProfile"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -302,6 +306,7 @@ final class ProfileUITests: XCTestCase {
 
     /// The iPad's profile sheet is a page sheet: all twelve stats and the badges are on screen, unscrolled.
     func testTheIPadProfileShowsEveryStat() throws {
+        try MacUIGuard.skipOnMac(.pageSheet)
         try XCTSkipUnless(Fixture.isPad, "an iPad's page sheet")
         Fixture.setOrientation(.portrait)
         let app = Fixture.launch("main-room", env: env)

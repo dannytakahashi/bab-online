@@ -3,7 +3,8 @@ import Foundation
 @preconcurrency import WebRTC
 
 /// A `SilentAudioDevice` whose samples flow, still without opening any audio (no audio unit,
-/// no AVAudioSession): while recording it feeds WebRTC a 440 Hz tone, and while playing it pulls
+/// no AVAudioSession): while recording it feeds WebRTC a 440 Hz tone (macOS: a tone of its own,
+/// in syllables: `voice(frame:)`), and while playing it pulls
 /// WebRTC's mixed playout every 10 ms and keeps its level, so a test hears what a call plays
 /// (`VoiceVolumeSilenceTests`: what a player's volume at 0% plays).
 final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
@@ -13,6 +14,52 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
     private var recorder: Thread?
     private var player: Thread?
     private var levels: [Double] = []
+    /// The tone it records (Hz). iOS: 440 for every device, as before. macOS: each new device
+    /// takes the next of `macTones`, so two ends of a call never send the same tone (`voice`).
+    let frequency: Double
+    #if os(macOS)
+    /// Not multiples of each other, all well inside the Opus band.
+    static let macTones: [Double] = [440, 620, 830, 1_070]
+    nonisolated(unsafe) private static var made = 0
+    #endif
+
+    #if os(macOS)
+    /// macOS: the tone speaks in syllables, as a voice does. With a steady tone (and with a tone
+    /// gated in a fixed rhythm), one side of a steady call went silent within a second or two in
+    /// about 4 calls of 10 (no hand-off at all), never on iOS: WebRTC's software echo canceller and
+    /// noise suppressor, which run on the Mac only (iOS's voice processing is the audio unit's,
+    /// which a test device never opens), took it for echo or noise (the likely cause). Here each
+    /// syllable lasts 80 to 240 ms with 30 to 120 ms between, at random, and glides around the
+    /// device's own tone, so nothing in it is stationary or follows the far end's.
+    private var syllable = (left: 0, on: false, start: 0)
+    private var rng = SystemRandomNumberGenerator()
+
+    /// The `frame`th 10 ms: its level and its frequency.
+    private func voice(frame: Int) -> (amplitude: Double, frequency: Double) {
+        if syllable.left <= 0 {
+            syllable.on.toggle()
+            syllable.left = syllable.on ? Int.random(in: 8...24, using: &rng) : Int.random(in: 3...12, using: &rng)
+            syllable.start = frame
+        }
+        syllable.left -= 1
+        guard syllable.on else { return (0, frequency) }
+        let t = Double(frame - syllable.start) / 100
+        return (0.3, frequency * (1 + 0.2 * sin(2 * Double.pi * 3 * t)))
+    }
+    #else
+    /// iOS: a steady 0.3 at 440 Hz, as before.
+    private func voice(frame: Int) -> (amplitude: Double, frequency: Double) { (0.3, frequency) }
+    #endif
+
+    override init() {
+        #if os(macOS)
+        frequency = Self.macTones[Self.made % Self.macTones.count]
+        Self.made += 1
+        #else
+        frequency = 440
+        #endif
+        super.init()
+    }
 
     /// The loudest 10 ms of playout (RMS, full scale 1) since the last `resetLevel`.
     var peakLevel: Double {
@@ -104,12 +151,15 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
         var samples = [Int16](repeating: 0, count: Self.frames)
         var phase = 0.0
         var sampleTime = 0.0
-        let step = 2 * Double.pi * 440 / 48_000
+        var frame = 0
         while !Thread.current.isCancelled {
+            let (amplitude, frequency) = voice(frame: frame)
+            let step = 2 * Double.pi * frequency / 48_000
             for i in 0..<Self.frames {
-                samples[i] = Int16(0.3 * 32_767 * sin(phase))
+                samples[i] = Int16(amplitude * 32_767 * sin(phase))
                 phase += step
             }
+            frame += 1
             if let delegate = currentDelegate, !recordsNothing {
                 var flags = AudioUnitRenderActionFlags()
                 var stamp = AudioTimeStamp()

@@ -4,6 +4,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` also saves each screenshot there as a PNG named
 /// `<device>-<name>.png` (the device is `TEST_RUNNER_BAB_DEVICE`, else "device").
 final class AuthScreensUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

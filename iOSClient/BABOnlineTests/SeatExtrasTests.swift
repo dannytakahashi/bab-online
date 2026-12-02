@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -317,7 +316,12 @@ final class SeatExtrasTests: XCTestCase {
         let size = CardFanNode.backTexture(.red).size()
         XCTAssertEqual(size.width / size.height, 100.0 / 145.0, accuracy: 0.02)
         let px = CardTextureGenerator.backPixelSize(width: TableLayout.fanCard.width * 1.3 * CardTextureGenerator.textureZoom)
-        XCTAssertEqual(size.width * UIScreen.main.scale, px.width, accuracy: 1.5, "rendered at the largest fan card's on-screen size")
+        #if os(iOS)
+        let screenScale = UIScreen.main.scale
+        #else
+        let screenScale = CardTextureGenerator.displayScale  // the Mac renders the fans at the displays' largest backing scale
+        #endif
+        XCTAssertEqual(size.width * screenScale, px.width, accuracy: 1.5, "rendered at the largest fan card's on-screen size")
     }
 
     /// A window too small for any fan (a degraded table).
@@ -563,7 +567,7 @@ final class SeatExtrasTests: XCTestCase {
             let view = SKView(frame: CGRect(origin: .zero, size: size))
             view.presentScene(scene)
             guard let texture = view.texture(from: scene) else { XCTFail("no texture for \(name)"); continue }
-            let image = UIImage(cgImage: texture.cgImage())
+            let image = PlatformImage(cgImage: texture.cgImage())
             let data = try XCTUnwrap(image.pngData())
             try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
         }
@@ -576,4 +580,3 @@ final class SeatExtrasTests: XCTestCase {
         _ = h
     }
 }
-#endif

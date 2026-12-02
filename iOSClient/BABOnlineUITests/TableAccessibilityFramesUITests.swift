@@ -4,6 +4,10 @@ import XCTest
 /// bubbles were plain SKNode containers, whose VoiceOver frame is empty, so the focus was a point),
 /// and a bubble is ONE element reading its whole line (its SKLabelNode's text was listed too).
 final class TableAccessibilityFramesUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     override func setUp() { continueAfterFailure = true }
 
     private func labelled(_ app: XCUIApplication) -> [(label: String, frame: CGRect)] {

@@ -354,3 +354,101 @@ describe('review follow-ups (os(OSX), the app\'s own orientation, more macOS-una
     });
 });
 
+
+describe('MacUIGuard: every UI test class asks first (macOS XCUITest drives the real cursor)', () => {
+    const { checkUITestGuards, uiTestClasses, checkDir } = require('../../scripts/check-apple-platform');
+    const lines = (src) => checkUITestGuards(src).map((p) => p.line);
+
+    test('every class in the checkout\'s BABOnlineUITests calls it', () => {
+        const classes = uiTestClasses();
+        expect(classes.length).toBeGreaterThanOrEqual(66);
+        const dir = path.join(__dirname, '..', '..', 'iOSClient', 'BABOnlineUITests');
+        expect(checkDir(dir, { platformExempt: false }).filter((p) => p.guard)).toEqual([]);
+    });
+
+    test('setUpWithError must start with try MacUIGuard.require(…)', () => {
+        const ok = 'final class A: XCTestCase {\n    override func setUpWithError() throws {\n        try MacUIGuard.require()\n        continueAfterFailure = false\n    }\n}\n';
+        expect(lines(ok)).toEqual([]);
+        expect(lines(ok.replace('require()', 'require(.tableInput)'))).toEqual([]);
+        expect(lines(ok.replace('require()', 'require(self, .tableInput, for: ["testX"])'))).toEqual([]);
+        // no setUpWithError, only setUp
+        expect(lines('final class B: XCTestCase {\n    override func setUp() {\n        continueAfterFailure = false\n    }\n}\n')).toEqual([1]);
+        // not the first statement
+        expect(lines('class C: XCTestCase {\n    override func setUpWithError() throws {\n        continueAfterFailure = false\n        try MacUIGuard.require()\n    }\n}\n')).toEqual([1]);
+        // commented out, or in a string
+        expect(lines('final class D: XCTestCase {\n    override func setUpWithError() throws {\n        // try MacUIGuard.require()\n    }\n}\n')).toEqual([1]);
+        // only inside an iOS-only branch: macOS never compiles it
+        expect(lines('final class E: XCTestCase {\n    #if os(iOS)\n    override func setUpWithError() throws {\n        try MacUIGuard.require()\n    }\n    #endif\n}\n')).toEqual([1]);
+        // in a nested type, not the class's own method
+        expect(lines('final class F: XCTestCase {\n    struct G {\n        func setUpWithError() throws {\n            try MacUIGuard.require()\n        }\n    }\n}\n')).toEqual([1]);
+        // two classes in one file, the second unguarded
+        expect(lines(`${ok}final class H: XCTestCase {\n    func testX() {}\n}\n`)).toEqual([7]);
+        // a helper that is not a test class is not checked
+        expect(lines('enum Fixture {\n    static func launch() {}\n}\n')).toEqual([]);
+    });
+
+    test('attributes, a brace on a later line and subclasses of a test class are checked too', () => {
+        const guarded = '    override func setUpWithError() throws {\n        try MacUIGuard.require()\n    }\n';
+        // an attribute on the class's own line
+        expect(lines('@MainActor final class A: XCTestCase {\n    func testX() {}\n}\n')).toEqual([1]);
+        expect(lines(`@MainActor final class A: XCTestCase {\n${guarded}}\n`)).toEqual([]);
+        expect(lines('@objc(Named) class N: XCTestCase {\n    func testX() {}\n}\n')).toEqual([1]);
+        // the class's `{` (or the method's) on the next line
+        expect(lines('final class D: XCTestCase\n{\n    func testX() {}\n}\n')).toEqual([1]);
+        expect(lines('final class D: XCTestCase\n{\n    override func setUpWithError() throws\n    {\n        try MacUIGuard.require()\n    }\n}\n')).toEqual([]);
+        // a subclass of a guarded base that overrides setUpWithError without the guard (and
+        // without super), or declares tests of its own, must call it too
+        const base = `class Base: XCTestCase {\n${guarded}}\n`;
+        expect(lines(`${base}final class C: Base {\n    override func setUpWithError() throws {\n        continueAfterFailure = false\n    }\n}\n`)).toEqual([6]);
+        expect(lines(`${base}final class C: Base {\n    func testY() {}\n}\n`)).toEqual([6]);
+        expect(lines(`${base}final class C: Base {\n    override func setUpWithError() throws {\n        try MacUIGuard.require(.table)\n        try super.setUpWithError()\n    }\n    func testY() {}\n}\n`)).toEqual([]);
+        // a generic test class; helpers and class members are not test classes
+        expect(lines('class G<T>: XCTestCase {\n}\n')).toEqual([1]);
+        expect(lines('final class Token {}\nfinal class Box: NSObject {\n    var x = 1\n}\nstruct S {\n    class var y: Int { 1 }\n}\n')).toEqual([]);
+    });
+
+    test('MacUIGuard keeps its in-process VM check', () => {
+        const { checkMacUIGuardSource } = require('../../scripts/check-apple-platform');
+        const file = path.join(__dirname, '..', '..', 'iOSClient', 'BABOnlineUITests', 'MacUIGuard.swift');
+        const source = fs.readFileSync(file, 'utf8');
+        expect(checkMacUIGuardSource(source)).toEqual([]);
+        // the plan's own switch alone is not enough
+        const planOnly = source.replace(/sysctlbyname/g, 'noSysctl').replace(/vmmPresent == 1/g, 'true');
+        expect(checkMacUIGuardSource(planOnly).map((p) => p.what)).toEqual([
+            'MacUIGuard must read sysctl kern.hv_vmm_present in the test process',
+            'MacUIGuard.enabled must require vmmPresent == 1 (or the at-the-keyboard run)',
+        ]);
+        // a check left only in a comment does not count
+        expect(checkMacUIGuardSource('// sysctlbyname("kern.hv_vmm_present") vmmPresent == 1 "BAB_MAC_UI_AT_KEYBOARD"\n')).toHaveLength(3);
+        // the folder check runs it on MacUIGuard.swift
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-ui-guard-'));
+        const ui = path.join(dir, 'BABOnlineUITests');
+        fs.mkdirSync(ui);
+        fs.writeFileSync(path.join(ui, 'MacUIGuard.swift'), planOnly);
+        try {
+            expect(checkDir(ui, { platformExempt: false }).filter((p) => p.guard).map((p) => p.file))
+                .toEqual(['MacUIGuard.swift', 'MacUIGuard.swift']);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a UI-test folder with an unguarded class fails the run', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-ui-guard-'));
+        const ui = path.join(dir, 'BABOnlineUITests');
+        fs.mkdirSync(ui);
+        fs.writeFileSync(path.join(ui, 'NewUITests.swift'), 'import XCTest\nfinal class NewUITests: XCTestCase {\n    override func setUp() {}\n}\n');
+        try {
+            const problems = checkDir(ui, { platformExempt: false });
+            expect(problems).toHaveLength(1);
+            expect(problems[0]).toMatchObject({ file: 'NewUITests.swift', line: 2, guard: true });
+            // the unit-test folder is not held to it
+            const unit = path.join(dir, 'BABOnlineTests');
+            fs.mkdirSync(unit);
+            fs.copyFileSync(path.join(ui, 'NewUITests.swift'), path.join(unit, 'NewTests.swift'));
+            expect(checkDir(unit, { platformExempt: false })).toEqual([]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});

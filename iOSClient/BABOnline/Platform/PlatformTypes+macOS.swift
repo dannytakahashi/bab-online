@@ -109,10 +109,13 @@ extension Image {
 }
 
 extension SKTexture {
-    /// A texture of `image`'s pixels (`SKTexture(cgImage:)`, so an NSImage's point size never
-    /// rescales it); the image itself when it has no bitmap.
+    /// A texture of `image`'s pixels sized in points, as iOS's `SKTexture(image:)` of a UIImage:
+    /// `size()` is the image's point size and `cgImage()` keeps every pixel (a 40 pt avatar at
+    /// 2x and zoom 1.4 is 112 px). `SKTexture(cgImage:)` alone is sized in pixels, which drew
+    /// every sprite sized from its texture (the fans' backs, the avatars) at 2.8x on the Mac
+    /// (AssetEfficiencyTests, SeatExtrasTests); the image itself when it has no bitmap.
     static func make(_ image: PlatformImage) -> SKTexture {
-        if let cg = image.cgImageValue { return SKTexture(cgImage: cg) }
+        if let cg = image.cgImageValue { return SKTexture(image: NSImage(cgImage: cg, size: image.size)) }
         return SKTexture(image: image)
     }
 }

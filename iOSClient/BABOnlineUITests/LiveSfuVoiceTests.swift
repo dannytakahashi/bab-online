@@ -25,6 +25,10 @@ import XCTest
 /// PeerConnection's state, the session, each pulled track's packets / bytes / volume / mute /
 /// speaking, my bytes sent, the recoveries.
 final class LiveSfuVoiceTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.voice)
+    }
+
     private var app: XCUIApplication!
     private var ctl = ""
     private var cmdNo = 0

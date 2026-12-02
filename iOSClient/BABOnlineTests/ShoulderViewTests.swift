@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 import Combine
@@ -726,9 +725,13 @@ final class ShoulderViewTests: XCTestCase {
         XCTAssertEqual(scene.handNode.sprites.count, 12)
         for sprite in scene.handNode.sprites.values {
             XCTAssertFalse(sprite.isUserInteractionEnabled, "\(sprite.card.id)")
+            #if os(iOS)
             XCTAssertFalse(sprite.accessibilityActivate(), "VoiceOver's double tap does nothing")
+            #endif
             XCTAssertTrue(sprite.isLegal, "bright")
+            #if os(iOS)
             XCTAssertEqual(sprite.accessibilityTraits, .none, "read as the card, not a button")
+            #endif
         }
         scene.cardManager.handleCardPlay(card)
         scene.cardManager.handleCardPlay(card)
@@ -1012,4 +1015,3 @@ final class ShoulderViewTests: XCTestCase {
         raw["seq"] = 0
     }
 }
-#endif

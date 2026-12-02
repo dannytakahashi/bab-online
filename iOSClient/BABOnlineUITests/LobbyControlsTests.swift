@@ -6,6 +6,10 @@ import XCTest
 /// reaches into it; elsewhere they are the header row. Either way each control
 /// exists exactly once and works.
 final class LobbyControlsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

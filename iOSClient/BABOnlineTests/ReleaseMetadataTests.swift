@@ -123,7 +123,12 @@ final class ReleaseMetadataTests: XCTestCase {
 
     func testPrivacyManifestIsBundled() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        #if os(macOS)
+        // a Mac bundle keeps its resources in Contents/Resources
+        XCTAssertEqual(url.deletingLastPathComponent().standardizedFileURL, Bundle.main.resourceURL?.standardizedFileURL)
+        #else
         XCTAssertEqual(url.deletingLastPathComponent().standardizedFileURL, Bundle.main.bundleURL.standardizedFileURL)
+        #endif
         let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
         XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
         XCTAssertEqual((plist["NSPrivacyTrackingDomains"] as? [String])?.count, 0)

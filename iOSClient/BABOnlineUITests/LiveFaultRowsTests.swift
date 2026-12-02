@@ -12,6 +12,10 @@ import XCTest
 /// the password out of logs and the repo), BAB_LIVE_CTL (the folder the server watches),
 /// BAB_SHOTS (optional PNG folder).
 final class LiveFaultRowsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

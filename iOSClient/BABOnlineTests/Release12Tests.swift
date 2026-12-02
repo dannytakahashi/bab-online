@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -364,9 +363,9 @@ final class AvatarUrlTests: XCTestCase {
     func testTextureCacheLoadsAvatarPathsOnce() {
         final class PathLoader: AvatarLoading {
             var paths: [String] = []
-            var held: [(UIImage?) -> Void] = []
-            func load(_ picNumber: Int, completion: @escaping (UIImage?) -> Void) { completion(nil) }
-            func load(path: String, completion: @escaping (UIImage?) -> Void) { paths.append(path); held.append(completion) }
+            var held: [(PlatformImage?) -> Void] = []
+            func load(_ picNumber: Int, completion: @escaping (PlatformImage?) -> Void) { completion(nil) }
+            func load(path: String, completion: @escaping (PlatformImage?) -> Void) { paths.append(path); held.append(completion) }
         }
         AvatarTextureCache.resetForTesting()
         let loader = PathLoader()
@@ -374,7 +373,7 @@ final class AvatarUrlTests: XCTestCase {
         AvatarTextureCache.texture(for: url, loader: loader) { if $0 != nil { got += 1 } }
         AvatarTextureCache.texture(for: url, loader: loader) { if $0 != nil { got += 1 } }
         XCTAssertEqual(loader.paths, [url], "one fetch per picture version")
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { ctx in UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) }
+        let image = TestImage.solid(.red, size: CGSize(width: 4, height: 4))
         loader.held.forEach { $0(image) }
         XCTAssertEqual(got, 2)
         XCTAssertNotNil(AvatarTextureCache.cached(url))
@@ -656,9 +655,9 @@ final class SpectatorBadgeFitTests: XCTestCase {
 
     private func idealSize(count: Int, _ size: DynamicTypeSize) -> CGSize {
         let watching = WatchingList(spectators: [], count: count)
-        let vc = UIHostingController(rootView: SpectatorBadgeView(watching: watching, myUsername: nil)
-            .environment(\.dynamicTypeSize, size))
-        return vc.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+        return TestHosting.sizeThatFits(SpectatorBadgeView(watching: watching, myUsername: nil)
+            .environment(\.dynamicTypeSize, size),
+            in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
     }
 
     func testBadgeFitsItsRectAtEveryTextSize() {
@@ -728,7 +727,10 @@ final class ReduceMotionTests: XCTestCase {
 
     func testReadsTheSystemSettingWhenNotPinned() {
         Theme.Motion.reduceMotionOverride = nil
+        #if os(iOS)
         XCTAssertEqual(Theme.Motion.reduceMotion, UIAccessibility.isReduceMotionEnabled)
+        #else
+        XCTAssertEqual(Theme.Motion.reduceMotion, NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        #endif
     }
 }
-#endif

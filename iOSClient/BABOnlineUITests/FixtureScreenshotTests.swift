@@ -8,6 +8,10 @@ import XCTest
 /// TEST_RUNNER_BAB_POSE=<name> the run asserts it). In open-portrait each
 /// table fixture is also shot in landscape.
 final class FixtureScreenshotTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -22,7 +26,13 @@ final class FixtureScreenshotTests: XCTestCase {
         for (i, screen) in XCUIScreen.screens.enumerated() {
             if name == "closed" && i == 1 { continue }  // the folded inner display is black
             let shot = screen.screenshot()
+            #if os(iOS)
             let w = Int(shot.image.size.width * shot.image.scale), h = Int(shot.image.size.height * shot.image.scale)
+            #else
+            // NSImage has no scale: its bitmap representation has the pixels
+            let rep = shot.image.representations.first
+            let w = rep?.pixelsWide ?? Int(shot.image.size.width), h = rep?.pixelsHigh ?? Int(shot.image.size.height)
+            #endif
             let a = XCTAttachment(screenshot: shot)
             a.name = "\(name)\(suffix)-\(fixture)-screen\(i)-\(w)x\(h)"
             a.lifetime = .keepAlways
