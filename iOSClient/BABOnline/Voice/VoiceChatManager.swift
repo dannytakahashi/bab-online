@@ -175,8 +175,8 @@ final class VoiceChatManager: ObservableObject {
             // when a call starts playout (without this: no .defaultToSpeaker, the earpiece)
             VoiceAudio.installWebRTCConfiguration()
             // ...and before it makes its VoiceProcessingIO unit: that unit ducks the table
-            // sounds as little as iOS allows (iOS 1.2.6, VoiceDucking)
-            VoiceDucking.install()
+            // sounds as little as iOS allows (iOS 1.2.6, VoiceDucking; VoiceAudio.installDucking)
+            VoiceAudio.installDucking()
             return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory)
         }
         return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory, audioDevice: audioDevice)

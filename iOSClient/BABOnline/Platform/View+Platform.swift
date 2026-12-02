@@ -12,6 +12,12 @@ extension ToolbarItemPlacement {
     static var barTrailing: ToolbarItemPlacement { .topBarTrailing }
 }
 
+extension SearchFieldPlacement {
+    /// A search field that always shows under the bar's title (iOS:
+    /// `.navigationBarDrawer(displayMode: .always)`).
+    static var barDrawer: SearchFieldPlacement { .navigationBarDrawer(displayMode: .always) }
+}
+
 /// A text field's content type for AutoFill (iOS: UITextContentType).
 typealias PlatformTextContentType = UITextContentType
 
