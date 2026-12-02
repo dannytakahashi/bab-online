@@ -173,6 +173,12 @@ private struct TournamentLobbyScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.background)
         }
+        // the Mac's Game menu: the slot's Ready / Unready (Cmd-R), Voice Panel… (BABCommands)
+        .macCommands(lobby: LobbyCommands(readyTitle: slot?.primary == .unready ? TournamentLobbySlot.Copy.unready : TournamentLobbySlot.Copy.ready,
+                                          canReady: canSendTournamentActions && (slot?.primary == .ready || slot?.primary == .unready),
+                                          offersAddBot: false, canAddBot: false,
+                                          ready: toggleReady, addBot: {},
+                                          voicePanel: { showVoicePanel = true }))
         // Cut for a buck: the screen's own state follows the cut's (verdicts, sounds, the intro)
         .onAppear(perform: attachCut)
         .onChange(of: tournamentState.cut) { old, new in cutModel.update(old: old, new: new) }

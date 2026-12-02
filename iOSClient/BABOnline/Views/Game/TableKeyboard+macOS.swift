@@ -1,0 +1,240 @@
+#if os(macOS)
+import SwiftUI
+import AppKit
+
+/// The table's bare keys on the Mac (plan §3.4; the decisions are TableKeys'): a local key-event
+/// monitor while the table is up, ahead of the window, so the keys work whether the table's
+/// SKView (after a click on the felt, PR3's hand keys) or nothing has the keys. It reads only
+/// while the table's window is key and no text field, sheet or popover has the keys
+/// (`MacKeyFocus.keysFree`), with no Command, Control or Option (the menus' keys), and lets
+/// every other key go on: the hand's arrows, Home, End, Space and Return (with no bid
+/// highlighted) still reach the scene's `keyDown` (HandKeyboard).
+@MainActor
+final class TableKeyboard {
+    static let shared = TableKeyboard()
+
+    /// The table's scene (its window is the table's; Esc clears its hand's focus).
+    private(set) weak var scene: GameSKScene?
+    private var owner: ObjectIdentifier?
+    /// Voice is on at the table (the mic shows): M and `` ` ``.
+    var voiceOn = false
+    /// Shows or hides the voice overlay (the table's voice panel).
+    var setVoiceOverlay: (Bool) -> Void = { _ in }
+    /// The mic's own toggle (VoiceBarButton's tap).
+    var toggleMute: () -> Void = { VoiceChatManager.shared.toggleSelfMute() }
+    /// My bid panel while it is up.
+    private(set) var bidPanel: BidPanelKeyHandle?
+    private var bidOwner: UUID?
+    /// The decisions (the overlay held, the first digit typed).
+    private(set) var router = TableKeys()
+    /// Tests: whether the keys are free for an event (default: the table's window is key and no
+    /// text field, sheet or popover has the keys).
+    var keysFreeOverride: ((NSEvent) -> Bool)?
+
+    private var monitor: Any?
+    private var resignObserver: NSObjectProtocol?
+
+    // MARK: - The table
+
+    /// The table appeared: its keys are read from now on.
+    func attach(scene: GameSKScene, voiceOn: Bool, overlay: @escaping (Bool) -> Void) {
+        self.scene = scene
+        owner = ObjectIdentifier(scene)
+        self.voiceOn = voiceOn
+        setVoiceOverlay = overlay
+        installMonitor()
+    }
+
+    /// The table went away (only the table that attached detaches).
+    func detach(scene: GameSKScene) {
+        guard owner == ObjectIdentifier(scene) else { return }
+        if router.lostFocus() == .hideVoiceOverlay { setVoiceOverlay(false) }
+        owner = nil
+        self.scene = nil
+        voiceOn = false
+        setVoiceOverlay = { _ in }
+        bidPanel = nil
+        bidOwner = nil
+        router = TableKeys()
+        removeMonitor()
+    }
+
+    /// A key monitor is installed (the table is up).
+    var isInstalled: Bool { monitor != nil }
+
+    private func installMonitor() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            // a local monitor runs on the main thread, before the event is dispatched
+            let used = MainActor.assumeIsolated { TableKeyboard.shared.handle(event) == nil }
+            return used ? nil : event
+        }
+        // a held `` ` `` never sends its key up to an app that lost the keys
+        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
+                                                                object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { TableKeyboard.shared.appLostFocus() }
+        }
+    }
+
+    private func removeMonitor() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
+    }
+
+    func appLostFocus() {
+        if router.lostFocus() == .hideVoiceOverlay { setVoiceOverlay(false) }
+    }
+
+    // MARK: - The bid panel
+
+    /// My bid panel is up (or changed): `id` names that panel.
+    func setBidPanel(_ handle: BidPanelKeyHandle, id: UUID) {
+        bidPanel = handle
+        bidOwner = id
+    }
+
+    /// That bid panel went away.
+    func clearBidPanel(id: UUID) {
+        guard bidOwner == id else { return }
+        bidPanel = nil
+        bidOwner = nil
+        router.bidPanelGone()
+    }
+
+    // MARK: - Events
+
+    /// One key event: nil when the table used it (it goes no further), else the event.
+    func handle(_ event: NSEvent) -> NSEvent? {
+        guard owner != nil else { return event }
+        let key = Self.key(for: event)
+        guard key != .other else { return event }
+        let action: TableKeys.Action
+        switch event.type {
+        case .keyDown:
+            let modifiers = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            action = router.keyDown(key, modifiers: modifiers, isRepeat: event.isARepeat, at: event.timestamp,
+                                    context: context(for: event))
+        case .keyUp:
+            action = router.keyUp(key)
+        default:
+            return event
+        }
+        perform(action)
+        return action == .pass ? event : nil
+    }
+
+    /// Where the keys are and what the table shows, for this event.
+    func context(for event: NSEvent) -> TableKeys.Context {
+        let free: Bool
+        if let keysFreeOverride {
+            free = keysFreeOverride(event)
+        } else {
+            let window = scene?.view?.window
+            free = window != nil && event.window === window && MacKeyFocus.keysFree(in: window)
+        }
+        let handFocused = scene.map { $0.isSetUp && $0.handNode.keyboard.focusedId != nil } ?? false
+        return TableKeys.Context(keysFree: free, voiceOn: voiceOn, bidPanel: bidPanel?.current, handFocused: handFocused)
+    }
+
+    private func perform(_ action: TableKeys.Action) {
+        switch action {
+        case .pass, .swallow:
+            break
+        case .toggleMute:
+            toggleMute()
+        case .showVoiceOverlay:
+            setVoiceOverlay(true)
+        case .hideVoiceOverlay:
+            setVoiceOverlay(false)
+        case .selectBid(let bid):
+            bidPanel?.selection.wrappedValue = bid
+        case .clearBid:
+            bidPanel?.selection.wrappedValue = nil
+        case .submitBid:
+            bidPanel?.submit()
+        case .clearHandFocus:
+            _ = scene?.handleHandKey(nil, escape: true)
+        }
+    }
+
+    // MARK: - Keys
+
+    /// The table key of an event: by the character typed (any layout), else by the ANSI key's
+    /// position for the digits and the overlay key (a layout that types a digit with Shift).
+    static func key(for event: NSEvent) -> TableKeys.Key {
+        switch event.keyCode {
+        case KeyCode.returnKey, KeyCode.keypadEnter: return .enter
+        case KeyCode.escape: return .escape
+        default: break
+        }
+        let typed = (event.charactersIgnoringModifiers ?? "").lowercased()
+        switch typed {
+        case "m": return .mute
+        case "b": return .bore
+        case "`": return .overlay
+        default: break
+        }
+        if typed.count == 1, let d = Int(typed), (0...9).contains(d) { return .digit(d) }
+        if event.keyCode == KeyCode.grave { return .overlay }
+        if let d = KeyCode.digits[event.keyCode] { return .digit(d) }
+        return .other
+    }
+
+    /// The virtual key codes read here (HIToolbox's kVK_ values).
+    enum KeyCode {
+        static let returnKey: UInt16 = 36
+        static let keypadEnter: UInt16 = 76
+        static let escape: UInt16 = 53
+        /// kVK_ANSI_Grave: the key left of 1 on an ANSI keyboard.
+        static let grave: UInt16 = 50
+        /// The digit row and the keypad.
+        static let digits: [UInt16: Int] = [
+            29: 0, 18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9,
+            82: 0, 83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9,
+        ]
+    }
+}
+
+/// The table's keys while the table is on screen (GameContainerView).
+struct TableKeysModifier: ViewModifier {
+    let scene: GameSKScene
+    let voiceOn: Bool
+    let voiceOverlay: Binding<Bool>
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                TableKeyboard.shared.attach(scene: scene, voiceOn: voiceOn) { voiceOverlay.wrappedValue = $0 }
+            }
+            .onChange(of: voiceOn) { _, on in TableKeyboard.shared.voiceOn = on }
+            .onDisappear { TableKeyboard.shared.detach(scene: scene) }
+    }
+}
+
+/// My bid panel's keys while it is up (BidOverlayView).
+struct BidPanelKeysModifier: ViewModifier {
+    let enabled: Bool
+    let panel: BidKeyEntry.Panel
+    let selection: Binding<String?>
+    let submit: () -> Void
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: publish)
+            .onChange(of: panel) { _, _ in publish() }
+            .onChange(of: enabled) { _, _ in publish() }
+            .onDisappear { TableKeyboard.shared.clearBidPanel(id: id) }
+    }
+
+    private func publish() {
+        if enabled {
+            TableKeyboard.shared.setBidPanel(BidPanelKeyHandle(panel: panel, selection: selection, submit: submit), id: id)
+        } else {
+            TableKeyboard.shared.clearBidPanel(id: id)
+        }
+    }
+}
+#endif

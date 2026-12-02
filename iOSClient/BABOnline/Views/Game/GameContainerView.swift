@@ -271,6 +271,11 @@ private struct GameScreen: View {
                     if micInBar && Self.barMicLast { micBarItem }
                 }
             }
+            // the Mac's menus (BABCommands: Game, Voice, View) and the table's bare keys
+            // (TableKeyboard: M, hold `, the bid panel's keys, Esc); nothing on iOS
+            .macCommands(table: tableCommands, inspector: InspectorCommand(isOpen: logIsOpen, enabled: inGame && gameState.phase != .draw,
+                                                                           toggle: toggleLog))
+            .tableKeys(scene: scene, voiceOn: voiceManager.isActive, voiceOverlay: $showVoicePanel)
             #if DEBUG
             .task { await UIFixture.runSelfSpeaking() }
             .onChange(of: voiceProbeText, initial: true) { _, text in
@@ -917,11 +922,7 @@ private struct GameScreen: View {
         return Button(action: toggleLog) {
             Label("Game log", systemImage: logSymbol)
         }
-        #if os(macOS)
-        // Cmd-L shows and hides the inspector (no Commands menu yet: PR4's BABCommands adds
-        // Game > Show Game Log and View > Show/Hide Inspector, Opt-Cmd-I)
-        .keyboardShortcut("l", modifiers: .command)
-        #endif
+        // Cmd-L is the menu's (BABCommands: Game > Show Game Log; View > Show / Hide Inspector, Opt-Cmd-I)
         .disabled(gameState.phase == .draw)
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
@@ -1099,6 +1100,17 @@ private struct GameScreen: View {
             }
         }
         #endif
+    }
+
+    /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
+    private var tableCommands: TableCommands {
+        TableCommands(gameState: gameState, inGame: inGame, logOpen: logIsOpen,
+                      zoom: scene.isSetUp ? scene.layout.zoom : nil,
+                      ask: askHelp,
+                      toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
+                      toggleLog: toggleLog,
+                      leave: handleLeaveTapped,
+                      voicePanel: { showVoicePanel = true })
     }
 
     private var logIsOpen: Bool {

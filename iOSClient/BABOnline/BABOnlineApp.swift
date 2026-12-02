@@ -58,8 +58,12 @@ struct BABOnlineApp: App {
                 }
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
+                // the menus' screen and session, New Game's choices, the window's subtitle (BABCommands)
+                .macAppCommands()
                 .frame(minWidth: MacWindow.minSize.width, minHeight: MacWindow.minSize.height)
         }
+        // the menus and their shortcuts (plan §3.4)
+        .commands { BABCommands() }
         .defaultSize(MacWindow.defaultSize)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)

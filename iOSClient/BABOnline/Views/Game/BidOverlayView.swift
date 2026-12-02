@@ -305,6 +305,12 @@ struct BidOverlayView: View {
         // capped so the panel fits the layout's 340 x 140 bid band
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .modifier(BidPanelAccessibility(readOnly: readOnly, title: watchedTitle, value: readOnlyValue(clock), selected: selectedBid))
+        // the Mac's bare keys (TableKeys): digits, B, Return and Esc choose and submit here, never
+        // on the watched seat's mirror; nothing on iOS
+        .bidPanelKeys(enabled: !readOnly,
+                      panel: BidKeyEntry.Panel(maxBid: maxBid, forbidden: forbidden, bores: availableBoreLevels,
+                                               locked: isSubmitted || expired),
+                      selection: $selectedBid, submit: submitBid)
         // /help's lightbulb on my bid turn: just above the panel's leading corner, over the felt
         // (the countdown keeps the trailing one); hidden while an answer is up or on its way.
         // Outside the panel's accessibility container, so "bidOverlay" keeps the panel's frame
