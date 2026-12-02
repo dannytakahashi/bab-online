@@ -252,9 +252,12 @@ describe('Apple platform rule', () => {
         });
 
         test('4. XCUIDevice: split across lines, through a variable, the Home button', () => {
-            expect(lines('XCUIDevice.shared\n    .orientation = .landscapeLeft\n')).toEqual(['1 XCUIDevice', '2 orientation =']);
-            expect(lines('let d = XCUIDevice.shared\nd.orientation = .portrait\n')).toEqual(['1 XCUIDevice', '2 orientation =']);
-            expect(lines('func f(_ d: Any) { device(d).orientation = .portrait }\n')).toEqual(['1 orientation =']);
+            // a UI test (the folder scan's options): the app's own `orientation` is not the simulator's
+            const uiTest = (source) => checkSource('FooUITests.swift', source, { platformExempt: false }).map((p) => `${p.line} ${p.what}`);
+            expect(uiTest('XCUIDevice.shared\n    .orientation = .landscapeLeft\n')).toEqual(['1 XCUIDevice', '2 orientation =']);
+            expect(uiTest('let d = XCUIDevice.shared\nd.orientation = .portrait\n')).toEqual(['1 XCUIDevice', '2 orientation =']);
+            expect(uiTest('func f(_ d: Any) { device(d).orientation = .portrait }\n')).toEqual(['1 orientation =']);
+            expect(lines('let d = XCUIDevice.shared\nd.orientation = .portrait\n')).toEqual(['1 XCUIDevice']);
             expect(flagged('XCUIDevice.shared.press(.home)\n')).toEqual(['XCUIDevice']);
             expect(flagged('let b: XCUIDevice.Button = .home\n')).toEqual(['XCUIDevice']);
             // a comparison is not a turn, and Fixture's seams are fine
@@ -312,3 +315,42 @@ describe('Apple platform rule', () => {
         }
     });
 });
+
+describe('review follow-ups (os(OSX), the app\'s own orientation, more macOS-unavailable SwiftUI)', () => {
+    const { checkSource, onPlatform } = require('../../scripts/check-apple-platform');
+    const whats = (src, opts) => checkSource('Views/Foo.swift', src, opts).map((p) => `${p.line}:${p.what}`);
+
+    test('os(OSX) is macOS', () => {
+        expect(onPlatform('os(OSX)', 'macOS')).toBe(true);
+        expect(onPlatform('os(OSX)', 'iOS')).toBe(false);
+        expect(whats('#if os(OSX)\nlet c = UIColor.red\n#endif\n')).toEqual(['2:UIColor']);
+        expect(whats('#if !os(OSX)\nlet c = UIColor.red\n#endif\n')).toEqual([]);
+    });
+
+    test('an app property named orientation is not flagged; a UI test setting it is', () => {
+        expect(whats('layout.orientation = .landscape\n')).toEqual([]);
+        expect(whats('self.orientation = newValue\n')).toEqual([]);
+        expect(checkSource('FooUITests.swift', 'device.orientation = .portrait\n', { platformExempt: false }).map((p) => p.what))
+            .toEqual(['orientation =']);
+    });
+
+    test.each([
+        ['.hoverEffect(.lift)', 'hoverEffect'],
+        ['.navigationBarHidden(true)', 'navigationBarHidden'],
+        ['.statusBar(hidden: true)', 'statusBar(hidden:)'],
+        ['.tabViewStyle(.page)', 'tabViewStyle(.page)'],
+        ['.listStyle(.grouped)', 'listStyle(.grouped)'],
+        ['ToolbarItem(placement: .bottomBar) { x }', 'placement: .bottomBar'],
+        ['EditButton()', 'EditButton'],
+        ['.toolbar(.hidden, for: .navigationBar)', 'for: .navigationBar'],
+        ['.pickerStyle(.wheel)', 'pickerStyle(.wheel)'],
+    ])('%s is macOS-unavailable', (code, what) => {
+        expect(whats(`${code}\n`)).toEqual([`1:${what}`]);
+        expect(whats(`#if os(iOS)\n${code}\n#endif\n`)).toEqual([]);
+    });
+
+    test('lookalikes stay clean', () => {
+        expect(whats('.listStyle(.plain)\n.pickerStyle(.menu)\n.tabViewStyle(.automatic)\nlet isHovered = true\n')).toEqual([]);
+    });
+});
+

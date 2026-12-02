@@ -75,6 +75,16 @@ const IOS_ONLY = [
     { what: 'fullScreenCover', re: /\bfullScreenCover\b/ },
     { what: 'insetGrouped', re: /\b(insetGrouped|InsetGroupedListStyle)\b/ },
     { what: 'statusBarHidden', re: /\bstatusBarHidden\b/ },
+    // swiftc: 'unavailable in macOS' (checked on the macOS 26 SDK)
+    { what: 'hoverEffect', re: /\bhoverEffect\b/ },
+    { what: 'navigationBarHidden', re: /\bnavigationBarHidden\b/ },
+    { what: 'statusBar(hidden:)', re: /\bstatusBar\s*\(\s*hidden\b/ },
+    { what: 'tabViewStyle(.page)', re: /\btabViewStyle\s*\(\s*\.page\b/ },
+    { what: 'listStyle(.grouped)', re: /\blistStyle\s*\(\s*\.grouped\b/ },
+    { what: 'placement: .bottomBar', re: /\bplacement\s*:\s*\.bottomBar\b/ },
+    { what: 'EditButton', re: /\bEditButton\b/ },
+    { what: 'for: .navigationBar', re: /\bfor\s*:\s*\.navigationBar\b/ },
+    { what: 'pickerStyle(.wheel)', re: /\bpickerStyle\s*\(\s*\.wheel\b/ },
     // UIKit's types and functions (UIColor, UIHostingController, UIGraphicsImageRenderer, …)
     { what: (m) => m[0], re: /\bUI[A-Z]\w*/g, skip: (m) => UI_NAMES_ALLOWED.has(m[0]) },
     { what: (m) => m[0], re: /\bAVAudioSession\w*/g },
@@ -82,7 +92,8 @@ const IOS_ONLY = [
     // the simulator's device: turned, or its Home button pressed, only through Fixture's iOS half
     { what: 'XCUIDevice.shared.orientation', re: /\bXCUIDevice\s*\.\s*shared\s*\.\s*orientation\b/, supersedes: ['XCUIDevice', 'orientation ='] },
     { what: 'XCUIDevice', re: /\bXCUIDevice\b/ },
-    { what: 'orientation =', re: /\.\s*orientation\s*=(?!=)/ },
+    // the simulator's orientation set in a UI test (the app may have its own `orientation`)
+    { what: 'orientation =', re: /\.\s*orientation\s*=(?!=)/, testsOnly: true },
 ];
 
 /** Blanked text for `c`: a space, or the line break itself (line numbers hold). */
@@ -177,7 +188,8 @@ function onPlatform(condition, platform = 'macOS') {
         const call = t.match(/^(\w+)\s*\(\s*([^()]*?)\s*\)$/);
         if (call) {
             const [, fn, arg] = call;
-            if (fn === 'os') return arg === platform;
+            // `OSX` is Swift's still-accepted alias for macOS
+            if (fn === 'os') return (arg === 'OSX' ? 'macOS' : arg) === platform;
             if (fn === 'targetEnvironment') return mac && (arg === 'simulator' || arg === 'macCatalyst') ? false : null;
             if (fn === 'canImport') return arg === 'UIKit' ? !mac : arg === 'AppKit' ? mac : null;
             return null;
@@ -260,10 +272,11 @@ const OTHER_OS = { iOS: 'macOS', macOS: 'iOS' };
 const DIRECTIVE_LINE = /^\s*#(if|elseif|else|endif)\b/;
 
 /** The iOS-only names `text` (one blanked line) uses: [what], once each. */
-function iosOnlyUses(text) {
+function iosOnlyUses(text, { tests = true } = {}) {
     const found = [];
     const dropped = new Set();
     for (const rule of IOS_ONLY) {
+        if (rule.testsOnly && !tests) continue;
         const re = rule.re.global ? rule.re : new RegExp(rule.re.source, 'g');
         re.lastIndex = 0;
         let m;
@@ -305,7 +318,7 @@ function checkSource(rel, source, { platformExempt = true } = {}) {
         // one problem); a scoped import of another module's iOS-only type is checked
         // (`import class AVFAudio.AVAudioSession`); directives (`#if canImport(UIKit)`) are not code
         if (excluded.macOS[index] || DIRECTIVE_LINE.test(text) || importRule) return;
-        for (const what of iosOnlyUses(text)) problems.push({ line: index + 1, what, os: 'iOS', block: true });
+        for (const what of iosOnlyUses(text, { tests: !platformExempt })) problems.push({ line: index + 1, what, os: 'iOS', block: true });
     });
     return problems;
 }
