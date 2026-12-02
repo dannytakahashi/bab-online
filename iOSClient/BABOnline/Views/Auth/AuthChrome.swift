@@ -547,6 +547,23 @@ struct AuthDivider: View {
 
 // MARK: - Screen
 
+/// Equal side margins for the auth column: the side with the smaller safe-area inset gets
+/// the difference as padding, so the logo and the card stand on the screen's centre (where
+/// the lamp and the splash's hand are) and not on the safe area's. The open Duo keeps its
+/// status bar on one long edge, which would otherwise push the column off the lamp.
+struct AuthCentring: Equatable {
+    let leading: CGFloat
+    let trailing: CGFloat
+
+    var extraLeading: CGFloat { max(0, trailing - leading) }
+    var extraTrailing: CGFloat { max(0, leading - trailing) }
+
+    /// The page the plaque is sized for: the safe area less the extra margin.
+    func page(_ size: CGSize) -> CGSize {
+        CGSize(width: max(0, size.width - extraLeading - extraTrailing), height: size.height)
+    }
+}
+
 /// The scrolling page the two auth screens share: the vignette, then the logo and the card
 /// centred, scrolling on short heights (the keyboard, landscape) with the keyboard
 /// dismissed by a drag.
@@ -561,16 +578,21 @@ struct AuthScreen<Card: View>: View {
         ZStack {
             AuthVignette()
             GeometryReader { g in
+                let centre = AuthCentring(leading: g.safeAreaInsets.leading, trailing: g.safeAreaInsets.trailing)
                 ScrollView {
                     VStack(spacing: Theme.Space.s4) {
                         Spacer(minLength: Theme.Space.s4)
-                        AuthLogo(width: AuthPlaque.width(for: page ?? g.size, accessibilityType: typeSize.isAccessibilitySize),
+                        AuthLogo(width: AuthPlaque.width(for: centre.page(page ?? g.size), accessibilityType: typeSize.isAccessibilitySize),
                                  phrase: phrase)
                         // its ideal height: the page grows and scrolls rather than squeezing a line
                         card.fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: Theme.Space.s4)
                     }
                     .padding(.horizontal, AuthMetrics.pageMargin)
+                    // the column on the screen's centre, under the lamp, when one side keeps a
+                    // wider safe area than the other (the open Duo's status bar edge)
+                    .padding(.leading, centre.extraLeading)
+                    .padding(.trailing, centre.extraTrailing)
                     .frame(maxWidth: .infinity, minHeight: g.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)

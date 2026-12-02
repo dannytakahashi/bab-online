@@ -43,6 +43,7 @@ struct SplashView: View {
                 #if DEBUG
                 if UIFixture.isActive {
                     SplashLogoProbe(frame: layout.logo.offsetBy(dx: g.frame(in: .global).minX, dy: g.frame(in: .global).minY))
+                    SplashHandProbe(x: layout.fanX + g.frame(in: .global).minX)
                 }
                 #endif
             }
@@ -99,7 +100,9 @@ struct SplashLayout: Equatable {
 
     var cardWidth: CGFloat { logo.width * 0.21 }
     var cardHeight: CGFloat { cardWidth * 435 / 300 }
-    /// The fanned hand's centre: under the logo.
+    /// The fanned hand's centre: under the logo, on its centre line (the logo follows the
+    /// sign-in's column, which is not always the screen's centre).
+    var fanX: CGFloat { logo.midX }
     var fanY: CGFloat { logo.maxY + Theme.Space.s6 + cardHeight / 2 }
 }
 
@@ -216,7 +219,7 @@ private struct SplashFrame: View {
                             // the pivot under the hand, as a hand is held; the fan closes as it is gathered
                             .rotationEffect(.degrees(Self.angles[i] * p * (1 - gather)), anchor: UnitPoint(x: 0.5, y: 2.3))
                             .scaleEffect((0.55 + 0.45 * p) * (1 - 0.08 * gather))
-                            .position(x: size.width / 2,
+                            .position(x: layout.fanX,
                                       y: logoRect.midY + (layout.fanY - logoRect.midY) * p + Theme.Space.s4 * gather)
                     }
                 }

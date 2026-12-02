@@ -1315,6 +1315,24 @@ struct SplashLogoProbe: View {
     }
 }
 
+/// The splash hand's centre line in global points ("splash.hand"), for the centring test.
+struct SplashHandProbe: View {
+    let x: CGFloat
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.black)
+            .frame(width: 1, height: 1)
+            .opacity(0.01)
+            .accessibilityElement()
+            .accessibilityLabel("splash.hand")
+            .accessibilityIdentifier("splash.hand")
+            .accessibilityValue(String(format: "%.1f", x))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+    }
+}
+
 /// Measures the window (size + safe-area insets) for "ui.pose".
 struct FixtureWindowProbe: View {
     @Environment(\.horizontalSizeClass) private var h

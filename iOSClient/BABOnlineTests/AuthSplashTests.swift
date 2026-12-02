@@ -108,6 +108,36 @@ final class AuthSplashTests: XCTestCase {
         XCTAssertEqual(SplashLayout(container: CGRect(x: 0, y: 0, width: 375, height: 667), logoTarget: .zero).logo, none.logo)
     }
 
+    /// The hand fans out under the logo's centre, not the canvas's: on the open Duo the
+    /// sign-in's logo stood 41 pt left of the screen's centre and the hand did not follow.
+    func testTheHandIsUnderTheLogo() {
+        let target = CGRect(x: 238, y: 54, width: 360, height: 360 / AuthPlaque.aspect)
+        let layout = SplashLayout(container: CGRect(x: 0, y: 0, width: 951, height: 669), logoTarget: target)
+        XCTAssertEqual(layout.fanX, target.midX, accuracy: 0.01)
+        XCTAssertNotEqual(layout.fanX, 951 / 2, "an off-centre logo keeps its hand under it")
+        let none = SplashLayout(container: CGRect(x: 0, y: 0, width: 375, height: 667), logoTarget: nil)
+        XCTAssertEqual(none.fanX, 187.5, accuracy: 0.01)
+    }
+
+    /// The auth column's extra margin: the side with the smaller safe-area inset takes the
+    /// difference, so the column's centre is the screen's.
+    func testTheAuthColumnIsOnTheScreensCentre() {
+        let duo = AuthCentring(leading: 0, trailing: 82)
+        XCTAssertEqual(duo.extraLeading, 82)
+        XCTAssertEqual(duo.extraTrailing, 0)
+        XCTAssertEqual(duo.page(CGSize(width: 869, height: 669)).width, 787)
+        // safe area 0...869 of a 951 screen: the padded column spans 82...869, centred on 475.5
+        XCTAssertEqual((duo.extraLeading + 869) / 2, 951 / 2, accuracy: 0.01)
+        let flipped = AuthCentring(leading: 59, trailing: 0)
+        XCTAssertEqual(flipped.extraLeading, 0)
+        XCTAssertEqual(flipped.extraTrailing, 59)
+        let phone = AuthCentring(leading: 59, trailing: 59)
+        XCTAssertEqual(phone.extraLeading, 0)
+        XCTAssertEqual(phone.extraTrailing, 0)
+        XCTAssertEqual(phone.page(CGSize(width: 726, height: 390)), CGSize(width: 726, height: 390))
+        XCTAssertEqual(AuthCentring(leading: 0, trailing: 0).page(CGSize(width: 375, height: 667)).width, 375)
+    }
+
     /// Only the auth screens are laid out under the splash (the main room joins it on
     /// appearing, a game starts voice: they still come in at the hand-off).
     func testScreensUnderTheSplash() {
