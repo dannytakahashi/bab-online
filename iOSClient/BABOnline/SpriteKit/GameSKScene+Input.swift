@@ -12,7 +12,8 @@ import SpriteKit
 /// neither is one that ends over a touchable card.
 ///
 /// The decisions are the platform's input as `TableInput` (`handle(_:)`); the platform's
-/// adapter maps its events to it (iOS: `GameSKScene+SeatTap.swift`, the touches).
+/// adapter maps its events to it (iOS: `GameSKScene+SeatTap.swift`, the touches; macOS:
+/// `GameSKScene+Mouse.swift`, the mouse, the hover and the keys).
 extension GameSKScene {
     /// The tap target around a seat's anchor, in the seat's own coordinates (the avatar is a
     /// 20 pt circle at the origin, the name sits under it): at least 44 pt each way.
@@ -38,11 +39,25 @@ extension GameSKScene {
     /// watched seat itself, a tournament table, a seat owner, the own-seat rule's other seats).
     func seatTapped(position: Int, name: String) {
         if let gs = gameState, ShoulderRules.tap(gs.state, position: position) == .watch {
-            gs.apply(.local(.watchSeat(position)))
-            HapticManager.selection()
+            watchSeat(position)
             return
         }
         SeatTaps.subject.send(name)
+    }
+
+    /// Watch seat `position`'s hand over the shoulder (a pure spectator; `ShoulderRules.tap`).
+    func watchSeat(_ position: Int) {
+        gameState?.apply(.local(.watchSeat(position)))
+        HapticManager.selection()
+    }
+
+    /// Whether the pointer at a scene point shows the pointing hand: over a card a click would
+    /// play or lift now (`HandNode.isPlayable`), or over a seat's avatar (a click opens the
+    /// profile or watches the seat).
+    func pointsWithHand(at point: CGPoint) -> Bool {
+        guard isSetUp else { return false }
+        if let id = handNode.cardId(at: handNode.convert(point, from: self)) { return handNode.isPlayable(id) }
+        return seat(at: point) != nil
     }
 
     /// The seat a touch taps: `began` is where it went down on the scene (nil when a node took
@@ -52,6 +67,43 @@ extension GameSKScene {
         guard let began, let name = seatName(at: ended), seatName(at: began) == name else { return nil }
         if nodes(at: ended).contains(where: { ($0 as? CardSpriteNode)?.isUserInteractionEnabled == true }) { return nil }
         return name
+    }
+
+    /// What a seat's context menu offers (a right click on its avatar; macOS): View Profile, and
+    /// Watch Hand for a pure spectator (`ShoulderRules.allowed`), enabled where a click would
+    /// watch that seat (`ShoulderRules.tap`). Nil off every seat.
+    func seatMenuEntries(at point: CGPoint) -> (seat: (position: Int, name: String), entries: [SeatMenuEntry])? {
+        guard let seat = seat(at: point) else { return nil }
+        var entries = [SeatMenuEntry(action: .viewProfile, enabled: true)]
+        if let gs = gameState, ShoulderRules.allowed(gs.state) {
+            entries.append(SeatMenuEntry(action: .watchHand, enabled: ShoulderRules.tap(gs.state, position: seat.position) == .watch))
+        }
+        return (seat, entries)
+    }
+
+    /// A seat menu's choice, through the seat click's own paths (checked again: the table may
+    /// have moved on while the menu was open).
+    func perform(_ action: SeatMenuEntry.Action, position: Int, name: String) {
+        switch action {
+        case .viewProfile:
+            SeatTaps.subject.send(name)
+        case .watchHand:
+            guard let gs = gameState, ShoulderRules.tap(gs.state, position: position) == .watch else { return }
+            watchSeat(position)
+        }
+    }
+
+    /// A key press for my hand (macOS keyboard card play): `key` nil for a key the hand does not
+    /// read, `escape` for Esc (it clears the hand's focus). True when the hand used it.
+    func handleHandKey(_ key: HandKeyboard.Key?, escape: Bool = false, modifiers: Bool = false) -> Bool {
+        guard isSetUp else { return false }
+        if escape {
+            guard !modifiers, handNode.keyboard.focusedId != nil else { return false }
+            handNode.clearKeyboardFocus()
+            return true
+        }
+        guard let key, key != .other else { return false }
+        return handNode.press(key, modifiers: modifiers)
     }
 
     /// What the scene does with one pointer input (the decisions behind the platform's events).
@@ -68,8 +120,10 @@ extension GameSKScene {
                   let name = seatTapName(began: down?.id == id ? down?.point : nil, ended: end),
                   let seat = seat(at: end), seat.name == name else { return }
             seatTapped(position: seat.position, name: name)
-        case .hover:
-            break
+        case let .hover(point):
+            // the hovered hand card rises when playable (HandNode.setHovered); nil: the pointer left
+            guard isSetUp else { return }
+            handNode.setHovered(point.flatMap { handNode.cardId(at: handNode.convert($0, from: self)) })
         }
     }
 }
@@ -83,6 +137,31 @@ enum TableInput: Equatable {
     case up(CGPoint, id: AnyHashable, clicks: Int)
     /// The input stopped counting (cancelled, or more than one pointer).
     case cancel
-    /// The pointer hovers at a point (nil: it left the scene). Nothing on iOS.
+    /// The pointer hovers at a point (nil: it left the scene). Never sent on iOS.
     case hover(CGPoint?)
+}
+
+/// One item of a seat's context menu (`GameSKScene.seatMenuEntries`).
+struct SeatMenuEntry: Equatable {
+    enum Action: Equatable {
+        case viewProfile, watchHand
+
+        var title: String {
+            switch self {
+            case .viewProfile: return "View Profile"
+            case .watchHand: return "Watch Hand"
+            }
+        }
+
+        /// The menu item's accessibility identifier.
+        var id: String {
+            switch self {
+            case .viewProfile: return "seat.menu.profile"
+            case .watchHand: return "seat.menu.watch"
+            }
+        }
+    }
+
+    let action: Action
+    let enabled: Bool
 }
