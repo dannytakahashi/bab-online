@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -10,23 +11,6 @@ import SwiftUI
 @MainActor
 final class PolishLayoutTests: XCTestCase {
     typealias Rel = Positions.RelativePosition
-
-    /// The devices the polish pass checks, with their measured (or the device's) insets and chrome.
-    static let devices: [(String, CGSize, TableInsets)] = [
-        ("iPhone 17e", CGSize(width: 390, height: 844), TableLayoutTests.insets(47, 0, 34, 0)),
-        ("iPhone SE size",CGSize(width: 375, height: 667), TableLayoutTests.insets(20, 0, 0, 0)),
-        ("iPhone Pro Max", CGSize(width: 440, height: 956), TableLayoutTests.insets(62, 0, 34, 0)),
-        ("iPad 13 portrait", CGSize(width: 1032, height: 1376), TableLayoutTests.insets(24, 0, 20, 0)),
-        ("iPad 13 landscape", CGSize(width: 1376, height: 1032), TableLayoutTests.insets(24, 0, 20, 0)),
-        ("Duo closed", CGSize(width: 466, height: 678), TableLayoutTests.insets(0, 0, 34, 84)),
-        ("Duo open", CGSize(width: 669, height: 951), TableLayoutTests.insets(24, 0, 20, 0)),
-        ("Duo open landscape", CGSize(width: 951, height: 669), TableLayoutTests.insets(0, 59, 21, 59)),
-        ("Duo open landscape, log docked", CGSize(width: 546, height: 669), TableLayoutTests.insets(0, 0, 34, 0)),
-    ]
-
-    static func chrome(_ ins: TableInsets, bottomBar: CGFloat = 0, topBar: CGFloat = 75.5) -> TableChrome {
-        TableChrome(safeArea: ins, topBar: topBar, cornerButton: CGSize(width: 80, height: 50.5), bottomBar: bottomBar)
-    }
 
     func makeScene(_ h: ReplayHarness, size: CGSize, chrome: TableChrome) -> GameSKScene {
         let scene = GameSKScene(size: size)
@@ -85,11 +69,11 @@ final class PolishLayoutTests: XCTestCase {
         OpponentHandNode.avatarLoader = StubAvatarLoader()
         let names = ["kim", "Kj", "\u{00C5}\u{00C9}\u{00CE}", "gyp", "\u{1F916} Mary", "Wolfgang Amadeus Mozart"]
         var checked = 0
-        for (device, size, ins) in Self.devices {
+        for (device, size, ins) in PolishLayoutFixtures.devices {
             for fixture in ["trick-mid-lead3", "spectator-mid-hand"] {
                 let pill: CGFloat = fixture == "spectator-mid-hand" ? 45 : 0
                 let h = ReplayHarness()
-                let scene = makeScene(h, size: size, chrome: Self.chrome(ins, bottomBar: pill))
+                let scene = makeScene(h, size: size, chrome: PolishLayoutFixtures.chrome(ins, bottomBar: pill))
                 h.store.apply(.snapshot(try T.snapshot(fixture), .rejoin, hints: nil))
                 let seats = scene.opponentManager.nodes
                 XCTAssertEqual(seats.count, fixture == "spectator-mid-hand" ? 4 : 3)
@@ -147,15 +131,15 @@ final class PolishLayoutTests: XCTestCase {
 
     func testMyPipsBoxKeepsEightPointsFromThePiles() {
         var configs: [(String, TableLayout)] = []
-        for (device, size, ins) in Self.devices {
+        for (device, size, ins) in PolishLayoutFixtures.devices {
             for topBar in [CGFloat(70), 75.5, 84] {
-                configs.append(("\(device) topBar \(topBar)", TableLayout(size: size, chrome: Self.chrome(ins, topBar: topBar))))
+                configs.append(("\(device) topBar \(topBar)", TableLayout(size: size, chrome: PolishLayoutFixtures.chrome(ins, topBar: topBar))))
             }
         }
         for (size, ins) in TableLayoutTests.listedSizes {
             configs.append(("\(size) \(ins)", TableLayout(size: size, chrome: TableLayoutTests.chrome(ins))))
         }
-        for (size, chrome) in SceneLayoutTests.measured { configs.append(("measured \(size)", TableLayout(size: size, chrome: chrome))) }
+        for (size, chrome) in SceneLayoutFixtures.measured { configs.append(("measured \(size)", TableLayout(size: size, chrome: chrome))) }
         for (fold, size, ins, topBar) in TableLayoutTests.reachableFolds {
             configs.append(("\(size) fold \(fold)", TableLayout(size: size, chrome: TableLayoutTests.chrome(ins, topBar: topBar, fold: fold))))
         }
@@ -169,9 +153,9 @@ final class PolishLayoutTests: XCTestCase {
     /// On the scene: the drawn pill (8 and 13 slots, a bore's outline) and the drawn piles (13 slots each, borders).
     func testDrawnPillKeepsEightPointsFromTheDrawnPiles() throws {
         OpponentHandNode.avatarLoader = StubAvatarLoader()
-        for (device, size, ins) in Self.devices {
+        for (device, size, ins) in PolishLayoutFixtures.devices {
             let h = ReplayHarness()
-            let scene = makeScene(h, size: size, chrome: Self.chrome(ins))
+            let scene = makeScene(h, size: size, chrome: PolishLayoutFixtures.chrome(ins))
             h.store.apply(.snapshot(try T.snapshot("trick-mid-lead3"), .rejoin, hints: nil))
             let hist = scene.trickManager.trickHistory
             hist.setCounts(team: 6, opp: 7, spacing: scene.layout.historySpacing, totals: .some((team: 13, opp: 13)))
@@ -215,10 +199,10 @@ final class PolishLayoutTests: XCTestCase {
 
     func testSpectatorBubbleKeepsOffThePillAndTheBadge() {
         var checked = 0
-        for (device, size, ins) in Self.devices {
+        for (device, size, ins) in PolishLayoutFixtures.devices {
             for spectating in [true, false] {
                 for topBar in [CGFloat(70), 84] {
-                    let L = TableLayout(size: size, chrome: Self.chrome(ins, bottomBar: spectating ? 45 : 0, topBar: topBar))
+                    let L = TableLayout(size: size, chrome: PolishLayoutFixtures.chrome(ins, bottomBar: spectating ? 45 : 0, topBar: topBar))
                     let badge = L.spectatorBadge(spectating: spectating)
                     for line in Self.spectatorLines {
                         let (_, bsize) = SKChatBubbleManager.makeBubble(line, maxWidth: min(L.chatMaxWidth, SKChatBubbleManager.spectatorMaxWidth),
@@ -235,12 +219,12 @@ final class PolishLayoutTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(checked, Self.devices.count * 8)
+        XCTAssertEqual(checked, PolishLayoutFixtures.devices.count * 8)
     }
 
     /// The Pro Max case: "lou: that bore is still alive!" while spectating stayed under "Spectating / Exit".
     func testProMaxSpectatorLineIsAboveThePill() {
-        let L = TableLayout(size: CGSize(width: 440, height: 956), chrome: Self.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 45))
+        let L = TableLayout(size: CGSize(width: 440, height: 956), chrome: PolishLayoutFixtures.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 45))
         let badge = L.spectatorBadge(spectating: true)
         let (_, size) = SKChatBubbleManager.makeBubble(Self.spectatorLines[0], maxWidth: 200, name: "t", fill: .black, text: .white, limit: 45)
         let r = TableLayout.rect(L.spectatorBubbleCenter(badge: badge, bubbleSize: size, spectating: true), size)
@@ -251,8 +235,8 @@ final class PolishLayoutTests: XCTestCase {
 
     /// A seat's chat bubble keeps off the pill too (its last resort clamps above it).
     func testSeatChatBubblesKeepOffThePill() {
-        for (device, size, ins) in Self.devices {
-            let L = TableLayout(size: size, chrome: Self.chrome(ins, bottomBar: 45))
+        for (device, size, ins) in PolishLayoutFixtures.devices {
+            let L = TableLayout(size: size, chrome: PolishLayoutFixtures.chrome(ins, bottomBar: 45))
             for line in ["gl", "that bore is still alive and so is the next one!"] {
                 let (_, bsize) = SKChatBubbleManager.makeBubble(line, maxWidth: L.chatMaxWidth, name: "t", fill: .black, text: .white)
                 for rel in [Rel.top, .left, .right, .bottom] {
@@ -573,3 +557,4 @@ final class PolishAccessibilityTests: XCTestCase {
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -612,3 +613,4 @@ private extension Result {
         return nil
     }
 }
+#endif

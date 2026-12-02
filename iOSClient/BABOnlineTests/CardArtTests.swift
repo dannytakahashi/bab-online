@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import CryptoKit
 import UIKit
@@ -365,3 +366,4 @@ final class CardArtTests: XCTestCase {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -730,3 +731,4 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertEqual(Theme.Motion.reduceMotion, UIAccessibility.isReduceMotionEnabled)
     }
 }
+#endif

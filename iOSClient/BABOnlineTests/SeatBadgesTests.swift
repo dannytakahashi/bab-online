@@ -288,7 +288,7 @@ final class SeatBadgesTests: XCTestCase {
     func testTheBadgeIsClearAtEveryListedSize() {
         var fallbacks: [String] = []
         var checked = 0, underBanner = 0
-        for (name, size, chrome, _, _) in SeatExtrasTests.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             for bar in Set([CGFloat(0), chrome.bottomBar]).sorted() {
                 for banner in [CGFloat(0), 31, 86, 141] {
                     var c = chrome
@@ -338,8 +338,8 @@ final class SeatBadgesTests: XCTestCase {
     /// The corner is the same on every seat of a plain table where it fits: the upper one away
     /// from the dealer marker (the phone and the iPad, seated).
     func testTheFirstSpotIsTheUpperCornerAwayFromTheDealerMarker() {
-        for (name, size, chrome) in [("iPhone 17e", SeatExtrasTests.phone.0, SeatExtrasTests.phone.1),
-                                     ("iPad Air 11 portrait", SceneLayoutTests.measured[1].0, SceneLayoutTests.measured[1].1)] {
+        for (name, size, chrome) in [("iPhone 17e", SeatExtrasFixtures.phone.0, SeatExtrasFixtures.phone.1),
+                                     ("iPad Air 11 portrait", SceneLayoutFixtures.measured[1].0, SceneLayoutFixtures.measured[1].1)] {
             let L = TableLayout(size: size, chrome: chrome)
             for r in [Rel.top, .left, .right] {
                 let first = L.badgeCandidates(r)[0], a = L.seatAnchor(r), dealer = L.dealerChip(r)
@@ -356,7 +356,7 @@ final class SeatBadgesTests: XCTestCase {
         for w in stride(from: CGFloat(320), through: 1400, by: 36) {
             for h in stride(from: CGFloat(480), through: 1400, by: 44) {
                 let size = CGSize(width: w, height: h)
-                var chromes = [PolishLayoutTests.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5),
+                var chromes = [PolishLayoutFixtures.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5),
                                TableChrome(safeArea: TableLayoutTests.insets(0, 0, 34, 84), topBar: 84)]
                 var book = chromes[0], tabletop = chromes[0]
                 book.fold = CGRect(x: -10, y: -h / 2, width: 20, height: h)
@@ -392,10 +392,10 @@ final class SeatBadgesTests: XCTestCase {
         let me = snap.seats.first { $0.position == snap.viewer.position }?.username
         h.store.apply(.local(.identity(username: me ?? "viewer", playerId: "sid-viewer")))
         h.store.apply(.snapshot(snap, .rejoin, hints: nil))
-        let size = SeatExtrasTests.phone.0
+        let size = SeatExtrasFixtures.phone.0
         let scene = GameSKScene(size: size)
         scene.animator = InstantAnimator()
-        scene.chrome = SeatExtrasTests.phone.1
+        scene.chrome = SeatExtrasFixtures.phone.1
         scene.configure(gameState: h.store, actions: h.actions)
         scene.didMove(to: SKView(frame: CGRect(origin: .zero, size: size)))
         return (h, scene)
@@ -501,8 +501,8 @@ final class SeatBadgesTests: XCTestCase {
             XCTAssertEqual(node.badgeNode(make: false)?.badge, pos % 2 == 0 ? .cap : .bulb, "seat \(pos)")
         }
         // the iPad's layout: still where the layout says, and clear
-        scene.size = SceneLayoutTests.measured[1].0
-        scene.chrome = SceneLayoutTests.measured[1].1
+        scene.size = SceneLayoutFixtures.measured[1].0
+        scene.chrome = SceneLayoutFixtures.measured[1].1
         scene.relayout(animated: false)
         let model = try XCTUnwrap(scene.lastModel)
         let keeps = scene.layout.badgeKeeps(spectating: true)

@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 import Combine
@@ -875,7 +876,7 @@ final class ShoulderViewTests: XCTestCase {
     // MARK: - The watcher's own mic: above the eye, never in the watched seat's row
 
     func testTheWatchersMicSpotKeepsClearOnEveryDevice() {
-        for (name, size, chrome, _, _) in SeatExtrasTests.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             // a watcher's table always has a pill at the bottom
             var c = chrome
             if c.bottomBar == 0 { c.bottomBar = 54 }
@@ -912,7 +913,7 @@ final class ShoulderViewTests: XCTestCase {
             }
         }
         // a seat's and a plain spectator's badge are unchanged
-        let (_, size, chrome, _, _) = SeatExtrasTests.devices[0]
+        let (_, size, chrome, _, _) = SeatExtrasFixtures.devices[0]
         let L = TableLayout(size: size, chrome: chrome)
         XCTAssertEqual(L.spectatorBadge(spectating: false, watching: false, bidding: true), L.spectatorBadge(spectating: false))
         XCTAssertEqual(L.spectatorBadge(spectating: true, watching: true, bidding: false), L.spectatorBadge(spectating: true))
@@ -1011,3 +1012,4 @@ final class ShoulderViewTests: XCTestCase {
         raw["seq"] = 0
     }
 }
+#endif

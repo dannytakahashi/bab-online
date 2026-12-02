@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -123,8 +124,8 @@ final class CardBackColourTests: XCTestCase {
 
     // MARK: the scene
 
-    static let iPad = (CGSize(width: 1032, height: 1376), PolishLayoutTests.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5))
-    static let phone = (CGSize(width: 390, height: 844), PolishLayoutTests.chrome(TableLayoutTests.insets(47, 0, 34, 0), bottomBar: 0, topBar: 75.5))
+    static let iPad = (CGSize(width: 1032, height: 1376), PolishLayoutFixtures.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5))
+    static let phone = (CGSize(width: 390, height: 844), PolishLayoutFixtures.chrome(TableLayoutTests.insets(47, 0, 34, 0), bottomBar: 0, topBar: 75.5))
 
     private func makeScene(_ fixture: String, _ device: (CGSize, TableChrome), edit: (inout [String: Any]) -> Void = { _ in }) throws -> (ReplayHarness, GameSKScene) {
         let h = ReplayHarness()
@@ -235,3 +236,4 @@ final class CardBackColourTests: XCTestCase {
         XCTAssertEqual(p.count(Theme.Palette.Card.backRed, tol: 30), 0, "no red ink")
     }
 }
+#endif

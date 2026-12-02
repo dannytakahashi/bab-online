@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -493,3 +494,4 @@ final class ChatCommandTests: XCTestCase {
         XCTAssertEqual(ChatCommand.resolve("  /lazy", commands: seat), .send("/lazy"))
     }
 }
+#endif
