@@ -99,7 +99,7 @@ extension View {
     @ViewBuilder
     func macCommands(app make: @autoclosure () -> AppCommandState) -> some View {
         #if os(macOS)
-        focusedSceneValue(\.babApp, make())
+        focusedSceneValue(\.babApp, MacCommandsProbe.seen(make()))
         #else
         self
         #endif
@@ -108,7 +108,7 @@ extension View {
     @ViewBuilder
     func macCommands(lobby make: @autoclosure () -> LobbyCommands) -> some View {
         #if os(macOS)
-        focusedSceneValue(\.babLobby, make())
+        focusedSceneValue(\.babLobby, MacCommandsProbe.seen(make()))
         #else
         self
         #endif
@@ -117,8 +117,8 @@ extension View {
     @ViewBuilder
     func macCommands(table make: @autoclosure () -> TableCommands, inspector: @autoclosure () -> InspectorCommand) -> some View {
         #if os(macOS)
-        focusedSceneValue(\.babTable, make())
-            .focusedSceneValue(\.babInspector, inspector())
+        focusedSceneValue(\.babTable, MacCommandsProbe.seen(make()))
+            .focusedSceneValue(\.babInspector, MacCommandsProbe.seen(inspector()))
         #else
         self
         #endif
@@ -127,7 +127,7 @@ extension View {
     @ViewBuilder
     func macCommands(inspector make: @autoclosure () -> InspectorCommand) -> some View {
         #if os(macOS)
-        focusedSceneValue(\.babInspector, make())
+        focusedSceneValue(\.babInspector, MacCommandsProbe.seen(make()))
         #else
         self
         #endif
@@ -262,3 +262,44 @@ enum NewGameCommand {
         }
     }
 }
+
+#if os(macOS)
+/// What the main window's screens last published to the menus, kept in DEBUG builds only for
+/// `-uiMenuDump` (MacProbes): the menus enable from the focused scene's values, which an app in
+/// the background (an agent's `open -g` launch) never has, so the dump also computes each item's
+/// state as the key window would see it. A pass-through in Release.
+@MainActor
+enum MacCommandsProbe {
+    #if DEBUG
+    static var app: AppCommandState?
+    static var lobby: LobbyCommands?
+    static var table: TableCommands?
+    static var inspector: InspectorCommand?
+    #endif
+
+    static func seen(_ v: AppCommandState) -> AppCommandState {
+        #if DEBUG
+        app = v
+        #endif
+        return v
+    }
+    static func seen(_ v: LobbyCommands) -> LobbyCommands {
+        #if DEBUG
+        lobby = v
+        #endif
+        return v
+    }
+    static func seen(_ v: TableCommands) -> TableCommands {
+        #if DEBUG
+        table = v
+        #endif
+        return v
+    }
+    static func seen(_ v: InspectorCommand) -> InspectorCommand {
+        #if DEBUG
+        inspector = v
+        #endif
+        return v
+    }
+}
+#endif

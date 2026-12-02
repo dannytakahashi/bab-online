@@ -76,6 +76,8 @@ private struct MainRoomScreen: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { inspectorToggle }
         }
+        // View > Show / Hide Inspector (Opt-Cmd-I) toggles the chat here (BABCommands owns the key)
+        .macCommands(inspector: InspectorCommand(isOpen: !inspectorClosed, toggle: { inspectorClosed.toggle() }))
         #endif
         .modifier(HingeTick(tick: $hingeTick))
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
@@ -139,14 +141,14 @@ private struct MainRoomScreen: View {
         Binding(get: { !inspectorClosed }, set: { inspectorClosed = !$0 })
     }
 
-    /// The toolbar's chat toggle (Opt-Cmd-I, the system's Show/Hide Inspector).
+    /// The toolbar's chat toggle. Its Opt-Cmd-I is View > Show / Hide Inspector's (BABCommands,
+    /// through `.macCommands(inspector:)` above): one key, registered once.
     private var inspectorToggle: some View {
         Button {
             inspectorClosed.toggle()
         } label: {
             Label(inspectorClosed ? "Show Chat" : "Hide Chat", systemImage: "sidebar.trailing")
         }
-        .keyboardShortcut("i", modifiers: [.command, .option])
         .accessibilityIdentifier("mainRoom.inspector")
         .help(inspectorClosed ? "Show the main room chat (\u{2325}\u{2318}I)" : "Hide the main room chat (\u{2325}\u{2318}I)")
     }

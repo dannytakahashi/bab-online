@@ -18,8 +18,8 @@ import SwiftUI
 ///   Larger / Smaller (Cmd-0 / Cmd-+ / Cmd-−: TableZoomCeiling); Enter Full Screen is the system's.
 /// - Help: BAB Online Help (the support page's FAQ), Rules, Start Tutorial.
 struct BABCommands: Commands {
-    /// The Stats window's id (Window("Stats", id:): the leaderboard and records).
-    static let statsWindowID = "stats"
+    /// The Stats window's id (MacAuxWindows' Window("Stats", id:): the leaderboard and records).
+    static let statsWindowID = MacWindowID.stats
     /// The support page (its Frequently Asked Questions) and the rules.
     static let helpURL = URL(string: "https://babonline.io/support")!
     static let rulesURL = URL(string: "https://github.com/dannytakahashi/bab-online/blob/main/docs/RULES.md")!

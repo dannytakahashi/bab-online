@@ -38,6 +38,9 @@ struct BABOnlineApp: App {
         // one main window, never a second: one socket per process means one ContentView (§3.1)
         Window("BAB Online", id: "main") {
             ContentView()
+                // the menus' screen and session, New Game's choices, the window's subtitle
+                // (BABCommands); inside `inject`, whose environment objects it reads
+                .macAppCommands()
                 .inject(graph)
                 .onAppear {
                     graph.setupSocket()
@@ -51,6 +54,8 @@ struct BABOnlineApp: App {
                 .onAppear {
                     AppPresence.shared.startMacPresence()
                     AppNapGuard.shared.start(appState: graph.appState)
+                    // Cmd-= as View > Larger Table, beside the menu's Cmd-+ (App/TableSizeKeys+macOS)
+                    TableSizeKeys.install()
                     #if DEBUG
                     // agents' probes: -uiProbeDump, -uiSnapshotTo, the window's origin (Debug/MacProbes+macOS)
                     MacProbes.start(appState: graph.appState)
@@ -58,8 +63,6 @@ struct BABOnlineApp: App {
                 }
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
-                // the menus' screen and session, New Game's choices, the window's subtitle (BABCommands)
-                .macAppCommands()
                 .frame(minWidth: MacWindow.minSize.width, minHeight: MacWindow.minSize.height)
         }
         // the menus and their shortcuts (plan §3.4)

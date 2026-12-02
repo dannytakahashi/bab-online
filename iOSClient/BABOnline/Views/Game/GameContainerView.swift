@@ -123,6 +123,8 @@ private struct GameScreen: View {
     @AppStorage("macInspectorClosed") private var inspectorClosed = false
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
     @State private var windowContent: CGSize = .zero
+    /// The player's table size (View > Larger / Smaller / Actual Table Size, TableZoomCeiling).
+    @ObservedObject private var tableSize = TableZoomCeilingStore.shared
     #endif
 
     /// Where the game log goes: the drawer (`none`), a side panel in the open
@@ -797,9 +799,15 @@ private struct GameScreen: View {
                     scoreBarInToolbar: MacScoreBar.inToolbar)
     }
 
-    /// The player's ceiling on the table's zoom (View > Table Size, Cmd-+ / Cmd-- / Cmd-0; nil:
-    /// automatic). Mac PR4's TableZoomCeiling model (part A) supplies it; nil until then and on iOS.
-    private var tableZoomCeiling: CGFloat? { nil }
+    /// The player's ceiling on the table's zoom (View > Larger / Smaller / Actual Table Size,
+    /// Cmd-+ / Cmd-− / Cmd-0; nil: automatic), from TableZoomCeilingStore. Always nil on iOS.
+    private var tableZoomCeiling: CGFloat? {
+        #if os(macOS)
+        return tableSize.ceiling.value
+        #else
+        return nil
+        #endif
+    }
 
     // MARK: - Corner buttons
 

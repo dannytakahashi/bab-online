@@ -318,6 +318,40 @@ final class MacWindowLayoutTests: XCTestCase {
         XCTAssertEqual(TableLayout.zoomStart(TableChrome()), TableLayout.maxZoom)
     }
 
+    /// The View menu's table-size commands reach the table (PR4 integration): the store the menu
+    /// drives (TableZoomCeilingStore: Cmd-− from the zoom shown, Cmd-+, Cmd-0) gives the ceiling
+    /// GameContainerView puts in its chrome, and the layout's zoom follows it step by step.
+    @MainActor
+    func testTheTableSizeCommandsDriveTheEffectiveZoom() throws {
+        let suite = "MacWindowLayoutTests.tableSize.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TableZoomCeilingStore(defaults: defaults)
+        let pane = CGSize(width: 1728, height: 1117 - Self.toolbar)
+        func zoom() -> CGFloat {
+            var chrome = Self.capChrome
+            chrome.maxTablePane = TableLayout.macMaxTablePane
+            chrome.zoomCeiling = store.ceiling.value
+            return TableLayout(size: pane, chrome: chrome).zoom
+        }
+        XCTAssertEqual(zoom(), TableLayout.maxZoom, accuracy: 1e-9, "automatic: the cap at 1728 x 1117")
+        store.smaller(shown: zoom())
+        XCTAssertEqual(zoom(), 1.35, accuracy: 1e-9, "Cmd-− steps down from the zoom shown")
+        store.smaller(shown: zoom())
+        store.smaller(shown: zoom())
+        XCTAssertEqual(zoom(), 1.25, accuracy: 1e-9)
+        XCTAssertEqual(TableZoomCeiling.load(from: defaults).value ?? 0, 1.25, accuracy: 1e-9, "the ceiling is saved")
+        store.larger()
+        XCTAssertEqual(zoom(), 1.3, accuracy: 1e-9, "Cmd-+ one step up")
+        store.actualSize()
+        XCTAssertTrue(store.ceiling.isAutomatic)
+        XCTAssertEqual(zoom(), TableLayout.maxZoom, accuracy: 1e-9, "Cmd-0: automatic again")
+        // down to 1.0, where Smaller has nothing left to do
+        for _ in 0..<12 { store.smaller(shown: zoom()) }
+        XCTAssertEqual(zoom(), 1, accuracy: 1e-9)
+        XCTAssertFalse(store.ceiling.canShrink(shown: zoom()))
+    }
+
     /// In a window past the cap the table keeps the cap's layout, centred: the same zoom, hand,
     /// trick cards and seat mode, every seat at the same distance from the centre.
     func testALargeWindowKeepsTheCapsTableCentred() {

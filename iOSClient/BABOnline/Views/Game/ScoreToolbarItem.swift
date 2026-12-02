@@ -219,7 +219,7 @@ struct ScoreToolbarContent: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             }
-            (Text("Hand \(model.hand)") + Text(model.hasScorecard ? " \u{203A}" : ""))
+            Text("Hand \(model.hand)\(model.hasScorecard ? " \u{203A}" : "")")
                 .font(.caption2)
                 .foregroundColor(Theme.textDim)
         }
