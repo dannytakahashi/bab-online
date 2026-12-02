@@ -75,8 +75,9 @@ final class ReleaseMetadataTests: XCTestCase {
     /// the tournament room on the Cloudflare SFU when the server turns it on, the wide tournament header
     /// at the largest text and Account's close button; build 59 adds Game History in the Account sheet and
     /// a working sign-in after being signed out elsewhere; build 60 page-sizes the profile and Account sheets
-    /// on the iPad and opens the mid-game scorecard at the hand in play).
-    static let minimumBuild = 60
+    /// on the iPad and opens the mid-game scorecard at the hand in play, and was released 2026-11-30;
+    /// build 61 is 1.2.10, cut from main: the sign-in logo on a cream plaque).
+    static let minimumBuild = 61
 
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }
 
@@ -89,13 +90,13 @@ final class ReleaseMetadataTests: XCTestCase {
     }
 
     /// server/socket/upgradeGate.js answers builds below MIN_IOS_BUILD (58: 1.0.0 (1) to
-    /// 1.2.8 (57)) with an update message only; 1.2.9 (58) to (60) are current, pinned
+    /// 1.2.8 (57)) with an update message only; 1.2.9 (58) to (60) and later are current, pinned
     /// server-side by upgradeGate.test.js. The build number only grows:
     /// builds 3 to 6 went to App Store Connect and 1.2.0 (6) was released, so build 7 is 1.2.1.
     func testBuildIsNeverGatedByTheServer() throws {
         let build = try XCTUnwrap(Int(try XCTUnwrap(info("CFBundleVersion") as? String)))
-        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 ships as build 60 or later and builds never go back")
-        XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.9", "1.2.8 (57) was released, so build 58 is 1.2.9")
+        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 ships as build 61 or later and builds never go back")
+        XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.10", "1.2.9 (60) was released, so build 61 is 1.2.10")
     }
 
     /// docs/ios-releases.md, which the owner follows to archive and upload, names the build
