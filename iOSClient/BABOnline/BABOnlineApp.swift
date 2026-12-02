@@ -65,6 +65,15 @@ struct BABOnlineApp: App {
         .windowToolbarStyle(.unified)
         // a hosted unit-test run opens no window
         .defaultLaunchBehavior(MacAppDelegate.underXCTest ? .suppressed : .automatic)
+
+        // Cmd-, (the app menu's Settings…): Account, Sound, Voice, Table (and Advanced in Debug
+        // builds), from the same state objects as the main window (Views/Settings)
+        Settings {
+            MacSettingsView()
+                .inject(graph)
+                .environment(\.horizontalSizeClass, .regular)
+                .environment(\.verticalSizeClass, .regular)
+        }
         #endif
     }
 }
