@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 61 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 62 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -83,6 +83,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.10
 
+- **1.2.10 (62)**: 61 plus the sign-in column and the launch's hand of aces on the screen's centre on the open Duo, where the status bar's one-sided safe area had moved them 41 pt off the lamp (#512); no wire change
 - **1.2.10 (61)**: 1.2.9 (60) was released: the sign-in, register and launch logo on a cream plaque, with the lettering as vectors, the hand-drawn jokers sharpened and the one-liner in a serif (#507); no wire change; uploaded and submitted for review 2026-12-01
 
 ### 1.2.9
