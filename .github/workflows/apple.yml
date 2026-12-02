@@ -8,9 +8,11 @@ name: Apple
 # main commit (checkSuites, .railway/railway.ts), and a slow macOS job must never hold a
 # deploy. Pull requests that touch the app, and a manual run.
 #
-# The app needs Xcode 27.2 (the iOS 27 SDK). Until a GitHub macOS image ships it, both jobs
-# are continue-on-error, and agents run the same two builds locally before merging (into a
-# scratch derived-data folder; no simulator).
+# The app needs Xcode 27.2 (the iOS 27 SDK). Until a GitHub macOS image ships it, each job
+# warns, skips its build and passes (a missing toolchain is no red check that would hold the
+# merge gate, `gh pr checks`), and agents run the same two builds locally before merging (into
+# a scratch derived-data folder; no simulator). Once the image has it the build runs, and a
+# compile break fails the check: no continue-on-error.
 
 on:
   pull_request:
@@ -34,7 +36,6 @@ jobs:
   build:
     name: Build (${{ matrix.platform }})
     runs-on: macos-26
-    continue-on-error: true
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -46,21 +47,26 @@ jobs:
             # generic: builds for the simulator SDK without booting a simulator
             destination: generic/platform=iOS Simulator
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
+      # ok=false: no Xcode 27.2 on this image yet; the later steps are skipped and the job passes
       - name: Select Xcode 27.2
+        id: xcode
         run: |
           if [ ! -d /Applications/Xcode_27.2.app ]; then
-            echo "::error::Xcode 27.2 is not on this runner image (the app needs the iOS 27 SDK)"
+            echo "::warning::Xcode 27.2 is not on this runner image (the app needs the iOS 27 SDK): build skipped, run it locally"
             ls -d /Applications/Xcode*.app || true
-            exit 1
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
+          echo "ok=true" >> "$GITHUB_OUTPUT"
 
       # Package.resolved is gitignored (iOSClient/.gitignore: the project's embedded
       # workspace), so the cache keys on the project's package references instead.
       - name: Package cache key
+        if: steps.xcode.outputs.ok == 'true'
         id: pkgkey
         run: |
           key=$(awk '/Begin XCRemoteSwiftPackageReference section/,/End XCRemoteSwiftPackageReference section/' \
@@ -68,18 +74,21 @@ jobs:
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Cache Swift packages
-        uses: actions/cache@v4
+        if: steps.xcode.outputs.ok == 'true'
+        uses: actions/cache@v5
         with:
           path: SourcePackages
           key: spm-${{ runner.os }}-${{ steps.pkgkey.outputs.key }}
 
       - name: Resolve packages
+        if: steps.xcode.outputs.ok == 'true'
         run: |
           xcodebuild -resolvePackageDependencies \
             -project iOSClient/BABOnline.xcodeproj -scheme BABOnline \
             -clonedSourcePackagesDirPath SourcePackages
 
       - name: Build
+        if: steps.xcode.outputs.ok == 'true'
         run: |
           set -o pipefail
           xcodebuild build \

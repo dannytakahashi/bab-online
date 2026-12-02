@@ -241,7 +241,9 @@ bab-online/
 │   └── ...                            # Build tools (tokens, sounds, icons), admin and backup scripts, CI checks
 ├── sounds-src/                        # Source samples of the sound effects
 ├── .github/
-│   └── workflows/ci.yml              # GitHub Actions CI (Jest, Vitest, boot checks; the Android build when it changed)
+│   └── workflows/
+│       ├── ci.yml                    # GitHub Actions CI (Jest, Vitest, boot checks; the Android build when it changed)
+│       └── apple.yml                 # The native app's macOS and iOS builds (pull requests that touch iOSClient/)
 ├── package.json
 ├── docker-compose.yml
 └── .env.example
