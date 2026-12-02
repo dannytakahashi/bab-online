@@ -51,6 +51,10 @@ struct BABOnlineApp: App {
                 .onAppear {
                     AppPresence.shared.startMacPresence()
                     AppNapGuard.shared.start(appState: graph.appState)
+                    #if DEBUG
+                    // agents' probes: -uiProbeDump, -uiSnapshotTo, the window's origin (Debug/MacProbes+macOS)
+                    MacProbes.start(appState: graph.appState)
+                    #endif
                 }
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
