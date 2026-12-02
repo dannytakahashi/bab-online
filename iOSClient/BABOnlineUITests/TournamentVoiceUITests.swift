@@ -6,6 +6,10 @@ import XCTest
 /// tap unmutes, touch and hold opens the voice panel and toggles nothing, the voice panel tip
 /// hangs under the header, and the mic coming and going never moves the lobby under it.
 final class TournamentVoiceUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

@@ -192,6 +192,10 @@ final class RestoreAnswerWaitTests: XCTestCase {
     /// next lost restore is waited for 1.5 s again.
     func testUnansweredRebuildsWaitLongerUntilASession() {
         script.set([.drop, .drop])
+        // the answered restores come 1 s late (well inside every wait), so the doubled wait is
+        // still there to read after the second rebuild: answered at once, the third connection
+        // could restore (and reset it) inside the same 20 ms poll on a loaded machine
+        server.replyDelays = ["restoreSessionResponse": 1]
         connect()
         wait("the first restore sent") { self.restores == 1 }
         let opened = service.connectionsOpened

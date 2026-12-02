@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -369,7 +368,9 @@ final class PolishAccessibilityTests: XCTestCase {
                 XCTAssertNil(n.name, "\(n.role ?? "?") is named")
                 XCTAssertNotNil(n.role)
                 XCTAssertFalse(n.isAccessibilityElement, n.role ?? "?")
+                #if os(iOS)
                 XCTAssertTrue(n.accessibilityElementsHidden, n.role ?? "?")
+                #endif
                 count += 1
             }
         }
@@ -392,13 +393,10 @@ final class PolishAccessibilityTests: XCTestCase {
 
     /// Answers every avatar at once with a picture (so the seats draw `avatar.image`).
     struct PictureAvatarLoader: AvatarLoading {
-        func load(_ picNumber: Int, completion: @escaping (UIImage?) -> Void) {
-            completion(UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { ctx in
-                UIColor.red.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
-            })
+        func load(_ picNumber: Int, completion: @escaping (PlatformImage?) -> Void) {
+            completion(TestImage.solid(.red, size: CGSize(width: 64, height: 64)))
         }
-        func load(path: String, completion: @escaping (UIImage?) -> Void) { load(1, completion: completion) }
+        func load(path: String, completion: @escaping (PlatformImage?) -> Void) { load(1, completion: completion) }
     }
 
     /// The trick-mid-lead3 table with everything the scene can draw: avatar pictures, turn and
@@ -472,11 +470,15 @@ final class PolishAccessibilityTests: XCTestCase {
         XCTAssertEqual(queen.accessibilityLabel, "Queen of Clubs")
         for s in scene.handNode.sprites.values {
             XCTAssertEqual(s.accessibilityLabel, s.card.displayName)
+            #if os(iOS)
             XCTAssertTrue(s.accessibilityTraits.contains(.button))
             XCTAssertEqual(s.accessibilityTraits.contains(.notEnabled), !s.isLegal, s.card.id)
+            #endif
         }
         XCTAssertEqual(Set(scene.trickArea.cardSprites.map { $0.accessibilityLabel ?? "" }), ["6 of Clubs", "4 of Clubs"])
+        #if os(iOS)
         XCTAssertTrue(scene.trickArea.cardSprites.allSatisfy { !$0.accessibilityTraits.contains(.button) })
+        #endif
         // the bubbles read what they say, the effects what they are
         let transient = scene.transientLayer.children
         XCTAssertEqual(transient.first { $0.name == "chat.2" }?.accessibilityLabel, "nice one partner")
@@ -500,18 +502,35 @@ final class PolishAccessibilityTests: XCTestCase {
         let hand = try XCTUnwrap(TableRenderModel(h.store.state).hand)
         let legal = try XCTUnwrap(hand.cards.first { hand.legalIds.contains($0.id) })
         let sprite = try XCTUnwrap(scene.handNode.sprite(for: legal.id))
+        #if os(macOS)
+        // the Mac's table VoiceOver comes with mouse input (PR3); a click and VoiceOver's
+        // activation run the same handleTap on a card that takes input
+        func activate(_ s: SKNode) -> Bool {
+            guard let s = s as? CardSpriteNode, s.isUserInteractionEnabled else { return false }
+            s.handleTap()
+            return true
+        }
+        #else
+        func activate(_ s: SKNode) -> Bool { s.accessibilityActivate() }
+        #endif
         if let illegal = hand.cards.first(where: { !hand.legalIds.contains($0.id) }) {
-            XCTAssertTrue(try XCTUnwrap(scene.handNode.sprite(for: illegal.id)).accessibilityActivate())
+            XCTAssertTrue(activate(try XCTUnwrap(scene.handNode.sprite(for: illegal.id))))
             XCTAssertNil(scene.handNode.liftedCardId, "an illegal card does not lift")
         }
-        XCTAssertTrue(sprite.accessibilityActivate())
+        XCTAssertTrue(activate(sprite))
         XCTAssertEqual(scene.handNode.liftedCardId, legal.id)
+        #if os(iOS)
         XCTAssertTrue(sprite.accessibilityTraits.contains(.selected))
-        XCTAssertTrue(sprite.accessibilityActivate())
+        #else
+        XCTAssertTrue(sprite.isLifted)
+        #endif
+        XCTAssertTrue(activate(sprite))
         let played = try XCTUnwrap(scene.trickArea.sprite(named: TrickAreaNode.spriteName(1, legal)), "played")
         XCTAssertTrue(played === sprite)
-        XCTAssertFalse(played.accessibilityActivate(), "a card on the table is not a button")
+        XCTAssertFalse(activate(played), "a card on the table is not a button")
+        #if os(iOS)
         XCTAssertFalse(played.accessibilityTraits.contains(.button))
+        #endif
     }
 
     /// The fixture's layoutCheck names a node off the safe rect by its name or its role (the
@@ -557,4 +576,3 @@ final class PolishAccessibilityTests: XCTestCase {
         }
     }
 }
-#endif

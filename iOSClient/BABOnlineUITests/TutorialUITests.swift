@@ -11,6 +11,10 @@ import XCTest
 /// buttons: probes "table.assist" and "table.tutorial").
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
 final class TutorialUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

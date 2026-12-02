@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -222,7 +221,7 @@ final class SeatRowTests: XCTestCase {
                 XCTAssertEqual(shown.bore, bore, tag)
                 guard slots > 0 else { continue }
                 // the drawn pill (bore outline included) inside my pips' box, against its neighbour
-                let pill = Self.toScene(scene.myPipsNode.calculateAccumulatedFrame(), from: scene.myPipsNode.parent!, scene)
+                let pill = Self.toScene(scene.myPipsNode.drawnFrame(), from: scene.myPipsNode.parent!, scene)
                 XCTAssertTrue(L.myPips.insetBy(dx: -0.5, dy: -0.5).contains(pill), "\(tag): pill \(pill) box \(L.myPips)")
                 switch L.seatRow.mode {
                 case .row: XCTAssertLessThanOrEqual(L.seatRow.hsi.minX - pill.maxX, TableLayout.seatRowSpacing + 1.5, "\(tag): pill next to HSI")
@@ -381,12 +380,10 @@ final class SeatRowTests: XCTestCase {
         for width in [CGFloat(340)] {   // the band's width (a narrower window is already narrower than the 7-cell grid)
             for type in [DynamicTypeSize.large, .xxLarge, .accessibility5] {
                 let v = BidOverlayView().environmentObject(h.store).environmentObject(h.actions).environment(\.dynamicTypeSize, type)
-                let host = UIHostingController(rootView: v)
-                let s = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+                let s = TestHosting.sizeThatFits(v, in: CGSize(width: width, height: .greatestFiniteMagnitude))
                 XCTAssertLessThanOrEqual(s.height, 140, "\(width) \(type)")
                 XCTAssertLessThanOrEqual(s.width, width, "\(width) \(type)")
             }
         }
     }
 }
-#endif

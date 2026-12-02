@@ -35,5 +35,13 @@ extension View {
     func groupedInsetList() -> some View {
         listStyle(.inset)
     }
+
+    /// Buttons that draw their whole face themselves (the table's bid panel, the mic): macOS's
+    /// default push button adds a bezel and padding round the label (the 44 pt mic measured
+    /// 68 x 52, the 340 x 140 bid panel 164 pt tall: SceneLayoutTests), so `.plain`, which draws
+    /// the label alone, as iOS's default does.
+    func bareButtonStyle() -> some View {
+        buttonStyle(.plain)
+    }
 }
 #endif

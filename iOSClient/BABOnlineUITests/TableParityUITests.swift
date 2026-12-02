@@ -5,6 +5,10 @@ import XCTest
 /// unknown chat command's hint, the dealer marker and the opponent card backs
 /// (iOS 1.2.2 (12): red on odd hands, blue on even ones, as the web's).
 final class TableParityUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

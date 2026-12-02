@@ -4,6 +4,10 @@ import XCTest
 /// server ends a game no other owner can return to. The confirmation now says what happens
 /// (LeaveOutcome; unit tests in LeaveOutcomeTests).
 final class LeaveAlertUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     /// The alert's title (#235: "Exit" for a seat and a spectator alike).
     static let title = "Exit game?"
 

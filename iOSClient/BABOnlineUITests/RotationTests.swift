@@ -4,6 +4,7 @@ import XCTest
 /// ("table.layoutCheck") and the table state unchanged ("table.state").
 final class RotationTests: XCTestCase {
     override func setUpWithError() throws {
+        try MacUIGuard.require(.device)
         continueAfterFailure = false
         guard Fixture.isPad else { throw XCTSkip("iPad only") }
     }

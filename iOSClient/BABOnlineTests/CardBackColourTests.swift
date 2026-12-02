@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -230,10 +229,9 @@ final class CardBackColourTests: XCTestCase {
     func testTheBlueFanBackIsTheRedOnesSizeInBlue() {
         let red = CardFanNode.backTexture(.red), blue = CardFanNode.backTexture(.blue)
         XCTAssertEqual(red.size(), blue.size())
-        let p = CardArtTests.Pixels(UIImage(cgImage: blue.cgImage()))
+        let p = CardArtTests.Pixels(PlatformImage(cgImage: blue.cgImage()))
         let inkShare = Double(p.count(Theme.Palette.Card.backBlue, tol: 30)) / Double(p.w * p.h)
         XCTAssertGreaterThan(inkShare, 0.3, "blue ink share \(inkShare)")
         XCTAssertEqual(p.count(Theme.Palette.Card.backRed, tol: 30), 0, "no red ink")
     }
 }
-#endif

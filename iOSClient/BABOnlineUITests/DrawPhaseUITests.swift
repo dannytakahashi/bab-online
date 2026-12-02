@@ -6,6 +6,10 @@ import XCTest
 /// `draw-<device>-<state>[-landscape]` (export with iOSClient/scripts/ios-screenshots.sh);
 /// the layout itself is checked through the view's "draw.layoutCheck" probe.
 final class DrawPhaseUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     static let states = ["draw-start", "draw-in-progress", "draw-all", "draw-teams", "draw-long", "draw-spectator"]
     /// The largest Dynamic Type size (the view caps what it uses itself).
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

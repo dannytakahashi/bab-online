@@ -7,6 +7,14 @@ import XCTest
 /// Since 2026-11-18 there is no "Spectators can talk" switch anywhere and voice starts muted.
 /// The rules are FamilyLobbyTests.
 final class FamilyLobbyUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the lobby and main-room tests run on the Mac; the spectator ones are at the table
+        try MacUIGuard.require(self, .table, for: ["testAMutedSpectatorsButtonUnmutesAndOpensThePanelByLongPress",
+                                                   "testARefusedMicListensOnly",
+                                                   "testASpectatorHasOnlyThePillsMicButton",
+                                                   "testVoiceFullSaysSo"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

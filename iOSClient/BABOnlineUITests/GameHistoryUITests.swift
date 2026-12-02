@@ -8,6 +8,10 @@ import XCTest
 /// any phone and the iPad, default and AX5. `TEST_RUNNER_BAB_SHOTS=<folder>` (+
 /// `TEST_RUNNER_BAB_DEVICE=<tag>`) saves PNGs.
 final class GameHistoryUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() { continueAfterFailure = false }
@@ -410,6 +414,7 @@ final class GameHistoryUITests: XCTestCase {
 
     /// The iPad's Account sheet is a page sheet: every hand of a game is on screen, unscrolled.
     func testTheIPadShowsEveryHand() throws {
+        try MacUIGuard.skipOnMac(.pageSheet)
         try XCTSkipUnless(Fixture.isPad, "an iPad's page sheet")
         Fixture.setOrientation(.portrait)
         let app = launch()

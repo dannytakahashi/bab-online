@@ -14,6 +14,10 @@ import XCTest
 /// closed and open (where the buttons are vertical bar items).
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` (+ `TEST_RUNNER_BAB_DEVICE=<tag>`) saves PNGs.
 final class LobbyMenuLayoutUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

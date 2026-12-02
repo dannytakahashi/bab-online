@@ -36,5 +36,11 @@ extension View {
     func groupedInsetList() -> some View {
         listStyle(.insetGrouped)
     }
+
+    /// Buttons that draw their whole face themselves (the table's bid panel, the mic): iOS's
+    /// default style adds nothing round the label (nothing to change).
+    func bareButtonStyle() -> some View {
+        self
+    }
 }
 #endif

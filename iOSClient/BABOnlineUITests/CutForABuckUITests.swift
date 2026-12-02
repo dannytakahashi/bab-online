@@ -8,6 +8,10 @@ import XCTest
 /// form), and the score screen's strip.
 /// Runs on every device of the UI plan (phones, the iPad, the Duo closed / open / book pose).
 final class CutForABuckUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() {

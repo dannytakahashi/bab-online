@@ -9,6 +9,10 @@ import XCTest
 /// must show a bot's card. `TEST_RUNNER_BAB_SHOTS=<folder>` (+ `TEST_RUNNER_BAB_DEVICE`) saves
 /// PNGs, `TEST_RUNNER_BAB_POSE` as GameHistoryUITests, `TEST_RUNNER_BAB_LIVE_AX5=YES` the largest text size.
 final class LiveGameHistoryTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -41,7 +45,7 @@ final class LiveGameHistoryTests: XCTestCase {
         }
         let handNo = env["BAB_LIVE_HAND"] ?? "3"
         let app = XCUIApplication()
-        app.launchArguments = ["-serverURL", server]
+        app.launchArguments = ["-serverURL", server] + Fixture.macLaunchArguments
         if env["BAB_LIVE_AX5"] == "YES" { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
 

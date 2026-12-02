@@ -15,6 +15,10 @@ import XCTest
 /// script writes) and `TEST_RUNNER_BAB_LIVE_CTL`. The host script is `scripts/voice-reconnect-live.mjs`
 /// (`--run` = this ctl dir) on `scripts/persist-live-harness.sh`; mute the Mac first.
 final class LiveVoiceReconnectTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.voice)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

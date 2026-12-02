@@ -7,6 +7,10 @@ import XCTest
 /// then shows that lobby instead of the main room. `-uiLobbyReturn lost`: no gameEnd ever
 /// applies, so after 5 s the app enters the lobby. The rules are PlayAgainTests.
 final class PlayAgainUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

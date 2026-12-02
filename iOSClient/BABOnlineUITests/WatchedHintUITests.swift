@@ -9,6 +9,10 @@ import XCTest
 /// at the largest type size, and closing them sends nothing ("fixture.sent").
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs (`TEST_RUNNER_BAB_SHOT_TAG=<tag>` names them).
 final class WatchedHintUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

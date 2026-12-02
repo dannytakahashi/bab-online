@@ -89,9 +89,22 @@ final class OneCallPerPlayerTests: XCTestCase {
 
     /// The listener hears the other's tone now.
     private func hears(_ device: ToneAudioDevice) async throws -> Bool {
+        #if os(macOS)
+        // The Mac runs WebRTC's software echo canceller (iOS's is the audio unit's, which a test
+        // device never opens): with both ends talking at once it can hold one side's synthetic
+        // voice down for a second or so, then lets it through again (ToneAudioDevice.voice). So
+        // heard = some 0.5 s window within 3 s plays it; a call that went silent stays silent.
+        for _ in 0..<6 {
+            device.resetLevel()
+            try await sleep(0.5)
+            if device.peakLevel > 0.02 { return true }
+        }
+        return false
+        #else
         device.resetLevel()
         try await sleep(0.5)
         return device.peakLevel > 0.02
+        #endif
     }
 
     /// amy (A1) and bob (B1) in a call (amy offered: bob was listed to her), both unmuted, each

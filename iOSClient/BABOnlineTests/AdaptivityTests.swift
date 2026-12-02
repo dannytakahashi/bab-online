@@ -1,12 +1,13 @@
-#if os(iOS)
 import XCTest
-import UIKit
 import SwiftUI
 @testable import BAB_Online
 
 /// Item 27: orientation policy and the chat drafts.
 final class AdaptivityTests: XCTestCase {
-    func testOrientationMask() {
+    func testOrientationMask() throws {
+        #if os(macOS)
+        throw XCTSkip("macOS: no orientation lock on the Mac (AppDelegate.mask is the iOS OrientationLock, plan §2.20)")
+        #else
         let duoOpen = CGSize(width: 669, height: 951), duoClosed = CGSize(width: 466, height: 678)
         XCTAssertEqual(AppDelegate.mask(idiom: .pad, screen: CGSize(width: 820, height: 1180)), .all)
         XCTAssertEqual(AppDelegate.mask(idiom: .pad, screen: CGSize(width: 320, height: 1180)), .all, "iPad split view")
@@ -16,15 +17,20 @@ final class AdaptivityTests: XCTestCase {
             XCTAssertEqual(AppDelegate.mask(idiom: .phone, screen: phone), .portrait, "\(phone)")
         }
         XCTAssertEqual(AppDelegate.mask(idiom: .phone, screen: .zero), .portrait)
+        #endif
     }
 
     /// The mask depends only on the display's short side, so rotating the open Duo
     /// never changes it (no portrait / landscape feedback loop through size classes).
-    func testOrientationMaskStableAcrossRotation() {
+    func testOrientationMaskStableAcrossRotation() throws {
+        #if os(macOS)
+        throw XCTSkip("macOS: no orientation lock on the Mac (AppDelegate.mask is the iOS OrientationLock, plan §2.20)")
+        #else
         for size in [CGSize(width: 669, height: 951), CGSize(width: 466, height: 678), CGSize(width: 393, height: 852)] {
             let rotated = CGSize(width: size.height, height: size.width)
             XCTAssertEqual(AppDelegate.mask(idiom: .phone, screen: size), AppDelegate.mask(idiom: .phone, screen: rotated), "\(size)")
         }
+        #endif
     }
 
     @MainActor
@@ -79,32 +85,67 @@ final class AdaptivityTests: XCTestCase {
             let root: AnyView = screen == "main" ? AnyView(MainRoomView()) : AnyView(TournamentLobbyView())
             let view = SizeClassSwitch(box: box, content: root.environmentObject(main).environmentObject(auth).environmentObject(app)
                 .environmentObject(tournament).environmentObject(SafetyState()))
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 900))
-            if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
-            let vc = UIHostingController(rootView: view)
-            window.rootViewController = vc
-            window.isHidden = false
+            let window = TestWindow(size: CGSize(width: 800, height: 900))
+            let hosted = window.host(view)
+            window.show()
             RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-            let field = try XCTUnwrap(textField(in: vc.view), screen)
-            field.becomeFirstResponder()
-            field.insertText("half a thought")
+            let field = try XCTUnwrap(textField(in: hosted), screen)
+            type("half a thought", into: field, in: window)
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             for h in [UserInterfaceSizeClass.regular, .compact, .regular] {
                 box.h = h
                 RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-                let now = try XCTUnwrap(textField(in: vc.view), "\(screen) \(h)")
-                XCTAssertEqual(now.text, "half a thought", "\(screen) after switching to \(h)")
-                if screen == "main" { XCTAssertTrue(now.isFirstResponder, "main room keeps the focus (\(h))") }
+                let now = try XCTUnwrap(textField(in: hosted), "\(screen) \(h)")
+                XCTAssertEqual(text(of: now), "half a thought", "\(screen) after switching to \(h)")
+                if screen == "main" { XCTAssertTrue(isFocused(now, in: window), "main room keeps the focus (\(h))") }
             }
             XCTAssertEqual(screen == "main" ? main.chatDraft : tournament.chatDraft, "half a thought")
-            window.isHidden = true
+            window.hide()
         }
     }
 
-    private func textField(in view: UIView) -> UITextField? {
+    #if os(iOS)
+    typealias PlatformTextField = UITextField
+    #else
+    typealias PlatformTextField = NSTextField
+    #endif
+
+    private func textField(in view: TestPlatformView) -> PlatformTextField? {
+        #if os(iOS)
         if let t = view as? UITextField { return t }
+        #else
+        if let t = view as? NSTextField, t.isEditable { return t }
+        #endif
         for v in view.subviews { if let t = textField(in: v) { return t } }
         return nil
+    }
+
+    /// Focus `field` and type `text` (iOS: first responder and insertText; macOS: the window's
+    /// first responder and its field editor, as typing would).
+    private func type(_ text: String, into field: PlatformTextField, in window: TestWindow) {
+        #if os(iOS)
+        field.becomeFirstResponder()
+        field.insertText(text)
+        #else
+        window.window.makeFirstResponder(field)
+        field.currentEditor()?.insertText(text)
+        #endif
+    }
+
+    private func text(of field: PlatformTextField) -> String? {
+        #if os(iOS)
+        field.text
+        #else
+        field.stringValue
+        #endif
+    }
+
+    private func isFocused(_ field: PlatformTextField, in window: TestWindow) -> Bool {
+        #if os(iOS)
+        field.isFirstResponder
+        #else
+        field.currentEditor() != nil && window.window.firstResponder === field.currentEditor()
+        #endif
     }
 
     /// A chat view rebuilt by a rotation / fold picks the draft up from the store, and typing writes it back.
@@ -112,26 +153,26 @@ final class AdaptivityTests: XCTestCase {
     func testDraftSurvivesARecreatedChatView() throws {
         let main = MainRoomState()
         let auth = AuthState()
-        func host() -> (UIWindow, UITextField) {
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 700))
-            if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
-            let vc = UIHostingController(rootView: MainRoomChatView().environmentObject(main).environmentObject(auth).environmentObject(SafetyState()))
-            window.rootViewController = vc
-            window.isHidden = false
-            vc.view.layoutIfNeeded()
+        func host() throws -> (TestWindow, PlatformTextField) {
+            let window = TestWindow(size: CGSize(width: 400, height: 700))
+            let hosted = window.host(MainRoomChatView().environmentObject(main).environmentObject(auth).environmentObject(SafetyState()))
+            window.show()
+            #if os(iOS)
+            hosted.layoutIfNeeded()
+            #else
+            window.layout()
+            #endif
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            return (window, textField(in: vc.view)!)
+            return (window, try XCTUnwrap(textField(in: hosted)))
         }
-        var (w1, field) = host()
-        XCTAssertEqual(field.text ?? "", "")
-        field.becomeFirstResponder()
-        field.insertText("half a sentence")
+        var (w1, field) = try host()
+        XCTAssertEqual(text(of: field) ?? "", "")
+        type("half a sentence", into: field, in: w1)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(main.chatDraft, "half a sentence", "typing writes the draft to the store")
-        w1.isHidden = true
-        (w1, field) = host()  // a new view, as after a size-class change
-        XCTAssertEqual(field.text, "half a sentence")
-        w1.isHidden = true
+        w1.hide()
+        (w1, field) = try host()  // a new view, as after a size-class change
+        XCTAssertEqual(text(of: field), "half a sentence")
+        w1.hide()
     }
 }
-#endif

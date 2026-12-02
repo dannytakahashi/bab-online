@@ -139,6 +139,7 @@ struct BidOverlayView: View {
             panel(display)
                 .allowsHitTesting(!readOnly)
         }
+        .bareButtonStyle()
     }
 
     private func panel(_ clock: BidCountdownModel.Display) -> some View {

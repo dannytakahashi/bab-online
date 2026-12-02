@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -288,8 +287,7 @@ final class SceneLayoutTests: XCTestCase {
     // MARK: SwiftUI sizes (the bid band and the top bar the layout reserves)
 
     func fit<V: View>(_ v: V, width: CGFloat) -> CGSize {
-        let host = UIHostingController(rootView: v)
-        return host.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+        TestHosting.sizeThatFits(v, in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
     }
 
     func testBidOverlayFitsTheBidBand() throws {
@@ -367,4 +365,3 @@ final class SceneLayoutTests: XCTestCase {
         }
     }
 }
-#endif

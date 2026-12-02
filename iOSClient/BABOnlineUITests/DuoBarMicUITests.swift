@@ -8,6 +8,10 @@ import XCTest
 /// Duo open in portrait) the felt keeps it ("at=felt"). Run on "iPhone Duo" for the bar cases
 /// (each skips where no vertical bar is used) and on any other simulator for the felt case.
 final class DuoBarMicUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.device)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

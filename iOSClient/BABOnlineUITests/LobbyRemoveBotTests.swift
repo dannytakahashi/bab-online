@@ -9,6 +9,10 @@ import XCTest
 /// one. Each control is a 44 pt target inside the window and, on the Duo, clear of the
 /// vertical bar.
 final class LobbyRemoveBotTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

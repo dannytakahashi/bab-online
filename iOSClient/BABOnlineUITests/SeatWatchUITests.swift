@@ -7,6 +7,10 @@ import XCTest
 /// table, and nothing at all with today's list (no `shoulder`). `TEST_RUNNER_BAB_SHOTS=<folder>`
 /// saves PNGs (watch-*.png).
 final class SeatWatchUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

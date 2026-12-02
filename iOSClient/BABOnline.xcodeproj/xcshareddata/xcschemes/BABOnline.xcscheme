@@ -36,6 +36,9 @@
          <TestPlanReference
             reference = "container:BABOnlineUI.xctestplan">
          </TestPlanReference>
+         <TestPlanReference
+            reference = "container:BABOnlineUI-macOS.xctestplan">
+         </TestPlanReference>
       </TestPlans>
       <Testables>
          <TestableReference

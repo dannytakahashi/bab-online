@@ -5,6 +5,18 @@ import XCTest
 /// Fixture mode shows it only with `-uiVoiceTip YES`; `-uiVoiceTipFresh YES` starts from a fresh
 /// install's flag.
 final class VoicePanelTipUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // only the lobby's tip runs on the Mac; every other case is at the table
+        try MacUIGuard.require(self, .table, for: ["testAtMySeatItShowsOnceClearOfTheMicAndTheHand",
+                                                   "testOpeningThePanelHidesTheTip",
+                                                   "testAMutedSpectatorHearsAboutTheMic",
+                                                   "testAListenOnlySpectatorHearsAboutTheHeadphones",
+                                                   "testUnderTheDrawAndGameEndOverlaysItWaitsAndIsNotUsedUp",
+                                                   "testANoticeInItsSpotHoldsItUntilTheNoticeGoes",
+                                                   "testFixtureModeWithoutTheFlagShowsNoTip",
+                                                   "testAtTheLargestTextItStaysWithinTheWindow"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

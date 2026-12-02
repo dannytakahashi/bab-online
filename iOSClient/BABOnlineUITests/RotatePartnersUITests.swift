@@ -6,6 +6,10 @@ import XCTest
 /// the lobby rotated the partners (`-uiDrawTeams YES -uiDrawRotate YES`). The rules are
 /// RotatePartnersTests.
 final class RotatePartnersUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

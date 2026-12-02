@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -12,13 +11,20 @@ final class SceneRenderTests: XCTestCase {
         OpponentHandNode.avatarLoader = StubAvatarLoader()
     }
 
+    /// The SKView every scene of a test is moved to: never in a window and never presenting, it
+    /// only gives `didMove(to:)` its argument, so one per test does. In a macOS VM (measured in
+    /// the tart guest) each live SKView holds a thread of its own (on a Mac
+    /// with a display they share one), and the live replay's fresh scene per checkpoint, about
+    /// 3,000 of them, ran the test host to ~1,400 threads in 13 s, then stalled the machine.
+    private lazy var offscreenView = SKView(frame: CGRect(origin: .zero, size: Self.size))
+
     /// A scene built offscreen (an SKView that is never in a window).
     func makeScene(_ h: ReplayHarness, animator: Animator = InstantAnimator(), chrome: TableChrome = .init()) -> GameSKScene {
         let scene = GameSKScene(size: Self.size)
         scene.animator = animator
         scene.chrome = chrome
         scene.configure(gameState: h.store, actions: h.actions)
-        scene.didMove(to: SKView(frame: CGRect(origin: .zero, size: Self.size)))
+        scene.didMove(to: offscreenView)
         return scene
     }
 
@@ -64,34 +70,41 @@ final class SceneRenderTests: XCTestCase {
                 var failures = 0
                 var eventFailures = 0
                 for check in game.checks(for: viewer.label) {
+                    // each event's and each checkpoint's autoreleased SpriteKit objects go at once,
+                    // not at the test's end (the run loop never turns here): with them kept the
+                    // process grew ~550 MB over the test, with the pools it stays flat
                     while next < check.afterIndex {
-                        let e = log[next]
-                        try live.apply(e)
-                        next += 1
-                        guard e.dir == "s2c" else { continue }
-                        events += 1
-                        let after = SceneDump.dump(liveScene)
-                        liveScene.renderLatest()
-                        let again = SceneDump.dump(liveScene)
-                        let transient = liveScene.transientLayer.children.count, collecting = liveScene.trickArea.collectingCount
-                        if (after != again || transient + collecting != 0) && eventFailures < 2 {
-                            eventFailures += 1
-                            let d = zip(after, again).first { $0.0 != $0.1 }
-                            XCTFail("\(game.name)/\(viewer.label) after #\(e.i) \(e.event): transient \(transient), collecting \(collecting); a re-render changed \(d.map { "\($0.0)  ->  \($0.1)" } ?? (after == again ? "nothing" : "the line count"))")
+                        try autoreleasepool {
+                            let e = log[next]
+                            try live.apply(e)
+                            next += 1
+                            guard e.dir == "s2c" else { return }
+                            events += 1
+                            let after = SceneDump.dump(liveScene)
+                            liveScene.renderLatest()
+                            let again = SceneDump.dump(liveScene)
+                            let transient = liveScene.transientLayer.children.count, collecting = liveScene.trickArea.collectingCount
+                            if (after != again || transient + collecting != 0) && eventFailures < 2 {
+                                eventFailures += 1
+                                let d = zip(after, again).first { $0.0 != $0.1 }
+                                XCTFail("\(game.name)/\(viewer.label) after #\(e.i) \(e.event): transient \(transient), collecting \(collecting); a re-render changed \(d.map { "\($0.0)  ->  \($0.1)" } ?? (after == again ? "nothing" : "the line count"))")
+                            }
                         }
                     }
-                    let fresh = ReplayHarness(viewer: viewer)
-                    let freshScene = makeScene(fresh)
-                    let snap = try TableSnapshot.decode(check.snapshot, strict: true)
-                    let pics = LegacySeatHints(pics: live.store.players.seats.mapValues(\.pic))
-                    fresh.store.apply(.snapshot(snap, .requested("fixture"), hints: pics))
-                    let a = SceneDump.dump(liveScene), b = SceneDump.dump(freshScene)
-                    if a != b && failures < 2 {
-                        failures += 1
-                        let diff = zip(a, b).enumerated().first { $0.element.0 != $0.element.1 }
-                        XCTFail("\(game.name)/\(viewer.label) after #\(check.afterIndex): \(a.count) vs \(b.count) lines; first diff: \(diff.map { "\($0.element.0)  <>  \($0.element.1)" } ?? "length")")
+                    try autoreleasepool {
+                        let fresh = ReplayHarness(viewer: viewer)
+                        let freshScene = makeScene(fresh)
+                        let snap = try TableSnapshot.decode(check.snapshot, strict: true)
+                        let pics = LegacySeatHints(pics: live.store.players.seats.mapValues(\.pic))
+                        fresh.store.apply(.snapshot(snap, .requested("fixture"), hints: pics))
+                        let a = SceneDump.dump(liveScene), b = SceneDump.dump(freshScene)
+                        if a != b && failures < 2 {
+                            failures += 1
+                            let diff = zip(a, b).enumerated().first { $0.element.0 != $0.element.1 }
+                            XCTFail("\(game.name)/\(viewer.label) after #\(check.afterIndex): \(a.count) vs \(b.count) lines; first diff: \(diff.map { "\($0.element.0)  <>  \($0.element.1)" } ?? "length")")
+                        }
+                        compared += 1
                     }
-                    compared += 1
                 }
             }
         }
@@ -101,12 +114,11 @@ final class SceneRenderTests: XCTestCase {
 
     // 3
     func testLiveAnimationsConverge() throws {
-        let window = UIWindow(frame: CGRect(origin: .zero, size: Self.size))
-        if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
+        let window = TestWindow(size: Self.size)
         let view = SKView(frame: window.bounds)
-        window.addSubview(view)
-        window.isHidden = false
-        defer { window.isHidden = true }
+        window.add(view)
+        window.show()
+        defer { window.hide() }
 
         let game = try RecordedGame("events-bots-s12")
         let viewer = game.viewer("seat1")
@@ -279,4 +291,3 @@ final class SceneRenderTests: XCTestCase {
         _ = h
     }
 }
-#endif

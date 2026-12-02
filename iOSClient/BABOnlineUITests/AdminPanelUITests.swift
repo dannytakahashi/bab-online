@@ -9,6 +9,10 @@ import XCTest
 /// another section. Each state is also saved as a kept screenshot attachment `admin-<name>`
 /// (export with iOSClient/scripts/ios-screenshots.sh). Runs on any device.
 final class AdminPanelUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

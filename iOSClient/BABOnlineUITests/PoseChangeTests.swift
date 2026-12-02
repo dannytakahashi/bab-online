@@ -5,6 +5,7 @@ import XCTest
 /// "ui.pose" to change while someone changes the Duo's pose in Device Hub.
 final class PoseChangeTests: XCTestCase {
     override func setUpWithError() throws {
+        try MacUIGuard.require(.device)
         continueAfterFailure = false
         guard ProcessInfo.processInfo.environment["BAB_POSE_CHANGE"] == "1" else {
             throw XCTSkip("opt-in: TEST_RUNNER_BAB_POSE_CHANGE=1, then fold / unfold in Device Hub")

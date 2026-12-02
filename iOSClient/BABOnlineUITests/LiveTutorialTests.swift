@@ -10,6 +10,10 @@ import XCTest
 /// and `TEST_RUNNER_BAB_LIVE_PASS=<random>` (the account is created by the test; keep the
 /// password out of logs and the repo). `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
 final class LiveTutorialTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

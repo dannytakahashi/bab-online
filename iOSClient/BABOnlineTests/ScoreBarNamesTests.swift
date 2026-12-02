@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -280,7 +279,7 @@ final class ScoreBarNamesTests: XCTestCase {
     }
 
     private func fit<V: View>(_ v: V, width: CGFloat) -> CGSize {
-        UIHostingController(rootView: v).sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+        TestHosting.sizeThatFits(v, in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
     }
 
     private func bar(_ fixture: String, names: [String]?) throws -> ReplayHarness {
@@ -387,4 +386,3 @@ final class ScoreBarNamesTests: XCTestCase {
         }
     }
 }
-#endif

@@ -5,6 +5,10 @@ import XCTest
 /// brought fully into view above the chat, and the part cut off by the cap
 /// fades instead of ending on a hard half row.
 final class TournamentListReachTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

@@ -4,6 +4,10 @@ import XCTest
 /// Needs a window that rotates (the iPad, the open Duo); on a portrait-only
 /// window the rotation is refused and the test skips.
 final class DraftRotationTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.device)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
