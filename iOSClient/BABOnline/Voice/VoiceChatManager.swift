@@ -306,6 +306,10 @@ final class VoiceChatManager: ObservableObject {
                                                                        queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appWillTerminate() }
             }
+            #if os(macOS)
+            // a new default input or output device mid-call: the local track is made again
+            MacVoiceAudio.shared.follow(self)
+            #endif
         }
     }
 
@@ -442,6 +446,33 @@ final class VoiceChatManager: ObservableObject {
         print("[Voice] Initialized (\(isSelfMuted ? "muted" : "unmuted, as this session's last choice")), username: \(localUsername ?? "nil")")
     }
 
+    /// The local track made again from a new audio source, enabled as the old one was: the
+    /// Mac's default input or output device changed while voice runs (MacVoiceAudio), and
+    /// WebRTC's macOS audio module may stay bound to the device it opened. Every call's audio
+    /// sender that sent the old track, and the SFU session's, sends the new one in place (a
+    /// sender's track is replaced with no new offer). Voice not running: nothing changes.
+    func restartLocalAudioTrack() {
+        guard isActive, let old = localAudioTrack else { return }
+        localTrackRestarts += 1
+        let source = factory.audioSource(with: mediaConstraints)
+        let track = factory.audioTrack(with: source, trackId: "audio\(localTrackRestarts)")
+        track.isEnabled = old.isEnabled
+        for peer in peers.values where peer.connection.signalingState != .closed {
+            for tx in Self.audioTransceivers(peer.connection) where tx.sender.track?.trackId == old.trackId {
+                tx.sender.track = track
+            }
+        }
+        localAudioTrack = track
+        sfu.localTrackReplaced(track)
+        old.isEnabled = false
+        print("[Voice] Local track restarted (\(track.isEnabled ? "sending" : "muted")) after an audio device change")
+    }
+
+    /// How often the local track was made again (`restartLocalAudioTrack`), for tests.
+    private(set) var localTrackRestarts = 0
+    /// For tests: the local track's id (nil: voice off).
+    var localTrackId: String? { localAudioTrack?.trackId }
+
     /// Made at the start, disabled: an allowed unmute enables it. Making it asks for nothing.
     private func createLocalTrack() {
         let audioSource = factory.audioSource(with: mediaConstraints)
@@ -496,12 +527,8 @@ final class VoiceChatManager: ObservableObject {
     /// No microphone (no permission prompt, no audio session) in Debug fixture
     /// mode (`-uiFixture`, item 26) or in an Xcode preview, on every start path
     /// (game entry, rejoin, the game and tournament lobbies).
+    /// The macOS app has voice as iOS has (Mac PR3: WebRTC's macOS audio module, MacVoiceAudio).
     static var voiceDisabled: Bool {
-        #if os(macOS)
-        // Voice is off in the macOS app until the Mac PR that proves it live (mesh and SFU); with
-        // no session there is no mic button. Hosted unit tests keep it (silent audio devices).
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { return true }
-        #endif
         #if DEBUG
         return UIFixture.isActive || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         #else

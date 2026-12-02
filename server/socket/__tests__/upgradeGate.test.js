@@ -126,6 +126,16 @@ describe('parseIosUserAgent', () => {
         expect([gate.TOAST_MIN_BUILD, gate.UPDATE_SCREEN_BUILD]).toEqual([3, 41]);
     });
 
+    test('the macOS app (Mac PR3) is the iOS app to the gate: its URLSession User-Agent has the same form', () => {
+        // the same App Store record and build numbers; macOS 27.2's CFNetwork sends
+        // "<CFBundleName>/<CFBundleVersion> CFNetwork/3896.200.61 Darwin/27.2.0" (captured on the
+        // host, 2026-12-02), and its clientHello says client 'macos' with every iOS cap
+        const mac = (b) => `BAB%20Online/${b} CFNetwork/3896.200.61 Darwin/27.2.0`;
+        expect(gate.parseIosUserAgent(mac(64))).toEqual({ client: 'ios', build: 64 });
+        expect(gate.isOutdatedIosApp(mac(57))).toBe(true);
+        expect(gate.isOutdatedIosApp(mac(64))).toBe(false);
+    });
+
     test('iOS 1.2.6 (40) to 1.2.9 (60) parse', () => {
         for (const b of [39, 40, 41, 57, 58, 60]) expect(gate.parseIosUserAgent(ua(b))).toEqual({ client: 'ios', build: b });
     });

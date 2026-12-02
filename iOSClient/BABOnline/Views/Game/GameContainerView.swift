@@ -87,6 +87,8 @@ private struct GameScreen: View {
     @State private var leaveAlert = LeaveAlertPresenter()
     /// When the Leave alert opens and reopens (LeaveAlertFlow).
     @State private var leaveFlow = LeaveAlertFlow()
+    /// A window close or quit waiting on the Leave alert's answer (SeatedLeave, macOS).
+    @State private var windowLeaveAnswer: (@MainActor (Bool) -> Void)?
     @ObservedObject private var voiceManager = VoiceChatManager.shared
 
     /// Everything but the size TableLayout needs, measured below. Each input
@@ -350,8 +352,11 @@ private struct GameScreen: View {
             scene.configure(gameState: gameState, actions: actions)
             // 21.14: a seat talks in every game (lobby, queue, tournament, rejoin); idempotent
             if !gameState.isSpectator { VoiceChatManager.shared.ensureStarted() }
+            SeatedLeave.shared.install(owner: scene) { askLeaveForWindow($0) }
         }
         .onDisappear {
+            SeatedLeave.shared.remove(owner: scene)
+            answerWindowLeave(false)
             VoiceChatManager.shared.clearCompany(from: .table)
             // a SwiftUI alert went with the view; this UIKit one is dropped, and Leave starts over
             leaveAlert.discard()
@@ -1612,6 +1617,21 @@ private struct GameScreen: View {
         }
     }
 
+    /// Cmd-W or Cmd-Q at the table (SeatedLeave): a seat's Leave, as the Exit button's; a pure
+    /// spectator closes and quits at once (false).
+    private func askLeaveForWindow(_ answered: @escaping @MainActor (Bool) -> Void) -> Bool {
+        guard !isPureSpectator else { return false }
+        windowLeaveAnswer = answered
+        if !leaveAlert.isUp { handleLeaveTapped() }
+        return true
+    }
+
+    private func answerWindowLeave(_ exit: Bool) {
+        guard let answer = windowLeaveAnswer else { return }
+        windowLeaveAnswer = nil
+        answer(exit)
+    }
+
     /// Carries out a LeaveAlertFlow step.
     private func runLeave(_ step: LeaveAlertFlow.Step) {
         switch step {
@@ -1625,6 +1645,7 @@ private struct GameScreen: View {
             // hedged until Leave's snapshot settles owners who may have left unannounced
             let shown = leaveAlert.present(message: outcome.alertMessage) { answer in
                 if answer == .confirm { ChatEmitter.sendMessage("/leave") }
+                answerWindowLeave(answer == .confirm)
                 leaveAlertGone()
             }
             guard shown else { leaveAlertGone(); return }

@@ -272,7 +272,12 @@ final class ServerErrorDedupeTests: XCTestCase {
 final class ClientHelloTests: XCTestCase {
     func testPayloadAndCaps() {
         let p = ClientHello.payload(version: "1.2.0", build: "3")
+        // the macOS app (Mac PR3) names itself, with the same caps
+        #if os(macOS)
+        XCTAssertEqual(p["client"] as? String, "macos")
+        #else
         XCTAssertEqual(p["client"] as? String, "ios")
+        #endif
         XCTAssertEqual(p["version"] as? String, "1.2.0")
         XCTAssertEqual(p["build"] as? String, "3")
         // 1.2.2 (12): family lobbies of up to 8 and spectator voice, and play again (the
