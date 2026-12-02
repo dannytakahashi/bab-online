@@ -73,9 +73,13 @@ struct SafetyAlertsModifier: ViewModifier {
     /// block feedback, and every surface under it holds its alert back: a surface that presents
     /// an alert while its sheet is up takes the sheet down.
     var insideProfile = false
+    /// Whether this surface shows the report / block feedback at all: false where another
+    /// surface on screen already does (the table's seat menu host while the Mac inspector's chat,
+    /// with its own copy, is open), so one answer is never two alerts.
+    var feedbackHere = true
 
     private var showsFeedback: Bool {
-        safetyState.feedbackMessage != nil && (insideProfile || !profileSheets.isUp)
+        feedbackHere && safetyState.feedbackMessage != nil && (insideProfile || !profileSheets.isUp)
     }
 
     // Copied from the binding when the alert opens so the username survives

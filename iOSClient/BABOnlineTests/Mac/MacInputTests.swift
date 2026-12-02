@@ -247,7 +247,9 @@ final class MacInputTests: XCTestCase {
         let center = node.convert(CGPoint.zero, to: scene)
         scene.rightMouseDown(with: try mouse(.rightMouseDown, at: center, in: scene))
         let menu = try XCTUnwrap(shown.last)
-        XCTAssertEqual(menu.items.map(\.title), ["View Profile"], "a player gets no Watch Hand")
+        // a player gets no Watch Hand; another person's seat has the profile's Report and Block
+        // (MacSeatMenuTests covers them)
+        XCTAssertEqual(menu.items.map(\.title), ["View Profile", "", "Report\u{2026}", "Block\u{2026}"])
         XCTAssertTrue(menu.items[0].isEnabled)
         menu.performActionForItem(at: 0)
         XCTAssertEqual(names, [node.fullName], "View Profile opens the seat's profile")
@@ -267,8 +269,9 @@ final class MacInputTests: XCTestCase {
         XCTAssertFalse(seats.isEmpty)
         let (pos, node) = try XCTUnwrap(seats.first { ShoulderRules.tap(h.store.state, position: $0.key) == .watch })
         let menu = try XCTUnwrap(scene.seatMenu(at: node.convert(CGPoint.zero, to: scene)))
-        XCTAssertEqual(menu.items.map(\.title), ["View Profile", "Watch Hand"])
-        XCTAssertEqual(menu.items.map { $0.identifier?.rawValue }, ["seat.menu.profile", "seat.menu.watch"])
+        XCTAssertEqual(menu.items.map(\.title), ["View Profile", "Watch Hand", "", "Report\u{2026}", "Block\u{2026}"])
+        XCTAssertEqual(menu.items.map { $0.identifier?.rawValue },
+                       ["seat.menu.profile", "seat.menu.watch", nil, "seat.menu.report", "seat.menu.block"])
         XCTAssertTrue(menu.items[1].isEnabled)
         menu.performActionForItem(at: 1)
         XCTAssertEqual(h.emitter.sent, [.watch(h.store.gameId ?? "", pos)], "Watch Hand sends watchHand")

@@ -89,6 +89,7 @@ private struct GameLobbyScreen: View {
             .disabled(!isHost || !canSendLobbyActions || rotatePending.sent != nil)
             .accessibilityHint(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
             .accessibilityIdentifier("lobby.rotatePartners")
+            .macTooltip(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
             Text(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
                 .font(.caption)
                 .foregroundColor(Theme.textSecondary)
@@ -259,6 +260,7 @@ private struct GameLobbyScreen: View {
                     }
                     .disabled(!canSendLobbyActions)
                     .opacity(canSendLobbyActions ? 1 : 0.5)
+                    .macTooltip(LobbyTooltips.addBot)
                     .padding(.bottom, Theme.Space.s2)
                 }
                 }
@@ -285,6 +287,7 @@ private struct GameLobbyScreen: View {
                 }
                 .disabled(!canSendLobbyActions || watchesOnly)
                 .opacity(canSendLobbyActions ? 1 : 0.5)
+                .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))
                 .padding(.horizontal, Theme.Space.s3)
                 .padding(.bottom, Theme.Space.s1)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { readyHeight = $0 }

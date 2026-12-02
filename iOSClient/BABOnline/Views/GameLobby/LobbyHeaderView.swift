@@ -44,6 +44,7 @@ struct LobbyBackButton: View {
             }
             .foregroundColor(Theme.textSecondary)
         }
+        .macTooltip(LobbyTooltips.back(title))
     }
 }
 

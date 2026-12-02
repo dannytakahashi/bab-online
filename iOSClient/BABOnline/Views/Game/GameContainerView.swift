@@ -427,6 +427,11 @@ private struct GameScreen: View {
         }
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
         .playerProfileHost(seatTaps: true)
+        #if os(macOS)
+        // the seat menu's Report and Block / Unblock (SeatSafetyHost); the inspector's chat shows
+        // the feedback while it is open, this host otherwise
+        .seatSafetyHost(showsFeedback: !inspectorOpen)
+        #endif
     }
 
     /// The felt behind the table (and, on the Mac, run on under the window's Liquid Glass

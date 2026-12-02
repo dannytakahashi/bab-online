@@ -65,6 +65,9 @@ struct BABOnlineApp: App {
         .windowToolbarStyle(.unified)
         // a hosted unit-test run opens no window
         .defaultLaunchBehavior(MacAppDelegate.underXCTest ? .suppressed : .automatic)
+
+        // the Stats and Admin windows, with sidebars (App/MacAuxWindows.swift); iOS keeps sheets
+        MacAuxWindows(graph: graph)
         #endif
     }
 }
