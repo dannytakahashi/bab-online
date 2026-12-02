@@ -132,7 +132,7 @@ final class ShoulderTransparencyTests: XCTestCase {
 
     func testTheEyeIsClearAtEveryListedSize() {
         var fallbacks: [String] = []
-        for (name, size, chrome, _, _) in SeatExtrasTests.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             for bar in Set([CGFloat(0), chrome.bottomBar]).sorted() {
                 var c = chrome
                 c.bottomBar = bar
@@ -170,7 +170,7 @@ final class ShoulderTransparencyTests: XCTestCase {
         for w in stride(from: CGFloat(320), through: 1400, by: 36) {
             for h in stride(from: CGFloat(480), through: 1400, by: 44) {
                 let size = CGSize(width: w, height: h)
-                var chromes = [PolishLayoutTests.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5),
+                var chromes = [PolishLayoutFixtures.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5),
                                TableChrome(safeArea: TableLayoutTests.insets(0, 0, 34, 84), topBar: 84)]
                 var book = chromes[0], tabletop = chromes[0]
                 book.fold = CGRect(x: -10, y: -h / 2, width: 20, height: h)
@@ -201,7 +201,7 @@ final class ShoulderTransparencyTests: XCTestCase {
     }
 
     func testMyEyeSitsAtMyHandsRightEnd() {
-        for (name, size, chrome, _, _) in SeatExtrasTests.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             for cards in [0, 1, 2, 7, 13] {
                 for n in [1, 2, 12] {
@@ -232,10 +232,10 @@ final class ShoulderTransparencyTests: XCTestCase {
         let me = snap.seats.first { $0.position == snap.viewer.position }?.username
         h.store.apply(.local(.identity(username: me ?? "viewer", playerId: "sid-viewer")))
         h.store.apply(.snapshot(snap, .rejoin, hints: nil))
-        let size = SeatExtrasTests.phone.0
+        let size = SeatExtrasFixtures.phone.0
         let scene = GameSKScene(size: size)
         scene.animator = InstantAnimator()
-        scene.chrome = SeatExtrasTests.phone.1
+        scene.chrome = SeatExtrasFixtures.phone.1
         scene.configure(gameState: h.store, actions: h.actions)
         scene.didMove(to: SKView(frame: CGRect(origin: .zero, size: size)))
         return (h, scene)

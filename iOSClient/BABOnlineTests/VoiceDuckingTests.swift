@@ -1,3 +1,4 @@
+#if os(iOS)
 import AudioToolbox
 import XCTest
 @testable import BAB_Online
@@ -70,3 +71,4 @@ final class VoiceDuckingTests: XCTestCase {
         XCTAssertNil(VoiceDucking.configure(remote), "not a voice unit: nothing set")
     }
 }
+#endif

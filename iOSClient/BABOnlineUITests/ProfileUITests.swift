@@ -25,7 +25,7 @@ final class ProfileUITests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
         if let dir = ProcessInfo.processInfo.environment["BAB_SHOTS"] {
-            let idiom = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+            let idiom = Fixture.isPad ? "ipad" : "iphone"
             try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(idiom)-\(name).png"))
         }
     }
@@ -302,8 +302,8 @@ final class ProfileUITests: XCTestCase {
 
     /// The iPad's profile sheet is a page sheet: all twelve stats and the badges are on screen, unscrolled.
     func testTheIPadProfileShowsEveryStat() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's page sheet")
-        XCUIDevice.shared.orientation = .portrait
+        try XCTSkipUnless(Fixture.isPad, "an iPad's page sheet")
+        Fixture.setOrientation(.portrait)
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         openProfileFromChat(app, line: "rematch?")

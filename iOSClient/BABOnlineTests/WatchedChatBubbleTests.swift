@@ -22,7 +22,7 @@ final class WatchedChatBubbleTests: XCTestCase {
     }
 
     private func watcherLayouts() -> [(String, TableLayout)] {
-        SeatExtrasTests.devices.compactMap { name, size, chrome, _, _ in
+        SeatExtrasFixtures.devices.compactMap { name, size, chrome, _, _ in
             // a watcher's table always has its pill at the bottom
             var c = chrome
             if c.bottomBar == 0 { c.bottomBar = 54 }
@@ -64,7 +64,7 @@ final class WatchedChatBubbleTests: XCTestCase {
 
     func testOnAPhoneItSitsBesideTheWatchedSeatsRowAboveTheHand() throws {
         // the iPhone 17 / 18 Pro pane (402 x 874) with the watcher's pill, playing
-        let (_, size, chrome, _, _) = SeatExtrasTests.devices.first { $0.0 == "iPhone 17 Pro" }!
+        let (_, size, chrome, _, _) = SeatExtrasFixtures.devices.first { $0.0 == "iPhone 17 Pro" }!
         var c = chrome
         c.bottomBar = 54
         let L = TableLayout(size: size, chrome: c)
@@ -105,7 +105,7 @@ final class WatchedChatBubbleTests: XCTestCase {
     }
 
     func testTheBubbleMovesClearWhenTheHelpColumnComesUp() throws {
-        let (_, size, chrome, _, _) = SeatExtrasTests.devices.first { $0.0 == "iPhone 17 Pro" }!
+        let (_, size, chrome, _, _) = SeatExtrasFixtures.devices.first { $0.0 == "iPhone 17 Pro" }!
         var c = chrome
         c.bottomBar = 54
         let L = TableLayout(size: size, chrome: c)

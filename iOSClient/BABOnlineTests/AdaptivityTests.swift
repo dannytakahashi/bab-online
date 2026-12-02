@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import UIKit
 import SwiftUI
@@ -133,3 +134,4 @@ final class AdaptivityTests: XCTestCase {
         w1.isHidden = true
     }
 }
+#endif

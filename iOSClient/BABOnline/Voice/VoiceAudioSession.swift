@@ -97,6 +97,12 @@ final class VoiceAudioSession {
         RTCAudioSessionConfiguration.setWebRTC(VoiceAudioPolicy.webRTCConfiguration())
     }
 
+    /// The VoiceProcessingIO unit ducks the table sounds as little as iOS allows (iOS 1.2.6,
+    /// `VoiceDucking`); called before WebRTC's audio device module makes the unit.
+    nonisolated static func installDucking() {
+        VoiceDucking.install()
+    }
+
     /// One activation of ours is held (balanced by `deactivate`).
     private var activated = false
     /// Route changes and media services resets, watched while active.

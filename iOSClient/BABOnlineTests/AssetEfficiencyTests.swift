@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -299,3 +300,4 @@ final class AssetEfficiencyTests: XCTestCase {
         return scene
     }
 }
+#endif

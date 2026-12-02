@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -269,3 +270,4 @@ final class ReviewRegressionTests: XCTestCase {
         XCTAssertTrue(h.emitter.snapshotRequests.contains("gap-1"), "\(h.emitter.snapshotRequests)")
     }
 }
+#endif

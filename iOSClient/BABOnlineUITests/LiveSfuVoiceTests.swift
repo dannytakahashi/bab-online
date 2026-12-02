@@ -447,7 +447,7 @@ final class LiveSfuVoiceTests: XCTestCase {
         var out: [String: Any] = [:]
         for (name, seconds, suspend) in [("bg5-suspended", 5, true), ("bg30-suspended", 30, true), ("bg60-suspended", 60, true), ("bg30-running", 30, false)] {
             let before = probe()
-            XCUIDevice.shared.press(.home)
+            Fixture.pressHome()
             sleep(1)
             if suspend { cmd("suspendApp") }
             sleep(UInt32(seconds))

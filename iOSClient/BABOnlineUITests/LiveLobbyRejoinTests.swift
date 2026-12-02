@@ -142,7 +142,7 @@ final class LiveLobbyRejoinTests: XCTestCase {
         shot("1-lobby")
 
         note("background")
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)  // the keep-alive ends at 5 s
         harness("suspend-app")
         Thread.sleep(forTimeInterval: Self.suspendSeconds)

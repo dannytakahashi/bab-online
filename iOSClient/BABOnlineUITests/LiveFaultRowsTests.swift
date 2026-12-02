@@ -167,7 +167,7 @@ final class LiveFaultRowsTests: XCTestCase {
 
         // background past the keep-alive (`-keepAliveLimit 5`), the server drops the transport
         // meanwhile, then the foreground: the app reconnects and restores, the same rows once each
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)
         XCTAssertTrue(FileManager.default.createFile(atPath: drop.path, contents: Data()))
         XCTAssertTrue(wait(10) { !FileManager.default.fileExists(atPath: drop.path) }, "the server did not take the drop")

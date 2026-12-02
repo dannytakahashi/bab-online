@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -368,3 +369,4 @@ final class SeatPipsTests: XCTestCase {
         XCTAssertLessThanOrEqual(TableLayout.seatPipRadius + TableLayout.pipDot / 2 + 1.5 + 0.75, TableLayout.glowRadius)
     }
 }
+#endif

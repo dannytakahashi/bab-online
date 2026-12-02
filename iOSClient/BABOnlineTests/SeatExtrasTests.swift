@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -12,53 +13,6 @@ final class SeatExtrasTests: XCTestCase {
         super.setUp()
         OpponentHandNode.avatarLoader = StubAvatarLoader()
     }
-
-    /// (name, size, chrome, the fan scale seated, spectating; nil: no room for every seat's fan at any scale).
-    static let devices: [(String, CGSize, TableChrome, CGFloat?, CGFloat?)] = {
-        let ch = PolishLayoutTests.chrome
-        let i = TableLayoutTests.insets
-        return [
-            ("iPhone SE size", CGSize(width: 375, height: 667), ch(i(20, 0, 0, 0), 0, 75.5), 0.62, 0.62),
-            ("iPhone 17e", CGSize(width: 390, height: 844), ch(i(47, 0, 34, 0), 0, 75.5), 0.62, 0.62),
-            // measured in fixture mode (the [Layout] line, Xcode 27.2 simulators, 2026-11-16): the
-            // score bar 70.7 mid-trick / 80.3 bidding, Exit and the log 67.7 x 50.3, a spectator's
-            // pill 42.3. With the pill the side seats rise to the corner buttons' level, so their
-            // fans sit beside the avatar on the table's side (before: no fans on a 390 pt phone)
-            ("iPhone 17e / 16e / 14 (measured)", CGSize(width: 390, height: 844),
-             TableChrome(safeArea: i(47, 0, 34, 0), topBar: 70.667, cornerButton: CGSize(width: 67.667, height: 50.333)), 0.62, 0.62),
-            ("iPhone 17e bidding (measured)", CGSize(width: 390, height: 844),
-             TableChrome(safeArea: i(47, 0, 34, 0), topBar: 80.333, cornerButton: CGSize(width: 67.667, height: 50.333)), 0.62, 0.62),
-            ("iPhone 17e with the spectator's pill (measured)", CGSize(width: 390, height: 844),
-             TableChrome(safeArea: i(47, 0, 34, 0), topBar: 70.667, cornerButton: CGSize(width: 67.667, height: 50.333), bottomBar: 42.333), 0.62, 0.62),
-            ("iPhone 17e bidding with the pill (measured)", CGSize(width: 390, height: 844),
-             TableChrome(safeArea: i(47, 0, 34, 0), topBar: 80.333, cornerButton: CGSize(width: 67.667, height: 50.333), bottomBar: 42.333), 0.62, 0.62),
-            // the SE (2x): the side seats always sit level with the corner buttons (before: no fans)
-            ("iPhone SE (measured)", CGSize(width: 375, height: 667),
-             TableChrome(safeArea: i(20, 0, 0, 0), topBar: 71, cornerButton: CGSize(width: 68, height: 50.5)), 0.62, 0.62),
-            ("iPhone SE bidding (measured)", CGSize(width: 375, height: 667),
-             TableChrome(safeArea: i(20, 0, 0, 0), topBar: 81, cornerButton: CGSize(width: 68, height: 50.5)), 0.62, 0.62),
-            ("iPhone SE with the spectator's pill (measured)", CGSize(width: 375, height: 667),
-             TableChrome(safeArea: i(20, 0, 0, 0), topBar: 71, cornerButton: CGSize(width: 68, height: 50.5), bottomBar: 42.5), 0.62, 0.62),
-            ("iPhone 17 Pro", CGSize(width: 402, height: 874), ch(i(62, 0, 34, 0), 0, 75.5), 0.62, 0.62),
-            ("iPhone Pro Max", CGSize(width: 440, height: 956), ch(i(62, 0, 34, 0), 0, 75.5), 0.62, 0.62),
-            ("iPad 13 portrait", CGSize(width: 1032, height: 1376), ch(i(24, 0, 20, 0), 0, 75.5), 1.3, 1),
-            ("iPad 13 landscape", CGSize(width: 1376, height: 1032), ch(i(24, 0, 20, 0), 0, 75.5), 1.3, 1),
-            ("iPad Air 11 portrait (measured)", SceneLayoutTests.measured[1].0, SceneLayoutTests.measured[1].1, 1, 1),
-            ("iPad Air 11 landscape (measured)", SceneLayoutTests.measured[2].0, SceneLayoutTests.measured[2].1, 1.3, 1),
-            ("Duo closed (measured)", SceneLayoutTests.measured[0].0, SceneLayoutTests.measured[0].1, 0.62, 0.62),
-            // the closed Duo as the app runs today (iOS 27.1+, live probe 2026-11-16): Leave and the
-            // log in the vertical bar, so no corner buttons and a 70 pt score bar; the seats sit
-            // higher and the top seat's beside-the-avatar spot touches the left seat's only one
-            ("Duo closed, vertical bar (probed)", CGSize(width: 466, height: 678), TableChrome(safeArea: i(0, 0, 34, 84), topBar: 70), 0.62, 0.62),
-            ("Duo open, corner buttons", CGSize(width: 669, height: 951),
-             TableChrome(safeArea: i(82, 0, 34, 0), topBar: 75.5, cornerButton: CGSize(width: 80, height: 50.5)), 1.3, 1),
-            ("Duo open landscape, vertical bar", CGSize(width: 951, height: 669), TableChrome(safeArea: i(0, 0, 34, 84), topBar: 70), 1.3, 1),
-            ("Duo open landscape, log docked, vertical bar", CGSize(width: 546, height: 669), TableChrome(safeArea: i(0, 0, 34, 0), topBar: 70), 1, 1),
-            ("Duo open", CGSize(width: 669, height: 951), TableChrome(safeArea: i(82, 0, 34, 0), topBar: 75.5), 1.3, 1),
-            ("Duo open landscape", CGSize(width: 951, height: 669), TableChrome(safeArea: i(0, 0, 34, 84), topBar: 75.5), 1.3, 1),
-            ("Duo open landscape, log docked", CGSize(width: 546, height: 669), TableChrome(safeArea: i(0, 0, 34, 0), topBar: 75.5), 1, 1),
-        ]
-    }()
 
     static func scale(_ fans: [Rel: CGRect]?) -> CGFloat? {
         fans?.values.first.map { (TableLayout.fanScale(of: $0) * 100).rounded() / 100 }
@@ -92,7 +46,7 @@ final class SeatExtrasTests: XCTestCase {
         let none = TableLayout(size: Self.small.0, chrome: Self.small.1)
         XCTAssertNil(none.fans(spectating: false))
         XCTAssertNil(none.fans(spectating: true))
-        for (name, size, chrome, seated, spectating) in Self.devices {
+        for (name, size, chrome, seated, spectating) in SeatExtrasFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             XCTAssertEqual(Self.scale(L.fans(spectating: false)), seated, "\(name) seated: \(L.zoom) \(L.mode)")
             XCTAssertEqual(Self.scale(L.fans(spectating: true)), spectating, "\(name) spectating")
@@ -126,7 +80,7 @@ final class SeatExtrasTests: XCTestCase {
             }
         }
         // the roomier fans never take the side spot: a scale-1 table's side fans stay above
-        for (name, size, chrome, seatedScale, _) in Self.devices where (seatedScale ?? 0) >= 1 {
+        for (name, size, chrome, seatedScale, _) in SeatExtrasFixtures.devices where (seatedScale ?? 0) >= 1 {
             let L = TableLayout(size: size, chrome: chrome)
             for (r, box) in L.fans(spectating: false) ?? [:] where r == .left || r == .right {
                 XCTAssertEqual(box.midX, L.seatAnchor(r).x, accuracy: 0.01, "\(name) \(r)")
@@ -188,7 +142,7 @@ final class SeatExtrasTests: XCTestCase {
     }
 
     func testFansAreClearOfEverythingAtTheListedSizes() {
-        for (name, size, chrome, _, _) in Self.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             // no banner, a 56 pt banner, and the row's own bar (the measured spectator's pill)
             for bar in Set([CGFloat(0), 56, chrome.bottomBar]).sorted() {
                 var c = chrome
@@ -206,7 +160,7 @@ final class SeatExtrasTests: XCTestCase {
         for w in stride(from: CGFloat(320), through: 1400, by: 36) {
             for h in stride(from: CGFloat(480), through: 1400, by: 44) {
                 let size = CGSize(width: w, height: h)
-                var chromes = [PolishLayoutTests.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5),
+                var chromes = [PolishLayoutFixtures.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5),
                                TableChrome(safeArea: TableLayoutTests.insets(0, 0, 34, 84), topBar: 84)]
                 var book = chromes[0], tabletop = chromes[0]
                 book.fold = CGRect(x: -10, y: -h / 2, width: 20, height: h)
@@ -230,7 +184,7 @@ final class SeatExtrasTests: XCTestCase {
     // MARK: dealer marker geometry
 
     func testTheDealerMarkerStaysInsideItsSeat() {
-        for (name, size, chrome, _, _) in Self.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             for r in [Rel.top, .left, .right, .bottom] {
                 let chip = L.dealerChip(r)
@@ -251,7 +205,7 @@ final class SeatExtrasTests: XCTestCase {
     }
 
     func testMyDealerMarkerSitsAtMyHandsLeftEnd() {
-        for (name, size, chrome, _, _) in Self.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             for n in [0, 1, 2, 7, 13] {
                 let chip = L.myDealerChip(handCount: n)
@@ -314,8 +268,7 @@ final class SeatExtrasTests: XCTestCase {
 
     // MARK: the scene
 
-    static let iPad = (CGSize(width: 1032, height: 1376), PolishLayoutTests.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5))
-    static let phone = (CGSize(width: 390, height: 844), PolishLayoutTests.chrome(TableLayoutTests.insets(47, 0, 34, 0), bottomBar: 0, topBar: 75.5))
+    static let iPad = (CGSize(width: 1032, height: 1376), PolishLayoutFixtures.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5))
 
     private func makeScene(_ fixture: String, _ device: (CGSize, TableChrome), edit: (inout [String: Any]) -> Void = { _ in }) throws -> (ReplayHarness, GameSKScene) {
         let h = ReplayHarness()
@@ -368,11 +321,11 @@ final class SeatExtrasTests: XCTestCase {
     }
 
     /// A window too small for any fan (a degraded table).
-    static let small = (CGSize(width: 320, height: 420), PolishLayoutTests.chrome(TableLayoutTests.insets(20, 0, 0, 0), bottomBar: 0, topBar: 75.5))
+    static let small = (CGSize(width: 320, height: 420), PolishLayoutFixtures.chrome(TableLayoutTests.insets(20, 0, 0, 0), bottomBar: 0, topBar: 75.5))
 
     /// A phone shows the compact fans: the node carries the scale, and every back stays in its box.
     func testAPhoneShowsCompactFans() throws {
-        let (h, scene) = try makeScene("trick-mid-lead3", Self.phone)
+        let (h, scene) = try makeScene("trick-mid-lead3", SeatExtrasFixtures.phone)
         let fans = try XCTUnwrap(scene.layout.fans(spectating: false))
         XCTAssertEqual(Self.scale(fans), 0.62)
         for (pos, node) in scene.opponentManager.nodes {
@@ -405,7 +358,7 @@ final class SeatExtrasTests: XCTestCase {
     /// left out; the other seats keep theirs.
     func testNoFanSitsUnderTheBanner() {
         var moved = 0, dropped = 0
-        for (name, size, chrome, _, _) in Self.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             for banner in [CGFloat(31), 47, 86, 141, 220] {
                 var c = chrome
                 c.banner = banner
@@ -431,7 +384,7 @@ final class SeatExtrasTests: XCTestCase {
     }
 
     func testWithNoBannerTheFansAreThePlan() {
-        for (name, size, chrome, _, _) in Self.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             XCTAssertNil(L.bannerRect(spectating: false), name)
             XCTAssertEqual(L.fans(spectating: false), L.fanPlan(spectating: false), name)
@@ -541,7 +494,7 @@ final class SeatExtrasTests: XCTestCase {
 
     func testTheDealerMarkerIsOnTheDealersSeat() throws {
         for dealer in 1...4 {
-            let (h, scene) = try makeScene("trick-mid-lead3", Self.phone) { snap in
+            let (h, scene) = try makeScene("trick-mid-lead3", SeatExtrasFixtures.phone) { snap in
                 var deal = snap["deal"] as! [String: Any]
                 deal["dealer"] = dealer
                 snap["deal"] = deal
@@ -596,13 +549,13 @@ final class SeatExtrasTests: XCTestCase {
             ("duo-open-portrait-spectator", "spectator-mid-hand", CGSize(width: 669, height: 951), TableChrome(safeArea: i(82, 0, 34, 0), topBar: 75.5, bottomBar: 56)),
             ("duo-open-landscape-docked-seated", "trick-mid-lead3", CGSize(width: 546, height: 669), TableChrome(safeArea: i(0, 0, 34, 0), topBar: 75.5)),
             ("duo-open-landscape-seated", "trick-mid-lead3", CGSize(width: 951, height: 669), TableChrome(safeArea: i(0, 0, 34, 84), topBar: 75.5)),
-            ("duo-closed-seated", "trick-mid-lead3", SceneLayoutTests.measured[0].0, SceneLayoutTests.measured[0].1),
-            ("duo-closed-bidding", "bidding-mid", SceneLayoutTests.measured[0].0, SceneLayoutTests.measured[0].1),
-            ("iphone-17e-seated", "trick-mid-lead3", Self.phone.0, Self.phone.1),
-            ("iphone-se-seated", "trick-mid-lead3", CGSize(width: 375, height: 667), PolishLayoutTests.chrome(TableLayoutTests.insets(20, 0, 0, 0), bottomBar: 0, topBar: 75.5)),
-            ("iphone-17pro-seated", "trick-mid-lead3", CGSize(width: 402, height: 874), PolishLayoutTests.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 0, topBar: 75.5)),
-            ("iphone-17pro-bidding", "bidding-mid", CGSize(width: 402, height: 874), PolishLayoutTests.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 0, topBar: 75.5)),
-            ("iphone-17pro-spectator", "spectator-mid-hand", CGSize(width: 402, height: 874), PolishLayoutTests.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 56, topBar: 75.5)),
+            ("duo-closed-seated", "trick-mid-lead3", SceneLayoutFixtures.measured[0].0, SceneLayoutFixtures.measured[0].1),
+            ("duo-closed-bidding", "bidding-mid", SceneLayoutFixtures.measured[0].0, SceneLayoutFixtures.measured[0].1),
+            ("iphone-17e-seated", "trick-mid-lead3", SeatExtrasFixtures.phone.0, SeatExtrasFixtures.phone.1),
+            ("iphone-se-seated", "trick-mid-lead3", CGSize(width: 375, height: 667), PolishLayoutFixtures.chrome(TableLayoutTests.insets(20, 0, 0, 0), bottomBar: 0, topBar: 75.5)),
+            ("iphone-17pro-seated", "trick-mid-lead3", CGSize(width: 402, height: 874), PolishLayoutFixtures.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 0, topBar: 75.5)),
+            ("iphone-17pro-bidding", "bidding-mid", CGSize(width: 402, height: 874), PolishLayoutFixtures.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 0, topBar: 75.5)),
+            ("iphone-17pro-spectator", "spectator-mid-hand", CGSize(width: 402, height: 874), PolishLayoutFixtures.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 56, topBar: 75.5)),
         ]
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         for (name, fixture, size, chrome) in shots {
@@ -623,3 +576,4 @@ final class SeatExtrasTests: XCTestCase {
         _ = h
     }
 }
+#endif

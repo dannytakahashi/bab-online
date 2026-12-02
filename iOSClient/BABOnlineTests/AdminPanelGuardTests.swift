@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import UIKit
 @testable import BAB_Online
@@ -380,3 +381,4 @@ final class AdminPanelGuardTests: XCTestCase {
         XCTAssertEqual(admin.inFlight, 0)
     }
 }
+#endif

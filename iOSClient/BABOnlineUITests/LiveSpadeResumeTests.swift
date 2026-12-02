@@ -97,7 +97,7 @@ final class LiveSpadeResumeTests: XCTestCase {
     /// (`BAB_SPADE_AWAY=home` keeps the home button).
     private func background() {
         if env["BAB_SPADE_AWAY"] == "home" {
-            XCUIDevice.shared.press(.home)
+            Fixture.pressHome()
         } else {
             XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
         }

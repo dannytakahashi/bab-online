@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -352,3 +353,4 @@ final class DrawPhaseViewTests: XCTestCase {
         XCTAssertEqual(share(a, Theme.Palette.Card.back, 12), 0, "\(what): the old green back", file: file, line: line)
     }
 }
+#endif

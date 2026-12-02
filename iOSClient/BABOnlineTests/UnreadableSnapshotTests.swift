@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -367,3 +368,4 @@ final class UnreadableSnapshotTests: XCTestCase {
         XCTAssertTrue(UnreadableTableView.updateMessage.contains("Update BAB Online from the App Store"))
     }
 }
+#endif

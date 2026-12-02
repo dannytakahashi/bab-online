@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import CoreGraphics
 import SpriteKit
@@ -482,3 +483,4 @@ final class TableZoomTests: XCTestCase {
         XCTAssertEqual(s.relayoutCount, before)
     }
 }
+#endif

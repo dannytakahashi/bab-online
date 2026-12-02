@@ -153,7 +153,7 @@ final class SoundToggleUITests: XCTestCase {
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             return (app, toggle)
         }
-        if UIDevice.current.userInterfaceIdiom != .phone {
+        if !Fixture.isPhone {
             // no haptic engine on an iPad: no switch, and the footer does not promise one
             let app = Fixture.launch("main-room")
             XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))

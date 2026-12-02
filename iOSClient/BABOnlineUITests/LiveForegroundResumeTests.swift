@@ -143,7 +143,7 @@ final class LiveForegroundResumeTests: XCTestCase {
     /// `whileSuspended` first); resumed and back in front.
     private func backgroundPastKeepAlive(_ app: XCUIApplication, whileSuspended: () -> Void = {}) {
         note("background")
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)  // the keep-alive ends at 5 s
         harness("suspend-app")
         let suspended = Date()
@@ -226,7 +226,7 @@ final class LiveForegroundResumeTests: XCTestCase {
         let newGame = app.buttons["New Game"]
 
         note("background")
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)  // the keep-alive ends at 5 s
         harness("freeze-server")
         note("foreground")

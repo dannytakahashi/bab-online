@@ -415,7 +415,7 @@ final class AdminPanelUITests: XCTestCase {
         app.swipeDown(velocity: .fast)
         XCTAssertTrue(url.waitForExistence(timeout: 3), "still there")
 
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         app.activate()
         XCTAssertTrue(url.waitForExistence(timeout: 10), "in front again: the link is shown again")
         XCTAssertFalse(element(app, "admin.resetLink.covered").exists)

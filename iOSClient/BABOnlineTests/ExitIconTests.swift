@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -106,3 +107,4 @@ final class ExitIconTests: XCTestCase {
         }
     }
 }
+#endif

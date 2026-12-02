@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 import SwiftUI
@@ -14,24 +15,6 @@ final class SceneLayoutTests: XCTestCase {
         super.setUp()
         OpponentHandNode.avatarLoader = StubAvatarLoader()
     }
-
-    static var configs: [(CGSize, TableChrome)] {
-        var out: [(CGSize, TableChrome)] = []
-        for (size, ins) in TableLayoutTests.listedSizes {
-            for topBar in [CGFloat(70), 84] { out.append((size, TableLayoutTests.chrome(ins, topBar: topBar))) }
-        }
-        return out + measured
-    }
-
-    /// The chrome measured in fixture mode (docs/ios-table-store.md table): the closed Duo and the iPad Air.
-    static let measured: [(CGSize, TableChrome)] = [
-        (CGSize(width: 466, height: 678), TableLayoutTests.chrome(TableLayoutTests.insets(0, 0, 34, 84), topBar: 75.333,
-                                                                 corner: CGSize(width: 79.667, height: 50.333))),
-        (CGSize(width: 820, height: 1180), TableLayoutTests.chrome(TableLayoutTests.insets(32, 0, 20, 0), topBar: 75.5,
-                                                                  corner: CGSize(width: 80, height: 50.5))),
-        (CGSize(width: 1180, height: 820), TableLayoutTests.chrome(TableLayoutTests.insets(32, 0, 20, 0), topBar: 75.5,
-                                                                  corner: CGSize(width: 80, height: 50.5))),
-    ]
 
     func makeScene(_ h: ReplayHarness, size: CGSize, chrome: TableChrome) -> GameSKScene {
         let scene = GameSKScene(size: size)
@@ -95,7 +78,7 @@ final class SceneLayoutTests: XCTestCase {
     func testBidTurnWithFullHand() throws {
         let cards = [("spades", "A"), ("spades", "K"), ("spades", "Q"), ("hearts", "J"), ("hearts", "10"), ("hearts", "9"), ("clubs", "8"),
                      ("clubs", "7"), ("clubs", "6"), ("diamonds", "5"), ("diamonds", "4"), ("diamonds", "3"), ("joker", "HI")]
-        for (size, chrome) in Self.configs {
+        for (size, chrome) in SceneLayoutFixtures.configs {
             let h = ReplayHarness()
             let scene = makeScene(h, size: size, chrome: chrome)
             h.store.apply(.local(.identity(username: Self.names[0], playerId: "sid-me")))
@@ -135,7 +118,7 @@ final class SceneLayoutTests: XCTestCase {
 
     // (B) trick resolving (4 cards) with an 11-card hand, and mid-trick with 12
     func testTrickWithHand() throws {
-        for (size, chrome) in Self.configs {
+        for (size, chrome) in SceneLayoutFixtures.configs {
             let h = ReplayHarness()
             let scene = makeScene(h, size: size, chrome: chrome)
             h.store.apply(.snapshot(try T.snapshot("trick-mid-lead3"), .rejoin, hints: nil))
@@ -170,7 +153,7 @@ final class SceneLayoutTests: XCTestCase {
 
     // (C) spectator mid-hand (four seats, the bottom one on the hand baseline)
     func testSpectatorMidHand() throws {
-        for (size, chrome) in Self.configs {
+        for (size, chrome) in SceneLayoutFixtures.configs {
             for pill in [CGFloat(0), 45] {
                 var c = chrome
                 c.bottomBar = pill
@@ -189,7 +172,7 @@ final class SceneLayoutTests: XCTestCase {
 
     // (C2) a lazy player at the seat: a read-only hand with the green pill
     func testLazyAtSeatWithPill() throws {
-        for (size, chrome) in Self.configs {
+        for (size, chrome) in SceneLayoutFixtures.configs {
             var c = chrome
             c.bottomBar = 45
             let h = ReplayHarness()
@@ -274,7 +257,7 @@ final class SceneLayoutTests: XCTestCase {
     func testChatFromEverySeat() throws {
         let line = "Well played partner, that was a great tr"  // 40 characters
         XCTAssertEqual(line.count, 40)
-        for (size, chrome) in Self.configs {
+        for (size, chrome) in SceneLayoutFixtures.configs {
             for fixture in ["trick-mid-lead3", "spectator-mid-hand"] {
                 let h = ReplayHarness()
                 let scene = makeScene(h, size: size, chrome: chrome)
@@ -384,3 +367,4 @@ final class SceneLayoutTests: XCTestCase {
         }
     }
 }
+#endif

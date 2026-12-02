@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SwiftUI
 @testable import BAB_Online
@@ -154,3 +155,4 @@ final class ThemeTests: XCTestCase {
         XCTAssertTrue(Theme.fontStack.contains("Helvetica Neue"))
     }
 }
+#endif

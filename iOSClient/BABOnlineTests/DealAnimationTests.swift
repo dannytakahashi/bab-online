@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import SpriteKit
 @testable import BAB_Online
@@ -405,3 +406,4 @@ final class DealAnimationTests: XCTestCase {
         XCTAssertEqual(Deal.ease(0.5), 0.95, accuracy: 0.02)
     }
 }
+#endif

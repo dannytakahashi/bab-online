@@ -58,7 +58,7 @@ final class MyPipsLayoutTests: XCTestCase {
             checked += 1
         }
         // the measured devices (fixture mode)
-        for (size, chrome) in SceneLayoutTests.measured {
+        for (size, chrome) in SceneLayoutFixtures.measured {
             XCTAssertEqual(Self.problems(TableLayout(size: size, chrome: chrome)), [], "\(size) measured")
             checked += 1
         }
@@ -82,7 +82,7 @@ final class MyPipsLayoutTests: XCTestCase {
     @MainActor
     func testMyPipsNodeOnTheScene() throws {
         OpponentHandNode.avatarLoader = StubAvatarLoader()
-        for (size, chrome) in SceneLayoutTests.configs {
+        for (size, chrome) in SceneLayoutFixtures.configs {
             let h = ReplayHarness()
             let scene = GameSKScene(size: size)
             scene.animator = InstantAnimator()
