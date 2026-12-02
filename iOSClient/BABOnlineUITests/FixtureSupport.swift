@@ -271,9 +271,10 @@ enum Fixture {
     /// The scroll view a macOS scroll goes to (see `scroll`).
     static func scrollView(_ app: XCUIApplication, holding target: XCUIElement? = nil) -> XCUIElement {
         // (firstMatch: a query by label can match several elements, and reading one's
-        // identifier then throws)
-        if let target = target?.firstMatch, target.exists, !target.identifier.isEmpty {
-            let holder = app.scrollViews.containing(.any, identifier: target.identifier).allElementsBoundByIndex
+        // identifier then throws; the identifier is read from a snapshot, which throws instead
+        // of failing the test when a List row left the tree between the check and the read)
+        if let target = target?.firstMatch, let id = (try? target.snapshot())?.identifier, !id.isEmpty {
+            let holder = app.scrollViews.containing(.any, identifier: id).allElementsBoundByIndex
                 .filter { !$0.frame.isEmpty }.last
             if let holder { return holder }
         }
