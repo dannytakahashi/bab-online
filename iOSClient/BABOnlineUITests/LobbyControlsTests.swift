@@ -148,7 +148,7 @@ final class LobbyControlsTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "\(fixture): no \(fieldId)")
         let p = players.frame, f = field.frame
         let wide = pose.contains(" sc regular/")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertTrue(wide, "the iPad reports regular width: \(pose)")
         }
         if wide {

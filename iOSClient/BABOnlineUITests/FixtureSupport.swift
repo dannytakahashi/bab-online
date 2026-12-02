@@ -122,3 +122,22 @@ enum Fixture {
         return last
     }
 }
+
+#if os(iOS)
+/// The device a UI test runs on, so the tests never name UIDevice or turn XCUIDevice
+/// themselves (the platform rules, iOSClient/CLAUDE.md). iOS only for now: the macOS half
+/// comes with the macOS UI tests.
+extension Fixture {
+    /// The run is on an iPad.
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// The run is on an iPhone.
+    static var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    typealias Orientation = UIDeviceOrientation
+
+    /// Turns the simulator to `orientation`.
+    static func setOrientation(_ orientation: Orientation) {
+        XCUIDevice.shared.orientation = orientation
+    }
+}
+#endif

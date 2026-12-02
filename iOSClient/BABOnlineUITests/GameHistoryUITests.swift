@@ -398,7 +398,7 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertTrue(wait { (card.value as? String ?? "").hasPrefix("fits ") }, card.value as? String ?? "-")
         if card.frame.width > 600 {
             // the iPad's page sheet has room for one line
-            let lines = UIDevice.current.userInterfaceIdiom == .pad ? ["labels=one", "labels=two"] : ["labels=two"]
+            let lines = Fixture.isPad ? ["labels=one", "labels=two"] : ["labels=two"]
             XCTAssertTrue(wait {
                 let v = card.value as? String ?? ""
                 return lines.contains { v.contains("\($0) dealer=whole") }
@@ -410,8 +410,8 @@ final class GameHistoryUITests: XCTestCase {
 
     /// The iPad's Account sheet is a page sheet: every hand of a game is on screen, unscrolled.
     func testTheIPadShowsEveryHand() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's page sheet")
-        XCUIDevice.shared.orientation = .portrait
+        try XCTSkipUnless(Fixture.isPad, "an iPad's page sheet")
+        Fixture.setOrientation(.portrait)
         let app = launch()
         openHistory(app)
         openGame(app)

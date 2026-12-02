@@ -118,7 +118,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Leaderboard"].exists, "the trophy's word is the sheet's title")
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5), "rows from the reply")
         keepScreenshot(app, "stats-leaderboard")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertTrue(isTable(app), "the iPad shows the eight-column table")
         }
         // the server's order is win rate descending; the population row sits among the players,
@@ -171,7 +171,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Leaderboard"].exists)
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count")
         let picker = app.segmentedControls["records.periods"]
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertFalse(picker.exists, "the iPad shows the three cards side by side")
             for period in ["allTime", "thisYear", "thisMonth"] {
                 XCTAssertTrue(element(app, "records.period.\(period)").exists, period)

@@ -12,7 +12,7 @@ final class BadgesUITests: XCTestCase {
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     private func shot(_ name: String) {

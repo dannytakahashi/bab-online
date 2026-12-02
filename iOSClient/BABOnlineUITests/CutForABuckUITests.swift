@@ -111,7 +111,7 @@ final class CutForABuckUITests: XCTestCase {
         let app = open(40, "drawing", ["-uiCutView", "ring"])
         let fit = Fixture.probe(app, "cut.ringFit")
         if fit.hasPrefix("ring fits=yes ") {
-            XCTAssertEqual(UIDevice.current.userInterfaceIdiom, .pad, "40 players fit only an iPad's stage: \(fit)")
+            XCTAssertTrue(Fixture.isPad, "40 players fit only an iPad's stage: \(fit)")
             XCTAssertTrue(Fixture.probe(app, "cut.layoutCheck").hasPrefix("ok n=40 "))
         } else {
             XCTAssertTrue(fit.hasPrefix("list fits=no "), fit)
@@ -132,17 +132,17 @@ final class CutForABuckUITests: XCTestCase {
     /// (`TEST_RUNNER_BAB_CUT_ROTATE_N`, else 22: on the iPad Air 11 (stage 451 x 945 portrait, 649 x 585 landscape) the list in portrait, the ring in
     /// landscape).
     func testARotationRechecksTheRing() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else {
+        guard Fixture.isPad else {
             throw XCTSkip("phones stay in portrait: no rotation changes the stage")
         }
         let n = Int(ProcessInfo.processInfo.environment["BAB_CUT_ROTATE_N"] ?? "") ?? 22
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
         let app = open(n, "drawing", ["-uiCutView", "ring"])
-        defer { XCUIDevice.shared.orientation = .portrait }
+        defer { Fixture.setOrientation(.portrait) }
         var seen: [String] = []
         var probes: [String] = []
-        for o in [UIDeviceOrientation.portrait, .landscapeLeft, .portrait, .landscapeLeft] {
-            XCUIDevice.shared.orientation = o
+        for o in [Fixture.Orientation.portrait, .landscapeLeft, .portrait, .landscapeLeft] {
+            Fixture.setOrientation(o)
             sleep(2)
             let probe = Fixture.probe(app, "cut.ringFit")
             let fit = probe.components(separatedBy: " stage=").first ?? probe

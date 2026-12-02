@@ -13,7 +13,7 @@ final class FixtureScreenshotTests: XCTestCase {
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     private func shoot(_ app: XCUIApplication, _ fixture: String, suffix: String = "") -> String {
@@ -51,14 +51,14 @@ final class FixtureScreenshotTests: XCTestCase {
         // the open inner display also runs in landscape
         if pose == "open-portrait" && suffix.isEmpty {
             let before = isTable ? Fixture.settledState(app) : ""
-            XCUIDevice.shared.orientation = .landscapeLeft
+            Fixture.setOrientation(.landscapeLeft)
             sleep(2)
             _ = shoot(app, fixture, suffix: "-rotated")
             if isTable {
                 XCTAssertEqual(Fixture.probe(app, "table.layoutCheck"), "ok", "\(fixture) landscape")
                 XCTAssertEqual(Fixture.settledState(app), before, "\(fixture): rotation kept the table state")
             }
-            XCUIDevice.shared.orientation = .portrait
+            Fixture.setOrientation(.portrait)
             sleep(1)
         }
         app.terminate()

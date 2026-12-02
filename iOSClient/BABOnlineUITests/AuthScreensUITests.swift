@@ -9,7 +9,7 @@ final class AuthScreensUITests: XCTestCase {
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -188,7 +188,7 @@ final class AuthScreensUITests: XCTestCase {
     func testLandscape() {
         let app = Fixture.launch("sign-in", extra: ["-uiPhrase", "14"])
         XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 20))
-        XCUIDevice.shared.orientation = .landscapeLeft
+        Fixture.setOrientation(.landscapeLeft)
         sleep(2)
         shot("signin-landscape")
         checkPlaque(app, above: app.textFields["Username"])
@@ -229,9 +229,9 @@ final class AuthScreensUITests: XCTestCase {
     /// hand-off cross-fades one logo, not two), full motion and Reduce Motion; on the iPad in
     /// landscape too.
     func testSplashLogoIsTheSignInsLogo() {
-        let pad = UIDevice.current.userInterfaceIdiom == .pad
-        for orientation in pad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
-            XCUIDevice.shared.orientation = orientation
+        let pad = Fixture.isPad
+        for orientation in pad ? [Fixture.Orientation.portrait, .landscapeLeft] : [.portrait] {
+            Fixture.setOrientation(orientation)
             checkSplashLogo(landscape: orientation.isLandscape)
         }
     }
