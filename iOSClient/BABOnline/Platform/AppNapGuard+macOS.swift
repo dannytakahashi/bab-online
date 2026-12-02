@@ -4,8 +4,9 @@ import Combine
 
 /// Keeps App Nap off while I am in a game lobby, a tournament lobby or at a table, or in voice:
 /// an occluded window's napping process coalesces timers, which would slow the socket's ping
-/// replies, the bid clock and the ack timers. The main room may nap (a wake there is checked
-/// like a foreground, AppPresence+macOS).
+/// replies, the bid clock and the ack timers. The main room may nap: a wake there is checked
+/// like a foreground, and so is the app becoming active after more than 30 s in the
+/// background (`checksOnActivation`, MacPresence in AppPresence+macOS).
 @MainActor
 final class AppNapGuard {
     static let shared = AppNapGuard()
@@ -21,6 +22,8 @@ final class AppNapGuard {
 
     private var activity: NSObjectProtocol?
     private var subscription: AnyCancellable?
+    /// The app's screen, as last heard (nil before `start`).
+    private(set) var screen: AppState.Screen?
 
     /// Follows the app's screen and voice from now on (the app's launch; later calls change
     /// nothing).
@@ -28,10 +31,13 @@ final class AppNapGuard {
         guard subscription == nil else { return }
         let voice = voice ?? .shared
         subscription = appState.$screen.combineLatest(voice.$isActive)
-            .map { Self.holdsActivity(screen: $0, inVoice: $1) }
-            .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] holds in MainActor.assumeIsolated { self?.setHolding(holds) } }
+            .sink { [weak self] screen, inVoice in
+                MainActor.assumeIsolated {
+                    self?.screen = screen
+                    self?.setHolding(Self.holdsActivity(screen: screen, inVoice: inVoice))
+                }
+            }
     }
 
     /// Holds or releases the activity.
@@ -46,5 +52,10 @@ final class AppNapGuard {
     }
 
     var isHolding: Bool { activity != nil }
+
+    /// The app may have napped in the background here, so becoming active after a while checks
+    /// the connection: the main room with no activity held (never sign-in or register, where a
+    /// session that is not ready yet would read as a dead connection).
+    var checksOnActivation: Bool { screen == .mainRoom && !isHolding }
 }
 #endif

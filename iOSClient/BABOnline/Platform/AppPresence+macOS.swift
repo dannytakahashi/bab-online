@@ -70,11 +70,23 @@ struct MacAway: Equatable {
         default: return nil
         }
     }
+
+    /// Whether the app becoming active `inactiveFor` seconds after it resigned (nil: it never
+    /// resigned, the launch) checks the connection: only where App Nap was allowed while it was
+    /// in the background (`napAllowed`: the main room, AppNapGuard), never while the Mac is away
+    /// (its return runs its own check), and only after longer than `probeAfter`, as a return
+    /// from sleep. Losing focus itself never mutes or silences anything. Pure.
+    static func probesOnActivation(inactiveFor: TimeInterval?, napAllowed: Bool, away: Bool) -> Bool {
+        guard let inactiveFor, napAllowed, !away else { return false }
+        return inactiveFor > probeAfter
+    }
 }
 
 /// Follows NSWorkspace's sleep and session notifications and the distributed screen-lock ones,
 /// and runs AppPresence's background and foreground effects (the mic muted and restored, the
-/// connection check) when the Mac goes away and comes back.
+/// connection check) when the Mac goes away and comes back. Also follows the app's own
+/// activation: back in front after napping in the main room for longer than
+/// `MacAway.probeAfter`, the connection is checked (plan §2.8), nothing else.
 @MainActor
 final class MacPresence {
     static let shared = MacPresence()
@@ -84,22 +96,43 @@ final class MacPresence {
 
     private(set) var away = MacAway()
     private var wentAwayAt: TimeInterval?
+    /// When the app last resigned active (nil: it is active).
+    private var resignedAt: TimeInterval?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private weak var presence: AppPresence?
 
     private let workspace: NotificationCenter
     private let distributed: NotificationCenter
     private let posts: NotificationCenter
+    private let application: NotificationCenter
     private let now: () -> TimeInterval
+    private let napAllowed: @MainActor () -> Bool
+    private let probe: @MainActor () -> Void
 
+    /// Seconds on a clock that keeps counting while the Mac sleeps (Darwin's CLOCK_MONOTONIC is
+    /// mach_continuous_time). `ProcessInfo.systemUptime` and DispatchTime stop during sleep, so
+    /// with them a lid closed overnight would read as the few seconds awake around it, and the
+    /// return would skip the connection check.
+    nonisolated static func continuousNow() -> TimeInterval {
+        Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9
+    }
+
+    /// `application`: NSApplication's activation notifications; `napAllowed`: whether App Nap is
+    /// allowed now (the main room); `probe`: the connection check after a nap.
     init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
          distributed: NotificationCenter = DistributedNotificationCenter.default(),
          posts: NotificationCenter = .default,
-         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+         application: NotificationCenter = .default,
+         now: @escaping () -> TimeInterval = MacPresence.continuousNow,
+         napAllowed: @escaping @MainActor () -> Bool = { AppNapGuard.shared.checksOnActivation },
+         probe: @escaping @MainActor () -> Void = { SocketService.shared.resumeAfterKeepAlive() }) {
         self.workspace = workspace
         self.distributed = distributed
         self.posts = posts
+        self.application = application
         self.now = now
+        self.napAllowed = napAllowed
+        self.probe = probe
     }
 
     /// Observes the system once (later calls change nothing).
@@ -119,6 +152,31 @@ final class MacPresence {
                 MainActor.assumeIsolated { self?.handle(event) }
             })
         }
+        let activation: [(Notification.Name, Bool)] = [
+            (NSApplication.didResignActiveNotification, false),
+            (NSApplication.didBecomeActiveNotification, true),
+        ]
+        observers += activation.map { name, active in
+            (application, application.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleActivation(active: active) }
+            })
+        }
+    }
+
+    /// The app resigned (`active` false) or became active: after a nap in the main room longer
+    /// than `MacAway.probeAfter`, the connection check (the socket kept if it answers at once).
+    func handleActivation(active: Bool) {
+        let t = now()
+        guard active else {
+            resignedAt = t
+            return
+        }
+        let inactiveFor = resignedAt.map { t - $0 }
+        resignedAt = nil
+        guard MacAway.probesOnActivation(inactiveFor: inactiveFor, napAllowed: napAllowed(), away: away.isAway)
+        else { return }
+        print("[App] Mac active after \(Int(inactiveFor ?? 0)) s in the background: checking the connection")
+        probe()
     }
 
     /// `event`'s effects: the tune's notification and AppPresence's transition, if any.
@@ -136,6 +194,8 @@ final class MacPresence {
             presence?.didEnterBackground = true
         case .foreground:
             wentAwayAt = nil
+            // the return checked the connection: an activation later counts from now
+            if resignedAt != nil { resignedAt = t }
             posts.post(name: Self.cameBackNotification, object: nil)
             presence?.didEnterBackground = false
         }
