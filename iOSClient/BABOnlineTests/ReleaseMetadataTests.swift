@@ -76,8 +76,9 @@ final class ReleaseMetadataTests: XCTestCase {
     /// at the largest text and Account's close button; build 59 adds Game History in the Account sheet and
     /// a working sign-in after being signed out elsewhere; build 60 page-sizes the profile and Account sheets
     /// on the iPad and opens the mid-game scorecard at the hand in play, and was released 2026-11-30;
-    /// build 61 is 1.2.10, cut from main: the sign-in logo on a cream plaque).
-    static let minimumBuild = 61
+    /// build 61 is 1.2.10, cut from main: the sign-in logo on a cream plaque; build 62 centres the
+    /// sign-in and the splash's hand on the open Duo; build 63 draws the main room header's trophy gold).
+    static let minimumBuild = 63
 
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }
 
@@ -95,7 +96,7 @@ final class ReleaseMetadataTests: XCTestCase {
     /// builds 3 to 6 went to App Store Connect and 1.2.0 (6) was released, so build 7 is 1.2.1.
     func testBuildIsNeverGatedByTheServer() throws {
         let build = try XCTUnwrap(Int(try XCTUnwrap(info("CFBundleVersion") as? String)))
-        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 ships as build 61 or later and builds never go back")
+        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 ships as build 63 or later and builds never go back")
         XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.10", "1.2.9 (60) was released, so build 61 is 1.2.10")
     }
 
