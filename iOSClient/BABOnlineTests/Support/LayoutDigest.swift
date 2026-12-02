@@ -72,6 +72,62 @@ enum LayoutDigest {
 
     /// FNV-1a 64 of every pane's description, and how many layouts it covers.
     static func digest() -> (hash: String, count: Int) {
+        fnv(sizes: sizes, chromes: chromes, describe: describe)
+    }
+
+    // MARK: panes that zoom (Mac PR4)
+
+    /// Panes at least `TableLayout.zoomMinSide` on their short side (an iPad, a large Stage
+    /// Manager window, the Mac's window): a sweep plus the named iPads, both ways.
+    static var zoomedSizes: [CGSize] {
+        var out: [CGSize] = []
+        for w in stride(from: CGFloat(700), through: 1600, by: 61) {
+            for h in stride(from: CGFloat(700), through: 1600, by: 67) {
+                out.append(CGSize(width: w, height: h))
+            }
+        }
+        let named: [(CGFloat, CGFloat)] = [(744, 1133), (820, 1180), (834, 1210), (1032, 1376), (900, 1032), (1180, 768),
+                                           (879, 768), (1428, 1065), (2508, 1388), (2560, 1548)]
+        for (w, h) in named {
+            out.append(CGSize(width: w, height: h))
+            out.append(CGSize(width: h, height: w))
+        }
+        return out.filter { min($0.width, $0.height) >= 700 }
+    }
+
+    /// The chromes a zooming pane gets: the iPad's measured one, with the pill, the tutorial's
+    /// corner button, a disconnect banner taller than the reserve, the iPad's side strip, and the
+    /// Mac's (no corner buttons: they are toolbar items).
+    static var zoomedChromes: [TableChrome] {
+        let ipad = TableInsets(top: 32, left: 0, bottom: 20, right: 0)
+        let corner = CGSize(width: 80, height: 50.5)
+        var out: [TableChrome] = [
+            TableChrome(safeArea: ipad, topBar: 75.5, cornerButton: corner),
+            TableChrome(safeArea: ipad, topBar: 81, cornerButton: corner, bottomBar: 56),
+            TableChrome(safeArea: ipad, topBar: 75.5, cornerButton: corner, tutorialButton: CGSize(width: 50.5, height: 50.5)),
+            TableChrome(safeArea: ipad, topBar: 90, cornerButton: corner, banner: 94),
+            TableChrome(topBar: 75.5),
+            TableChrome(topBar: 109, bottomBar: 56),
+        ]
+        var strip = TableChrome(safeArea: ipad, topBar: 75.5, cornerButton: corner)
+        strip.occlusions = [CGRect(x: -800, y: -800, width: 32, height: 1600)]
+        out.append(strip)
+        return out
+    }
+
+    /// `describe` plus the zoom, the scene and pane sizes and the fans.
+    static func describeZoomed(_ L: TableLayout) -> String {
+        "\(L.zoom)|\(L.size)|\(L.paneSize)|\(L.tutorialBeside)|" + describe(L)
+            + "|\(String(describing: L.fans(spectating: false)?.sorted { "\($0.key)" < "\($1.key)" }))"
+            + "|\(String(describing: L.fans(spectating: true)?.sorted { "\($0.key)" < "\($1.key)" }))"
+    }
+
+    /// FNV-1a 64 of every zooming pane's description (`zoomedSizes` x `zoomedChromes`).
+    static func zoomedDigest() -> (hash: String, count: Int) {
+        fnv(sizes: zoomedSizes, chromes: zoomedChromes, describe: describeZoomed)
+    }
+
+    private static func fnv(sizes: [CGSize], chromes: [TableChrome], describe: (TableLayout) -> String) -> (hash: String, count: Int) {
         var h: UInt64 = 0xcbf29ce484222325
         var n = 0
         for size in sizes {
