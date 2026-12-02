@@ -73,6 +73,11 @@ object BabPalette {
     val CardBackPaper = Color(0xFFFFFDF8)
     val CardDimTint = Color(0xFF999999)
     val CardShadow = Color(0x73000000)
+
+    // Logo plaque
+    val PlaquePaper = Color(0xFFF5EFE0)
+    val PlaqueEdge = Color(0xFFE9DFC9)
+    val PlaqueRule = Color(0xFFC5A04D)
 }
 
 object BabSpace {

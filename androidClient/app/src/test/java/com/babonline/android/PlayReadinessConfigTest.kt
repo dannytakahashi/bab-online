@@ -169,8 +169,13 @@ class PlayReadinessConfigTest {
         assertEquals("#071D15", baseItems["android:statusBarColor"])
         assertEquals("#071D15", baseItems["android:navigationBarColor"])
 
+        // Android 12+ draws its own launch screen first: without this it is white on a light theme
+        val v31Items = styleItems(File(appDir(), "src/main/res/values-v31/themes.xml"))
+        assertEquals(baseItems + ("android:windowSplashScreenBackground" to "#071D15"), v31Items)
+
         val v35Items = styleItems(File(appDir(), "src/main/res/values-v35/themes.xml"))
         assertEquals("#071D15", v35Items["android:windowBackground"])
+        assertEquals("#071D15", v35Items["android:windowSplashScreenBackground"])
         assertNull("statusBarColor is deprecated on API 35+", v35Items["android:statusBarColor"])
         assertNull("navigationBarColor is deprecated on API 35+", v35Items["android:navigationBarColor"])
     }

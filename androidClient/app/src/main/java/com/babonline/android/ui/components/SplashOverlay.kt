@@ -8,18 +8,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import com.babonline.android.model.Card
 import com.babonline.android.model.Rank
 import com.babonline.android.model.Suit
 import com.babonline.android.table.PlayingCardView
 import com.babonline.android.theme.BabMotion
+import com.babonline.android.ui.auth.AuthPageFrame
+import com.babonline.android.ui.auth.AuthPlaque
 import com.babonline.android.ui.auth.AuthVignetteBackground
+import com.babonline.android.ui.auth.LOGO_LABEL
+import com.babonline.android.ui.auth.authPagePadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Animated BAB Online boot splash: radial felt vignette + 4-color Aces fan + logo settle.
+ * Animated BAB Online boot splash: radial felt vignette + 4-color Aces fan + the logo plaque,
+ * which settles where the sign-in shows it (also when already signed in).
  */
 @Composable
 fun BabSplashOverlay(
@@ -53,17 +64,32 @@ fun BabSplashOverlay(
     }
 
     Box(
-        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .alpha(overallAlpha.value),
+            .alpha(overallAlpha.value)
+            // one picture for TalkBack over the whole screen: the cards and what is under it are not read
+            .clearAndSetSemantics {
+                contentDescription = LOGO_LABEL
+                role = Role.Image
+            },
     ) {
         AuthVignetteBackground()
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(220.dp, 140.dp)) {
+        AuthPageFrame { page ->
+            val fanTop = page.top + page.plaqueHeight + FAN_GAP
+            // a short page has less room for the hand
+            val fanScale = ((page.height - fanTop) / FAN_HEIGHT).coerceIn(0f, 1f)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = fanTop.dp)
+                    .graphicsLayer {
+                        scaleX = fanScale
+                        scaleY = fanScale
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                    }
+                    .requiredSize(220.dp, FAN_HEIGHT.dp),
+            ) {
                 aces.forEachIndexed { idx, (card, targetAngle) ->
                     val angle = targetAngle * fanProgress.value
                     val offsetX = ((idx - 1.5f) * 28f * fanProgress.value).dp
@@ -78,14 +104,26 @@ fun BabSplashOverlay(
                     )
                 }
             }
-            BundledAssetImage(
-                assetPath = "images/logo.png",
-                contentDescription = "BAB Online",
+            // laid out as the sign-in's, so the hand-off moves nothing; the fading layer is
+            // the whole page's, as the plaque's own would cut off its shadow
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(240.dp)
-                    .aspectRatio(723f / 337f)
-                    .alpha(logoAlpha.value),
-            )
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = logoAlpha.value }
+                    .authPagePadding(page),
+            ) {
+                AuthPlaque(
+                    page,
+                    Modifier.graphicsLayer {
+                        scaleX = 0.94f + 0.06f * logoAlpha.value
+                        scaleY = scaleX
+                    },
+                )
+            }
         }
     }
 }
+
+private const val FAN_HEIGHT = 140f
+private const val FAN_GAP = 20f
