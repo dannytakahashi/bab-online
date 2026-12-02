@@ -14,12 +14,14 @@ struct AccountSettingsView: View {
     @EnvironmentObject var safetyState: SafetyState
     @EnvironmentObject var socketService: SocketService
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var sounds = SoundPlayer.shared
     @ObservedObject private var haptics = HapticSettings.shared
 
     /// Opens the admin panel once this sheet has closed (MainRoomView); the Admin entry shows
     /// only while `authState.isAdmin` and this is set.
     var openAdmin: (() -> Void)?
+    /// The Mac's Settings window's Account tab (Views/Settings): no close button and no Sound
+    /// section (Settings has a Sound tab); the rest is this sheet's.
+    var inSettingsWindow = false
 
     @State private var showDeleteConfirm = false
     @State private var deletePassword = ""
@@ -49,7 +51,7 @@ struct AccountSettingsView: View {
                 OwnProfileSections(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker, signOut: signOut)
                 historySection
                 if authState.isAdmin, openAdmin != nil { adminSection }
-                soundSection
+                if !inSettingsWindow { soundSection }
                 passwordSection
                 blockedUsersSection
                 legalSection
@@ -68,7 +70,9 @@ struct AccountSettingsView: View {
                 // the profile sheets' close button: on the closed Duo iOS 27 minimizes this
                 // sheet's navigation bar while the list is scrolled, which took a text Done with
                 // it; this one sits in the vertical bar there and stays in reach
-                ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "account.close") { dismiss() } }
+                if !inSettingsWindow {
+                    ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "account.close") { dismiss() } }
+                }
             }
             .onChange(of: authState.deleteAccountError) { _, newValue in
                 if newValue != nil {
@@ -169,35 +173,7 @@ struct AccountSettingsView: View {
     /// haptic on my turn (TurnHaptic; player request, owner 2026-11-26).
     private var soundSection: some View {
         Section {
-            Toggle("Sound", isOn: $sounds.isEnabled)
-                .foregroundColor(Theme.textPrimary)
-                .tint(Theme.primary)
-                .accessibilityIdentifier("settings.sound")
-            if sounds.isEnabled {
-                HStack(spacing: Theme.Space.s3) {
-                    Image(systemName: "speaker.fill")
-                        .foregroundColor(Theme.textDim)
-                        .accessibilityHidden(true)
-                    Slider(value: $sounds.volume, in: SoundPlayer.volumeRange)
-                        .tint(Theme.primary)
-                        .accessibilityLabel("Sound volume")
-                        .accessibilityIdentifier("settings.soundVolume")
-                    Image(systemName: "speaker.wave.3.fill")
-                        .foregroundColor(Theme.textDim)
-                        .accessibilityHidden(true)
-                }
-                #if DEBUG
-                .background {
-                    // UI tests: the stored volume itself (the slider's own value is its position)
-                    if UIFixture.isActive {
-                        Color.clear.frame(width: 1, height: 1)
-                            .accessibilityElement()
-                            .accessibilityIdentifier("settings.soundVolume.stored")
-                            .accessibilityValue(String(format: "%.2f", sounds.volume))
-                    }
-                }
-                #endif
-            }
+            SoundVolumeRows()
             if offersVibrate {
                 Toggle("Vibrate on my turn", isOn: $haptics.vibratesOnTurn)
                     .foregroundColor(Theme.textPrimary)
@@ -414,6 +390,44 @@ struct AccountSettingsView: View {
         // Fallback so the button doesn't spin forever if no response arrives
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             isDeleting = false
+        }
+    }
+}
+
+/// The Sound switch and, while on, the volume slider (0 to 1, SoundPlayer): the Account sheet's
+/// Sound section and the Mac's Settings > Sound.
+struct SoundVolumeRows: View {
+    @ObservedObject private var sounds = SoundPlayer.shared
+
+    var body: some View {
+        Toggle("Sound", isOn: $sounds.isEnabled)
+            .foregroundColor(Theme.textPrimary)
+            .tint(Theme.primary)
+            .accessibilityIdentifier("settings.sound")
+        if sounds.isEnabled {
+            HStack(spacing: Theme.Space.s3) {
+                Image(systemName: "speaker.fill")
+                    .foregroundColor(Theme.textDim)
+                    .accessibilityHidden(true)
+                Slider(value: $sounds.volume, in: SoundPlayer.volumeRange)
+                    .tint(Theme.primary)
+                    .accessibilityLabel("Sound volume")
+                    .accessibilityIdentifier("settings.soundVolume")
+                Image(systemName: "speaker.wave.3.fill")
+                    .foregroundColor(Theme.textDim)
+                    .accessibilityHidden(true)
+            }
+            #if DEBUG
+            .background {
+                // UI tests: the stored volume itself (the slider's own value is its position)
+                if UIFixture.isActive {
+                    Color.clear.frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("settings.soundVolume.stored")
+                        .accessibilityValue(String(format: "%.2f", sounds.volume))
+                }
+            }
+            #endif
         }
     }
 }

@@ -307,8 +307,12 @@ final class MacPresenceTests: XCTestCase {
     // MARK: the names shared code listens to
 
     func testTheSharedNamesAreTheMacs() {
-        XCTAssertEqual(AppPresence.resignActiveNotifications, [MacPresence.wentAwayNotification])
-        XCTAssertEqual(AppPresence.becomeActiveNotification, MacPresence.cameBackNotification)
+        // Mac PR4: the tune also stops while the app is not active when Settings > Sound keeps
+        // the sounds to the active app, and resumes on soundsResumed, which the Mac's return
+        // posts with cameBack (MacSettingsWindowTests.testTheTuneStopsAndResumesWithTheAppOnlyWhenSoundsAreKeptToIt)
+        XCTAssertEqual(AppPresence.resignActiveNotifications,
+                       [MacPresence.wentAwayNotification, MacPresence.soundsPausedNotification])
+        XCTAssertEqual(AppPresence.becomeActiveNotification, MacPresence.soundsResumedNotification)
         XCTAssertEqual(AppPresence.willTerminateNotification, NSApplication.willTerminateNotification)
         XCTAssertTrue(AppPresence.coverNotifications.isEmpty, "no app-switcher snapshot to cover the reset link from")
     }
