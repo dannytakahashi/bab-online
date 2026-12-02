@@ -17,9 +17,11 @@ set -uo pipefail
 export GIT_TERMINAL_PROMPT=0
 
 # Everything the build reads: the Kotlin tests read contract/ (schema, rules,
-# fixtures) and the web's sign-in phrases. The workflow and this script count too
+# fixtures) and the web's sign-in phrases, plaque and tokens. The workflow and this script count too
 paths=(androidClient contract .github/workflows/ci.yml scripts/ci-android-gate.sh scripts/ci-android-build.sh
-    scripts/ci-android-robolectric.sh client/src/ui/screens/SignIn.js)
+    scripts/ci-android-robolectric.sh client/src/ui/screens/SignIn.js
+    client/src/ui/screens/splashFit.js client/styles/screens.css client/tokens/tokens.json
+    client/assets/logo-letters.svg client/assets/logo-jokers.png)
 
 answer() {
     echo "android gate: run=$1 ($2)"

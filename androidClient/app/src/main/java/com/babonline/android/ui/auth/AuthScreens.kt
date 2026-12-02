@@ -3,8 +3,6 @@ package com.babonline.android.ui.auth
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,19 +21,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,10 +39,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.store.AuthUiState
-import com.babonline.android.theme.BabMotion
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
-import com.babonline.android.ui.components.BundledAssetImage
 
 internal val SPLASH_PHRASES = listOf(
     "he sends a boy!",
@@ -89,6 +80,35 @@ fun AuthVignetteBackground(modifier: Modifier = Modifier) {
     }
 }
 
+/** The page the two screens share: the felt, the plaque and the card, scrolling when they do not fit. */
+@Composable
+private fun AuthPage(phrase: String?, card: @Composable () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        AuthVignetteBackground()
+        AuthPageFrame { page ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .authPagePadding(page),
+            ) {
+                AuthPlaque(page, phrase = phrase)
+                Spacer(Modifier.height(page.gap.dp))
+                Surface(
+                    color = BabPalette.Surface1.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(BabRadius.lg),
+                    border = BorderStroke(1.dp, BabPalette.LineSubtle),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.widthIn(max = AuthPageLayout.CARD_MAX.dp).fillMaxWidth(),
+                    content = card,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun SignInScreen(
     auth: AuthUiState,
@@ -101,144 +121,86 @@ fun SignInScreen(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     val phrase = remember { SPLASH_PHRASES.random() }
-    var phraseVisible by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-
-    LaunchedEffect(Unit) { phraseVisible = true }
-    val phraseScale by animateFloatAsState(
-        targetValue = if (phraseVisible) 1f else 0.85f,
-        animationSpec = tween(durationMillis = BabMotion.SLOW_MS, easing = BabMotion.EmphasizedEasing),
-        label = "phraseScale",
-    )
 
     val canSubmit = isConnected && !auth.isLoading && username.trim().isNotEmpty() && password.isNotEmpty()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AuthVignetteBackground()
+    AuthPage(phrase) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(24.dp),
         ) {
-            Spacer(Modifier.height(12.dp))
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.widthIn(min = 180.dp, max = 320.dp),
-            ) {
-                BundledAssetImage(
-                    assetPath = "images/logo.png",
-                    contentDescription = "BAB Online",
-                    modifier = Modifier
-                        .fillMaxWidth(0.82f)
-                        .aspectRatio(723f / 337f),
-                )
-                Text(
-                    text = phrase,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontStyle = FontStyle.Italic,
-                    style = TextStyle(
-                        shadow = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(1.5f, 1.5f), blurRadius = 4f),
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 6.dp, y = 4.dp)
-                        .rotate(-14f)
-                        .scale(phraseScale),
-                )
+            if (!isConnected) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.Warning, modifier = Modifier.size(14.dp))
+                    Text("Connecting to server…", color = BabPalette.Warning, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
             }
 
-            Spacer(Modifier.height(28.dp))
+            BabAuthField(
+                label = "Username",
+                value = username,
+                onValueChange = { username = it },
+                autofillType = ContentType.Username,
+                imeAction = ImeAction.Next,
+                onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
+            )
 
-            Surface(
-                color = BabPalette.Surface1.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(BabRadius.lg),
-                border = BorderStroke(1.dp, BabPalette.LineSubtle),
-                shadowElevation = 12.dp,
-                modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth(),
+            BabAuthField(
+                label = "Password",
+                value = password,
+                onValueChange = { password = it },
+                isPassword = true,
+                showPassword = showPassword,
+                onTogglePassword = { showPassword = !showPassword },
+                autofillType = ContentType.Password,
+                imeAction = ImeAction.Go,
+                onImeAction = { if (canSubmit) onSignIn(username, password) },
+            )
+
+            if (!auth.errorMessage.isNullOrBlank()) {
+                Text(auth.errorMessage, color = BabPalette.DangerText, fontSize = 13.sp)
+            }
+
+            Button(
+                enabled = canSubmit,
+                onClick = { onSignIn(username, password) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BabPalette.Primary,
+                    contentColor = BabPalette.TextOnPrimary,
+                    disabledContainerColor = BabPalette.Primary.copy(alpha = 0.55f),
+                    disabledContentColor = BabPalette.TextOnPrimary,
+                ),
+                shape = RoundedCornerShape(BabRadius.md),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.padding(24.dp),
-                ) {
-                    if (!isConnected) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.Warning, modifier = Modifier.size(14.dp))
-                            Text("Connecting to server…", color = BabPalette.Warning, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-
-                    BabAuthField(
-                        label = "Username",
-                        value = username,
-                        onValueChange = { username = it },
-                        autofillType = ContentType.Username,
-                        imeAction = ImeAction.Next,
-                        onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
-                    )
-
-                    BabAuthField(
-                        label = "Password",
-                        value = password,
-                        onValueChange = { password = it },
-                        isPassword = true,
-                        showPassword = showPassword,
-                        onTogglePassword = { showPassword = !showPassword },
-                        autofillType = ContentType.Password,
-                        imeAction = ImeAction.Go,
-                        onImeAction = { if (canSubmit) onSignIn(username, password) },
-                    )
-
-                    if (!auth.errorMessage.isNullOrBlank()) {
-                        Text(auth.errorMessage, color = BabPalette.DangerText, fontSize = 13.sp)
-                    }
-
-                    Button(
-                        enabled = canSubmit,
-                        onClick = { onSignIn(username, password) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BabPalette.Primary,
-                            contentColor = BabPalette.TextOnPrimary,
-                            disabledContainerColor = BabPalette.Primary.copy(alpha = 0.55f),
-                            disabledContentColor = BabPalette.TextOnPrimary,
-                        ),
-                        shape = RoundedCornerShape(BabRadius.md),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        if (auth.isLoading) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(18.dp))
-                        } else {
-                            Text("Sign In", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    ) {
-                        HorizontalDivider(color = BabPalette.LineSubtle, modifier = Modifier.weight(1f))
-                        Text("New user?", color = BabPalette.TextDim, fontSize = 12.sp)
-                        HorizontalDivider(color = BabPalette.LineSubtle, modifier = Modifier.weight(1f))
-                    }
-
-                    OutlinedButton(
-                        onClick = onGoToRegister,
-                        border = BorderStroke(1.dp, BabPalette.LineStrong),
-                        shape = RoundedCornerShape(BabRadius.md),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("Create Account", color = BabPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
-                    }
+                if (auth.isLoading) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(18.dp))
+                } else {
+                    Text("Sign In", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            ) {
+                HorizontalDivider(color = BabPalette.LineSubtle, modifier = Modifier.weight(1f))
+                Text("New user?", color = BabPalette.TextDim, fontSize = 12.sp)
+                HorizontalDivider(color = BabPalette.LineSubtle, modifier = Modifier.weight(1f))
+            }
+
+            OutlinedButton(
+                onClick = onGoToRegister,
+                border = BorderStroke(1.dp, BabPalette.LineStrong),
+                shape = RoundedCornerShape(BabRadius.md),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Create Account", color = BabPalette.TextPrimary, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -268,129 +230,101 @@ fun RegisterScreen(
         trimmedPw.length in 8..100 &&
         password == confirm
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AuthVignetteBackground()
+    AuthPage(phrase = null) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(24.dp),
         ) {
-            BundledAssetImage(
-                assetPath = "images/logo.png",
-                contentDescription = "BAB Online",
-                modifier = Modifier
-                    .widthIn(min = 140.dp, max = 220.dp)
-                    .aspectRatio(723f / 337f),
+            Text("Create Account", style = MaterialTheme.typography.headlineSmall, color = BabPalette.TextPrimary)
+
+            BabAuthField(
+                label = "Username",
+                value = username,
+                onValueChange = { username = it },
+                autofillType = ContentType.NewUsername,
+                imeAction = ImeAction.Next,
+                onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
             )
-            Spacer(Modifier.height(20.dp))
 
-            Surface(
-                color = BabPalette.Surface1.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(BabRadius.lg),
-                border = BorderStroke(1.dp, BabPalette.LineSubtle),
-                shadowElevation = 12.dp,
-                modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth(),
+            BabAuthField(
+                label = "Password",
+                value = password,
+                onValueChange = { password = it },
+                isPassword = true,
+                showPassword = showPassword,
+                onTogglePassword = { showPassword = !showPassword },
+                autofillType = ContentType.NewPassword,
+                imeAction = ImeAction.Next,
+                onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
+            )
+            if (pwTooShort) {
+                Text("Use at least 8 characters.", color = BabPalette.DangerText, fontSize = 12.sp)
+            } else if (pwTooLong) {
+                Text("Password must be 100 characters or fewer.", color = BabPalette.DangerText, fontSize = 12.sp)
+            }
+
+            BabAuthField(
+                label = "Confirm Password",
+                value = confirm,
+                onValueChange = { confirm = it },
+                isPassword = true,
+                showPassword = showPassword,
+                onTogglePassword = { showPassword = !showPassword },
+                autofillType = ContentType.NewPassword,
+                imeAction = ImeAction.Go,
+                onImeAction = { if (canSubmit) onRegister(username, password) },
+            )
+            if (mismatch) {
+                Text("Passwords do not match.", color = BabPalette.DangerText, fontSize = 12.sp)
+            }
+
+            if (!auth.errorMessage.isNullOrBlank()) {
+                Text(auth.errorMessage, color = BabPalette.DangerText, fontSize = 13.sp)
+            }
+
+            Button(
+                enabled = canSubmit,
+                onClick = { onRegister(username, password) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BabPalette.Primary,
+                    contentColor = BabPalette.TextOnPrimary,
+                ),
+                shape = RoundedCornerShape(BabRadius.md),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(24.dp),
-                ) {
-                    Text("Create Account", style = MaterialTheme.typography.headlineSmall, color = BabPalette.TextPrimary)
-
-                    BabAuthField(
-                        label = "Username",
-                        value = username,
-                        onValueChange = { username = it },
-                        autofillType = ContentType.NewUsername,
-                        imeAction = ImeAction.Next,
-                        onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
-                    )
-
-                    BabAuthField(
-                        label = "Password",
-                        value = password,
-                        onValueChange = { password = it },
-                        isPassword = true,
-                        showPassword = showPassword,
-                        onTogglePassword = { showPassword = !showPassword },
-                        autofillType = ContentType.NewPassword,
-                        imeAction = ImeAction.Next,
-                        onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
-                    )
-                    if (pwTooShort) {
-                        Text("Use at least 8 characters.", color = BabPalette.DangerText, fontSize = 12.sp)
-                    } else if (pwTooLong) {
-                        Text("Password must be 100 characters or fewer.", color = BabPalette.DangerText, fontSize = 12.sp)
-                    }
-
-                    BabAuthField(
-                        label = "Confirm Password",
-                        value = confirm,
-                        onValueChange = { confirm = it },
-                        isPassword = true,
-                        showPassword = showPassword,
-                        onTogglePassword = { showPassword = !showPassword },
-                        autofillType = ContentType.NewPassword,
-                        imeAction = ImeAction.Go,
-                        onImeAction = { if (canSubmit) onRegister(username, password) },
-                    )
-                    if (mismatch) {
-                        Text("Passwords do not match.", color = BabPalette.DangerText, fontSize = 12.sp)
-                    }
-
-                    if (!auth.errorMessage.isNullOrBlank()) {
-                        Text(auth.errorMessage, color = BabPalette.DangerText, fontSize = 13.sp)
-                    }
-
-                    Button(
-                        enabled = canSubmit,
-                        onClick = { onRegister(username, password) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BabPalette.Primary,
-                            contentColor = BabPalette.TextOnPrimary,
-                        ),
-                        shape = RoundedCornerShape(BabRadius.md),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        if (auth.isLoading) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(18.dp))
-                        } else {
-                            Text("Register", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "By creating an account you agree to the",
-                            color = BabPalette.TextDim,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = "Terms of Use — zero tolerance for abusive content.",
-                            color = BabPalette.TeamA,
-                            fontSize = 12.sp,
-                            textDecoration = TextDecoration.Underline,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.clickable {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://babonline.io/terms")))
-                                }
-                            },
-                        )
-                    }
-
-                    TextButton(
-                        onClick = onBackToSignIn,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    ) {
-                        Text("Back to Sign In", color = BabPalette.TextSecondary)
-                    }
+                if (auth.isLoading) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = BabPalette.TextOnPrimary, modifier = Modifier.size(18.dp))
+                } else {
+                    Text("Register", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "By creating an account you agree to the",
+                    color = BabPalette.TextDim,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "Terms of Use — zero tolerance for abusive content.",
+                    color = BabPalette.TeamA,
+                    fontSize = 12.sp,
+                    textDecoration = TextDecoration.Underline,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clickable {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://babonline.io/terms")))
+                        }
+                    },
+                )
+            }
+
+            TextButton(
+                onClick = onBackToSignIn,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            ) {
+                Text("Back to Sign In", color = BabPalette.TextSecondary)
             }
         }
     }

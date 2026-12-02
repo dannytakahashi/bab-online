@@ -2,5 +2,6 @@
 <resources>
     <style name="Theme.BABOnline" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#071D15</item>
+        <item name="android:windowSplashScreenBackground">#071D15</item>
     </style>
 </resources>
