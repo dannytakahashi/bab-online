@@ -30,7 +30,7 @@ final class FaultRowsUITests: XCTestCase {
         // the live line (2 s after launch)
         XCTAssertTrue(app.staticTexts["Fault: hal (bid 4, took 2)"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Hand 1 over. ivy and hal were set."].exists)
-        XCTAssertEqual(app.staticTexts.matching(identifier: "logFaultRow").matching(NSPredicate(format: "label BEGINSWITH 'Hand'")).count, 0,
+        XCTAssertEqual(app.staticTexts.matching(identifier: "logFaultRow").matching(Fixture.predicate("label BEGINSWITH 'Hand'")).count, 0,
                        "a plain system line is not a fault row")
         // the reconnect's snapshot (4 s after launch) replays them: still once each
         Thread.sleep(forTimeInterval: 3.5)

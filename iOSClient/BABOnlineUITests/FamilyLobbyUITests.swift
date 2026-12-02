@@ -38,7 +38,7 @@ final class FamilyLobbyUITests: XCTestCase {
 
     /// Scrolls the lobby until `e` can be tapped (7 rows and the Voice section overflow a phone).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<8 where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !(e.exists && e.isHittable) { Fixture.scroll(app, velocity: .slow, toward: e) }
     }
 
     // MARK: - The lobby
@@ -48,15 +48,15 @@ final class FamilyLobbyUITests: XCTestCase {
         let count = any(app, "lobby.count")
         XCTAssertTrue(count.waitForExistence(timeout: 5))
         // the ready count only (owner 2026-11-19: the rows show who is here)
-        XCTAssertEqual(count.label, "2 of 4 ready")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Players '")).firstMatch.exists, "no \"Players 7/8\"")
+        XCTAssertEqual(count.shownText, "2 of 4 ready")
+        XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label BEGINSWITH 'Players '")).firstMatch.exists, "no \"Players 7/8\"")
         XCTAssertTrue(app.staticTexts["Ready 2/4"].exists)
         // every member has a row (not the first 4), with Playing / Sitting out
         for name in ["ivy", "kim", "hal", "jon", "ora", "max", "🤖 Bot"] {
             XCTAssertTrue(app.staticTexts[name].exists, "\(name)'s row")
         }
-        XCTAssertEqual(any(app, "lobby.status.kim").label, "Playing")
-        XCTAssertEqual(any(app, "lobby.status.🤖 Bot").label, "Sitting out")
+        XCTAssertEqual(any(app, "lobby.status.kim").shownText, "Playing")
+        XCTAssertEqual(any(app, "lobby.status.🤖 Bot").shownText, "Sitting out")
         XCTAssertFalse(any(app, "lobby.status.jon").exists, "jon may still take a seat")
         XCTAssertEqual(app.staticTexts.matching(identifier: "lobby.host").count, 1, "one (host)")
         XCTAssertFalse(app.staticTexts["Waiting for player..."].exists, "no empty seats with 7 members")
@@ -67,10 +67,10 @@ final class FamilyLobbyUITests: XCTestCase {
         let hint = any(app, "lobby.voiceHint")
         reveal(app, hint)
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
-        XCTAssertEqual(hint.label, "The first 4 to tap Ready play; everyone else watches and can talk")
+        XCTAssertEqual(hint.shownText, "The first 4 to tap Ready play; everyone else watches and can talk")
         XCTAssertFalse(app.switches["lobby.spectatorsCanTalk"].exists, "no switch")
-        XCTAssertFalse(app.switches.matching(NSPredicate(format: "label CONTAINS 'Spectators can talk'")).firstMatch.exists)
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'can only listen'")).firstMatch.exists)
+        XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label CONTAINS 'can only listen'")).firstMatch.exists)
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("setSpectatorsCanTalk"), Fixture.probe(app, "fixture.sent"))
         keep("family-lobby-voice-line")
         app.terminate()
@@ -84,7 +84,8 @@ final class FamilyLobbyUITests: XCTestCase {
     /// (and a one-line title) with a hidden copy at its full width, and checks that nothing in
     /// the header overlaps or leaves it (LobbyHeaderProbe); the frames are checked here too.
     func testTheHeaderCountIsFullyVisibleWithTheMicAndALongTitle() {
-        for (tag, size) in [("default", nil), ("ax5", "UICTContentSizeCategoryAccessibilityXXXL")] as [(String, String?)] {
+        for (tag, size) in [("default", nil), ("ax5", "UICTContentSizeCategoryAccessibilityXXXL")] as [(String, String?)]
+            where MacUIGuard.runsTextSize(size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) {
             var extra = ["-uiVoice", "YES"]
             if let size { extra += ["-UIPreferredContentSizeCategoryName", size] }
             let app = launch("game-lobby-family", extra: extra, env: ["UI_FIXTURE_LOBBY_NAME": "iosplay1's Game"])
@@ -95,7 +96,7 @@ final class FamilyLobbyUITests: XCTestCase {
 
             let count = any(app, "lobby.count")
             XCTAssertTrue(count.waitForExistence(timeout: 5))
-            XCTAssertEqual(count.label, "2 of 4 ready", "VoiceOver hears the ready count in full")
+            XCTAssertEqual(count.shownText, "2 of 4 ready", "VoiceOver hears the ready count in full")
             let window = app.windows.firstMatch.frame
             XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(count.frame), "\(tag): \(count.frame) leaves \(window)")
             let mic = any(app, "lobby.mic")
@@ -123,7 +124,7 @@ final class FamilyLobbyUITests: XCTestCase {
         let app = launch("game-lobby-family-full", env: ["UI_FIXTURE_LOBBY_NAME": "iosplay1's Game"])
         let check = headerCheck(app)
         XCTAssertTrue(check.hasSuffix(" ok"), check)
-        XCTAssertEqual(any(app, "lobby.count").label, "4 of 4 ready")
+        XCTAssertEqual(any(app, "lobby.count").shownText, "4 of 4 ready")
         app.terminate()
     }
 
@@ -143,18 +144,18 @@ final class FamilyLobbyUITests: XCTestCase {
         let hint = any(app, "lobby.voiceHint")
         reveal(app, hint)
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
-        XCTAssertTrue(hint.label.hasSuffix("watches and can talk"), hint.label)
+        XCTAssertTrue(hint.shownText.hasSuffix("watches and can talk"), hint.shownText)
         XCTAssertFalse(any(app, "lobby.spectatorsCanTalk.readOnly").exists, "no On / Off line")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Spectators can talk'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label BEGINSWITH 'Spectators can talk'")).firstMatch.exists)
         app.terminate()
     }
 
     func testTheTableFilledWithoutMe() {
         let app = launch("game-lobby-family-full")
-        XCTAssertEqual(any(app, "lobby.count").label, "4 of 4 ready")
-        XCTAssertEqual(any(app, "lobby.status.ivy").label, "Will watch")
-        XCTAssertEqual(any(app, "lobby.status.max").label, "Will watch")
-        XCTAssertEqual(any(app, "lobby.status.ora").label, "Playing")
+        XCTAssertEqual(any(app, "lobby.count").shownText, "4 of 4 ready")
+        XCTAssertEqual(any(app, "lobby.status.ivy").shownText, "Will watch")
+        XCTAssertEqual(any(app, "lobby.status.max").shownText, "Will watch")
+        XCTAssertEqual(any(app, "lobby.status.ora").shownText, "Playing")
         let ready = app.buttons["Table full \u{2014} you'll watch"]
         reveal(app, ready)
         XCTAssertTrue(ready.waitForExistence(timeout: 5))
@@ -168,12 +169,12 @@ final class FamilyLobbyUITests: XCTestCase {
         let app = launch("main-room-family")
         let six = any(app, "lobbyCard.l1")
         XCTAssertTrue(six.waitForExistence(timeout: 5))
-        XCTAssertTrue(six.label.contains("6/8 players"), six.label)
-        XCTAssertTrue(any(app, "lobbyCard.l2").label.contains("8/8 players"))
+        XCTAssertTrue(six.shownText.contains("6/8 players"), six.shownText)
+        XCTAssertTrue(any(app, "lobbyCard.l2").shownText.contains("8/8 players"))
         // the full 8/8 still holds my seat as member 7: Rejoin; the capacity-4 one is Full
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.rejoin").count, 1)
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.join").count, 1)
-        XCTAssertTrue(any(app, "lobbyCard.l3").label.contains("4/4 players"))
+        XCTAssertTrue(any(app, "lobbyCard.l3").shownText.contains("4/4 players"))
         XCTAssertTrue(app.staticTexts["Full"].exists)
         keep("family-main-room")
         app.terminate()
@@ -194,17 +195,17 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isHittable)
         keep("spectator-voice-muted")
         mic.press(forDuration: 1.0)
-        XCTAssertTrue(app.navigationBars["Voice Chat"].waitForExistence(timeout: 5), "the long press opens the panel")
+        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForExistence(timeout: 5), "the long press opens the panel")
         XCTAssertFalse(any(app, "voice.panel.listenOnly").exists)
-        XCTAssertTrue(any(app, "voice.panel.note").label.hasPrefix("Muted"), any(app, "voice.panel.note").label)
+        XCTAssertTrue(any(app, "voice.panel.note").shownText.hasPrefix("Muted"), any(app, "voice.panel.note").shownText)
         XCTAssertTrue(app.staticTexts["Watching"].exists || app.staticTexts["WATCHING"].exists, "the watchers' section")
         XCTAssertTrue(app.staticTexts["(watching)"].exists)
         XCTAssertTrue(app.staticTexts["lou"].exists)
         XCTAssertTrue(app.staticTexts["ivy"].exists)
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists, "no in-game switch")
         keep("spectator-voice-panel")
-        app.navigationBars["Voice Chat"].buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars["Voice Chat"].waitForNonExistence(timeout: 5))
+        Fixture.sheet(app, "Voice Chat").buttons["Done"].tap()
+        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForNonExistence(timeout: 5))
         app.buttons["Unmute microphone"].tap()
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         app.terminate()
@@ -220,9 +221,9 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isEnabled)
         keep("spectator-voice-denied")
         mic.press(forDuration: 1.0)
-        XCTAssertTrue(app.navigationBars["Voice Chat"].waitForExistence(timeout: 5))
-        XCTAssertEqual(any(app, "voice.panel.listenOnly").label, "listening only (no mic access)")
-        XCTAssertTrue(any(app, "voice.panel.note").label.contains("allow the microphone"), any(app, "voice.panel.note").label)
+        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForExistence(timeout: 5))
+        XCTAssertEqual(any(app, "voice.panel.listenOnly").shownText, "listening only (no mic access)")
+        XCTAssertTrue(any(app, "voice.panel.note").shownText.contains("allow the microphone"), any(app, "voice.panel.note").shownText)
         app.terminate()
     }
 
@@ -233,7 +234,7 @@ final class FamilyLobbyUITests: XCTestCase {
         let app = launch("spectator-mid-hand", extra: ["-uiSpectatorVoice", "muted", "-uiVoice", "YES"])
         let mic = app.buttons["Unmute microphone"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Unmute microphone'")).count, 1,
+        XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == 'Unmute microphone'")).count, 1,
                        "no seat-row button in the watched seat's row")
         XCTAssertFalse(app.buttons["Mute microphone"].exists)
         XCTAssertGreaterThanOrEqual(mic.frame.width, 44 - 0.5, "\(mic.frame)")
@@ -252,12 +253,12 @@ final class FamilyLobbyUITests: XCTestCase {
     /// The voice panel: no "Spectators can talk" switch; my own row starts muted, with its note.
     func testThePanelStartsMutedWithNoSwitch() {
         let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES"])
-        XCTAssertTrue(app.navigationBars["Voice Chat"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists)
-        XCTAssertFalse(app.switches.matching(NSPredicate(format: "label CONTAINS 'Spectators can talk'")).firstMatch.exists)
+        XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
         let me = app.buttons["Unmute microphone"]
         XCTAssertTrue(me.waitForExistence(timeout: 5), "my row starts muted")
-        XCTAssertTrue(any(app, "voice.panel.note").label.hasPrefix("Muted"))
+        XCTAssertTrue(any(app, "voice.panel.note").shownText.hasPrefix("Muted"))
         me.tap()
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         XCTAssertFalse(any(app, "voice.panel.note").exists, "no muted note once unmuted")

@@ -8,7 +8,9 @@ import XCTest
 /// pose are the layouts to look at; screenshots are kept as attachments).
 final class BadgesUITests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require()
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        try MacUIGuard.require(self, .textSize, for: ["testMyBadgesAtTheLargestTextSize",
+                                                      "testManyBadgesAtTheLargestTextSize"])
     }
 
     override func setUp() {
@@ -33,16 +35,16 @@ final class BadgesUITests: XCTestCase {
     private func openAccount(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let gear = app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch
+        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5), "the Account sheet")
+        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5), "the Account sheet")
         return app
     }
 
     /// Brings `e` on screen by swiping the sheet up.
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, swipes: Int = 8) {
-        for _ in 0..<swipes where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<swipes where !(e.exists && e.isHittable) { Fixture.scroll(app, velocity: .slow, toward: e) }
     }
 
     /// Brings all of `e` on screen: hittable is not enough, a ~136 pt tile can stand half below
@@ -53,7 +55,7 @@ final class BadgesUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         for _ in 0..<8 where e.exists && e.frame.maxY > window.maxY - 1 {
             let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)))
+            Fixture.dragScroll(Fixture.scrollView(app, holding: e), from: start, to: start.withOffset(CGVector(dx: 0, dy: -120)))
         }
     }
 
@@ -73,11 +75,11 @@ final class BadgesUITests: XCTestCase {
         let felted = element(app, "profile.badge.felted")
         reveal(app, felted)
         XCTAssertTrue(felted.waitForExistence(timeout: 5), "my first badge")
-        XCTAssertEqual(felted.label, "Felted, Ended a game with a negative score.")
-        XCTAssertEqual(element(app, "profile.badge.hammer-time").label, "Hammer Time, Held the HI joker 5 times in a game.")
+        XCTAssertEqual(felted.shownText, "Felted, Ended a game with a negative score.")
+        XCTAssertEqual(element(app, "profile.badge.hammer-time").shownText, "Hammer Time, Held the HI joker 5 times in a game.")
         XCTAssertTrue(element(app, "profile.badge.century").exists)
         XCTAssertTrue(app.staticTexts["Badges"].exists, "the heading")
-        if stats.exists, !stats.frame.isEmpty {
+        if stats.exists, stats.hasLaidOutFrame {
             XCTAssertGreaterThan(felted.frame.minY, stats.frame.maxY - 1, "below the statistics")
         }
         for id in ["felted", "hammer-time", "century"] {
@@ -97,14 +99,14 @@ final class BadgesUITests: XCTestCase {
         let empty = element(app, "profile.badgesEmpty")
         reveal(app, empty)
         XCTAssertTrue(empty.waitForExistence(timeout: 6))
-        XCTAssertEqual(empty.label, "No badges yet.")
+        XCTAssertEqual(empty.shownText, "No badges yet.")
         app.terminate()
 
         app = openAccount(["-uiBadges", "unknown"])
         let unknown = element(app, "profile.badge.brand-new-badge")
         reveal(app, unknown)
         XCTAssertTrue(unknown.waitForExistence(timeout: 6))
-        XCTAssertEqual(unknown.label, "Brand New, A badge this build has no art for.")
+        XCTAssertEqual(unknown.shownText, "Brand New, A badge this build has no art for.")
         XCTAssertFalse(app.staticTexts["Dropped"].exists)
         shot("badges-unknown")
         app.terminate()
@@ -126,7 +128,7 @@ final class BadgesUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         for _ in 0..<8 where hammer.frame.maxY > window.maxY - 20 {
             let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)))
+            Fixture.dragScroll(Fixture.scrollView(app, holding: hammer), from: start, to: start.withOffset(CGVector(dx: 0, dy: -160)))
         }
         assertOnScreen(app, hammer, "hammer-time")
         shot("badges-account-ax5")
@@ -138,10 +140,10 @@ final class BadgesUITests: XCTestCase {
     func testAnotherPlayersBadges() {
         let app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let online = app.buttons.matching(NSPredicate(format: "label == %@", "7 online")).firstMatch
+        let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.sheet(app, "Players").waitForExistence(timeout: 5))
         var row = element(app, "online.kim")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         row.tap()
@@ -149,7 +151,7 @@ final class BadgesUITests: XCTestCase {
         let chemistry = element(app, "profile.badge.chemistry")
         reveal(app, chemistry)
         XCTAssertTrue(chemistry.waitForExistence(timeout: 5))
-        XCTAssertEqual(chemistry.label, "Chemistry, Played 20 games with the same partner.")
+        XCTAssertEqual(chemistry.shownText, "Chemistry, Played 20 games with the same partner.")
         XCTAssertTrue(element(app, "profile.badge.five-hundred").exists)
         revealWhole(app, chemistry)
         assertOnScreen(app, chemistry, "chemistry")
@@ -181,12 +183,12 @@ final class BadgesUITests: XCTestCase {
         let app = gameEnd(["-uiBadgesAwarded", "YES"])
         let toast = element(app, "badgeToast")
         XCTAssertTrue(toast.waitForExistence(timeout: 8), "the badge toast")
-        XCTAssertEqual(toast.label, "Badges earned: Felted, Hurt People Mode")
+        XCTAssertEqual(toast.shownText, "Badges earned: Felted, Hurt People Mode")
         assertOnScreen(app, toast, "the toast")
         XCTAssertTrue(element(app, "gameEnd.title").exists, "over the score screen")
         shot("badges-toast-two")
         toast.tap()
-        let next = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@",
+        let next = app.descendants(matching: .any).matching(Fixture.predicate("identifier == %@ AND label == %@",
                                                                        "badgeToast", "Badge earned: Century")).firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 5), "the queued award")
         assertOnScreen(app, next, "the second toast")
@@ -205,7 +207,7 @@ final class BadgesUITests: XCTestCase {
         let app = gameEnd(["-uiBadgesAwarded", "many", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let toast = element(app, "badgeToast")
         XCTAssertTrue(toast.waitForExistence(timeout: 8))
-        XCTAssertEqual(toast.label, "Badges earned: Felted, Hurt People Mode, In the Red, Choke Artist, Exact Tie")
+        XCTAssertEqual(toast.shownText, "Badges earned: Felted, Hurt People Mode, In the Red, Choke Artist, Exact Tie")
         assertOnScreen(app, toast, "the toast")
         shot("badges-toast-many-ax5")
         app.terminate()

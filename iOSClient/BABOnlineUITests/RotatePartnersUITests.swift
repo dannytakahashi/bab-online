@@ -26,7 +26,7 @@ final class RotatePartnersUITests: XCTestCase {
     }
 
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !(e.exists && e.isHittable) { Fixture.scroll(app, velocity: .slow, toward: e, swiping: app) }
     }
 
     private func launchLobby(_ extra: [String]) -> XCUIApplication {
@@ -36,7 +36,7 @@ final class RotatePartnersUITests: XCTestCase {
     }
 
     /// The switch is a SwiftUI Toggle: its value is "0" / "1".
-    private func isOn(_ e: XCUIElement) -> Bool { (e.value as? String) == "1" }
+    private func isOn(_ e: XCUIElement) -> Bool { e.valueText == "1" }
 
     func testTheHostTurnsRotatePartnersOnAndOff() {
         let app = launchLobby([])
@@ -61,7 +61,7 @@ final class RotatePartnersUITests: XCTestCase {
         expectation(for: off, evaluatedWith: nil)
         waitForExpectations(timeout: 5)
         XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("setRotatePartners:false"))
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".*(Team [12]|Your Team|Opponents).*")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label MATCHES %@", ".*(Team [12]|Your Team|Opponents).*")).firstMatch.exists)
         app.terminate()
     }
 
@@ -88,7 +88,7 @@ final class RotatePartnersUITests: XCTestCase {
                 XCTAssertFalse(app.staticTexts["Partners are set for this round. The highest card deals first."].exists, state)
                 let line = app.descendants(matching: .any)["draw.plannedTeams"]
                 XCTAssertTrue(line.waitForExistence(timeout: 5), state)
-                XCTAssertTrue(line.label.hasPrefix("Partners: you and "), line.label)
+                XCTAssertTrue(line.shownText.hasPrefix("Partners: you and "), line.shownText)
                 sleep(2)
                 XCTAssertEqual(Fixture.probe(app, "draw.layoutCheck"), "ok", "\(state) \(extra)")
                 keep("rotate-draw-\(state)\(extra.isEmpty ? "" : "-ax5")")

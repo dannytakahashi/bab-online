@@ -52,7 +52,7 @@ final class TournamentPairingsUITests: XCTestCase {
             let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.9 : 0.1))
             let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.1 : 0.9))
             // slow and held, so no fling carries the row past the cap
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            Fixture.dragScroll(scroll, from: start, to: end, velocity: .slow, hold: 0.3)
         }
         return shown()
     }
@@ -66,11 +66,11 @@ final class TournamentPairingsUITests: XCTestCase {
     }
 
     func testAMemberSeesTheRoundsPairingsAndPartnersSoFar() {
-        for extra in [[], Self.ax5] {
+        for extra in [[], Self.ax5] where MacUIGuard.runsTextSize(extra) {
             let app = open(extra)
             let round = app.descendants(matching: .any)["pairings.round"]
             XCTAssertTrue(round.waitForExistence(timeout: 5), "no pairings \(extra)")
-            XCTAssertEqual(round.label, "Round 3 pairings")
+            XCTAssertEqual(round.shownText, "Round 3 pairings")
             // my table first, my team first, read whole with "and" / "versus"
             let rows = [("pairings.row.0", "You & \(long1) vs \(long2) & kim", "you and \(long1) versus \(long2) and kim"),
                         ("pairings.row.1", "hal & a bot vs jon & ora", "hal and a bot versus jon and ora"),
@@ -78,25 +78,25 @@ final class TournamentPairingsUITests: XCTestCase {
             for (id, _, spoken) in rows {
                 let row = app.descendants(matching: .any)[id]
                 XCTAssertTrue(row.waitForExistence(timeout: 5), id)
-                XCTAssertEqual(row.label, spoken, id)
+                XCTAssertEqual(row.shownText, spoken, id)
                 XCTAssertTrue(reveal(app, row), "\(id) never came into view \(extra): \(row.frame) in \(app.scrollViews.containing(.any, identifier: "pairings").firstMatch.frame)")
                 assertInside(app, row, id)
             }
             if extra.isEmpty { shoot("member") }
             let partners = app.descendants(matching: .any)["pairings.partners"]
             XCTAssertTrue(partners.waitForExistence(timeout: 5))
-            XCTAssertEqual(partners.label, "Partners so far")
+            XCTAssertEqual(partners.shownText, "Partners so far")
             for (n, partner) in [(1, "a bot"), (2, "sat out"), (3, long1)] {
                 let p = app.descendants(matching: .any)["pairings.partner.\(n)"]
                 XCTAssertTrue(p.waitForExistence(timeout: 5), "round \(n)")
-                XCTAssertEqual(p.label, "Round \(n): \(partner)")
+                XCTAssertEqual(p.shownText, "Round \(n): \(partner)")
                 XCTAssertTrue(reveal(app, p), "round \(n) partner never came into view \(extra): \(p.frame)")
                 assertInside(app, p, "round \(n) partner")
             }
             shoot(extra.isEmpty ? "member-partners" : "member-ax5")
             // never a team number
             for word in ["Team 1", "Team 2", "Your Team", "Opponents"] {
-                XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", word)).firstMatch.exists, word)
+                XCTAssertFalse(app.staticTexts.containing(Fixture.predicate("label CONTAINS %@", word)).firstMatch.exists, word)
             }
             app.terminate()
         }
@@ -105,17 +105,17 @@ final class TournamentPairingsUITests: XCTestCase {
     func testASpectatorSeesEveryRound() {
         let app = open(["-uiSpectator", "YES"])
         XCTAssertTrue(app.descendants(matching: .any)["pairings.round"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.descendants(matching: .any)["pairings.round"].label, "Round 3 pairings")
+        XCTAssertEqual(app.descendants(matching: .any)["pairings.round"].shownText, "Round 3 pairings")
         XCTAssertFalse(app.descendants(matching: .any)["pairings.partners"].exists, "no Partners so far for a spectator")
         for n in [2, 1] {
             let h = app.descendants(matching: .any)["pairings.round.\(n)"]
             XCTAssertTrue(h.waitForExistence(timeout: 5), "round \(n)")
-            XCTAssertEqual(h.label, "Round \(n) pairings")
+            XCTAssertEqual(h.shownText, "Round \(n) pairings")
         }
         // plan order, full names (rows numbered across the rounds, latest first)
-        XCTAssertEqual(app.descendants(matching: .any)["pairings.row.0"].label, "\(long2) and kim versus ivy and \(long1)")
-        XCTAssertEqual(app.descendants(matching: .any)["pairings.row.3"].label, "kim and hal versus jon and \(long1)")
-        XCTAssertEqual(app.descendants(matching: .any)["pairings.row.5"].label, "ivy and a bot versus kim and a bot")
+        XCTAssertEqual(app.descendants(matching: .any)["pairings.row.0"].shownText, "\(long2) and kim versus ivy and \(long1)")
+        XCTAssertEqual(app.descendants(matching: .any)["pairings.row.3"].shownText, "kim and hal versus jon and \(long1)")
+        XCTAssertEqual(app.descendants(matching: .any)["pairings.row.5"].shownText, "ivy and a bot versus kim and a bot")
         let last = app.descendants(matching: .any)["pairings.row.7"]
         XCTAssertTrue(reveal(app, last), "the last row never came into view")
         assertInside(app, last, "row 7")
@@ -124,16 +124,16 @@ final class TournamentPairingsUITests: XCTestCase {
     }
 
     func testTheUpdateScreenCoversTheAppWithTheAppStoreButton() {
-        for extra in [[], Self.ax5] {
+        for extra in [[], Self.ax5] where MacUIGuard.runsTextSize(extra) {
             let app = Fixture.launch("update-required", extra: extra)
             let screen = app.descendants(matching: .any)["updateRequired"]
             XCTAssertTrue(screen.waitForExistence(timeout: 20))
-            XCTAssertEqual(app.descendants(matching: .any)["updateRequired.message"].label,
+            XCTAssertEqual(app.descendants(matching: .any)["updateRequired.message"].shownText,
                            "Update required. Please update BAB Online in the App Store. You'll stay signed in.")
             let button = app.buttons["updateRequired.appStore"]
             XCTAssertTrue(button.exists)
-            XCTAssertEqual(button.label, "Open the App Store")
-            if !button.isHittable { app.swipeUp() }
+            XCTAssertEqual(button.shownText, "Open the App Store")
+            if !button.isHittable { Fixture.scroll(app, swiping: app) }
             XCTAssertTrue(button.isHittable, "the App Store button is reachable \(extra)")
             assertInside(app, button, "App Store button")
             shoot(extra.isEmpty ? "update-required" : "update-required-ax5")

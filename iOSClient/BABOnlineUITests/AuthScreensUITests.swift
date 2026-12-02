@@ -5,7 +5,8 @@ import XCTest
 /// `<device>-<name>.png` (the device is `TEST_RUNNER_BAB_DEVICE`, else "device").
 final class AuthScreensUITests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require()
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        try MacUIGuard.require(self, .textSize, for: ["testLargestTextSize"])
     }
 
     override func setUp() {
@@ -21,7 +22,7 @@ final class AuthScreensUITests: XCTestCase {
     }
 
     private func button(_ app: XCUIApplication, _ label: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        app.buttons.matching(Fixture.predicate("label == %@", label)).firstMatch
     }
 
     private func shot(_ name: String) {
@@ -39,7 +40,7 @@ final class AuthScreensUITests: XCTestCase {
 
     /// Scrolls the auth page until `e` is hittable (short screens, large type).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<6 where !e.isHittable { app.windows.firstMatch.swipeUp() }
+        for _ in 0..<6 where !e.isHittable { Fixture.scroll(app, toward: e) }
     }
 
     /// The sign-in has the web's parts, the fields the live tests find by name, and its
@@ -50,14 +51,14 @@ final class AuthScreensUITests: XCTestCase {
         XCTAssertFalse(element(app, "splash").exists, "fixture mode skips the splash")
         let logo = app.images["auth.logo"]
         XCTAssertTrue(logo.exists, "the logo")
-        XCTAssertEqual(logo.label, "BAB Online")
+        XCTAssertEqual(logo.shownText, "BAB Online")
         XCTAssertFalse(app.staticTexts["you should be dealing already!"].exists, "the phrase is decorative")
         let name = app.textFields["Username"], pass = app.secureTextFields["Password"]
         XCTAssertTrue(name.exists)
         XCTAssertTrue(pass.exists)
         // VoiceOver names each field (the identifier alone would let the queries above pass)
-        XCTAssertEqual(name.label, "Username")
-        XCTAssertEqual(pass.label, "Password")
+        XCTAssertEqual(name.shownText, "Username")
+        XCTAssertEqual(pass.shownText, "Password")
         XCTAssertEqual(name.value as? String, "ivy", "the saved username is pre-filled")
         checkPlaque(app, above: name)
         XCTAssertTrue(app.staticTexts["New user?"].exists)
@@ -65,7 +66,7 @@ final class AuthScreensUITests: XCTestCase {
         XCTAssertTrue(signIn.exists)
         XCTAssertFalse(signIn.isEnabled, "no password yet")
         XCTAssertGreaterThanOrEqual(signIn.frame.height, 44)
-        XCTAssertFalse(app.staticTexts["Connecting to server..."].exists)
+        XCTAssertFalse(Fixture.words(app, "Connecting to server...").exists)
         shot("signin")
         pass.tap()
         pass.typeText("12345678")
@@ -76,7 +77,7 @@ final class AuthScreensUITests: XCTestCase {
         // on-screen keyboard, so its return key is typed instead; the iOS 27 runtime still lists
         // that hidden keyboard, below the window (its Next key at y 1087 on a 874 pt iPhone 18
         // Pro), so the key is tapped only when it is on screen
-        let nextKey = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] %@", "next")).firstMatch
+        let nextKey = app.keyboards.buttons.matching(Fixture.predicate("label ==[c] %@", "next")).firstMatch
         if nextKey.waitForExistence(timeout: 2) && nextKey.isHittable { nextKey.tap() } else { name.typeText("\n") }
         XCTAssertTrue((pass.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "Next moves to Password")
 
@@ -97,9 +98,9 @@ final class AuthScreensUITests: XCTestCase {
         XCTAssertTrue(app.textFields["Username"].exists)
         XCTAssertTrue(app.secureTextFields["Password"].exists)
         XCTAssertTrue(app.secureTextFields["Confirm Password"].exists)
-        XCTAssertEqual(app.textFields["Username"].label, "Username")
-        XCTAssertEqual(app.secureTextFields["Password"].label, "Password")
-        XCTAssertEqual(app.secureTextFields["Confirm Password"].label, "Confirm Password")
+        XCTAssertEqual(app.textFields["Username"].shownText, "Username")
+        XCTAssertEqual(app.secureTextFields["Password"].shownText, "Password")
+        XCTAssertEqual(app.secureTextFields["Confirm Password"].shownText, "Confirm Password")
         XCTAssertFalse(button(app, "Register").isEnabled)
         checkPlaque(app, above: app.textFields["Username"])
         shot("register")
@@ -135,11 +136,16 @@ final class AuthScreensUITests: XCTestCase {
     /// Closes the system's AutoFill prompts when they show ("Save Password?" -> Not Now, the
     /// strong-password suggestion -> its own-password choice); does nothing otherwise.
     private func dismissAutoFill(_ app: XCUIApplication, wait: TimeInterval = 0) {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        #if os(macOS)
+        // no SpringBoard on the Mac: a prompt there would be the app's own sheet
+        let roots = [app]
+        #else
+        let roots = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
+        #endif
         let labels = ["Not Now", "Choose My Own Password", "Don’t Use"]
         let deadline = Date().addingTimeInterval(wait)
         repeat {
-            for root in [app, springboard] {
+            for root in roots {
                 for label in labels {
                     let b = root.buttons[label]
                     if b.exists && b.isHittable { b.tap(); return }
@@ -153,7 +159,7 @@ final class AuthScreensUITests: XCTestCase {
     func testConnecting() {
         let app = Fixture.launch("sign-in", extra: ["-uiOffline", "YES"])
         XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Connecting to server..."].exists)
+        XCTAssertTrue(Fixture.words(app, "Connecting to server...").exists)
         let pass = app.secureTextFields["Password"]
         pass.tap()
         pass.typeText("12345678")
@@ -161,7 +167,7 @@ final class AuthScreensUITests: XCTestCase {
         app.terminate()
         let reg = Fixture.launch("register", extra: ["-uiOffline", "YES"])
         XCTAssertTrue(element(reg, "screen.register").waitForExistence(timeout: 20))
-        XCTAssertTrue(reg.staticTexts["Connecting to server..."].exists)
+        XCTAssertTrue(Fixture.words(reg, "Connecting to server...").exists)
     }
 
     /// The largest text size: every field and button can be reached and keeps a 44 pt target.
@@ -222,7 +228,7 @@ final class AuthScreensUITests: XCTestCase {
         let held = Fixture.launch("sign-in", extra: ["-uiSplashFrame", "0.6"])
         let splash = element(held, "splash")
         XCTAssertTrue(splash.waitForExistence(timeout: 10))
-        XCTAssertEqual(splash.label, "BAB Online")
+        XCTAssertEqual(splash.shownText, "BAB Online")
         sleep(2)
         XCTAssertFalse(held.textFields["Username"].exists, "a held frame never hands off")
         XCTAssertFalse(button(held, "Sign In").exists, "nothing under the splash is named")
@@ -246,7 +252,8 @@ final class AuthScreensUITests: XCTestCase {
         let logo = signIn.images["auth.logo"]
         XCTAssertTrue(logo.waitForExistence(timeout: 5))
         sleep(1)
-        let target = logo.frame
+        // in the window's points, as the splash.logo probe
+        let target = logo.windowFrame
         signIn.terminate()
         for (t, extra) in [(1.32, []), (0.9, ["-uiReduceMotion", "YES"])] as [(Double, [String])] {
             let held = Fixture.launch("sign-in", extra: ["-uiPhrase", "13", "-uiSplashFrame", "\(t)"] + extra)
@@ -289,7 +296,7 @@ final class AuthScreensUITests: XCTestCase {
         let parts = Fixture.probe(held, "splash.logo").split(separator: " ").compactMap { Double($0) }
         XCTAssertEqual(parts.count, 4, "splash.logo probe")
         guard parts.count == 4 else { return }
-        XCTAssertEqual(parts[0] + parts[2] / 2, held.windows.firstMatch.frame.midX, accuracy: 1,
+        XCTAssertEqual(parts[0] + parts[2] / 2, held.windows.firstMatch.windowFrame.midX, accuracy: 1,
                        "the splash's logo on the window's centre")
         let hand = Fixture.probe(held, "splash.hand").split(separator: " ").compactMap { Double($0) }
         XCTAssertEqual(hand.count, 1, "splash.hand probe")

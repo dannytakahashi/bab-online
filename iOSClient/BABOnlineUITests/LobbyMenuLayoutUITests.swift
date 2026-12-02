@@ -15,7 +15,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` (+ `TEST_RUNNER_BAB_DEVICE=<tag>`) saves PNGs.
 final class LobbyMenuLayoutUITests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require()
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        try MacUIGuard.require(self, .textSize, for: ["testTheSlotAtLargeTextSizes",
+                                                      "testTheHostsWordsAtAccessibilitySizes",
+                                                      "testTheMainRoomHeaderAtAX5"])
     }
 
     override func setUp() {
@@ -77,7 +80,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
 
     /// The fallback "…" menu (only where a header row cannot fit the host's two icons).
     private var more: (XCUIApplication) -> XCUIElement {
-        { $0.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "tournament.more", "More")).firstMatch }
+        { $0.buttons.matching(Fixture.predicate("identifier == %@ OR label == %@", "tournament.more", "More")).firstMatch }
     }
 
     // MARK: - The slot
@@ -89,31 +92,31 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         var app = lobby("tournament-rounds")
         let slot = element(app, "tournament.ready")
         XCTAssertTrue(slot.waitForExistence(timeout: 5))
-        XCTAssertEqual(slot.label, "Ready")
+        XCTAssertEqual(slot.shownText, "Ready")
         XCTAssertFalse(element(app, "tournament.begin").exists, "one action at a time")
         XCTAssertTrue(endButton(app).exists && leaveButton(app).exists, "the host's two icons")
         XCTAssertFalse(more(app).exists, "no menu")
         assertOnScreen(app, slot, "Ready")
         shot("lobby-host")
         slot.tap()
-        waitFor("Unready after Ready") { element(app, "tournament.ready").label == "Unready" }
-        XCTAssertEqual(element(app, "tournament.slotCaption").label, "Waiting for 1 player to ready up, then you can begin")
+        waitFor("Unready after Ready") { element(app, "tournament.ready").shownText == "Unready" }
+        XCTAssertEqual(element(app, "tournament.slotCaption").shownText, "Waiting for 1 player to ready up, then you can begin")
         XCTAssertEqual(sent(app), "tournamentReady")
         shot("lobby-host-ready")
         element(app, "tournament.ready").tap()
-        waitFor("Ready again") { element(app, "tournament.ready").label == "Ready" }
+        waitFor("Ready again") { element(app, "tournament.ready").shownText == "Ready" }
         XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready")
         app.terminate()
 
         app = lobby("tournament-rounds", ["-uiAllReady", "YES"])
         let begin = element(app, "tournament.begin")
         XCTAssertTrue(begin.waitForExistence(timeout: 5))
-        XCTAssertEqual(begin.label, "Begin Tournament")
+        XCTAssertEqual(begin.shownText, "Begin Tournament")
         // the host takes it back with the check on their own row (owner 2026-11-28): nothing under Begin
         XCTAssertFalse(element(app, "tournament.readyToggle").exists, "no text toggle under Begin")
         XCTAssertFalse(app.buttons["Mark me not ready"].exists, "no text toggle under Begin")
         let mine = element(app, "tournament.myReady")
-        XCTAssertEqual(mine.label, "Ready")
+        XCTAssertEqual(mine.shownText, "Ready")
         XCTAssertTrue(mine.elementType == .button, "my check is a button")
         XCTAssertFalse(element(app, "tournament.ready").exists)
         shot("lobby-host-canbegin")
@@ -121,8 +124,8 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         waitFor("beginTournament sent") { sent(app) == "beginTournament" }
         mine.tap()
         waitFor("Unready from my check") { sent(app) == "beginTournament|tournamentUnready" }
-        waitFor("back to the Ready slot") { element(app, "tournament.ready").label == "Ready" }
-        XCTAssertEqual(mine.label, "Not ready")
+        waitFor("back to the Ready slot") { element(app, "tournament.ready").shownText == "Ready" }
+        XCTAssertEqual(mine.shownText, "Not ready")
         app.terminate()
     }
 
@@ -156,13 +159,13 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// Ready, Begin Tournament, Unready and Ready again, at the default size and AX5; my own check
     /// in the player list is the button for my flag (the host's unready: Begin goes back to Ready).
     func testTheBottomButtonStaysPut() {
-        for (tag, size) in [("default", [String]()), ("ax5", Self.ax5)] {
+        for (tag, size) in [("default", [String]()), ("ax5", Self.ax5)] where MacUIGuard.runsTextSize(size) {
             // the host, everyone else ready: Ready -> Begin Tournament -> (my check) Ready -> (my check) Begin
             var app = lobby("tournament-rounds", size + ["-uiAllReady", "YES", "-uiMeReady", "NO"])
             let ready = element(app, "tournament.ready"), begin = element(app, "tournament.begin")
             let mine = element(app, "tournament.myReady")
             XCTAssertTrue(ready.waitForExistence(timeout: 5), "\(tag) host: Ready")
-            XCTAssertEqual(ready.label, "Ready")
+            XCTAssertEqual(ready.shownText, "Ready")
             let anchor = settledFrame(ready)
             assertOnScreen(app, ready, "\(tag) host Ready")
             assertNothingBelow(app, anchor, "\(tag) host Ready")
@@ -171,14 +174,14 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             XCTAssertEqual(settledFrame(begin), anchor, "\(tag) host: Begin Tournament where Ready was")
             assertNothingBelow(app, anchor, "\(tag) host Begin")
             XCTAssertTrue(mine.waitForExistence(timeout: 5), "\(tag) host: my check")
-            XCTAssertEqual(mine.label, "Ready", "\(tag) host: my check reads ready")
+            XCTAssertEqual(mine.shownText, "Ready", "\(tag) host: my check reads ready")
             XCTAssertGreaterThanOrEqual(mine.frame.width, 43.5, "\(tag): a 44 pt target")
             XCTAssertGreaterThanOrEqual(mine.frame.height, 43.5, "\(tag): a 44 pt target")
             mine.tap()
-            waitFor("\(tag) host: Ready again after my check") { ready.exists && ready.label == "Ready" }
+            waitFor("\(tag) host: Ready again after my check") { ready.exists && ready.shownText == "Ready" }
             XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready")
             XCTAssertFalse(begin.exists, "\(tag) host: no Begin once unready")
-            XCTAssertEqual(mine.label, "Not ready")
+            XCTAssertEqual(mine.shownText, "Not ready")
             XCTAssertEqual(settledFrame(ready), anchor, "\(tag) host: Ready where Begin was")
             mine.tap()
             waitFor("\(tag) host: Begin from my check") { begin.exists }
@@ -190,16 +193,16 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             app = lobby("tournament-lobby", size)
             let mReady = element(app, "tournament.ready"), mMine = element(app, "tournament.myReady")
             XCTAssertTrue(mReady.waitForExistence(timeout: 5), "\(tag) member: Ready")
-            XCTAssertEqual(mReady.label, "Ready")
+            XCTAssertEqual(mReady.shownText, "Ready")
             let mAnchor = settledFrame(mReady)
             mReady.tap()
-            waitFor("\(tag) member: Unready") { mReady.label == "Unready" }
+            waitFor("\(tag) member: Unready") { mReady.shownText == "Unready" }
             XCTAssertEqual(settledFrame(mReady), mAnchor, "\(tag) member: Unready where Ready was")
             XCTAssertTrue(element(app, "tournament.slotCaption").exists, "\(tag) member: the caption")
             assertNothingBelow(app, mAnchor, "\(tag) member Unready")
-            XCTAssertEqual(mMine.label, "Ready")
+            XCTAssertEqual(mMine.shownText, "Ready")
             mMine.tap()
-            waitFor("\(tag) member: Ready after my check") { mReady.label == "Ready" }
+            waitFor("\(tag) member: Ready after my check") { mReady.shownText == "Ready" }
             XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready")
             XCTAssertEqual(settledFrame(mReady), mAnchor, "\(tag) member: Ready again in the same place")
             app.terminate()
@@ -209,15 +212,15 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// Member, lobby phase: no picker, the count in the round line; Ready -> Unready, waiting.
     func testAMembersSlot() {
         let app = lobby("tournament-lobby")
-        XCTAssertFalse(app.segmentedControls["tournament.rounds"].exists, "only the host picks")
-        XCTAssertEqual(element(app, "tournament.roundLine").label, "Waiting to start · 4 rounds")
+        XCTAssertFalse(app.segmentedPickers["tournament.rounds"].exists, "only the host picks")
+        XCTAssertEqual(element(app, "tournament.roundLine").shownText, "Waiting to start · 4 rounds")
         let slot = element(app, "tournament.ready")
-        XCTAssertEqual(slot.label, "Ready")
+        XCTAssertEqual(slot.shownText, "Ready")
         XCTAssertFalse(element(app, "tournament.begin").exists)
         shot("lobby-member")
         slot.tap()
-        waitFor("Unready") { element(app, "tournament.ready").label == "Unready" }
-        XCTAssertTrue(element(app, "tournament.slotCaption").label.hasPrefix("Waiting for"))
+        waitFor("Unready") { element(app, "tournament.ready").shownText == "Unready" }
+        XCTAssertTrue(element(app, "tournament.slotCaption").shownText.hasPrefix("Waiting for"))
         shot("lobby-member-ready")
         app.terminate()
     }
@@ -228,21 +231,21 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         var app = lobby("tournament-between", ["-uiHost", "ivy", "-uiAllReady", "YES"])
         let begin = element(app, "tournament.begin")
         XCTAssertTrue(begin.waitForExistence(timeout: 5))
-        XCTAssertEqual(begin.label, "Begin Next Round")
-        XCTAssertFalse(app.segmentedControls["tournament.rounds"].exists, "no picker once begun")
+        XCTAssertEqual(begin.shownText, "Begin Next Round")
+        XCTAssertFalse(app.segmentedPickers["tournament.rounds"].exists, "no picker once begun")
         shot("between-host-canbegin")
         begin.tap()
         waitFor("beginNextRound sent") { sent(app) == "beginNextRound" }
         app.terminate()
 
         app = lobby("tournament-between", ["-uiHost", "ivy"])
-        XCTAssertEqual(element(app, "tournament.ready").label, "Unready")
-        XCTAssertTrue(element(app, "tournament.slotCaption").label.hasSuffix("then you can begin"))
+        XCTAssertEqual(element(app, "tournament.ready").shownText, "Unready")
+        XCTAssertTrue(element(app, "tournament.slotCaption").shownText.hasSuffix("then you can begin"))
         shot("between-host")
         app.terminate()
 
         app = lobby("tournament-between")
-        XCTAssertEqual(element(app, "tournament.ready").label, "Unready", "ivy is ready in this fixture")
+        XCTAssertEqual(element(app, "tournament.ready").shownText, "Unready", "ivy is ready in this fixture")
         XCTAssertFalse(element(app, "tournament.begin").exists)
         shot("between-member")
         app.terminate()
@@ -263,7 +266,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// A Leave / End / Stop Watching button (before any alert is up: the alert has a "Leave
     /// Tournament" button too), by its identifier or its VoiceOver label (the vertical bar's item).
     private func entryButton(_ app: XCUIApplication, _ id: String, _ label: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", id, label)).firstMatch
+        app.buttons.matching(Fixture.predicate("identifier == %@ OR label == %@", id, label)).firstMatch
     }
 
     private func leaveButton(_ app: XCUIApplication) -> XCUIElement {
@@ -305,7 +308,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// Brings the entry point into reach (at AX5 the header can sit above a scrolled list).
     private func reach(_ app: XCUIApplication, _ e: XCUIElement) {
         XCTAssertTrue(e.waitForExistence(timeout: 5), "the entry point")
-        for _ in 0..<4 where !e.isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<4 where !e.isHittable { Fixture.scroll(app, up: false, velocity: .slow, toward: e, swiping: app) }
     }
 
     /// The host's two buttons, Leave and End Tournament (owner 2026-11-26: "tournament host should
@@ -321,8 +324,8 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         XCTAssertTrue(leave.isHittable, "Leave is reachable", file: file, line: line)
         XCTAssertTrue(end.isHittable, "End Tournament is reachable", file: file, line: line)
         XCTAssertFalse(more(app).exists, "two icons, no menu", file: file, line: line)
-        XCTAssertEqual(leave.label, "Leave Tournament", "VoiceOver hears the whole choice", file: file, line: line)
-        XCTAssertEqual(end.label, "End Tournament", file: file, line: line)
+        XCTAssertEqual(leave.shownText, "Leave Tournament", "VoiceOver hears the whole choice", file: file, line: line)
+        XCTAssertEqual(end.shownText, "End Tournament", file: file, line: line)
         let l = leave.frame, e = end.frame
         XCTAssertFalse(l.intersects(e.insetBy(dx: 1, dy: 1)), "apart: \(l) \(e)", file: file, line: line)
         let row = abs(l.midY - e.midY) < 2, column = abs(l.midX - e.midX) < 2
@@ -335,18 +338,18 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             // pills 22 pt
             XCTAssertGreaterThan(e.minY - l.maxY, 18, "End in its own pill: \(l) \(e)", file: file, line: line)
         }
-        XCTAssertEqual(app.alerts.count, 0, "nothing asked yet", file: file, line: line)
+        XCTAssertEqual(Fixture.alerts(app).count, 0, "nothing asked yet", file: file, line: line)
         return (leave, end)
     }
 
     /// The alert a choice opens: centred (no popover), its question and the consequence.
     private func openedAlert(_ app: XCUIApplication, _ question: String, _ message: String,
                              file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let alert = app.alerts[question]
+        let alert = Fixture.alert(app, question)
         XCTAssertTrue(alert.waitForExistence(timeout: 4), "the alert \(question)", file: file, line: line)
         XCTAssertTrue(alert.staticTexts[message].exists, "it says what happens: \(message)", file: file, line: line)
         XCTAssertEqual(app.popovers.count, 0, "no popover", file: file, line: line)
-        XCTAssertEqual(app.alerts.count, 1, "one alert", file: file, line: line)
+        XCTAssertEqual(Fixture.alerts(app).count, 1, "one alert", file: file, line: line)
         // never a menu behind it
         XCTAssertFalse(app.buttons["End Tournament…"].exists, "no menu behind the alert", file: file, line: line)
         // UIKit lays the alert out: at AX5 on the closed Duo it is centred in the content beside the
@@ -377,8 +380,8 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         shot("host-icons")
         buttons.end.tap()
         var alert = openedAlert(app, "End tournament?", TournamentCopy.endInTheLobby)
-        XCTAssertEqual(confirm(alert).label, "End Tournament")
-        XCTAssertEqual(keep(alert).label, "Keep Tournament", "never a bare Cancel")
+        XCTAssertEqual(confirm(alert).shownText, "End Tournament")
+        XCTAssertEqual(keep(alert).shownText, "Keep Tournament", "never a bare Cancel")
         XCTAssertEqual(sent(app), "-", "nothing sent before the confirmation")
         shot("alert-host-end")
         keep(alert).tap()
@@ -400,8 +403,8 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let app = lobby("tournament-rounds")
         hostButtons(app).leave.tap()
         var alert = openedAlert(app, "Leave tournament?", TournamentCopy.hostLeavesTheLobby)
-        XCTAssertEqual(confirm(alert).label, "Leave Tournament")
-        XCTAssertEqual(keep(alert).label, "Stay")
+        XCTAssertEqual(confirm(alert).shownText, "Leave Tournament")
+        XCTAssertEqual(keep(alert).shownText, "Stay")
         keep(alert).tap()
         waitGone(alert, "Stay closed the alert")
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
@@ -448,15 +451,15 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let button = leaveButton(app)
         reach(app, button)
         XCTAssertFalse(more(app).exists, "no menu for one choice")
-        XCTAssertEqual(button.label, "Leave Tournament", "VoiceOver hears the whole choice")
+        XCTAssertEqual(button.shownText, "Leave Tournament", "VoiceOver hears the whole choice")
         XCTAssertFalse(endButton(app).exists, "only the host ends it")
         assertHeaderOrder(app, back: button)
         shot("member-button")
         button.tap()
         // between rounds a member who leaves is gone for good, never "a missed round scores..."
         var alert = openedAlert(app, "Leave tournament?", TournamentCopy.noWayBack)
-        XCTAssertEqual(confirm(alert).label, "Leave Tournament")
-        XCTAssertEqual(keep(alert).label, "Stay")
+        XCTAssertEqual(confirm(alert).shownText, "Leave Tournament")
+        XCTAssertEqual(keep(alert).shownText, "Stay")
         shot("alert-member-leave")
         keep(alert).tap()
         waitGone(alert, "Stay closed the alert")
@@ -480,8 +483,8 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         assertHeaderOrder(app, back: button)
         button.tap()
         var alert = openedAlert(app, "Stop watching?", TournamentCopy.stopWatching)
-        XCTAssertEqual(confirm(alert).label, "Stop Watching")
-        XCTAssertEqual(keep(alert).label, "Keep Watching")
+        XCTAssertEqual(confirm(alert).shownText, "Stop Watching")
+        XCTAssertEqual(keep(alert).shownText, "Keep Watching")
         shot("alert-spectator")
         keep(alert).tap()
         waitGone(alert, "Keep Watching closed the alert")
@@ -502,7 +505,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let alert = openedAlert(app, "End tournament?", TournamentCopy.endInTheLobby)
         waitFor("the hand-off took End's alert away", timeout: 6) { !alert.exists }
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(app.alerts.count, 0, "no other alert in its place")
+        XCTAssertEqual(Fixture.alerts(app).count, 0, "no other alert in its place")
         XCTAssertEqual(sent(app), "-", "nothing sent")
         XCTAssertTrue(leaveButton(app).waitForExistence(timeout: 3), "a member now: the Leave button")
         waitFor("no End for a member") { !endButton(app).exists }
@@ -522,12 +525,12 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         var seenGone = false
         let end = Date().addingTimeInterval(6)
         while !alert.staticTexts[TournamentCopy.hostLeavesTheLobby].exists && Date() < end {
-            if app.alerts.count == 0 { seenGone = true }
+            if Fixture.alerts(app).count == 0 { seenGone = true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         XCTAssertTrue(alert.staticTexts[TournamentCopy.hostLeavesTheLobby].exists, "the host's consequence")
         XCTAssertFalse(seenGone, "never closed and opened again")
-        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertEqual(Fixture.alerts(app).count, 1)
         XCTAssertEqual(alert.frame.midX, frame.midX, accuracy: 1, "the same alert, where it was")
         shot("alert-handoff-in-place")
         confirm(alert).tap()
@@ -546,7 +549,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let alert = openedAlert(app, "Leave tournament?", TournamentCopy.noWayBack)
         waitFor("the tournament going took the alert away", timeout: 6) { !alert.exists }
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(app.alerts.count, 0, "no alert with new words in its place")
+        XCTAssertEqual(Fixture.alerts(app).count, 0, "no alert with new words in its place")
         XCTAssertEqual(sent(app), "-", "nothing sent")
         app.terminate()
     }
@@ -585,7 +588,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             ("member-between", [], "tournament-between", "tournament.leave", "Leave tournament?", TournamentCopy.noWayBack, "leave"),
             ("spectator", ["-uiSpectator", "YES"], "tournament-pairings", "tournament.stopWatching", "Stop watching?", TournamentCopy.stopWatching, "stop"),
         ]
-        for (size, args) in [("default", [String]()), ("ax5", Self.ax5)] {
+        for (size, args) in [("default", [String]()), ("ax5", Self.ax5)] where MacUIGuard.runsTextSize(args) {
             for (who, extra, fixture, id, question, message, tag) in cases {
                 let app = lobby(fixture, extra + args)
                 let label = ["tournament.end": "End Tournament", "tournament.leave": "Leave Tournament"][id] ?? "Stop Watching"
@@ -709,14 +712,14 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     }
 
     private func subtitle(_ app: XCUIApplication, _ words: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS %@", words)).firstMatch
     }
 
     /// New Game is a native menu: each choice with its words as the subtitle (the item's label
     /// reads both), Tournament the third; nothing is sent until one is picked.
     func testNewGameIsAMenuWithSubtitles() {
         let app = mainRoom()
-        app.buttons["New Game"].firstMatch.tap()
+        Fixture.newGameButton(app).tap()
         let classic = Fixture.newGameChoice(app, "classic"), gyb = Fixture.newGameChoice(app, "gyb")
         let tournament = Fixture.newGameChoice(app, "tournament")
         XCTAssertTrue(classic.waitForExistence(timeout: 5))
@@ -738,7 +741,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// New Game's Tournament sends what creating a tournament always sent (createTournament).
     func testNewGamesTournamentCreatesATournament() {
         let app = mainRoom()
-        app.buttons["New Game"].firstMatch.tap()
+        Fixture.newGameButton(app).tap()
         let tournament = Fixture.newGameChoice(app, "tournament")
         XCTAssertTrue(tournament.waitForExistence(timeout: 5))
         tournament.tap()
@@ -749,7 +752,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// New Game, and with it a tournament, waits for the session; the trophy (a sheet) does not.
     func testNewGameWaitsForTheSessionAndTheTrophyDoesNot() {
         let app = mainRoom(["-uiSessionPending", "YES"])
-        XCTAssertFalse(app.buttons["New Game"].firstMatch.isEnabled)
+        XCTAssertFalse(Fixture.newGameButton(app).isEnabled)
         XCTAssertTrue(trophy(app).isEnabled)
         app.terminate()
     }
@@ -758,7 +761,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     /// with the trophy's icon, or icons), New Game and the trophy are on screen and reachable.
     func testTheMainRoomHeaderAtAX5() {
         let app = mainRoom(Self.ax5)
-        let newGame = app.buttons["New Game"].firstMatch, button = trophy(app)
+        let newGame = Fixture.newGameButton(app), button = trophy(app)
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertTrue(newGame.isHittable, "New Game")
         XCTAssertTrue(button.isHittable, "the trophy")
@@ -768,12 +771,12 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         print("ax5 header: New Game \(newGame.frame) trophy \(button.frame)")
         shot("mainroom-header-ax5")
         button.tap()
-        XCTAssertTrue(app.navigationBars["Leaderboard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.sheet(app, "Leaderboard").waitForExistence(timeout: 5))
         app.terminate()
     }
 
     private func trophy(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "mainRoom.leaderboard", "Leaderboard")).firstMatch
+        app.buttons.matching(Fixture.predicate("identifier == %@ OR label == %@", "mainRoom.leaderboard", "Leaderboard")).firstMatch
     }
 
     /// The open Duo's bar (owner 2026-11-27): New Game alone in the top pill; the trophy starts the
@@ -783,10 +786,10 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let app = mainRoom()
         // only where the bar shows (the iPad's pose reads "vbar -")
         guard Fixture.usesVerticalBar(app) else { app.terminate(); return }
-        let newGame = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New Game")).firstMatch
+        let newGame = app.buttons.matching(Fixture.predicate("label BEGINSWITH %@", "New Game")).firstMatch
         let cup = trophy(app)
-        let players = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "online")).firstMatch
-        let settings = app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch
+        let players = app.buttons.matching(Fixture.predicate("label CONTAINS %@", "online")).firstMatch
+        let settings = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         for (e, name) in [(newGame, "New Game"), (cup, "trophy"), (players, "Players"), (settings, "settings")] {
             XCTAssertTrue(e.waitForExistence(timeout: 5), name)
         }
@@ -806,17 +809,17 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let app = mainRoom()
         let button = trophy(app)
         XCTAssertTrue(button.waitForExistence(timeout: 5), "the trophy")
-        XCTAssertEqual(button.label, "Leaderboard")
+        XCTAssertEqual(button.shownText, "Leaderboard")
         XCTAssertTrue(button.isHittable)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Stats")).count, 0, "no Stats icon")
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Tournament")).count, 0,
+        XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == %@", "Stats")).count, 0, "no Stats icon")
+        XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == %@", "Tournament")).count, 0,
                        "a tournament is New Game's choice")
         shot("mainroom-header")
         button.tap()
-        XCTAssertTrue(app.navigationBars["Leaderboard"].waitForExistence(timeout: 5), "the leaderboard's sheet, titled as its button")
-        XCTAssertFalse(app.navigationBars["Stats"].exists)
-        XCTAssertTrue(app.segmentedControls.buttons["Leaderboard"].exists, "the Leaderboard tab")
-        XCTAssertTrue(app.segmentedControls.buttons["Records"].exists, "Records is there too")
+        XCTAssertTrue(Fixture.sheet(app, "Leaderboard").waitForExistence(timeout: 5), "the leaderboard's sheet, titled as its button")
+        XCTAssertFalse(Fixture.hasSheet(app, "Stats"))
+        XCTAssertTrue(app.segmentedPickers.segments["Leaderboard"].exists, "the Leaderboard tab")
+        XCTAssertTrue(app.segmentedPickers.segments["Records"].exists, "Records is there too")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         shot("leaderboard-from-trophy")
         XCTAssertEqual(sent(app), "-", "the trophy sends nothing of its own (the sheet asks for the rows)")

@@ -16,7 +16,7 @@ final class VoiceLongPressUITests: XCTestCase {
     }
 
     private func closePanel(_ app: XCUIApplication) {
-        let bar = app.navigationBars["Voice Chat"]
+        let bar = Fixture.sheet(app, "Voice Chat")
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the long press opens the panel")
         bar.buttons["Done"].tap()
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the panel closed")

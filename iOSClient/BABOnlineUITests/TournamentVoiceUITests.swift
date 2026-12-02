@@ -35,13 +35,14 @@ final class TournamentVoiceUITests: XCTestCase {
     /// in the header, on screen, clear of the title, the round line, the count and Leave.
     func testTheHeaderHasTheMicClearOfEverythingElse() {
         for fixture in ["tournament-lobby", "tournament-round", "tournament-between"] {
-            for (tag, size) in [("default", nil), ("ax5", "UICTContentSizeCategoryAccessibilityXXXL")] as [(String, String?)] {
+            for (tag, size) in [("default", nil), ("ax5", "UICTContentSizeCategoryAccessibilityXXXL")] as [(String, String?)]
+                where MacUIGuard.runsTextSize(size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) {
                 var extra = ["-uiVoice", "YES"]
                 if let size { extra += ["-UIPreferredContentSizeCategoryName", size] }
                 let app = launch(fixture, extra: extra)
                 let mic = any(app, "tournament.mic")
                 XCTAssertTrue(mic.waitForExistence(timeout: 5), "\(fixture) \(tag): the header's mic")
-                XCTAssertEqual(mic.label, "Unmute microphone", "muted at the start")
+                XCTAssertEqual(mic.shownText, "Unmute microphone", "muted at the start")
                 let window = app.windows.firstMatch.frame
                 XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(mic.frame), "\(fixture) \(tag): \(mic.frame) in \(window)")
                 XCTAssertTrue(mic.isHittable, "\(fixture) \(tag)")
@@ -50,11 +51,11 @@ final class TournamentVoiceUITests: XCTestCase {
                 // at AX5 one row left the title a letter wide: it gets a row of its own there
                 // ("Sunday Cup" is 96 pt wide at the default size, about 230 at AX5; from 1.2.7 the
                 // header is never squeezed, so at AX5 on a phone it wraps to "Sunday" / "Cup",
-                // about 190 wide, instead of being cut to "Sunday C…")
-                XCTAssertGreaterThan(title.frame.width, size == nil ? 90 : 150, "\(fixture) \(tag): the title squeezed to \(title.frame)")
-                for other in [title, app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' players'")).firstMatch,
+                // about 190 wide, instead of being cut to "Sunday C…"; the Mac's smaller text: about 78)
+                XCTAssertGreaterThan(title.frame.width, size == nil ? 90 * Fixture.bodyTextScale : 150, "\(fixture) \(tag): the title squeezed to \(title.frame)")
+                for other in [title, app.staticTexts.matching(Fixture.predicate("label ENDSWITH ' players'")).firstMatch,
                               app.buttons["tournament.end"], app.buttons["Leave Tournament"]] where other.exists {
-                    XCTAssertFalse(other.frame.intersects(mic.frame), "\(fixture) \(tag): \(other.label) \(other.frame) under the mic \(mic.frame)")
+                    XCTAssertFalse(other.frame.intersects(mic.frame), "\(fixture) \(tag): \(other.shownText) \(other.frame) under the mic \(mic.frame)")
                 }
                 keep("tournament-mic-\(fixture)-\(tag)")
                 app.terminate()
@@ -67,7 +68,7 @@ final class TournamentVoiceUITests: XCTestCase {
         let mic = app.buttons["Unmute microphone"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         Fixture.holdForVoicePanel(app, mic)
-        let bar = app.navigationBars["Voice Chat"]
+        let bar = Fixture.sheet(app, "Voice Chat")
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the long press opens the voice panel")
         bar.buttons["Done"].tap()
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
