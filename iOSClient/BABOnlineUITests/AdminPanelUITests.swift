@@ -48,14 +48,9 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
     }
 
-    /// The Admin entry sits under the profile, its statistics and its badges (iOS 1.2.2, 1.2.7),
-    /// so it starts off screen on a phone: scroll the Account sheet until it (or, for a check
-    /// that it is absent, the Password section right under it) is on screen.
-    private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
-        for _ in 0..<12 where !(target.exists && target.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
-    }
-
-    /// Main room -> Account -> Admin.
+    /// Main room -> Account -> Admin. (The Admin entry sits under the profile, its statistics
+    /// and its badges (iOS 1.2.2, 1.2.7), so it starts off screen on a phone: `reveal` scrolls
+    /// the Account sheet to it.)
     @discardableResult
     private func openAdmin(_ mode: String = "ok", extra: [String] = []) -> XCUIApplication {
         let app = launch(mode, extra: extra)
@@ -68,15 +63,40 @@ final class AdminPanelUITests: XCTestCase {
         return app
     }
 
-    /// Scrolls the sheet's list up in short drags until `e` is built and can be tapped (lists
-    /// build their rows lazily, and a long swipe on a small window can pass a row by).
-    private func reveal(_ app: XCUIApplication, _ e: XCUIElement, drags: Int = 24) {
-        let window = app.windows.firstMatch
+    /// Scrolls the top-most sheet's list in short drags until `e` is built and can be tapped
+    /// (lists build their rows lazily, and a long swipe on a small window can pass a row by);
+    /// `towardTop` scrolls back up to a row the list has dropped above the visible part.
+    ///
+    /// The drag runs in the list's leading inset, where no row has a control, and above the
+    /// keyboard. A swipe from the window's centre (as this used to do) starts on whatever is
+    /// there: on the iPhone Duo, after Preview merge with the keyboard still up, that is the
+    /// focused "merge these accounts" field, and the drag moves its text cursor instead of
+    /// scrolling, so the confirm row was never built.
+    private func reveal(_ app: XCUIApplication, _ e: XCUIElement, towardTop: Bool = false, drags: Int = 24) {
         for _ in 0..<drags where !(e.exists && e.isHittable) {
-            let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-            let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-            from.press(forDuration: 0.05, thenDragTo: to)
+            scrollList(app, towardTop: towardTop)
         }
+    }
+
+    private func scrollList(_ app: XCUIApplication, towardTop: Bool) {
+        let window = app.windows.firstMatch
+        // sheets are in the main window, after what they cover: the last list is the top-most
+        let lists = window.collectionViews.allElementsBoundByIndex.filter { !$0.frame.isEmpty }
+        guard let list = lists.last else {
+            towardTop ? window.swipeDown(velocity: .slow) : window.swipeUp(velocity: .slow)
+            return
+        }
+        let frame = list.frame
+        var bottom = frame.maxY
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, keyboard.frame.minY > frame.minY { bottom = min(bottom, keyboard.frame.minY) }
+        let x = frame.minX + 6
+        let low = frame.minY + (bottom - frame.minY) * 0.8, high = frame.minY + (bottom - frame.minY) * 0.2
+        let origin = list.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: x - frame.minX, dy: (towardTop ? high : low) - frame.minY))
+        let to = origin.withOffset(CGVector(dx: x - frame.minX, dy: (towardTop ? low : high) - frame.minY))
+        // held before the lift: no fling past a row, and no pull that dismisses the sheet
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     private func status(_ app: XCUIApplication) -> String {
@@ -97,9 +117,11 @@ final class AdminPanelUITests: XCTestCase {
 
     private func type(_ app: XCUIApplication, _ id: String, _ text: String, replacing: Bool = false) {
         let field = app.textFields[id].firstMatch
-        // a long sheet builds its lower rows only once they are scrolled to
-        if !field.waitForExistence(timeout: 3) {
+        // a long sheet builds its lower rows only once they are scrolled to, and a short one
+        // (the closed Duo, with the keyboard up) may have scrolled a field above its top
+        if !(field.waitForExistence(timeout: 3) && field.isHittable) {
             reveal(app, field)
+            if !field.isHittable { reveal(app, field, towardTop: true) }
         }
         XCTAssertTrue(field.exists, id)
         field.tap()
@@ -280,7 +302,12 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertFalse(submit.isEnabled, "the second field must match exactly")
         type(app, "admin.rename.again", "kim", replacing: true)
         XCTAssertTrue(submit.isEnabled)
-        XCTAssertEqual(element(app, "admin.rename.summary").label, "alan2 becomes kim")
+        // on a short screen (the closed Duo) the button's reveal left the summary above the
+        // visible rows, where the list no longer builds it
+        let summary = element(app, "admin.rename.summary")
+        reveal(app, summary, towardTop: true)
+        XCTAssertEqual(summary.label, "alan2 becomes kim")
+        reveal(app, submit)
         submit.tap()
         let refusal = element(app, "admin.rename.alert")
         XCTAssertTrue(refusal.waitForExistence(timeout: 5))
@@ -289,6 +316,7 @@ final class AdminPanelUITests: XCTestCase {
 
         type(app, "admin.rename.new", "Alan Two", replacing: true)
         type(app, "admin.rename.again", "Alan Two", replacing: true)
+        reveal(app, submit)
         XCTAssertTrue(submit.isEnabled)
         submit.tap()
         waitForStatus(app, containing: "alan2 is now called Alan Two: 1 live connection(s) signed out")
@@ -509,6 +537,7 @@ final class AdminPanelUITests: XCTestCase {
         let apply = app.buttons["admin.merge.apply"]
         reveal(app, apply)
         type(app, "admin.merge.confirm", "Alan")
+        reveal(app, apply)
         apply.tap()
         let note = element(app, "admin.merge.note")
         XCTAssertTrue(note.waitForExistence(timeout: 5))
