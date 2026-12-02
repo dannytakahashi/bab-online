@@ -78,6 +78,8 @@ enum MacUIGuard {
             throw XCTSkip("macOS: not a VM (kern.hv_vmm_present=\(vmmPresent)); UI tests drive the real cursor and keyboard, so run iOSClient/scripts/mac-ui-tests.sh in the tart VM bab-mac-ui")
         }
         if let reason { throw XCTSkip(reason.rawValue) }
+        // the tests' taps and presses become clicks (MacInput: macOS 27's tap() is a touch event)
+        MacInput.install()
         #endif
     }
 
