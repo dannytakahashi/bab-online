@@ -302,12 +302,10 @@ final class VoiceChatManager: ObservableObject {
                 .removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] up in MainActor.assumeIsolated { self?.sfu.socketChanged(connected: up) } }
-            #if os(iOS)
             terminateObserver = NotificationCenter.default.addObserver(forName: AppPresence.willTerminateNotification, object: nil,
                                                                        queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appWillTerminate() }
             }
-            #endif
         }
     }
 
@@ -497,6 +495,11 @@ final class VoiceChatManager: ObservableObject {
     /// mode (`-uiFixture`, item 26) or in an Xcode preview, on every start path
     /// (game entry, rejoin, the game and tournament lobbies).
     static var voiceDisabled: Bool {
+        #if os(macOS)
+        // Voice is off in the macOS app until the Mac PR that proves it live (mesh and SFU); with
+        // no session there is no mic button. Hosted unit tests keep it (silent audio devices).
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { return true }
+        #endif
         #if DEBUG
         return UIFixture.isActive || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         #else
