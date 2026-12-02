@@ -1764,7 +1764,8 @@ private struct GameScreen: View {
                 answerWindowLeave(answer == .confirm)
                 leaveAlertGone()
             }
-            guard shown else { leaveAlertGone(); return }
+            // no window to ask on: a waiting Cmd-W / Cmd-Q keeps the window (Cancel)
+            guard shown else { answerWindowLeave(false); leaveAlertGone(); return }
             #if DEBUG
             UIFixture.leaveAlertPresented(gameState)
             #endif
