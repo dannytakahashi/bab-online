@@ -32,11 +32,9 @@ private struct TournamentLobbyScreen: View {
     /// The compact cut's chat drawer, and how many lines it had when last closed.
     @State private var showsCutChat = false
     @State private var cutChatSeen = 0
-    #if os(iOS)
-    /// Leave / End Tournament / Stop Watching's confirmation (a UIKit alert: LeaveAlertPresenter
-    /// says why), and the choice it confirms while it is up.
+    /// Leave / End Tournament / Stop Watching's confirmation (a UIKit alert on iOS, an NSAlert
+    /// sheet on macOS: LeaveAlertPresenter says why), and the choice it confirms while it is up.
     @State private var confirmAlert = LeaveAlertPresenter()
-    #endif
     @State private var confirming: TournamentLobbyMenu.Item?
 
     /// Cut for a buck is on and this app has its state (phase 'cut', the cap sent).
@@ -708,15 +706,12 @@ private struct TournamentLobbyScreen: View {
     /// in flight when UIKit presents it (the presenter also skips a controller being dismissed).
     private func ask(_ item: TournamentLobbyMenu.Item) {
         DispatchQueue.main.async {
-            #if os(iOS)
             // an alert that went some other way than its buttons or a discard (a refused present,
             // a dismissal from outside) never locks the entry point (review of PR #437)
             if !confirmAlert.isPresented { dropConfirm() }
-            #endif
             guard confirming == nil,
                   TournamentLobbyMenu.stillOffers(item, phase: tournamentState.phase, isCreator: isCreator,
                                                   isSpectator: tournamentState.isSpectator) else { return }
-            #if os(iOS)
             let words = LeaveAlertPresenter.Words(
                 title: TournamentLobbyMenu.confirmTitle(item), message: confirmMessage(item),
                 confirm: TournamentLobbyMenu.confirmButton(item), keep: TournamentLobbyMenu.keepButton(item),
@@ -733,17 +728,12 @@ private struct TournamentLobbyScreen: View {
             #if DEBUG
             if shown { UIFixture.tournamentConfirmPresented() }
             #endif
-            #else
-            // the macOS app brings its own confirmation with its platform (no macOS target yet)
-            perform(item)
-            #endif
         }
     }
 
     /// The lobby changed under the open alert.
     private func confirmContextChanged(_ context: TournamentLobbyMenu.Context) {
         guard let item = confirming else { return }
-        #if os(iOS)
         guard confirmAlert.isPresented else { dropConfirm(); return }  // it went some other way
         switch TournamentLobbyMenu.change(open: item, showing: confirmAlert.message, in: context) {
         case .none: break
@@ -752,14 +742,11 @@ private struct TournamentLobbyScreen: View {
         }
         // the session or the re-entry dropped under End's alert: its confirm waits (in place)
         confirmAlert.setConfirmEnabled(TournamentLobbyMenu.confirmEnabled(item, canSend: context.canSend))
-        #endif
     }
 
     /// The open alert goes with no answer (its choice is gone, or the lobby is).
     private func dropConfirm() {
-        #if os(iOS)
         confirmAlert.discard()
-        #endif
         confirming = nil
     }
 

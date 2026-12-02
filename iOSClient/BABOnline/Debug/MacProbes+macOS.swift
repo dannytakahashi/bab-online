@@ -1,0 +1,201 @@
+#if os(macOS)
+#if DEBUG
+import AppKit
+import SpriteKit
+
+/// DEBUG probes for agents' checks on the Mac without the cursor or the screen (plan §2.20),
+/// read through UserDefaults' argument domain like the `-ui*` fixture flags:
+/// - `-uiWindowSize <w>x<h>` (MacWindow.defaultSize) also places the window at a fixed origin,
+///   40 pt in from the top left of the main screen's visible frame;
+/// - `-uiProbeDump <file>` writes the app's screen, its connection, MacPresence and
+///   TableDebugProbe's values as JSON every second (atomically, so a reader never sees half);
+/// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, with each
+///   SKView's scene from `texture(from:)` composited under it, since the cached display leaves
+///   the Metal content out) and,
+///   when a table is showing, `scene.png`, `-uiSnapshotDelay <s>` seconds after the window
+///   appears (default 3), then quits.
+/// With `open -g` the app never takes focus, so none of this needs Screen Recording.
+@MainActor
+enum MacProbes {
+    private static var started = false
+    private static weak var appState: AppState?
+    private static var timer: Timer?
+
+    /// From the main window's first appearance (BABOnlineApp); later calls change nothing.
+    static func start(appState: AppState) {
+        guard !started else { return }
+        started = true
+        Self.appState = appState
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: "uiWindowSize") != nil {
+            DispatchQueue.main.async { placeWindow() }
+        }
+        if let file = defaults.string(forKey: "uiProbeDump") {
+            let url = URL(fileURLWithPath: file)
+            dump(to: url)
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                MainActor.assumeIsolated { dump(to: url) }
+            }
+        }
+        if let dir = defaults.string(forKey: "uiSnapshotTo") {
+            let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
+                snapshot(to: URL(fileURLWithPath: dir, isDirectory: true))
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    /// The app's one main window (`Window(id: "main")`).
+    private static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue == "main" } ?? NSApp.windows.first { $0.contentView != nil && $0.isVisible }
+    }
+
+    /// The window's top left at a fixed point, so window-relative checks repeat.
+    private static func placeWindow() {
+        guard let window = mainWindow, let screen = window.screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        window.setFrameTopLeftPoint(NSPoint(x: visible.minX + 40, y: visible.maxY - 40))
+    }
+
+    // MARK: - Probe dump
+
+    /// What the dump holds now. Pure apart from reading the app's state.
+    static func probeValues() -> [String: Any] {
+        let socket = SocketService.shared
+        let probe = TableDebugProbe.shared
+        var values: [String: Any] = [
+            "time": Date().timeIntervalSince1970,
+            "screen": appState.map { "\($0.screen)" } ?? "-",
+            "fixture": UIFixture.name ?? "-",
+            "connection": [
+                "connected": socket.isConnected,
+                "sessionReady": socket.isSessionReady,
+                "foregroundProbing": socket.isForegroundProbing,
+                "error": socket.connectionError ?? "-",
+            ] as [String: Any],
+            "presence": [
+                "away": MacPresence.shared.away.isAway,
+                "napGuardHolding": AppNapGuard.shared.isHolding,
+                "active": NSApp.isActive,
+            ] as [String: Any],
+            "table": [
+                "layoutCheck": probe.layoutCheck,
+                "state": probe.tableState,
+                "extras": probe.tableExtras,
+                "zoom": probe.tableZoom,
+                "deal": probe.tableDeal,
+                "assist": probe.tableAssist,
+                "bidClock": probe.bidClock,
+                "sizeClasses": probe.sizeClasses,
+                "window": "\(Int(probe.window.width))x\(Int(probe.window.height))",
+            ] as [String: Any],
+        ]
+        if let window = mainWindow {
+            let f = window.frame
+            values["window"] = ["x": f.minX, "y": f.minY, "width": f.width, "height": f.height,
+                                "visible": window.isVisible, "key": window.isKeyWindow] as [String: Any]
+        }
+        return values
+    }
+
+    private static func dump(to url: URL) {
+        guard let data = try? JSONSerialization.data(withJSONObject: probeValues(), options: [.prettyPrinted, .sortedKeys])
+        else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    // MARK: - Snapshot
+
+    private static func snapshot(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let window = mainWindow, let view = window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            print("[MacProbes] no window to snapshot")
+            return
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let skViews = skViews(in: view)
+        let picture = skViews.isEmpty ? rep : composite(rep, scenes: skViews, in: view)
+        write(picture.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("window.png"))
+        if let sk = skViews.first, let scene = sk.scene, let image = sk.texture(from: scene)?.cgImage() {
+            write(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                  to: dir.appendingPathComponent("scene.png"))
+        }
+    }
+
+    /// `cached` with each SKView's scene drawn under it at the view's frame. The cached display
+    /// leaves an SKView's Metal content out and paints the flat background behind it instead,
+    /// so inside each SKView's frame that background colour (the most common pixel there) is made
+    /// clear first: the scene shows through, and the SwiftUI chrome over the table stays on top.
+    private static func composite(_ cached: NSBitmapImageRep, scenes: [SKView], in view: NSView) -> NSBitmapImageRep {
+        let size = view.bounds.size
+        let w = cached.pixelsWide, h = cached.pixelsHigh
+        func rgbaRep() -> NSBitmapImageRep? {
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                       samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                       colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32)
+            rep?.size = size  // before any context, so its user space is the view's points
+            return rep
+        }
+        guard let keyed = rgbaRep(), let out = rgbaRep(),
+              let keyedContext = NSGraphicsContext(bitmapImageRep: keyed),
+              let outContext = NSGraphicsContext(bitmapImageRep: out),
+              let pixels = keyed.bitmapData else { return cached }
+        let whole = CGRect(origin: .zero, size: size)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = keyedContext
+        cached.draw(in: whole, from: .zero, operation: .copy, fraction: 1, respectFlipped: false, hints: nil)
+        keyedContext.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let pixelScale = CGFloat(w) / max(size.width, 1)
+        var layers: [(image: NSImage, rect: CGRect)] = []
+        for sk in scenes {
+            guard let scene = sk.scene, let cg = sk.texture(from: scene)?.cgImage() else { continue }
+            let r = sk.convert(sk.bounds, to: view)
+            let y = view.isFlipped ? size.height - r.maxY : r.minY
+            layers.append((NSImage(cgImage: cg, size: r.size), CGRect(x: r.minX, y: y, width: r.width, height: r.height)))
+            // the frame in pixel rows from the top (bitmapData's order)
+            let top = view.isFlipped ? r.minY : size.height - r.maxY
+            let x0 = max(0, Int(r.minX * pixelScale)), x1 = min(w, Int(r.maxX * pixelScale))
+            let y0 = max(0, Int(top * pixelScale)), y1 = min(h, Int((top + r.height) * pixelScale))
+            guard x1 > x0, y1 > y0 else { continue }
+            func pixel(_ x: Int, _ y: Int) -> UInt32 {
+                let i = (y * w + x) * 4
+                return UInt32(pixels[i]) << 24 | UInt32(pixels[i + 1]) << 16 | UInt32(pixels[i + 2]) << 8 | UInt32(pixels[i + 3])
+            }
+            var counts: [UInt32: Int] = [:]
+            for yy in stride(from: y0, to: y1, by: 8) { for xx in stride(from: x0, to: x1, by: 8) { counts[pixel(xx, yy), default: 0] += 1 } }
+            guard let key = counts.max(by: { $0.value < $1.value })?.key else { continue }
+            let kr = Int(key >> 24), kg = Int(key >> 16 & 0xFF), kb = Int(key >> 8 & 0xFF), ka = Int(key & 0xFF)
+            for yy in y0..<y1 {
+                for xx in x0..<x1 {
+                    let i = (yy * w + xx) * 4
+                    if abs(Int(pixels[i]) - kr) <= 2, abs(Int(pixels[i + 1]) - kg) <= 2,
+                       abs(Int(pixels[i + 2]) - kb) <= 2, abs(Int(pixels[i + 3]) - ka) <= 2 {
+                        pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 0
+                    }
+                }
+            }
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = outContext
+        for layer in layers { layer.image.draw(in: layer.rect) }
+        keyed.draw(in: whole, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+        outContext.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return out
+    }
+
+    private static func skViews(in view: NSView) -> [SKView] {
+        (view as? SKView).map { [$0] } ?? view.subviews.flatMap(skViews(in:))
+    }
+
+    private static func write(_ data: Data?, to url: URL) {
+        guard let data else { return print("[MacProbes] could not encode \(url.lastPathComponent)") }
+        do { try data.write(to: url, options: .atomic) } catch { print("[MacProbes] \(url.path): \(error)") }
+    }
+}
+#endif
+#endif

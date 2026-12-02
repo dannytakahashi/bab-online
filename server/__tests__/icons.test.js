@@ -81,3 +81,22 @@ describe('the iOS app icon (AppIcon.appiconset, iOSClient/generate_icon.swift)',
         }
     });
 });
+
+describe('the macOS app icon (AppIconMac.appiconset, generate_icon.swift --mac)', () => {
+    const SET = path.join(__dirname, '..', '..', 'iOSClient/BABOnline/Resources/Assets.xcassets/AppIconMac.appiconset');
+    const images = JSON.parse(fs.readFileSync(path.join(SET, 'Contents.json'), 'utf8')).images;
+
+    test('has every mac size at 1x and 2x', () => {
+        const slots = images.map((im) => `${im.idiom} ${im.size}@${im.scale}`).sort();
+        const want = [16, 32, 128, 256, 512].flatMap((s) => ['1x', '2x'].map((sc) => `mac ${s}x${s}@${sc}`)).sort();
+        expect(slots).toEqual(want);
+    });
+
+    test('every file is a PNG at its size times its scale', async () => {
+        for (const im of images) {
+            const px = parseInt(im.size, 10) * parseInt(im.scale, 10);
+            const meta = await sharp(fs.readFileSync(path.join(SET, im.filename))).metadata();
+            expect([im.filename, meta.format, meta.width, meta.height]).toEqual([im.filename, 'png', px, px]);
+        }
+    });
+});
