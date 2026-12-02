@@ -134,6 +134,10 @@ final class DrawPhaseUITests: XCTestCase {
             XCTAssertEqual(Fixture.probe(app, "draw.layoutCheck"), "ok", "landscape")
             shoot("firstdeal-draw-long-ax3-landscape")
             Fixture.setOrientation(.portrait)
+        } else if (ProcessInfo.processInfo.environment["BAB_POSE"] ?? "").hasPrefix("open") {
+            // the open Duo is a regular width too: the line takes the width (DrawPhaseView.header)
+            XCTAssertGreaterThan(line.frame.width, 480.5, "the line's width on the open Duo \(line.frame)")
+            XCTAssertFalse(shown.contains("…"), "a name cut on the open Duo at AX3: \(shown)")
         } else {
             XCTAssertLessThanOrEqual(line.frame.width, 480.5)
         }
