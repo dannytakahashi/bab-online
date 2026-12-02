@@ -52,7 +52,7 @@ enum NewGameChoice: String, CaseIterable, Identifiable {
 /// 2026-11-26): New Game (the spade menu: Back Alley Bridge, Get Your Bid, Tournament) and the
 /// trophy, which opens the leaderboard and records (the Stats sheet; the bar-chart Stats icon is
 /// gone, and the trophy no longer creates a tournament). One action = one icon. MainRoomView builds
-/// the header row and the bar from `items`, with `tint`, `identifier` and `waitsForSession`.
+/// the header row and the bar from `items`, with `tint(_:in:)`, `identifier` and `waitsForSession`.
 enum MainRoomControls {
     enum Item: CaseIterable, Hashable { case newGame, leaderboard }
 
@@ -74,17 +74,22 @@ enum MainRoomControls {
 
     static func barItems(_ pill: BarPill) -> [Item] { items.filter { barPill($0) == pill } }
 
-    /// A control's colour: New Game the brand's green, the trophy the plain text colour (owner
-    /// 2026-11-27, once it moved to the bar's bottom pill: "maybe you and fable were right and
-    /// the trophy should go back to white"): it sits with Players, Admin and the settings, all
-    /// white, and gold stays the tournaments' colour (their section and rows right below). It
-    /// was gold for a few hours that day (#444).
-    enum Tint: Equatable { case primary, plain }
+    /// Where a control is drawn: the header row (phone, iPad, the closed Duo) or the Duo's
+    /// vertical bar.
+    enum Place: Equatable { case header, bar }
 
-    static func tint(_ item: Item) -> Tint {
-        switch item {
-        case .newGame: return .primary
-        case .leaderboard: return .plain
+    /// A control's colour: New Game the brand's green everywhere. The trophy is gold in the
+    /// header (owner 2026-12-01: beside its word "Leaderboard" and the green spade, white
+    /// "looks worse than it does in gold") and the plain text colour in the vertical bar's
+    /// bottom pill (owner 2026-11-27: it sits there with Players, Admin and the settings, all
+    /// white).
+    enum Tint: Equatable { case primary, gold, plain }
+
+    static func tint(_ item: Item, in place: Place) -> Tint {
+        switch (item, place) {
+        case (.newGame, _): return .primary
+        case (.leaderboard, .header): return .gold
+        case (.leaderboard, .bar): return .plain
         }
     }
 
