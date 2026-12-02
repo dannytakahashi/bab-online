@@ -315,6 +315,12 @@ private struct GameLobbyScreen: View {
                 }
             }
         }
+        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel… (BABCommands)
+        .macCommands(lobby: LobbyCommands(readyTitle: isReady ? "Unready" : "Ready",
+                                          canReady: canSendLobbyActions && !watchesOnly,
+                                          offersAddBot: lobbyState.canAddBot, canAddBot: canSendLobbyActions,
+                                          ready: toggleReady, addBot: addRandomBot,
+                                          voicePanel: { showVoicePanel = true }))
         .onAppear {
             startVoice()
             syncReady()
