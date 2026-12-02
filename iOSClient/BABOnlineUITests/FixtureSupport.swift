@@ -34,16 +34,264 @@ enum Fixture {
     /// New Game's menu item (owner 2026-11-26: a native Menu whose items carry the rules as a
     /// subtitle, so the label may read "Back Alley Bridge, 4 players in two teams."): `classic`,
     /// `gyb` or `tournament`, by identifier or by the label's start.
+    /// (macOS: the menu's items are MenuItems, titled without the subtitle.)
     static func newGameChoice(_ app: XCUIApplication, _ mode: String) -> XCUIElement {
         let title = ["gyb": "Get Your Bid", "tournament": "Tournament"][mode] ?? "Back Alley Bridge"
+        #if os(macOS)
+        return app.menuItems.matching(NSPredicate(format: "identifier == %@ OR title == %@",
+                                                  "newGame.\(mode)", title)).firstMatch
+        #else
         return app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@",
                                                 "newGame.\(mode)", title, title + ",")).firstMatch
+        #endif
     }
+
+    /// The main room's New Game (the spade's Menu). iOS: the button labelled "New Game". macOS:
+    /// SwiftUI's Menu is a MenuButton (not among `app.buttons`) whose words are its title.
+    static func newGameButton(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.menuButtons.matching(NSPredicate(format: "title == %@ OR label == %@", "New Game", "New Game")).firstMatch
+        #else
+        return app.buttons["New Game"].firstMatch
+        #endif
+    }
+
+    /// The sheet titled `title`. iOS: its navigation bar. macOS: a sheet has no navigation bar
+    /// (its title is a StaticText at its top, the text in its value), so the sheet that shows
+    /// that title; its buttons (Done, Close) are the sheet's.
+    static func sheet(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        #if os(macOS)
+        return app.sheets.containing(NSPredicate(format: "elementType == %lu AND (value == %@ OR label == %@)",
+                                                 XCUIElement.ElementType.staticText.rawValue, title, title)).firstMatch
+        #else
+        return app.navigationBars[title]
+        #endif
+    }
+
+    /// Whether a sheet titled `title` is up (polling up to `within` seconds), for a check that
+    /// one is NOT. iOS: its navigation bar. macOS: a sheet whose title, the first static text of
+    /// its top group, reads `title`; `sheet(_:_:)` would also count a sheet that merely shows
+    /// those words lower down (the Leaderboard sheet's "Stats" picker label).
+    static func hasSheet(_ app: XCUIApplication, _ title: String, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        let deadline = Date().addingTimeInterval(within)
+        repeat {
+            for s in app.sheets.allElementsBoundByIndex where s.exists && s.label != "alert" {
+                let first = s.children(matching: .group).firstMatch.children(matching: .staticText).firstMatch
+                if first.exists, first.label == title || (first.value as? String) == title { return true }
+            }
+            if Date() < deadline { usleep(250_000) }
+        } while Date() < deadline
+        return false
+        #else
+        return within > 0 ? app.navigationBars[title].waitForExistence(timeout: within) : app.navigationBars[title].exists
+        #endif
+    }
+
+    /// The element whose normalized coordinates span the screen. iOS: the application.
+    /// macOS: its window (the application element has no frame there, so a coordinate on it
+    /// is at infinity and a click on it throws).
+    static func screen(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.windows.firstMatch
+        #else
+        return app
+        #endif
+    }
+
+    /// How wide the same words are drawn here against iOS: the body text is 13 pt on the Mac and
+    /// 17 pt on iOS (SwiftUI's `.body`), so a width a test expects of a line of text scales by
+    /// 13/17 there. iOS: 1.
+    static var bodyTextScale: CGFloat {
+        #if os(macOS)
+        return 13.0 / 17.0
+        #else
+        return 1
+        #endif
+    }
+
+    /// Opens an element's context menu. iOS: touch and hold (`press(forDuration:)`, 1.2 s).
+    /// macOS: a right click (a `.contextMenu` opens on the secondary click there; a held click
+    /// opens nothing). Its items are `menuItem`s.
+    static func openContextMenu(_ element: XCUIElement) {
+        #if os(macOS)
+        element.rightClick()
+        #else
+        element.press(forDuration: 1.2)
+        #endif
+    }
+
+    /// The element types of a toggle (a control with the `.isToggle` trait or a Toggle). iOS:
+    /// switch, toggle. macOS: also checkbox, which is what the Mac makes of both.
+    static var toggleTypes: [XCUIElement.ElementType] {
+        #if os(macOS)
+        return [.switch, .toggle, .checkBox]
+        #else
+        return [.switch, .toggle]
+        #endif
+    }
+
+    /// A line of words shown under `root`. iOS: the static text. macOS: also a progress
+    /// indicator's label (a SwiftUI `ProgressView("Connecting to server...")` is one
+    /// AXProgressIndicator with the words as its label, no static text).
+    static func words(_ root: XCUIElement, _ text: String) -> XCUIElement {
+        #if os(macOS)
+        return root.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND (label == %@ OR value == %@)",
+            [XCUIElement.ElementType.staticText.rawValue, XCUIElement.ElementType.activityIndicator.rawValue], text, text)).firstMatch
+        #else
+        return root.staticTexts[text]
+        #endif
+    }
+
+    /// The static texts identified `id` that show `words` (a chip, a tag). iOS: those identified
+    /// `id`. macOS: a stack combined into one element (`.accessibilityElement(children:
+    /// .combine)`, a main-room card) is one static text there whose value joins its Texts, and
+    /// its parts keep no identifier, so also each static text whose value holds `words`.
+    static func texts(_ app: XCUIApplication, identifier id: String, words: String) -> XCUIElementQuery {
+        #if os(macOS)
+        return app.staticTexts.matching(NSPredicate(format: "identifier == %@ OR value CONTAINS %@", id, words))
+        #else
+        return app.staticTexts.matching(identifier: id)
+        #endif
+    }
+
+    /// Types into an alert's text field. iOS: the field has the keyboard as the alert opens, so
+    /// it types straight in. macOS: an alert's field does not take the keyboard by itself there
+    /// ("Neither element nor any descendant has keyboard focus"), so it is clicked first.
+    static func typeIntoAlertField(_ field: XCUIElement, _ text: String) {
+        #if os(macOS)
+        field.click()
+        #endif
+        field.typeText(text)
+    }
+
+    /// An item of the menu that is open. iOS: the button with that label or identifier.
+    /// macOS: the menu item, in the window (a SwiftUI menu hangs under its menu button), never
+    /// the menu bar's.
+    static func menuItem(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        #if os(macOS)
+        return app.windows.menuItems.matching(NSPredicate(format: "identifier == %@ OR title == %@", name, name)).firstMatch
+        #else
+        return app.buttons[name].firstMatch
+        #endif
+    }
+
+    /// `NSPredicate(format:argumentArray:)` for a query by an element's words. iOS: exactly
+    /// that. macOS: each `label <op> <arg>` comparison also tries the value and the title,
+    /// since a StaticText's text is its value there (its label empty) and a MenuButton's its
+    /// title: `label CONTAINS %@` reads `(label CONTAINS %@ OR title CONTAINS %@ OR
+    /// (elementType == staticText AND label == '' AND value CONTAINS %@))`, its argument given
+    /// three times.
+    static func predicate(_ format: String, _ args: Any...) -> NSPredicate {
+        #if os(macOS)
+        let pattern = #"(?<![A-Za-z_.])label\s+(==|!=|CONTAINS|BEGINSWITH|ENDSWITH|LIKE|MATCHES)(\[[cd]+\])?\s+(%@|'[^']*'|"[^"]*")|%@"#
+        let regex = try! NSRegularExpression(pattern: pattern)
+        let ns = format as NSString
+        var out = "", argIndex = 0, newArgs: [Any] = [], last = 0
+        for m in regex.matches(in: format, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            last = m.range.location + m.range.length
+            let whole = ns.substring(with: m.range)
+            guard whole != "%@" else {
+                newArgs.append(args[argIndex]); argIndex += 1; out += whole; continue
+            }
+            let op = ns.substring(with: m.range(at: 1))
+            let mods = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2))
+            let rhs = ns.substring(with: m.range(at: 3))
+            // the value only on a static text with no label: a Text's words (a checkbox's
+            // NSNumber value would make CONTAINS throw; a DEBUG probe dot is labelled with its
+            // name and its value is data, not words)
+            out += "(label \(op)\(mods) \(rhs) OR title \(op)\(mods) \(rhs) OR (elementType == \(XCUIElement.ElementType.staticText.rawValue) AND label == '' AND value \(op)\(mods) \(rhs)))"
+            if rhs == "%@" {
+                newArgs += [args[argIndex], args[argIndex], args[argIndex]]; argIndex += 1
+            }
+        }
+        out += ns.substring(from: last)
+        return NSPredicate(format: out, argumentArray: newArgs)
+        #else
+        return NSPredicate(format: format, argumentArray: args)
+        #endif
+    }
+
+    /// The alerts on screen. iOS: `app.alerts`. macOS: an alert (SwiftUI's `.alert` and
+    /// LeaveAlertPresenter's NSAlert alike) is a sheet labelled "alert", its title a StaticText.
+    static func alerts(_ app: XCUIApplication) -> XCUIElementQuery {
+        #if os(macOS)
+        return app.sheets.matching(NSPredicate(format: "label == %@", "alert"))
+        #else
+        return app.alerts
+        #endif
+    }
+
+    /// The alert titled `title` (iOS: `app.alerts[title]`; macOS: the alert sheet that shows it).
+    static func alert(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        #if os(macOS)
+        return alerts(app).containing(NSPredicate(format: "elementType == %lu AND (value == %@ OR label == %@)",
+                                                  XCUIElement.ElementType.staticText.rawValue, title, title)).firstMatch
+        #else
+        return app.alerts[title]
+        #endif
+    }
+
+    /// Scrolls the screen's list up (`up`: what is below comes into view, as a finger's swipe
+    /// up) or down. iOS: a swipe on `element` (default the window), as the tests always did.
+    /// macOS: a swipe on the window lands on no scroll view and scrolls nothing (2026-12-02, the
+    /// tart guest), so the swipe goes to the scroll view that holds `target` when it is in the
+    /// tree, else the top-most sheet's largest scroll view, else the window's.
+    static func scroll(_ app: XCUIApplication, up: Bool = true, velocity: XCUIGestureVelocity = .default,
+                       toward target: XCUIElement? = nil, swiping element: XCUIElement? = nil) {
+        #if os(macOS)
+        let view = scrollView(app, holding: target)
+        up ? view.swipeUp(velocity: velocity) : view.swipeDown(velocity: velocity)
+        #else
+        let view = element ?? app.windows.firstMatch
+        up ? view.swipeUp(velocity: velocity) : view.swipeDown(velocity: velocity)
+        #endif
+    }
+
+    /// A short drag from `start` to `end` that scrolls `view`. iOS: exactly that drag
+    /// (`press(forDuration: 0.05, thenDragTo:)`, or with `velocity` and held `hold` at the end).
+    /// macOS: a pressed drag is a click there (MacInput: it would press the row under it, e.g.
+    /// open a list row) and never scrolls, so `view` gets a slow swipe the same way instead (the
+    /// Mac's swipe is a scroll event: content moves up when the drag goes up).
+    static func dragScroll(_ view: XCUIElement, from start: XCUICoordinate, to end: XCUICoordinate,
+                           velocity: XCUIGestureVelocity? = nil, hold: TimeInterval = 0) {
+        #if os(macOS)
+        start.screenPoint.y > end.screenPoint.y ? view.swipeUp(velocity: .slow) : view.swipeDown(velocity: .slow)
+        #else
+        if let velocity {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
+        } else {
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    /// The scroll view a macOS scroll goes to (see `scroll`).
+    static func scrollView(_ app: XCUIApplication, holding target: XCUIElement? = nil) -> XCUIElement {
+        // (firstMatch: a query by label can match several elements, and reading one's
+        // identifier then throws)
+        if let target = target?.firstMatch, target.exists, !target.identifier.isEmpty {
+            let holder = app.scrollViews.containing(.any, identifier: target.identifier).allElementsBoundByIndex
+                .filter { !$0.frame.isEmpty }.last
+            if let holder { return holder }
+        }
+        let sheets = app.sheets.allElementsBoundByIndex.filter { $0.label != "alert" && !$0.frame.isEmpty }
+        let root = sheets.last ?? app.windows.firstMatch
+        let views = root.scrollViews.allElementsBoundByIndex.filter { !$0.frame.isEmpty }
+        return views.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height } ?? root
+    }
+    #else
+    /// iOS: the application, queried for nothing (a drag on iOS goes by its own coordinates;
+    /// `dragScroll` reads the view only on the Mac).
+    static func scrollView(_ app: XCUIApplication, holding target: XCUIElement? = nil) -> XCUIElement { app }
+    #endif
 
     /// From the main room: New Game, then its Tournament choice (owner 2026-11-26: the trophy
     /// opens the leaderboard now; creating a tournament is New Game's third choice).
     static func createTournament(_ app: XCUIApplication, timeout: TimeInterval = 5) {
-        app.buttons["New Game"].firstMatch.tap()
+        newGameButton(app).tap()
         let choice = newGameChoice(app, "tournament")
         // fail here, at the step that broke, not at a later wait for the tournament lobby
         XCTAssertTrue(choice.waitForExistence(timeout: timeout), "New Game's Tournament choice")
@@ -123,6 +371,102 @@ enum Fixture {
     }
 }
 
+extension XCUIElementTypeQueryProvider {
+    /// The segmented pickers under this element. iOS: segmented controls. macOS: a segmented
+    /// SwiftUI Picker is a RadioGroup.
+    var segmentedPickers: XCUIElementQuery {
+        #if os(macOS)
+        return radioGroups
+        #else
+        return segmentedControls
+        #endif
+    }
+
+    /// A segmented picker's segments. iOS: its buttons. macOS: its RadioButtons.
+    var segments: XCUIElementQuery {
+        #if os(macOS)
+        return radioButtons
+        #else
+        return buttons
+        #endif
+    }
+}
+
+extension XCUIElement {
+    /// Whether this segment is the picked one. iOS: `isSelected`. macOS: a RadioButton is picked
+    /// when its value is 1 (`isSelected` stays false).
+    var isPickedSegment: Bool {
+        #if os(macOS)
+        return isSelected || (value as? NSNumber)?.intValue == 1
+        #else
+        return isSelected
+        #endif
+    }
+
+    /// The element's value as text. iOS: the string value (`value as? String`). macOS: a
+    /// switch (a CheckBox) and a radio button hold a number there; it reads as "0" / "1".
+    var valueText: String? {
+        #if os(macOS)
+        if let n = value as? NSNumber, !(value is String) { return n.stringValue }
+        #endif
+        return value as? String
+    }
+
+    /// A DEBUG probe value the fixture tests read on an element. iOS: `value as? String`.
+    /// macOS: the same where the element exposes it; a container (an AXGroup: the scorecard, the
+    /// bid panel) exposes none there, so its copy in the 1x1 `<identifier>.value` text the app
+    /// puts beside it (`macContainerValueProbe`).
+    var probeValue: String? {
+        #if os(macOS)
+        if let v = value as? String, !v.isEmpty { return v }
+        guard exists, !identifier.isEmpty else { return value as? String }
+        let probe = XCUIApplication().descendants(matching: .any)[identifier + ".value"].firstMatch
+        return probe.exists ? probe.value as? String : value as? String
+        #else
+        return value as? String
+        #endif
+    }
+
+    /// The element's frame in its window's points, as the app's DEBUG probes ("ui.pose",
+    /// "splash.logo", ...) give theirs. iOS: `frame` (the window is the screen). macOS: XCUITest's
+    /// frames are the screen's, so `frame` less the app window's origin (40, 70 for the plan's
+    /// launch, `Fixture.macLaunchArguments`).
+    var windowFrame: CGRect {
+        #if os(macOS)
+        let origin = XCUIApplication().windows.firstMatch.frame.origin
+        return frame.offsetBy(dx: -origin.x, dy: -origin.y)
+        #else
+        return frame
+        #endif
+    }
+
+    /// Whether the element has a frame where it is laid out. iOS: a non-empty frame (a lazy
+    /// list's row out of sight is not built at all). macOS: a List row scrolled out of sight
+    /// stays in the tree with a stand-in frame pinned to the screen's bottom edge (`{{0, 1200},
+    /// {0, 0}}`, `{{-1, 1199}, {2, 2}}`), so also more than 2 pt each way and on the window.
+    var hasLaidOutFrame: Bool {
+        let f = frame
+        #if os(macOS)
+        return !f.isEmpty && f.width > 2 && f.height > 2 && XCUIApplication().windows.firstMatch.frame.intersects(f)
+        #else
+        return !f.isEmpty
+        #endif
+    }
+
+    /// The words the element shows. iOS: its label. macOS: its label, or, where the Mac puts a
+    /// SwiftUI Text's words elsewhere, its title (a MenuButton) or its value (a StaticText's text
+    /// is its value there and its label is empty).
+    var shownText: String {
+        #if os(macOS)
+        if !label.isEmpty { return label }
+        if !title.isEmpty { return title }
+        return value as? String ?? ""
+        #else
+        return label
+        #endif
+    }
+}
+
 #if os(iOS)
 /// The device a UI test runs on, so the tests never name UIDevice, turn XCUIDevice or press
 /// its Home button themselves (the platform rules, iOSClient/CLAUDE.md). The macOS half is
@@ -133,6 +477,8 @@ extension Fixture {
 
     /// The run is on an iPad.
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// A sheet has an iPad page sheet's room: on iOS, the iPad.
+    static var hasPageSheetRoom: Bool { isPad }
     /// The run is on an iPhone.
     static var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
@@ -155,12 +501,13 @@ extension Fixture {
 /// nor an iPhone (it has the iPad's regular size classes, no haptics and no Home button), and its
 /// window never turns.
 ///
-/// No tap shim: the macOS 27 SDK's XCUIElement and XCUICoordinate already have `tap()`,
-/// `doubleTap()`, `press(forDuration:)`, `press(forDuration:thenDragTo:…)`, `swipeUp()` /
-/// `swipeDown()` (with and without a velocity) and `adjust(toNormalizedSliderPosition:)` (only
-/// tvOS lacks them; XCUIElement.h), as clicks, click-holds and scrolls, so the iOS-shaped calls
-/// compile and run unchanged and a same-named extension would shadow the real API. What macOS
-/// lacks is the device: `isPad` / `isPhone`, `Orientation`, `setOrientation(_:)`, `pressHome()`.
+/// The macOS 27 SDK's XCUIElement and XCUICoordinate already have `tap()`, `doubleTap()`,
+/// `press(forDuration:)`, `press(forDuration:thenDragTo:…)`, `swipeUp()` / `swipeDown()` (with
+/// and without a velocity) and `adjust(toNormalizedSliderPosition:)` (only tvOS lacks them;
+/// XCUIElement.h), so the iOS-shaped calls compile unchanged. The taps and presses are touch
+/// events there, which a VM cannot deliver: `MacInput` points them at the mouse's `click()`
+/// family (the swipes are scrolls already). What macOS lacks is the device: `isPad` /
+/// `isPhone`, `Orientation`, `setOrientation(_:)`, `pressHome()`.
 extension Fixture {
     /// Every launch on the Mac: no restored window frame, and the window at 1180 x 820 (the iPad
     /// Air 11 landscape pane, MacWindow.standardSize) at a fixed origin (MacProbes), so
@@ -169,6 +516,9 @@ extension Fixture {
 
     /// Never on the Mac.
     static var isPad: Bool { false }
+    /// The plan's 1180 x 820 window gives a sheet an iPad page sheet's room (a sheet about 700 pt
+    /// wide): the Records cards side by side, never the phone's one-period picker.
+    static var hasPageSheetRoom: Bool { true }
     /// Never on the Mac.
     static var isPhone: Bool { false }
 
