@@ -34,6 +34,22 @@ struct TableChrome: Equatable {
     /// reads it (a banner taller than `TableLayout.zoomBannerReserve` steps the zoom down while
     /// it shows); the solve never does.
     var banner: CGFloat = 0
+    /// The largest pane the table is laid out in, in points (Mac PR4, plan §3.6): nil, the whole
+    /// pane (iOS, so every iOS layout is exactly as before: `LayoutDigest`). On the Mac it is
+    /// `TableLayout.macMaxTablePane`, the pane at which the zoom reaches `maxZoom`: a larger
+    /// window keeps that table, centred in the felt (`TableLayout.tablePane(for:chrome:)`),
+    /// instead of spreading the seats to its corners. Given for the pane with no insets, no
+    /// bottom pill and the zoom's top bar (`zoomTopBar`); the layout adds what this chrome has
+    /// beyond that.
+    var maxTablePane: CGSize? = nil
+    /// The player's ceiling on the automatic zoom (Mac PR4, plan §3.6, View > Table Size: 1.0 to
+    /// `TableLayout.maxZoom` in `zoomStep`s; nil: none, the automatic zoom). The zoom is the
+    /// largest that keeps the table's shape at or under it, so never above min(auto, ceiling).
+    var zoomCeiling: CGFloat? = nil
+    /// The score bar is a window toolbar item, not over the felt (Mac PR4's switch,
+    /// `MacScoreBar.inToolbar`): the zoom is chosen with the measured top bar (0), not
+    /// `zoomTopBar`, since no score bar can grow over the table mid-game.
+    var scoreBarInToolbar: Bool = false
 
     /// Every length times `k` (the pane's chrome in a zoomed table's scene units: k = 1 / zoom).
     func scaled(by k: CGFloat) -> TableChrome {
@@ -43,7 +59,9 @@ struct TableChrome: Equatable {
                            topBar: topBar * k, cornerButton: CGSize(width: cornerButton.width * k, height: cornerButton.height * k),
                            tutorialButton: CGSize(width: tutorialButton.width * k, height: tutorialButton.height * k),
                            cornerTrailingExtra: CGSize(width: cornerTrailingExtra.width * k, height: cornerTrailingExtra.height * k),
-                           bottomBar: bottomBar * k, fold: fold.map(r), occlusions: occlusions.map(r), banner: banner * k)
+                           bottomBar: bottomBar * k, fold: fold.map(r), occlusions: occlusions.map(r), banner: banner * k,
+                           // pane-level inputs, never scaled (only TableLayout.init reads them)
+                           maxTablePane: maxTablePane, zoomCeiling: zoomCeiling, scoreBarInToolbar: scoreBarInToolbar)
     }
 }
 
@@ -120,13 +138,16 @@ struct TableLayout: Equatable {
 
     // MARK: outputs
     /// The scene's size in scene units: the pane / zoom.
-    let size: CGSize
+    private(set) var size: CGSize
     /// The chrome in scene units (the measured chrome / zoom).
     let chrome: TableChrome
     /// The table's zoom (1 ... `maxZoom`): one scene unit is `zoom` points of the pane.
     let zoom: CGFloat
     /// The pane, in points (the scene view's size).
-    let paneSize: CGSize
+    private(set) var paneSize: CGSize
+    /// The part of the pane the table is laid out in, in points: the pane, or at most
+    /// `TableChrome.maxTablePane` (plus this chrome's extras), centred (`tableRect`).
+    private(set) var tablePane: CGSize
     /// Hand scale s in {1.0, 0.95 ... 0.80}, never above 1.
     let handScale: CGFloat
     /// Trick scale k in {1.0 ... 0.70} (down to 0.60 in a tabletop split): a trick card is 80k x 116k.
@@ -175,6 +196,11 @@ struct TableLayout: Equatable {
     /// `occludedLeft` / `occludedRight` in the pane's points (the corner buttons' padding).
     var paneOccludedLeft: CGFloat { occludedLeft * zoom }
     var paneOccludedRight: CGFloat { occludedRight * zoom }
+    /// The table's part of the pane (`tablePane`), centred, in the pane's points (y down).
+    var tableRect: CGRect {
+        CGRect(x: (paneSize.width - tablePane.width) / 2, y: (paneSize.height - tablePane.height) / 2,
+               width: tablePane.width, height: tablePane.height)
+    }
 
     // MARK: init
 
@@ -187,7 +213,9 @@ struct TableLayout: Equatable {
             self = L
             return
         }
-        if chrome.tutorialButton != .zero {
+        if chrome.maxTablePane != nil, let L = Self.capped(size: size, chrome: chrome) {
+            self = L
+        } else if chrome.tutorialButton != .zero {
             let place = Self.tutorialPlacement(size: size, chrome: chrome)
             var c = chrome
             c.tutorialButton = .zero
@@ -199,6 +227,54 @@ struct TableLayout: Equatable {
             self = Self.zoomed(size: size, chrome: chrome)
         }
         Self.layoutCache.store(key, self)
+    }
+
+    /// The pane the table is laid out in (points): `size`, capped at the chrome's `maxTablePane`
+    /// plus what this chrome takes beyond the cap's own (insets, a bottom pill, a disconnect
+    /// banner taller than the reserve, a top bar other than `zoomTopBar`), so the capped table
+    /// zooms as the whole pane would (MacWindowLayoutTests).
+    static func tablePane(for size: CGSize, chrome: TableChrome) -> CGSize {
+        guard let cap = chrome.maxTablePane else { return size }
+        let z = zoomChrome(chrome), i = chrome.safeArea
+        let w = cap.width + i.left + i.right
+        let h = cap.height + i.top + i.bottom + (z.topBar - zoomTopBar) + z.bottomBar + (bannerNeed(chrome) - zoomBannerReserve)
+        return CGSize(width: min(size.width, w), height: min(size.height, h))
+    }
+
+    /// A pane past the cap: the capped pane's table (the same in scene units) on the whole pane.
+    /// Every position is from the centre and the chrome takes the same room from both, so the
+    /// capped table's felt is centred in the pane's felt. The cap is a corner of a curve (a
+    /// narrower pane reaches the zoom when taller), so it is taken only where it keeps the whole
+    /// pane's zoom: both sides capped, else the height alone, else the width alone, else none
+    /// (nil: the whole pane's table, e.g. a tall window narrower than the cap).
+    private static func capped(size: CGSize, chrome: TableChrome) -> TableLayout? {
+        let cap = tablePane(for: size, chrome: chrome)
+        guard cap != size else { return nil }
+        var c = chrome
+        c.maxTablePane = nil
+        let whole = TableLayout(size: size, chrome: c)
+        let tries = [cap, CGSize(width: size.width, height: cap.height), CGSize(width: cap.width, height: size.height)]
+        for (i, inner) in tries.enumerated() where inner != size && !tries[..<i].contains(inner) {
+            var L = TableLayout(size: inner, chrome: c)
+            guard L.zoom >= whole.zoom, !L.isDegraded || whole.isDegraded else { continue }
+            L.size = CGSize(width: size.width / L.zoom, height: size.height / L.zoom)
+            L.paneSize = size
+            L.tablePane = inner
+            return L
+        }
+        return nil
+    }
+
+    /// The Mac's `maxTablePane` (points): the smallest pane, with no insets, no pill and the
+    /// zoom's top bar, whose table is at `maxZoom` (MacWindowLayoutTests finds it again).
+    static let macMaxTablePane = CGSize(width: 1412, height: 919)
+    /// The cap this platform's table uses: the Mac's, none on iOS (every iOS layout unchanged).
+    static var platformMaxTablePane: CGSize? {
+        #if os(macOS)
+        return macMaxTablePane
+        #else
+        return nil
+        #endif
     }
 
     /// The gap between the log's button and the tutorial's (GameContainerView's corner stack).
@@ -264,7 +340,7 @@ struct TableLayout: Equatable {
     /// it comes with a change of role, not with the game's score.
     static func zoomChrome(_ chrome: TableChrome) -> TableChrome {
         var c = chrome
-        c.topBar = max(chrome.topBar, zoomTopBar)
+        c.topBar = chrome.scoreBarInToolbar ? chrome.topBar : max(chrome.topBar, zoomTopBar)
         c.cornerButton = CGSize(width: max(chrome.cornerButton.width, zoomCornerButton.width),
                                 height: max(chrome.cornerButton.height, zoomCornerButton.height))
         if chrome.bottomBar > 0 { c.bottomBar = max(chrome.bottomBar, zoomBottomBar) }
@@ -280,7 +356,7 @@ struct TableLayout: Equatable {
         guard base.handScale == maxHandScale, !base.isDegraded else { return 1 }
         let need = bannerNeed(chrome)
         let room = (seated: base.bannerRoom(spectating: false, upTo: need), spectating: base.bannerRoom(spectating: true, upTo: need))
-        var z = maxZoom
+        var z = zoomStart(chrome)
         while z > 1 {
             let c = solved(size: size, chrome: chrome, zoom: z)
             if c.keepsShape(of: base), c.fitsBanner(room.seated, spectating: false), c.fitsBanner(room.spectating, spectating: true) {
@@ -289,6 +365,15 @@ struct TableLayout: Equatable {
             z = stepDown(z)
         }
         return 1
+    }
+
+    /// Where the zoom search starts: `maxZoom`, or the chrome's `zoomCeiling` (clamped to
+    /// 1 ... `maxZoom`, down to a `zoomStep`), so the zoom is never above the player's ceiling.
+    static func zoomStart(_ chrome: TableChrome) -> CGFloat {
+        guard let ceiling = chrome.zoomCeiling else { return maxZoom }
+        let top = Int(((maxZoom - 1) / zoomStep).rounded())
+        let i = min(top, max(0, Int(((ceiling - 1) / zoomStep + 1e-6).rounded(.down))))
+        return i == top ? maxZoom : 1 + zoomStep * CGFloat(i)
     }
 
     /// The banner height (points) a zoomed table keeps room for: `zoomBannerReserve` always,
@@ -363,6 +448,7 @@ struct TableLayout: Equatable {
         self.chrome = chrome
         self.zoom = zoom
         self.paneSize = pane
+        self.tablePane = pane
         let bars: [CGFloat] = chrome.bottomBar > 0 ? [chrome.bottomBar, 0] : [chrome.bottomBar]
         var found: Solution?
         search: for bar in bars {
@@ -842,6 +928,7 @@ struct LayoutKey: Hashable {
     let w: CGFloat, h: CGFloat
     let insets: [CGFloat], topBar: CGFloat, corner: [CGFloat], bottomBar: CGFloat, banner: CGFloat
     let fold: [CGFloat]?, occlusions: [[CGFloat]]
+    let cap: [CGFloat]?, ceiling: CGFloat?, scoreBarInToolbar: Bool
 
     init(size: CGSize, chrome c: TableChrome) {
         func r(_ r: CGRect) -> [CGFloat] { [r.minX, r.minY, r.width, r.height] }
@@ -850,6 +937,7 @@ struct LayoutKey: Hashable {
         topBar = c.topBar; corner = [c.cornerButton.width, c.cornerButton.height, c.cornerTrailingExtra.width, c.cornerTrailingExtra.height,
                   c.tutorialButton.width, c.tutorialButton.height]; bottomBar = c.bottomBar; banner = c.banner
         fold = c.fold.map(r); occlusions = c.occlusions.map(r)
+        cap = c.maxTablePane.map { [$0.width, $0.height] }; ceiling = c.zoomCeiling; scoreBarInToolbar = c.scoreBarInToolbar
     }
 }
 
