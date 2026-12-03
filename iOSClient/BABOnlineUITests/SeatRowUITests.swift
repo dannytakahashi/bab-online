@@ -79,6 +79,22 @@ final class SeatRowUITests: XCTestCase {
             XCTAssertLessThanOrEqual(group.width, 137 * zoom, "no voice slot: \(group)")
             XCTAssertLessThanOrEqual(group.height, 45 * zoom, "no voice slot: \(group)")
         }
+        // The reservation itself (the drawn pill and badge are smaller than their slots, so the
+        // frames above would also pass with the old slot in `.compact`, the closed Duo and the book
+        // page): "table.seatRow", scene units.
+        let reserved = Fixture.probe(app, "table.seatRow")
+        let fields = Dictionary(reserved.split(separator: " ").compactMap { part -> (String, String)? in
+            let kv = part.split(separator: "=", maxSplits: 1)
+            return kv.count == 2 ? (String(kv[0]), String(kv[1])) : nil
+        }, uniquingKeysWith: { a, _ in a })
+        let size = (fields["size"] ?? "").split(separator: "x").compactMap { Double($0) }
+        XCTAssertEqual(size.count, 2, "table.seatRow: \(reserved)")
+        XCTAssertEqual(fields["voice"], barMic ? "0" : "1", "a voice slot only where the mic is in the row: \(reserved)")
+        if barMic, size.count == 2 {
+            // `.row` 136 x 20 or pips over HSI 74 x 44, never the slot's 186 / 122
+            XCTAssertLessThanOrEqual(size[0], fields["mode"] == "row" ? 136.5 : 74.5, "no voice slot: \(reserved)")
+            XCTAssertLessThanOrEqual(size[1], 44.5, "no voice slot: \(reserved)")
+        }
         let gap = (8 + 20) * zoom
         XCTAssertGreaterThanOrEqual(handTop - rowBottom, gap - 1, "row \(group) bottom \(rowBottom) hand top \(handTop) zoom \(zoom)")
         XCTAssertLessThanOrEqual(handTop - rowBottom, gap + 1, "row \(group) bottom \(rowBottom) hand top \(handTop) zoom \(zoom)")
