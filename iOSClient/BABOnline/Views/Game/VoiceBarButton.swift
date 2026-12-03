@@ -23,7 +23,7 @@ enum MicSpot: Equatable {
     ///   rule, 2026-11-18: a hold is the panel only). The felt's mic stays there.
     static func of(barControls: Bool, seatVoice: Bool, pureSpectator: Bool, spectatorVoice: Bool, watching: Bool,
                    accessibilityText: Bool = false) -> MicSpot {
-        let inBar = barControls && !accessibilityText
+        let inBar = barHoldsMic(barControls: barControls, accessibilityText: accessibilityText)
         if seatVoice && !pureSpectator {
             if inBar { return .bar }
             return watching ? .none : .seatRow
@@ -33,6 +33,15 @@ enum MicSpot: Equatable {
             return watching ? .eye : .pill
         }
         return .none
+    }
+
+    /// The pose puts my mic, whoever holds it, in the vertical bar whenever there is one: the bar
+    /// shows the table's controls and the text is below the accessibility sizes. Independent of
+    /// the voice state, so it is what my seat's row decides its voice slot by
+    /// (`TableChrome.seatRowVoice`, owner 2026-12-02: no slot reserved for a mic drawn in the bar,
+    /// and no jump when voice connects).
+    static func barHoldsMic(barControls: Bool, accessibilityText: Bool) -> Bool {
+        barControls && !accessibilityText
     }
 }
 

@@ -169,6 +169,13 @@ private struct GameScreen: View {
 
     private var micInBar: Bool { micSpot == .bar }
 
+    /// My seat's row reserves the voice button's slot unless this pose puts my mic in the vertical
+    /// bar (MicSpot.barHoldsMic; owner 2026-12-02). Read from the pose, not `micSpot`, which is
+    /// `.none` until voice runs: the row keeps one shape all game, voice or not.
+    private var seatRowReservesVoice: Bool {
+        !MicSpot.barHoldsMic(barControls: showsBarControls, accessibilityText: dynamicTypeSize.isAccessibilitySize)
+    }
+
     /// The watched player is talking (voice): by the seat owner's username (as the scene's
     /// speaking glows), the seat socket id as a fallback.
     private var watchedSpeaking: Bool {
@@ -332,6 +339,10 @@ private struct GameScreen: View {
                             Separator(vertical: true)
                         }
                         GameLogPanel(style: .docked)
+                            // a named container (every row, the field and the buttons stay
+                            // reachable): the UI tests tell the docked log's rows from the table's
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("gameLog.docked")
                             .frame(width: dockWidth(mode))
                             // only up and down: the side insets are the Duo's vertical bar (the
                             // status column and the Leave / Log items), which shows the felt
@@ -436,7 +447,10 @@ private struct GameScreen: View {
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet(watching: Set(gameState.watching.spectators.map(\.username)),
                             forceListenOnly: fixtureSpectatorVoice == "denied")
-                .presentationDetents([.medium])
+                // medium first, large a drag away: on the open Duo in landscape half height hid the
+                // watchers (owner 2026-12-02); macOS sheets ignore both
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
         .playerProfileHost(seatTaps: true)
@@ -796,7 +810,8 @@ private struct GameScreen: View {
                     // size ceiling, and the score as a toolbar item
                     maxTablePane: TableLayout.platformMaxTablePane,
                     zoomCeiling: tableZoomCeiling,
-                    scoreBarInToolbar: MacScoreBar.inToolbar)
+                    scoreBarInToolbar: MacScoreBar.inToolbar,
+                    seatRowVoice: seatRowReservesVoice)
     }
 
     /// The player's ceiling on the table's zoom (View > Larger / Smaller / Actual Table Size,

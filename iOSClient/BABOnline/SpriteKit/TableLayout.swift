@@ -50,6 +50,15 @@ struct TableChrome: Equatable {
     /// `MacScoreBar.inToolbar`): the zoom is chosen with the measured top bar (0), not
     /// `zoomTopBar`, since no score bar can grow over the table mid-game.
     var scoreBarInToolbar: Bool = false
+    /// My seat's row reserves the 44 pt voice button's slot (TableLayout+SeatRow.swift). False
+    /// only where my mic goes to the iPhone Duo's vertical bar in this pose (owner 2026-12-02:
+    /// `MicSpot.barHoldsMic`, the bar showing the table's controls below the accessibility text
+    /// sizes), so the row hugs my hand at `seatRowGap` instead of sitting ~20 pt up beside an
+    /// empty slot. Decided from the pose, never from whether voice is running, so the row never
+    /// moves when voice connects or stops. Only the seat row reads it, and through it the zoom
+    /// search's `keepsShape` and `tutorialPlacement` (both read `seatRow.fits` / `mode`); no pane
+    /// with the bar zooms (under `zoomMinSide`) or has the corner tutorial button (a bar item).
+    var seatRowVoice: Bool = true
 
     /// Every length times `k` (the pane's chrome in a zoomed table's scene units: k = 1 / zoom).
     func scaled(by k: CGFloat) -> TableChrome {
@@ -61,7 +70,8 @@ struct TableChrome: Equatable {
                            cornerTrailingExtra: CGSize(width: cornerTrailingExtra.width * k, height: cornerTrailingExtra.height * k),
                            bottomBar: bottomBar * k, fold: fold.map(r), occlusions: occlusions.map(r), banner: banner * k,
                            // pane-level inputs, never scaled (only TableLayout.init reads them)
-                           maxTablePane: maxTablePane, zoomCeiling: zoomCeiling, scoreBarInToolbar: scoreBarInToolbar)
+                           maxTablePane: maxTablePane, zoomCeiling: zoomCeiling, scoreBarInToolbar: scoreBarInToolbar,
+                           seatRowVoice: seatRowVoice)
     }
 }
 
@@ -929,6 +939,7 @@ struct LayoutKey: Hashable {
     let insets: [CGFloat], topBar: CGFloat, corner: [CGFloat], bottomBar: CGFloat, banner: CGFloat
     let fold: [CGFloat]?, occlusions: [[CGFloat]]
     let cap: [CGFloat]?, ceiling: CGFloat?, scoreBarInToolbar: Bool
+    let seatRowVoice: Bool
 
     init(size: CGSize, chrome c: TableChrome) {
         func r(_ r: CGRect) -> [CGFloat] { [r.minX, r.minY, r.width, r.height] }
@@ -938,6 +949,7 @@ struct LayoutKey: Hashable {
                   c.tutorialButton.width, c.tutorialButton.height]; bottomBar = c.bottomBar; banner = c.banner
         fold = c.fold.map(r); occlusions = c.occlusions.map(r)
         cap = c.maxTablePane.map { [$0.width, $0.height] }; ceiling = c.zoomCeiling; scoreBarInToolbar = c.scoreBarInToolbar
+        seatRowVoice = c.seatRowVoice
     }
 }
 
