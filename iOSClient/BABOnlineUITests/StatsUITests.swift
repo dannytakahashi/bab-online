@@ -290,16 +290,19 @@ final class StatsUITests: XCTestCase {
 
     /// A slow Humans reply (no echo, as the scoped server answers a request without a payload)
     /// that lands after the switch to Bots stays on Humans: Bots keeps its own rows, and Humans
-    /// shows its rows when selected again, with no "didn't answer" error.
+    /// shows its rows when selected again, with no "didn't answer" error. The reply comes 6 s
+    /// after the sheet asks (under the 10 s timeout): with 3 s it raced the first check on the
+    /// Mac, where opening the sheet and its checks take about 3 s (failed 1 in 4 in the tart
+    /// guest, 2026-12-03); the wait under Bots outlasts it from the switch on either platform.
     func testLateHumansReplyStaysOnHumans() {
-        let app = openStats(["-uiStatsHumanDelay", "3"])
+        let app = openStats(["-uiStatsHumanDelay", "6"])
         let scope = app.segmentedPickers["stats.scope"]
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "Humans is still waiting")
         scope.segments["Bot games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
-        // the Humans reply lands about 3 s after the sheet opened
-        XCTAssertFalse(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5), "no human-game row under Bots")
+        // the Humans reply lands about 6 s after the sheet opened, while Bots shows
+        XCTAssertFalse(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 8), "no human-game row under Bots")
         XCTAssertTrue(element(app, "leaderboard.row.ora").exists)
         scope.segments["Human games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5), "the late reply filled Humans")
