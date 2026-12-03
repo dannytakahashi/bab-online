@@ -3,7 +3,8 @@ import XCTest
 
 /// The Mac's main-room list (Mac PR4, plan §3.2): a click selects a card, a double click runs
 /// its button (State/LobbySelection.swift); the Stats and Admin windows' rules
-/// (App/MacAuxWindows.swift); the lobbies' tooltips' words. Pure, so they run on both platforms.
+/// (App/MacAuxWindows.swift); the lobbies' tooltips' words; a card's View Players
+/// (`LobbyMembers`, player names only). Pure, so they run on both platforms.
 final class LobbySelectionTests: XCTestCase {
     // MARK: - Click and double click
 
@@ -66,6 +67,150 @@ final class LobbySelectionTests: XCTestCase {
         XCTAssertNil(LobbyRowAction.of(try t("complete")))
         XCTAssertEqual(LobbyRowAction.joinTournament(id: "t1").title, "Join")
         XCTAssertEqual(LobbyRowAction.spectateTournament(id: "t1").title, "Spectate")
+    }
+
+    func testSelectingFromTheMenuSelectsWithoutActivating() {
+        var s = LobbySelection()
+        s.select("g1")
+        XCTAssertTrue(s.isSelected("g1"))
+        XCTAssertEqual(s.click("g1", count: 1), .selected("g1"), "a later click is a click, not a double click")
+        s.keep(["l1"])
+        XCTAssertNil(s.selectedId)
+    }
+
+    // MARK: - View Players (the Mac card menu's popover)
+
+    /// Every word View Players shows or speaks.
+    private func words(_ m: LobbyMembers) -> [String] {
+        [m.title, m.subtitle] + m.groups.flatMap { g in
+            [g.heading, g.spokenHeading].compactMap { $0 } + g.members.flatMap { [$0.username, $0.spokenLabel, $0.profileHint] }
+        }
+    }
+
+    /// Player names only (owner rule): never a team number or a side's label.
+    private func assertNamesOnly(_ m: LobbyMembers, file: StaticString = #filePath, line: UInt = #line) {
+        for text in words(m) {
+            for banned in ["Team", "team", "T1", "T2", "Your Team", "Opponents"] {
+                XCTAssertFalse(text.contains(banned), "\"\(text)\" says \(banned)", file: file, line: line)
+            }
+        }
+    }
+
+    func testViewPlayersListsEveryMemberOfAFamilyLobby() throws {
+        let family = try lobby(["id": "l2", "name": "Family", "playerCount": 4, "memberCount": 6, "capacity": 8,
+                                "players": [["username": "ann"], ["username": "bob"], ["username": "cat"], ["username": "dan"]],
+                                "memberUsernames": ["ann", "bob", "cat", "dan", "eve", "fay"]])
+        let m = try XCTUnwrap(LobbyMembers.of(family, inProgress: false, me: "eve"))
+        XCTAssertEqual(m.title, "Family")
+        XCTAssertEqual(m.subtitle, "6/8 players")
+        XCTAssertEqual(m.groups.count, 1)
+        XCTAssertNil(m.groups[0].heading)
+        XCTAssertEqual(m.usernames, ["ann", "bob", "cat", "dan", "eve", "fay"], "everyone, in the server's order")
+        XCTAssertEqual(m.groups[0].members.filter(\.isMe).map(\.username), ["eve"])
+        XCTAssertEqual(m.groups[0].members[4].spokenLabel, "eve, you")
+        XCTAssertEqual(m.groups[0].members[4].profileHint, "Opens your profile")
+        XCTAssertEqual(m.groups[0].members[0].profileHint, "Opens their profile")
+        XCTAssertTrue(m.groups[0].members.allSatisfy(\.hasProfile))
+        assertNamesOnly(m)
+    }
+
+    func testViewPlayersFallsBackToPlayersOnAnOlderServer() throws {
+        let open = try lobby(["id": "l1", "name": "Open", "playerCount": 3,
+                              "players": [["username": "kim"], ["username": "hal"], ["username": "\u{1F916} Bot"]]])
+        let m = try XCTUnwrap(LobbyMembers.of(open, inProgress: false, me: nil))
+        XCTAssertEqual(m.usernames, ["kim", "hal", "\u{1F916} Bot"])
+        XCTAssertEqual(m.subtitle, "3/4 players")
+        XCTAssertFalse(m.groups[0].members.contains(where: \.isMe), "nobody signed in: nobody is me")
+        XCTAssertEqual(LobbyMembers.of(open, inProgress: false, me: "")?.groups[0].members.contains(where: \.isMe), false)
+    }
+
+    func testABotHasNoProfile() {
+        let bot = LobbyMembers.Member(username: "\u{1F916} Bot", isMe: false)
+        XCTAssertTrue(bot.isBot)
+        XCTAssertFalse(bot.hasProfile)
+        XCTAssertEqual(bot.spokenLabel, "Bot", "no emoji read out")
+        XCTAssertEqual(LobbyMembers.Member(username: "\u{1F916} Mary", isMe: false).spokenLabel, "Mary, bot")
+        let kim = LobbyMembers.Member(username: "kim", isMe: false)
+        XCTAssertFalse(kim.isBot)
+        XCTAssertTrue(kim.hasProfile)
+        XCTAssertEqual(kim.spokenLabel, "kim")
+    }
+
+    func testAGameInProgressGroupsPartnersByName() throws {
+        let game = try lobby(["gameId": "g1", "inProgress": true, "currentHand": 5, "spectatorCount": 2,
+                              "score": ["team1": 120, "team2": -85],
+                              "players": [["position": 1, "username": "uma"], ["position": 2, "username": "vic"],
+                                          ["position": 3, "username": "wes"], ["position": 4, "username": "xan"]]])
+        let m = try XCTUnwrap(LobbyMembers.of(game, inProgress: true, me: "vic"))
+        XCTAssertEqual(m.subtitle, "Hand 5 \u{2022} 2 watching")
+        XCTAssertEqual(m.groups.map(\.heading), ["uma & wes", "vic & xan"])
+        XCTAssertEqual(m.groups.map(\.score), [120, -85])
+        XCTAssertEqual(m.groups.map(\.tint), [.first, .second])
+        XCTAssertEqual(m.groups.map(\.spokenHeading), ["uma and wes, 120", "vic and xan, -85"])
+        XCTAssertEqual(m.groups[1].members.map(\.username), ["vic", "xan"])
+        XCTAssertTrue(m.groups[1].members[0].isMe)
+        assertNamesOnly(m)
+    }
+
+    func testTheFixturesGamesShowTheirPartnersByName() throws {
+        // what the main-room-cards fixture seeds (LobbyParityUITests.testTheMacCardMenuViewsPlayers)
+        let g1 = Lobby(id: "g1", name: "uma & wes vs vic & xan",
+                       players: ["uma", "vic", "wes", "xan"].map { LobbyPlayer(id: $0, username: $0, isReady: true, isBot: false) },
+                       playerCount: 4, isInProgress: true,
+                       progress: GameProgress(currentHand: 5, team1Score: 120, team2Score: -85,
+                                              team1Names: ["uma", "wes"], team2Names: ["vic", "xan"], spectatorCount: 2))
+        let m = try XCTUnwrap(LobbyMembers.of(g1, inProgress: true, me: "me"))
+        XCTAssertEqual(m.groups.compactMap(\.heading), ["uma & wes", "vic & xan"])
+        assertNamesOnly(m)
+    }
+
+    func testGetYourBidListsEachSeatWithItsScore() throws {
+        let game = try lobby(["gameId": "g2", "inProgress": true, "mode": "gyb", "currentHand": 3, "scores": [26, 13, 0],
+                              "players": [["position": 1, "username": "ann"], ["position": 2, "username": "bob"],
+                                          ["position": 3, "username": "cat"]]])
+        let m = try XCTUnwrap(LobbyMembers.of(game, inProgress: true, me: nil))
+        XCTAssertEqual(m.groups.count, 1)
+        XCTAssertNil(m.groups[0].heading, "no partnerships")
+        XCTAssertEqual(m.groups[0].members.map(\.username), ["ann", "bob", "cat"])
+        XCTAssertEqual(m.groups[0].members.map(\.score), [26, 13, 0])
+        XCTAssertEqual(m.groups[0].members[0].spokenLabel, "ann, 26 points")
+        XCTAssertEqual(m.subtitle, "Hand 3")
+        assertNamesOnly(m)
+    }
+
+    func testAGameWithoutDetailsListsItsPlayers() throws {
+        // an older server: no positions, scores or hand
+        let game = try lobby(["gameId": "g3", "inProgress": true,
+                              "players": [["username": "abe"], ["username": "bea"], ["username": "cal"], ["username": "dot"]]])
+        let m = try XCTUnwrap(LobbyMembers.of(game, inProgress: true, me: nil))
+        XCTAssertEqual(m.usernames, ["abe", "bea", "cal", "dot"])
+        XCTAssertNil(m.groups[0].heading)
+        XCTAssertEqual(m.subtitle, "4/4 players")
+    }
+
+    func testNoMembersMeansNoViewPlayers() throws {
+        let empty = try lobby(["id": "l9", "name": "Empty", "playerCount": 0, "players": []])
+        XCTAssertNil(LobbyMembers.of(empty, inProgress: false, me: "kim"))
+        XCTAssertNil(LobbyMembers.of(try lobby(["id": "l8", "name": "x", "players": [], "memberUsernames": []]),
+                                     inProgress: false, me: nil))
+        XCTAssertNil(LobbyMembers.of(try lobby(["gameId": "g9", "inProgress": true]), inProgress: true, me: nil))
+    }
+
+    func testMemberNamesUnchanged() throws {
+        // the card's line reads memberList now (the same names, the same order)
+        let open = try lobby(["id": "l1", "name": "Open", "players": [["username": "kim"], ["username": "hal"]]])
+        XCTAssertEqual(open.memberNames, "kim, hal")
+        XCTAssertEqual(open.memberList, ["kim", "hal"])
+        let family = try lobby(["id": "l2", "name": "F", "players": [["username": "ivy"]],
+                                "memberUsernames": ["ivy", "jon", "ora", "max"]])
+        XCTAssertEqual(family.memberNames, "ivy, jon, ora, max")
+        XCTAssertEqual(family.memberList, ["ivy", "jon", "ora", "max"])
+    }
+
+    func testTheMenuItemSaysViewPlayers() {
+        #if os(macOS)
+        XCTAssertEqual(LobbyPlayersPopover.menuTitle, "View Players")
+        #endif
     }
 
     // MARK: - The Stats and Admin windows

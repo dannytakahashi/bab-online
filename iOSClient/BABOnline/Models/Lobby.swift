@@ -31,7 +31,10 @@ struct Lobby: Identifiable, Equatable {
     /// The members' names, as the web's lobby card lists them (the main-room list carries
     /// no isBot: a bot shows under the server's "🤖 Bot" name there too): every member of
     /// a family lobby (`memberUsernames`), else `players` (at most 4).
-    var memberNames: String { (memberUsernames ?? players.map(\.username)).joined(separator: ", ") }
+    var memberNames: String { memberList.joined(separator: ", ") }
+    /// The same members, one name each, in the server's order (the Mac's View Players,
+    /// `LobbyMembers`).
+    var memberList: [String] { memberUsernames ?? players.map(\.username) }
 
     /// Is `username` a member here (a held seat included: the server keeps it in the list).
     /// `memberUsernames` also names members 5 to 8, whom `players` (at most 4) leaves out.
