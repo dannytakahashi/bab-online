@@ -249,6 +249,102 @@ final class LobbyControlsTests: XCTestCase {
         app.terminate()
     }
 
+    // MARK: - The Mac's lobby chat inspectors (PR4b)
+
+    /// The Mac: the game lobby's and the tournament lobby's chat is the window's inspector. Its one
+    /// toolbar toggle closes it (the field goes, the toggle reads "Show Chat", the players and Leave
+    /// stay in reach), and View > Show Inspector (Opt-Cmd-I) opens it again with the draft kept.
+    func testLobbyChatInspectorToggles() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's window inspector; iOS lays the chat out in the lobby")
+        #else
+        chatInspectorToggles("game-lobby", toggle: "lobby.inspector", field: "lobbyChatField", players: "lobby.players")
+        chatInspectorToggles("tournament-lobby", toggle: "tournament.inspector", field: "tournamentChatField", players: "tournament.players")
+        #endif
+    }
+
+    /// The Mac: the lobbies' "chat closed" choice is remembered (UserDefaults
+    /// `macLobbyInspectorClosed`, shared by both lobbies) and apart from the main room's
+    /// (`macMainRoomInspectorClosed`). Launch arguments set it (the argument domain, which a click
+    /// cannot overwrite, so nothing here clicks the toggle).
+    func testLobbyChatRemembersClosed() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's window inspector; iOS lays the chat out in the lobby")
+        #else
+        let closed = ["-macLobbyInspectorClosed", "YES"]
+        for (fixture, toggleId, fieldId) in [("game-lobby", "lobby.inspector", "lobbyChatField"),
+                                             ("tournament-lobby", "tournament.inspector", "tournamentChatField")] {
+            let app = Fixture.launch(fixture, extra: closed)
+            XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), fixture)
+            let toggle = app.buttons[toggleId]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5), "\(fixture): no \(toggleId)")
+            XCTAssertEqual(toggle.shownText, "Show Chat", "\(fixture): the chat starts closed")
+            XCTAssertFalse(app.textFields[fieldId].exists, "\(fixture): the closed chat's field shows")
+            app.terminate()
+        }
+        // the main room keeps its own choice: the lobbies' closed chat leaves it open...
+        let room = Fixture.launch("main-room", extra: closed)
+        XCTAssertTrue(Fixture.readyElement(room, "main-room").waitForExistence(timeout: 20))
+        XCTAssertTrue(room.textFields["mainRoomChatField"].waitForExistence(timeout: 5), "the main room's chat follows its own key")
+        room.terminate()
+        // ...and the main room's closed chat leaves the lobby's open
+        let lobby = Fixture.launch("game-lobby", extra: ["-macMainRoomInspectorClosed", "YES"])
+        XCTAssertTrue(Fixture.readyElement(lobby, "game-lobby").waitForExistence(timeout: 20))
+        XCTAssertTrue(lobby.textFields["lobbyChatField"].waitForExistence(timeout: 5), "the lobby's chat follows its own key")
+        XCTAssertEqual(lobby.buttons["lobby.inspector"].shownText, "Hide Chat")
+        lobby.terminate()
+        #endif
+    }
+
+    #if os(macOS)
+    private func chatInspectorToggles(_ fixture: String, toggle toggleId: String, field fieldId: String, players playersId: String,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        let app = Fixture.launch(fixture)
+        XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), fixture, file: file, line: line)
+        sleep(1)
+        // one toggle, in the window's toolbar, on this screen only (never the main room's)
+        let toggles = app.buttons.matching(identifier: toggleId).allElementsBoundByIndex
+        XCTAssertEqual(toggles.count, 1, "\(fixture): \(toggleId) x\(toggles.count)", file: file, line: line)
+        XCTAssertFalse(app.buttons["mainRoom.inspector"].exists, "\(fixture): the main room's toggle", file: file, line: line)
+        let toggle = app.buttons[toggleId]
+        XCTAssertTrue(Fixture.inWindowToolbar(app, toggle), "\(fixture): \(toggleId) is not in the window's toolbar", file: file, line: line)
+        XCTAssertEqual(toggle.shownText, "Hide Chat", "\(fixture): open at a fixture launch", file: file, line: line)
+
+        // a draft in the inspector's field
+        let field = app.textFields[fieldId]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "\(fixture): no \(fieldId)", file: file, line: line)
+        let players = app.descendants(matching: .any)[playersId]
+        XCTAssertTrue(players.waitForExistence(timeout: 5), "\(fixture): no \(playersId)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(field.windowFrame.minX, players.windowFrame.maxX - 1,
+                                    "\(fixture): the chat \(field.windowFrame) is not right of the players \(players.windowFrame)", file: file, line: line)
+        field.tap()
+        field.typeText("gl")
+        XCTAssertEqual(field.value as? String, "gl", "\(fixture): the draft", file: file, line: line)
+
+        // the toggle closes it; the lobby stays usable
+        toggle.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "\(fixture): the field outlived the closed chat", file: file, line: line)
+        XCTAssertEqual(app.buttons[toggleId].shownText, "Show Chat", "\(fixture): the toggle's words", file: file, line: line)
+        XCTAssertTrue(players.exists, "\(fixture): the players went with the chat", file: file, line: line)
+        let leave = buttons(app, "label CONTAINS %@", "Leave")
+        XCTAssertEqual(leave.count, 1, "\(fixture): Leave \(leave.map(\.shownText))", file: file, line: line)
+        XCTAssertTrue(leave.first?.isHittable ?? false, "\(fixture): Leave is not hittable with the chat closed", file: file, line: line)
+
+        // View > Show Inspector (Opt-Cmd-I) opens it again, the draft kept
+        app.typeKey("i", modifierFlags: [.option, .command])
+        let back = app.textFields[fieldId]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "\(fixture): Opt-Cmd-I did not open the chat", file: file, line: line)
+        XCTAssertEqual(back.value as? String, "gl", "\(fixture): the draft after closing and opening", file: file, line: line)
+        XCTAssertEqual(app.buttons[toggleId].shownText, "Hide Chat", file: file, line: line)
+
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "mac-\(fixture)-chat-inspector"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.terminate()
+    }
+    #endif
+
     private func lobbyLeave(_ fixture: String, label: String = "Leave") {
         lobbyLeave(fixture, labels: [label])
     }

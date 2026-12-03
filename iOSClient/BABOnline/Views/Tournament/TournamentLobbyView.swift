@@ -12,6 +12,15 @@ struct TournamentLobbyView: View {
     var body: some View {
         VerticalBarHost { TournamentLobbyScreen(bar: $0) }
     }
+
+    /// The Mac's standings column beside the players, for `content` points of window left of the
+    /// chat inspector: 45% (the iPad's right column) but never narrower than a phone's 340 pt, so
+    /// the scoreboard's names fit, and never leaving the players under 320 pt. At the 960 pt
+    /// minimum window with a 300 pt inspector (660 pt): 340; at 1180 (880): 396. Pure; read only
+    /// on the Mac.
+    static func macStandingsWidth(_ content: CGFloat) -> CGFloat {
+        max(0, min(content - 320, max(340, content * 0.45)))
+    }
 }
 
 private struct TournamentLobbyScreen: View {
@@ -89,6 +98,11 @@ private struct TournamentLobbyScreen: View {
             // Compact ignores the keyboard (it lays the keyboard out itself).
             GeometryReader { geo in
                 let _ = hingeTick  // re-read the fold after a hinge change
+                #if os(macOS)
+                // the Mac (no fold; always regular): the chat is the window's inspector, so no
+                // layout here holds a second chat
+                macColumns(width: geo.size.width)
+                #else
                 if showsCut, let fold = Self.tabletopFold(geo) {
                     cutTabletop(fold: fold, height: geo.size.height)
                 } else if hSizeClass == .regular {
@@ -112,6 +126,7 @@ private struct TournamentLobbyScreen: View {
                 } else {
                     compactLayout(height: geo.size.height)
                 }
+                #endif
             }
             .modifier(HingeTick(tick: $hingeTick))
             .ignoresSafeArea(.keyboard, edges: hSizeClass == .regular ? [] : .bottom)
@@ -119,6 +134,9 @@ private struct TournamentLobbyScreen: View {
         .onTapGesture {
             Keyboard.dismiss()
         }
+        // the Mac: the tournament chat in the window's inspector, outside the tap that resigns
+        // the field (iOS: nothing; the chat is in the layouts above)
+        .macChatInspector(.tournament) { TournamentChatView(inspectorHeader: true) }
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
             if bar.usesVerticalBar {
@@ -251,6 +269,32 @@ private struct TournamentLobbyScreen: View {
             TournamentChatView(showsTitle: true)
         }
     }
+
+    #if os(macOS)
+    /// The Mac: the chat is the window's inspector (macChatInspector); the content is the left panel
+    /// and, once there are standings, the standings column beside it (`macStandingsWidth`). The
+    /// players alone are a centred column of at most 640 pt; the cut and the results take the width.
+    private func macColumns(width: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            leftPanel
+                .frame(maxWidth: hasStandings || showsCut || showsFinal ? .infinity : MacChatInspectorPlace.contentColumnMaxWidth)
+                .frame(maxWidth: .infinity)
+            if hasStandings {
+                Divider().background(Theme.inputBorder)
+                ScrollView {
+                    VStack(spacing: Theme.Space.s3) {
+                        TournamentScoreboardView()
+                        TournamentPairingsView()
+                        TournamentActiveGamesView()
+                    }
+                    .padding(.vertical, Theme.Space.s3)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: TournamentLobbyView.macStandingsWidth(width))
+            }
+        }
+    }
+    #endif
 
     // MARK: - Compact Layout (phones, the closed Duo)
 

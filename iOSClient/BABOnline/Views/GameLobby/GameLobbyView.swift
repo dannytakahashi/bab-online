@@ -170,6 +170,16 @@ private struct GameLobbyScreen: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { releasing.remove(username) }
     }
 
+    /// The chat is a column beside the players: at regular width on iOS (the iPad, the open Duo);
+    /// never on the Mac, whose chat is the window's inspector (macChatInspector).
+    private static func splitsChat(_ sizeClass: UserInterfaceSizeClass?) -> Bool {
+        #if os(macOS)
+        false
+        #else
+        sizeClass == .regular
+        #endif
+    }
+
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
@@ -188,9 +198,18 @@ private struct GameLobbyScreen: View {
             // chat filling the right column. There the layout ignores the keyboard
             // and only the chat column makes room for it, so the left column stays put.
             // In book pose the left column ends at the hinge and the chat starts after it.
+            // The Mac: one column (at most 640 pt, centred), the chat being the window's
+            // inspector (macChatInspector below), so nothing makes room for one here.
             GeometryReader { g in
             let _ = hingeTick  // re-read the fold after a hinge change
-            let wide = hSizeClass == .regular
+            let wide = Self.splitsChat(hSizeClass)
+            #if os(macOS)
+            let chatMin: CGFloat = 0
+            let columnMax = MacChatInspectorPlace.contentColumnMaxWidth
+            #else
+            let chatMin: CGFloat = wide ? 0 : 120
+            let columnMax: CGFloat = wide ? .infinity : 560
+            #endif
             let hinge = wide ? FoldReader.bookHinge(g) : nil
             let layout = wide ? AnyLayout(LobbySplitLayout(hinge: hinge)) : AnyLayout(VStackLayout(spacing: 0))
             let keyboard = wide ? max(0, g.size.height - visibleHeight) : 0
@@ -265,6 +284,10 @@ private struct GameLobbyScreen: View {
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { topHeight = $0 }
 
+                #if os(macOS)
+                // the chat is the window's inspector: the room it took keeps Ready at the bottom
+                Spacer(minLength: 0)
+                #else
                 // Chat - takes remaining space (wide: the right column, under a title
                 // row as tall as the header, beside a 1 pt rule)
                 LobbyChatView(titleHeight: wide ? headerHeight : nil)
@@ -273,6 +296,7 @@ private struct GameLobbyScreen: View {
                     .overlay(alignment: .leading) {
                         if wide && hinge == nil { Separator(vertical: true) }  // the hinge divides a book fold
                     }
+                #endif
 
                 // Ready button ("Table full — you'll watch" once 4 others hold the table)
                 Button(action: toggleReady) {
@@ -291,9 +315,9 @@ private struct GameLobbyScreen: View {
                 .padding(.bottom, Theme.Space.s1)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { readyHeight = $0 }
             }
-            .frame(maxWidth: wide ? .infinity : 560)
+            .frame(maxWidth: columnMax)
             .frame(maxWidth: .infinity)
-            .frame(height: max(g.size.height, topHeight + (wide ? 0 : 120) + readyHeight))
+            .frame(height: max(g.size.height, topHeight + chatMin + readyHeight))
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -307,6 +331,9 @@ private struct GameLobbyScreen: View {
                 Keyboard.dismiss()
             }
         }
+        // the Mac: the lobby chat in the window's inspector, outside the tap that resigns the
+        // field (iOS: nothing; the chat is in the layout above)
+        .macChatInspector(.lobby) { LobbyChatView(titleHeight: 38) }
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
             if bar.usesVerticalBar {

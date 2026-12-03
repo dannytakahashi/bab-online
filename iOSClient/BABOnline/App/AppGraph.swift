@@ -29,6 +29,7 @@ final class AppGraph: ObservableObject {
         let app = AppState(), auth = AuthState(), mainRoom = MainRoomState(), lobby = LobbyState(), tournament = TournamentState()
         let leaderboard = LeaderboardState(), records = RecordsState(), profile = ProfileState(), safety = SafetyState()
         #if DEBUG
+        UIFixture.resetMacInspectors()
         UIFixture.seed(store, app, mainRoom: mainRoom, lobby: lobby, tournament: tournament, auth: auth)
         UIFixture.seedStats(leaderboard: leaderboard, records: records)
         UIFixture.seedProfile(profile, safety: safety)
