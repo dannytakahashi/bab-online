@@ -311,18 +311,20 @@ final class LobbyParityUITests: XCTestCase {
 
     /// Brings `slider` into reach in the voice panel: everyone joins muted, so the muted note sits
     /// under my row and pushes the other rows below a medium sheet (the iPad, and the open Duo
-    /// since the panel's two heights, PR 527). Swipe on the note (never on a slider), then wait
-    /// up to 2 s for the slider before swiping again: the first swipe grows the sheet to full
-    /// height, and checking at once could read the slider before the sheet settled (the open
-    /// BAB 3 Duo, 2026-12-03: "kim's slider can be reached" failed in 1 of 2 runs on main and in
-    /// PR 528's merged run).
+    /// since the panel's two heights, PR 527). A 300 pt drag up from the note (never on a slider)
+    /// grows the sheet to full height, then the slider gets up to 2 s to settle before the next
+    /// drag. Not `swipeUp()`: on the open BAB 3 Duo (2026-12-03) its flick on a settled medium
+    /// sheet sometimes moved nothing ("kim's slider can be reached" failed in 1 of 2 runs on main,
+    /// and in 2 of 5 with four swipes and a wait), the sheet staying at medium with kim's row just
+    /// under its bottom edge.
     private func reachSlider(_ app: XCUIApplication, _ slider: XCUIElement) {
         let note = app.staticTexts["voice.panel.note"]
         let hittable = NSPredicate(format: "isHittable == true")
         for _ in 0..<4 {
             if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: slider)], timeout: 2) == .completed { return }
             guard note.exists, note.isHittable else { return }
-            note.swipeUp()
+            let start = note.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            Fixture.dragScroll(Fixture.scrollView(app, holding: note), from: start, to: start.withOffset(CGVector(dx: 0, dy: -300)))
         }
     }
 
