@@ -1,3 +1,4 @@
+#if os(iOS)
 import AVFoundation
 import XCTest
 @testable import BAB_Online
@@ -140,3 +141,4 @@ private struct ProbeLevel: CustomStringConvertible {
     var peakDB: Double = -.infinity
     var description: String { String(format: "rms %.1f dBFS, peak %.1f dBFS", rmsDB, peakDB) }
 }
+#endif

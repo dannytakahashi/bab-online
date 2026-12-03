@@ -103,13 +103,13 @@ final class AssistLayoutTests: XCTestCase {
 
     /// iPhone 18 Pro (the owner's report, 402 x 874).
     static let pro18 = TableLayout(size: CGSize(width: 402, height: 874),
-                                   chrome: PolishLayoutTests.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 0, topBar: 75.5))
+                                   chrome: PolishLayoutFixtures.chrome(TableLayoutTests.insets(62, 0, 34, 0), bottomBar: 0, topBar: 75.5))
 
-    /// Every size class and pose my seat's row is checked at (SeatRowTests.configs: the phones,
+    /// Every size class and pose my seat's row is checked at (SeatRowFixtures.configs: the phones,
     /// the iPads both ways and zoomed, the Duo closed / open / landscape / book / tabletop, Slide
     /// Over), and the 18 Pro.
     static var configs: [(String, TableLayout)] {
-        SeatRowTests.configs.filter { !$0.1.isDegraded } + [("iPhone 18 Pro", pro18)]
+        SeatRowFixtures.configs.filter { !$0.1.isDegraded } + [("iPhone 18 Pro", pro18)]
     }
 
     /// What my seat's row draws (pane points), computed here from the layout: my pips' pill for
@@ -186,7 +186,7 @@ final class AssistLayoutTests: XCTestCase {
     /// drawn there), the lightbulb stays put: the owner likes it there.
     func testWhereTodaysSpotIsClearTheLightbulbStaysPut() {
         let phones: [(String, TableLayout)] = [("iPhone 18 Pro", Self.pro18)]
-            + SeatRowTests.configs.filter { ["iPhone 17e", "iPhone Pro Max", "iPhone SE size", "Duo closed (measured)", "Duo open",
+            + SeatRowFixtures.configs.filter { ["iPhone 17e", "iPhone Pro Max", "iPhone SE size", "Duo closed (measured)", "Duo open",
                                              "Duo open landscape", "iPad 13 portrait", "iPad 13 landscape"].contains($0.0) }
         XCTAssertEqual(phones.count, 9)
         var kept = 0
@@ -304,7 +304,7 @@ final class AssistLayoutTests: XCTestCase {
     /// Duo: today's spot while my hand ends past my seat's row, then one move left of the row,
     /// where it stays to the last card.
     func testTheOwnersHandMovesOnceAndStays() {
-        let phones = [("iPhone 18 Pro", Self.pro18)] + SeatRowTests.configs.filter { ["iPhone 17e", "Duo closed (measured)"].contains($0.0) }
+        let phones = [("iPhone 18 Pro", Self.pro18)] + SeatRowFixtures.configs.filter { ["iPhone 17e", "Duo closed (measured)"].contains($0.0) }
         XCTAssertEqual(phones.count, 3)
         for (tag, L) in phones {
             var frames: [CGRect] = [], homes: [CGRect] = []

@@ -11,6 +11,10 @@ import XCTest
 /// With `TEST_RUNNER_BAB_SHOTS=<folder>` (and `TEST_RUNNER_BAB_DEVICE=<tag>`) each `shot` is
 /// also written there as a PNG.
 final class PlayersSearchUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -31,7 +35,7 @@ final class PlayersSearchUITests: XCTestCase {
         add(a)
         if let dir = ProcessInfo.processInfo.environment["BAB_SHOTS"] {
             let device = ProcessInfo.processInfo.environment["BAB_DEVICE"]
-                ?? (UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                ?? (Fixture.isPad ? "ipad" : "iphone")
             let size = ProcessInfo.processInfo.environment["BAB_TYPE_SIZE"] == nil ? "" : "-ax"
             try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(device)\(size)-\(name).png"))
         }

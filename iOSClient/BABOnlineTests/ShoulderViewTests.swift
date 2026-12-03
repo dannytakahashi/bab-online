@@ -725,9 +725,13 @@ final class ShoulderViewTests: XCTestCase {
         XCTAssertEqual(scene.handNode.sprites.count, 12)
         for sprite in scene.handNode.sprites.values {
             XCTAssertFalse(sprite.isUserInteractionEnabled, "\(sprite.card.id)")
+            #if os(iOS)
             XCTAssertFalse(sprite.accessibilityActivate(), "VoiceOver's double tap does nothing")
+            #endif
             XCTAssertTrue(sprite.isLegal, "bright")
+            #if os(iOS)
             XCTAssertEqual(sprite.accessibilityTraits, .none, "read as the card, not a button")
+            #endif
         }
         scene.cardManager.handleCardPlay(card)
         scene.cardManager.handleCardPlay(card)
@@ -875,7 +879,7 @@ final class ShoulderViewTests: XCTestCase {
     // MARK: - The watcher's own mic: above the eye, never in the watched seat's row
 
     func testTheWatchersMicSpotKeepsClearOnEveryDevice() {
-        for (name, size, chrome, _, _) in SeatExtrasTests.devices {
+        for (name, size, chrome, _, _) in SeatExtrasFixtures.devices {
             // a watcher's table always has a pill at the bottom
             var c = chrome
             if c.bottomBar == 0 { c.bottomBar = 54 }
@@ -912,7 +916,7 @@ final class ShoulderViewTests: XCTestCase {
             }
         }
         // a seat's and a plain spectator's badge are unchanged
-        let (_, size, chrome, _, _) = SeatExtrasTests.devices[0]
+        let (_, size, chrome, _, _) = SeatExtrasFixtures.devices[0]
         let L = TableLayout(size: size, chrome: chrome)
         XCTAssertEqual(L.spectatorBadge(spectating: false, watching: false, bidding: true), L.spectatorBadge(spectating: false))
         XCTAssertEqual(L.spectatorBadge(spectating: true, watching: true, bidding: false), L.spectatorBadge(spectating: true))

@@ -13,6 +13,10 @@ import XCTest
 /// symbol under "Leave game", the lobby's "trophy.fill"); VoiceOver does not
 /// visit them. So these checks look at structure: which element an icon sits in.
 final class TableAccessibilityTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     override func setUp() {
         continueAfterFailure = true
     }
@@ -30,7 +34,7 @@ final class TableAccessibilityTests: XCTestCase {
     }
 
     /// The fixture's own probes: their label is their identifier.
-    static let probes: Set<String> = ["ui.pose", "table.layoutCheck", "table.state", "table.extras", "table.badges", "table.shoulderBadge", "table.zoom", "table.deal", "table.bidClock", "table.assist", "table.assistAsk", "table.tutorial", "table.logFaults", "table.shoulder", "table.voice", "table.spectatorsSpeaking", "table.seats", "fixture.sent"]
+    static let probes: Set<String> = ["ui.pose", "table.layoutCheck", "table.state", "table.extras", "table.badges", "table.shoulderBadge", "table.zoom", "table.deal", "table.bidClock", "table.assist", "table.assistAsk", "table.tutorial", "table.logFaults", "table.shoulder", "table.voice", "table.spectatorsSpeaking", "table.seats", "fixture.sent", "mainRoom.gate"]
     /// The scene's layer names (one word, so the dotted rule below misses them).
     static let layerNames: Set<String> = ["background", "opponents", "bids", "transient", "trick", "hand", "history", "pips"]
 

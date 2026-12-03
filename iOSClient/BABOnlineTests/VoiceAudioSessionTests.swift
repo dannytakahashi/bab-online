@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import AVFoundation
 @preconcurrency import WebRTC
@@ -125,3 +126,4 @@ final class VoiceAudioSessionTests: XCTestCase {
         for k in 0..<100 { XCTAssertFalse(calm.record(reason: 8, at: Double(k)), "one a second") }
     }
 }
+#endif

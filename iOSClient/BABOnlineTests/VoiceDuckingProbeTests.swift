@@ -1,3 +1,4 @@
+#if os(iOS)
 import AVFoundation
 import XCTest
 @preconcurrency import WebRTC
@@ -40,3 +41,4 @@ final class VoiceDuckingProbeTests: XCTestCase {
         XCTAssertGreaterThan(VoiceDucking.configuredUnits, before, "WebRTC's VoiceProcessingIO unit went through the hooks")
     }
 }
+#endif

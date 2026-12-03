@@ -11,6 +11,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_LIVE_PASS=<random>` (the account is created by the test; keep the password
 /// out of logs and the repo).
 final class LivePlayAgainTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

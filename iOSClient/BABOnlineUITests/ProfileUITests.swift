@@ -10,6 +10,10 @@ import XCTest
 /// With `TEST_RUNNER_BAB_SHOTS=<folder>` every `shot` is also written there as a PNG, and with
 /// `TEST_RUNNER_BAB_AVATARS=<repo>/client/assets` the stock avatars show their art.
 final class ProfileUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(self, .tableInput, for: ["testSeatAvatarOpensProfile"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -25,7 +29,7 @@ final class ProfileUITests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
         if let dir = ProcessInfo.processInfo.environment["BAB_SHOTS"] {
-            let idiom = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+            let idiom = Fixture.isPad ? "ipad" : "iphone"
             try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(idiom)-\(name).png"))
         }
     }
@@ -302,8 +306,9 @@ final class ProfileUITests: XCTestCase {
 
     /// The iPad's profile sheet is a page sheet: all twelve stats and the badges are on screen, unscrolled.
     func testTheIPadProfileShowsEveryStat() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's page sheet")
-        XCUIDevice.shared.orientation = .portrait
+        try MacUIGuard.skipOnMac(.pageSheet)
+        try XCTSkipUnless(Fixture.isPad, "an iPad's page sheet")
+        Fixture.setOrientation(.portrait)
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         openProfileFromChat(app, line: "rematch?")

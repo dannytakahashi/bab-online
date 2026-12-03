@@ -1,3 +1,4 @@
+#if os(iOS)
 import AudioToolbox
 import Foundation
 import MachO
@@ -250,3 +251,4 @@ enum VoiceDucking {
         return true
     }
 }
+#endif

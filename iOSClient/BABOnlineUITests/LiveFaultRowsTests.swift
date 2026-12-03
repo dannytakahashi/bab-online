@@ -12,6 +12,10 @@ import XCTest
 /// the password out of logs and the repo), BAB_LIVE_CTL (the folder the server watches),
 /// BAB_SHOTS (optional PNG folder).
 final class LiveFaultRowsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -167,7 +171,7 @@ final class LiveFaultRowsTests: XCTestCase {
 
         // background past the keep-alive (`-keepAliveLimit 5`), the server drops the transport
         // meanwhile, then the foreground: the app reconnects and restores, the same rows once each
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)
         XCTAssertTrue(FileManager.default.createFile(atPath: drop.path, contents: Data()))
         XCTAssertTrue(wait(10) { !FileManager.default.fileExists(atPath: drop.path) }, "the server did not take the drop")

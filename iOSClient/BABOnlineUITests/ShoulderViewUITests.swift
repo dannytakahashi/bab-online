@@ -8,6 +8,10 @@ import XCTest
 /// posture before the run). `TEST_RUNNER_BAB_SHOTS=<folder>` (+ `TEST_RUNNER_BAB_DEVICE=<tag>`)
 /// saves PNGs.
 final class ShoulderViewUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false

@@ -9,7 +9,11 @@
     }
   ],
   "defaultOptions" : {
-
+    "commandLineArgumentEntries" : [
+      {
+        "argument" : "-AppleLanguages (en)"
+      }
+    ]
   },
   "testTargets" : [
     {

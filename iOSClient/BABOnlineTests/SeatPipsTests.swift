@@ -240,8 +240,12 @@ final class SeatPipsTests: XCTestCase {
 
     func testPilesUseTheTeamsAbsoluteColors() {
         // RGBA, rounded: SKSpriteNode keeps its own copy of the color, which == does not match
-        func rgba(_ c: UIColor?) -> [Int]? {
+        func rgba(_ c: PlatformColor?) -> [Int]? {
+            #if os(iOS)
             guard let c else { return nil }
+            #else
+            guard let c = c?.usingColorSpace(.sRGB) else { return nil }
+            #endif
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             c.getRed(&r, green: &g, blue: &b, alpha: &a)
             return [r, g, b, a].map { Int(($0 * 255).rounded()) }

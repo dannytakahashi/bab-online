@@ -4,24 +4,25 @@ import XCTest
 /// ("table.layoutCheck") and the table state unchanged ("table.state").
 final class RotationTests: XCTestCase {
     override func setUpWithError() throws {
+        try MacUIGuard.require(.device)
         continueAfterFailure = false
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
+        guard Fixture.isPad else { throw XCTSkip("iPad only") }
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     func testRotateMidHand() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
         let app = Fixture.launch("trick-mid-lead3")
         XCTAssertTrue(app.buttons["leave"].waitForExistence(timeout: 20))
         let state = Fixture.settledState(app)
         XCTAssertTrue(state.contains("hand=12"), state)
         XCTAssertEqual(Fixture.probe(app, "table.layoutCheck"), "ok")
         var poses: [String] = [Fixture.probe(app, "ui.pose")]
-        for o in [UIDeviceOrientation.landscapeLeft, .portrait] {
-            XCUIDevice.shared.orientation = o
+        for o in [Fixture.Orientation.landscapeLeft, .portrait] {
+            Fixture.setOrientation(o)
             sleep(2)
             let pose = Fixture.probe(app, "ui.pose")
             poses.append(pose)

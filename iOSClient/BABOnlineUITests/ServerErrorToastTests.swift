@@ -5,6 +5,10 @@ import XCTest
 /// error toast showed as a tall, empty capsule with only its icon (owner screenshot,
 /// 2026-11-16: adding bots right after leaving a game). `-uiServerError` raises one.
 final class ServerErrorToastTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

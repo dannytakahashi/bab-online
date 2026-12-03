@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import UIKit
 @testable import BAB_Online
@@ -121,3 +122,4 @@ final class LeaveAlertPresenterTests: XCTestCase {
         XCTAssertFalse(p.isUp)
     }
 }
+#endif

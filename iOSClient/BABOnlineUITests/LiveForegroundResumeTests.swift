@@ -38,6 +38,10 @@ import XCTest
 /// The server-side proof (no new handshake, the probe's requestSnapshot and its answer) is in
 /// the harness's server log (`[keeplog]` lines, `<dir>/server.log` by default).
 final class LiveForegroundResumeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.background)
+    }
+
     /// Suspended for less than the server's ping timeout (20 s after an unanswered ping), so
     /// an untouched server still holds the connection.
     static let suspendSeconds: TimeInterval = 15
@@ -143,7 +147,7 @@ final class LiveForegroundResumeTests: XCTestCase {
     /// `whileSuspended` first); resumed and back in front.
     private func backgroundPastKeepAlive(_ app: XCUIApplication, whileSuspended: () -> Void = {}) {
         note("background")
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)  // the keep-alive ends at 5 s
         harness("suspend-app")
         let suspended = Date()
@@ -226,7 +230,7 @@ final class LiveForegroundResumeTests: XCTestCase {
         let newGame = app.buttons["New Game"]
 
         note("background")
-        XCUIDevice.shared.press(.home)
+        Fixture.pressHome()
         Thread.sleep(forTimeInterval: 8)  // the keep-alive ends at 5 s
         harness("freeze-server")
         note("foreground")

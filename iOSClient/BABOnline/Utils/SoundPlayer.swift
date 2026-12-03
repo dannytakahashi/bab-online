@@ -375,6 +375,9 @@ final class SystemSoundSession: SoundSession {
         try AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [])
     }
 }
+#elseif os(macOS)
+/// macOS has no audio session: AVAudioPlayer mixes on the default output, always "ambient".
+typealias SystemSoundSession = InertSoundSession
 #endif
 
 @MainActor

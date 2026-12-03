@@ -7,6 +7,10 @@ import XCTest
 /// among the Records titles. `TEST_RUNNER_BAB_SHOTS=<folder>` also saves each screenshot there as
 /// `e2-<name>.png`.
 final class TournamentExtrasUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     private static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() {

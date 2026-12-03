@@ -7,6 +7,10 @@ import XCTest
 /// wraps, never cuts) inside the window, at the default and the largest text size, on every
 /// device the UI plan runs on (phones, the iPad, the Duo closed / open / book pose).
 final class TournamentPairingsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
     private let long1 = "Christopher Johnson1", long2 = "Alexandra Montgomery"
 

@@ -5,6 +5,10 @@ import XCTest
 /// shows once ("logFaultRow"), and the snapshot's viewer.assist makes the /help count exact. The
 /// stored /help notice ("logHelpRow") and tutorial line ("logTutorialRow") replay styled, badge-free.
 final class FaultRowsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

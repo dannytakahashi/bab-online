@@ -4,6 +4,10 @@ import XCTest
 /// lobby option, the lists, the three-seat lobby, the three-seat table, the bid sheet's
 /// Forbidden Bid and the game-end screen's per-player results. Runs on phones and the iPad.
 final class GybUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() {

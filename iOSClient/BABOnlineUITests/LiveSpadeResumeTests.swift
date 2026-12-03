@@ -9,6 +9,10 @@ import XCTest
 /// spade, a vertical bar item on the open Duo in landscape) must be enabled once the session
 /// is back.
 final class LiveSpadeResumeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.background)
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -97,7 +101,7 @@ final class LiveSpadeResumeTests: XCTestCase {
     /// (`BAB_SPADE_AWAY=home` keeps the home button).
     private func background() {
         if env["BAB_SPADE_AWAY"] == "home" {
-            XCUIDevice.shared.press(.home)
+            Fixture.pressHome()
         } else {
             XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
         }

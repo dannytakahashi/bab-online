@@ -6,12 +6,16 @@ import XCTest
 /// Store 05-game-end shot), `game-end-spectator`, `game-end-tournament`; `-uiNoEndStats YES`
 /// sends a gameEnd without them (an older server).
 final class GameEndStatsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = true
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     /// The fixture's seats (hand-resolving: ivy, kim, hal, jon) and their UIFixture totals.
@@ -103,7 +107,7 @@ final class GameEndStatsUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["Return to Lobby"].isHittable)
         // and in landscape (the iPad and the open Duo turn; a phone stays portrait: AppDelegate.mask)
-        XCUIDevice.shared.orientation = .landscapeLeft
+        Fixture.setOrientation(.landscapeLeft)
         sleep(2)
         attach(app, "game-end-landscape")
         checkRows(app, "game-end landscape")

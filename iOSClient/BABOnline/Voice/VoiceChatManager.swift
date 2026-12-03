@@ -175,8 +175,8 @@ final class VoiceChatManager: ObservableObject {
             // when a call starts playout (without this: no .defaultToSpeaker, the earpiece)
             VoiceAudio.installWebRTCConfiguration()
             // ...and before it makes its VoiceProcessingIO unit: that unit ducks the table
-            // sounds as little as iOS allows (iOS 1.2.6, VoiceDucking)
-            VoiceDucking.install()
+            // sounds as little as iOS allows (iOS 1.2.6, VoiceDucking; VoiceAudio.installDucking)
+            VoiceAudio.installDucking()
             return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory)
         }
         return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory, audioDevice: audioDevice)
@@ -302,12 +302,10 @@ final class VoiceChatManager: ObservableObject {
                 .removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] up in MainActor.assumeIsolated { self?.sfu.socketChanged(connected: up) } }
-            #if os(iOS)
             terminateObserver = NotificationCenter.default.addObserver(forName: AppPresence.willTerminateNotification, object: nil,
                                                                        queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appWillTerminate() }
             }
-            #endif
         }
     }
 
@@ -372,8 +370,10 @@ final class VoiceChatManager: ObservableObject {
     }
 
     /// The app is being terminated: sfuLeave (best effort) and the PeerConnection closed, so the
-    /// room drops my track at once instead of after the reconnect grace (step 13).
-    private func appWillTerminate() {
+    /// room drops my track at once instead of after the reconnect grace (step 13). Also run by
+    /// the macOS app delegate's applicationShouldTerminate, before it replies (a second run finds
+    /// no session and does nothing).
+    func appWillTerminate() {
         guard sfu.holdsSession else { return }
         sfu.leave(why: "app terminating")
         // give the socket a moment to write the sfuLeave
@@ -497,6 +497,11 @@ final class VoiceChatManager: ObservableObject {
     /// mode (`-uiFixture`, item 26) or in an Xcode preview, on every start path
     /// (game entry, rejoin, the game and tournament lobbies).
     static var voiceDisabled: Bool {
+        #if os(macOS)
+        // Voice is off in the macOS app until the Mac PR that proves it live (mesh and SFU); with
+        // no session there is no mic button. Hosted unit tests keep it (silent audio devices).
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { return true }
+        #endif
         #if DEBUG
         return UIFixture.isActive || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         #else

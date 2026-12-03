@@ -4,6 +4,14 @@ import XCTest
 /// `game-lobby-reconnecting`, `tournament-deadline`, `tournament-results`, `-uiInfoToast`,
 /// `-uiVoicePanel`; the rules themselves are LobbyParityTests).
 final class LobbyParityUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the Duo's book fold is an iOS device pose (`-uiFold book`); a Mac window has none
+        try MacUIGuard.require(self, .device, for: ["testInBookPoseTheResultsCardStaysOnOnePage",
+                                                    "testInBookPoseTheDeadlineControlsStayOnOnePage",
+                                                    "testInBookPoseTheCardsAndTheirButtonsStayOnOnePage",
+                                                    "testInBookPoseAHeldSeatStaysOnOnePage"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -217,12 +225,20 @@ final class LobbyParityUITests: XCTestCase {
 
     // MARK: - Book pose (`-uiFold book`: a 20 pt hinge at the window center)
 
-    /// The hinge's x span when the window is wide enough for two pages (FoldReader.bookHinge).
-    private func bookHinge(_ app: XCUIApplication) -> ClosedRange<CGFloat>? {
+    /// The hinge's x span when the window is wide enough for two pages (FoldReader.bookHinge);
+    /// skips on a window too narrow for two. A missing or unreadable `ui.pose` probe fails: a
+    /// probe outage must never read as a skip.
+    private func bookHinge(_ app: XCUIApplication) throws -> ClosedRange<CGFloat> {
         let pose = Fixture.probe(app, "ui.pose")
-        guard pose.contains(" sc regular/"), let size = Fixture.windowSize(pose), size.width >= 500 else { return nil }
+        guard let size = Fixture.windowSize(pose) else {
+            XCTFail("no ui.pose probe (read \"\(pose)\")")
+            throw NoPoseProbe()
+        }
+        guard pose.contains(" sc regular/"), size.width >= 500 else { throw XCTSkip("no book hinge on a window this narrow") }
         return (size.width / 2 - 10)...(size.width / 2 + 10)
     }
+
+    private struct NoPoseProbe: Error {}
 
     private func assertClear(_ element: XCUIElement, of hinge: ClosedRange<CGFloat>, _ what: String) {
         let f = element.frame
@@ -235,7 +251,7 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["results.return"].isHittable)
         keep("tournament-results-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         XCTAssertLessThanOrEqual(card.frame.maxX, hinge.lowerBound + 1, "the results card \(card.frame) spans the hinge \(hinge)")
         assertClear(app.buttons["results.return"], of: hinge, "Return")
         assertClear(any(app, "results.row.kim"), of: hinge, "kim's row")
@@ -249,7 +265,7 @@ final class LobbyParityUITests: XCTestCase {
         let sitting = app.staticTexts.matching(identifier: "tournament.sittingOut").firstMatch
         XCTAssertTrue(sitting.exists)
         keep("tournament-deadline-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         assertClear(begin, of: hinge, "Begin")
         assertClear(sitting, of: hinge, "Sitting out")
     }
@@ -259,7 +275,7 @@ final class LobbyParityUITests: XCTestCase {
         let rejoin = app.buttons["lobby.rejoin"]
         XCTAssertTrue(rejoin.waitForExistence(timeout: 5))
         keep("main-room-cards-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         assertClear(rejoin, of: hinge, "Rejoin")
         assertClear(app.buttons["lobby.join"], of: hinge, "Join")
         assertClear(any(app, "lobbyCard.l2"), of: hinge, "the full lobby's card")
@@ -271,7 +287,7 @@ final class LobbyParityUITests: XCTestCase {
         let mark = app.staticTexts.matching(identifier: "lobby.reconnecting").firstMatch
         XCTAssertTrue(mark.waitForExistence(timeout: 5))
         keep("game-lobby-reconnecting-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         assertClear(mark, of: hinge, "Reconnecting")
     }
 

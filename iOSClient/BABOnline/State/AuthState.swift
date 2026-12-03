@@ -72,9 +72,9 @@ final class AuthState: ObservableObject {
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: key,
         ]
-        SecItemDelete(query as CFDictionary)
+        SecItemDelete(Self.keychainQuery(query) as CFDictionary)
 
-        var addQuery = query
+        var addQuery = Self.keychainQuery(query)
         addQuery[kSecValueData as String] = data
         SecItemAdd(addQuery as CFDictionary, nil)
     }
@@ -89,7 +89,7 @@ final class AuthState: ObservableObject {
         ]
 
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = SecItemCopyMatching(Self.keychainQuery(query) as CFDictionary, &result)
 
         if status == errSecSuccess, let data = result as? Data {
             return String(data: data, encoding: .utf8)
@@ -103,6 +103,16 @@ final class AuthState: ObservableObject {
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: key,
         ]
-        SecItemDelete(query as CFDictionary)
+        SecItemDelete(Self.keychainQuery(query) as CFDictionary)
+    }
+
+    /// `query` as this platform's keychain wants it: unchanged on iOS; on macOS in the data
+    /// protection keychain (iOS item semantics, no login-keychain access prompts).
+    private static func keychainQuery(_ query: [String: Any]) -> [String: Any] {
+        #if os(macOS)
+        var query = query
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
     }
 }

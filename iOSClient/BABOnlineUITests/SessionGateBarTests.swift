@@ -13,6 +13,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_GATE_AWAY=home` uses it anyway. `TEST_RUNNER_BAB_GATE_ROUNDS` /
 /// `_MS` / `_MODES` widen a run.
 final class SessionGateBarTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -45,7 +49,7 @@ final class SessionGateBarTests: XCTestCase {
         XCTAssertTrue(wait(5) { button.isEnabled }, "New Game enabled at launch (gate \(gate(app)))")
         let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         for i in 1...rounds {
-            if env["BAB_GATE_AWAY"] == "home" { XCUIDevice.shared.press(.home) } else { other.activate() }
+            if env["BAB_GATE_AWAY"] == "home" { Fixture.pressHome() } else { other.activate() }
             Thread.sleep(forTimeInterval: away)
             app.activate()
             XCTAssertTrue(wait(10) { gate(app).hasPrefix("ready=1 probing=0") }, "round \(i): the gate never opened: \(gate(app))")

@@ -13,6 +13,10 @@ import XCTest
 /// before (a later session), so no prompt is expected at the unmute either;
 /// `TEST_RUNNER_BAB_LIVE_HOLD=<s>` holds the muted call that long before the unmute (10 s).
 final class LiveMutedVoiceTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.voice)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

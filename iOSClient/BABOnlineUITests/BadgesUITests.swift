@@ -7,12 +7,16 @@ import XCTest
 /// Runs on any device (the iPhone 17e, an iPad and the iPhone Duo closed, open and in book
 /// pose are the layouts to look at; screenshots are kept as attachments).
 final class BadgesUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     private func shot(_ name: String) {
