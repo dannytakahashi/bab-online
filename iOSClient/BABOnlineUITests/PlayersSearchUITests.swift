@@ -252,7 +252,11 @@ final class PlayersSearchUITests: XCTestCase {
         type(app, "zz\n")
         sleep(1)
         XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 2), "Return leaves the Players sheet up")
+        #if os(macOS)
         XCTAssertTrue(element(app, "players.done").exists, "the sheet's Done is still there")
+        #endif
+        // (an iPhone: the search stays active after Return, and its bar shows the field and its
+        // close button in place of the title row and Done, as on main; seen 2026-12-03)
         let none = element(app, "players.noResults")
         XCTAssertTrue(none.waitForExistence(timeout: 5), "Return searches")
         XCTAssertEqual(none.shownText, "No players found")
