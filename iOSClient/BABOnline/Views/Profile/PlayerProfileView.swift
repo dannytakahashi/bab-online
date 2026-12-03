@@ -145,6 +145,9 @@ struct PlayerProfileView: View {
                 .padding(Theme.Space.s2)
             }
             .frame(width: MacProfilePopover.size.width, height: MacProfilePopover.size.height)
+            // one container for `hosted`'s identifier ("playerProfile"): without it that
+            // identifier lands on the overlay's button too, replacing `profile.close` (VM, PR4b)
+            .accessibilityElement(children: .contain)
             .interactiveDismissDisabled(reportTarget != nil || confirmsBlock || safetyState.feedbackMessage != nil)
     }
     #endif

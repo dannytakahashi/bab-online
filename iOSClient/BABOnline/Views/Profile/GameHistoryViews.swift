@@ -13,7 +13,7 @@ extension GameHistoryRoute {
     @ViewBuilder
     func page(open: @escaping (GameHistoryRoute) -> Void) -> some View {
         switch self {
-        case .list: GameHistoryListView()
+        case .list: GameHistoryListView(open: open)
         case .game(let id): GameHistoryGameView(gameId: id) { open(.hand(id, $0)) }
         case .hand(let id, let index): GameHistoryHandView(gameId: id, index: index)
         }
@@ -26,6 +26,8 @@ extension GameHistoryRoute {
 /// screen, or Show more); a row opens the game. Only games the server kept the plays of
 /// (four people at the start, played since the feature), which the empty line says.
 struct GameHistoryListView: View {
+    /// Pushes a game (the Mac's rows: `MacPushRow`); iOS's rows are NavigationLinks.
+    var open: (GameHistoryRoute) -> Void = { _ in }
     @ObservedObject private var history = GameHistoryState.shared
     /// Asked for once per push: coming back from a game keeps the list.
     @State private var opened = false
@@ -56,7 +58,7 @@ struct GameHistoryListView: View {
             case .loaded:
                 Section {
                     ForEach(history.games) { game in
-                        NavigationLink(value: GameHistoryRoute.game(game.gameId)) {
+                        MacPushRow(route: .game(game.gameId), open: open) {
                             GameHistoryRow(row: GameHistory.listRow(game))
                         }
                         .accessibilityIdentifier("history.game.\(game.gameId)")
@@ -713,5 +715,34 @@ struct FlowLayout: Layout {
             }
             y += line.height + spacing
         }
+    }
+}
+
+/// A row that pushes `route`. iOS: a NavigationLink, as before. macOS (PR4b, Account in the
+/// Settings window): a button that appends to the stack's path, with the link's chevron. A
+/// List's NavigationLink there stayed selected after the page's Back (`SettingsWindowBack`, a
+/// path pop) and a second click on it pushed nothing (seen in the VM).
+struct MacPushRow<Label: View>: View {
+    let route: GameHistoryRoute
+    let open: (GameHistoryRoute) -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        #if os(macOS)
+        Button { open(route) } label: {
+            HStack {
+                label()
+                Spacer(minLength: Theme.Space.s2)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #else
+        NavigationLink(value: route) { label() }
+        #endif
     }
 }

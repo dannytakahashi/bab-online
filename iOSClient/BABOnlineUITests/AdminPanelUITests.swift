@@ -482,7 +482,10 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(url.waitForExistence(timeout: 20), "the link's sheet over the Audit section")
         shot(app, "reset-link-other-section")
         // shown once: only Done closes it, never a tap beside the sheet (the iPad) or a swipe
-        Fixture.screen(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        // (the Mac: the Admin window's own top, never the main window's, whose toolbar (PR4b)
+        // holds New Game's menu there)
+        let beside = Fixture.isMac ? app.windows["admin"].firstMatch : Fixture.screen(app)
+        beside.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
         Fixture.scroll(app, up: false, velocity: .fast, swiping: app)
         XCTAssertTrue(url.waitForExistence(timeout: 3), "still there")
 

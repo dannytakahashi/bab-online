@@ -65,6 +65,7 @@ struct AccountSettingsView: View {
             .background(Theme.background)
             .navigationDestination(for: GameHistoryRoute.self) { route in
                 route.page { path.append($0) }
+                    .modifier(SettingsWindowBack(active: inSettingsWindow) { if !path.isEmpty { path.removeLast() } })
             }
             .navigationTitle("Account")
             .inlineNavigationTitle()
@@ -140,7 +141,7 @@ struct AccountSettingsView: View {
     /// main room; own games only).
     private var historySection: some View {
         Section {
-            NavigationLink(value: GameHistoryRoute.list) {
+            MacPushRow(route: .list, open: { path.append($0) }) {
                 Label("Game History", systemImage: "clock.arrow.circlepath")
                     .foregroundColor(Theme.primary)
             }
@@ -467,5 +468,45 @@ enum AccountActionsRule {
         case .gameLobby: return "Leave the lobby to sign out or delete your account."
         case .tournamentLobby: return "Leave the tournament to sign out or delete your account."
         }
+    }
+}
+
+/// A Game History page pushed inside the Mac's Settings window (Account tab, PR4b): the system's
+/// back button would join the window's tab bar there, as a sixth, unlabelled "tab" drawn
+/// selected beside Account / Sound / ... (seen in the VM), so the page hides it and carries its
+/// own labelled Back row at the top instead (Cmd-[). iOS, and the Account sheet: unchanged.
+struct SettingsWindowBack: ViewModifier {
+    let active: Bool
+    let back: () -> Void
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        if active {
+            content
+                .navigationBarBackButtonHidden(true)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Button(action: back) {
+                                Label("Back", systemImage: "chevron.left")
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(Theme.primary)
+                            .keyboardShortcut("[", modifiers: .command)
+                            .accessibilityIdentifier("settings.back")
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, Theme.Space.s3)
+                        .padding(.vertical, Theme.Space.s2)
+                        Divider()
+                    }
+                    .background(Theme.surface)
+                }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }

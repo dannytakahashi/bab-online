@@ -123,6 +123,13 @@ enum UIFixture {
         seed(fixture: name, store, appState, mainRoom: mainRoom, lobby: lobby, tournament: tournament, auth: auth)
         // `game-end-tournament -uiCut "<n> <stage>"`: the score screen's Cut for a buck strip (UIFixture+Cut)
         seedCutOnScoreScreen(store, tournament: tournament)
+        #if os(macOS)
+        // signed in on every screen past the sign-in, as the app is there: the Settings window's
+        // Account tab (Mac PR4b, the gear's) and the menus' enablement read `isAuthenticated`,
+        // which the fixtures above set only where a toast needs it (iOS reads it for the toast
+        // layer alone, so iOS fixtures keep their layers as they were)
+        if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
+        #endif
     }
 
     /// Seeds the stores from the fixture `name` (also used by the #Preview blocks).
