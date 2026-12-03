@@ -3,8 +3,9 @@ import XCTest
 /// The main room's Stats sheet in fixture mode (`-uiFixture main-room`; the replies come from
 /// UIFixture+Stats, `-uiStats` picks them): the Leaderboard tab with the web's columns, sort
 /// and population row, the Records tab with the web's periods and labels, and the loading,
-/// empty, error, rate-limited and failed-refresh states. Runs on any device: the iPad (and
-/// regular width with standard type) shows the table, phones and the Duo the list.
+/// empty, error, rate-limited and failed-refresh states. Runs on any device: the leaderboard's
+/// table and the records' cards follow the width the sheet gets (the iPad and the open Duo the
+/// table and the cards side by side, phones and the closed Duo the list and one card at a time).
 final class StatsUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require()
@@ -175,15 +176,24 @@ final class StatsUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Leaderboard"].exists)
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count")
         let picker = app.segmentedControls["records.periods"]
-        if Fixture.isPad {
-            XCTAssertFalse(picker.exists, "the iPad shows the three cards side by side")
+        // The layout follows the width the tab gets, never the device (RecordsView.columns: as many
+        // 230 pt cards as fit at the default text size, at most three). One across (phones, the
+        // closed Duo) shows the period picker; two or three across (the iPad, the open Duo at about
+        // 951 pt, a Mac window) every card. Keyed off the idiom, this failed on the open Duo, a
+        // phone as wide as a small iPad (2026-12-02). "records.list" is the full-width scroll view
+        // whose width RecordsView feeds to `columns(for:)`.
+        let width = element(app, "records.list").frame.width
+        let oneAcross = width < 508  // (width - 2 * 16 + 16) / (230 + 16) < 2
+        if Fixture.isPad { XCTAssertFalse(oneAcross, "the iPad fits more than one card (\(width) pt)") }
+        if oneAcross {
+            XCTAssertTrue(picker.exists, "one card across shows one period at a time (\(width) pt)")
+            XCTAssertTrue(picker.buttons["All Time"].isSelected, "All Time first, as the web")
+            XCTAssertFalse(element(app, "records.period.thisMonth").exists, "one card at a time")
+        } else {
+            XCTAssertFalse(picker.exists, "cards side by side: no picker (\(width) pt)")
             for period in ["allTime", "thisYear", "thisMonth"] {
                 XCTAssertTrue(element(app, "records.period.\(period)").exists, period)
             }
-        } else {
-            XCTAssertTrue(picker.exists, "phones show one period at a time")
-            XCTAssertTrue(picker.buttons["All Time"].isSelected, "All Time first, as the web")
-            XCTAssertFalse(element(app, "records.period.thisMonth").exists, "one card at a time")
         }
         let allTime = element(app, "records.period.allTime")
         XCTAssertTrue(allTime.staticTexts["All Time"].exists)
