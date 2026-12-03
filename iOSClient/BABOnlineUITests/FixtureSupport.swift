@@ -91,6 +91,82 @@ enum Fixture {
         #endif
     }
 
+    // MARK: The Stats and Admin panels: iOS sheets, macOS windows
+
+    /// The Stats panel (the trophy: Leaderboard and Records) is up showing `tab`, polling up to
+    /// `within` seconds. iOS: the sheet, titled by its tab (`hasSheet`). macOS: the Stats window
+    /// (Mac PR4, MacAuxWindows' `Window("Stats", id: "stats")`), which the window's title names
+    /// by its tab (seen in the VM 2026-12-03: identifier `stats`, title "Leaderboard" / "Records").
+    static func hasStats(_ app: XCUIApplication, _ tab: String, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        return hasWindow(app, "stats", titled: tab, within: within)
+        #else
+        return hasSheet(app, tab, within: within)
+        #endif
+    }
+
+    /// The Admin panel is up, polling up to `within` seconds. iOS: the sheet titled "Admin".
+    /// macOS: the Admin window (Mac PR4, identifier `admin`, titled by its section).
+    static func hasAdmin(_ app: XCUIApplication, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        return hasWindow(app, "admin", titled: nil, within: within)
+        #else
+        return hasSheet(app, "Admin", within: within)
+        #endif
+    }
+
+    /// One of the Stats panel's tabs (Leaderboard / Records): iOS the sheet's segment; macOS the
+    /// Stats window's sidebar row text (`stats.sidebar.<tab>`).
+    static func statsTab(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        #if os(macOS)
+        return app.windows["stats"].staticTexts["stats.sidebar.\(title.lowercased())"]
+        #else
+        return app.segmentedPickers.segments[title]
+        #endif
+    }
+
+    /// The Stats panel itself, to wait for it to go: the sheet (iOS) or the window (macOS).
+    static func statsPanel(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.windows["stats"]
+        #else
+        return app.segmentedPickers["stats.tabs"]
+        #endif
+    }
+
+    /// The Admin panel itself, to wait for it to go: the sheet (iOS) or the window (macOS).
+    static func adminPanel(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.windows["admin"]
+        #else
+        return sheet(app, "Admin")
+        #endif
+    }
+
+    /// The panel's close control: iOS the sheet's Close / Done (`identifier`), macOS the
+    /// window's close button (a window has no Close of its own).
+    static func panelClose(_ app: XCUIApplication, _ identifier: String, window id: String) -> XCUIElement {
+        #if os(macOS)
+        return app.windows[id].buttons[XCUIIdentifierCloseWindow]
+        #else
+        return app.buttons[identifier]
+        #endif
+    }
+
+    #if os(macOS)
+    /// A window by its scene id (MacWindowID: "main", "stats", "admin"), with `titled` its title
+    /// (nil: any), polling up to `within` seconds.
+    static func hasWindow(_ app: XCUIApplication, _ id: String, titled: String?, within: TimeInterval) -> Bool {
+        let window = app.windows[id]
+        let deadline = Date().addingTimeInterval(within)
+        repeat {
+            if window.exists && (titled == nil || window.title == titled) { return true }
+            if Date() < deadline { usleep(250_000) }
+        } while Date() < deadline
+        return false
+    }
+    #endif
+
     #if os(macOS)
     /// The titles of the sheets up (alerts left out): each sheet's top group's first static
     /// text, its label or else its value. A sheet that left the tree is skipped.
@@ -349,9 +425,20 @@ enum Fixture {
             guard let snap = try? s.snapshot() else { return false }
             return snap.label != "alert" && !snap.frame.isEmpty
         }
-        let root = sheets.last ?? app.windows.firstMatch
+        let root = sheets.last ?? auxWindow(app) ?? app.windows.firstMatch
         let views = root.scrollViews.allElementsBoundByIndex.compactMap { v in frame(v).map { (v, $0) } }
         return views.max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }?.0 ?? root
+    }
+
+    /// The Stats or Admin window when one is open (Mac PR4: they are windows beside the main one,
+    /// which `app.windows.firstMatch` would pick), the Admin's first: a test that scrolls without
+    /// a target means the panel it is working in, never the main room behind it.
+    static func auxWindow(_ app: XCUIApplication) -> XCUIElement? {
+        for id in ["admin", "stats"] {
+            let w = app.windows[id]
+            if w.exists, let f = (try? w.snapshot())?.frame, !f.isEmpty { return w }
+        }
+        return nil
     }
     #else
     /// iOS: the application, queried for nothing (a drag on iOS goes by its own coordinates;

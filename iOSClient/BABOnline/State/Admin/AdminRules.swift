@@ -129,7 +129,16 @@ enum AdminCopy {
 
     static func noAnswer(_ why: AdminApi.NoAnswer) -> String { why == .rateLimited ? rateLimited : noAnswer }
     /// After an action's own message, when the list's reload got no answer.
+    #if os(macOS)
+    static let listNotRefreshed = "The list could not be refreshed: use Refresh to reload it."
+    /// A section's list before its first answer (the Mac has no pull to refresh: the Admin
+    /// window's toolbar has Refresh, AdminWindow+macOS).
+    static let noListYet = "No list yet. Use Refresh to load it."
+    #else
     static let listNotRefreshed = "The list could not be refreshed: pull down to reload it."
+    /// A section's list before its first answer.
+    static let noListYet = "No list yet. Pull down to load it."
+    #endif
     static let resetLinkSpoken = "On screen. Use Copy or Share to pass it on."
     static let resetLinkCovered = "Hidden while the app is not in front."
 

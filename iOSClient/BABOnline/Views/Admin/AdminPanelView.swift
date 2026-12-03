@@ -103,7 +103,17 @@ struct AdminStatusLine: View {
                     .font(.footnote)
                     .foregroundStyle(color)
                     .multilineTextAlignment(.leading)
+                    #if os(macOS)
+                    // never fixedSize on the Mac: the Admin window takes its minimum size from
+                    // its content (`.contentMinSize`), measured at a narrow width, where a fixed
+                    // long status ("To delete your own account, ...") wrapped a word a line, about
+                    // 250 pt; the content's minimum then passed the window's height and AppKit drew
+                    // it above the window's top, the sidebar and the list out of sight and out of
+                    // reach (VM 2026-12-03). The priority gives it its lines before the list.
+                    .layoutPriority(1)
+                    #else
                     .fixedSize(horizontal: false, vertical: true)
+                    #endif
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
                     .padding(.bottom, Theme.Space.s2)

@@ -46,7 +46,9 @@ final class TournamentVoiceUITests: XCTestCase {
                 let window = app.windows.firstMatch.frame
                 XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(mic.frame), "\(fixture) \(tag): \(mic.frame) in \(window)")
                 XCTAssertTrue(mic.isHittable, "\(fixture) \(tag)")
-                let title = app.staticTexts["Sunday Cup"]
+                // by its identifier: on the Mac the window is titled by the tournament too (Mac PR4),
+                // so the words alone match the window's title as well
+                let title = app.staticTexts["tournament.title"]
                 XCTAssertTrue(title.exists)
                 // at AX5 one row left the title a letter wide: it gets a row of its own there
                 // ("Sunday Cup" is 96 pt wide at the default size, about 230 at AX5; from 1.2.7 the

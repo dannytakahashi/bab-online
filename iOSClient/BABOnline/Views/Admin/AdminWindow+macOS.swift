@@ -45,6 +45,17 @@ struct AdminWindowView: View {
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle(admin.tab.title)
             .toolbar {
+                // the section's lists have no pull to refresh on the Mac (the Stats window's Refresh)
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await admin.refreshShown() }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(admin.tab == .merge)
+                    .accessibilityIdentifier("admin.refresh")
+                    .help("Refresh \(admin.tab.title.lowercased())")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     if admin.inFlight > 0 {
                         ProgressView()
@@ -69,7 +80,14 @@ struct AdminWindowView: View {
         .accessibilityIdentifier("admin.window")
         .onAppear { if !MacAuxWindowRules.adminStaysOpen(isPresented: admin.isPresented) { dismissWindow(id: MacWindowID.admin) } }
         .onChange(of: admin.isPresented) { _, presented in
-            if !MacAuxWindowRules.adminStaysOpen(isPresented: presented) { dismissWindow(id: MacWindowID.admin) }
+            guard !MacAuxWindowRules.adminStaysOpen(isPresented: presented) else { return }
+            // on the next turn: a change's answer that closes the panel (removing my own admin)
+            // ends `changing` in the same update, and the window still had the `.disabled`
+            // dismiss behavior of the frame before, which refused this dismiss (the window stayed
+            // up, emptied, after "You are no longer an admin."; VM 2026-12-03)
+            DispatchQueue.main.async {
+                if !MacAuxWindowRules.adminStaysOpen(isPresented: admin.isPresented) { dismissWindow(id: MacWindowID.admin) }
+            }
         }
         // the window closed (its button, Cmd-W): the panel closes and forgets what it held
         .onDisappear { admin.close() }

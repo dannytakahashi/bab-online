@@ -33,7 +33,7 @@ struct AdminReportsView: View {
                     }
                 }
             } else {
-                Section { AdminPlaceholderRow(loading: admin.inFlight > 0, text: "No list yet. Pull down to load it.") }
+                Section { AdminPlaceholderRow(loading: admin.inFlight > 0, text: AdminCopy.noListYet) }
             }
         }
         .adminListStyle()
@@ -131,7 +131,7 @@ struct AdminAdminsView: View {
                         }
                     }
                 } else {
-                    AdminPlaceholderRow(loading: admin.inFlight > 0, text: "No list yet. Pull down to load it.")
+                    AdminPlaceholderRow(loading: admin.inFlight > 0, text: AdminCopy.noListYet)
                 }
             } footer: {
                 Text(AdminCopy.adminsNote)
@@ -182,19 +182,41 @@ struct AdminAuditView: View {
                         Text("No admin actions yet.").foregroundStyle(Theme.textDim)
                     }
                     ForEach(audit) { row($0) }
-                    if admin.auditHasMore {
-                        Button("Load more") { Task { await admin.loadAudit(append: true) } }
-                            .tint(Theme.primary)
-                            .accessibilityIdentifier("admin.audit.more")
-                    }
+                    #if !os(macOS)
+                    if admin.auditHasMore { loadMore }
+                    #endif
                 } else {
-                    AdminPlaceholderRow(loading: admin.inFlight > 0, text: "No list yet. Pull down to load it.")
+                    AdminPlaceholderRow(loading: admin.inFlight > 0, text: AdminCopy.noListYet)
                 }
             }
             .listRowBackground(Theme.surface)
         }
         .adminListStyle()
         .refreshable { await admin.loadAudit() }
+        #if os(macOS)
+        // On the Mac, Load more sits in a bar under the list, not in its last row: the Mac's
+        // List (an NSOutlineView) left that row's accessibility frame where the list had been
+        // before a scroll (seen in the VM's UI run: drawn at the window's foot, reported 1,700 pt
+        // below it), so neither VoiceOver nor a UI test could reach it; under the list it is
+        // always in view and where it is drawn
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if admin.audit != nil && admin.auditHasMore {
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack { loadMore; Spacer(minLength: 0) }
+                        .padding(.horizontal, Theme.Space.s3)
+                        .padding(.vertical, Theme.Space.s2)
+                }
+                .background(Theme.surface)
+            }
+        }
+        #endif
+    }
+
+    private var loadMore: some View {
+        Button("Load more") { Task { await admin.loadAudit(append: true) } }
+            .tint(Theme.primary)
+            .accessibilityIdentifier("admin.audit.more")
     }
 
     private func resultColor(_ result: String) -> Color {

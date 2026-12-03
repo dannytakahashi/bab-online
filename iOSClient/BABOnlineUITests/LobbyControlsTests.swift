@@ -78,7 +78,7 @@ final class LobbyControlsTests: XCTestCase {
         XCTAssertTrue(buttons(app, "label == %@", "Tournament").isEmpty, "no Tournament button")
 
         buttons(app, "label == %@", "Leaderboard").first?.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard", within: 5), "the trophy opens the leaderboard")
+        XCTAssertTrue(Fixture.hasStats(app, "Leaderboard", within: 5), "the trophy opens the leaderboard")
         app.terminate()
     }
 

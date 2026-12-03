@@ -774,7 +774,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         print("ax5 header: New Game \(newGame.frame) trophy \(button.frame)")
         shot("mainroom-header-ax5")
         button.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard", within: 5))
+        XCTAssertTrue(Fixture.hasStats(app, "Leaderboard", within: 5))
         app.terminate()
     }
 
@@ -819,10 +819,10 @@ final class LobbyMenuLayoutUITests: XCTestCase {
                        "a tournament is New Game's choice")
         shot("mainroom-header")
         button.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard", within: 5), "the leaderboard's sheet, titled as its button")
-        XCTAssertFalse(Fixture.hasSheet(app, "Stats"))
-        XCTAssertTrue(app.segmentedPickers.segments["Leaderboard"].exists, "the Leaderboard tab")
-        XCTAssertTrue(app.segmentedPickers.segments["Records"].exists, "Records is there too")
+        XCTAssertTrue(Fixture.hasStats(app, "Leaderboard", within: 5), "the leaderboard's sheet, titled as its button")
+        XCTAssertFalse(Fixture.hasStats(app, "Stats"))
+        XCTAssertTrue(Fixture.statsTab(app, "Leaderboard").exists, "the Leaderboard tab")
+        XCTAssertTrue(Fixture.statsTab(app, "Records").exists, "Records is there too")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         shot("leaderboard-from-trophy")
         XCTAssertEqual(sent(app), "-", "the trophy sends nothing of its own (the sheet asks for the rows)")

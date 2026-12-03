@@ -263,6 +263,18 @@ final class AdminState: ObservableObject {
         }
     }
 
+    /// The Mac window's toolbar Refresh (no pull to refresh on the Mac): the section on screen,
+    /// loaded again as its own pull would (Merge has no list).
+    func refreshShown() async {
+        switch tab {
+        case .players: await loadPlayers()
+        case .reports: await loadReports()
+        case .admins: await loadAdmins()
+        case .audit: await loadAudit()
+        case .merge: break
+        }
+    }
+
     // MARK: Players
 
     func isSelf(_ name: String) -> Bool { name == username() }
