@@ -167,6 +167,13 @@ private struct GameScreen: View {
 
     private var micInBar: Bool { micSpot == .bar }
 
+    /// My seat's row reserves the voice button's slot unless this pose puts my mic in the vertical
+    /// bar (MicSpot.barHoldsMic; owner 2026-12-02). Read from the pose, not `micSpot`, which is
+    /// `.none` until voice runs: the row keeps one shape all game, voice or not.
+    private var seatRowReservesVoice: Bool {
+        !MicSpot.barHoldsMic(barControls: showsBarControls, accessibilityText: dynamicTypeSize.isAccessibilitySize)
+    }
+
     /// The watched player is talking (voice): by the seat owner's username (as the scene's
     /// speaking glows), the seat socket id as a fallback.
     private var watchedSpeaking: Bool {
@@ -427,7 +434,10 @@ private struct GameScreen: View {
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet(watching: Set(gameState.watching.spectators.map(\.username)),
                             forceListenOnly: fixtureSpectatorVoice == "denied")
-                .presentationDetents([.medium])
+                // medium first, large a drag away: on the open Duo in landscape half height hid the
+                // watchers (owner 2026-12-02); macOS sheets ignore both
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
         .playerProfileHost(seatTaps: true)
@@ -772,7 +782,8 @@ private struct GameScreen: View {
                     fold: paneFoldRect,
                     occlusions: paneOcclusions,
                     // a zoomed table steps down while a banner taller than its reserve shows (TableLayout.zoom)
-                    banner: showsTable && gameState.showsPresenceBanner ? bannerHeight : 0)
+                    banner: showsTable && gameState.showsPresenceBanner ? bannerHeight : 0,
+                    seatRowVoice: seatRowReservesVoice)
     }
 
     // MARK: - Corner buttons

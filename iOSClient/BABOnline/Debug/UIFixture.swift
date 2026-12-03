@@ -932,7 +932,8 @@ struct FixtureAvatarLoader: AvatarLoading {
 }
 
 /// What the fixture UI tests read through accessibility probes:
-/// "ui.pose", "table.layoutCheck", "table.state", "table.extras", "table.zoom", "table.deal", "table.bidClock".
+/// "ui.pose", "table.layoutCheck", "table.state", "table.extras", "table.zoom", "table.seatRow", "table.deal",
+/// "table.bidClock".
 @MainActor
 final class TableDebugProbe: ObservableObject {
     static let shared = TableDebugProbe()
@@ -956,6 +957,11 @@ final class TableDebugProbe: ObservableObject {
     @Published var tableBadges = "-"
     /// The table's zoom (TableLayout.zoom, "1.00" ... "1.40"): the UI tests scale their point limits by it.
     @Published var tableZoom = "-"
+    /// My seat's row as reserved (TableLayout.seatRow, scene units): "mode=<row|compact|narrow|stacked>
+    /// voice=<0|1> size=<w>x<h> fits=<0|1>" (voice 0: no voice slot, my mic in the Duo's bar;
+    /// owner 2026-12-02). The drawn pips and HSI are smaller than their slots, so a UI test reads
+    /// the reservation here.
+    @Published var tableSeatRow = "-"
     /// The over-the-shoulder view (UIFixture+Shoulder): "watch=<pos|-> paused=<0|1> hand=<n>
     /// seats=<pos>:<x>,<y>;..." (each seat avatar's centre in the pane's points, for a tap).
     @Published var tableShoulder = "-"
@@ -1194,6 +1200,10 @@ final class TableDebugProbe: ObservableObject {
         if deal != tableDeal { tableDeal = deal }
         let zoom = String(format: "%.2f", L.zoom)
         if zoom != tableZoom { tableZoom = zoom }
+        let row = L.seatRow
+        let seatRow = "mode=\(row.mode) voice=\(row.hasVoice ? 1 : 0) "
+            + String(format: "size=%.1fx%.1f", row.content.width, row.content.height) + " fits=\(row.fits ? 1 : 0)"
+        if seatRow != tableSeatRow { tableSeatRow = seatRow }
         let ringed = scene.handNode.sprites.values.filter(\.isSuggested).map(\.card.id).sorted().joined(separator: ",")
         let assist = "card=\(ringed.isEmpty ? "-" : ringed) bid=\(scene.gameState?.suggestedBid ?? "-")"
         if assist != assistParts { assistParts = assist }
@@ -1270,6 +1280,7 @@ struct FixtureProbes: View {
             dot("table.badges", probe.tableBadges)
             dot("fixture.sent", probe.sent)
             dot("table.zoom", probe.tableZoom)
+            dot("table.seatRow", probe.tableSeatRow)
             dot("table.deal", probe.tableDeal)
             dot("table.bidClock", probe.bidClock)
             dot("table.assist", probe.tableAssist)

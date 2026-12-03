@@ -32,9 +32,15 @@ extension TableLayout {
         let pill = Self.myPipsPill(slots)
         let inset: CGFloat = 1
         switch seatRow.mode {
-        case .row, .narrow:
-            // HSI (a row) or the voice button (narrow) is to the right
+        case .row:
+            // HSI is to the right
             return CGPoint(x: box.maxX - inset - pill.width / 2, y: box.midY)
+        case .narrow where seatRow.hasVoice:
+            // the voice button is to the right
+            return CGPoint(x: box.maxX - inset - pill.width / 2, y: box.midY)
+        case .narrow:
+            // no voice slot (my mic in the Duo's vertical bar): HSI is above, leading like it
+            return CGPoint(x: box.minX + inset + pill.width / 2, y: box.minY + inset + pill.height / 2)
         case .compact, .stacked:
             // HSI is below
             return CGPoint(x: box.minX + inset + pill.width / 2, y: box.minY + inset + pill.height / 2)

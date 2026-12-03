@@ -748,15 +748,22 @@ failures arrive as `error` and/or `serverError`.
   HStack, the button following HSI's slot, `SeatRowHSISlot`, fixed at 74 pt
   wide so the button never moves between "HSI 96.2" and "HSI 119.2", nor
   with no HSI). The "Your tricks" VoiceOver element is over the box. On the
-  Duo with its vertical bar my mic is the bar's item and the button's slot
-  stays empty, so the row's bottom is that slot's bottom (in `.row`, pips and
-  HSI sit about 12 pt above it); `SeatRowUITests` measures the gap to my hand
-  from there, and "on the right" against the table pane, which ends where
-  the docked log (`gameLog.docked`) starts.
+  Duo with its vertical bar my mic is the bar's item and the row reserves
+  no button slot (below); `SeatRowUITests` measures "on the right" against
+  the table pane, which ends where the docked log (`gameLog.docked`) starts.
   The row hides on my bid turn (the panel covers its spot) and the voice
   button with it, as before; a spectator has no row (their table is
   unchanged, pinned by `SeatRowTests.testSpectatorTableUnchanged`).
   `-uiVoice YES` (fixture mode) shows the button for screenshots.
+  Without the voice slot (owner 2026-12-02, for build 65): where my mic is a
+  vertical bar item (the iPhone Duo closed, open in landscape, book pose,
+  below the accessibility text sizes; `TableChrome.seatRowVoice` false, from
+  `MicSpot.barHoldsMic`, the pose and never the voice state) each form drops
+  the button and its spacing (`.row` pips | HSI 136 x 20, the others pips
+  over HSI 74 x 44), so pips and HSI sit 8 pt above my lifted hand there
+  too; `SeatRow.voice` is then an empty rect at HSI's trailing edge
+  (`hasVoice` false). iOSClient/CLAUDE.md, "My seat's row without a voice
+  slot"; tests `SeatRowVoiceSlotTests`.
 - **HSI in the bid panel** (build 4, owner 2026-11-12: "there's no HSI shown
   on iOS" while bidding, because the row hides then): `BidOverlayView` shows
   my HSI in its bottom row, centred in the gap between the bore button and

@@ -67,13 +67,34 @@ final class SeatRowUITests: XCTestCase {
         XCTAssertLessThanOrEqual(group.width, 186.5 * zoom, "\(group) zoom \(zoom)")
         XCTAssertLessThanOrEqual(group.height, 68.5 * zoom, "\(group) zoom \(zoom)")
         // just above my hand: 8 above the lifted cards (lift 20), never far up, both in scene units.
-        // With the mic in the bar the row keeps its empty voice slot (iOSClient/CLAUDE.md: "The seat
-        // row keeps its voice slot"), and in the `.row` form pips and HSI are centred on that slot's
-        // line (TableLayout.seatRow: `mid - height / 2`), so the slot's bottom (the line plus half of
-        // TableLayout.voiceButtonSize, 44) is the row's bottom: on the open Duo pips and HSI end
-        // 12 pt above it (2026-12-02: 39.83 against 28). In `.compact` (the closed Duo) pips over
-        // HSI already span the slot, so this is their own bottom.
-        let rowBottom = barMic ? max(group.maxY, group.midY + 22 * zoom) : group.maxY
+        // With the mic in the Duo's bar the row reserves no voice slot (owner 2026-12-02,
+        // TableChrome.seatRowVoice: through 87d3978b it kept an empty 44 pt slot and, in the
+        // `.row` form, centred pips and HSI on its line, 12 pt up), so pips and HSI are the row and
+        // its bottom is theirs, 8 pt above the lifted cards as everywhere else.
+        let rowBottom = group.maxY
+        if barMic {
+            // pips and HSI only: `.row` 136 x 20, `.compact` 74 x 44 (TableLayout.seatRowSize(_:voice:)),
+            // a pixel of rounding allowed (the closed Duo measured 74.33 x 44.5); with the slot they
+            // were 186 x 44 / 122 x 44
+            XCTAssertLessThanOrEqual(group.width, 137 * zoom, "no voice slot: \(group)")
+            XCTAssertLessThanOrEqual(group.height, 45 * zoom, "no voice slot: \(group)")
+        }
+        // The reservation itself (the drawn pill and badge are smaller than their slots, so the
+        // frames above would also pass with the old slot in `.compact`, the closed Duo and the book
+        // page): "table.seatRow", scene units.
+        let reserved = Fixture.probe(app, "table.seatRow")
+        let fields = Dictionary(reserved.split(separator: " ").compactMap { part -> (String, String)? in
+            let kv = part.split(separator: "=", maxSplits: 1)
+            return kv.count == 2 ? (String(kv[0]), String(kv[1])) : nil
+        }, uniquingKeysWith: { a, _ in a })
+        let size = (fields["size"] ?? "").split(separator: "x").compactMap { Double($0) }
+        XCTAssertEqual(size.count, 2, "table.seatRow: \(reserved)")
+        XCTAssertEqual(fields["voice"], barMic ? "0" : "1", "a voice slot only where the mic is in the row: \(reserved)")
+        if barMic, size.count == 2 {
+            // `.row` 136 x 20 or pips over HSI 74 x 44, never the slot's 186 / 122
+            XCTAssertLessThanOrEqual(size[0], fields["mode"] == "row" ? 136.5 : 74.5, "no voice slot: \(reserved)")
+            XCTAssertLessThanOrEqual(size[1], 44.5, "no voice slot: \(reserved)")
+        }
         let gap = (8 + 20) * zoom
         XCTAssertGreaterThanOrEqual(handTop - rowBottom, gap - 1, "row \(group) bottom \(rowBottom) hand top \(handTop) zoom \(zoom)")
         XCTAssertLessThanOrEqual(handTop - rowBottom, gap + 1, "row \(group) bottom \(rowBottom) hand top \(handTop) zoom \(zoom)")
