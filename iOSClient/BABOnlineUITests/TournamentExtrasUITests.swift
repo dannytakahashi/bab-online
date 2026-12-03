@@ -56,8 +56,10 @@ final class TournamentExtrasUITests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
+    /// Inside the window (on the Mac the popover or Settings window holding `e`:
+    /// `Fixture.visibleFrame`).
     private func assertOnScreen(_ app: XCUIApplication, _ e: XCUIElement, _ what: String) {
-        let window = app.windows.firstMatch.frame
+        let window = Fixture.visibleFrame(app, holding: e)
         XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(e.frame), "\(what) \(e.frame) outside the window \(window)")
     }
 
@@ -167,10 +169,8 @@ final class TournamentExtrasUITests: XCTestCase {
     private func openAccount(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
-        XCTAssertTrue(gear.waitForExistence(timeout: 5))
-        gear.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
+        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
+        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
         return app
     }
 
@@ -178,7 +178,7 @@ final class TournamentExtrasUITests: XCTestCase {
     /// when it hangs below the window, down when a swipe carried it past the top (the closed
     /// Duo: "(44.0, -22.67, 318.0, 401.0) outside the window").
     private func dragFullyIn(_ app: XCUIApplication, _ e: XCUIElement) {
-        let window = app.windows.firstMatch.frame
+        let window = Fixture.visibleFrame(app, holding: e)
         for _ in 0..<8 {
             let f = e.frame
             let dy: CGFloat
@@ -249,7 +249,7 @@ final class TournamentExtrasUITests: XCTestCase {
         shot("history-account-ax5")
         let first = element(app, "profile.tournament.0")
         reveal(app, first, swipes: 10)
-        let window = app.windows.firstMatch.frame
+        let window = Fixture.visibleFrame(app, holding: first)
         dragFullyIn(app, first)
         assertOnScreen(app, first, "the first result")
         XCTAssertLessThanOrEqual(first.frame.maxX, window.maxX + 1, "wraps, never runs off the side")

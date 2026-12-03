@@ -46,23 +46,33 @@ final class AdminPanelUITests: XCTestCase {
         }
     }
 
+    /// The gear: the Account sheet (iOS), or Account on the Mac (its sheet, or Settings > Account
+    /// once the gear opens Settings, Mac PR4b).
     private func openAccount(_ app: XCUIApplication) {
-        let settings = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
+        XCTAssertTrue(Fixture.openAccount(app), "Account")
     }
 
-    /// Main room -> Account -> Admin. (The Admin entry sits under the profile, its statistics
-    /// and its badges (iOS 1.2.2, 1.2.7), so it starts off screen on a phone: `reveal` scrolls
-    /// the Account sheet to it.)
-    @discardableResult
-    private func openAdmin(_ mode: String = "ok", extra: [String] = []) -> XCUIApplication {
-        let app = launch(mode, extra: extra)
+    /// The Admin entry a test uses. iOS: Account -> `account.admin` (the entry sits under the
+    /// profile, its statistics and its badges (iOS 1.2.2, 1.2.7), so it starts off screen on a
+    /// phone: `reveal` scrolls the Account sheet to it). macOS: the main room's shield
+    /// (`mainRoom.admin`), the Mac's only entry once the gear opens Settings, where Account has
+    /// no Admin row (PR4b); `testTheMainRoomHeaderOpensThePanelForAdmins` covers it on both.
+    private func adminEntry(_ app: XCUIApplication) -> XCUIElement {
+        if Fixture.isMac {
+            return app.buttons["mainRoom.admin"].firstMatch
+        }
         openAccount(app)
         let entry = element(app, "account.admin")
         reveal(app, entry)
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "an admin's Account sheet has the Admin entry")
+        return entry
+    }
+
+    /// Main room -> the Admin entry (`adminEntry`) -> the panel.
+    @discardableResult
+    private func openAdmin(_ mode: String = "ok", extra: [String] = []) -> XCUIApplication {
+        let app = launch(mode, extra: extra)
+        let entry = adminEntry(app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "an admin has the Admin entry")
         entry.tap()
         XCTAssertTrue(Fixture.hasAdmin(app, within: 8), "the Admin entry opens the panel")
         return app
@@ -435,6 +445,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(toast.shownText.contains("You are no longer an admin."), toast.shownText)
         XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "the panel closed")
         dismissToast(app)
+        XCTAssertFalse(app.buttons["mainRoom.admin"].exists, "the main room's shield is gone")
         openAccount(app)
         reveal(app, app.buttons["account.changePassword"])
         XCTAssertFalse(element(app, "account.admin").exists, "the entry is gone")
@@ -628,15 +639,16 @@ final class AdminPanelUITests: XCTestCase {
 
     func testForbiddenClosesThePanelAndHidesTheEntry() {
         let app = launch("forbidden")
-        openAccount(app)
-        reveal(app, element(app, "account.admin"))
-        element(app, "account.admin").tap()
+        let entry = adminEntry(app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "an admin has the Admin entry")
+        entry.tap()
         let toast = element(app, "serverErrorToast")
         XCTAssertTrue(toast.waitForExistence(timeout: 10))
         XCTAssertTrue(toast.shownText.contains("Admin access is not available on this connection."), toast.shownText)
         XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "the panel closed")
         shot(app, "forbidden")
         dismissToast(app)
+        XCTAssertFalse(app.buttons["mainRoom.admin"].exists, "the main room's shield is hidden")
         openAccount(app)
         reveal(app, app.buttons["account.changePassword"])
         XCTAssertFalse(element(app, "account.admin").exists, "the entry is hidden")

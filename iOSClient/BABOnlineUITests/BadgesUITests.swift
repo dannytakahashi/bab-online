@@ -35,10 +35,8 @@ final class BadgesUITests: XCTestCase {
     private func openAccount(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
-        XCTAssertTrue(gear.waitForExistence(timeout: 5))
-        gear.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
+        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
+        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
         return app
     }
 
@@ -49,10 +47,11 @@ final class BadgesUITests: XCTestCase {
 
     /// Brings all of `e` on screen: hittable is not enough, a ~136 pt tile can stand half below
     /// the window's edge (the iPhone Duo closed, a 466 x 678 window: iOS 1.2.7 (41)'s release run).
-    /// Short drags until its frame is inside the window; players scroll there too.
+    /// Short drags until its frame is inside the window; players scroll there too. (The window,
+    /// or on the Mac the popover or Settings window holding `e`: `Fixture.visibleFrame`.)
     private func revealWhole(_ app: XCUIApplication, _ e: XCUIElement) {
         reveal(app, e)
-        let window = app.windows.firstMatch.frame
+        let window = Fixture.visibleFrame(app, holding: e)
         for _ in 0..<8 where e.exists && e.frame.maxY > window.maxY - 1 {
             let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
             Fixture.dragScroll(Fixture.scrollView(app, holding: e), from: start, to: start.withOffset(CGVector(dx: 0, dy: -120)))
@@ -60,7 +59,7 @@ final class BadgesUITests: XCTestCase {
     }
 
     private func assertOnScreen(_ app: XCUIApplication, _ e: XCUIElement, _ what: String) {
-        let window = app.windows.firstMatch.frame
+        let window = Fixture.visibleFrame(app, holding: e)
         XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(e.frame), "\(what) \(e.frame) outside the window \(window)")
     }
 

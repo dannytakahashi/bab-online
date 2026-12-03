@@ -64,9 +64,9 @@ final class GameHistoryUITests: XCTestCase {
         return app
     }
 
+    /// The gear: the Account sheet (on the Mac that sheet, or Settings > Account: PR4b).
     private func openAccount(_ app: XCUIApplication) {
-        app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 8), "the Account sheet")
+        XCTAssertTrue(Fixture.openAccount(app, within: 8), "the Account sheet")
     }
 
     /// The Account sheet's row, then the list's page.
@@ -78,7 +78,7 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertEqual(row.shownText, "Game History")
         shotAccount?(app)
         row.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Game History", within: 5), "the list's page")
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Game History", within: 5), "the list's page")
     }
     private var shotAccount: ((XCUIApplication) -> Void)?
 
@@ -99,7 +99,7 @@ final class GameHistoryUITests: XCTestCase {
     private func back(_ app: XCUIApplication, to title: String) {
         // the navigation bar's, or the closed Duo's vertical bar's
         app.buttons.matching(Fixture.predicate("identifier == 'BackButton' OR label == 'Back'")).firstMatch.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, title, within: 5), "back to \(title)")
+        XCTAssertTrue(Fixture.hasAccountPage(app, title, within: 5), "back to \(title)")
     }
 
     private static let teamWords = #"(?i)your team|my team|opponents?\b|team [12]\b|\bT[12]\b"#
@@ -108,9 +108,10 @@ final class GameHistoryUITests: XCTestCase {
         for l in labels { XCTAssertNil(l.range(of: Self.teamWords, options: .regularExpression), "\(tag): \(l)") }
     }
 
-    /// Nothing of `e` outside the window sideways.
+    /// Nothing of `e` outside the window sideways (on the Mac the window holding `e`: the
+    /// Settings window once Account is there, PR4b).
     private func checkInside(_ app: XCUIApplication, _ e: XCUIElement, _ tag: String) {
-        let w = app.windows.firstMatch.frame
+        let w = Fixture.visibleFrame(app, holding: e)
         XCTAssertGreaterThanOrEqual(e.frame.minX, w.minX - 1, "\(tag): \(e.frame)")
         XCTAssertLessThanOrEqual(e.frame.maxX, w.maxX + 1, "\(tag): \(e.frame)")
     }
@@ -146,7 +147,7 @@ final class GameHistoryUITests: XCTestCase {
 
         openHand(app, 3)
         XCTAssertEqual(any(app, "history.hand.header").shownText, "Hand of 8, trump 10 of clubs, dealer kim")
-        XCTAssertTrue(Fixture.hasSheet(app, "Hand 3 of 13"))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 3 of 13"))
         // the recorded hand as seat 1 sees it: my cards sorted (clubs are trump), then hal, kim, jon
         XCTAssertEqual(any(app, "history.dealt.1").value as? String, "0 1 9\u{2663} 3\u{2663} 2\u{2663} Q\u{2660} 9\u{2660} 9\u{2665} 7\u{2666} 5\u{2666}")
         XCTAssertEqual(any(app, "history.trick.1").value as? String, "9\u{2665}W 2\u{2665} 5\u{2665} 4\u{2665}L")
@@ -156,7 +157,7 @@ final class GameHistoryUITests: XCTestCase {
         // the bot's hand: its bid and cards marked, and said
         any(app, "history.next").tap()
         any(app, "history.next").tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Hand 5 of 13", within: 5))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 5 of 13", within: 5))
         XCTAssertTrue(any(app, "history.dealt.2").shownText.contains("bid 1 (a bot bid for them)"), any(app, "history.dealt.2").shownText)
         let bot = any(app, "history.trick.1")
         XCTAssertTrue(bot.shownText.contains("kim led the 6 of hearts (a bot played it)"), bot.shownText)
@@ -166,7 +167,7 @@ final class GameHistoryUITests: XCTestCase {
         shot("hand-bot")
         XCTAssertTrue(any(app, "history.previous").isEnabled)
         for _ in 0..<8 { any(app, "history.next").tap() }
-        XCTAssertTrue(Fixture.hasSheet(app, "Hand 13 of 13", within: 5))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 13 of 13", within: 5))
         XCTAssertFalse(any(app, "history.next").isEnabled, "the last hand")
         shot("hand-13")
         let last = any(app, "history.trick.13")
@@ -333,8 +334,8 @@ final class GameHistoryUITests: XCTestCase {
         openHistory(app)
         XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
         back(app, to: "Account")
-        app.buttons["account.close"].tap()
-        XCTAssertTrue(wait { !Fixture.hasSheet(app, "Account") })
+        Fixture.accountClose(app).tap()
+        XCTAssertTrue(wait { !Fixture.hasAccount(app) })
         openHistory(app)
         XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
         XCTAssertEqual(sent(app).filter { $0 == "getGameHistory:-" }.count, 2, "\(sent(app))")
