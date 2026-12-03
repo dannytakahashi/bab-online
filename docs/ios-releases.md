@@ -83,7 +83,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.11
 
-- **1.2.11 (64)**: 1.2.10 (63) was released: with a tall script such as Thai or Vietnamese in the device's languages, the score bar, the presence banner and the HSI badge keep English line heights and fit their slots again (#520); no wire change
+- **1.2.11 (64)**: 1.2.10 (63) was released: with a tall script such as Thai or Vietnamese in the device's languages, the score bar, the presence banner and the HSI badge keep English line heights and fit their slots again (#520); no wire change; archived from 9133206c (the release commit with the new test calling UIKit directly: TestHosting is newer), uploaded and submitted for review 2026-12-02
 
 ### 1.2.10
 
