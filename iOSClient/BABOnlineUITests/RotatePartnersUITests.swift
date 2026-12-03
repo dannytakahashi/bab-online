@@ -41,7 +41,8 @@ final class RotatePartnersUITests: XCTestCase {
         reveal(app, toggle)
         XCTAssertTrue(toggle.isEnabled, "the host's switch")
         XCTAssertFalse(isOn(toggle), "off by default")
-        XCTAssertTrue(app.staticTexts["New partners each game: the pairing played least recently here."].exists)
+        // the label alone (owner 2026-12-02): no line under the switch
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'least recently'")).firstMatch.exists)
         keep("rotate-lobby-host-off")
         // a tap on the switch itself (its trailing edge)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -68,7 +69,8 @@ final class RotatePartnersUITests: XCTestCase {
         reveal(app, toggle)
         XCTAssertTrue(isOn(toggle), "the host's choice shows")
         XCTAssertFalse(toggle.isEnabled, "read-only for a member")
-        XCTAssertTrue(app.staticTexts["The host picks. New partners each game: the pairing played least recently here."].exists)
+        // the label alone (owner 2026-12-02); VoiceOver's hint says the host picks
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'least recently'")).firstMatch.exists)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("setRotatePartners"))
         keep("rotate-lobby-member")
