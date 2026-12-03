@@ -9,13 +9,21 @@ import Combine
 
 extension AppPresence {
     /// May a table sound or the bid clock's tune play: unless the Mac is asleep, its screen is
-    /// locked or another user's session is in front.
-    var mayPlaySound: Bool { !MacPresence.shared.away.isAway }
+    /// locked or another user's session is in front, and, with Settings > Sound's "Play table
+    /// sounds when BAB Online isn't the active app" off, only while the app is active
+    /// (MacSoundPolicy).
+    var mayPlaySound: Bool {
+        MacSoundPolicy.mayPlay(away: MacPresence.shared.away.isAway, appActive: NSApp.isActive,
+                               playsWhenInactive: MacSettings.shared.playsSoundsWhenInactive)
+    }
 
-    /// Posted when the Mac goes away (sleep, the screen lock, a user switch): the tune stops.
-    nonisolated static let resignActiveNotifications = [MacPresence.wentAwayNotification]
-    /// Posted when it is back (the tune comes back at its place).
-    nonisolated static let becomeActiveNotification = MacPresence.cameBackNotification
+    /// Posted when the Mac goes away (sleep, the screen lock, a user switch), or the app stops
+    /// being active with the sounds kept to the active app: the tune stops.
+    nonisolated static let resignActiveNotifications = [MacPresence.wentAwayNotification,
+                                                        MacPresence.soundsPausedNotification]
+    /// Posted when sound may play again (the Mac is back, or the app active again with the sounds
+    /// kept to it): the tune comes back at its place.
+    nonisolated static let becomeActiveNotification = MacPresence.soundsResumedNotification
     /// The app is about to be terminated (voice's SFU session sends its sfuLeave then).
     nonisolated static let willTerminateNotification = NSApplication.willTerminateNotification
     /// The admin panel's reset link is never covered on macOS (no app-switcher snapshot).
@@ -24,6 +32,17 @@ extension AppPresence {
     /// Starts following sleep, the screen lock and user switching (the app's launch).
     func startMacPresence() {
         MacPresence.shared.start(presence: self)
+    }
+}
+
+/// Whether a table sound or the bid clock's tune may play on the Mac. Pure.
+enum MacSoundPolicy {
+    /// `away`: asleep, locked or another user's session (always silent); `appActive`: BAB Online
+    /// is the active app; `playsWhenInactive`: the Sound setting (default on: a minimized,
+    /// hidden or covered window keeps its sounds, plan §3.8).
+    static func mayPlay(away: Bool, appActive: Bool, playsWhenInactive: Bool) -> Bool {
+        guard !away else { return false }
+        return appActive || playsWhenInactive
     }
 }
 
@@ -93,6 +112,12 @@ final class MacPresence {
 
     nonisolated static let wentAwayNotification = Notification.Name("BABMacPresenceWentAway")
     nonisolated static let cameBackNotification = Notification.Name("BABMacPresenceCameBack")
+    /// The app stopped being active while table sounds are kept to the active app (MacSettings'
+    /// `playsSoundsWhenInactive` off): the bid clock's tune stops.
+    nonisolated static let soundsPausedNotification = Notification.Name("BABMacSoundsPaused")
+    /// Sound may play again: the Mac came back, or the app became active again with the sounds
+    /// kept to it (the tune resyncs at its place).
+    nonisolated static let soundsResumedNotification = Notification.Name("BABMacSoundsResumed")
 
     private(set) var away = MacAway()
     private var wentAwayAt: TimeInterval?
@@ -108,6 +133,7 @@ final class MacPresence {
     private let now: () -> TimeInterval
     private let napAllowed: @MainActor () -> Bool
     private let probe: @MainActor () -> Void
+    private let playsSoundsWhenInactive: @MainActor () -> Bool
 
     /// Seconds on a clock that keeps counting while the Mac sleeps (Darwin's CLOCK_MONOTONIC is
     /// mach_continuous_time). `ProcessInfo.systemUptime` and DispatchTime stop during sleep, so
@@ -125,7 +151,8 @@ final class MacPresence {
          application: NotificationCenter = .default,
          now: @escaping () -> TimeInterval = MacPresence.continuousNow,
          napAllowed: @escaping @MainActor () -> Bool = { AppNapGuard.shared.checksOnActivation },
-         probe: @escaping @MainActor () -> Void = { SocketService.shared.resumeAfterKeepAlive() }) {
+         probe: @escaping @MainActor () -> Void = { SocketService.shared.resumeAfterKeepAlive() },
+         playsSoundsWhenInactive: @escaping @MainActor () -> Bool = { MacSettings.shared.playsSoundsWhenInactive }) {
         self.workspace = workspace
         self.distributed = distributed
         self.posts = posts
@@ -133,6 +160,7 @@ final class MacPresence {
         self.now = now
         self.napAllowed = napAllowed
         self.probe = probe
+        self.playsSoundsWhenInactive = playsSoundsWhenInactive
     }
 
     /// Observes the system once (later calls change nothing).
@@ -167,6 +195,11 @@ final class MacPresence {
     /// than `MacAway.probeAfter`, the connection check (the socket kept if it answers at once).
     func handleActivation(active: Bool) {
         let t = now()
+        // the sounds kept to the active app (Settings > Sound): the tune stops and comes back
+        // with the app's activation (a Mac away has its own notifications)
+        if !playsSoundsWhenInactive(), !away.isAway {
+            posts.post(name: active ? Self.soundsResumedNotification : Self.soundsPausedNotification, object: nil)
+        }
         guard active else {
             resignedAt = t
             return
@@ -197,6 +230,7 @@ final class MacPresence {
             // the return checked the connection: an activation later counts from now
             if resignedAt != nil { resignedAt = t }
             posts.post(name: Self.cameBackNotification, object: nil)
+            posts.post(name: Self.soundsResumedNotification, object: nil)
             presence?.didEnterBackground = false
         }
         presence?.perform(transition)

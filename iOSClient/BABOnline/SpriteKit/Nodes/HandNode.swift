@@ -23,7 +23,7 @@ class HandNode: SKNode {
         case clickPlays
 
         /// The stored preference's UserDefaults key (a launch argument `-cardActivation clickPlays`
-        /// sets it too); no Settings switch yet (Mac PR4).
+        /// sets it too; the Mac's Settings > Table writes it, MacSettings).
         static let defaultsKey = "cardActivation"
 
         /// The policy with no stored preference: click plays on the Mac, lift then confirm on iOS.
@@ -48,6 +48,15 @@ class HandNode: SKNode {
     /// The hover raise: the web's hover lift (CardManager.js `_lift`, the layout's `hand.lift`,
     /// 20 at s 1), the same distance as a lifted card.
     static let hoverLift = LayoutConstants.cardLiftY
+    /// Whether the hover raises a playable card (the Mac's Settings > Table, "Raise a card under
+    /// the pointer"; default on): UserDefaults key. Off, a hovered card stays down (the cursor,
+    /// the blocked tag and the keyboard focus's raise are unchanged).
+    nonisolated static let hoverLiftKey = "hoverLift"
+
+    /// The stored hover preference, else on.
+    nonisolated static func storedHoverLifts(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: hoverLiftKey) as? Bool ?? true
+    }
 
     private(set) var sprites: [String: CardSpriteNode] = [:]
     private(set) var liftedCardId: String?
@@ -61,6 +70,9 @@ class HandNode: SKNode {
     /// Set by a test or a future Settings switch; nil reads the stored preference at each tap.
     var activationPolicyOverride: ActivationPolicy?
     var activationPolicy: ActivationPolicy { activationPolicyOverride ?? .stored() }
+    /// Set by a test; nil reads the stored hover preference at each hover.
+    var hoverLiftsOverride: Bool?
+    var hoverLifts: Bool { hoverLiftsOverride ?? Self.storedHoverLifts() }
 
     /// The card under the pointer (macOS hover), raised when playable.
     private(set) var hoveredCardId: String?
@@ -81,6 +93,9 @@ class HandNode: SKNode {
     var turnFocusOwner: (() -> HandKeyboard.FocusOwner)?
     /// The turn's focus moved into the hand from nowhere: the platform gives the table the keys.
     var onTurnFocus: (() -> Void)?
+    /// The focused card was my last and it went (plan §3.5: focus goes to the announcer): the
+    /// platform moves the keys and VoiceOver off the removed card (macOS; nil on iOS).
+    var onAnnouncerFocus: (() -> Void)?
 
     override init() {
         super.init()
@@ -146,7 +161,9 @@ class HandNode: SKNode {
                 s.position = target
             }
         }
+        let focusedBefore = keyboard.focusedId
         keyboard.sync(cards.map { HandKeyboard.Card(id: $0.id, playable: legalIds.contains($0.id)) })
+        if focusedBefore != nil, keyboard.focus == .announcer { onAnnouncerFocus?() }
         if opensWindow, let owner = turnFocusOwner?(), keyboard.offerTurnFocus(from: owner) {
             if owner == .nowhere { onTurnFocus?() }
         }
@@ -312,7 +329,7 @@ class HandNode: SKNode {
     /// rest of the raised ones, each under `hoverKey`.
     private func updateRaise() {
         var want = Set<String>()
-        if let id = hoveredCardId, canRaise(id) { want.insert(id) }
+        if let id = hoveredCardId, hoverLifts, canRaise(id) { want.insert(id) }
         if keyboard.showsRing, let id = keyboard.focusedId, canRaise(id) { want.insert(id) }
         for id in raisedIds.subtracting(want) {
             raisedIds.remove(id)

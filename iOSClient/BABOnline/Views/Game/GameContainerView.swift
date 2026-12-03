@@ -123,6 +123,8 @@ private struct GameScreen: View {
     @AppStorage("macInspectorClosed") private var inspectorClosed = false
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
     @State private var windowContent: CGSize = .zero
+    /// The player's table size (View > Larger / Smaller / Actual Table Size, TableZoomCeiling).
+    @ObservedObject private var tableSize = TableZoomCeilingStore.shared
     #endif
 
     /// Where the game log goes: the drawer (`none`), a side panel in the open
@@ -277,7 +279,18 @@ private struct GameScreen: View {
                     }
                     if micInBar && Self.barMicLast { micBarItem }
                 }
+                #if os(macOS)
+                // the score in the window toolbar's principal slot (Mac PR4, MacScoreBar)
+                if MacScoreBar.inToolbar && showsTable {
+                    ToolbarItem(placement: .principal) { ScoreToolbarItem(windowWidth: macWindowWidth) }
+                }
+                #endif
             }
+            // the Mac's menus (BABCommands: Game, Voice, View) and the table's bare keys
+            // (TableKeyboard: M, hold `, the bid panel's keys, Esc); nothing on iOS
+            .macCommands(table: tableCommands, inspector: InspectorCommand(isOpen: logIsOpen, enabled: inGame && gameState.phase != .draw,
+                                                                           toggle: toggleLog))
+            .tableKeys(scene: scene, voiceOn: voiceManager.isActive, voiceOverlay: $showVoicePanel)
             #if DEBUG
             .task { await UIFixture.runSelfSpeaking() }
             .onChange(of: voiceProbeText, initial: true) { _, text in
@@ -441,6 +454,11 @@ private struct GameScreen: View {
         }
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
         .playerProfileHost(seatTaps: true)
+        #if os(macOS)
+        // the seat menu's Report and Block / Unblock (SeatSafetyHost); the inspector's chat shows
+        // the feedback while it is open, this host otherwise
+        .seatSafetyHost(showsFeedback: !inspectorOpen)
+        #endif
     }
 
     /// The felt behind the table (and, on the Mac, run on under the window's Liquid Glass
@@ -456,6 +474,9 @@ private struct GameScreen: View {
 
     #if os(macOS)
     // MARK: - The Mac inspector (Chat | Log)
+
+    /// The window's width (the toolbar's): the content below the toolbar, the inspector included.
+    private var macWindowWidth: CGFloat { windowContent.width > 0 ? windowContent.width : MacWindow.standardSize.width }
 
     /// The player's choices (remembered across games).
     private var inspectorState: MacInspectorState {
@@ -633,9 +654,10 @@ private struct GameScreen: View {
                     .overlay(alignment: .topLeading) { layoutOverlays(layout, full: full) }
                     .ignoresSafeArea()
 
-                // Score bar pinned to the top of the safe area
+                // Score bar pinned to the top of the safe area (on the Mac a toolbar item instead:
+                // MacScoreBar, ScoreToolbarItem)
                 VStack(spacing: 0) {
-                    if showsTable {
+                    if showsTable && !MacScoreBar.inToolbar {
                         ScoreBarView()
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scoreBarHeight = $0 }
                     }
@@ -775,7 +797,7 @@ private struct GameScreen: View {
     /// The table's chrome, derived from the measured inputs (0 when hidden).
     private var chrome: TableChrome {
         TableChrome(safeArea: paneSafeArea,
-                    topBar: showsTable ? scoreBarHeight : 0,
+                    topBar: showsTable && !MacScoreBar.inToolbar ? scoreBarHeight : 0,
                     cornerButton: inGame && !controlsInBar ? cornerSize : .zero,
                     tutorialButton: showsCornerTutorial ? tutorialButtonSize : .zero,
                     bottomBar: showsPill && pillHeight > 0 ? pillHeight + 12 : 0,
@@ -783,7 +805,23 @@ private struct GameScreen: View {
                     occlusions: paneOcclusions,
                     // a zoomed table steps down while a banner taller than its reserve shows (TableLayout.zoom)
                     banner: showsTable && gameState.showsPresenceBanner ? bannerHeight : 0,
+                    // Mac PR4 (plan §3.6): the Mac's table capped at the pane where the zoom
+                    // reaches its cap, centred in a larger window (nil on iOS), the player's table
+                    // size ceiling, and the score as a toolbar item
+                    maxTablePane: TableLayout.platformMaxTablePane,
+                    zoomCeiling: tableZoomCeiling,
+                    scoreBarInToolbar: MacScoreBar.inToolbar,
                     seatRowVoice: seatRowReservesVoice)
+    }
+
+    /// The player's ceiling on the table's zoom (View > Larger / Smaller / Actual Table Size,
+    /// Cmd-+ / Cmd-− / Cmd-0; nil: automatic), from TableZoomCeilingStore. Always nil on iOS.
+    private var tableZoomCeiling: CGFloat? {
+        #if os(macOS)
+        return tableSize.ceiling.value
+        #else
+        return nil
+        #endif
     }
 
     // MARK: - Corner buttons
@@ -932,11 +970,7 @@ private struct GameScreen: View {
         return Button(action: toggleLog) {
             Label("Game log", systemImage: logSymbol)
         }
-        #if os(macOS)
-        // Cmd-L shows and hides the inspector (no Commands menu yet: PR4's BABCommands adds
-        // Game > Show Game Log and View > Show/Hide Inspector, Opt-Cmd-I)
-        .keyboardShortcut("l", modifiers: .command)
-        #endif
+        // Cmd-L is the menu's (BABCommands: Game > Show Game Log; View > Show / Hide Inspector, Opt-Cmd-I)
         .disabled(gameState.phase == .draw)
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
@@ -1114,6 +1148,17 @@ private struct GameScreen: View {
             }
         }
         #endif
+    }
+
+    /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
+    private var tableCommands: TableCommands {
+        TableCommands(gameState: gameState, inGame: inGame, logOpen: logIsOpen,
+                      zoom: scene.isSetUp ? scene.layout.zoom : nil,
+                      ask: askHelp,
+                      toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
+                      toggleLog: toggleLog,
+                      leave: handleLeaveTapped,
+                      voicePanel: { showVoicePanel = true })
     }
 
     private var logIsOpen: Bool {
@@ -1380,7 +1425,7 @@ private struct GameScreen: View {
             seats: otherSeats(layout, sides: false),
             sides: otherSeats(layout, sides: true))
         let f = AssistLayout.frame(paneWidth: full.width, handMidX: box.midX, handWidth: box.width,
-                                   top: paneSafeArea.top + scoreBarHeight + Theme.Space.s2, keeps: keeps,
+                                   top: paneSafeArea.top + (MacScoreBar.inToolbar ? 0 : scoreBarHeight) + Theme.Space.s2, keeps: keeps,
                                    safeLeft: paneSafeArea.left, safeRight: paneSafeArea.right)
         let hasCards = showsAssistColumn
         // the cards scroll when the room is short (the column is bottom-aligned in its box, so a

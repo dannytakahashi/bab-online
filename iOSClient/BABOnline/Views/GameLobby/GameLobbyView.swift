@@ -93,6 +93,7 @@ private struct GameLobbyScreen: View {
             .disabled(!isHost || !canSendLobbyActions || rotatePending.sent != nil)
             .accessibilityHint(isHost ? "" : RotatePartnersCopy.readOnlyHint)
             .accessibilityIdentifier("lobby.rotatePartners")
+            .macTooltip(isHost ? "" : RotatePartnersCopy.readOnlyHint)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.s4)
@@ -258,6 +259,7 @@ private struct GameLobbyScreen: View {
                     }
                     .disabled(!canSendLobbyActions)
                     .opacity(canSendLobbyActions ? 1 : 0.5)
+                    .macTooltip(LobbyTooltips.addBot)
                     .padding(.bottom, Theme.Space.s2)
                 }
                 }
@@ -284,6 +286,7 @@ private struct GameLobbyScreen: View {
                 }
                 .disabled(!canSendLobbyActions || watchesOnly)
                 .opacity(canSendLobbyActions ? 1 : 0.5)
+                .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))
                 .padding(.horizontal, Theme.Space.s3)
                 .padding(.bottom, Theme.Space.s1)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { readyHeight = $0 }
@@ -314,6 +317,12 @@ private struct GameLobbyScreen: View {
                 }
             }
         }
+        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel… (BABCommands)
+        .macCommands(lobby: LobbyCommands(readyTitle: isReady ? "Unready" : "Ready",
+                                          canReady: canSendLobbyActions && !watchesOnly,
+                                          offersAddBot: lobbyState.canAddBot, canAddBot: canSendLobbyActions,
+                                          ready: toggleReady, addBot: addRandomBot,
+                                          voicePanel: { showVoicePanel = true }))
         .onAppear {
             startVoice()
             syncReady()

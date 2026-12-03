@@ -11,9 +11,11 @@ import SpriteKit
 ///   TableDebugProbe's values as JSON every second (atomically, so a reader never sees half);
 /// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, with each
 ///   SKView's scene from `texture(from:)` composited under it, since the cached display leaves
-///   the Metal content out) and,
+///   the Metal content out), `frame.png` (the window's frame view, its toolbar included) and,
 ///   when a table is showing, `scene.png`, `-uiSnapshotDelay <s>` seconds after the window
-///   appears (default 3), then quits.
+///   appears (default 3), then quits;
+/// - `-uiMenuDump <file>` writes the main menu (titles, shortcuts, enabled) after the same delay,
+///   then quits unless a snapshot is also asked for.
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
 @MainActor
 enum MacProbes {
@@ -37,13 +39,34 @@ enum MacProbes {
                 MainActor.assumeIsolated { dump(to: url) }
             }
         }
+        if let file = defaults.string(forKey: "uiMenuDump") {
+            // after the snapshot's delay, so the screen (a fixture's table) has published its menus
+            let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
+            let quits = defaults.string(forKey: "uiSnapshotTo") == nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
+                // the menus enable from the focused scene's values: the main window is made key
+                // (never ordered front, and the app is not activated), then read a moment later
+                mainWindow?.makeKey()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    write(Data(menuTree().utf8), to: URL(fileURLWithPath: file))
+                    if quits { quit() }
+                }
+            }
+        }
         if let dir = defaults.string(forKey: "uiSnapshotTo") {
             let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
                 snapshot(to: URL(fileURLWithPath: dir, isDirectory: true))
-                NSApp.terminate(nil)
+                quit()
             }
         }
+    }
+
+    /// The probes' quit: a hard exit. NSApp.terminate at a held seat is the in-game Leave
+    /// (SeatedLeave), which brings the app forward and asks; a probe run must never do either.
+    private static func quit() {
+        fflush(stdout)
+        exit(0)
     }
 
     /// The app's one main window (`Window(id: "main")`).
@@ -105,6 +128,79 @@ enum MacProbes {
         try? data.write(to: url, options: .atomic)
     }
 
+    // MARK: - Menu dump
+
+    /// The main menu as text (`-uiMenuDump <file>`): each item's title, its shortcut and whether
+    /// it is enabled now (the menus validated first, as AppKit does when one opens), indented by
+    /// level; separators as a line of dashes. BABCommands' items also say how the key window
+    /// would enable (and title) them: an app launched in the background has no focused scene.
+    static func menuTree() -> String {
+        guard let main = NSApp.mainMenu else { return "(no main menu)\n" }
+        var lines: [String] = []
+        func shortcut(_ item: NSMenuItem) -> String {
+            guard !item.keyEquivalent.isEmpty else { return "" }
+            let m = item.keyEquivalentModifierMask
+            var s = ""
+            if m.contains(.control) { s += "Ctrl-" }
+            if m.contains(.option) { s += "Opt-" }
+            if m.contains(.shift) { s += "Shift-" }
+            if m.contains(.command) { s += "Cmd-" }
+            let names: [String: String] = ["\u{8}": "Delete", "\u{7f}": "Delete", "\r": "Return", "\u{1b}": "Esc",
+                                           " ": "Space", "\u{f728}": "Forward Delete"]
+            let key = item.keyEquivalent
+            return s + (names[key] ?? (key.count == 1 && key.first!.isLetter ? key.uppercased() : key))
+        }
+        // each of BABCommands' items as the key window would enable it (what the screens last
+        // published, MacCommandsProbe, through the same CommandsEnablement), by every title it can show
+        let e = CommandsEnablement.of(.init(app: MacCommandsProbe.app,
+                                            canSendMainRoomActions: SocketService.shared.canSendMainRoomActions,
+                                            lobby: MacCommandsProbe.lobby, table: MacCommandsProbe.table,
+                                            inspector: MacCommandsProbe.inspector,
+                                            voiceActive: VoiceChatManager.shared.isActive,
+                                            muted: VoiceChatManager.shared.isSelfMuted,
+                                            editingText: false, zoomCeiling: TableZoomCeilingStore.shared.ceiling))
+        let atKey: [([String], Bool, String)] = [
+            (["New Game", "New \(GybRules.name) Game"], e.newGame, ""),
+            (["New Tournament"], e.newTournament, ""),
+            (["Ready", "Unready", "Not Ready", e.readyTitle], e.ready, e.readyTitle),
+            (["Add Bot"], e.addBot, ""),
+            (["Ask a Bot for Advice"], e.askBot, ""),
+            (["Tutorial", "Tutorial\u{2026}"], e.tutorial, e.tutorialTitle + (e.tutorialOn ? ", on" : ", off")),
+            (["Show Game Log", "Hide Game Log"], e.showGameLog, e.gameLogTitle),
+            (["Leave Game\u{2026}"], e.leaveGame, ""),
+            (["Mute Microphone", "Unmute Microphone"], e.mute, e.muteTitle),
+            (["Voice Panel\u{2026}"], e.voicePanel, ""),
+            (["Show Stats"], e.showStats, ""),
+            (["Show Inspector", "Hide Inspector"], e.inspector, e.inspectorTitle),
+            (["Actual Table Size"], e.actualSize, ""),
+            (["Larger Table"], e.larger, ""),
+            (["Smaller Table"], e.smaller, ""),
+            (["Start Tutorial"], e.startTutorial, ""),
+        ]
+        func keyState(_ title: String) -> String? {
+            guard let row = atKey.first(where: { $0.0.contains(title) }) else { return nil }
+            return (row.1 ? "enabled" : "disabled") + (row.2.isEmpty || row.2 == title ? "" : " as \"\(row.2)\"")
+        }
+        func walk(_ menu: NSMenu, depth: Int) {
+            menu.update()
+            for item in menu.items {
+                let pad = String(repeating: "  ", count: depth)
+                if item.isSeparatorItem { lines.append(pad + "----"); continue }
+                if item.isHidden { continue }
+                var line = pad + item.title
+                let key = shortcut(item)
+                if !key.isEmpty { line += "  [\(key)]" }
+                if item.state == .on { line += "  (checked)" }
+                if item.submenu == nil { line += item.isEnabled ? "" : "  (disabled)" }
+                if item.submenu == nil, let key = keyState(item.title) { line += "  | key window: \(key)" }
+                lines.append(line)
+                if let sub = item.submenu, depth < 3 { walk(sub, depth: depth + 1) }
+            }
+        }
+        walk(main, depth: 0)
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     // MARK: - Snapshot
 
     private static func snapshot(to dir: URL) {
@@ -118,6 +214,12 @@ enum MacProbes {
         let skViews = skViews(in: view)
         let picture = skViews.isEmpty ? rep : composite(rep, scenes: skViews, in: view)
         write(picture.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("window.png"))
+        // the whole window frame (its toolbar's items: the score in the principal slot, Mac PR4),
+        // drawn the same way (the frame view's cached display; Metal content left out)
+        if let frame = view.superview, let frameRep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+            frame.cacheDisplay(in: frame.bounds, to: frameRep)
+            write(frameRep.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("frame.png"))
+        }
         if let sk = skViews.first, let scene = sk.scene, let image = sk.texture(from: scene)?.cgImage() {
             write(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                   to: dir.appendingPathComponent("scene.png"))

@@ -193,5 +193,6 @@ struct DontWaitButton: View {
         .opacity(isReleasing ? 0.4 : 1)
         .accessibilityLabel(PlayAgainCopy.dontWaitFor(username))
         .accessibilityIdentifier("lobby.dontWait.\(username)")
+        .macTooltip(PlayAgainCopy.dontWaitFor(username))
     }
 }

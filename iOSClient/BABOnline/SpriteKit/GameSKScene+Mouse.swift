@@ -14,8 +14,10 @@ import AppKit
 /// - The hover: an NSTrackingArea on the SKView (installed from `didMove(to:)`, owned by the
 ///   scene) sends `.hover`, so a playable card rises, a dimmed one shows its reason, and the
 ///   cursor is the pointing hand over a playable card or a seat's avatar.
-/// - A right click (or a Control click) on a seat's avatar opens its menu: View Profile, and
-///   Watch Hand for a pure spectator (`ShoulderRules`). Right-clicking elsewhere does nothing.
+/// - A right click (or a Control click) on a seat's avatar opens its menu: View Profile, Watch
+///   Hand for a pure spectator (`ShoulderRules`), then Report and Block / Unblock for another
+///   person's seat (SeatSafetyHost asks for the reason and confirms). Right-clicking elsewhere
+///   does nothing. Hovering a seat's avatar rings it (`setSeatHover`) with the pointing hand.
 /// - The keys (HandKeyboard): the arrows, Home and End move the hand's focus, Return and Space
 ///   do what a click does, Esc clears the focus. The scene gets them only while its SKView is the
 ///   first responder (after a click on the table, or my turn taking the keys from nowhere), so a
@@ -43,6 +45,22 @@ extension GameSKScene {
             guard let view = self?.view, let window = view.window else { return }
             window.makeFirstResponder(view)
         }
+        handNode.onAnnouncerFocus = { [weak self] in self?.focusAnnouncer() }
+    }
+
+    /// What VoiceOver hears when the keyboard's last card went (the web's announcer).
+    static let lastCardAnnouncement = "Your last card is played."
+
+    /// My last card went while it had the keyboard focus (plan §3.5): the table keeps the keys
+    /// (the SKView stays the first responder, so the next hand's arrows work at once), VoiceOver's
+    /// cursor leaves the removed card's node for the table, and the announcer says so.
+    func focusAnnouncer() {
+        guard let view else { return }
+        if let window = view.window, window.firstResponder !== view, keyFocusOwner() != .elsewhere {
+            window.makeFirstResponder(view)
+        }
+        NSAccessibility.post(element: view, notification: .layoutChanged)
+        A11y.announce(Self.lastCardAnnouncement)
     }
 
     /// The tracking areas this scene owns on `view`.
@@ -58,7 +76,7 @@ extension GameSKScene {
         super.willMove(from: view)
         // the area does not retain its owner: it goes with the scene
         removePointerTracking(from: view)
-        if isSetUp { handNode.setHovered(nil) }
+        if isSetUp { handle(.hover(nil)) }
     }
 
     // MARK: - Clicks
@@ -129,7 +147,13 @@ extension GameSKScene {
         guard let (seat, entries) = seatMenuEntries(at: point) else { return nil }
         let menu = NSMenu(title: seat.name)
         menu.autoenablesItems = false
+        var separated = false
         for entry in entries {
+            // Report and Block / Unblock below a separator, set apart from looking and watching
+            if entry.action.isSafety, !separated, !menu.items.isEmpty {
+                menu.addItem(.separator())
+                separated = true
+            }
             let item = SeatMenuItem(title: entry.action.title, id: entry.action.id) { [weak self] in
                 self?.perform(entry.action, position: seat.position, name: seat.name)
             }

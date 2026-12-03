@@ -77,6 +77,10 @@ final class MacVoiceAudio: VoiceAudioRouting {
         hal.startListening { [weak self] kind in self?.devicesChanged(kind) }
     }
 
+    /// The current default input and output devices' names (Settings > Voice, read-only: WebRTC
+    /// M140's macOS audio module follows the system's defaults, so the app offers no picker).
+    var routeDescription: MacAudioRoute { MacAudioRoute(hal: hal) }
+
     func deactivate() {
         guard listening else { return }
         listening = false
@@ -116,6 +120,81 @@ protocol MacAudioHAL: AnyObject {
     func startListening(_ changed: @escaping @MainActor (MacVoiceAudio.DeviceKind) -> Void)
     /// Removes what `startListening` added.
     func stopListening()
+    /// The default device's name (nil: none, or no name).
+    func defaultDeviceName(_ kind: MacVoiceAudio.DeviceKind) -> String?
+}
+
+extension MacAudioHAL {
+    /// A HAL that does not read names (a test's) has none.
+    func defaultDeviceName(_ kind: MacVoiceAudio.DeviceKind) -> String? { nil }
+}
+
+/// The default input and output devices, as Settings > Voice shows them.
+struct MacAudioRoute: Equatable {
+    /// The default input's name; nil: no microphone (or it has no name).
+    var input: String?
+    /// The default output's name; nil: none.
+    var output: String?
+
+    init(input: String?, output: String?) {
+        self.input = Self.clean(input)
+        self.output = Self.clean(output)
+    }
+
+    @MainActor
+    init(hal: MacAudioHAL) {
+        self.init(input: hal.hasDefaultInput() ? hal.defaultDeviceName(.input) : nil,
+                  output: hal.defaultDeviceName(.output))
+    }
+
+    static let noInput = "No microphone"
+    static let noOutput = "No output device"
+
+    /// The input's line.
+    var inputText: String { input ?? Self.noInput }
+    /// The output's line.
+    var outputText: String { output ?? Self.noOutput }
+    /// One line for both ("Microphone: <input>. Output: <output>."), VoiceOver's reading too.
+    var summary: String { "Microphone: \(inputText). Output: \(outputText)." }
+
+    private static func clean(_ name: String?) -> String? {
+        guard let t = name?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
+    }
+}
+
+/// Settings > Voice's devices, kept current while the tab shows: its own HAL listener (never the
+/// call's, MacVoiceAudio's), started on appear and removed on disappear.
+@MainActor
+final class MacAudioRouteMonitor: ObservableObject {
+    @Published private(set) var route: MacAudioRoute
+    private let hal: MacAudioHAL
+    private(set) var isFollowing = false
+
+    init(hal: MacAudioHAL? = nil) {
+        let hal = hal ?? CoreAudioHAL()
+        self.hal = hal
+        route = MacAudioRoute(hal: hal)
+    }
+
+    /// Reads the devices now and follows their changes.
+    func start() {
+        refresh()
+        guard !isFollowing else { return }
+        isFollowing = true
+        hal.startListening { [weak self] _ in self?.refresh() }
+    }
+
+    func stop() {
+        guard isFollowing else { return }
+        isFollowing = false
+        hal.stopListening()
+    }
+
+    func refresh() {
+        let now = MacAudioRoute(hal: hal)
+        if now != route { route = now }
+    }
 }
 
 /// The system's HAL: `AudioObjectAddPropertyListenerBlock` on the system object's
@@ -126,6 +205,19 @@ final class CoreAudioHAL: MacAudioHAL {
     private var blocks: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
 
     func hasDefaultInput() -> Bool { Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice) != nil }
+
+    func defaultDeviceName(_ kind: MacVoiceAudio.DeviceKind) -> String? {
+        let selector = kind == .input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice
+        guard let device = Self.defaultDevice(selector) else { return nil }
+        var address = Self.address(kAudioObjectPropertyName)
+        var name: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        let status = withUnsafeMutablePointer(to: &name) {
+            AudioObjectGetPropertyData(device, &address, 0, nil, &size, $0)
+        }
+        guard status == noErr, let name else { return nil }
+        return name.takeRetainedValue() as String
+    }
 
     func startListening(_ changed: @escaping @MainActor (MacVoiceAudio.DeviceKind) -> Void) {
         guard blocks.isEmpty else { return }

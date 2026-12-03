@@ -453,11 +453,12 @@ final class BidClockTests: XCTestCase {
         center.post(name: TestAppNotifications.didBecomeActive, object: nil)
         XCTAssertEqual(p.calls.last, .start(8))
         #else
-        // the Mac away (sleep, the screen lock, a user switch: MacPresence) / back
+        // the Mac away (sleep, the screen lock, a user switch: MacPresence) / back (Mac PR4:
+        // MacPresence posts soundsResumed with cameBack, and the tune follows soundsResumed)
         center.post(name: MacPresence.wentAwayNotification, object: nil)
         XCTAssertEqual(p.calls.last, .stop(0))
         clock.t = 5
-        center.post(name: MacPresence.cameBackNotification, object: nil)
+        center.post(name: MacPresence.soundsResumedNotification, object: nil)
         XCTAssertEqual(p.calls.last, .start(10))
         // another app in front, the window minimized or hidden: the tune plays on
         let before = p.calls.count
@@ -468,8 +469,15 @@ final class BidClockTests: XCTestCase {
         center.post(name: MacPresence.wentAwayNotification, object: nil)
         XCTAssertEqual(p.calls.last, .stop(0))
         clock.t = 7
-        center.post(name: MacPresence.cameBackNotification, object: nil)
+        center.post(name: MacPresence.soundsResumedNotification, object: nil)
         XCTAssertEqual(p.calls.last, .start(8))
+        // Settings > Sound keeps the sounds to the active app: MacPresence pauses the tune when the
+        // app resigns and resumes it at its place when it is active again
+        center.post(name: MacPresence.soundsPausedNotification, object: nil)
+        XCTAssertEqual(p.calls.last, .stop(0))
+        clock.t = 9
+        center.post(name: MacPresence.soundsResumedNotification, object: nil)
+        XCTAssertEqual(p.calls.last, .start(6))
         #endif
         // my socket drops: the clock and the tune end (C4)
         let connected = PassthroughSubject<Bool, Never>()

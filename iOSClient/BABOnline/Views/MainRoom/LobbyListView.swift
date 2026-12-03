@@ -2,7 +2,11 @@ import SwiftUI
 
 struct LobbyListView: View {
     @EnvironmentObject var mainRoomState: MainRoomState
+    @EnvironmentObject var authState: AuthState
+    @EnvironmentObject var tournamentState: TournamentState
     @ObservedObject private var socketService = SocketService.shared
+    /// The Mac's selected card (a click selects, a double click joins: `lobbyRowClicks`).
+    @State private var selection = LobbySelection()
 
     var body: some View {
         ScrollView {
@@ -32,6 +36,8 @@ struct LobbyListView: View {
                     // Waiting lobbies
                     ForEach(mainRoomState.lobbies) { lobby in
                         LobbyRowView(lobby: lobby, isInProgress: false)
+                            .lobbyRowClicks(id: lobby.id, action: LobbyRowAction.of(lobby, inProgress: false, username: authState.username),
+                                            selection: $selection, perform: activate)
                     }
 
                     // In-progress games
@@ -45,6 +51,8 @@ struct LobbyListView: View {
 
                         ForEach(mainRoomState.inProgressGames) { game in
                             LobbyRowView(lobby: game, isInProgress: true)
+                                .lobbyRowClicks(id: game.id, action: LobbyRowAction.of(game, inProgress: true, username: authState.username),
+                                                selection: $selection, perform: activate)
                         }
                     }
 
@@ -59,6 +67,8 @@ struct LobbyListView: View {
 
                         ForEach(mainRoomState.tournaments) { tournament in
                             TournamentRowView(tournament: tournament)
+                                .lobbyRowClicks(id: tournament.id, action: LobbyRowAction.of(tournament),
+                                                selection: $selection, perform: activate)
                         }
                     }
                 }
@@ -66,6 +76,19 @@ struct LobbyListView: View {
             // Join / Spectate wait for the session and a foreground probe (SocketService.canSendMainRoomActions); the list still scrolls
             .disabled(!socketService.canSendMainRoomActions)
         }
+        // a card that left the list is no longer selected
+        .onChange(of: rowIds) { _, ids in selection.keep(ids) }
+    }
+
+    /// Every card's id (the selection's keep-list).
+    private var rowIds: Set<String> {
+        Set(mainRoomState.lobbies.map(\.id) + mainRoomState.inProgressGames.map(\.id) + mainRoomState.tournaments.map(\.id))
+    }
+
+    /// A double click or the context menu: the row's button, only while the main room may send.
+    private func activate(_ action: LobbyRowAction) {
+        guard socketService.canSendMainRoomActions else { return }
+        action.perform(tournamentState: tournamentState)
     }
 }
 
@@ -207,12 +230,10 @@ struct TournamentRowView: View {
     private var canJoin: Bool {
         // New entrants can only join before the tournament starts; returning
         // members are re-attached automatically at sign-in
-        tournament.phase == "lobby"
+        LobbyRowAction.canJoin(tournament)
     }
 
-    private var canSpectate: Bool {
-        tournament.phase == "round_active" || tournament.phase == "between_rounds"
-    }
+    private var canSpectate: Bool { LobbyRowAction.canSpectate(tournament) }
 
     var body: some View {
         HStack {

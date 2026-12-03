@@ -210,7 +210,13 @@ final class ProfileUITests: XCTestCase {
         var cell: XCUIElement?
         let deadline = Date().addingTimeInterval(15)
         while cell == nil && Date() < deadline {
-            cell = app.images.allElementsBoundByIndex.first { $0.frame.width > 100 && $0.isHittable }
+            // by index with an existence check: the picker's grid is still loading, and an index
+            // read from `allElementsBoundByIndex` can be gone when it resolves (the iPad failed so)
+            let images = app.images
+            for i in 0..<images.count {
+                let e = images.element(boundBy: i)
+                if e.exists, e.frame.width > 100, e.isHittable { cell = e; break }
+            }
             if cell == nil { Thread.sleep(forTimeInterval: 0.5) }
         }
         guard let photo = cell else {
