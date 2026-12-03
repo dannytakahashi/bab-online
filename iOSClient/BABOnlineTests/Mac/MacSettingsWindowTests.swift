@@ -252,6 +252,172 @@ final class MacSettingsWindowTests: XCTestCase {
                        "onDisappear clears the feedback only outside the Settings window")
     }
 
+    // MARK: The main room's gear (Mac PR4b)
+
+    /// The gear selects Account before it opens Settings (the pane is remembered, so Settings
+    /// could otherwise come up on Sound or Table): `select` writes the pane's raw value under the
+    /// key the window's `@AppStorage` reads.
+    func testTheGearSelectsTheAccountTab() {
+        let defaults = UserDefaults.standard, key = MacSettingsView.paneKey
+        XCTAssertEqual(key, "macSettingsPane", "the key PR4's window already remembers its tab under")
+        let stored = defaults.object(forKey: key)
+        defer { defaults.set(stored, forKey: key) }
+        MacSettingsView.select(.sound)
+        XCTAssertEqual(defaults.string(forKey: key), "sound")
+        MacSettingsView.select(.account)
+        XCTAssertEqual(defaults.string(forKey: key), "account")
+    }
+
+    /// A Settings window already open switches to the tab `select` writes: an `@AppStorage` on
+    /// the same key, laid out in a window, follows the write from outside the view.
+    func testAnOpenSettingsWindowFollowsTheSelection() {
+        let defaults = UserDefaults.standard, key = MacSettingsView.paneKey
+        let stored = defaults.object(forKey: key)
+        defer { defaults.set(stored, forKey: key) }
+        MacSettingsView.select(.table)
+        let seen = PaneBox()
+        let window = TestWindow(size: CGSize(width: 200, height: 100))
+        defer { window.hide() }
+        window.host(PaneProbe(box: seen).frame(width: 200, height: 100))
+        window.show()
+        window.layout()
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)); window.layout() }
+        settle()
+        XCTAssertEqual(seen.pane, .table, "the remembered tab")
+        MacSettingsView.select(.account)
+        settle()
+        XCTAssertEqual(seen.pane, .account, "the open window follows the gear's selection")
+    }
+
+    final class PaneBox { var pane: MacSettingsView.Pane? }
+
+    /// Reads the pane as MacSettingsView does and reports each value it draws.
+    private struct PaneProbe: View {
+        let box: PaneBox
+        @AppStorage(MacSettingsView.paneKey) private var pane: MacSettingsView.Pane = .account
+
+        var body: some View {
+            box.pane = pane
+            return Text(pane.title)
+        }
+    }
+
+    /// The main room's toolbar as AppKit builds it (Mac PR4b): MainRoomView in a titled window
+    /// whose hosting controller bridges its toolbar as the app's scene does, the items read from
+    /// the window's NSToolbar. Leading (navigational): New Game and the trophy; trailing: the
+    /// count, Admin only for an admin, the gear, then the chat toggle after a space; none once
+    /// the screen is no longer the main room (ContentView's crossfade). The whole window, title
+    /// bar included, is drawn to `mac-mainroom-toolbar(-admin).png` in `BAB_SETTINGS_SHEET`.
+    func testTheMainRoomToolbarHoldsItsControls() throws {
+        let graph = AppGraph()
+        graph.appState.screen = .mainRoom
+        graph.mainRoomState.onlineCount = 7
+        defer {
+            graph.appState.screen = .signIn
+            graph.authState.isAdmin = false
+            graph.mainRoomState.onlineCount = 0
+        }
+        let size = CGSize(width: 960, height: 640)
+        let window = NSWindow(contentRect: CGRect(origin: TestWindow.offscreenOrigin, size: size),
+                              styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.toolbarStyle = .unified
+        window.title = "BAB Online"
+        let vc = NSHostingController(rootView: MainRoomView().inject(graph).preferredColorScheme(.dark))
+        vc.sceneBridgingOptions = [.toolbars]
+        window.contentViewController = vc
+        window.setContentSize(size)
+        window.setFrameOrigin(TestWindow.offscreenOrigin)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        func items() -> [NSToolbarItem] {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            vc.view.layoutSubtreeIfNeeded()
+            return window.toolbar?.items ?? []
+        }
+        func labels() -> [String] {
+            items().map { $0.itemIdentifier == .space ? "space" : $0.label }
+        }
+        let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
+        func draw(_ name: String) throws {
+            guard let frame = window.contentView?.superview else { return }
+            frame.layoutSubtreeIfNeeded()
+            guard let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return }
+            frame.cacheDisplay(in: frame.bounds, to: rep)
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-mainroom-\(name).png")
+            try rep.representation(using: .png, properties: [:])?.write(to: url)
+            print("[Toolbar] \(name) -> \(url.path)")
+        }
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let closedKey = "macMainRoomInspectorClosed", wasClosed = UserDefaults.standard.object(forKey: closedKey)
+        defer { UserDefaults.standard.set(wasClosed, forKey: closedKey) }
+        UserDefaults.standard.set(false, forKey: closedKey)
+
+        XCTAssertEqual(labels(), ["New Game", "Leaderboard", "7 online", "Account settings", "space", "Hide Chat"])
+        XCTAssertEqual(items().map(\.isNavigational), [true, true, false, false, false, false],
+                       "New Game and the trophy lead (the navigation placement)")
+        try draw("toolbar")
+        graph.authState.isAdmin = true
+        XCTAssertEqual(labels(), ["New Game", "Leaderboard", "7 online", "Admin", "Account settings", "space", "Hide Chat"],
+                       "an admin's shield before the gear")
+        try draw("toolbar-admin")
+        graph.mainRoomState.onlineCount = 12
+        XCTAssertEqual(labels()[2], "12 online", "the count follows the room")
+        UserDefaults.standard.set(true, forKey: closedKey)
+        XCTAssertEqual(labels().last, "Show Chat")
+        graph.appState.screen = .gameLobby
+        XCTAssertEqual(labels(), [], "the main room's items go with the screen")
+    }
+
+    /// The main room's controls on the Mac (read from the checkout: the window toolbar is the
+    /// scene's, which the offscreen window cannot show): one toolbar builder, gated on the main
+    /// room, holds New Game and the trophy (MainRoomControls), the count, Admin, the gear and the
+    /// chat toggle, with the ids the UI tests read; the content has no header row; every gear
+    /// calls `openAccount`, which on the Mac selects Account and opens Settings; the Account
+    /// sheet and its state are iOS's only; Settings > Account has no Admin row.
+    func testTheMainRoomGearOpensSettingsAndItsControlsAreTheToolbars() throws {
+        let src = try String(contentsOfFile: Self.source("BABOnline/Views/MainRoom/MainRoomView.swift"), encoding: .utf8)
+        func count(_ s: String) -> Int { src.components(separatedBy: s).count - 1 }
+        // the toolbar: one builder, only while the main room is the screen
+        XCTAssertEqual(count(".toolbar { macToolbar }"), 1)
+        XCTAssertTrue(src.contains("private var macToolbar: some ToolbarContent {\n        if appState.screen == .mainRoom {"))
+        XCTAssertTrue(src.contains("ToolbarItemGroup(placement: .navigation) {\n                ForEach(MainRoomControls.items"))
+        for id in ["mainRoom.online", "mainRoom.admin", "mainRoom.settings", "mainRoom.inspector"] {
+            XCTAssertTrue(src.contains("accessibilityIdentifier(\"\(id)\")"), id)
+        }
+        let builder = try XCTUnwrap(src.components(separatedBy: "private var macToolbar").last?
+            .components(separatedBy: "private func macToolbarControl").first)
+        let order = ["mainRoom.online", "mainRoom.admin", "mainRoom.settings", "inspectorToggle"]
+            .map { builder.range(of: $0)?.lowerBound }
+        XCTAssertFalse(order.contains(nil), "\(order)")
+        XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted(), "count, Admin, gear, then the chat toggle")
+        let control = try XCTUnwrap(src.components(separatedBy: "private func macToolbarControl").last?
+            .components(separatedBy: "/// The inspector shows").first)
+        XCTAssertTrue(control.contains(".labelStyle(.titleAndIcon)"), "New Game and the trophy keep their words")
+        XCTAssertTrue(control.contains(".foregroundStyle(color(item, in: .header))"), "in the header's tints")
+        XCTAssertTrue(control.contains("Menu { newGameChoices }"), "New Game is the spade menu, Tournament among its choices")
+        XCTAssertEqual(control.components(separatedBy: ".controlTraits(item)").count - 1, 2, "each with its hint, id and session gate")
+        for word in ["\"Tournament\"", "\"Stats\"", "avatar", "Avatar"] {
+            XCTAssertFalse(builder.contains(word), "no \(word) in the toolbar: one action = one icon")
+        }
+        // the content: the lobby list alone, no header row
+        XCTAssertTrue(src.contains("#if os(macOS)\n            // the lobby list fills the window under its toolbar"))
+        XCTAssertTrue(src.contains("            LobbyListView()\n            #else"))
+        // the gears
+        XCTAssertEqual(count("Button(action: openAccount)"), 3, "the header's, the Duo bar's and the toolbar's")
+        XCTAssertEqual(count("showAccountSettings = true"), 1, "only openAccount's iOS half")
+        XCTAssertTrue(src.contains("#if os(macOS)\n        MacSettingsView.select(.account)\n        openSettings()\n        #else\n        showAccountSettings = true"))
+        XCTAssertTrue(src.contains("#if os(iOS)\n        // the Account sheet"), "the Account sheet is iOS's")
+        XCTAssertTrue(src.contains("#if os(iOS)\n    @State private var showAccountSettings = false\n    #endif"))
+        XCTAssertTrue(src.contains("#if os(iOS)\n    @State private var openAdminAfterAccount = false\n    #endif"))
+        // Settings > Account passes no openAdmin, so it has no Admin row
+        let settings = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/MacSettingsView+macOS.swift"), encoding: .utf8)
+        XCTAssertTrue(settings.contains("AccountSettingsView(inSettingsWindow: true)"))
+        XCTAssertFalse(settings.contains("openAdmin"), "no Admin row in Settings")
+    }
+
     private static func source(_ path: String) -> String {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent(path).path

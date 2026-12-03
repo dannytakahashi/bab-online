@@ -17,7 +17,8 @@ struct AccountSettingsView: View {
     @ObservedObject private var haptics = HapticSettings.shared
 
     /// Opens the admin panel once this sheet has closed (MainRoomView); the Admin entry shows
-    /// only while `authState.isAdmin` and this is set.
+    /// only while `authState.isAdmin` and this is set: the iOS sheet only (the Mac's Settings tab
+    /// passes none; its Admin entry is the main room's toolbar shield).
     var openAdmin: (() -> Void)?
     /// The Mac's Settings window's Account tab (Views/Settings): no close button and no Sound
     /// section (Settings has a Sound tab); the rest is this sheet's.

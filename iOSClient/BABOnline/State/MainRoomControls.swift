@@ -52,7 +52,8 @@ enum NewGameChoice: String, CaseIterable, Identifiable {
 /// 2026-11-26): New Game (the spade menu: Back Alley Bridge, Get Your Bid, Tournament) and the
 /// trophy, which opens the leaderboard and records (the Stats sheet; the bar-chart Stats icon is
 /// gone, and the trophy no longer creates a tournament). One action = one icon. MainRoomView builds
-/// the header row and the bar from `items`, with `tint(_:in:)`, `identifier` and `waitsForSession`.
+/// the header row and the bar from `items`, with `tint(_:in:)`, `identifier` and `waitsForSession`;
+/// on the Mac the header row is the window toolbar's leading items (Mac PR4b, `.header` tints).
 enum MainRoomControls {
     enum Item: CaseIterable, Hashable { case newGame, leaderboard }
 
@@ -74,8 +75,8 @@ enum MainRoomControls {
 
     static func barItems(_ pill: BarPill) -> [Item] { items.filter { barPill($0) == pill } }
 
-    /// Where a control is drawn: the header row (phone, iPad, the closed Duo) or the Duo's
-    /// vertical bar.
+    /// Where a control is drawn: the header row (phone, iPad, the closed Duo, and the Mac's
+    /// window toolbar, which shows the header's words and tints) or the Duo's vertical bar.
     enum Place: Equatable { case header, bar }
 
     /// A control's colour: New Game the brand's green everywhere. The trophy is gold in the
