@@ -1206,6 +1206,44 @@ final class SfuVoiceTests: XCTestCase {
         XCTAssertFalse(manager.ownsAudioSession)
     }
 
+    /// A default-device change on the Mac (`VoiceChatManager.rebindAudioDevices`, MacVoiceAudio):
+    /// the session is renewed, so its PeerConnection closes (no stream left: the audio module
+    /// stops) and the new session pushes my track again and pulls everyone again (the module
+    /// starts recording and playout again, on the default device of that moment). The track, its
+    /// unmute and the audio session stay.
+    func testADeviceRebindRenewsTheSessionSoTheAudioModuleStartsAgain() async throws {
+        manager.shutdown()
+        let device = SilentAudioDevice()
+        let server = self.server!
+        manager = VoiceChatManager.silent(configureAudioSession: { [weak self] in self?.claims += 1 },
+                                          deactivateAudioSession: { [weak self] in self?.releases += 1 },
+                                          audioDevice: device,
+                                          sendSfu: { event, payload in server.receive(event, payload) },
+                                          sfuClock: clock.hooks)
+        server.deliver = { [weak manager] in manager?.sfu.handleReply($0) }
+        try await startIn(publishers(["ann"]), unmuted: true)
+        await waitFor("ready") { sfu.pulls["ann"] != nil && sfu.publishedTrackName != nil && server.busy == 0 }
+        await waitFor("recording and playout") { device.recordingStarts > 0 && device.playoutStarts > 0 }
+        let old = sfu.sessionId, track = manager.localTrackId
+        let recordings = device.recordingStarts, playouts = device.playoutStarts
+        let sessions = server.count("sfuSession"), pushes = server.count("sfuPush")
+
+        manager.rebindAudioDevices()
+        XCTAssertEqual(manager.audioRebinds, 1)
+        await waitFor("the rebind ran") { manager.audioRebindsDone == 1 }
+        await waitFor("a new session, pushed and pulled again") {
+            sfu.sessionId != nil && sfu.sessionId != old && sfu.pulls["ann"] != nil && sfu.publishedTrackName != nil && server.busy == 0
+        }
+        XCTAssertEqual(server.count("sfuSession"), sessions + 1)
+        XCTAssertEqual(server.count("sfuPush"), pushes + 1, "my track pushed again on the new session")
+        await waitFor("the module recording and playing again") {
+            device.recordingStarts > recordings && device.playoutStarts > playouts
+        }
+        XCTAssertEqual(manager.localTrackId, track, "the same track")
+        XCTAssertEqual(manager.localTrackEnabled, true, "still unmuted")
+        XCTAssertEqual(releases, 0, "the audio session is handed to the new session")
+    }
+
     // MARK: - The manager: audio session, speaking poll at 20+
 
     func testTheAudioSessionIsTheSessionsPeerConnections() async throws {

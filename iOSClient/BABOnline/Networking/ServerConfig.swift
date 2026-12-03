@@ -103,7 +103,18 @@ enum ClientHello {
                        TournamentVoice.cap, TournamentPairingRules.cap, TournamentVoice.statusCap, Badges.cap, CutForABuck.cap,
                        GybRules.cap, SfuPolicy.cap, RotatePartnersCopy.cap]
 
+    /// The client's name (Mac PR3: the macOS app says "macos", with every cap of the iOS
+    /// app; the server reads caps and logs the name, and its upgrade gate reads the iOS build
+    /// from the User-Agent, which the Mac app's URLSession sends in the same form).
+    static var client: String {
+        #if os(macOS)
+        return "macos"
+        #else
+        return "ios"
+        #endif
+    }
+
     static func payload(version: String = AppInfo.version, build: String = AppInfo.build) -> [String: Any] {
-        ["client": "ios", "version": String(version.prefix(32)), "build": String(build.prefix(64)), "caps": caps]
+        ["client": client, "version": String(version.prefix(32)), "build": String(build.prefix(64)), "caps": caps]
     }
 }

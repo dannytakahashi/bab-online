@@ -105,6 +105,11 @@ describe('the lobby', () => {
     expect(document.querySelector('#lobbyStatus').textContent).toBe('Get Your Bid · Ready 0/3');
     expect(document.querySelectorAll('#gameLobbyContainer .player-row--empty')).toHaveLength(2);
     expect(document.getElementById('lobbyReadyBtn').textContent).toBe('Waiting for 2 more...');
+    // the voice line only once more people are here than the table seats (owner 2026-12-02)
+    expect(document.getElementById('lobbyVoiceSettings').hidden).toBe(true);
+    removeGameLobby();
+    const four = ['ann', 'bob', 'cat', 'dan'].map((username, i) => ({ socketId: `s${i + 1}`, username, ready: false, playing: true }));
+    showGameLobby(lobby({ mode: 'gyb', members: four }), fakeSocket(), 'ann');
     expect(document.getElementById('lobbyVoiceHint').textContent).toMatch(/^The first 3 to tap Ready play/);
   });
 

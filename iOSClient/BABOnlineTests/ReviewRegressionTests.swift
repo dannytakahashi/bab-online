@@ -81,6 +81,7 @@ final class ReviewRegressionTests: XCTestCase {
         h.store.apply(T.ev("updateTurn", ["currentTurn": 1]))
         XCTAssertEqual(h.store.myTurn, .choosing(.bid))
         let card = Card(suit: .hearts, rank: .two)
+        scene.handNode.activationPolicyOverride = .liftThenConfirm  // the lift path: iOS, and a Mac preference (the Mac default is .clickPlays)
         try XCTUnwrap(scene.handNode.sprite(for: card.id)).onTap?(card)
         XCTAssertEqual(scene.handNode.liftedCardId, card.id, "lifting to look is allowed")
         XCTAssertTrue(h.actions.bid("1"))

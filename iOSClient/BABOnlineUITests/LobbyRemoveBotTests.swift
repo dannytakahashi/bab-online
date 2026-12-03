@@ -60,19 +60,19 @@ final class LobbyRemoveBotTests: XCTestCase {
 
         // one control per bot that is not ready, none on the human rows
         let controls = removeButtons(app)
-        XCTAssertEqual(controls.count, 2, "\(pose): \(controls.map(\.label))")
-        XCTAssertEqual(Set(controls.map(\.label)), ["Remove Bot", "Remove Bot 2"], "the VoiceOver labels")
+        XCTAssertEqual(controls.count, 2, "\(pose): \(controls.map(\.shownText))")
+        XCTAssertEqual(Set(controls.map(\.shownText)), ["Remove Bot", "Remove Bot 2"], "the VoiceOver labels")
         for c in controls {
-            let f = c.frame
-            XCTAssertTrue(c.isHittable, "\(c.label) is not hittable at \(f)")
-            XCTAssertGreaterThanOrEqual(f.width, 44 - 0.5, "\(c.label): \(f) is under 44 pt wide")
-            XCTAssertGreaterThanOrEqual(f.height, 44 - 0.5, "\(c.label): \(f) is under 44 pt tall")
+            let f = c.windowFrame
+            XCTAssertTrue(c.isHittable, "\(c.shownText) is not hittable at \(f)")
+            XCTAssertGreaterThanOrEqual(f.width, 44 - 0.5, "\(c.shownText): \(f) is under 44 pt wide")
+            XCTAssertGreaterThanOrEqual(f.height, 44 - 0.5, "\(c.shownText): \(f) is under 44 pt tall")
             if let size {
-                XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains(f), "\(c.label): \(f) leaves the window \(size)")
+                XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains(f), "\(c.shownText): \(f) leaves the window \(size)")
             }
             if let column {
                 XCTAssertFalse(f.maxX > column.lowerBound + 1 && f.minX < column.upperBound - 1,
-                               "\(c.label) at \(f) reaches into the vertical bar \(column)")
+                               "\(c.shownText) at \(f) reaches into the vertical bar \(column)")
             }
         }
         XCTAssertTrue(app.buttons["Unready"].exists, "I am ready in the fixture")
@@ -84,7 +84,7 @@ final class LobbyRemoveBotTests: XCTestCase {
         XCTAssertTrue(wait { Fixture.probe(app, "fixture.sent") == "removeBot:bot:fixture-2" },
                       "sent: \(Fixture.probe(app, "fixture.sent"))")
         XCTAssertTrue(wait { self.removeButtons(app).count == 1 }, "the removed bot's row is still there")
-        XCTAssertEqual(removeButtons(app).first?.label, "Remove Bot")
+        XCTAssertEqual(removeButtons(app).first?.shownText, "Remove Bot")
         XCTAssertFalse(app.staticTexts["🤖 Bot 2"].exists, "the removed bot is still listed")
         XCTAssertTrue(app.buttons["Unready"].exists, "removing a bot keeps my ready flag (the button follows the server's list)")
         XCTAssertTrue(app.buttons["Add Bot"].waitForExistence(timeout: 3), "a seat is free: Add Bot is back")
@@ -93,7 +93,7 @@ final class LobbyRemoveBotTests: XCTestCase {
         // add one again: a new bot that is not ready, removable
         app.buttons["Add Bot"].tap()
         XCTAssertTrue(wait { self.removeButtons(app).count == 2 }, "the added bot has no remove control")
-        XCTAssertEqual(Set(removeButtons(app).map(\.label)), ["Remove Bot", "Remove Bot 2"], "the new bot takes the free name Bot 2, never a second Bot")
+        XCTAssertEqual(Set(removeButtons(app).map(\.shownText)), ["Remove Bot", "Remove Bot 2"], "the new bot takes the free name Bot 2, never a second Bot")
         XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "removeBot:bot:fixture-2|addBot")
         XCTAssertFalse(app.buttons["Add Bot"].exists, "full again")
         shot("added", pose)

@@ -123,6 +123,10 @@ xcodebuild test \
 
 echo "mac-ui-tests: xcodebuild exit $status (log $log)"
 grep -E "^(Test Suite|Test Case).*(passed|failed|skipped)|error:|\*\* TEST" "$log" | tail -60 || true
+# a part of a test left out on macOS (MacUIGuard.applies / runsTextSize logs it): never silent
+awk '/^Test Case .* started/ { t = $3 " " $4; gsub(/\047/, "", t) }
+     /^MacUIGuard: part skipped on macOS: / { sub(/^MacUIGuard: part skipped on macOS: /, ""); print "  partial  " t "  (" $0 ")" }' "$log" \
+    | sort | uniq -c | sed 's/^ *\([0-9]*\) *\(.*\)/  \2 x\1/' || true
 
 if [ -d "$bundle" ]; then
     summary="$results/mac-ui-$stamp-summary.json"

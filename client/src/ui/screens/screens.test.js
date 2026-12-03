@@ -609,6 +609,18 @@ describe('family lobbies (up to 8; owner 2026-11-16)', () => {
     expect(socket.emitted('setSpectatorsCanTalk')).toEqual([]);
   });
 
+  it('the voice line only while more people are in the lobby than the table seats (owner 2026-12-02)', () => {
+    showGameLobby(family(['me']), socket, 'me');
+    expect(document.getElementById('lobbyVoiceSettings').hidden).toBe(true);
+    removeGameLobby();
+    showGameLobby(family(['me', 'ann', 'bob', 'cat']), socket, 'me');
+    expect(document.getElementById('lobbyVoiceSettings').hidden).toBe(true);
+    removeGameLobby();
+    showGameLobby(family(['me', 'ann', 'bob', 'cat', 'dan']), socket, 'me');
+    expect(document.getElementById('lobbyVoiceSettings').hidden).toBe(false);
+    expect(document.getElementById('lobbyVoiceHint').textContent).toBe('The first 4 to tap Ready play; everyone else watches and can talk.');
+  });
+
   it('a lobby of 4 with a member on an older app (capacity 4): the header is the ready count only', () => {
     showGameLobby(family(['me', 'ann', 'bob'], { capacity: 4 }), socket, 'me');
     expect(document.querySelector('#lobbyStatus').textContent).toBe('Ready 0/4');

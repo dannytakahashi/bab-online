@@ -149,7 +149,7 @@ final class AssistCardUITests: XCTestCase {
         XCTAssertEqual(element(app, "assist.confidence").label, "Close call")
         // VoiceOver: the card reads as suggested
         XCTAssertTrue(app.descendants(matching: .any)["10 of Clubs, suggested"].exists
-                      || app.otherElements.matching(NSPredicate(format: "label == %@", "10 of Clubs, suggested")).count > 0)
+                      || app.otherElements.matching(Fixture.predicate("label == %@", "10 of Clubs, suggested")).count > 0)
         // the card sits above the hand: the scene's layout stays in the safe rect with the ring
         XCTAssertEqual(Fixture.probe(app, "table.layoutCheck"), "ok")
         shot(app, "play-card")
@@ -188,7 +188,7 @@ final class AssistCardUITests: XCTestCase {
 
     /// No on-screen text names a count, "free", "unlimited" or "bot-assisted".
     private func assertNoLimitWords(_ app: XCUIApplication, _ tag: String) {
-        let words = NSPredicate(format: "label CONTAINS[c] 'free' OR label CONTAINS[c] 'unlimited' OR label CONTAINS[c] 'bot-assisted' OR label CONTAINS[c] ' of 3'")
+        let words = Fixture.predicate("label CONTAINS[c] 'free' OR label CONTAINS[c] 'unlimited' OR label CONTAINS[c] 'bot-assisted' OR label CONTAINS[c] ' of 3'")
         let hits = app.staticTexts.matching(words).allElementsBoundByIndex.map(\.label)
         XCTAssertEqual(hits, [], tag)
     }
@@ -293,7 +293,7 @@ final class AssistCardUITests: XCTestCase {
             let app = launch("trick-mid-lead3", ["-uiAssistShow", "YES", "-uiVoice", "YES"] + (fold.map { ["-uiFold", $0] } ?? []))
             let card = cardClear(app, tag)
             XCTAssertTrue(Fixture.probe(app, "table.assist").contains("seatRow"))
-            let mic = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "microphone")).firstMatch
+            let mic = app.buttons.matching(Fixture.predicate("label CONTAINS[c] %@", "microphone")).firstMatch
             XCTAssertTrue(mic.waitForExistence(timeout: 5), tag)
             XCTAssertFalse(card.intersects(mic.frame), "\(tag): card \(card) over the voice button \(mic.frame)")
             XCTAssertTrue(mic.isHittable, "\(tag): the voice button takes a tap")
@@ -327,7 +327,7 @@ final class AssistCardUITests: XCTestCase {
             XCTAssertFalse(ask.frame.insetBy(dx: 0.5, dy: 0.5).intersects(hsi.frame), "\(tag): lightbulb \(ask.frame) over HSI \(hsi.frame)")
             if voice {
                 XCTAssertTrue(probe.contains("voice"), probe)
-                let mic = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "microphone")).firstMatch
+                let mic = app.buttons.matching(Fixture.predicate("label CONTAINS[c] %@", "microphone")).firstMatch
                 XCTAssertTrue(mic.waitForExistence(timeout: 5), tag)
                 XCTAssertFalse(ask.frame.insetBy(dx: 0.5, dy: 0.5).intersects(mic.frame), "\(tag): lightbulb \(ask.frame) over the voice button \(mic.frame)")
             }

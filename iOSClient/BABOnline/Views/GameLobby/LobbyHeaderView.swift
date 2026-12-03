@@ -254,6 +254,24 @@ private extension View {
         accessibilityElement(children: .ignore)
             .accessibilityLabel(count.spoken)
             .accessibilityIdentifier("lobby.count")
+            .macFixtureShownWords(count.text)
+    }
+
+    /// DEBUG, macOS, fixture mode: the count's shown words ("Ready 2/4") as its value, which the
+    /// UI tests read. On iOS they find them as a static text; on the Mac (2026-12-02, macOS 27.2)
+    /// no static text "Ready 2/4" is in the tree, only this one combined element, labelled with
+    /// the spoken form. Release builds and iOS: nothing.
+    @ViewBuilder
+    func macFixtureShownWords(_ words: String) -> some View {
+        #if DEBUG && os(macOS)
+        if UIFixture.isActive {
+            accessibilityValue(words).exposesValueOnMac()
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 
     /// Records this part's frame for LobbyHeaderProbe (fixture mode only; only the form shown).
@@ -320,6 +338,7 @@ private struct LobbyHeaderProbeView: View {
             .opacity(0.01)
             .allowsHitTesting(false)
             .accessibilityElement()
+            .exposesValueOnMac()
             .accessibilityLabel("lobby.headerCheck")
             .accessibilityIdentifier("lobby.headerCheck")
             .accessibilityValue(check)

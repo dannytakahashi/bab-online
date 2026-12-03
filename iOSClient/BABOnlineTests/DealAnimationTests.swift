@@ -283,6 +283,7 @@ final class DealAnimationTests: XCTestCase {
         let s = scene.handNode.sprites.values.sorted(by: { $0.zPosition < $1.zPosition })[3]
         let slot = scene.layout.handSlots(count: 13)[3]
         s.isLegal = true  // a card that may be picked up (the tap's path, not the rules)
+        scene.handNode.activationPolicyOverride = .liftThenConfirm  // the lift path: iOS, and a Mac preference (the Mac default is .clickPlays)
         #if os(iOS)
         s.touchesBegan([], with: nil)
         #else

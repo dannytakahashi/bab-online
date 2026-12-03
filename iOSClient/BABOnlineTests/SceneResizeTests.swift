@@ -93,6 +93,7 @@ final class SceneResizeTests: XCTestCase {
         let flying = scene.trickArea.cardSprites.filter { $0.action(forKey: "move") != nil }
         XCTAssertGreaterThanOrEqual(flying.count, 2, "my card and the opponent's are in flight")
         let liftCard = try XCTUnwrap(scene.handNode.sprites.values.first)
+        scene.handNode.activationPolicyOverride = .liftThenConfirm  // the lift path: iOS, and a Mac preference (the Mac default is .clickPlays)
         liftCard.onTap?(liftCard.card)
         XCTAssertNotNil(liftCard.action(forKey: CardAnimations.liftKey))
 

@@ -388,6 +388,7 @@ struct GameHistoryHandView: View {
                 .accessibilityIdentifier("history.dealt.\(p.position)")
                 #if DEBUG
                 .accessibilityValue("\(p.bid)\(p.by == .bot ? "b" : p.by == .timeout ? "t" : "") \(p.took) \(p.dealt.map(\.text).joined(separator: " "))")
+                .exposesValueOnMac()
                 #endif
             }
         }
@@ -445,6 +446,7 @@ struct GameHistoryHandView: View {
             .accessibilityIdentifier("history.trick.\(t.no)")
             #if DEBUG
             .accessibilityValue(t.cells.map { "\($0.face.text)\($0.led ? "L" : "")\($0.won ? "W" : "")\($0.auto ? "b" : "")" }.joined(separator: " "))
+            .exposesValueOnMac()
             #endif
     }
 

@@ -6,7 +6,7 @@
  * server).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { showGameLobby, removeGameLobby, updateLobbyPlayersList, ROTATE_LABEL, ROTATE_HINT, ROTATE_HINT_READONLY } from './GameLobby.js';
+import { showGameLobby, removeGameLobby, updateLobbyPlayersList, ROTATE_LABEL, ROTATE_HINT_READONLY } from './GameLobby.js';
 import { lobbyScreenData, followLobbyState } from './lobbyScreenData.js';
 
 function fakeSocket() {
@@ -50,7 +50,9 @@ describe('the lobby\'s Rotate partners switch', () => {
     expect(sw().textContent).toBe(ROTATE_LABEL);
     expect(sw().getAttribute('aria-checked')).toBe('false');
     expect(sw().disabled).toBe(false);
-    expect(document.getElementById(sw().getAttribute('aria-describedby')).textContent).toBe(ROTATE_HINT);
+    // the label alone (owner 2026-12-02): nothing is shown under the switch for the host
+    expect(document.getElementById(sw().getAttribute('aria-describedby')).textContent).toBe('');
+    expect(document.getElementById('lobbyRotateHint').classList.contains('visually-hidden')).toBe(true);
     // it sits under the seats, next to the voice line
     expect(section().previousElementSibling.id).toBe('lobbyVoiceSettings');
 
@@ -90,14 +92,15 @@ describe('the lobby\'s Rotate partners switch', () => {
     expect(sw().disabled).toBe(true);
     expect(sw().classList.contains('is-readonly')).toBe(true);
     expect(sw().title).toBe('Only the host can change this');
-    expect(document.getElementById('lobbyRotateHint').textContent).toBe(ROTATE_HINT_READONLY);
+    expect(document.getElementById('lobbyRotateHint').textContent).toBe('The host picks.');
+    expect(ROTATE_HINT_READONLY).toBe('The host picks.');
     sw().click();
     expect(socket.emitted('setRotatePartners')).toEqual([]);
     // the host role passes to me: the switch is mine now
     update(lobby(['me', 'bob'], { host: 'me', rotate: true }));
     expect(sw().disabled).toBe(false);
     expect(sw().classList.contains('is-readonly')).toBe(false);
-    expect(document.getElementById('lobbyRotateHint').textContent).toBe(ROTATE_HINT);
+    expect(document.getElementById('lobbyRotateHint').textContent).toBe('');
   });
 
   it('never in a Get Your Bid lobby, nor from a server without the family keys', () => {

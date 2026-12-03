@@ -117,7 +117,7 @@ final class RotatePartnersTests: XCTestCase {
         XCTAssertEqual(DrawCopy.rules(planned: true), DrawCopy.planned.rules, "a tournament table keeps its words")
         XCTAssertEqual(DrawCopy.rules(planned: false, rotated: true), DrawCopy.casual.rules, "no teams: casual")
         XCTAssertLessThanOrEqual(DrawCopy.rotated.rules.count, DrawCopy.planned.rules.count, "never longer than the words the layout was checked with")
-        for w in [DrawCopy.rotated.rules, RotatePartnersCopy.label, RotatePartnersCopy.hint, RotatePartnersCopy.readOnlyHint] {
+        for w in [DrawCopy.rotated.rules, RotatePartnersCopy.label, RotatePartnersCopy.readOnlyHint] {
             XCTAssertNil(w.range(of: #"Team [12]|T[12]\b|Your Team|Opponents"#, options: .regularExpression), w)
         }
         XCTAssertEqual(DrawCopy.teamsLine(Self.teams, me: "bo"), "You & ann vs cy & 🤖 Mary")
@@ -137,7 +137,7 @@ final class RotatePartnersTests: XCTestCase {
         XCTAssertTrue(text.contains("rules: '\(DrawCopy.rotated.rules)'"), text)
         let screen = try String(contentsOf: lobby, encoding: .utf8)
         XCTAssertTrue(screen.contains("export const ROTATE_LABEL = '\(RotatePartnersCopy.label)';"))
-        XCTAssertTrue(screen.contains("export const ROTATE_HINT = '\(RotatePartnersCopy.hint)';"))
+        XCTAssertFalse(screen.contains("export const ROTATE_HINT ="), "no line under the switch (owner 2026-12-02)")
         XCTAssertTrue(screen.contains("export const ROTATE_HINT_READONLY = '\(RotatePartnersCopy.readOnlyHint)';"))
     }
 

@@ -38,7 +38,18 @@ final class LeaveAlertPresenter {
     /// `close(done:)`'s callbacks, run when that alert's sheet has ended.
     private var doneAfterEnd: [ObjectIdentifier: () -> Void] = [:]
 
+    /// The window an alert goes on (nil: the main window, or the sheet on top of it).
+    /// LeaveAlertPresenterMacTests pass a hidden window of their own.
+    private let host: (() -> NSWindow?)?
+
+    init(host: (() -> NSWindow?)? = nil) {
+        self.host = host
+    }
+
     var isUp: Bool { alert != nil }
+
+    /// For tests: the open alert (nil: none, or closing).
+    var openAlert: NSAlert? { alert }
 
     /// The open alert is on screen as a sheet: false for one AppKit never attached, so the
     /// tournament lobby discards it and it never locks its entry point.
@@ -60,7 +71,7 @@ final class LeaveAlertPresenter {
     /// (not after `close` or `discard`). false: there was no window to present on.
     @discardableResult
     func present(_ words: Words, answered: @escaping (Answer) -> Void) -> Bool {
-        guard alert == nil, let host = Self.hostWindow() else { return false }
+        guard alert == nil, let host = hostWindow() else { return false }
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = words.title
@@ -134,9 +145,9 @@ final class LeaveAlertPresenter {
         a.window.sheetParent?.endSheet(a.window, returnCode: .abort)
     }
 
-    /// The window to present on: the main window, or the sheet on top of it.
-    private static func hostWindow() -> NSWindow? {
-        var host = NSApp.mainWindow ?? NSApp.keyWindow
+    /// The window to present on: the main window (or the injected one), or the sheet on top of it.
+    private func hostWindow() -> NSWindow? {
+        var host = self.host.map { $0() } ?? NSApp.mainWindow ?? NSApp.keyWindow
             ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
         while let sheet = host?.attachedSheet, sheet.isVisible { host = sheet }
         return host
