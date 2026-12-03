@@ -87,10 +87,26 @@ final class AdminPanelUITests: XCTestCase {
     /// there: on the iPhone Duo, after Preview merge with the keyboard still up, that is the
     /// focused "merge these accounts" field, and the drag moves its text cursor instead of
     /// scrolling, so the confirm row was never built.
+    ///
+    /// macOS: hittable is not enough. An outline row laid out below the Admin window's bottom
+    /// edge (the merge's confirm field at y 1142 under a window ending at 930, 2026-12-03) is
+    /// "hittable", and the tap then lands outside the window and gives the field no focus, so
+    /// the element must also lie inside the window that holds it.
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, towardTop: Bool = false, drags: Int = 24) {
-        for _ in 0..<drags where !(e.exists && e.isHittable) {
+        for _ in 0..<drags where !inView(app, e) {
             scrollList(app, towardTop: towardTop, toward: e)
         }
+    }
+
+    private func inView(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
+        guard e.exists, e.isHittable else { return false }
+        #if os(macOS)
+        guard let f = (try? e.firstMatch.snapshot())?.frame, f.width > 2, f.height > 2 else { return false }
+        let w = Fixture.visibleFrame(app, holding: e)
+        return f.minY >= w.minY - 1 && f.maxY <= w.maxY + 1
+        #else
+        return true
+        #endif
     }
 
     private func scrollList(_ app: XCUIApplication, towardTop: Bool, toward e: XCUIElement? = nil) {
@@ -152,9 +168,9 @@ final class AdminPanelUITests: XCTestCase {
         let field = app.textFields[id].firstMatch
         // a long sheet builds its lower rows only once they are scrolled to, and a short one
         // (the closed Duo, with the keyboard up) may have scrolled a field above its top
-        if !(field.waitForExistence(timeout: 3) && field.isHittable) {
+        if !(field.waitForExistence(timeout: 3) && inView(app, field)) {
             reveal(app, field)
-            if !field.isHittable { reveal(app, field, towardTop: true) }
+            if !inView(app, field) { reveal(app, field, towardTop: true) }
         }
         XCTAssertTrue(field.exists, id)
         field.tap()
