@@ -183,7 +183,9 @@ final class FamilyLobbyUITests: XCTestCase {
 
     /// A spectator joins voice muted, as everyone does: the pill reads "Spectating" (not
     /// listening only), its button "Unmute microphone", never disabled; a long press opens the
-    /// voice panel with a "Watching" section and the muted note, and a tap unmutes.
+    /// voice panel with a "Watching" section and the muted note, and a tap unmutes. On the Duo's
+    /// vertical bar the mic is a bar item: the hold opens the mic's menu, whose "Voice panel…"
+    /// opens the panel (VoiceBarButton, owner 2026-11-22), and a tap still unmutes.
     func testAMutedSpectatorsButtonUnmutesAndOpensThePanelByLongPress() {
         let app = launch("spectator-mid-hand", extra: ["-uiSpectatorVoice", "muted"])
         XCTAssertTrue(app.staticTexts["Spectating"].waitForExistence(timeout: 5))
@@ -193,7 +195,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isEnabled, "not .disabled: that would also kill the long press")
         XCTAssertTrue(mic.isHittable)
         keep("spectator-voice-muted")
-        mic.press(forDuration: 1.0)
+        Fixture.holdForVoicePanel(app, mic)
         XCTAssertTrue(app.navigationBars["Voice Chat"].waitForExistence(timeout: 5), "the long press opens the panel")
         XCTAssertFalse(any(app, "voice.panel.listenOnly").exists)
         XCTAssertTrue(any(app, "voice.panel.note").label.hasPrefix("Muted"), any(app, "voice.panel.note").label)
@@ -211,7 +213,8 @@ final class FamilyLobbyUITests: XCTestCase {
     }
 
     /// After a refused mic: headphones, "Listening only (no mic access)", the pill says so, and
-    /// the panel's own row and note too.
+    /// the panel's own row and note too. The hold goes through the bar mic's "Voice panel…" on
+    /// the Duo's vertical bar (VoiceBarButton), as above.
     func testARefusedMicListensOnly() {
         let app = launch("spectator-mid-hand", extra: ["-uiSpectatorVoice", "denied"])
         XCTAssertTrue(app.staticTexts["Spectating (listening only)"].waitForExistence(timeout: 5))
@@ -219,8 +222,8 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         XCTAssertTrue(mic.isEnabled)
         keep("spectator-voice-denied")
-        mic.press(forDuration: 1.0)
-        XCTAssertTrue(app.navigationBars["Voice Chat"].waitForExistence(timeout: 5))
+        Fixture.holdForVoicePanel(app, mic)
+        XCTAssertTrue(app.navigationBars["Voice Chat"].waitForExistence(timeout: 5), "the hold opens the panel")
         XCTAssertEqual(any(app, "voice.panel.listenOnly").label, "listening only (no mic access)")
         XCTAssertTrue(any(app, "voice.panel.note").label.contains("allow the microphone"), any(app, "voice.panel.note").label)
         app.terminate()
@@ -228,7 +231,11 @@ final class FamilyLobbyUITests: XCTestCase {
 
     /// A pure spectator in voice has one mic button, the pill's: the seat row is the watched
     /// seat's (`-uiVoice` would draw the seat-row button were the spectator check missing).
-    /// The pill's button keeps the 44 pt target.
+    /// On the felt the pill's button keeps the 44 pt target. On the Duo's vertical bar (the probe
+    /// "table.voice" reads at=bar) the one mic is the bar's item instead (owner 2026-11-22), and
+    /// the system draws and sizes bar items itself (38 pt, as Exit and the log beside it): the app
+    /// cannot size them, so there the check is that the bar's mic is hittable. At accessibility
+    /// text sizes the felt keeps the mic (at=felt), so the 44 pt check still runs there.
     func testASpectatorHasOnlyThePillsMicButton() {
         let app = launch("spectator-mid-hand", extra: ["-uiSpectatorVoice", "muted", "-uiVoice", "YES"])
         let mic = app.buttons["Unmute microphone"]
@@ -236,8 +243,15 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Unmute microphone'")).count, 1,
                        "no seat-row button in the watched seat's row")
         XCTAssertFalse(app.buttons["Mute microphone"].exists)
-        XCTAssertGreaterThanOrEqual(mic.frame.width, 44 - 0.5, "\(mic.frame)")
-        XCTAssertGreaterThanOrEqual(mic.frame.height, 44 - 0.5, "\(mic.frame)")
+        let at = Fixture.probe(app, "table.voice")
+        if at.hasPrefix("at=bar") {
+            // the Duo's vertical bar draws its own items (38 pt); the 44 pt target is the felt pill's
+            XCTAssertTrue(mic.isHittable, "the bar's mic (the system sizes bar items): \(mic.frame)")
+        } else {
+            XCTAssertTrue(at.hasPrefix("at=felt"), "the pill's mic is on the felt: \(at)")
+            XCTAssertGreaterThanOrEqual(mic.frame.width, 44 - 0.5, "\(mic.frame)")
+            XCTAssertGreaterThanOrEqual(mic.frame.height, 44 - 0.5, "\(mic.frame)")
+        }
         app.terminate()
     }
 
