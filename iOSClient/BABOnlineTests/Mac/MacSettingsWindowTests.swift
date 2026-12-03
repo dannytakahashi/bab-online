@@ -213,7 +213,47 @@ final class MacSettingsWindowTests: XCTestCase {
             graph.authState.isAuthenticated = false
         }
         try render("account", AccountSettingsTab(), size: MacSettingsView.Pane.account.size)
+        // at a seated table: Sign Out and Delete Account off, with the reason
+        graph.appState.screen = .game
+        defer { graph.appState.screen = .signIn }
+        try render("account-atTable", AccountSettingsTab(), size: MacSettingsView.Pane.account.size)
         try render("window", MacSettingsView(), size: CGSize(width: 620, height: 720))
+    }
+
+    // MARK: Account: leaving only through the Leave flow
+
+    /// Cmd-, opens Settings on any screen: Sign Out and Delete Account work only from the main
+    /// room (the iOS sheet's only screen); in a lobby or at a seat they would leave without the
+    /// Leave flow's question, so they are off with the reason. The iOS sheet is never blocked.
+    func testSignOutAndDeleteWaitForTheMainRoomInTheSettingsWindow() {
+        for screen in [AppState.Screen.mainRoom, .signIn, .register] {
+            XCTAssertNil(AccountActionsRule.blockedReason(inSettingsWindow: true, screen: screen), "\(screen)")
+        }
+        XCTAssertEqual(AccountActionsRule.blockedReason(inSettingsWindow: true, screen: .game),
+                       "Leave the game to sign out or delete your account.")
+        XCTAssertEqual(AccountActionsRule.blockedReason(inSettingsWindow: true, screen: .gameLobby),
+                       "Leave the lobby to sign out or delete your account.")
+        XCTAssertEqual(AccountActionsRule.blockedReason(inSettingsWindow: true, screen: .tournamentLobby),
+                       "Leave the tournament to sign out or delete your account.")
+        for screen in [AppState.Screen.mainRoom, .gameLobby, .tournamentLobby, .game] {
+            XCTAssertNil(AccountActionsRule.blockedReason(inSettingsWindow: false, screen: screen), "the iOS sheet: \(screen)")
+        }
+    }
+
+    /// The Settings window's Account tab shows no Safety alert of its own and never clears the
+    /// feedback when it goes (the main window's surfaces show it: one alert, not two), read from
+    /// the checkout as the view's alert binding is not reachable from a test.
+    func testTheSettingsAccountTabLeavesSafetyFeedbackToTheMainWindow() throws {
+        let src = try String(contentsOfFile: Self.source("BABOnline/Views/MainRoom/AccountSettingsView.swift"), encoding: .utf8)
+        XCTAssertTrue(src.contains("get: { !inSettingsWindow && safetyState.feedbackMessage != nil }"))
+        XCTAssertTrue(src.contains("if !inSettingsWindow { safetyState.feedbackMessage = nil }"))
+        XCTAssertFalse(src.contains("\n            safetyState.feedbackMessage = nil\n            asTypedRetry.clear()"),
+                       "onDisappear clears the feedback only outside the Settings window")
+    }
+
+    private static func source(_ path: String) -> String {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent(path).path
     }
 }
 #endif

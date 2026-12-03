@@ -229,9 +229,12 @@ struct CommandsEnablement: Equatable {
     }
 }
 
-/// The main window's subtitle (Mac): the room, the lobby or the table it shows. Pure.
+/// The main window's subtitle (Mac): the room, the lobby or the table it shows, and at the table
+/// the hand and the trump once dealt (plan §3.1's "Hand 5 · Trump ♠", after the room's name: the
+/// window's title stays "BAB Online", which the Window scene and the VM's UI tests name). Pure.
 enum MacWindowSubtitle {
-    static func text(screen: AppState.Screen, lobbyName: String, tournamentName: String, inTournament: Bool) -> String {
+    static func text(screen: AppState.Screen, lobbyName: String, tournamentName: String, inTournament: Bool,
+                     hand: Int = 0, trump: Card? = nil) -> String {
         func name(_ s: String, else fallback: String) -> String {
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? fallback : t
@@ -242,8 +245,11 @@ enum MacWindowSubtitle {
         case .gameLobby: return name(lobbyName, else: "Game Lobby")
         case .tournamentLobby: return name(tournamentName, else: NewGameChoice.tournamentName)
         case .game:
-            if inTournament { return name(tournamentName, else: NewGameChoice.tournamentName) }
-            return name(lobbyName, else: "Table")
+            let room = inTournament ? name(tournamentName, else: NewGameChoice.tournamentName) : name(lobbyName, else: "Table")
+            var parts = [room]
+            if hand > 0 { parts.append("Hand \(hand)") }
+            if let trump { parts.append("Trump \(ScoreBarView.trumpText(trump))") }
+            return parts.joined(separator: " \u{00B7} ")
         }
     }
 }

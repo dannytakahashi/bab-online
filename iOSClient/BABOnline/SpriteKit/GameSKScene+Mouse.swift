@@ -45,6 +45,22 @@ extension GameSKScene {
             guard let view = self?.view, let window = view.window else { return }
             window.makeFirstResponder(view)
         }
+        handNode.onAnnouncerFocus = { [weak self] in self?.focusAnnouncer() }
+    }
+
+    /// What VoiceOver hears when the keyboard's last card went (the web's announcer).
+    static let lastCardAnnouncement = "Your last card is played."
+
+    /// My last card went while it had the keyboard focus (plan §3.5): the table keeps the keys
+    /// (the SKView stays the first responder, so the next hand's arrows work at once), VoiceOver's
+    /// cursor leaves the removed card's node for the table, and the announcer says so.
+    func focusAnnouncer() {
+        guard let view else { return }
+        if let window = view.window, window.firstResponder !== view, keyFocusOwner() != .elsewhere {
+            window.makeFirstResponder(view)
+        }
+        NSAccessibility.post(element: view, notification: .layoutChanged)
+        A11y.announce(Self.lastCardAnnouncement)
     }
 
     /// The tracking areas this scene owns on `view`.

@@ -88,6 +88,9 @@ class HandNode: SKNode {
     var turnFocusOwner: (() -> HandKeyboard.FocusOwner)?
     /// The turn's focus moved into the hand from nowhere: the platform gives the table the keys.
     var onTurnFocus: (() -> Void)?
+    /// The focused card was my last and it went (plan §3.5: focus goes to the announcer): the
+    /// platform moves the keys and VoiceOver off the removed card (macOS; nil on iOS).
+    var onAnnouncerFocus: (() -> Void)?
 
     override init() {
         super.init()
@@ -153,7 +156,9 @@ class HandNode: SKNode {
                 s.position = target
             }
         }
+        let focusedBefore = keyboard.focusedId
         keyboard.sync(cards.map { HandKeyboard.Card(id: $0.id, playable: legalIds.contains($0.id)) })
+        if focusedBefore != nil, keyboard.focus == .announcer { onAnnouncerFocus?() }
         if opensWindow, let owner = turnFocusOwner?(), keyboard.offerTurnFocus(from: owner) {
             if owner == .nowhere { onTurnFocus?() }
         }

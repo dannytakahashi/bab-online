@@ -117,7 +117,8 @@ struct BABCommands: Commands {
 }
 
 /// The main window's root (BABOnlineApp, macOS): its screen and session for the menus, New
-/// Game's choices, and the window's subtitle (the room, the lobby or the table's name).
+/// Game's choices, and the window's subtitle (the room, the lobby or the table's name, and the
+/// table's hand and trump).
 struct MacAppCommands: ViewModifier {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var authState: AuthState
@@ -135,7 +136,8 @@ struct MacAppCommands: ViewModifier {
                                               }))
             .navigationSubtitle(MacWindowSubtitle.text(screen: appState.screen, lobbyName: lobbyState.lobbyName,
                                                        tournamentName: tournamentState.name,
-                                                       inTournament: gameState.tournamentId != nil))
+                                                       inTournament: gameState.tournamentId != nil,
+                                                       hand: gameState.currentHand, trump: gameState.trump))
     }
 }
 

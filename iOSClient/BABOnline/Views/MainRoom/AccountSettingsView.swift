@@ -48,7 +48,8 @@ struct AccountSettingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                OwnProfileSections(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker, signOut: signOut)
+                OwnProfileSections(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker, signOut: signOut,
+                                   signOutBlocked: accountBlocked)
                 historySection
                 if authState.isAdmin, openAdmin != nil { adminSection }
                 if !inSettingsWindow { soundSection }
@@ -100,11 +101,13 @@ struct AccountSettingsView: View {
             }
             // Present safety feedback (e.g. unblock confirmation/errors) here:
             // the chat-surface alert hosts are covered while this sheet is up
-            // and can't present, which would defer the alert until dismissal
+            // and can't present, which would defer the alert until dismissal.
+            // Not in the Mac's Settings window: it covers nothing, so the main window's
+            // surfaces show the feedback, and this one would show every Safety alert twice
             .alert(
                 "Safety",
                 isPresented: Binding(
-                    get: { safetyState.feedbackMessage != nil },
+                    get: { !inSettingsWindow && safetyState.feedbackMessage != nil },
                     set: { if !$0 { safetyState.feedbackMessage = nil } }
                 )
             ) {
@@ -124,7 +127,8 @@ struct AccountSettingsView: View {
             GameHistoryState.shared.close()
             authState.deleteAccountError = nil
             authState.changePasswordResult = nil
-            safetyState.feedbackMessage = nil
+            // the Settings window's tab switch or close never dismisses another window's alert
+            if !inSettingsWindow { safetyState.feedbackMessage = nil }
             asTypedRetry.clear()
         }
     }
@@ -299,10 +303,23 @@ struct AccountSettingsView: View {
         .listRowBackground(Theme.surface)
     }
 
+    /// Why Sign Out and Delete Account are off here (nil: they work): the Mac's Settings window
+    /// opens over a lobby or a seated table, where they would leave without the Leave flow.
+    private var accountBlocked: String? {
+        AccountActionsRule.blockedReason(inSettingsWindow: inSettingsWindow, screen: appState.screen)
+    }
+
     @ViewBuilder
     private var deleteSection: some View {
         Section {
-            if !showDeleteConfirm {
+            if let accountBlocked {
+                Button(role: .destructive, action: {}) { Text("Delete Account") }
+                    .disabled(true)
+                Text(accountBlocked)
+                    .font(.caption)
+                    .foregroundColor(Theme.textSecondary)
+                    .accessibilityIdentifier("account.deleteBlocked")
+            } else if !showDeleteConfirm {
                 Button(role: .destructive, action: { showDeleteConfirm = true }) {
                     Text("Delete Account")
                 }
@@ -348,6 +365,8 @@ struct AccountSettingsView: View {
     // MARK: - Actions
 
     private func signOut() {
+        // re-checked at the click: a game may have started under the Settings window
+        guard accountBlocked == nil else { return }
         authState.clearCredentials()
         gameState.reset()
         mainRoomState.reset()
@@ -383,6 +402,7 @@ struct AccountSettingsView: View {
     }
 
     private func deleteAccount() {
+        guard accountBlocked == nil else { return }
         isDeleting = true
         authState.deleteAccountError = nil
         AuthEmitter.deleteAccount(password: deletePassword)
@@ -428,6 +448,22 @@ struct SoundVolumeRows: View {
                 }
             }
             #endif
+        }
+    }
+}
+
+/// Sign Out and Delete Account in the Mac's Settings window (Cmd-, opens it on any screen): only
+/// from the main room, as the iOS Account sheet (which opens only there). In a lobby or at a
+/// seated table they would drop the player without the Leave flow and its question (the table's
+/// Exit, Game > Leave Game…, Cmd-W / Cmd-Q all ask first), so they are off with the reason.
+enum AccountActionsRule {
+    static func blockedReason(inSettingsWindow: Bool, screen: AppState.Screen) -> String? {
+        guard inSettingsWindow else { return nil }
+        switch screen {
+        case .mainRoom, .signIn, .register: return nil
+        case .game: return "Leave the game to sign out or delete your account."
+        case .gameLobby: return "Leave the lobby to sign out or delete your account."
+        case .tournamentLobby: return "Leave the tournament to sign out or delete your account."
         }
     }
 }

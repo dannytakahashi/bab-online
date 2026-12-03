@@ -432,6 +432,55 @@ final class MacInputTests: XCTestCase {
         XCTAssertNil(scene.handNode.liftedCardId)
     }
 
+    /// Plan §3.5: the keyboard plays my last card, and the focus goes to the announcer: the
+    /// table keeps the keys (the SKView stays first responder) and the hook runs once; a new deal
+    /// clearing the hand (cleanup) is not a played last card.
+    func testPlayingTheLastCardByKeyboardFocusesTheAnnouncer() throws {
+        window = TestWindow(size: Self.size)
+        skView = SKView(frame: window.bounds)
+        window.add(skView)
+        window.show()
+        let h = ReplayHarness()
+        let scene = GameSKScene(size: Self.size)
+        scene.animator = InstantAnimator()
+        scene.configure(gameState: h.store, actions: h.actions)
+        skView.presentScene(scene)
+        scene.handNode.activationPolicyOverride = .clickPlays
+        // trick-mid-lead3 with my hand cut to one card of the led suit (always legal)
+        h.store.apply(.snapshot(try T.snapshot("trick-mid-lead3") { snap in
+            let hand = snap["hand"] as? [[String: Any]] ?? []
+            let lead = ((snap["trick"] as? [String: Any])?["cards"] as? [[String: Any]])?.first
+                .flatMap { ($0["card"] as? [String: Any])?["suit"] as? String }
+            let kept = [hand.first { $0["suit"] as? String == lead } ?? hand[0]]
+            snap["hand"] = kept
+            if var seats = snap["seats"] as? [[String: Any]], let i = seats.firstIndex(where: { $0["position"] as? Int == 1 }) {
+                seats[i]["cardsInHand"] = 1
+                snap["seats"] = seats
+            }
+        }, .rejoin, hints: nil))
+        let hand = try XCTUnwrap(TableRenderModel(h.store.state).hand)
+        XCTAssertEqual(hand.cards.count, 1)
+        let last = try XCTUnwrap(hand.cards.first)
+        XCTAssertTrue(hand.legalIds.contains(last.id))
+        XCTAssertNotNil(scene.handNode.onAnnouncerFocus, "the scene wires the announcer")
+        let wired = scene.handNode.onAnnouncerFocus
+        var announced = 0
+        scene.handNode.onAnnouncerFocus = { announced += 1; wired?() }
+        window.window.makeFirstResponder(skView)
+
+        scene.keyDown(with: try key(GameSKScene.KeyCode.right))
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, last.id)
+        scene.keyDown(with: try key(GameSKScene.KeyCode.returnKey))
+        XCTAssertTrue(played(last, in: scene), "Return plays the last card")
+        XCTAssertEqual(scene.handNode.keyboard.focus, .announcer)
+        XCTAssertEqual(announced, 1, "the announcer takes the focus once")
+        XCTAssertTrue(window.window.firstResponder === skView, "the table keeps the keys for the next hand")
+
+        // a new deal's cleanup with the focus on the announcer says nothing more
+        scene.handNode.cleanup()
+        XCTAssertEqual(announced, 1)
+    }
+
     /// My play window opening gives the hand the keys only from nowhere (after a navigation
     /// key) or from the table itself, never from elsewhere (a text field, a sheet).
     func testMyTurnTakesTheKeysOnlyFromNowhereOrTheTable() throws {

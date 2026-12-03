@@ -184,6 +184,37 @@ final class TableKeysTests: XCTestCase {
                        "a sheet's Esc is the sheet's")
     }
 
+    /// A held key's auto-repeat (the first repeat comes 0.25 to 0.45 s in, inside the 0.8 s
+    /// two-digit window) is not a second press: a held 1 stays 1, never 11.
+    func testAHeldDigitIsOnePressNotTwo() {
+        var r = TableKeys()
+        var panel = BidKeyEntry.Panel(maxBid: 13)
+        XCTAssertEqual(r.keyDown(.digit(1), at: 0, context: bidding(panel)), .selectBid("1"))
+        panel.selected = "1"
+        for t in [0.3, 0.35, 0.4, 0.45, 0.5] {
+            XCTAssertEqual(r.keyDown(.digit(1), isRepeat: true, at: t, context: bidding(panel)), .swallow, "repeat at \(t)")
+        }
+        XCTAssertEqual(r.keyDown(.enter, at: 0.9, context: bidding(panel)), .submitBid, "Return sends the 1 held")
+        // a fresh 1 after letting go still makes 11 inside the window
+        r = TableKeys()
+        let out = type([(.digit(1), 10), (.digit(1), 10.3)], panel: .init(maxBid: 13), router: &r)
+        XCTAssertEqual(out.selected, "11")
+    }
+
+    func testAHeldBPicksOneBoreAndAHeldReturnSubmitsOnce() {
+        var r = TableKeys()
+        var panel = BidKeyEntry.Panel(maxBid: 6, bores: ["B", "2B", "3B", "4B"])
+        XCTAssertEqual(r.keyDown(.bore, at: 0, context: bidding(panel)), .selectBid("B"))
+        panel.selected = "B"
+        for t in [0.3, 0.35, 0.4] {
+            XCTAssertEqual(r.keyDown(.bore, isRepeat: true, at: t, context: bidding(panel)), .swallow, "repeat at \(t)")
+        }
+        XCTAssertEqual(r.keyDown(.enter, at: 1, context: bidding(panel)), .submitBid)
+        XCTAssertEqual(r.keyDown(.enter, isRepeat: true, at: 1.3, context: bidding(panel)), .swallow, "no second submit")
+        // nothing highlighted: a held Return is the hand's, as its first press
+        XCTAssertEqual(r.keyDown(.enter, isRepeat: true, at: 2, context: bidding(.init(maxBid: 6))), .pass)
+    }
+
     func testThePanelGoingAwayForgetsTheFirstDigit() {
         var r = TableKeys()
         let panel = BidKeyEntry.Panel(maxBid: 13)

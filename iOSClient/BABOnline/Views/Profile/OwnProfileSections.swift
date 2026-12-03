@@ -10,6 +10,8 @@ struct OwnProfileSections: View {
     @Binding var pickedPhoto: PhotosPickerItem?
     @Binding var showsAvatarPicker: Bool
     let signOut: () -> Void
+    /// Why Sign Out is off (the Mac's Settings window away from the main room), nil when it works.
+    var signOutBlocked: String? = nil
 
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var profileState: ProfileState
@@ -69,7 +71,15 @@ struct OwnProfileSections: View {
 
             Button(action: signOut) {
                 Text("Sign Out")
-                    .foregroundColor(Theme.primary)
+                    .foregroundColor(signOutBlocked == nil ? Theme.primary : Theme.textSecondary)
+            }
+            .disabled(signOutBlocked != nil)
+            .accessibilityIdentifier("account.signOut")
+            if let signOutBlocked {
+                Text(signOutBlocked)
+                    .font(.caption)
+                    .foregroundColor(Theme.textSecondary)
+                    .accessibilityIdentifier("account.signOutBlocked")
             }
         }
         .listRowBackground(Theme.surface)
@@ -149,9 +159,7 @@ struct OwnProfileSections: View {
                 .disabled(disabled)
                 .accessibilityIdentifier("profile.uploadPhoto")
         } else {
-            PhotosPicker(selection: $pickedPhoto, matching: .images) { label }
-                .disabled(disabled)
-                .accessibilityIdentifier("profile.uploadPhoto")
+            picker(label, disabled: disabled)
         }
         #else
         picker(label, disabled: disabled)

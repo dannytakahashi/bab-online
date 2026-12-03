@@ -147,8 +147,13 @@ final class AdminState: ObservableObject {
 
     /// Nothing happens for an account without the flag (it dropped while the Account sheet
     /// was closing).
+    /// Already open, it is left as it is (the Mac's Admin window is a single window that the
+    /// shield or Account > Admin only brings forward: a reset would empty its list, which loads
+    /// on a change of section only, and drop the answers on their way). On iOS the sheet cannot
+    /// be opened twice, and its dismissal closes the panel first.
     func open() {
         guard isAdmin() else { return }
+        if live && isPresented { return }
         reset()
         live = true
         isPresented = true

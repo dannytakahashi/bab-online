@@ -217,4 +217,19 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertEqual(s(.game), "Table")
         XCTAssertEqual(s(.game, lobby: "kim's Game", tournament: "Friday Cup", inTournament: true), "Friday Cup")
     }
+
+    /// At the table, once dealt: the plan's "Hand 5 · Trump ♠" after the room's name (the draw
+    /// has neither); elsewhere the hand and trump are never shown.
+    func testTheTableSubtitleSaysTheHandAndTrump() {
+        let spade = Card(suit: .spades, rank: .ace)
+        let low = Card(suit: .joker, rank: .lo)
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, lobbyName: "kim's Game", tournamentName: "", inTournament: false,
+                                              hand: 5, trump: spade), "kim's Game \u{00B7} Hand 5 \u{00B7} Trump A\u{2660}")
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, lobbyName: "", tournamentName: "Friday Cup", inTournament: true,
+                                              hand: 12, trump: low), "Friday Cup \u{00B7} Hand 12 \u{00B7} Trump Low Joker")
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, lobbyName: "kim's Game", tournamentName: "", inTournament: false),
+                       "kim's Game", "the draw: no hand yet")
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .gameLobby, lobbyName: "kim's Game", tournamentName: "", inTournament: false,
+                                              hand: 5, trump: spade), "kim's Game")
+    }
 }

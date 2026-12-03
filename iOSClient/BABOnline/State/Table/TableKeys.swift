@@ -92,6 +92,10 @@ struct TableKeys: Equatable {
             return .toggleMute
         case .digit, .bore, .enter:
             guard let panel = context.bidPanel else { return .pass }
+            // a held key is one press: its auto-repeat (inside the two-digit window) would turn
+            // a held 1 into 11, cycle a held B through every bore, or send Return twice
+            // (Return with nothing highlighted is still the hand's, as a first press)
+            if isRepeat { return key == .enter && panel.selected == nil ? .pass : .swallow }
             return bids.press(key, at: time, panel: panel)
         case .escape:
             if let panel = context.bidPanel, panel.selected != nil {
