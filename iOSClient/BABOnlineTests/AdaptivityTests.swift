@@ -88,14 +88,13 @@ final class AdaptivityTests: XCTestCase {
             let window = TestWindow(size: CGSize(width: 800, height: 900))
             let hosted = window.host(view)
             window.show()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-            let field = try XCTUnwrap(textField(in: hosted), screen)
+            let field = try XCTUnwrap(waitForTextField(in: hosted), screen)
             type("half a thought", into: field, in: window)
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             for h in [UserInterfaceSizeClass.regular, .compact, .regular] {
                 box.h = h
                 RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-                let now = try XCTUnwrap(textField(in: hosted), "\(screen) \(h)")
+                let now = try XCTUnwrap(waitForTextField(in: hosted), "\(screen) \(h)")
                 XCTAssertEqual(text(of: now), "half a thought", "\(screen) after switching to \(h)")
                 if screen == "main" { XCTAssertTrue(isFocused(now, in: window), "main room keeps the focus (\(h))") }
             }
@@ -109,6 +108,18 @@ final class AdaptivityTests: XCTestCase {
     #else
     typealias PlatformTextField = NSTextField
     #endif
+
+    /// The first editable text field under `view`, letting the run loop turn until SwiftUI has
+    /// built it (up to `timeout`). A fixed 0.4 s was not always enough on a busy CI runner: the
+    /// macOS main room's field was still missing then (seen 2026-12-02 on GitHub's macOS runner).
+    private func waitForTextField(in view: TestPlatformView, timeout: TimeInterval = 5) -> PlatformTextField? {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if let t = textField(in: view) { return t }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        } while Date() < end
+        return textField(in: view)
+    }
 
     private func textField(in view: TestPlatformView) -> PlatformTextField? {
         #if os(iOS)
