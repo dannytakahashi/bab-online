@@ -83,7 +83,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.11
 
-- **1.2.11 (66)**: 65 plus, on the iPhone Duo where the vertical bar holds my mic (closed, open in landscape, book pose), my seat's row keeps no empty voice slot, so my pips and HSI sit 8 pt above my lifted cards; the voice panel opens at half height and drags to full height everywhere (#527); no wire change
+- **1.2.11 (66)**: 65 plus, on the iPhone Duo where the vertical bar holds my mic (closed, open in landscape, book pose), my seat's row keeps no empty voice slot, so my pips and HSI sit 8 pt above my lifted cards; the voice panel opens at half height and drags to full height everywhere (#527); no wire change; archived from e0ac647a (the release commit 843c9303 plus the GameEndStats UI-test fix from #530: test-only, the app is the same), uploaded 2026-12-03 and swapped into the 1.2.11 review in place of 65 after its simulator gate passed (iPhone 17, open Duo, iPad and unit)
 - **1.2.11 (65)**: 64 plus the lobby's "The first 4 to tap Ready play" line only while more people are in the lobby than seats, and Rotate partners without the line under it, so Ready fits on the closed Duo (#522); no wire change; archived from a9373b44, uploaded 2026-12-02 and swapped into the 1.2.11 review in place of 64 before its simulator gate ran (owner's call; 64 goes back in if the gate fails)
 - **1.2.11 (64)**: 1.2.10 (63) was released: with a tall script such as Thai or Vietnamese in the device's languages, the score bar, the presence banner and the HSI badge keep English line heights and fit their slots again (#520); no wire change; archived from 9133206c (the release commit with the new test calling UIKit directly: TestHosting is newer), uploaded and submitted for review 2026-12-02
 
