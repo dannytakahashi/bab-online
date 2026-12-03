@@ -29,13 +29,13 @@ enum MacInput {
     private static let installed: Bool = {
         let element: AnyClass = XCUIElement.self
         replace(element, #selector(XCUIElement.tap), with: { (e: XCUIElement) in
-            MainActor.assumeIsolated { bringIntoView(e); e.click() }
+            MainActor.assumeIsolated { step("tap") { bringIntoView(e); e.click() } }
         } as @convention(block) (XCUIElement) -> Void)
         replace(element, #selector(XCUIElement.doubleTap), with: { (e: XCUIElement) in
-            MainActor.assumeIsolated { bringIntoView(e); e.doubleClick() }
+            MainActor.assumeIsolated { step("doubleTap") { bringIntoView(e); e.doubleClick() } }
         } as @convention(block) (XCUIElement) -> Void)
         replace(element, #selector(XCUIElement.press(forDuration:)), with: { (e: XCUIElement, d: TimeInterval) in
-            MainActor.assumeIsolated { e.click(forDuration: d, thenDragTo: e) }
+            MainActor.assumeIsolated { step("press") { e.click(forDuration: d, thenDragTo: e) } }
         } as @convention(block) (XCUIElement, TimeInterval) -> Void)
         replace(element, #selector(XCUIElement.press(forDuration:thenDragTo:)), with: { (e: XCUIElement, d: TimeInterval, to: XCUIElement) in
             MainActor.assumeIsolated { e.click(forDuration: d, thenDragTo: to) }
@@ -47,7 +47,7 @@ enum MacInput {
 
         let coordinate: AnyClass = XCUICoordinate.self
         replace(coordinate, #selector(XCUICoordinate.tap), with: { (c: XCUICoordinate) in
-            MainActor.assumeIsolated { c.click() }
+            MainActor.assumeIsolated { step("tap") { c.click() } }
         } as @convention(block) (XCUICoordinate) -> Void)
         replace(coordinate, #selector(XCUICoordinate.doubleTap), with: { (c: XCUICoordinate) in
             MainActor.assumeIsolated { c.doubleClick() }
@@ -65,29 +65,68 @@ enum MacInput {
         return true
     }()
 
+    /// Runs a tap or press inside an activity named for the test code that called it ("tap from
+    /// AdminPanelUITests.openPanel(_:)"). XCTest files a failure at the first frame in the test
+    /// bundle, which is this file's block (every failed click read "MacInput.swift:32" in f1 /
+    /// f2), so the activity is what tells, in the result bundle, which step it was.
+    private static func step(_ what: String, _ body: () -> Void) {
+        XCTContext.runActivity(named: "\(what) from \(caller())") { _ in body() }
+    }
+
+    /// The first test-bundle frame on the stack outside MacInput, demangled.
+    private static func caller() -> String {
+        for line in Thread.callStackSymbols.dropFirst(2) {
+            // "4   BABOnlineUITests   0x0000000102a3c   $s16BABOnlineUITests...Tf4_n + 123"
+            let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+            guard parts.count >= 4, parts[1] == "BABOnlineUITests" else { continue }
+            let name = demangle(String(parts[3]))
+            if name.contains("MacInput") || name.hasPrefix("@objc") || name.contains("thunk") { continue }
+            return name
+        }
+        return "an unknown caller"
+    }
+
+    private typealias SwiftDemangle = @convention(c) (UnsafePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?,
+                                                      UnsafeMutablePointer<Int>?, UInt32) -> UnsafeMutablePointer<CChar>?
+    private static let swiftDemangle: SwiftDemangle? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "swift_demangle")
+        .map { unsafeBitCast($0, to: SwiftDemangle.self) }
+
+    private static func demangle(_ symbol: String) -> String {
+        guard let swiftDemangle, let out = symbol.withCString({ swiftDemangle($0, strlen($0), nil, nil, 0) }) else { return symbol }
+        defer { free(out) }
+        // "BABOnlineUITests.AdminPanelUITests.openPanel(...) -> ()": drop the module and the result
+        var name = String(cString: out)
+        if name.hasPrefix("BABOnlineUITests.") { name.removeFirst("BABOnlineUITests.".count) }
+        if let arrow = name.range(of: " -> ") { name = String(name[..<arrow.lowerBound]) }
+        return name
+    }
+
     /// An element that exists but is scrolled out of its list is brought into view first, as
     /// iOS's `tap()` does: on the Mac a List row outside the visible part has no frame
     /// (`{{0, 1200}, {0, 0}}`) and `click()` fails at once ("Unable to find hit point ...
-    /// invalid frame for element and/or containing scroll view"). Swipes on the scroll view that
-    /// holds it (`Fixture.scrollView`), toward it when its frame says which way, else down then up;
-    /// at most 20 each way (none in a scroll view under 20 pt tall, none for an element already
-    /// laid out in the window). An element that does not exist is left to `click()` (it waits, then fails).
+    /// invalid frame for element and/or containing scroll view"). Scrolls the scroll view that
+    /// holds it (`Fixture.scroll`: by a known amount, a laid-out element straight to the view's
+    /// middle), toward it when its frame says which way, else down then up; at most 20 steps each
+    /// way (none in a scroll view under 20 pt tall, none for an element already laid out in the
+    /// window). Frames come from snapshots, so an element that leaves the tree meanwhile ends
+    /// this quietly; one that does not exist is left to `click()` (it waits, then fails).
     private static func bringIntoView(_ e: XCUIElement) {
-        guard e.exists, !e.isHittable else { return }
+        guard let snap = try? e.firstMatch.snapshot(), !e.isHittable else { return }
         let app = XCUIApplication()
         let view = Fixture.scrollView(app, holding: e)
-        let f = e.frame, v = view.frame
         // a scroll view with no room (a sheet that did not size to its list) cannot show it
-        guard v.height >= 20 else { return }
+        guard let v = (try? view.snapshot())?.frame, v.height >= 20 else { return }
         // laid out in the window and not under the scroll view's edges (a bar pinned under the
         // list, `safeAreaInset`, that XCUITest calls not hittable): the click reaches it as it is
+        let f = snap.frame
         let window = app.windows.firstMatch.frame
         if f.width > 2, f.height > 2, window.contains(f), v.contains(f) || !v.intersects(f) { return }
-        let ways: [Bool] = f.isEmpty ? [true, false]
-            : f.minY >= v.maxY ? [true] : f.maxY <= v.minY ? [false] : [true, false]
+        let laidOut = f.width > 2 && f.height > 2 && f.minY.isFinite
+        let ways: [Bool] = laidOut ? [f.midY > v.midY] : [true, false]
         for up in ways {
             for _ in 0..<20 {
-                up ? view.swipeUp() : view.swipeDown()
+                Fixture.scroll(app, up: up, toward: e)
+                guard (try? e.firstMatch.snapshot()) != nil else { return }
                 if e.isHittable { return }
             }
         }
@@ -111,13 +150,12 @@ enum MacInput {
 /// getters on XCUIElement and XCUIElementQuery return the descendants of those types instead:
 /// - `buttons`: button, menu button, pop-up button;
 /// - `switches`: switch, checkbox.
-/// And `query["words"]` (the subscript) also matches a static text by its value: on the Mac a
-/// SwiftUI Text's words are its value, its label empty, so `app.staticTexts["Ready 1/3"]`
-/// found nothing. A stack combined into one element (`.accessibilityElement(children:
-/// .combine)`, a main-room card) is one static text there whose value joins its Texts with
-/// ", " ("Bots welcome, 1/4 players, ..."), where iOS still lists each Text, so the words also
-/// match as one whole ", "-separated part of such a value. It matches as before by identifier,
-/// label, title or placeholder, and still resolves to exactly one element.
+/// And `query["words"]` (the subscript) also matches a static text whose value IS those words: on
+/// the Mac a SwiftUI Text's words are its value, its label empty, so `app.staticTexts["Ready 1/3"]`
+/// found nothing. It matches as before by identifier, label, title or placeholder; only exact
+/// matches, so the subscript never finds a word inside a longer element (a main-room card's
+/// combined ", " parts are `Fixture.cardWords`, opt-in). As on iOS, the subscript is the query's
+/// `element`: reading a property of it fails when several elements match.
 /// The query keeps its iOS shape (subscript by identifier, `matching`, `firstMatch`, counts), so
 /// a test's "exactly one button labelled X" or "no switch Y" holds over every kind of control
 /// the person could press there. Menu items are not added (the menu bar holds a "Copy", a
@@ -132,7 +170,7 @@ enum MacQueries {
             replace(cls, #selector(getter: XCUIElement.buttons), types: buttonTypes)
             replace(cls, #selector(getter: XCUIElement.switches), types: switchTypes)
         }
-        // query["words"]: also a static text whose words are its value
+        // query["words"]: also a static text whose words are exactly its value
         let subscriptSelector = NSSelectorFromString("objectForKeyedSubscript:")
         guard let method = class_getInstanceMethod(XCUIElementQuery.self, subscriptSelector) else {
             preconditionFailure("MacQueries: XCUIElementQuery has no objectForKeyedSubscript:")
@@ -141,8 +179,8 @@ enum MacQueries {
         let block: @convention(block) (XCUIElementQuery, NSString) -> XCUIElement = { query, key in
             MainActor.assumeIsolated {
                 let k = key as String
-                return query.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR title == %@ OR placeholderValue == %@ OR (elementType == %lu AND (value == %@ OR value BEGINSWITH %@ OR value ENDSWITH %@ OR value CONTAINS %@))",
-                                                  k, k, k, k, staticText, k, k + ", ", ", " + k, ", " + k + ", ")).element
+                return query.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR title == %@ OR placeholderValue == %@ OR (elementType == %lu AND value == %@)",
+                                                  k, k, k, k, staticText, k)).element
             }
         }
         method_setImplementation(method, imp_implementationWithBlock(block))

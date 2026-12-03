@@ -38,8 +38,11 @@ enum MacUIGuard {
         case textSize = "macOS: no Dynamic Type on the Mac (fonts and @ScaledMetric do not scale; -UIPreferredContentSizeCategoryName is UIKit's), so a text-size check cannot apply"
         /// A main-room card is `.accessibilityElement(children: .combine)` with a spoken label
         /// (`LobbyListView.spokenProgress`): iOS's XCUITest still lists the card's drawn Texts,
-        /// the Mac's tree has the one element and its spoken words (seen 2026-12-02), so a check
-        /// of a drawn line's exact words cannot apply there (the spoken form is checked instead).
+        /// the Mac's tree has the one element and its spoken words (seen 2026-12-02: the Get Your
+        /// Bid table's card is one static text whose value is "ora, max and pat. Get Your Bid.
+        /// Hand 5. ora 26, max 13, pat 0. 1 watching", and no element holds the drawn "ora 26 ·
+        /// max 13 · pat 0"), so a check of a drawn line's exact words cannot apply there (the
+        /// spoken form is checked instead).
         case combinedCard = "macOS: a card combined for VoiceOver (children: .combine, with its own spoken label) is one element on the Mac; its drawn lines are not in the tree, only the spoken form"
         /// Pull to refresh: SwiftUI's `.refreshable` has no gesture on the Mac (a drag down a
         /// list does nothing, seen 2026-12-02), so a refresh cannot be started there by the
@@ -117,9 +120,14 @@ enum MacUIGuard {
 
     /// Whether one part of a test that the Mac cannot do (`reason`) runs here: iOS true,
     /// macOS false. For a test whose other parts apply on the Mac (e.g. a check at the default
-    /// layout, then the Duo's book pose).
+    /// layout, then the Duo's book pose). On macOS the part left out is never silent: it is
+    /// logged ("MacUIGuard: part skipped on macOS: <reason>", which mac-ui-tests.sh lists per
+    /// test as "partial") and kept in the result bundle as an activity of that name.
     static func applies(_ reason: Reason) -> Bool {
         #if os(macOS)
+        let line = "MacUIGuard: part skipped on macOS: \(reason.rawValue)"
+        print(line)
+        XCTContext.runActivity(named: line) { _ in }
         return false
         #else
         return true
@@ -129,9 +137,10 @@ enum MacUIGuard {
     /// Whether a test that checks the default size and then a larger one (a loop over text sizes)
     /// runs the run with `extra` launch arguments: on macOS only the default size (no
     /// `-UIPreferredContentSizeCategoryName`), since the Mac has no Dynamic Type (`textSize`)
-    /// and a larger size would only repeat the default one. iOS: always.
+    /// and a larger size would only repeat the default one; the size left out is recorded as
+    /// `applies(.textSize)` records it. iOS: always.
     static func runsTextSize(_ extra: [String]) -> Bool {
-        applies(.textSize) || !extra.contains("-UIPreferredContentSizeCategoryName")
+        !extra.contains("-UIPreferredContentSizeCategoryName") || applies(.textSize)
     }
 
     /// Inside one test, before an iOS device check that macOS would otherwise fall through

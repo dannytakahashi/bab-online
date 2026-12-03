@@ -56,9 +56,11 @@ enum Fixture {
         #endif
     }
 
-    /// The sheet titled `title`. iOS: its navigation bar. macOS: a sheet has no navigation bar
-    /// (its title is a StaticText at its top, the text in its value), so the sheet that shows
-    /// that title; its buttons (Done, Close) are the sheet's.
+    /// The sheet titled `title`, as a container (its Done / Close buttons, a wait for it to go).
+    /// iOS: its navigation bar. macOS: a sheet has no navigation bar, so the sheet that shows
+    /// those words anywhere (a static text's value or label). That is looser than a title: an
+    /// assertion that a sheet IS titled `title` uses `hasSheet(_:_:within:)`, which reads the
+    /// title alone on both platforms.
     static func sheet(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         #if os(macOS)
         return app.sheets.containing(NSPredicate(format: "elementType == %lu AND (value == %@ OR label == %@)",
@@ -68,18 +70,19 @@ enum Fixture {
         #endif
     }
 
-    /// Whether a sheet titled `title` is up (polling up to `within` seconds), for a check that
-    /// one is NOT. iOS: its navigation bar. macOS: a sheet whose title, the first static text of
-    /// its top group, reads `title`; `sheet(_:_:)` would also count a sheet that merely shows
-    /// those words lower down (the Leaderboard sheet's "Stats" picker label).
+    /// Whether a sheet titled `title` is up, polling up to `within` seconds: the check that a
+    /// sheet is (or is not) titled so. iOS: its navigation bar (`waitForExistence(timeout:
+    /// within)`, or `exists` for 0). macOS: a sheet whose title reads `title`; the Mac's sheet
+    /// tree is Sheet > Group > [Back button] > the title, the group's first static text, then the
+    /// content (seen 2026-12-02 for Leaderboard, Records, Account, Game History, a game, a hand),
+    /// so a sheet that merely shows those words lower down (the Leaderboard sheet's "Stats"
+    /// picker label) does not count. Read from one snapshot per sheet, so a sheet that closes
+    /// while it is read counts as gone instead of failing the test.
     static func hasSheet(_ app: XCUIApplication, _ title: String, within: TimeInterval = 0) -> Bool {
         #if os(macOS)
         let deadline = Date().addingTimeInterval(within)
         repeat {
-            for s in app.sheets.allElementsBoundByIndex where s.exists && s.label != "alert" {
-                let first = s.children(matching: .group).firstMatch.children(matching: .staticText).firstMatch
-                if first.exists, first.label == title || (first.value as? String) == title { return true }
-            }
+            if sheetTitles(app).contains(title) { return true }
             if Date() < deadline { usleep(250_000) }
         } while Date() < deadline
         return false
@@ -87,6 +90,19 @@ enum Fixture {
         return within > 0 ? app.navigationBars[title].waitForExistence(timeout: within) : app.navigationBars[title].exists
         #endif
     }
+
+    #if os(macOS)
+    /// The titles of the sheets up (alerts left out): each sheet's top group's first static
+    /// text, its label or else its value. A sheet that left the tree is skipped.
+    static func sheetTitles(_ app: XCUIApplication) -> [String] {
+        app.sheets.allElementsBoundByIndex.compactMap { sheet in
+            guard let snap = try? sheet.snapshot(), snap.label != "alert",
+                  let group = snap.children.first(where: { $0.elementType == .group }),
+                  let title = group.children.first(where: { $0.elementType == .staticText }) else { return nil }
+            return title.label.isEmpty ? (title.value as? String) ?? "" : title.label
+        }
+    }
+    #endif
 
     /// The element whose normalized coordinates span the screen. iOS: the application.
     /// macOS: its window (the application element has no frame there, so a coordinate on it
@@ -144,14 +160,30 @@ enum Fixture {
     }
 
     /// The static texts identified `id` that show `words` (a chip, a tag). iOS: those identified
-    /// `id`. macOS: a stack combined into one element (`.accessibilityElement(children:
-    /// .combine)`, a main-room card) is one static text there whose value joins its Texts, and
-    /// its parts keep no identifier, so also each static text whose value holds `words`.
+    /// `id`. macOS: a card combined into one element (`.accessibilityElement(children:
+    /// .combine)`, a main-room card) is one static text there, its parts with no identifier of
+    /// their own, so also each static text whose value holds `words`: the card's Texts joined
+    /// with ", " ("Friday night, 1/4 players, ..."), or, for a card with its own spoken label,
+    /// that label ("ora, max and pat. Get Your Bid. Hand 5. ...", seen 2026-12-02).
     static func texts(_ app: XCUIApplication, identifier id: String, words: String) -> XCUIElementQuery {
         #if os(macOS)
         return app.staticTexts.matching(NSPredicate(format: "identifier == %@ OR value CONTAINS %@", id, words))
         #else
         return app.staticTexts.matching(identifier: id)
+        #endif
+    }
+
+    /// A line of words drawn on a main-room card. iOS: the static text with those words
+    /// (`app.staticTexts[words]`). macOS: the card is one static text whose value joins its Texts
+    /// with ", " (`.accessibilityElement(children: .combine)` without a label of its own), so the
+    /// static text whose value is those words or holds them as one whole ", " part (the first
+    /// such). A card with its own spoken label exposes only that label (MacUIGuard.Reason.combinedCard).
+    static func cardWords(_ app: XCUIApplication, _ words: String) -> XCUIElement {
+        #if os(macOS)
+        return app.staticTexts.matching(NSPredicate(format: "value == %@ OR value BEGINSWITH %@ OR value ENDSWITH %@ OR value CONTAINS %@",
+                                                    words, words + ", ", ", " + words, ", " + words + ", ")).firstMatch
+        #else
+        return app.staticTexts[words]
         #endif
     }
 
@@ -181,10 +213,11 @@ enum Fixture {
     /// since a StaticText's text is its value there (its label empty) and a MenuButton's its
     /// title: `label CONTAINS %@` reads `(label CONTAINS %@ OR title CONTAINS %@ OR
     /// (elementType == staticText AND label == '' AND value CONTAINS %@))`, its argument given
-    /// three times.
+    /// three times. Only the positive operators are widened: a `label != X` is left as it is
+    /// (an OR would match the very element it excludes), so such a query reads the label alone.
     static func predicate(_ format: String, _ args: Any...) -> NSPredicate {
         #if os(macOS)
-        let pattern = #"(?<![A-Za-z_.])label\s+(==|!=|CONTAINS|BEGINSWITH|ENDSWITH|LIKE|MATCHES)(\[[cd]+\])?\s+(%@|'[^']*'|"[^"]*")|%@"#
+        let pattern = #"(?<![A-Za-z_.])label\s+(==|CONTAINS|BEGINSWITH|ENDSWITH|LIKE|MATCHES)(\[[cd]+\])?\s+(%@|'[^']*'|"[^"]*")|%@"#
         let regex = try! NSRegularExpression(pattern: pattern)
         let ns = format as NSString
         var out = "", argIndex = 0, newArgs: [Any] = [], last = 0
@@ -235,14 +268,20 @@ enum Fixture {
 
     /// Scrolls the screen's list up (`up`: what is below comes into view, as a finger's swipe
     /// up) or down. iOS: a swipe on `element` (default the window), as the tests always did.
-    /// macOS: a swipe on the window lands on no scroll view and scrolls nothing (2026-12-02, the
-    /// tart guest), so the swipe goes to the scroll view that holds `target` when it is in the
-    /// tree, else the top-most sheet's largest scroll view, else the window's.
+    /// macOS: a swipe there is a scroll whose length nobody controls (a `.slow` one moved past
+    /// the row a loop waited for, and back, until the loop gave up: f2, 2026-12-02), and one on
+    /// the window lands on no scroll view, so the Mac scrolls by a known amount
+    /// (`scroll(byDeltaX:deltaY:)`, `macScrollDelta`) the scroll view that holds `target` when it
+    /// is in the tree, else the top-most sheet's largest scroll view, else the window's: a
+    /// laid-out `target` is brought to the view's middle (at most 0.9 of its
+    /// height a step), else a step of the view's height (0.35 `.slow`, 0.6, 0.9 `.fast`).
     static func scroll(_ app: XCUIApplication, up: Bool = true, velocity: XCUIGestureVelocity = .default,
                        toward target: XCUIElement? = nil, swiping element: XCUIElement? = nil) {
         #if os(macOS)
         let view = scrollView(app, holding: target)
-        up ? view.swipeUp(velocity: velocity) : view.swipeDown(velocity: velocity)
+        guard let frame = (try? view.snapshot())?.frame, !frame.isEmpty else { return }
+        let fraction: CGFloat = velocity == .slow ? 0.35 : velocity == .fast ? 0.9 : 0.6
+        macScroll(view, by: macScrollDelta(view: frame, target: target, up: up, fraction: fraction))
         #else
         let view = element ?? app.windows.firstMatch
         up ? view.swipeUp(velocity: velocity) : view.swipeDown(velocity: velocity)
@@ -252,12 +291,12 @@ enum Fixture {
     /// A short drag from `start` to `end` that scrolls `view`. iOS: exactly that drag
     /// (`press(forDuration: 0.05, thenDragTo:)`, or with `velocity` and held `hold` at the end).
     /// macOS: a pressed drag is a click there (MacInput: it would press the row under it, e.g.
-    /// open a list row) and never scrolls, so `view` gets a slow swipe the same way instead (the
-    /// Mac's swipe is a scroll event: content moves up when the drag goes up).
+    /// open a list row) and never scrolls, so `view` scrolls by the drag's own length instead
+    /// (content moves up by as much as the drag goes up).
     static func dragScroll(_ view: XCUIElement, from start: XCUICoordinate, to end: XCUICoordinate,
                            velocity: XCUIGestureVelocity? = nil, hold: TimeInterval = 0) {
         #if os(macOS)
-        start.screenPoint.y > end.screenPoint.y ? view.swipeUp(velocity: .slow) : view.swipeDown(velocity: .slow)
+        macScroll(view, by: end.screenPoint.y - start.screenPoint.y)
         #else
         if let velocity {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
@@ -268,20 +307,51 @@ enum Fixture {
     }
 
     #if os(macOS)
-    /// The scroll view a macOS scroll goes to (see `scroll`).
+    /// Scrolls `view` as a finger's drag of `dy` points would (negative: the drag goes up, what is
+    /// below comes into view; `scroll(byDeltaX:deltaY:)` takes the same sign, checked 2026-12-02
+    /// in the tart guest). The scroll goes to the view's middle by coordinate, so a view whose
+    /// hit point XCUITest cannot find (a pinned bar over it) still gets it.
+    static func macScroll(_ view: XCUIElement, by dy: CGFloat) {
+        guard dy != 0 else { return }
+        view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).scroll(byDeltaX: 0, deltaY: dy)
+    }
+
+    /// How far one `scroll` goes (`macScroll`'s `dy`): a laid-out `target` (a frame more than 2 pt
+    /// each way: a List row out of sight has a stand-in at the screen's bottom, `hasLaidOutFrame`) and more than 4 pt off the view's middle is brought to it, at most 0.9 of
+    /// the view's height a step; otherwise `fraction` of the view's height toward `up`.
+    static func macScrollDelta(view: CGRect, target: XCUIElement?, up: Bool, fraction: CGFloat) -> CGFloat {
+        let reach = view.height * 0.9
+        if let f = target.flatMap({ try? $0.firstMatch.snapshot() })?.frame,
+           f.width > 2, f.height > 2, f.minY.isFinite, f.maxY.isFinite {
+            let off = f.midY - view.midY
+            if abs(off) > 4 { return -min(reach, max(-reach, off)) }
+        }
+        let step = max(40, view.height * fraction)
+        return up ? -step : step
+    }
+
+    /// The scroll view a macOS scroll goes to (see `scroll`). Every frame and identifier is read
+    /// from a snapshot, which throws instead of failing the test when a sheet or a List row left
+    /// the tree between two reads (f1's failure at this function, 2026-12-02); such an element
+    /// is skipped.
     static func scrollView(_ app: XCUIApplication, holding target: XCUIElement? = nil) -> XCUIElement {
-        // (firstMatch: a query by label can match several elements, and reading one's
-        // identifier then throws; the identifier is read from a snapshot, which throws instead
-        // of failing the test when a List row left the tree between the check and the read)
+        func frame(_ e: XCUIElement) -> CGRect? {
+            guard let f = (try? e.snapshot())?.frame, !f.isEmpty else { return nil }
+            return f
+        }
+        // (firstMatch: a query by label can match several elements)
         if let target = target?.firstMatch, let id = (try? target.snapshot())?.identifier, !id.isEmpty {
             let holder = app.scrollViews.containing(.any, identifier: id).allElementsBoundByIndex
-                .filter { !$0.frame.isEmpty }.last
+                .last { frame($0) != nil }
             if let holder { return holder }
         }
-        let sheets = app.sheets.allElementsBoundByIndex.filter { $0.label != "alert" && !$0.frame.isEmpty }
+        let sheets = app.sheets.allElementsBoundByIndex.filter { s in
+            guard let snap = try? s.snapshot() else { return false }
+            return snap.label != "alert" && !snap.frame.isEmpty
+        }
         let root = sheets.last ?? app.windows.firstMatch
-        let views = root.scrollViews.allElementsBoundByIndex.filter { !$0.frame.isEmpty }
-        return views.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height } ?? root
+        let views = root.scrollViews.allElementsBoundByIndex.compactMap { v in frame(v).map { (v, $0) } }
+        return views.max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }?.0 ?? root
     }
     #else
     /// iOS: the application, queried for nothing (a drag on iOS goes by its own coordinates;
