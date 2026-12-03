@@ -102,6 +102,24 @@ final class FamilyLobbyTests: XCTestCase {
         XCTAssertFalse(state.spectatorsCanTalk, "settings kept when an event leaves them out")
     }
 
+    /// The voice line ("The first 4 to tap Ready play…") shows only while more people are in the
+    /// lobby than the table seats (owner 2026-12-02: to a lobby of four it said nothing).
+    func testExtrasOnlyWithMorePeopleThanSeats() {
+        let state = LobbyState()
+        let apply = { (names: [String]) in
+            let members = names.map { self.member($0) }
+            state.applyPlayers(from: ["lobbyId": "l1", "players": Array(members.prefix(4)), "members": members,
+                                      "host": names[0], "settings": ["spectatorsCanTalk": true], "capacity": 8], namesHeldSeats: true)
+        }
+        apply(["ivy"])
+        XCTAssertTrue(state.hasSettings)
+        XCTAssertFalse(state.hasExtras, "alone")
+        apply(["ivy", "kim", "hal", "jon"])
+        XCTAssertFalse(state.hasExtras, "four for four seats")
+        apply(["ivy", "kim", "hal", "jon", "ora"])
+        XCTAssertTrue(state.hasExtras, "one will watch")
+    }
+
     func testHeldSeatsComeFromEachMember() {
         let state = LobbyState()
         let members = (1...6).map { member("p\($0)", held: $0 == 6) }

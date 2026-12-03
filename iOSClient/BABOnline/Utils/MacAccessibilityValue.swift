@@ -32,20 +32,6 @@ extension View {
         self
         #endif
     }
-
-    /// `accessibilityHidden(true)` on iOS only: for a caption that repeats a control's
-    /// `accessibilityHint`. On the Mac a SwiftUI hint is AXHelp, which no accessibility client
-    /// sees as the control's words (XCUITest's snapshot has no hint at all, seen 2026-12-02 in the
-    /// tart guest, macOS 27.2) and VoiceOver speaks only after a pause, so there the caption stays
-    /// in the tree as the text it is. iOS: hidden, as before.
-    @ViewBuilder
-    func accessibilityHiddenExceptOnMac() -> some View {
-        #if os(macOS)
-        self
-        #else
-        self.accessibilityHidden(true)
-        #endif
-    }
 }
 
 #if DEBUG

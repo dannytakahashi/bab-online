@@ -729,7 +729,10 @@ enum UIFixture {
             let full = name == "game-lobby-family-full"
             let host = UserDefaults.standard.string(forKey: "uiHost") ?? "ivy"
             let readied = full ? ["kim", "hal", "jon", "ora"] : ["kim", "hal"]
-            let members: [[String: Any]] = ["ivy", "kim", "hal", "jon", "ora", "max", "🤖 Bot"].map { u in
+            // `-uiMembers <n>`: only the first n (1: the host alone, as a new lobby opens)
+            let only = UserDefaults.standard.integer(forKey: "uiMembers")
+            let names = ["ivy", "kim", "hal", "jon", "ora", "max", "🤖 Bot"]
+            let members: [[String: Any]] = names.prefix(only > 0 ? only : names.count).map { u in
                 let bot = u.hasPrefix("🤖")
                 var m: [String: Any] = ["socketId": bot ? "bot:fixture-1" : "sid-\(u)", "username": u,
                                         "ready": readied.contains(u), "playing": readied.contains(u)]
