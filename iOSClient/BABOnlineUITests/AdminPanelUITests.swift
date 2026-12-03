@@ -64,7 +64,7 @@ final class AdminPanelUITests: XCTestCase {
         reveal(app, entry)
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "an admin's Account sheet has the Admin entry")
         entry.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Admin", within: 8), "the Admin entry opens the panel")
+        XCTAssertTrue(Fixture.hasAdmin(app, within: 8), "the Admin entry opens the panel")
         return app
     }
 
@@ -84,6 +84,12 @@ final class AdminPanelUITests: XCTestCase {
     }
 
     private func scrollList(_ app: XCUIApplication, towardTop: Bool, toward e: XCUIElement? = nil) {
+        #if os(macOS)
+        // the Admin window's scroll view (a List is an outline there, and windows.firstMatch
+        // can be the main room's)
+        Fixture.scroll(app, up: !towardTop, velocity: .slow, toward: e)
+        return
+        #else
         let window = app.windows.firstMatch
         // sheets are in the main window, after what they cover: the last list is the top-most
         let lists = window.collectionViews.allElementsBoundByIndex.filter { !$0.frame.isEmpty }
@@ -103,6 +109,7 @@ final class AdminPanelUITests: XCTestCase {
         let to = origin.withOffset(CGVector(dx: x - frame.minX, dy: (towardTop ? low : high) - frame.minY))
         // held before the lift: no fling past a row, and no pull that dismisses the sheet
         Fixture.dragScroll(list, from: from, to: to, velocity: .slow, hold: 0.2)
+        #endif
     }
 
     private func status(_ app: XCUIApplication) -> String {
@@ -116,9 +123,19 @@ final class AdminPanelUITests: XCTestCase {
     }
 
     private func selectTab(_ app: XCUIApplication, _ title: String) {
+        #if os(macOS)
+        // the Mac's Admin window: a sidebar of sections (AdminWindow+macOS)
+        let segment = app.windows["admin"].staticTexts["admin.sidebar.\(title.lowercased())"]
+        #else
         let segment = app.segmentedPickers["admin.tabs"].segments[title]
+        #endif
         XCTAssertTrue(segment.waitForExistence(timeout: 5), "tab \(title)")
         segment.tap()
+    }
+
+    /// The panel's Close: the sheet's button; on the Mac the Admin window's close button.
+    private func closeButton(_ app: XCUIApplication) -> XCUIElement {
+        Fixture.panelClose(app, "admin.close", window: "admin")
     }
 
     private func type(_ app: XCUIApplication, _ id: String, _ text: String, replacing: Bool = false) {
@@ -242,6 +259,13 @@ final class AdminPanelUITests: XCTestCase {
         openMenu(app, "ivy", item: "Delete account…")
         waitForStatus(app, containing: "To delete your own account, use Delete account on your profile")
         XCTAssertFalse(element(app, "admin.confirm.field").exists)
+        #if os(macOS)
+        // a long status once raised the window content's minimum height past the window, which
+        // drew the sidebar and the list above its top (AdminStatusLine)
+        let window = app.windows["admin"].frame
+        XCTAssertTrue(window.contains(app.textFields["admin.players.filter"].firstMatch.frame), "the filter stays in the window")
+        XCTAssertTrue(window.contains(app.staticTexts["admin.sidebar.players"].frame), "the sidebar stays in the window")
+        #endif
 
         filterPlayers(app, "hal")
         openMenu(app, "hal", item: "Delete account…")
@@ -393,7 +417,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(Fixture.alert(app, "Remove ivy's admin?").staticTexts["You will lose access to this panel at once."].waitForExistence(timeout: 3))
         Fixture.alerts(app).firstMatch.buttons["Remove admin"].tap()
         waitForStatus(app, containing: "\"ivy\" is the only admin. Make someone else an admin first.")
-        XCTAssertTrue(Fixture.hasSheet(app, "Admin"))
+        XCTAssertTrue(Fixture.hasAdmin(app))
 
         // with another admin, removing myself closes the panel and hides the entry
         selectTab(app, "Players")
@@ -409,7 +433,7 @@ final class AdminPanelUITests: XCTestCase {
         let toast = element(app, "infoToast")
         XCTAssertTrue(toast.waitForExistence(timeout: 8))
         XCTAssertTrue(toast.shownText.contains("You are no longer an admin."), toast.shownText)
-        XCTAssertTrue(Fixture.sheet(app, "Admin").waitForNonExistence(timeout: 5), "the panel closed")
+        XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "the panel closed")
         dismissToast(app)
         openAccount(app)
         reveal(app, app.buttons["account.changePassword"])
@@ -425,9 +449,11 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertEqual(entry.shownText, "Admin")
         shot(app, "header-entry")
         entry.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Admin", within: 8))
+        XCTAssertTrue(Fixture.hasAdmin(app, within: 8))
         XCTAssertTrue(element(app, "admin.players.count").waitForExistence(timeout: 8))
-        app.buttons["admin.close"].tap()
+        closeButton(app).tap()
+        // (on the Mac the main room's button never left: the panel is a window beside it)
+        XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "Close closed the panel")
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
@@ -438,7 +464,7 @@ final class AdminPanelUITests: XCTestCase {
         let app = openAdmin(extra: ["-uiAdminLinkDelay", "8"])
         filterPlayers(app, "kim")
         openMenu(app, "kim", item: "Reset link")
-        XCTAssertFalse(app.buttons["admin.close"].isEnabled, "a change on its way: Close waits")
+        XCTAssertFalse(closeButton(app).isEnabled, "a change on its way: Close waits")
         XCTAssertFalse(app.buttons["admin.player.menu.kim"].firstMatch.isEnabled, "no second link, no other dialog meanwhile")
         selectTab(app, "Audit")
         let url = element(app, "admin.resetLink.url")
@@ -454,8 +480,8 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(url.waitForExistence(timeout: 10), "in front again: the link is shown again")
         XCTAssertFalse(element(app, "admin.resetLink.covered").exists)
         app.buttons["admin.resetLink.done"].tap()
-        XCTAssertTrue(app.buttons["admin.close"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["admin.close"].isEnabled)
+        XCTAssertTrue(closeButton(app).waitForExistence(timeout: 5))
+        XCTAssertTrue(closeButton(app).isEnabled)
         let sent = Fixture.probe(app, "fixture.sent")
         XCTAssertEqual(sent.components(separatedBy: "admin:createResetLink").count - 1, 1, sent)
     }
@@ -470,13 +496,46 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(newest.shownText.contains("createResetLink"), newest.shownText)
         shot(app, "audit")
         let more = app.buttons["admin.audit.more"]
+        #if os(macOS)
+        // the Mac's Load more is in a bar under the list (AdminAuditView), always in view; the
+        // list's rows are all in the Mac's tree, so the second page's last row needs no scroll
+        XCTAssertTrue(more.waitForExistence(timeout: 5) && more.isHittable, "50 rows, then Load more")
+        more.doubleTap()  // the second tap asks nothing: one page, no row twice
+        let oldest = element(app, "admin.audit.row.\(String(format: "%024x", 941))")
+        _ = oldest.waitForExistence(timeout: 8)
+        #else
         for _ in 0..<40 where !more.exists { Fixture.scroll(app, velocity: .fast) }
         XCTAssertTrue(more.exists, "50 rows, then Load more")
         more.doubleTap()  // the second tap asks nothing: one page, no row twice
         let oldest = element(app, "admin.audit.row.\(String(format: "%024x", 941))")
         for _ in 0..<20 where !oldest.exists { Fixture.scroll(app, velocity: .fast) }
+        #endif
         XCTAssertTrue(oldest.exists, "the second page's last row")
         XCTAssertFalse(more.exists, "nothing more after the last page")
+    }
+
+    /// The Mac's Admin window: no pull to refresh there, so its toolbar's Refresh loads the
+    /// section on screen again (and Merge, which has no list, has it off).
+    func testTheMacWindowsRefreshLoadsTheSectionShown() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's Admin window toolbar; iOS pulls to refresh")
+        #else
+        let app = openAdmin()
+        selectTab(app, "Reports")
+        XCTAssertTrue(app.staticTexts["Abusive chat"].waitForExistence(timeout: 8))
+        let asked = { Fixture.probe(app, "fixture.sent").components(separatedBy: "admin:listReports").count - 1 }
+        let before = asked()
+        XCTAssertGreaterThanOrEqual(before, 1, "opening Reports loaded it")
+        let refresh = app.buttons["admin.refresh"].firstMatch
+        XCTAssertTrue(refresh.waitForExistence(timeout: 3))
+        XCTAssertTrue(refresh.isEnabled)
+        refresh.tap()
+        let deadline = Date().addingTimeInterval(5)
+        while asked() == before && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+        XCTAssertEqual(asked(), before + 1, "Refresh asked for the reports once more")
+        selectTab(app, "Merge")
+        XCTAssertFalse(refresh.isEnabled, "Merge has no list to refresh")
+        #endif
     }
 
     // MARK: - Merge
@@ -575,7 +634,7 @@ final class AdminPanelUITests: XCTestCase {
         let toast = element(app, "serverErrorToast")
         XCTAssertTrue(toast.waitForExistence(timeout: 10))
         XCTAssertTrue(toast.shownText.contains("Admin access is not available on this connection."), toast.shownText)
-        XCTAssertTrue(Fixture.sheet(app, "Admin").waitForNonExistence(timeout: 5), "the panel closed")
+        XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "the panel closed")
         shot(app, "forbidden")
         dismissToast(app)
         openAccount(app)
@@ -586,10 +645,10 @@ final class AdminPanelUITests: XCTestCase {
     func testNoAnswerIsSaidAndThePanelStays() {
         let app = openAdmin("silent")
         waitForStatus(app, containing: "No answer from the server. Check the connection and try again.")
-        XCTAssertTrue(Fixture.hasSheet(app, "Admin"))
+        XCTAssertTrue(Fixture.hasAdmin(app))
         shot(app, "no-answer")
-        app.buttons["admin.close"].tap()
-        XCTAssertTrue(Fixture.sheet(app, "Admin").waitForNonExistence(timeout: 5))
+        closeButton(app).tap()
+        XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5))
     }
 
     func testTheCappedListSaysSo() {

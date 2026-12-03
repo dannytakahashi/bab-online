@@ -130,8 +130,9 @@ final class ProfileUITests: XCTestCase {
         // text Done would not, iOS 27 minimizes the navigation bar there)
         app.buttons["account.close"].tap()
         StatsUITests.trophy(app).tap()
-        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].isPickedSegment)
+        let all = StatsUITests.segments(StatsUITests.scopeControl(app))["All games"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertTrue(all.isPickedSegment)
         app.terminate()
     }
 

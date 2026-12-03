@@ -43,7 +43,7 @@ struct AdminPlayersView: View {
 
             Section {
                 if admin.roster == nil {
-                    AdminPlaceholderRow(loading: admin.inFlight > 0, text: "No list yet. Pull down to load it.")
+                    AdminPlaceholderRow(loading: admin.inFlight > 0, text: AdminCopy.noListYet)
                 } else if admin.shownPlayers.isEmpty {
                     Text(AdminCopy.emptyPlayers(query: admin.playerFilter))
                         .foregroundStyle(Theme.textDim)

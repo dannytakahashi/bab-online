@@ -203,6 +203,10 @@ struct ScoreToolbarContent: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(c.spoken)
         .accessibilityIdentifier("scoreBar.seat.\(c.position)")
+        #if DEBUG
+        .accessibilityValue("\(c.score)")  // as ScoreBarView's column: the fixture UI tests read the score
+        .exposesValueOnMac()
+        #endif
     }
 
     private var centre: some View {

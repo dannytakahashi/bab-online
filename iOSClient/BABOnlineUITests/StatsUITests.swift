@@ -30,11 +30,73 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(stats.waitForExistence(timeout: 5))
         stats.tap()
         // titled by the tab on screen, Leaderboard at first (review of PR #438: not "Stats")
-        XCTAssertTrue(app.segmentedPickers["stats.tabs"].waitForExistence(timeout: 5), "the trophy opens the Stats sheet")
-        let tab = app.segmentedPickers["stats.tabs"].segments.allElementsBoundByIndex.first { $0.isPickedSegment }?.shownText ?? "-"
-        XCTAssertTrue(Fixture.hasSheet(app, tab), "the sheet is titled by its tab, \(tab)")
-        XCTAssertFalse(Fixture.hasSheet(app, "Stats"), "never \"Stats\" under the Leaderboard button")
+        XCTAssertTrue(tabsControl(app).waitForExistence(timeout: 5), "the trophy opens the Stats sheet (the Mac: its window)")
+        let tab = pickedTab(app)
+        XCTAssertTrue(Fixture.hasStats(app, tab, within: 2), "the sheet is titled by its tab, \(tab)")
+        XCTAssertFalse(Fixture.hasStats(app, "Stats"), "never \"Stats\" under the Leaderboard button")
         return app
+    }
+
+    /// The Stats tabs: iOS the sheet's segmented control; macOS the Stats window's sidebar (Mac
+    /// PR4: an outline, one row per tab, its text `stats.sidebar.<tab>`).
+    private func tabsControl(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.outlines["stats.tabs"]
+        #else
+        return app.segmentedPickers["stats.tabs"]
+        #endif
+    }
+
+    /// Shows `title`'s tab (Leaderboard / Records).
+    private func selectTab(_ app: XCUIApplication, _ title: String) {
+        #if os(macOS)
+        app.staticTexts["stats.sidebar.\(title.lowercased())"].click()
+        #else
+        app.segmentedPickers["stats.tabs"].segments[title].tap()
+        #endif
+    }
+
+    /// Whether `title`'s tab is the one shown.
+    private func isPickedTab(_ app: XCUIApplication, _ title: String) -> Bool {
+        #if os(macOS)
+        return tabsControl(app).outlineRows.containing(.staticText, identifier: "stats.sidebar.\(title.lowercased())")
+            .firstMatch.isSelected
+        #else
+        return app.segmentedPickers["stats.tabs"].segments[title].isPickedSegment
+        #endif
+    }
+
+    /// The tab shown, by its title ("-" for none).
+    private func pickedTab(_ app: XCUIApplication) -> String {
+        ["Leaderboard", "Records"].first { isPickedTab(app, $0) } ?? "-"
+    }
+
+    /// The games scope (Humans / Bots / All): iOS the sheet's segmented control; macOS the Stats
+    /// window's toolbar, where the segmented Picker reads as a radio group (seen in the VM).
+    static func scopeControl(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.radioGroups["stats.scope"]
+        #else
+        return app.segmentedPickers["stats.scope"]
+        #endif
+    }
+
+    private func scopeControl(_ app: XCUIApplication) -> XCUIElement { Self.scopeControl(app) }
+
+    /// A segmented control's choices (macOS: a radio group's buttons).
+    static func segments(_ control: XCUIElement) -> XCUIElementQuery {
+        #if os(macOS)
+        return control.radioButtons
+        #else
+        return control.segments
+        #endif
+    }
+
+    private func segments(_ control: XCUIElement) -> XCUIElementQuery { Self.segments(control) }
+
+    /// The Stats panel's close: the sheet's Close (iOS), the window's close button (macOS).
+    private func closeStats(_ app: XCUIApplication) {
+        Fixture.panelClose(app, "stats.close", window: "stats").tap()
     }
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -121,8 +183,8 @@ final class StatsUITests: XCTestCase {
 
     func testLeaderboardRowsColumnsAndSort() {
         let app = openStats()
-        XCTAssertTrue(app.segmentedPickers["stats.tabs"].segments["Leaderboard"].isPickedSegment, "Leaderboard is the first tab")
-        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard"), "the trophy's word is the sheet's title")
+        XCTAssertTrue(isPickedTab(app, "Leaderboard"), "Leaderboard is the first tab")
+        XCTAssertTrue(Fixture.hasStats(app, "Leaderboard"), "the trophy's word is the sheet's title")
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5), "rows from the reply")
         keepScreenshot(app, "stats-leaderboard")
         if Fixture.isPad {
@@ -172,10 +234,10 @@ final class StatsUITests: XCTestCase {
 
     func testRecordsTab() {
         let app = openStats()
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertTrue(Fixture.hasSheet(app, "Records", within: 2), "the title follows the tab")
-        XCTAssertFalse(Fixture.hasSheet(app, "Leaderboard"))
+        XCTAssertTrue(Fixture.hasStats(app, "Records", within: 2), "the title follows the tab")
+        XCTAssertFalse(Fixture.hasStats(app, "Leaderboard"))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count")
         let picker = app.segmentedPickers["records.periods"]
         // The layout follows the width the tab gets, never the device (RecordsView.columns: as many
@@ -243,8 +305,8 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(thisMonth.staticTexts["No games yet"].exists, "a period without games")
         if picker.exists { keepScreenshot(app, "stats-records-this-month") }
         // the tab (and the period) is kept for the session
-        app.buttons["stats.close"].tap()
-        XCTAssertTrue(app.segmentedPickers["stats.tabs"].waitForNonExistence(timeout: 5))
+        closeStats(app)
+        XCTAssertTrue(Fixture.statsPanel(app).waitForNonExistence(timeout: 5))
         Self.trophy(app).tap()
         XCTAssertTrue(waitForRecords(app), "reopens on Records")
         if picker.exists {
@@ -258,22 +320,22 @@ final class StatsUITests: XCTestCase {
     /// (UIFixture+Stats), the choice kept across launches.
     func testScopePicker() {
         var app = openStats()
-        let scope = app.segmentedPickers["stats.scope"]
+        let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        XCTAssertEqual(scope.segments.count, 3)
-        XCTAssertTrue(scope.segments["Human games"].isPickedSegment, "Humans by default (VoiceOver: Human games)")
-        XCTAssertTrue(scope.segments["Bot games"].exists)
-        XCTAssertTrue(scope.segments["All games"].exists)
+        XCTAssertEqual(segments(scope).count, 3)
+        XCTAssertTrue(segments(scope)["Human games"].isPickedSegment, "Humans by default (VoiceOver: Human games)")
+        XCTAssertTrue(segments(scope)["Bot games"].exists)
+        XCTAssertTrue(segments(scope)["All games"].exists)
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5))
         keepScreenshot(app, "stats-scope-humans")
 
-        scope.segments["Bot games"].tap()
+        segments(scope)["Bot games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "no human-game row under Bots")
         keepScreenshot(app, "stats-scope-bots")
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertTrue(scope.segments["Bot games"].isPickedSegment, "one choice for both tabs")
+        XCTAssertTrue(segments(scope)["Bot games"].isPickedSegment, "one choice for both tabs")
         XCTAssertTrue(waitForAllTimeCount(app, "6 games played"))
         XCTAssertFalse(element(app, "records.botsNote").exists, "the note is for an empty page")
         keepScreenshot(app, "stats-scope-bots-records")
@@ -281,7 +343,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertEqual(element(app, "records.superlative.botFriends").shownText,
                        "Some of my best friends are bots, ora, 4 solo games")
 
-        scope.segments["All games"].tap()
+        segments(scope)["All games"].tap()
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")
         XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "323 games played")
         XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "6 games played")
@@ -291,8 +353,8 @@ final class StatsUITests: XCTestCase {
         app = Fixture.launch("main-room", extra: ["-uiStatsKeepScope", "YES"])
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         Self.trophy(app).tap()
-        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].isPickedSegment, "the choice is saved")
+        XCTAssertTrue(segments(scopeControl(app))["All games"].waitForExistence(timeout: 5))
+        XCTAssertTrue(segments(scopeControl(app))["All games"].isPickedSegment, "the choice is saved")
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "All's rows: human and bot games")
         XCTAssertTrue(element(app, "leaderboard.row.ivy").exists)
         app.terminate()
@@ -306,15 +368,15 @@ final class StatsUITests: XCTestCase {
     /// guest, 2026-12-03); the wait under Bots outlasts it from the switch on either platform.
     func testLateHumansReplyStaysOnHumans() {
         let app = openStats(["-uiStatsHumanDelay", "6"])
-        let scope = app.segmentedPickers["stats.scope"]
+        let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "Humans is still waiting")
-        scope.segments["Bot games"].tap()
+        segments(scope)["Bot games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         // the Humans reply lands about 6 s after the sheet opened, while Bots shows
         XCTAssertFalse(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 8), "no human-game row under Bots")
         XCTAssertTrue(element(app, "leaderboard.row.ora").exists)
-        scope.segments["Human games"].tap()
+        segments(scope)["Human games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5), "the late reply filled Humans")
         XCTAssertFalse(element(app, "leaderboard.row.ora").exists)
         XCTAssertFalse(element(app, "stats.error").exists)
@@ -325,7 +387,7 @@ final class StatsUITests: XCTestCase {
     /// Month show no count rather than the all-time one.
     func testRecordsWithoutPeriodGames() {
         let app = openStats(["-uiStats", "noPeriodGames"])
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"))
         XCTAssertNil(countLabel(app, "thisYear", title: "This Year"), "no count known for This Year")
@@ -338,16 +400,16 @@ final class StatsUITests: XCTestCase {
     /// Bots with no games yet: bot games count from the server update on.
     func testScopeEmptyStates() {
         let app = openStats(["-uiStats", "empty"])
-        let scope = app.segmentedPickers["stats.scope"]
+        let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        scope.segments["Bot games"].tap()
+        segments(scope)["Bot games"].tap()
         XCTAssertTrue(app.staticTexts["No Bot Games Yet"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Games with bots count from this update on."].exists)
         keepScreenshot(app, "stats-scope-bots-empty")
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(element(app, "records.botsNote").waitForExistence(timeout: 5))
         XCTAssertTrue(waitForAllTimeCount(app, "0 games played"))
-        scope.segments["Human games"].tap()
+        segments(scope)["Human games"].tap()
         XCTAssertTrue(element(app, "records.botsNote").waitForNonExistence(timeout: 5), "no note under Humans")
         app.terminate()
     }
@@ -357,7 +419,7 @@ final class StatsUITests: XCTestCase {
         let empty = element(app, "stats.empty")
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No players have completed games yet."].exists)
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
         XCTAssertTrue(waitForAllTimeCount(app, "0 games played"))
         if app.segmentedPickers["records.periods"].exists {
@@ -383,10 +445,9 @@ final class StatsUITests: XCTestCase {
             element(app, "leaderboard.row.kim").tap()
             XCTAssertTrue(element(app, "leaderboard.details.kim").waitForExistence(timeout: 3))
         }
-        let tabs = app.segmentedPickers["stats.tabs"]
-        tabs.segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
-        tabs.segments["Leaderboard"].tap()
+        selectTab(app, "Leaderboard")
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5))
         XCTAssertEqual(rowOrder(app).first, "pat", "still sorted by set rate, ascending")
         if table {
@@ -406,7 +467,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Database error"].exists, "the server's message")
         XCTAssertTrue(app.buttons["Try Again"].isHittable)
         keepScreenshot(app, "stats-error")
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(app.staticTexts["Couldn't Load Records"].waitForExistence(timeout: 5))
         app.terminate()
 
@@ -460,7 +521,7 @@ final class StatsUITests: XCTestCase {
     /// the side) and keeps its one VoiceOver label.
     func testRecordsSuperlativesLargeType() {
         let app = openStats(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
+        selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
         XCTAssertFalse(app.segmentedPickers["records.periods"].exists, "accessibility sizes stack the cards")
         let window = app.windows.firstMatch.frame
@@ -499,7 +560,8 @@ final class StatsUITests: XCTestCase {
     }
 
     /// The sheet's controls stay out of the vertical bar's column (the Duo closed / open landscape).
-    func testSheetClearOfVerticalBar() {
+    func testSheetClearOfVerticalBar() throws {
+        try MacUIGuard.skipOnMac(.device)  // a Mac has no vertical bar: Stats is its own window
         let app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         sleep(1)

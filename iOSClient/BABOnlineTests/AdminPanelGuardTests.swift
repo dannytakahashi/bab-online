@@ -356,7 +356,12 @@ final class AdminPanelGuardTests: XCTestCase {
         let said = admin.status?.text ?? ""
         s.release(.listPlayers)
         await settle { admin.status?.text != said }
-        XCTAssertEqual(admin.status, .init(text: said + " The list could not be refreshed: pull down to reload it.", kind: .success),
+        #if os(macOS)
+        XCTAssertEqual(AdminCopy.listNotRefreshed, "The list could not be refreshed: use Refresh to reload it.", "no pull to refresh on the Mac")
+        #else
+        XCTAssertEqual(AdminCopy.listNotRefreshed, "The list could not be refreshed: pull down to reload it.")
+        #endif
+        XCTAssertEqual(admin.status, .init(text: said + " " + AdminCopy.listNotRefreshed, kind: .success),
                        "not 'No answer…' alone: that reads as the delete failing")
 
         s.held = []
