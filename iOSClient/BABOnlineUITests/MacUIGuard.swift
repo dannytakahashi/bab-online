@@ -14,15 +14,19 @@ import Darwin
 enum MacUIGuard {
     /// Why a suite (or some of its tests) skips on the Mac for now.
     enum Reason: String {
-        /// The felt is SpriteKit and takes no clicks yet: seats, cards, bids, the draw.
-        case tableInput = "macOS: table mouse input lands in PR3"
+        /// Tests that click the felt (SpriteKit: seats, cards, bids, the draw). Mac PR3 gave the
+        /// felt its mouse input (unit-tested in MacInputTests); these classes are not yet adapted
+        /// to it and run in the Mac UI VM.
+        case tableInput = "macOS: the felt's mouse input (Mac PR3) is not yet adapted and run in the Mac UI VM"
         /// Tests that only look at the table screen (its chrome, accessibility tree and `table.*`
-        /// probes) or click its SwiftUI chrome, not the felt: the table is PR3's (a full game).
-        case table = "macOS: the game table screen is PR3's (a full game); PR2b's Mac UI plan covers the screens around it"
-        /// Live voice: no voice session on the Mac yet (VoiceChatManager.voiceDisabled outside
-        /// XCTest). Fixture mode draws the mic from `-uiVoice` / `-uiSpectatorVoice` instead,
-        /// so the fixture voice tests do not use this reason.
-        case voice = "macOS: live voice is off on the Mac until PR3 (VoiceChatManager.voiceDisabled)"
+        /// probes) or click its SwiftUI chrome, not the felt: Mac PR3's table (toolbar, inspector)
+        /// is not yet adapted and run in the Mac UI VM.
+        case table = "macOS: the game table screen (Mac PR3: toolbar, inspector) is not yet adapted and run in the Mac UI VM; PR2b's Mac UI plan covers the screens around it"
+        /// Live voice: on in the Mac app since Mac PR3 (unit-tested in MacVoiceRoutingTests and the
+        /// silent-device voice suites), not yet run live in the Mac UI VM. Fixture mode draws the
+        /// mic from `-uiVoice` / `-uiSpectatorVoice` instead, so the fixture voice tests do not
+        /// use this reason.
+        case voice = "macOS: Mac voice (on since Mac PR3) is not yet run live in the Mac UI VM"
         /// Rotation, the Duo's poses and its vertical bar: a Mac window has none of them.
         case device = "macOS: no device rotation, Duo pose or vertical bar on a Mac (window sizes are MacWindowLayoutTests')"
         /// iOS's background (the Home button, the keep-alive, suspension): a hidden Mac window

@@ -94,6 +94,8 @@ final class ActionCoordinator: ObservableObject {
     let turnHaptic: TurnHaptic
     /// Plays a haptic (HapticManager on iOS; tests inject a recorder).
     private let hapticOutput: @MainActor (HapticKind) -> Void
+    /// My turn opened (TurnAttention: the Mac's Dock bounce while the app is not in front).
+    private let turnAttention: @MainActor (TurnCue) -> Void
 
     /// `soundClock` is not `clock`: the ack tests count that clock's timers.
     init(store: GameState, emitter: GameActionEmitting = LiveGameEmitter(), clock: AckClock = DispatchAckClock(),
@@ -101,8 +103,10 @@ final class ActionCoordinator: ObservableObject {
          notifications: NotificationCenter = .default, askClock: AckClock = DispatchAckClock(),
          hsiClock: AckClock = DispatchAckClock(), hapticClock: AckClock = DispatchAckClock(),
          haptics: (@MainActor (HapticKind) -> Void)? = nil,
-         vibratesOnTurn: (@MainActor () -> Bool)? = nil, isAppActive: (@MainActor () -> Bool)? = nil) {
+         vibratesOnTurn: (@MainActor () -> Bool)? = nil, isAppActive: (@MainActor () -> Bool)? = nil,
+         turnAttention: (@MainActor (TurnCue) -> Void)? = nil) {
         self.store = store
+        self.turnAttention = turnAttention ?? { TurnAttention.shared.turnOpened($0) }
         let output = haptics ?? ActionCoordinator.playHaptic
         hapticOutput = output
         turnHaptic = TurnHaptic(clock: hapticClock,
@@ -283,6 +287,7 @@ final class ActionCoordinator: ObservableObject {
             }
         case .haptic(.myTurn(let cue)):
             turnHaptic.turnOpened(cue)
+            turnAttention(cue)
         case .haptic(let kind):
             hapticOutput(kind)
         case .sound(let kind):

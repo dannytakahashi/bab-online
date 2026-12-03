@@ -32,8 +32,19 @@ final class SeatRowUITests: XCTestCase {
         XCTAssertFalse(element(app, "bidOverlay.hsi").exists, "no bid panel mid-hand")
         let p = pips.frame, h = hsi.frame, m = mic.frame
         let window = app.windows.firstMatch.frame
-        // on the right, together: my pips before HSI (left of it, or over it), the button after both
-        XCTAssertGreaterThan(p.minX, window.midX, "\(p) \(window)")
+        // cards in my hand (the 4 and 6 of Clubs are on the table)
+        let cards = ["Queen of Clubs", "High Joker", "10 of Clubs"].map { app.descendants(matching: .any)[$0].frame }
+        let handTop = cards.map(\.minY).min() ?? 0
+        // on the right, together: my pips before HSI (left of it, or over it), the button after both.
+        // "On the right" is the table pane's right half. The pane is the window, except where the
+        // game log docks beside the table (the open Duo: "gameLog.docked", GameContainerView
+        // `.side` / `.book`), which takes the window's right part: there the pane ends where the
+        // log starts, and the window's middle lies inside the log (2026-12-02: 321 against 475.5,
+        // the pane's middle 273).
+        let dock = element(app, "gameLog.docked")
+        let paneMaxX = dock.exists ? dock.frame.minX : window.maxX
+        let paneMidX = (window.minX + paneMaxX) / 2
+        XCTAssertGreaterThan(p.minX, paneMidX, "\(p) pane to \(paneMaxX) window \(window)")
         XCTAssertTrue(p.maxX <= h.minX + 0.5 || p.maxY <= h.minY + 0.5, "pips \(p) before HSI \(h)")
         // the iPhone Duo with its vertical bar: my mic is the bar's item (owner 2026-11-22), not in the row
         let barMic = Fixture.usesVerticalBar(app)
@@ -55,13 +66,38 @@ final class SeatRowUITests: XCTestCase {
         let group = barMic ? p.union(h) : p.union(h).union(m)
         XCTAssertLessThanOrEqual(group.width, 186.5 * zoom, "\(group) zoom \(zoom)")
         XCTAssertLessThanOrEqual(group.height, 68.5 * zoom, "\(group) zoom \(zoom)")
-        // just above my hand: 8 above the lifted cards (lift 20), never far up, both in scene units
-        // cards in my hand (the 4 and 6 of Clubs are on the table)
-        let cards = ["Queen of Clubs", "High Joker", "10 of Clubs"].map { app.descendants(matching: .any)[$0].frame }
-        let handTop = cards.map(\.minY).min() ?? 0
+        // just above my hand: 8 above the lifted cards (lift 20), never far up, both in scene units.
+        // With the mic in the Duo's bar the row reserves no voice slot (owner 2026-12-02,
+        // TableChrome.seatRowVoice: through 87d3978b it kept an empty 44 pt slot and, in the
+        // `.row` form, centred pips and HSI on its line, 12 pt up), so pips and HSI are the row and
+        // its bottom is theirs, 8 pt above the lifted cards as everywhere else.
+        let rowBottom = group.maxY
+        if barMic {
+            // pips and HSI only: `.row` 136 x 20, `.compact` 74 x 44 (TableLayout.seatRowSize(_:voice:)),
+            // a pixel of rounding allowed (the closed Duo measured 74.33 x 44.5); with the slot they
+            // were 186 x 44 / 122 x 44
+            XCTAssertLessThanOrEqual(group.width, 137 * zoom, "no voice slot: \(group)")
+            XCTAssertLessThanOrEqual(group.height, 45 * zoom, "no voice slot: \(group)")
+        }
+        // The reservation itself (the drawn pill and badge are smaller than their slots, so the
+        // frames above would also pass with the old slot in `.compact`, the closed Duo and the book
+        // page): "table.seatRow", scene units.
+        let reserved = Fixture.probe(app, "table.seatRow")
+        let fields = Dictionary(reserved.split(separator: " ").compactMap { part -> (String, String)? in
+            let kv = part.split(separator: "=", maxSplits: 1)
+            return kv.count == 2 ? (String(kv[0]), String(kv[1])) : nil
+        }, uniquingKeysWith: { a, _ in a })
+        let size = (fields["size"] ?? "").split(separator: "x").compactMap { Double($0) }
+        XCTAssertEqual(size.count, 2, "table.seatRow: \(reserved)")
+        XCTAssertEqual(fields["voice"], barMic ? "0" : "1", "a voice slot only where the mic is in the row: \(reserved)")
+        if barMic, size.count == 2 {
+            // `.row` 136 x 20 or pips over HSI 74 x 44, never the slot's 186 / 122
+            XCTAssertLessThanOrEqual(size[0], fields["mode"] == "row" ? 136.5 : 74.5, "no voice slot: \(reserved)")
+            XCTAssertLessThanOrEqual(size[1], 44.5, "no voice slot: \(reserved)")
+        }
         let gap = (8 + 20) * zoom
-        XCTAssertGreaterThanOrEqual(handTop - group.maxY, gap - 1, "row \(group) hand top \(handTop) zoom \(zoom)")
-        XCTAssertLessThanOrEqual(handTop - group.maxY, gap + 1, "row \(group) hand top \(handTop) zoom \(zoom)")
+        XCTAssertGreaterThanOrEqual(handTop - rowBottom, gap - 1, "row \(group) bottom \(rowBottom) hand top \(handTop) zoom \(zoom)")
+        XCTAssertLessThanOrEqual(handTop - rowBottom, gap + 1, "row \(group) bottom \(rowBottom) hand top \(handTop) zoom \(zoom)")
         XCTAssertEqual(Fixture.probe(app, "table.layoutCheck"), "ok")
         app.terminate()
     }
