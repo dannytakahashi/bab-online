@@ -5,7 +5,8 @@ import XCTest
 
 /// Voice on the Mac (Mac PR3, plan §2.11): MacVoiceAudio follows the default input and output
 /// devices through a HAL seam (here a fake: no CoreAudio is touched), feeds RouteChurnMeter for
-/// the `voiceRouteChurn` telemetry and restarts the local track on a change mid-call; with no
+/// the `voiceRouteChurn` telemetry and makes every call again on a change mid-call (so the audio
+/// device module opens the new default devices); with no
 /// microphone it throws so the call listens only. Plan A's runtime proof: a negotiated call on
 /// macOS plays out through the injected silent device, and the app's own manager (WebRTC's
 /// default audio module) never starts under XCTest.
@@ -148,9 +149,13 @@ final class MacVoiceRoutingTests: XCTestCase {
 
     /// End to end on macOS: two managers negotiate a real call through the silent devices (Plan A:
     /// playout starts on the injected device, so WebRTC's own macOS module never opened the HAL),
-    /// the first call's claim activates the routing, and a default-device change moves the call's
-    /// sender to a new local track, muted as it was, with no new offer.
-    func testADeviceChangeMidCallRestartsTheLocalTrackOnTheCall() async throws {
+    /// the first call's claim activates the routing, and a default-device change makes the call
+    /// again: the old call closes (no stream left, so the audio module stops its playout), a new
+    /// offer goes to the same peer, and once it is answered the module starts playout again
+    /// (where AudioDeviceMac takes the default device of that moment; the recording side is
+    /// SfuVoiceTests' rebind test, whose published track records). The track, its mute, the
+    /// peer's row and the routing stay.
+    func testADeviceChangeMidCallMakesTheCallAgainSoTheModuleReopensItsDevices() async throws {
         let hal = FakeHAL(), timers = Timers()
         let r = routing(hal, timers)
         var offers: [RTCSessionDescription] = [], answers: [RTCSessionDescription] = []
@@ -175,28 +180,39 @@ final class MacVoiceRoutingTests: XCTestCase {
         try await waitUntil("A stable") { a.signalingState(of: "B") == .stable }
         try await waitUntil("B plays out through its silent device") { db.playoutStarts > 0 }
         try await waitUntil("A plays out through its silent device") { da.playoutStarts > 0 }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let playouts = da.playoutStarts
+        XCTAssertTrue(da.isPlaying, "playing before the change")
 
-        let before = try XCTUnwrap(a.localTrackId)
-        XCTAssertTrue(a.sendsMic(to: "B"))
+        let track = try XCTUnwrap(a.localTrackId)
         XCTAssertEqual(a.localTrackEnabled, false, "muted at the start")
+        hal.change(.output)
         hal.change(.input)
         timers.run()
-        XCTAssertEqual(a.localTrackRestarts, 1)
-        XCTAssertNotEqual(a.localTrackId, before, "a new track")
-        XCTAssertTrue(a.sendsMic(to: "B"), "the call's sender sends the new track")
+        XCTAssertEqual(a.audioRebinds, 1, "one rebind for the switch's two changes")
+        try await waitUntil("the rebind ran") { a.audioRebindsDone == 1 }
+        try await waitUntil("the old call closed: no stream left, so the module stopped playout") { !da.isPlaying }
+        XCTAssertEqual(offers.count, 2, "the call offered again")
+        XCTAssertEqual(a.peerInfos["B"]?.username, "bob", "the peer's row stays")
+        XCTAssertTrue(r.listening, "the routing stays claimed across the rebind")
+        b.handleOffer(fromSocketId: "A", offer: offers[1], username: "amy")
+        try await waitUntil("B's second answer") { answers.count == 2 }
+        a.handleAnswer(fromSocketId: "B", answer: answers[1])
+        try await waitUntil("A stable again") { a.signalingState(of: "B") == .stable }
+        try await waitUntil("A's module started playout again") { da.playoutStarts > playouts && da.isPlaying }
+        XCTAssertTrue(a.sendsMic(to: "B"), "the new call sends the local track")
         XCTAssertEqual(a.trackLessAudioSenders("B"), 0)
+        XCTAssertEqual(a.localTrackId, track, "the same track (its source is no device)")
         XCTAssertEqual(a.localTrackEnabled, false, "still muted")
-        XCTAssertEqual(offers.count, 1, "no new offer: the sender's track is replaced in place")
-        XCTAssertEqual(a.signalingState(of: "B"), .stable)
-        XCTAssertEqual(b.localTrackRestarts, 0)
+        XCTAssertEqual(b.audioRebinds, 0)
     }
 
-    /// Voice not running: a restart changes nothing.
-    func testARestartWithoutVoiceDoesNothing() {
+    /// Voice not running: a rebind changes nothing.
+    func testARebindWithoutVoiceDoesNothing() {
         let a = VoiceChatManager.silent()
         managers = [a]
-        a.restartLocalAudioTrack()
-        XCTAssertEqual(a.localTrackRestarts, 0)
+        a.rebindAudioDevices()
+        XCTAssertEqual(a.audioRebinds, 0)
         XCTAssertNil(a.localTrackId)
     }
 

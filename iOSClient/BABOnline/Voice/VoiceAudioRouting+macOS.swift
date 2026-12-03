@@ -8,10 +8,10 @@ typealias PlatformVoiceAudio = MacVoiceAudio
 /// audio device module opens the HAL devices itself, with software echo cancellation), so this
 /// follows the default input and output devices while a call runs:
 /// - every change feeds RouteChurnMeter, for the same `voiceRouteChurn` telemetry as iOS;
-/// - a change restarts the local audio track (`onDefaultDeviceChange`, the app's manager:
-///   `VoiceChatManager.restartLocalAudioTrack`), since the module may stay bound to the device
-///   it opened. The input and the output of one switch (AirPods in) are one restart:
-///   the changes within `settle` of the first are coalesced.
+/// - a change makes every call again (`onDefaultDeviceChange`, the app's manager:
+///   `VoiceChatManager.rebindAudioDevices`), since the module stays bound to the device it
+///   opened until no stream is left. The input and the output of one switch (AirPods in) are
+///   one rebind: the changes within `settle` of the first are coalesced.
 ///
 /// With no input device (a Mac mini with no microphone) `activate` throws, so the manager's
 /// call goes on without its activation (it listens; nothing records).
@@ -29,7 +29,7 @@ final class MacVoiceAudio: VoiceAudioRouting {
     /// The default device's two kinds, as RouteChurnMeter's reasons (its summary).
     enum DeviceKind: UInt { case input = 1, output = 2 }
 
-    /// How long after a device change the restart waits for the other kind's change.
+    /// How long after a device change the rebind waits for the other kind's change.
     static let settle: TimeInterval = 0.3
 
     private let hal: MacAudioHAL
@@ -63,9 +63,9 @@ final class MacVoiceAudio: VoiceAudioRouting {
         self.report = report
     }
 
-    /// The app's manager restarts its local track on a default-device change mid-call.
+    /// The app's manager makes its calls again on a default-device change mid-call.
     func follow(_ manager: VoiceChatManager) {
-        onDefaultDeviceChange = { [weak manager] in manager?.restartLocalAudioTrack() }
+        onDefaultDeviceChange = { [weak manager] in manager?.rebindAudioDevices() }
     }
 
     /// Follows the default devices; throws with no input device (a Mac mini with no
@@ -105,7 +105,7 @@ final class MacVoiceAudio: VoiceAudioRouting {
             guard let self, self.generation == scheduled, self.listening else { return }
             self.restartScheduled = false
             self.restartsAsked += 1
-            print("[Voice] Default \(kind) device changed mid-call: restarting the local track")
+            print("[Voice] Default \(kind) device changed mid-call: making the calls again")
             self.onDefaultDeviceChange?()
         }
     }

@@ -481,7 +481,7 @@ private struct GameScreen: View {
         var state = inspectorState
         state.toggle(in: windowContent)
         inspectorState = state
-        if state.isOpen(in: windowContent) { gameState.apply(.local(.chatRead)) }
+        // no chatRead here: GameLogPanel marks chat read when it shows the Chat segment, never on Log
     }
     #endif
 
@@ -1773,9 +1773,14 @@ private struct GameScreen: View {
         }
         if isPureSpectator { return leave() }
         // an alert already up (a Leave opened before the trouble) sits above this view and asks the same
-        leaveAlert.present(message: UnreadableTableLeave.message(inTournament: gameState.tournamentId != nil)) { answer in
+        let shown = leaveAlert.present(message: UnreadableTableLeave.message(inTournament: gameState.tournamentId != nil)) { answer in
             if answer == .confirm { leave() }
+            // a Cmd-W / Cmd-Q made while this alert was up is answered by it (never left waiting
+            // for a later Exit, which would then quit or close)
+            answerWindowLeave(answer == .confirm)
         }
+        // no window to ask on (an alert already up answers for itself): a waiting Cmd-W / Cmd-Q keeps the window
+        if !shown && !leaveAlert.isUp { answerWindowLeave(false) }
     }
 
     /// Cmd-W or Cmd-Q at the table (SeatedLeave): a seat's Leave, as the Exit button's; a pure

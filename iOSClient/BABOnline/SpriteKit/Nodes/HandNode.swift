@@ -243,6 +243,8 @@ class HandNode: SKNode {
         raisedIds = []
         slotY = [:]
         pressedCardId = nil
+        // card ids come back in the next deal: a hover kept here would raise that card there
+        hoveredCardId = nil
         hideBlockedTag()
         focusRing?.removeFromParent()
         keyboard.sync([])

@@ -321,6 +321,18 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(scene.handNode.raisedIds, [])
     }
 
+    /// The hand cleaned up (no hand, the table hidden) forgets the hover, so the same card id in
+    /// a later deal does not rise under a pointer that never moved onto it.
+    func testCleanupForgetsTheHover() throws {
+        let (h, scene) = try table()
+        let (legal, _) = try legalAndDimmed(h)
+        scene.mouseMoved(with: try mouse(.mouseMoved, at: try point(onCard: legal.id, in: scene), in: scene))
+        XCTAssertEqual(scene.handNode.hoveredCardId, legal.id)
+        scene.handNode.cleanup()
+        XCTAssertNil(scene.handNode.hoveredCardId)
+        XCTAssertEqual(scene.handNode.raisedIds, [])
+    }
+
     func testNothingRisesOffMyTurnAndTheCursorShowsOverSeats() throws {
         let (h, scene) = try table()
         // off my turn (the trick taken elsewhere): every card is dimmed

@@ -446,30 +446,44 @@ final class VoiceChatManager: ObservableObject {
         print("[Voice] Initialized (\(isSelfMuted ? "muted" : "unmuted, as this session's last choice")), username: \(localUsername ?? "nil")")
     }
 
-    /// The local track made again from a new audio source, enabled as the old one was: the
-    /// Mac's default input or output device changed while voice runs (MacVoiceAudio), and
-    /// WebRTC's macOS audio module may stay bound to the device it opened. Every call's audio
-    /// sender that sent the old track, and the SFU session's, sends the new one in place (a
-    /// sender's track is replaced with no new offer). Voice not running: nothing changes.
-    func restartLocalAudioTrack() {
-        guard isActive, let old = localAudioTrack else { return }
-        localTrackRestarts += 1
-        let source = factory.audioSource(with: mediaConstraints)
-        let track = factory.audioTrack(with: source, trackId: "audio\(localTrackRestarts)")
-        track.isEnabled = old.isEnabled
-        for peer in peers.values where peer.connection.signalingState != .closed {
-            for tx in Self.audioTransceivers(peer.connection) where tx.sender.track?.trackId == old.trackId {
-                tx.sender.track = track
-            }
+    /// The Mac's default input or output device changed while voice runs (MacVoiceAudio): every
+    /// call is made again, so WebRTC's audio device module opens the new default devices.
+    ///
+    /// The module (AudioDeviceMac) takes the default device when it initializes recording and
+    /// playout, never follows a later default change, and stops for good when its device goes
+    /// ("Capture device is not alive (probably removed)"); the ObjC API has no device control,
+    /// and a new track on the same senders changes nothing there (its source is not a device).
+    /// What does: with no audio stream left the voice engine stops the module's recording and
+    /// playout, and the next call's streams initialize them again on the default device of that
+    /// moment. So every mesh call is closed and offered again at once (`connectToPeer(again:)`,
+    /// the failed call's restart: the peer's `handleOffer` replaces its side; rows, mutes and
+    /// volumes stay), and the SFU session is renewed (`renewSession`: pushes again if I publish,
+    /// pulls everyone again). Calls marked unavailable stay closed. Voice not running: nothing.
+    func rebindAudioDevices() {
+        guard isActive else { return }
+        audioRebinds += 1
+        let generation = startGeneration
+        print("[Voice] Default audio device changed: making every call again on the new devices")
+        Task { @MainActor in
+            // the restart's ICE servers (a TURN answer may have run out), as a failed call's restart
+            _ = await self.iceStore.ensure(username: self.localUsername)
+            guard self.isActive, generation == self.startGeneration else { return }
+            let calls = self.peers
+                .filter { self.peerInfos[$0.key]?.isUnavailable != true && $0.value.connection.signalingState != .closed }
+                .map { (socketId: $0.key, username: $0.value.username) }
+                .sorted { $0.socketId < $1.socketId }
+            // every stream closes in this turn (the module stops), then the calls are made again
+            for call in calls { self.closePeer(call.socketId, keepRecovery: true) }
+            if self.sfu.holdsSession { self.sfu.renewSession(why: "audio device change") }
+            for call in calls { self.connectToPeer(call.socketId, username: call.username, again: true) }
+            self.audioRebindsDone += 1
         }
-        localAudioTrack = track
-        sfu.localTrackReplaced(track)
-        old.isEnabled = false
-        print("[Voice] Local track restarted (\(track.isEnabled ? "sending" : "muted")) after an audio device change")
     }
 
-    /// How often the local track was made again (`restartLocalAudioTrack`), for tests.
-    private(set) var localTrackRestarts = 0
+    /// For tests: how often a device change asked for the calls to be made again
+    /// (`rebindAudioDevices`), and how many of those made them.
+    private(set) var audioRebinds = 0
+    private(set) var audioRebindsDone = 0
     /// For tests: the local track's id (nil: voice off).
     var localTrackId: String? { localAudioTrack?.trackId }
 

@@ -246,6 +246,55 @@ final class TurnHapticTests: XCTestCase {
     }
 }
 
+extension TurnHapticTests {
+    /// The Dock bounce (TurnAttention, Mac PR3) hangs off the same live edge: one call each time my
+    /// seat's bid or play turn opens (the vibrate setting is the haptic's, not the bounce's), and
+    /// none for a snapshot that lands on my turn (a rejoin is not news).
+    func testTheCoordinatorAsksTurnAttentionOnTheLiveEdgeOnly() throws {
+        let store = GameState()
+        var attention: [TurnCue] = []
+        let actions = ActionCoordinator(store: store, emitter: FakeEmitter(), clock: ManualClock(), sounds: SilentSounds(),
+                                        soundClock: ManualClock(), hapticClock: ManualClock(),
+                                        haptics: { _ in }, vibratesOnTurn: { false }, isAppActive: { true },
+                                        turnAttention: { attention.append($0) })
+        store.apply(.local(.identity(username: "me", playerId: "sid-me")))
+        store.apply(.local(.enterGameContext(gameId: "g1", tournamentId: nil)))
+        store.apply(T.ev("positionUpdate", [
+            "positions": [1, 2, 3, 4], "sockets": ["sid-me", "bot:l", "sid-p", "bot:r"],
+            "usernames": [["username": "me"], ["username": "L"], ["username": "P"], ["username": "R"]], "pics": [1, 2, 3, 4], "seq": 1,
+        ]))
+        store.apply(T.ev("gameStart", ["gameId": "g1", "hand": [T.card("spades", "A")], "trump": T.card("diamonds", "5"),
+                                       "score1": 0, "score2": 0, "dealer": 4, "position": 1, "currentHand": 1, "seq": 2]))
+        XCTAssertEqual(attention, [], "not my turn yet")
+        store.apply(T.ev("updateTurn", ["currentTurn": 1, "seq": 3]))
+        XCTAssertEqual(attention.map(\.action), [.bid], "my bid turn opened (vibrate off: the bounce still asks)")
+        XCTAssertTrue(actions.bid("1"))
+        store.apply(T.ev("bidReceived", ["position": 1, "bid": "1", "seq": 4]))
+        store.apply(T.ev("doneBidding", ["bids": ["1", "0", "0", "0"], "lead": 1, "seq": 5]))
+        store.apply(T.ev("updateTurn", ["currentTurn": 1, "seq": 6]))
+        XCTAssertEqual(attention.map(\.action), [.bid, .play], "my play turn opened")
+        XCTAssertEqual(attention.last, TableReducer.turnCue(store.state, .play))
+
+        // a rejoin's snapshot that lands on my turn: no bounce
+        let rejoined = GameState()
+        var rejoinAttention: [TurnCue] = []
+        let rejoinActions = ActionCoordinator(store: rejoined, emitter: FakeEmitter(), clock: ManualClock(), sounds: SilentSounds(),
+                                              soundClock: ManualClock(), hapticClock: ManualClock(),
+                                              haptics: { _ in }, vibratesOnTurn: { true }, isAppActive: { true },
+                                              turnAttention: { rejoinAttention.append($0) })
+        rejoined.apply(.snapshot(try T.snapshot("trick-mid-lead3"), .rejoin, hints: nil))
+        XCTAssertTrue(rejoined.state.myTurn.isChoosing, "the snapshot lands on my play turn")
+        XCTAssertEqual(rejoinAttention, [])
+        withExtendedLifetime((actions, rejoinActions)) {}
+    }
+}
+
+/// A sound player that plays nothing (the Dock bounce test above).
+@MainActor
+private final class SilentSounds: SoundPlaying {
+    func play(_ kind: SoundKind) {}
+}
+
 /// A sound player that plays nothing (the coordinator tests above listen for haptics only).
 @MainActor
 private final class NoSounds: SoundPlaying {
