@@ -502,6 +502,7 @@ final class PolishAccessibilityTests: XCTestCase {
         let hand = try XCTUnwrap(TableRenderModel(h.store.state).hand)
         let legal = try XCTUnwrap(hand.cards.first { hand.legalIds.contains($0.id) })
         let sprite = try XCTUnwrap(scene.handNode.sprite(for: legal.id))
+        scene.handNode.activationPolicyOverride = .liftThenConfirm  // the lift path: iOS, and a Mac preference (the Mac default is .clickPlays)
         #if os(macOS)
         // the Mac's table VoiceOver comes with mouse input (PR3); a click and VoiceOver's
         // activation run the same handleTap on a card that takes input
