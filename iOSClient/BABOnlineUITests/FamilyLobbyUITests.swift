@@ -12,6 +12,7 @@ final class FamilyLobbyUITests: XCTestCase {
         try MacUIGuard.require(self, .table, for: ["testAMutedSpectatorsButtonUnmutesAndOpensThePanelByLongPress",
                                                    "testARefusedMicListensOnly",
                                                    "testASpectatorHasOnlyThePillsMicButton",
+                                                   "testTheVoicePanelOpensAtMediumAndGrowsToLarge",
                                                    "testVoiceFullSaysSo"])
     }
 
@@ -227,6 +228,10 @@ final class FamilyLobbyUITests: XCTestCase {
     /// The voice panel opens at the medium detent with the drag indicator, and dragging its top up
     /// grows it to the large detent, where the watchers' section is on screen without scrolling the
     /// list (owner 2026-12-02: on the open Duo in landscape half height hid the watchers).
+    /// Passed 2026-12-02 on the open Duo in landscape (951 x 669), the closed Duo, the iPad Air 11
+    /// (820 x 1180: a bottom sheet with detents there too) and the iPhones. Where SwiftUI shows the
+    /// sheet as a form sheet that ignores detents (no grabber and its top already high: an iPhone
+    /// in landscape, a larger iPad window), only the watchers' row is checked.
     func testTheVoicePanelOpensAtMediumAndGrowsToLarge() {
         let app = launch("spectator-mid-hand", extra: ["-uiSpectatorVoice", "muted"])
         let mic = app.buttons["Unmute microphone"]
@@ -237,11 +242,25 @@ final class FamilyLobbyUITests: XCTestCase {
         sleep(1)  // the sheet's presentation settles
         let window = app.windows.firstMatch.frame
         let medium = bar.frame
-        // medium: the sheet's top about half way down the window (never the large detent's top)
-        XCTAssertGreaterThan(medium.minY, window.minY + window.height * 0.3, "opens at medium: bar \(medium) window \(window)")
         let grabber = app.descendants(matching: .any)["Sheet Grabber"]
         let indicator = grabber.exists ? "grabber" : "none"
         print("[VoicePanel] medium bar \(medium) window \(window) indicator \(indicator)")
+        let watcherRow = app.staticTexts["(watching)"]
+        if !grabber.exists && medium.minY <= window.minY + window.height * 0.3 {
+            // a form sheet: no detents to grow through, so scroll the list to the watchers instead
+            print("[VoicePanel] form sheet: detents do not apply here")
+            let title = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            for _ in 0..<4 where !(watcherRow.exists && watcherRow.isHittable) {
+                title.withOffset(CGVector(dx: 0, dy: 150)).press(forDuration: 0.05, thenDragTo: title)
+            }
+            XCTAssertTrue(watcherRow.exists && watcherRow.isHittable, "a watcher's row in the form sheet: \(app.debugDescription)")
+            keep("voice-panel-form-sheet")
+            bar.buttons["Done"].tap()
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+            return app.terminate()
+        }
+        // medium: the sheet's top about half way down the window (never the large detent's top)
+        XCTAssertGreaterThan(medium.minY, window.minY + window.height * 0.3, "opens at medium: bar \(medium) window \(window)")
         XCTAssertTrue(grabber.exists, "the drag indicator shows: \(app.debugDescription)")
         // drag the sheet's top (its navigation bar) up to the window's top
         let from = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -253,7 +272,6 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertLessThan(large.minY, medium.minY - 100, "the sheet grew: \(medium) -> \(large)")
         XCTAssertLessThan(large.minY, window.minY + window.height * 0.25, "large: bar \(large) window \(window)")
         // the watchers' section, now on screen without scrolling the list
-        let watcherRow = app.staticTexts["(watching)"]
         XCTAssertTrue(watcherRow.waitForExistence(timeout: 3), "a watcher's row at large: \(app.debugDescription)")
         XCTAssertTrue(watcherRow.isHittable, "the watcher's row is on screen")
         keep("voice-panel-large")
