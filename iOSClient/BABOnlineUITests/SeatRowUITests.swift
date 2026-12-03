@@ -34,17 +34,17 @@ final class SeatRowUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         // cards in my hand (the 4 and 6 of Clubs are on the table)
         let cards = ["Queen of Clubs", "High Joker", "10 of Clubs"].map { app.descendants(matching: .any)[$0].frame }
-        let hand = cards.reduce(CGRect.null) { $0.union($1) }
         let handTop = cards.map(\.minY).min() ?? 0
         // on the right, together: my pips before HSI (left of it, or over it), the button after both.
-        // The row starts right of my trick slot, which is centred over my hand. The window's middle
-        // is the table's only without a docked log: on the open Duo the log docks beside the table
-        // ("gameLog.docked", GameContainerView `.side` / `.book`), the table pane is the window's
-        // left part, and its middle is left of the window's (2026-12-02: 321 against 475.5).
-        XCTAssertGreaterThan(p.minX, hand.midX, "right of my hand's middle: \(p) hand \(hand)")
-        if !element(app, "gameLog.docked").exists {
-            XCTAssertGreaterThan(p.minX, window.midX, "\(p) \(window)")
-        }
+        // "On the right" is the table pane's right half. The pane is the window, except where the
+        // game log docks beside the table (the open Duo: "gameLog.docked", GameContainerView
+        // `.side` / `.book`), which takes the window's right part: there the pane ends where the
+        // log starts, and the window's middle lies inside the log (2026-12-02: 321 against 475.5,
+        // the pane's middle 273).
+        let dock = element(app, "gameLog.docked")
+        let paneMaxX = dock.exists ? dock.frame.minX : window.maxX
+        let paneMidX = (window.minX + paneMaxX) / 2
+        XCTAssertGreaterThan(p.minX, paneMidX, "\(p) pane to \(paneMaxX) window \(window)")
         XCTAssertTrue(p.maxX <= h.minX + 0.5 || p.maxY <= h.minY + 0.5, "pips \(p) before HSI \(h)")
         // the iPhone Duo with its vertical bar: my mic is the bar's item (owner 2026-11-22), not in the row
         let barMic = Fixture.usesVerticalBar(app)
