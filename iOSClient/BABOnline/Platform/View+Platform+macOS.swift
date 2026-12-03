@@ -95,4 +95,13 @@ enum MacSheet {
     /// buttons, four voice panel rows, unscrolled; inside the smallest window (960 x 640).
     static let minSize = CGSize(width: 520, height: 560)
 }
+
+/// Another player's profile in a popover (Mac PR4b: the Players sheet's rows, the leaderboard's
+/// avatars, a seat at the table; `PlayerProfileView(inPopover:)`). A popover takes its content's
+/// ideal size and a ScrollView has none worth having (the collapsed sheets `MacSheet` fixed), so
+/// the profile is this size and scrolls inside it: the stats' three columns fit 400 pt (a
+/// phone's 375 pt sheet holds them), and it fits the smallest window (960 x 640) beside its arrow.
+enum MacProfilePopover {
+    static let size = CGSize(width: 400, height: 540)
+}
 #endif

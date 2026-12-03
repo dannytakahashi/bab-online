@@ -125,6 +125,9 @@ private struct GameScreen: View {
     @State private var windowContent: CGSize = .zero
     /// The player's table size (View > Larger / Smaller / Actual Table Size, TableZoomCeiling).
     @ObservedObject private var tableSize = TableZoomCeilingStore.shared
+    /// The player whose profile popover is up at the table (Mac PR4b; `SeatTaps`), by name: the
+    /// spot it points at is worked out at each render (`seatSpot`).
+    @State private var seatProfile: ProfileTarget?
     #endif
 
     /// Where the game log goes: the drawer (`none`), a side panel in the open
@@ -452,8 +455,18 @@ private struct GameScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
+        // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2): a
+        // sheet on iOS, on the Mac a popover at the seat (or the watching pill), which a click on
+        // another seat replaces (`layoutOverlays`, `pills`)
+        #if os(macOS)
+        .playerProfileHost()
+        .onReceive(SeatTaps.subject) { name in
+            guard !name.isEmpty else { return }
+            seatProfile = ProfileTarget(username: name)
+        }
+        #else
         .playerProfileHost(seatTaps: true)
+        #endif
         #if os(macOS)
         // the seat menu's Report and Block / Unblock (SeatSafetyHost); the inspector's chat shows
         // the feedback while it is open, this host otherwise
@@ -742,6 +755,12 @@ private struct GameScreen: View {
                     }
                 }
                 .frame(width: full.width, height: full.height, alignment: .topLeading)
+                #if os(macOS)
+                // a seat's profile (Mac PR4b): at its avatar, from this layout (never stored)
+                .modifier(SeatProfileAnchor(item: seatPopoverItem(onFelt: true),
+                                            spot: seatProfile.map { seatSpot(for: $0.username) } ?? .pane,
+                                            layout: layout, full: full))
+                #endif
                 .coordinateSpace(name: BidClockPill.paneSpace)
                 #if DEBUG
                 // only under -uiShoulder: the probe solves the badge and the mic spot (no cost elsewhere)
@@ -1692,6 +1711,10 @@ private struct GameScreen: View {
                     if let w = gameState.watchedSeat {
                         // the over-the-shoulder view: whose hand, and the way back to the table view
                         watchingPill(w)
+                            #if os(macOS)
+                            // the watched player's profile (Mac PR4b): above the pill
+                            .profilePopover(item: seatPopoverItem(onFelt: false), arrowEdge: SeatProfileSpot.watchingPill.arrowEdge)
+                            #endif
                     } else {
                         // the web's spectating indicator: team.a on the panel surface
                         Text(spectatingText)
@@ -1743,6 +1766,26 @@ private struct GameScreen: View {
             }
         }
     }
+
+    #if os(macOS)
+    /// Where `name`'s profile popover points: the seat showing it now, the watching pill, or
+    /// the pane's centre (`SeatProfileSpot.spot`).
+    private func seatSpot(for name: String) -> SeatProfileSpot {
+        SeatProfileSpot.spot(for: name, opponents: TableRenderModel(gameState.state).opponents,
+                             watchedOwner: gameState.watchedName)
+    }
+
+    /// The seat profile for the felt's popover (`onFelt`) or the pill's, nil while the other
+    /// shows it; closing it clears it.
+    private func seatPopoverItem(onFelt: Bool) -> Binding<ProfileTarget?> {
+        Binding(get: {
+            guard let t = seatProfile, seatSpot(for: t.username).onFelt == onFelt else { return nil }
+            return t
+        }, set: { new in
+            if new == nil, let t = seatProfile, seatSpot(for: t.username).onFelt == onFelt { seatProfile = nil }
+        })
+    }
+    #endif
 
     /// The watching pill (ShoulderViews.swift): the watched player's name opens their profile
     /// (the bottom seat has no avatar on the felt), Table view goes back to the plain view.

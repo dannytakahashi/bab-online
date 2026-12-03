@@ -42,6 +42,27 @@ final class PlayersSearchUITests: XCTestCase {
         }
     }
 
+    /// On the Mac (PR4b) the profile a Players row or a leaderboard avatar opens is a popover
+    /// (never a sheet: no sheet titled `name`), with its close button, beside `anchor` (the row,
+    /// the avatar's target; screen points). iOS: nothing (the sheet's checks are the test's own).
+    private func assertProfilePopoverOnMac(_ app: XCUIApplication, _ name: String, rightOf anchor: CGRect? = nil,
+                                           file: StaticString = #filePath, line: UInt = #line) {
+        guard Fixture.isMac else { return }
+        let popover = app.popovers.containing(.any, identifier: "profile.name").firstMatch
+        XCTAssertTrue(popover.waitForExistence(timeout: 5), "\(name)'s profile is a popover", file: file, line: line)
+        XCTAssertTrue(Fixture.hasProfile(app, name, within: 2), "the popover shows \(name)", file: file, line: line)
+        XCTAssertFalse(Fixture.hasSheet(app, name), "not a sheet titled \(name)", file: file, line: line)
+        XCTAssertTrue(popover.descendants(matching: .any)["profile.close"].exists, "the popover's close button", file: file, line: line)
+        if let anchor {
+            // its edge at the anchor's trailing side (`arrowEdge: .trailing`), or at its leading
+            // side where AppKit flips a popover the screen has no room for; level with it
+            let f = popover.frame
+            XCTAssertTrue(abs(f.minX - anchor.maxX) < 40 || abs(f.maxX - anchor.minX) < 40,
+                          "it opens beside \(anchor): \(f)", file: file, line: line)
+            XCTAssertTrue(f.minY <= anchor.maxY && f.maxY >= anchor.minY, "level with it: \(f) by \(anchor)", file: file, line: line)
+        }
+    }
+
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -118,6 +139,7 @@ final class PlayersSearchUITests: XCTestCase {
         pat.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "an online row opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "pat")
+        assertProfilePopoverOnMac(app, "pat", rightOf: pat.frame)
         app.terminate()
     }
 
@@ -226,6 +248,7 @@ final class PlayersSearchUITests: XCTestCase {
         kim.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "a result opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
+        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
         shot("players-profile")
         app.terminate()
@@ -276,6 +299,7 @@ final class PlayersSearchUITests: XCTestCase {
         me.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my result opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
+        assertProfilePopoverOnMac(app, "ivy", rightOf: me.frame)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
@@ -292,10 +316,37 @@ final class PlayersSearchUITests: XCTestCase {
         me.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
+        assertProfilePopoverOnMac(app, "ivy", rightOf: me.frame)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         shot("players-own-row-profile")
+        app.terminate()
+    }
+
+    /// The Mac (PR4b): a row's profile popover closes on Escape and on its close button, leaving
+    /// the Players sheet up, and another row then opens its own.
+    func testTheMacProfilePopoverClosesAndTheSheetStays() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's popover (iOS: the profile sheet, the tests above)")
+        let app = openPlayers()
+        let kim = element(app, "online.kim")
+        XCTAssertTrue(kim.waitForExistence(timeout: 5))
+        kim.tap()
+        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
+        shot("players-mac-profile-popover")
+        #if os(macOS)
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        #endif
+        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "Escape closes the popover")
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 2), "the Players sheet stays")
+        let ora = element(app, "online.ora")
+        reveal(app, ora)
+        ora.tap()
+        assertProfilePopoverOnMac(app, "ora", rightOf: ora.frame)
+        XCTAssertEqual(element(app, "profile.name").shownText, "ora")
+        element(app, "profile.close").tap()
+        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "the close button closes it")
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 2), "the Players sheet stays")
         app.terminate()
     }
 
@@ -382,6 +433,8 @@ final class PlayersSearchUITests: XCTestCase {
         tap(row, at: CGPoint(x: kim.midX, y: kim.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the avatar opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
+        // on the Mac a popover pointing at the avatar (the target in screen points)
+        assertProfilePopoverOnMac(app, "kim", rightOf: kim.offsetBy(dx: rowFrame.minX, dy: rowFrame.minY))
         XCTAssertFalse(element(app, "leaderboard.details.kim").exists, "the avatar tap did not expand the row")
         shot("leaderboard-avatar-profile")
         element(app, "profile.close").tap()
@@ -406,6 +459,7 @@ final class PlayersSearchUITests: XCTestCase {
         tap(me, at: CGPoint(x: mine.midX, y: mine.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my own avatar opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
+        assertProfilePopoverOnMac(app, "ivy")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         XCTAssertFalse(element(app, "leaderboard.details.ivy").exists, "the avatar tap did not expand my row")
@@ -437,6 +491,7 @@ final class PlayersSearchUITests: XCTestCase {
         tap(row, at: CGPoint(x: target.midX, y: target.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the avatar opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, name)
+        assertProfilePopoverOnMac(app, name)
         app.terminate()
     }
 

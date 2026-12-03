@@ -4,7 +4,8 @@ import SpriteKit
 /// OpponentManager.js). The seats take no touches of their own, so a touch on one reaches the
 /// scene: one that goes down and ends on the same seat's avatar or name sends that seat's
 /// current name, a bot's included as on the web, to `SeatTaps`, and the table's profile host
-/// (GameContainerView `playerProfileHost(seatTaps:)`) opens the sheet. Nothing else in the
+/// (GameContainerView: `playerProfileHost(seatTaps:)`'s sheet on iOS, a popover at the seat on the
+/// Mac, `SeatProfileSpot`) opens the profile. Nothing else in the
 /// scene changes: no node is added and none becomes interactive.
 ///
 /// A hand card takes its own `touchesBegan` (CardSpriteNode) but not the touch's end, which

@@ -38,6 +38,24 @@ final class ProfileUITests: XCTestCase {
         }
     }
 
+    /// How another player's profile shows on the Mac (PR4b): a popover from the online list's
+    /// rows (`popover` true: no sheet titled `name`, the popover holds the close button), the
+    /// sheet from a chat line (`popover` false: no profile popover). iOS: nothing (always the
+    /// sheet, which the tests check by its title).
+    private func assertProfileFormOnMac(_ app: XCUIApplication, _ name: String, popover: Bool,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        guard Fixture.isMac else { return }
+        let p = app.popovers.containing(.any, identifier: "profile.name").firstMatch
+        if popover {
+            XCTAssertTrue(p.waitForExistence(timeout: 5), "\(name)'s profile is a popover", file: file, line: line)
+            XCTAssertFalse(Fixture.hasSheet(app, name), "not a sheet titled \(name)", file: file, line: line)
+            XCTAssertTrue(p.descendants(matching: .any)["profile.close"].exists, "the popover's close button", file: file, line: line)
+        } else {
+            XCTAssertTrue(Fixture.hasSheet(app, name, within: 5), "\(name)'s profile is a sheet", file: file, line: line)
+            XCTAssertFalse(p.exists, "a chat line's profile is no popover", file: file, line: line)
+        }
+    }
+
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -338,6 +356,9 @@ final class ProfileUITests: XCTestCase {
         openProfileFromChat(app, line: "rematch?")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertTrue(Fixture.hasProfile(app, "kim"))
+        // chat lines keep the sheet on the Mac (PR4b moved the online list, the leaderboard and
+        // the seats to popovers)
+        assertProfileFormOnMac(app, "kim", popover: false)
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "kim's stats")
         let humanGames = stat(app, "gamesPlayed")
         XCTAssertNotEqual(humanGames, "0")
@@ -441,6 +462,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertEqual(element(app, "profile.name").shownText, "ora")
         // a sheet titled ora; on the Mac that sheet, or a popover (PR4b)
         XCTAssertTrue(Fixture.hasProfile(app, "ora", within: 5), "ora's profile")
+        assertProfileFormOnMac(app, "ora", popover: true)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
         app.terminate()
     }
@@ -463,9 +485,13 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "kim's profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's profile")
+        assertProfileFormOnMac(app, "kim", popover: true)
         func stillUp(_ step: String) {
             XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 2), "the profile stays up after \(step)")
             XCTAssertTrue(element(app, "profile.name").exists, "the profile stays up after \(step)")
+            // the Mac: the same popover, its alert gone (an alert from it is a sheet on it)
+            assertProfileFormOnMac(app, "kim", popover: true)
+            XCTAssertTrue(Fixture.alerts(app).firstMatch.waitForNonExistence(timeout: 3), "no alert left after \(step)")
         }
 
         // Report: the reason prompt, then the server's thanks
@@ -531,6 +557,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(Fixture.hasProfile(app, "ivy", within: 5), "my profile")
+        assertProfileFormOnMac(app, "ivy", popover: true)
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
