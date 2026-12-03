@@ -39,7 +39,9 @@ struct TableChrome: Equatable {
     /// `MicSpot.barHoldsMic`, the bar showing the table's controls below the accessibility text
     /// sizes), so the row hugs my hand at `seatRowGap` instead of sitting ~20 pt up beside an
     /// empty slot. Decided from the pose, never from whether voice is running, so the row never
-    /// moves when voice connects or stops.
+    /// moves when voice connects or stops. Only the seat row reads it, and through it the zoom
+    /// search's `keepsShape` and `tutorialPlacement` (both read `seatRow.fits` / `mode`); no pane
+    /// with the bar zooms (under `zoomMinSide`) or has the corner tutorial button (a bar item).
     var seatRowVoice: Bool = true
 
     /// Every length times `k` (the pane's chrome in a zoomed table's scene units: k = 1 / zoom).
