@@ -9,9 +9,18 @@ import Combine
 /// Block (`safetyRow` is only for another account); the Account sheet keeps my own profile and
 /// its controls (ProfileState's own fields, untouched by `viewed`). A name with no account (a
 /// bot's) says so.
+///
+/// On the Mac (PR4b) the Players sheet's rows, the leaderboard's avatars and a seat at the table
+/// show it in a popover (`inPopover`, `profilePopover`): no navigation stack (nothing in it
+/// navigates; a popover has no title bar), the hero's name is the title and a close button
+/// (`profile.close`, Escape) sits in its top trailing corner. Chat lines keep the sheet.
 struct PlayerProfileView: View {
     /// The name asked for.
     let username: String
+    #if os(macOS)
+    /// Shown in a popover (`profilePopover`), not a sheet.
+    var inPopover = false
+    #endif
 
     @EnvironmentObject var profileState: ProfileState
     @EnvironmentObject var safetyState: SafetyState
@@ -48,67 +57,121 @@ struct PlayerProfileView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Space.s4) {
-                    hero
-                    if notFound {
-                        StatsMessageView(symbol: "person.slash", title: "No Profile",
-                                         message: username.hasPrefix("🤖") ? "Bots don't have a profile." : "This player has no profile.",
-                                         identifier: "profile.notFound")
-                    } else {
-                        if viewed?.username != nil && name != authState.username { safetyRow }
-                        ProfileStatsSection(load: load, scope: scope) { profileState.requestViewed(scope: leaderboardState.scope) }
+        #if os(macOS)
+        if inPopover {
+            hosted(popoverBody)
+        } else {
+            hosted(sheetBody)
+        }
+        #else
+        hosted(sheetBody)
+        #endif
+    }
+
+    /// The profile's page: the picture and name, Report / Block, the statistics, the tournaments
+    /// and the badges.
+    private var scroll: some View {
+        ScrollView {
+            VStack(spacing: Theme.Space.s4) {
+                hero
+                if notFound {
+                    StatsMessageView(symbol: "person.slash", title: "No Profile",
+                                     message: username.hasPrefix("🤖") ? "Bots don't have a profile." : "This player has no profile.",
+                                     identifier: "profile.notFound")
+                } else {
+                    if viewed?.username != nil && name != authState.username { safetyRow }
+                    ProfileStatsSection(load: load, scope: scope) { profileState.requestViewed(scope: leaderboardState.scope) }
+                        .padding(Theme.Space.s4)
+                        .background(Theme.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
+                    // their tournament history, between the statistics and the badges as on the web
+                    if let history = viewed?.tournaments, !history.isEmpty {
+                        ProfileTournamentsSection(history: history, username: viewed?.username ?? username)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Theme.Space.s4)
                             .background(Theme.surface)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
-                        // their tournament history, between the statistics and the badges as on the web
-                        if let history = viewed?.tournaments, !history.isEmpty {
-                            ProfileTournamentsSection(history: history, username: viewed?.username ?? username)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(Theme.Space.s4)
-                                .background(Theme.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
-                        }
-                        // their earned badges, below the statistics as on the web (once a reply said them)
-                        if let badges = viewed?.badges {
-                            ProfileBadgesSection(badges: badges)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(Theme.Space.s4)
-                                .background(Theme.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
-                        }
+                    }
+                    // their earned badges, below the statistics as on the web (once a reply said them)
+                    if let badges = viewed?.badges {
+                        ProfileBadgesSection(badges: badges)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Theme.Space.s4)
+                            .background(Theme.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
                     }
                 }
-                .padding(Theme.Space.s4)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
             }
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(name)
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "profile.close") { dismiss() } }
+            .padding(Theme.Space.s4)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.background.ignoresSafeArea())
+    }
+
+    /// The sheet (iOS; the Mac's chat lines): a navigation stack for the title and the close button.
+    private var sheetBody: some View {
+        NavigationStack {
+            scroll
+                .navigationTitle(name)
+                .inlineNavigationTitle()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "profile.close") { dismiss() } }
+                }
+        }
+    }
+
+    #if os(macOS)
+    /// The popover (Mac PR4b): the page at a fixed size with the close button over its top
+    /// trailing corner (Escape presses it, as does NSPopover's own cancel). It stays up while
+    /// one of its alerts is (the report prompt, the block confirmation, the Safety answer, each
+    /// a sheet on the popover's window), so a click in an alert never takes the profile away.
+    private var popoverBody: some View {
+        scroll
+            .overlay(alignment: .topTrailing) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title2)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("profile.close")
+                .help("Close")
+                .padding(Theme.Space.s2)
             }
-        }
-        .accessibilityIdentifier("playerProfile")
-        .onAppear {
-            ProfileSheets.shared.opened(sheetId)
-            profileState.view(username, scope: leaderboardState.scope)
-        }
-        .onDisappear {
-            ProfileSheets.shared.closed(sheetId)
-            profileState.closeViewed(username)
-        }
-        // the report prompt and the report / block feedback, presented from this sheet (the
-        // surface under it cannot present while the sheet is up)
-        .modifier(SafetyAlertsModifier(reportTarget: $reportTarget, reportContext: "player profile", insideProfile: true))
-        .alert("Block \(name)?", isPresented: $confirmsBlock) {
-            Button("Cancel", role: .cancel) {}
-            Button("Block", role: .destructive) { SafetyEmitter.blockUser(username: name) }
-        } message: {
-            Text(SeatSafety.blockMessage)
-        }
+            .frame(width: MacProfilePopover.size.width, height: MacProfilePopover.size.height)
+            .interactiveDismissDisabled(reportTarget != nil || confirmsBlock || safetyState.feedbackMessage != nil)
+    }
+    #endif
+
+    /// What the sheet and the popover share: the identifier, the open-profile bookkeeping and
+    /// the safety alerts, in this order.
+    private func hosted<V: View>(_ page: V) -> some View {
+        page
+            .accessibilityIdentifier("playerProfile")
+            .onAppear {
+                ProfileSheets.shared.opened(sheetId)
+                profileState.view(username, scope: leaderboardState.scope)
+            }
+            .onDisappear {
+                ProfileSheets.shared.closed(sheetId)
+                profileState.closeViewed(username)
+            }
+            // the report prompt and the report / block feedback, presented from this sheet (the
+            // surface under it cannot present while the sheet is up); on the Mac from the
+            // popover, as sheets on its window
+            .modifier(SafetyAlertsModifier(reportTarget: $reportTarget, reportContext: "player profile", insideProfile: true))
+            .alert("Block \(name)?", isPresented: $confirmsBlock) {
+                Button("Cancel", role: .cancel) {}
+                Button("Block", role: .destructive) { SafetyEmitter.blockUser(username: name) }
+            } message: {
+                Text(SeatSafety.blockMessage)
+            }
     }
 
     private var hero: some View {
@@ -203,7 +266,9 @@ final class ProfileSheets: ObservableObject {
     func screenChanged() { if !open.isEmpty { open = [] } }
 }
 
-/// A tap on a seat's avatar at the table (GameSKScene+SeatTap), for the table's profile host.
+/// A tap on a seat's avatar at the table (GameSKScene+SeatTap), for the table's profile host:
+/// the sheet on iOS (`playerProfileHost(seatTaps: true)`), a popover at the seat on the Mac
+/// (GameContainerView, `SeatProfileSpot`).
 enum SeatTaps {
     static let subject = PassthroughSubject<String, Never>()
 }
@@ -229,6 +294,21 @@ struct PlayerProfileHost: ViewModifier {
             }
     }
 }
+
+#if os(macOS)
+extension View {
+    /// Another player's profile in a popover from this view (Mac PR4b): the Players sheet's
+    /// rows and the leaderboard's avatars keep their own `item` (local state, so nothing falls
+    /// back to the host's sheet), the table its seat's. `arrowEdge` is the side of the anchor the
+    /// popover opens on (`.trailing`: to its right; `.bottom`: below it).
+    func profilePopover(item: Binding<ProfileTarget?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+                        arrowEdge: Edge) -> some View {
+        popover(item: item, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge) { t in
+            PlayerProfileView(username: t.username, inPopover: true)
+        }
+    }
+}
+#endif
 
 extension View {
     /// Hosts the player profile sheet for this surface (`seatTaps`: the table's seat avatars too).
