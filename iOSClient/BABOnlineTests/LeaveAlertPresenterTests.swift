@@ -27,8 +27,33 @@ final class LeaveAlertPresenterTests: XCTestCase {
         return try XCTUnwrap(top as? UIAlertController, "the alert is on top")
     }
 
-    private func settle(_ seconds: TimeInterval = 0.6) {
-        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    /// The alert on top of the key window, or nil (never a test failure: a predicate reads it).
+    private func topAlert() -> UIAlertController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var top = scenes.flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top as? UIAlertController
+    }
+
+    /// Runs the main run loop until `done` holds (UIKit's present / dismiss transitions), up to
+    /// `timeout`. A fixed wait (0.6 s until 2026-12-02) failed these tests under a loaded Mac
+    /// (load ~24: the transition had not finished), so each step waits on the state it needs.
+    @discardableResult
+    private func settle(until done: () -> Bool, timeout: TimeInterval = 10) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while !done() && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        return done()
+    }
+
+    /// The alert is on top and its presentation has finished (so a dismiss is not dropped).
+    private func settledUp() -> Bool {
+        guard let a = topAlert() else { return false }
+        return a.presentingViewController != nil && !a.isBeingPresented
+    }
+
+    /// No alert is left on top (each test ends so: its alert never leaks into the next).
+    private func settledGone() -> Bool {
+        topAlert() == nil
     }
 
     /// The tournament lobby's words and identifiers on the alert's own controller; a new message
@@ -42,7 +67,7 @@ final class LeaveAlertPresenterTests: XCTestCase {
         guard p.present(words, answered: { answers.append($0) }) else {
             throw XCTSkip("the test host has no window to present on")
         }
-        settle()
+        XCTAssertTrue(settle(until: settledUp), "the alert came up")
         XCTAssertTrue(p.isUp)
         let a = try presented(p)
         XCTAssertEqual(a.preferredStyle, .alert, "a centred alert, never a popover")
@@ -69,7 +94,7 @@ final class LeaveAlertPresenterTests: XCTestCase {
         XCTAssertEqual(a.message, "second")
 
         p.discard()
-        settle()
+        XCTAssertTrue(settle(until: { a.presentingViewController == nil }), "the discard dismissed it")
         XCTAssertFalse(p.isUp)
         XCTAssertNil(p.message)
         XCTAssertNil(a.presentingViewController, "gone")
@@ -92,32 +117,32 @@ final class LeaveAlertPresenterTests: XCTestCase {
             throw XCTSkip("the test host has no window to present on")
         }
         XCTAssertTrue(p.isPresented, "presented as soon as present returns")
-        settle()
+        XCTAssertTrue(settle(until: settledUp), "the alert came up")
         try presented(p).presentingViewController?.dismiss(animated: false)
-        settle()
+        XCTAssertTrue(settle(until: { !p.isPresented }), "dismissed from outside")
         XCTAssertFalse(p.isPresented)
         p.discard()
-        settle()
         XCTAssertFalse(p.isUp)
+        XCTAssertTrue(settle(until: settledGone))
         XCTAssertTrue(p.present(words, answered: { _ in }), "the next alert opens")
-        settle()
+        XCTAssertTrue(settle(until: settledUp), "the next alert came up")
         XCTAssertTrue(p.isPresented)
         p.discard()
-        settle()
+        XCTAssertTrue(settle(until: settledGone))
     }
 
     /// The in-game form presents "Exit game?" with Exit Game / Cancel, as before.
     func testTheInGameFormPresentsAsBefore() throws {
         let p = LeaveAlertPresenter()
         guard p.present(message: "m", answered: { _ in }) else { throw XCTSkip("no window") }
-        settle()
+        XCTAssertTrue(settle(until: settledUp), "the alert came up")
         let a = try presented(p)
         XCTAssertEqual(a.title, "Exit game?")
         XCTAssertEqual(a.actions.map(\.title), ["Exit Game", "Cancel"])
         XCTAssertEqual(a.actions.map(\.style), [.destructive, .cancel])
         var closed = false
         p.close { closed = true }
-        settle()
+        settle(until: { closed })
         XCTAssertTrue(closed, "close reports UIKit's dismissal")
         XCTAssertFalse(p.isUp)
     }
