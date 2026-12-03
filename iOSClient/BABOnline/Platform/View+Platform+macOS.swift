@@ -43,5 +43,25 @@ extension View {
     func bareButtonStyle() -> some View {
         buttonStyle(.plain)
     }
+
+    /// A sheet whose content has no size of its own (a List, a scroll view, a form): a Mac sheet
+    /// sizes to its content's ideal size, and a List's is a few points, so the Players sheet, the
+    /// admin rename and typed-confirm sheets and the reset link came up 470 x 80 to 113 pt with
+    /// their rows outside the sheet (no frame, no keyboard focus for a click on a field), and the
+    /// voice panel's NavigationView a sidebar split 470 x 80 (seen 2026-12-02 in the tart guest,
+    /// macOS 27.2). `.form` alone gives 470 x 400; the minimum frame (`MacSheet.minSize`) makes
+    /// every such sheet one size, which a 960 x 640 window still holds. Put on the sheet's root
+    /// view (or where it is presented), never on a view shown inline.
+    func sheetSizedOnMac() -> some View {
+        frame(minWidth: MacSheet.minSize.width, minHeight: MacSheet.minSize.height)
+            .presentationSizing(.form)
+    }
+}
+
+/// The Mac's sheets that do not size to their content (`sheetSizedOnMac`).
+enum MacSheet {
+    /// At least this size: the Players sheet's seven online rows, the rename sheet's fields and
+    /// buttons, four voice panel rows, unscrolled; inside the smallest window (960 x 640).
+    static let minSize = CGSize(width: 520, height: 560)
 }
 #endif

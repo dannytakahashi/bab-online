@@ -16,83 +16,92 @@ struct VoicePanelSheet: View {
     private func isWatcher(_ id: String) -> Bool { voiceManager.peerInfos[id].map { watching.contains($0.username) } ?? false }
 
     var body: some View {
-        NavigationView {
-            List {
-                // Self row
-                HStack(spacing: Theme.Space.s3) {
-                    speakingDot(isSpeaking: !listenOnly && voiceManager.isSelfSpeaking && !voiceManager.isSelfMuted)
+        #if os(macOS)
+        // the Mac makes a NavigationView a sidebar split (the panel a 144 pt column with no
+        // title, seen 2026-12-02 in the tart guest), and the sheet sizes to its content
+        NavigationStack { panel }
+            .sheetSizedOnMac()
+        #else
+        NavigationView { panel }
+        #endif
+    }
 
-                    Text("You")
-                        .foregroundColor(Theme.textPrimary)
-                        .fontWeight(.medium)
+    private var panel: some View {
+        List {
+            // Self row
+            HStack(spacing: Theme.Space.s3) {
+                speakingDot(isSpeaking: !listenOnly && voiceManager.isSelfSpeaking && !voiceManager.isSelfMuted)
 
-                    if listenOnly {
-                        Text(VoiceCopy.noMic.lowercased())
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
-                            .accessibilityIdentifier("voice.panel.listenOnly")
-                    }
+                Text("You")
+                    .foregroundColor(Theme.textPrimary)
+                    .fontWeight(.medium)
 
-                    Spacer()
-
-                    if listenOnly {
-                        // the mic was refused: a tap asks again
-                        Button(action: {
-                            HapticManager.lightImpact()
-                            guard !forceListenOnly else { return }
-                            voiceManager.toggleSelfMute()
-                        }) {
-                            Image(systemName: "headphones")
-                                .foregroundColor(Theme.textSecondary)
-                                .frame(width: Theme.hitTarget, height: Theme.hitTarget)
-                        }
-                        .accessibilityLabel(VoiceCopy.noMic)
-                        .accessibilityHint(VoiceCopy.noMicHint)
-                    } else {
-                        Button(action: {
-                            voiceManager.toggleSelfMute()
-                            HapticManager.lightImpact()
-                        }) {
-                            Image(systemName: voiceManager.isSelfMuted ? "mic.slash.fill" : "mic.fill")
-                                .foregroundColor(voiceManager.isSelfMuted ? Theme.error : Theme.textSecondary)
-                                .frame(width: Theme.hitTarget, height: Theme.hitTarget)
-                        }
-                        .accessibilityLabel(voiceManager.isSelfMuted ? "Unmute microphone" : "Mute microphone")
-                    }
-                }
-                .listRowBackground(Theme.surface)
-
-                if listenOnly || voiceManager.isSelfMuted {
-                    Text(listenOnly ? VoiceCopy.deniedNote : VoiceCopy.mutedNote)
+                if listenOnly {
+                    Text(VoiceCopy.noMic.lowercased())
                         .font(.caption)
                         .foregroundColor(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("voice.panel.note")
-                        .listRowBackground(Theme.surface)
+                        .accessibilityIdentifier("voice.panel.listenOnly")
                 }
 
-                // Peer rows: the players, then "Watching"
-                ForEach(peerIds.filter { !isWatcher($0) }, id: \.self) { socketId in
-                    peerRow(socketId)
+                Spacer()
+
+                if listenOnly {
+                    // the mic was refused: a tap asks again
+                    Button(action: {
+                        HapticManager.lightImpact()
+                        guard !forceListenOnly else { return }
+                        voiceManager.toggleSelfMute()
+                    }) {
+                        Image(systemName: "headphones")
+                            .foregroundColor(Theme.textSecondary)
+                            .frame(width: Theme.hitTarget, height: Theme.hitTarget)
+                    }
+                    .accessibilityLabel(VoiceCopy.noMic)
+                    .accessibilityHint(VoiceCopy.noMicHint)
+                } else {
+                    Button(action: {
+                        voiceManager.toggleSelfMute()
+                        HapticManager.lightImpact()
+                    }) {
+                        Image(systemName: voiceManager.isSelfMuted ? "mic.slash.fill" : "mic.fill")
+                            .foregroundColor(voiceManager.isSelfMuted ? Theme.error : Theme.textSecondary)
+                            .frame(width: Theme.hitTarget, height: Theme.hitTarget)
+                    }
+                    .accessibilityLabel(voiceManager.isSelfMuted ? "Unmute microphone" : "Mute microphone")
                 }
-                let watchers = peerIds.filter { isWatcher($0) }
-                if !watchers.isEmpty {
-                    Section(header: Text("Watching").foregroundColor(Theme.textSecondary)) {
-                        ForEach(watchers, id: \.self) { socketId in
-                            peerRow(socketId, watcher: true)
-                        }
+            }
+            .listRowBackground(Theme.surface)
+
+            if listenOnly || voiceManager.isSelfMuted {
+                Text(listenOnly ? VoiceCopy.deniedNote : VoiceCopy.mutedNote)
+                    .font(.caption)
+                    .foregroundColor(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("voice.panel.note")
+                    .listRowBackground(Theme.surface)
+            }
+
+            // Peer rows: the players, then "Watching"
+            ForEach(peerIds.filter { !isWatcher($0) }, id: \.self) { socketId in
+                peerRow(socketId)
+            }
+            let watchers = peerIds.filter { isWatcher($0) }
+            if !watchers.isEmpty {
+                Section(header: Text("Watching").foregroundColor(Theme.textSecondary)) {
+                    ForEach(watchers, id: \.self) { socketId in
+                        peerRow(socketId, watcher: true)
                     }
                 }
             }
-            .groupedInsetList()
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .navigationTitle("Voice Chat")
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .barTrailing) {
-                    Button("Done") { dismiss() }
-                }
+        }
+        .groupedInsetList()
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Voice Chat")
+        .inlineNavigationTitle()
+        .toolbar {
+            ToolbarItem(placement: .barTrailing) {
+                Button("Done") { dismiss() }
             }
         }
     }
@@ -146,14 +155,19 @@ struct VoicePanelSheet: View {
                 .font(.caption)
                 .foregroundColor(Theme.textSecondary)
                 .accessibilityHidden(true)
-            Slider(value: Binding(get: { voiceManager.peerInfos[socketId]?.volume ?? VoiceVolume.normal },
-                                  set: { voiceManager.setPeerVolume(socketId, $0) }),
-                   in: VoiceVolume.range, step: VoiceVolume.step)
+            #if os(macOS)
+            // the Mac's Slider speaks its raw number ("1.5"): SpokenSlider speaks "150%"
+            SpokenSlider(value: volumeBinding(socketId), range: VoiceVolume.range, step: VoiceVolume.step,
+                         label: "\(info.username) volume", spokenValue: VoiceVolume.percentText(info.volume),
+                         identifier: "voice.volume.\(info.username)", isEnabled: !info.isUnavailable, tint: Theme.teamA)
+            #else
+            Slider(value: volumeBinding(socketId), in: VoiceVolume.range, step: VoiceVolume.step)
                 .tint(Theme.teamA)
                 .disabled(info.isUnavailable)  // no audio to adjust until the peer's next offer
                 .accessibilityLabel("\(info.username) volume")
                 .accessibilityValue(VoiceVolume.percentText(info.volume))
                 .accessibilityIdentifier("voice.volume.\(info.username)")
+            #endif
             Text(VoiceVolume.percentText(info.volume))
                 .font(.caption.monospacedDigit())
                 .foregroundColor(Theme.textSecondary)
@@ -162,6 +176,11 @@ struct VoicePanelSheet: View {
         }
         .padding(.leading, 10 + Theme.Space.s3)  // under the name, past the speaking dot
         .padding(.bottom, Theme.Space.s1)
+    }
+
+    private func volumeBinding(_ socketId: String) -> Binding<Double> {
+        Binding(get: { voiceManager.peerInfos[socketId]?.volume ?? VoiceVolume.normal },
+                set: { voiceManager.setPeerVolume(socketId, $0) })
     }
 
     private func speakingDot(isSpeaking: Bool) -> some View {

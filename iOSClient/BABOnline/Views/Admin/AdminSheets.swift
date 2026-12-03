@@ -78,6 +78,7 @@ struct AdminTypedConfirmSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .sheetSizedOnMac()
     }
 
     private func run() {
@@ -177,6 +178,7 @@ struct AdminRenameSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .sheetSizedOnMac()
     }
 
     private func run() {
@@ -267,6 +269,7 @@ struct AdminResetLinkSheet: View {
         }
         // shown once: a stray swipe, or a tap beside the sheet on the iPad, must not lose it
         .interactiveDismissDisabled()
+        .sheetSizedOnMac()
     }
 
     /// This device only (no Universal Clipboard), and only until the link expires.

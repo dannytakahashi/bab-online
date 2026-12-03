@@ -190,6 +190,7 @@ struct OwnProfileHost: ViewModifier {
             }
             .sheet(isPresented: $showsAvatarPicker) {
                 AvatarPickerView(current: isMine && profileState.ownAvatarPath == nil && profileState.ownUploaded == nil ? profileState.ownStockPic : nil)
+                    .sheetSizedOnMac()
             }
     }
 }

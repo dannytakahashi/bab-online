@@ -29,6 +29,8 @@ struct GameHistoryListView: View {
     @ObservedObject private var history = GameHistoryState.shared
     /// Asked for once per push: coming back from a game keeps the list.
     @State private var opened = false
+    /// The list's frame, for the last row's `onListRowShown` (measured on macOS only).
+    @State private var viewport: CGRect = .null
 
     var body: some View {
         List {
@@ -58,7 +60,7 @@ struct GameHistoryListView: View {
                             GameHistoryRow(row: GameHistory.listRow(game))
                         }
                         .accessibilityIdentifier("history.game.\(game.gameId)")
-                        .onAppear {
+                        .onListRowShown(in: viewport) {
                             if game.gameId == history.games.last?.gameId { history.requestMore(retry: false) }
                         }
                     }
@@ -67,6 +69,7 @@ struct GameHistoryListView: View {
                 footer
             }
         }
+        .listViewport($viewport)
         .groupedInsetList()
         .scrollContentBackground(.hidden)
         .background(Theme.background)

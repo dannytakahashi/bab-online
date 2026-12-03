@@ -171,6 +171,7 @@ private struct TournamentLobbyScreen: View {
         .sheet(isPresented: $showsCutChat, onDismiss: { cutChatSeen = tournamentState.messages.count }) {
             TournamentChatView(showsTitle: true)
                 .presentationDetents([.medium, .large])
+                .sheetSizedOnMac()
                 .presentationBackground(Theme.background)
         }
         // Cut for a buck: the screen's own state follows the cut's (verdicts, sounds, the intro)

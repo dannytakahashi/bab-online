@@ -42,5 +42,12 @@ extension View {
     func bareButtonStyle() -> some View {
         self
     }
+
+    /// A sheet whose content has no size of its own (a List, a scroll view, a form; the macOS
+    /// half gives it the Mac's form size): iOS's sheet takes the presentation's size and
+    /// detents (nothing to change).
+    func sheetSizedOnMac() -> some View {
+        self
+    }
 }
 #endif

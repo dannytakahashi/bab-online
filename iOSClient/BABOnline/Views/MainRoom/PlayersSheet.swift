@@ -48,6 +48,7 @@ struct PlayersSheet: View {
             }
         }
         .accessibilityIdentifier("players.sheet")
+        .sheetSizedOnMac()
         // the online list's pictures: every listed card on open, a joiner's after the pause
         .onAppear { search.sheetOpened(online: mainRoomState.onlineUsers) }
         .onChange(of: mainRoomState.onlineUsers) { _, online in search.onlineChanged(online) }
