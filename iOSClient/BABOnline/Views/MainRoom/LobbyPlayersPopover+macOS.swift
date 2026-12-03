@@ -107,8 +107,8 @@ struct LobbyPlayersPopover: View {
     }
 }
 
-/// One player: the initial (the list carries no pictures), the name, "You" on mine, a Get Your
-/// Bid score; a person's row is a button with a chevron and a hover tint, a bot's is plain.
+/// One player: the initial (the list carries no pictures; a bot's robot), the name (a bot's
+/// without the 🤖, with the BOT tag), "You" on mine, a Get Your Bid score; a person's row is a button with a chevron and a hover tint, a bot's is plain.
 private struct ViewPlayersRow: View {
     let member: LobbyMembers.Member
     let open: () -> Void
@@ -140,10 +140,21 @@ private struct ViewPlayersRow: View {
         HStack(spacing: Theme.Space.s3) {
             AvatarImageView(pictureKey: nil, name: member.username)
                 .frame(width: 26, height: 26)
-            Text(member.username)
+            Text(member.shownName)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            if member.showsBotTag {
+                // the game lobby's tag (LobbyPlayerRow)
+                Text("BOT")
+                    .font(.caption2.bold())
+                    .foregroundColor(Theme.warning)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Theme.warning.opacity(0.15))
+                    .cornerRadius(Theme.Radius.sm)
+                    .fixedSize()
+            }
             if member.isMe {
                 Text("You")
                     .font(.subheadline)

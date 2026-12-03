@@ -120,6 +120,13 @@ struct LobbyMembers: Equatable {
             return name.isEmpty ? "Bot" : name
         }
 
+        /// The name a row shows: a bot's without the 🤖, as the game lobby's row (the avatar draws
+        /// the robot, `showsBotTag` the BOT tag); a person's as is.
+        var shownName: String { isBot ? spokenName : username }
+        /// The game lobby's BOT tag beside a bot's name, unless the name already says it ("Bot",
+        /// "Bot 2": never "Bot BOT").
+        var showsBotTag: Bool { isBot && !spokenName.lowercased().hasPrefix("bot") }
+
         /// VoiceOver: "kim, you", "ann, 26 points", "Bot 2", "Mary, bot" (no emoji read out).
         var spokenLabel: String {
             var parts: [String]

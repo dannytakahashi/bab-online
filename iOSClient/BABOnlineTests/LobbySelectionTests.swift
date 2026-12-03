@@ -164,6 +164,23 @@ final class LobbySelectionTests: XCTestCase {
         XCTAssertFalse(m.groups.compactMap(\.spokenHeading).joined().contains("\u{1F916}"))
     }
 
+    func testABotsRowShowsItsNameWithoutTheEmojiAndTheBotTag() {
+        let mary = LobbyMembers.Member(username: "\u{1F916} Mary", isMe: false)
+        XCTAssertEqual(mary.shownName, "Mary")
+        XCTAssertTrue(mary.showsBotTag)
+        for plain in ["\u{1F916} Bot", "\u{1F916} Bot 2", "\u{1F916}"] {
+            let bot = LobbyMembers.Member(username: plain, isMe: false)
+            XCTAssertFalse(bot.shownName.contains("\u{1F916}"), plain)
+            XCTAssertFalse(bot.showsBotTag, "\(plain): never \"Bot BOT\"")
+        }
+        let kim = LobbyMembers.Member(username: "kim", isMe: true)
+        XCTAssertEqual(kim.shownName, "kim")
+        XCTAssertFalse(kim.showsBotTag)
+        let botanist = LobbyMembers.Member(username: "botanist", isMe: false)
+        XCTAssertEqual(botanist.shownName, "botanist", "a person whose name starts with bot")
+        XCTAssertFalse(botanist.showsBotTag)
+    }
+
     func testTheFixturesGamesShowTheirPartnersByName() throws {
         // what the main-room-cards fixture seeds (LobbyParityUITests.testTheMacCardMenuViewsPlayers)
         let g1 = Lobby(id: "g1", name: "uma & wes vs vic & xan",
