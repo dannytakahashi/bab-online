@@ -752,6 +752,15 @@ failures arrive as `error` and/or `serverError`.
   button with it, as before; a spectator has no row (their table is
   unchanged, pinned by `SeatRowTests.testSpectatorTableUnchanged`).
   `-uiVoice YES` (fixture mode) shows the button for screenshots.
+  Without the voice slot (owner 2026-12-02, for build 65): where my mic is a
+  vertical bar item (the iPhone Duo closed, open in landscape, book pose,
+  below the accessibility text sizes; `TableChrome.seatRowVoice` false, from
+  `MicSpot.barHoldsMic`, the pose and never the voice state) each form drops
+  the button and its spacing (`.row` pips | HSI 136 x 20, the others pips
+  over HSI 74 x 44), so pips and HSI sit 8 pt above my lifted hand there
+  too; `SeatRow.voice` is then an empty rect at HSI's trailing edge
+  (`hasVoice` false). iOSClient/CLAUDE.md, "My seat's row without a voice
+  slot"; tests `SeatRowVoiceSlotTests`.
 - **HSI in the bid panel** (build 4, owner 2026-11-12: "there's no HSI shown
   on iOS" while bidding, because the row hides then): `BidOverlayView` shows
   my HSI in its bottom row, centred in the gap between the bore button and
