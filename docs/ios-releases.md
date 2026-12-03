@@ -83,7 +83,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.11
 
-- **1.2.11 (65)**: 64 plus the lobby's "The first 4 to tap Ready play" line only while more people are in the lobby than seats, and Rotate partners without the line under it, so Ready fits on the closed Duo (#522); no wire change
+- **1.2.11 (65)**: 64 plus the lobby's "The first 4 to tap Ready play" line only while more people are in the lobby than seats, and Rotate partners without the line under it, so Ready fits on the closed Duo (#522); no wire change; archived from a9373b44, uploaded 2026-12-02 and swapped into the 1.2.11 review in place of 64 before its simulator gate ran (owner's call; 64 goes back in if the gate fails)
 - **1.2.11 (64)**: 1.2.10 (63) was released: with a tall script such as Thai or Vietnamese in the device's languages, the score bar, the presence banner and the HSI badge keep English line heights and fit their slots again (#520); no wire change
 
 ### 1.2.10
