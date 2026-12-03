@@ -51,8 +51,18 @@ struct MacSettingsView: View {
         }
     }
 
-    /// The tab shown (remembered).
-    @AppStorage("macSettingsPane") private var pane: Pane = .account
+    /// The tab shown (remembered), under `paneKey`.
+    @AppStorage(MacSettingsView.paneKey) private var pane: Pane = .account
+
+    /// The UserDefaults key of the tab shown.
+    static let paneKey = "macSettingsPane"
+
+    /// Shows `pane` the next time Settings opens, and at once in a Settings window already open
+    /// (its `@AppStorage` follows the write): the main room's gear selects Account, then opens
+    /// Settings (MainRoomView.openAccount, Mac PR4b).
+    static func select(_ pane: Pane) {
+        UserDefaults.standard.set(pane.rawValue, forKey: paneKey)
+    }
 
     var body: some View {
         TabView(selection: $pane) {
@@ -84,7 +94,9 @@ struct MacSettingsView: View {
 
 /// Account: the iOS Account sheet's own view (OwnProfileSections, Upload Photo through a file
 /// panel or a drop on the picture, Choose Avatar, Game History, Change Password, Sign Out,
-/// Blocked Users, Delete Account), without its close button and Sound section.
+/// Blocked Users, Delete Account), without its close button and Sound section. The main room's
+/// gear opens it (Mac PR4b). It has no Admin row: the main room's toolbar shield is the Mac's
+/// one Admin entry (Settings opens on any screen; the panel opens only in the main room).
 struct AccountSettingsTab: View {
     @EnvironmentObject var authState: AuthState
 

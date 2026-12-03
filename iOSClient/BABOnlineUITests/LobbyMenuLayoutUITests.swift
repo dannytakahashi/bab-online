@@ -828,4 +828,71 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         XCTAssertEqual(sent(app), "-", "the trophy sends nothing of its own (the sheet asks for the rows)")
         app.terminate()
     }
+
+    /// Mac PR4b: the main room's controls are the window toolbar's items: New Game (the spade
+    /// menu, Tournament among its choices) and the trophy leading, with their words; the online
+    /// count, Admin (admins only), the gear and the chat toggle trailing, in that order. The
+    /// content has no header row of its own (no second New Game under the main room's screen),
+    /// there is no Tournament or Stats button and no avatar, and the gear opens Settings on its
+    /// Account tab.
+    func testTheMacMainRoomControlsAreInTheWindowToolbar() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's window toolbar; iOS keeps the header row (testTheMainRoomHeaderAtAX5 and LobbyControlsTests)")
+        #else
+        for admin in [false, true] {
+            let app = mainRoom(admin ? ["-uiAdmin", "ok"] : [])
+            let newGame = Fixture.newGameButton(app), cup = trophy(app)
+            let online = app.buttons.matching(Fixture.predicate("identifier == %@ OR label == %@", "mainRoom.online", "7 online")).firstMatch
+            let shield = app.buttons["mainRoom.admin"].firstMatch
+            let gear = Fixture.accountGear(app), chat = app.buttons["mainRoom.inspector"].firstMatch
+            var controls = [(newGame, "New Game"), (cup, "the trophy"), (online, "the online count")]
+            if admin { controls.append((shield, "Admin")) }
+            controls += [(gear, "the gear"), (chat, "the chat toggle")]
+            for (e, name) in controls {
+                XCTAssertTrue(e.waitForExistence(timeout: 5), "\(name) (admin \(admin))")
+                XCTAssertTrue(Fixture.inWindowToolbar(app, e), "\(name) in the window toolbar: \(e.frame) (admin \(admin))")
+                XCTAssertTrue(e.isHittable, "\(name) (admin \(admin))")
+            }
+            XCTAssertEqual(shield.exists, admin, "the shield only for an admin")
+            // leading, then trailing, each in order
+            let x = controls.map { $0.0.frame.midX }
+            XCTAssertEqual(x, x.sorted(), "left to right: \(controls.map(\.1)) at \(x)")
+            XCTAssertGreaterThan(newGame.frame.width, 80, "New Game shows its word: \(newGame.frame)")
+            XCTAssertEqual(cup.shownText, "Leaderboard", "the trophy shows its word")
+            XCTAssertEqual(online.shownText, "7 online")
+            XCTAssertEqual(gear.label, "Account settings", "the gear keeps the label every test reads")
+            // one of each, none in the content
+            let types = [XCUIElement.ElementType.menuButton, .popUpButton, .button].map(\.rawValue)
+            let newGames = NSPredicate(format: "elementType IN %@ AND (title == %@ OR label == %@)", types, "New Game", "New Game")
+            XCTAssertEqual(app.descendants(matching: .any).matching(newGames).count, 1, "one New Game")
+            let screen = app.descendants(matching: .any).matching(identifier: "screen.mainRoom").firstMatch
+            XCTAssertTrue(screen.exists, "the main room's screen")
+            XCTAssertEqual(screen.descendants(matching: .any).matching(newGames).count, 0, "no header row in the content")
+            XCTAssertEqual(screen.buttons.matching(Fixture.predicate("label == %@", "Account settings")).count, 0,
+                           "no gear in the content")
+            for word in ["Tournament", "Stats"] {
+                XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == %@", word)).count, 0, "no \(word) button")
+            }
+            shot(admin ? "mac-mainroom-toolbar-admin" : "mac-mainroom-toolbar")
+            // the gear: Settings on its Account tab (selected even when another tab was left open)
+            gear.tap()
+            XCTAssertTrue(Fixture.hasAccount(app, within: 5), "the gear opens Settings > Account")
+            XCTAssertTrue(Fixture.settingsWindow(app).exists, "a Settings window, not a sheet")
+            XCTAssertFalse(app.sheets.firstMatch.exists, "no Account sheet on the Mac")
+            if !admin {
+                // leave Settings on Sound: the gear still opens Account
+                XCTAssertTrue(Fixture.settingsTab(app, "Sound"))
+                Fixture.accountClose(app).tap()
+                XCTAssertTrue(Fixture.settingsWindow(app).waitForNonExistence(timeout: 5))
+                gear.tap()
+                XCTAssertTrue(Fixture.settingsWindow(app).waitForExistence(timeout: 5))
+                XCTAssertTrue(Fixture.hasAccount(app, within: 5), "the gear selects Account over the remembered Sound")
+            }
+            XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == %@", "Admin")).count
+                           + app.buttons.matching(NSPredicate(format: "identifier == %@", "account.admin")).count,
+                           admin ? 1 : 0, "the shield is the Mac's one Admin entry (no row in Settings > Account)")
+            app.terminate()
+        }
+        #endif
+    }
 }

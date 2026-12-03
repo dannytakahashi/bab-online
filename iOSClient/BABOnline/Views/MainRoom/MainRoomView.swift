@@ -2,7 +2,9 @@ import SwiftUI
 
 /// The main room. Where the system shows the vertical bar (the iPhone Duo), the
 /// header's controls are toolbar items in that column (VerticalBarHost) and the
-/// lobby list starts at the top; everywhere else the header row is unchanged.
+/// lobby list starts at the top; on the Mac they are the window toolbar's items
+/// (`macToolbar`, Mac PR4b) and the lobby list starts under it; everywhere else the
+/// header row is unchanged.
 struct MainRoomView: View {
     var body: some View {
         VerticalBarHost { MainRoomScreen(bar: $0) }
@@ -25,14 +27,21 @@ private struct MainRoomScreen: View {
     @State private var hingeTick = 0
     @State private var showLeaderboard = false
     @State private var showOnlineUsers = false
+    #if os(iOS)
     @State private var showAccountSettings = false
+    #endif
     @State private var didEnterBackground = false
-    /// The admin panel (admins only): opened from the Account sheet once that sheet has closed.
+    /// The admin panel (admins only): opened from the Account sheet once that sheet has closed
+    /// (iOS), or from the toolbar's shield (macOS).
     @ObservedObject private var admin = AdminState.shared
+    #if os(iOS)
     @State private var openAdminAfterAccount = false
+    #endif
     #if os(macOS)
     /// Stats and Admin are windows of their own on the Mac (App/MacAuxWindows.swift).
     @Environment(\.openWindow) private var openWindow
+    /// The gear opens the Settings window on its Account tab (Mac PR4b; `openAccount`).
+    @Environment(\.openSettings) private var openSettings
     /// The main-room chat as the window's inspector (plan §3.2), closed by the player and remembered.
     @AppStorage("macMainRoomInspectorClosed") private var inspectorClosed = false
     #endif
@@ -42,8 +51,9 @@ private struct MainRoomScreen: View {
             Theme.background.ignoresSafeArea()
 
             #if os(macOS)
-            // the lobby browser fills the window; the chat is the inspector's (below)
-            lobbyBrowserPanel
+            // the lobby list fills the window under its toolbar, which holds the header's
+            // controls (`macToolbar`); the chat is the inspector's (below)
+            LobbyListView()
             #else
             // Regular width (iPad, the open Duo): side by side; compact: stacked.
             // One AnyLayout keeps the children's identity (and the chat field's
@@ -73,9 +83,7 @@ private struct MainRoomScreen: View {
             MainRoomChatView()
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { inspectorToggle }
-        }
+        .toolbar { macToolbar }
         // View > Show / Hide Inspector (Opt-Cmd-I) toggles the chat here (BABCommands owns the key)
         .macCommands(inspector: InspectorCommand(isOpen: !inspectorClosed, toggle: { inspectorClosed.toggle() }))
         #endif
@@ -110,6 +118,8 @@ private struct MainRoomScreen: View {
             // the Players sheet: who is online, and search (owner 2026-11-27)
             PlayersSheet()
         }
+        #if os(iOS)
+        // the Account sheet (the Mac's gear opens Settings > Account instead: openAccount)
         .sheet(isPresented: $showAccountSettings, onDismiss: {
             guard openAdminAfterAccount else { return }
             openAdminAfterAccount = false
@@ -118,7 +128,6 @@ private struct MainRoomScreen: View {
             AccountSettingsView(openAdmin: { openAdminAfterAccount = true })
                 .pageSheetSizing()
         }
-        #if os(iOS)
         .sheet(isPresented: $admin.isPresented, onDismiss: { admin.close() }) {
             AdminPanelView(admin: admin)
                 .pageSheetSizing()
@@ -135,7 +144,84 @@ private struct MainRoomScreen: View {
         #endif
     }
 
+    /// The gear: the Account sheet (iOS) or the Settings window on its Account tab (macOS, plan
+    /// §3.1; Mac PR4b). Every gear calls this: the header's, the Duo bar's and the Mac toolbar's.
+    private func openAccount() {
+        #if os(macOS)
+        MacSettingsView.select(.account)
+        openSettings()
+        #else
+        showAccountSettings = true
+        #endif
+    }
+
     #if os(macOS)
+    /// The main room's controls in the window toolbar (Mac PR4b, plan §3.2): leading, the header's
+    /// own actions (MainRoomControls: New Game, the spade menu with Tournament among its choices,
+    /// and the trophy), with their words and the header's tints; trailing, the online count
+    /// (Players), Admin (admins only), the gear (Settings > Account), then the chat toggle in its
+    /// own group. No Tournament or Stats button and no avatar (one action = one icon). One
+    /// builder, shown only while the main room is the screen: ContentView crossfades a screen
+    /// change for 0.3 s, and the items must not be clickable over a lobby meanwhile.
+    @ToolbarContentBuilder
+    private var macToolbar: some ToolbarContent {
+        if appState.screen == .mainRoom {
+            ToolbarItemGroup(placement: .navigation) {
+                ForEach(MainRoomControls.items, id: \.self) { item in
+                    macToolbarControl(item)
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                // the words only (a toolbar draws a Label's icon alone, which would hide the
+                // number); a Label, so the item has a name in the overflow menu
+                Button { showOnlineUsers = true } label: {
+                    Label("\(mainRoomState.onlineCount) online", systemImage: "person.2.fill")
+                        .labelStyle(.titleOnly)
+                        .monospacedDigit()
+                }
+                .accessibilityIdentifier("mainRoom.online")
+                .macTooltip("Who is online, and find a player")
+                if authState.isAdmin {
+                    // admins only, as the web's main room header; the Mac's only Admin entry
+                    Button(action: openAdmin) {
+                        Label("Admin", systemImage: "shield.lefthalf.filled")
+                    }
+                    .accessibilityIdentifier("mainRoom.admin")
+                    .macTooltip("Admin panel")
+                }
+                Button(action: openAccount) {
+                    Label("Account settings", systemImage: "gearshape.fill")
+                }
+                .accessibilityIdentifier("mainRoom.settings")
+                .macTooltip("Account settings (\u{2318},)")
+            }
+            // the chat toggle last, in its own group
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) { inspectorToggle }
+        }
+    }
+
+    /// One of the header's actions as a toolbar item: its words show (owner 2026-11-16: a new
+    /// player needs to see "New Game"), in the header's tints; its hint, identifier and session
+    /// gate come from MainRoomControls as the header's do.
+    @ViewBuilder
+    private func macToolbarControl(_ item: MainRoomControls.Item) -> some View {
+        let label = Label(MainRoomControls.title(item), systemImage: MainRoomControls.icon(item))
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(color(item, in: .header))
+        switch item {
+        case .newGame:
+            Menu { newGameChoices } label: { label }
+                .menuIndicator(.hidden)
+                .controlTraits(item)
+                .macTooltip(MainRoomControls.hint(item))
+        case .leaderboard:
+            Button { openStats() } label: { label }
+                .controlTraits(item)
+                .macTooltip(MainRoomControls.hint(item))
+        }
+    }
+
     /// The inspector shows unless the player closed it.
     private var inspectorShown: Binding<Bool> {
         Binding(get: { !inspectorClosed }, set: { inspectorClosed = !$0 })
@@ -167,6 +253,7 @@ private struct MainRoomScreen: View {
 
     // MARK: - Lobby Browser
 
+    /// iOS's lobby browser (the Mac shows `LobbyListView` alone: its header is `macToolbar`).
     private var lobbyBrowserPanel: some View {
         VStack(spacing: 0) {
             // Header: New Game (the spade menu) and the trophy (the leaderboard and records):
@@ -257,7 +344,7 @@ private struct MainRoomScreen: View {
                 .macTooltip("Admin panel")
             }
 
-            Button(action: { showAccountSettings = true }) {
+            Button(action: openAccount) {
                 Image(systemName: "gearshape.fill")
                     .font(.callout)
                     .foregroundColor(Theme.textSecondary)
@@ -323,7 +410,7 @@ private struct MainRoomScreen: View {
                 }
                 .accessibilityIdentifier("mainRoom.admin")
             }
-            Button(action: { showAccountSettings = true }) {
+            Button(action: openAccount) {
                 Label("Account settings", systemImage: "gearshape.fill")
             }
         }
