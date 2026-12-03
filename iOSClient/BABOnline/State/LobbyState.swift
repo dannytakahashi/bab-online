@@ -82,6 +82,10 @@ final class LobbyState: ObservableObject {
 
     func isHost(_ username: String?) -> Bool { username != nil && host == username }
 
+    /// More people in the lobby than the table seats: some of them will watch (the family
+    /// lobby's voice line is shown only then).
+    var hasExtras: Bool { players.count > seats }
+
     func reset() {
         lobbyId = ""
         lobbyName = ""

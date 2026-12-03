@@ -14,7 +14,8 @@ import XCTest
 /// `_MS` / `_MODES` widen a run.
 final class SessionGateBarTests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require()
+        // every test sends the app away (Settings in front, or the Home button) and back
+        try MacUIGuard.require(.background)
     }
 
     override func setUp() { continueAfterFailure = false }
@@ -22,7 +23,7 @@ final class SessionGateBarTests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
     private func newGame(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@", "New Game")).firstMatch
+        app.buttons.matching(Fixture.predicate("label == %@", "New Game")).firstMatch
     }
 
     private func gate(_ app: XCUIApplication) -> String {

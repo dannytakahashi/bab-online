@@ -262,7 +262,7 @@ final class CutForABuckUITests: XCTestCase {
         XCTAssertTrue(winner.waitForExistence(timeout: 5))
         XCTAssertEqual(winner.label, "kim wins cut for a buck!")
         XCTAssertEqual(any(app, "cut.status").label, "kim wins cut for a buck!")
-        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'bragging'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(Fixture.predicate("label CONTAINS[c] 'bragging'")).firstMatch.exists)
         XCTAssertEqual(any(app, "cut.seat.kim").value as? String, "winner")
         keep("winner")
         app.terminate()

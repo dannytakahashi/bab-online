@@ -11,7 +11,11 @@ import XCTest
 /// `TEST_RUNNER_BAB_AVATARS=<repo>/client/assets` the stock avatars show their art.
 final class ProfileUITests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require(self, .tableInput, for: ["testSeatAvatarOpensProfile"])
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        try MacUIGuard.require(self, [(.tableInput, ["testSeatAvatarOpensProfile"]),
+                                      (.textSize, ["testChooseAvatarWithTheHeroScrolledAway",
+                                                   "testOwnProfileAtTheLargestTextSize",
+                                                   "testPlayerProfileAtTheLargestTextSize"])])
     }
 
     override func setUp() {
@@ -55,16 +59,16 @@ final class ProfileUITests: XCTestCase {
     private func openAccount(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra, env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let gear = app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch
+        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5), "the Account sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
         return app
     }
 
     /// Brings `e` on screen in the sheet's list.
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<6 where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !(e.exists && e.isHittable) { Fixture.scroll(app, velocity: .slow, toward: e) }
     }
 
     /// The profile reply's first stat (at the largest text size its row starts below the closed
@@ -92,8 +96,8 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount()
         let hero = element(app, "profile.hero")
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
-        XCTAssertTrue(hero.label.contains("Signed in as"), hero.label)
-        XCTAssertTrue(hero.label.contains("ivy"), hero.label)
+        XCTAssertTrue(hero.shownText.contains("Signed in as"), hero.shownText)
+        XCTAssertTrue(hero.shownText.contains("ivy"), hero.shownText)
         XCTAssertTrue(element(app, "profile.uploadPhoto").exists)
         XCTAssertTrue(element(app, "profile.chooseAvatar").exists)
 
@@ -102,22 +106,22 @@ final class ProfileUITests: XCTestCase {
                         "bidsPerGame": "12.5", "tricksPerGame": "12.7", "tricksPerBid": "1.02", "setRate": "11.5%",
                         "drag": "60.0", "faultsPerGame": "0.20", "hsi": "8.1"]
         shot("account-profile")
-        let scope = app.segmentedControls["profile.scope"]
+        let scope = app.segmentedPickers["profile.scope"]
         reveal(app, scope)
-        XCTAssertEqual(scope.buttons.count, 3)
-        XCTAssertTrue(scope.buttons["Human games"].isSelected, "Humans by default")
+        XCTAssertEqual(scope.segments.count, 3)
+        XCTAssertTrue(scope.segments["Human games"].isPickedSegment, "Humans by default")
         reveal(app, element(app, "profile.stat.hsi"))
         for (id, value) in expected {
             XCTAssertEqual(stat(app, id), value, id)
         }
         shot("account-profile-stats")
 
-        scope.buttons["Bot games"].tap()
+        scope.segments["Bot games"].tap()
         XCTAssertTrue(element(app, "profile.botsEmpty").waitForExistence(timeout: 5), "no bot games: the note")
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "0"))
         XCTAssertEqual(stat(app, "winRate"), "0%")
         shot("account-profile-bots-empty")
-        scope.buttons["All games"].tap()
+        scope.segments["All games"].tap()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         XCTAssertFalse(element(app, "profile.botsEmpty").exists)
 
@@ -126,8 +130,8 @@ final class ProfileUITests: XCTestCase {
         // text Done would not, iOS 27 minimizes the navigation bar there)
         app.buttons["account.close"].tap()
         StatsUITests.trophy(app).tap()
-        XCTAssertTrue(app.segmentedControls["stats.scope"].buttons["All games"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.segmentedControls["stats.scope"].buttons["All games"].isSelected)
+        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].isPickedSegment)
         app.terminate()
     }
 
@@ -136,19 +140,19 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
-        XCTAssertTrue(app.navigationBars["Select Profile Picture"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5))
         // the current picture (31) is marked and scrolled to
         let current = element(app, "avatarPicker.31")
         XCTAssertTrue(current.waitForExistence(timeout: 5))
         XCTAssertTrue(current.isSelected, "my picture is marked")
-        XCTAssertEqual(current.label, "Avatar 31")
+        XCTAssertEqual(current.shownText, "Avatar 31")
         shot("avatar-picker")
         let pick = element(app, "avatarPicker.33")
         XCTAssertTrue(pick.waitForExistence(timeout: 3))
         pick.tap()
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(notice.waitForExistence(timeout: 5), "the confirmation in the Account sheet")
-        XCTAssertEqual(notice.label, "Profile picture updated!")
+        XCTAssertEqual(notice.shownText, "Profile picture updated!")
         XCTAssertTrue(waitForSent(app, containing: "updateProfilePic:33").contains("updateProfilePic:33"))
         shot("avatar-updated")
         element(app, "profile.chooseAvatar").tap()
@@ -166,7 +170,7 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(waitForGames(app))
         let hero = element(app, "profile.hero"), choose = element(app, "profile.chooseAvatar")
-        let bar = app.navigationBars["Account"]
+        let bar = Fixture.sheet(app, "Account")
         let window = app.windows.firstMatch
         // back to the top, the hero on screen, before the short drags below
         for _ in 0..<8 where !(hero.exists && hero.isHittable && hero.frame.minY > bar.frame.maxY) {
@@ -184,14 +188,14 @@ final class ProfileUITests: XCTestCase {
         XCTAssertGreaterThan(choose.frame.midY, bar.frame.maxY, "and below the bar")
         shot("account-hero-scrolled-away")
         choose.tap()
-        XCTAssertTrue(app.navigationBars["Select Profile Picture"].waitForExistence(timeout: 5), "the picker opens without the hero row")
+        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5), "the picker opens without the hero row")
         let pick = element(app, "avatarPicker.33")
         XCTAssertTrue(pick.waitForExistence(timeout: 5))
         pick.tap()
         XCTAssertTrue(waitForSent(app, containing: "updateProfilePic:33").contains("updateProfilePic:33"))
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertEqual(notice.label, "Profile picture updated!")
+        XCTAssertEqual(notice.shownText, "Profile picture updated!")
         app.terminate()
     }
 
@@ -217,7 +221,7 @@ final class ProfileUITests: XCTestCase {
         let notice = element(app, "profile.pictureNotice")
         if !notice.waitForExistence(timeout: 15) { shot("system-picker-after-tap") }
         XCTAssertTrue(notice.exists, "the picked photo was loaded, cropped and sent")
-        XCTAssertEqual(notice.label, "Profile picture uploaded!")
+        XCTAssertEqual(notice.shownText, "Profile picture uploaded!")
         let sent = waitForSent(app, containing: "uploadProfilePic:png:")
         let length = sent.components(separatedBy: "uploadProfilePic:png:").last.flatMap { Int($0.split(separator: "|").first ?? "") } ?? -1
         XCTAssertGreaterThan(length, 1000, sent)
@@ -234,7 +238,7 @@ final class ProfileUITests: XCTestCase {
         element(app, "profile.uploadPhoto").tap()
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(notice.waitForExistence(timeout: 6))
-        XCTAssertEqual(notice.label, "Profile picture uploaded!")
+        XCTAssertEqual(notice.shownText, "Profile picture uploaded!")
         let sent = waitForSent(app, containing: "uploadProfilePic:png:")
         let length = sent.components(separatedBy: "uploadProfilePic:png:").last.flatMap { Int($0.split(separator: "|").first ?? "") } ?? -1
         XCTAssertGreaterThan(length, 1000, sent)
@@ -259,17 +263,17 @@ final class ProfileUITests: XCTestCase {
         element(app, "profile.uploadPhoto").tap()
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(notice.waitForExistence(timeout: 6))
-        XCTAssertEqual(notice.label, "Could not read that image. Please try a PNG, JPEG, GIF or WebP.")
+        XCTAssertEqual(notice.shownText, "Could not read that image. Please try a PNG, JPEG, GIF or WebP.")
         element(app, "profile.chooseAvatar").tap()
         element(app, "avatarPicker.2").tap()
-        XCTAssertTrue(waitForLabel(notice, "Database error"), notice.label)
+        XCTAssertTrue(waitForLabel(notice, "Database error"), notice.shownText)
         app.terminate()
     }
 
     private func waitForLabel(_ e: XCUIElement, _ label: String, timeout: TimeInterval = 5) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if e.exists && e.label == label { return true }
+            if e.exists && e.shownText == label { return true }
             Thread.sleep(forTimeInterval: 0.25)
         }
         return false
@@ -295,11 +299,11 @@ final class ProfileUITests: XCTestCase {
     private func openProfileFromChat(_ app: XCUIApplication, line: String) {
         let text = app.staticTexts[line].firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 5), "chat line \(line)")
-        text.press(forDuration: 1.2)
-        let view = app.buttons["View Profile"].firstMatch
+        Fixture.openContextMenu(text)
+        let view = Fixture.menuItem(app, "View Profile")
         XCTAssertTrue(view.waitForExistence(timeout: 5), "the long-press menu has View Profile")
-        XCTAssertTrue(app.buttons["Report User"].exists)
-        XCTAssertTrue(app.buttons["Block User"].exists)
+        XCTAssertTrue(Fixture.menuItem(app, "Report User").exists)
+        XCTAssertTrue(Fixture.menuItem(app, "Block User").exists)
         view.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the profile sheet")
     }
@@ -325,50 +329,50 @@ final class ProfileUITests: XCTestCase {
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         openProfileFromChat(app, line: "rematch?")
-        XCTAssertEqual(element(app, "profile.name").label, "kim")
-        XCTAssertTrue(app.navigationBars["kim"].exists)
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
+        XCTAssertTrue(Fixture.hasSheet(app, "kim"))
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "kim's stats")
         let humanGames = stat(app, "gamesPlayed")
         XCTAssertNotEqual(humanGames, "0")
         shot("player-profile")
-        app.segmentedControls["profile.scope"].buttons["Bot games"].tap()
+        app.segmentedPickers["profile.scope"].segments["Bot games"].tap()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "4"), "kim's bot games")
         XCTAssertFalse(element(app, "profile.botsEmpty").exists)
-        app.segmentedControls["profile.scope"].buttons["Human games"].tap()
+        app.segmentedPickers["profile.scope"].segments["Human games"].tap()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", humanGames))
 
         // Report: the reason prompt, then the server's thanks
         element(app, "profile.report").tap()
-        let report = app.alerts["Report kim"]
+        let report = Fixture.alert(app, "Report kim")
         XCTAssertTrue(report.waitForExistence(timeout: 5))
-        report.textFields.firstMatch.typeText("abusive chat")
+        Fixture.typeIntoAlertField(report.textFields.firstMatch, "abusive chat")
         shot("player-profile-report")
         report.buttons["Submit Report"].tap()
-        XCTAssertTrue(app.alerts["Safety"].staticTexts["Report submitted. Thank you."].waitForExistence(timeout: 5))
-        app.alerts["Safety"].buttons["OK"].tap()
+        XCTAssertTrue(Fixture.alert(app, "Safety").staticTexts["Report submitted. Thank you."].waitForExistence(timeout: 5))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
         XCTAssertTrue(waitForSent(app, containing: "reportUser:kim").contains("reportUser:kim"))
 
         // Block asks first; Cancel keeps them
         let block = element(app, "profile.block")
-        XCTAssertEqual(block.label, "Block")
+        XCTAssertEqual(block.shownText, "Block")
         block.tap()
-        let confirm = app.alerts["Block kim?"]
+        let confirm = Fixture.alert(app, "Block kim?")
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         shot("player-profile-block-confirm")
         confirm.buttons["Cancel"].tap()
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("blockUser:kim"))
         block.tap()
-        XCTAssertTrue(app.alerts["Block kim?"].waitForExistence(timeout: 5))
-        app.alerts["Block kim?"].buttons["Block"].tap()
-        XCTAssertTrue(app.alerts["Safety"].staticTexts["Block list updated."].waitForExistence(timeout: 5))
-        app.alerts["Safety"].buttons["OK"].tap()
-        XCTAssertTrue(waitForLabel(block, "Unblock"), "the block list says kim is blocked: \(block.label)")
+        XCTAssertTrue(Fixture.alert(app, "Block kim?").waitForExistence(timeout: 5))
+        Fixture.alert(app, "Block kim?").buttons["Block"].tap()
+        XCTAssertTrue(Fixture.alert(app, "Safety").staticTexts["Block list updated."].waitForExistence(timeout: 5))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(waitForLabel(block, "Unblock"), "the block list says kim is blocked: \(block.shownText)")
         shot("player-profile-blocked")
         // Unblock is direct
         block.tap()
-        XCTAssertTrue(app.alerts["Safety"].waitForExistence(timeout: 5))
-        app.alerts["Safety"].buttons["OK"].tap()
-        XCTAssertTrue(waitForLabel(block, "Block"), block.label)
+        XCTAssertTrue(Fixture.alert(app, "Safety").waitForExistence(timeout: 5))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(waitForLabel(block, "Block"), block.shownText)
         XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("unblockUser:kim"))
 
         element(app, "profile.close").tap()
@@ -382,7 +386,7 @@ final class ProfileUITests: XCTestCase {
         let app = Fixture.launch("main-room", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         openProfileFromChat(app, line: "rematch?")
-        XCTAssertEqual(element(app, "profile.name").label, "kim")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         let report = element(app, "profile.report"), block = element(app, "profile.block")
         XCTAssertTrue(report.waitForExistence(timeout: 6))
         let width = app.windows.firstMatch.frame.width
@@ -409,7 +413,7 @@ final class ProfileUITests: XCTestCase {
             let app = Fixture.launch(fixture, env: env)
             XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), fixture)
             openProfileFromChat(app, line: "sure, joining the queue")
-            XCTAssertEqual(element(app, "profile.name").label, "hal", fixture)
+            XCTAssertEqual(element(app, "profile.name").shownText, "hal", fixture)
             XCTAssertTrue(element(app, "profile.report").waitForExistence(timeout: 5), fixture)
             app.terminate()
         }
@@ -419,15 +423,15 @@ final class ProfileUITests: XCTestCase {
     func testOnlineListOpensProfile() {
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let online = app.buttons.matching(NSPredicate(format: "label == %@", "7 online")).firstMatch
+        let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
         let row = element(app, "online.ora")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         row.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5))
-        XCTAssertEqual(element(app, "profile.name").label, "ora")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ora")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
         app.terminate()
     }
@@ -438,15 +442,15 @@ final class ProfileUITests: XCTestCase {
     func testMyOwnOnlineRowOpensMyProfileAndAccountStaysMine() {
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let online = app.buttons.matching(NSPredicate(format: "label == %@", "7 online")).firstMatch
+        let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
         let me = element(app, "online.ivy")
         XCTAssertTrue(me.waitForExistence(timeout: 3), "my own row is a button")
         me.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
-        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
@@ -454,16 +458,16 @@ final class ProfileUITests: XCTestCase {
         element(app, "profile.close").tap()
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
         app.buttons["players.done"].tap()
-        XCTAssertFalse(app.navigationBars["Players"].waitForExistence(timeout: 2))
+        XCTAssertFalse(Fixture.hasSheet(app, "Players", within: 2))
 
         // the Account sheet: still my own profile, my own numbers and controls
-        let gear = app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch
+        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
         let hero = element(app, "profile.hero")
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
-        XCTAssertTrue(hero.label.contains("ivy"), hero.label)
+        XCTAssertTrue(hero.shownText.contains("ivy"), hero.shownText)
         XCTAssertTrue(element(app, "profile.chooseAvatar").exists)
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"), "my own human games: \(stat(app, "gamesPlayed"))")
         app.terminate()
@@ -476,15 +480,15 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         let text = app.staticTexts["that 4B was wild"].firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 5), "my chat line")
-        text.press(forDuration: 1.2)
-        let view = app.buttons["View Profile"].firstMatch
+        Fixture.openContextMenu(text)
+        let view = Fixture.menuItem(app, "View Profile")
         XCTAssertTrue(view.waitForExistence(timeout: 5), "my own line's menu has View Profile")
-        XCTAssertFalse(app.buttons["Report User"].exists, "never Report myself")
-        XCTAssertFalse(app.buttons["Block User"].exists, "never Block myself")
+        XCTAssertFalse(Fixture.menuItem(app, "Report User").exists, "never Report myself")
+        XCTAssertFalse(Fixture.menuItem(app, "Block User").exists, "never Block myself")
         shot("own-chat-menu")
         view.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my profile")
-        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "profile.report").exists)
         XCTAssertFalse(element(app, "profile.block").exists)
@@ -498,7 +502,7 @@ final class ProfileUITests: XCTestCase {
         _ = Fixture.settledState(app)
         tapSeat(app, name: "kim")
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "kim's seat opens the profile")
-        XCTAssertEqual(element(app, "profile.name").label, "kim")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertTrue(element(app, "profile.block").waitForExistence(timeout: 5))
         shot("table-seat-profile")
         element(app, "profile.close").tap()
@@ -519,7 +523,7 @@ final class ProfileUITests: XCTestCase {
 
     /// Taps the avatar above a seat's name label (the scene reads each seat's name).
     private func tapSeat(_ app: XCUIApplication, name: String) {
-        let label = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        let label = app.descendants(matching: .any).matching(Fixture.predicate("label == %@", name)).firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 5), "seat \(name)")
         let zoom = Fixture.tableZoom(app) ?? 1
         // the avatar's centre is 36 scene units above the name's baseline

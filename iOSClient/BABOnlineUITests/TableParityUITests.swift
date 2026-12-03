@@ -33,7 +33,7 @@ final class TableParityUITests: XCTestCase {
         let message = element(app, "resignOffer.message")
         XCTAssertTrue(message.waitForExistence(timeout: 5))
         XCTAssertEqual(message.label, "kim seems idle. Replace with a bot?")
-        let wrong = NSPredicate(format: "label CONTAINS[c] 'disconnected' OR label CONTAINS[c] 'timed out' OR label CONTAINS[c] 'reconnection'")
+        let wrong = Fixture.predicate("label CONTAINS[c] 'disconnected' OR label CONTAINS[c] 'timed out' OR label CONTAINS[c] 'reconnection'")
         XCTAssertEqual(app.staticTexts.matching(wrong).count, 0, "an idle player is not disconnected")
         let replace = element(app, "resignOffer.replace"), wait = element(app, "resignOffer.wait")
         XCTAssertTrue(replace.isHittable)
@@ -69,7 +69,7 @@ final class TableParityUITests: XCTestCase {
         XCTAssertEqual(title.label, "Tie game")
         XCTAssertFalse(app.staticTexts["Victory!"].exists)
         XCTAssertFalse(app.staticTexts["Defeat"].exists)
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == '312'")).count, 2, "both teams' equal scores")
+        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == '312'")).count, 2, "both teams' equal scores")
         attach(app, "tie-game")
         app.terminate()
     }

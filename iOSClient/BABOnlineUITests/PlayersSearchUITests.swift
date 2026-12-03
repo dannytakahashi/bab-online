@@ -12,7 +12,8 @@ import XCTest
 /// also written there as a PNG.
 final class PlayersSearchUITests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require()
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        try MacUIGuard.require(self, .textSize, for: ["testAtAccessibilitySizesTheStatsUnderTheAvatarStillExpandTheRow"])
     }
 
     override func setUp() {
@@ -49,10 +50,10 @@ final class PlayersSearchUITests: XCTestCase {
     private func openPlayers(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra + typeSize, env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let online = app.buttons.matching(NSPredicate(format: "label == %@", "7 online")).firstMatch
+        let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5), "the online count")
         online.tap()
-        XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 5), "the Players sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5), "the Players sheet")
         return app
     }
 
@@ -92,7 +93,7 @@ final class PlayersSearchUITests: XCTestCase {
             if e.exists && e.isHittable && window.contains(e.frame) { break }
             let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
             let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+            Fixture.dragScroll(list, from: from, to: to, velocity: .slow, hold: 0.3)
         }
     }
 
@@ -101,7 +102,7 @@ final class PlayersSearchUITests: XCTestCase {
         XCTAssertEqual(searchField(app).placeholderValue, "Type a username...", "the web's prompt")
         let header = element(app, "players.onlineHeader")
         XCTAssertTrue(header.waitForExistence(timeout: 3))
-        XCTAssertEqual(header.label, "Online now \u{00B7} 7")
+        XCTAssertEqual(header.shownText, "Online now \u{00B7} 7")
         shot("players-empty")
         for name in ["kim", "hal", "jon", "ora", "max", "pat"] {
             let row = element(app, "online.\(name)")
@@ -109,14 +110,14 @@ final class PlayersSearchUITests: XCTestCase {
             XCTAssertTrue(row.exists, name)
         }
         // my own row is a row like the others (owner 2026-11-28), still marked as mine
-        XCTAssertEqual(element(app, "online.ivy").label, "ivy, you, online", "my own row opens my profile too")
+        XCTAssertEqual(element(app, "online.ivy").shownText, "ivy, you, online", "my own row opens my profile too")
         // the last row (in view after the walk down the list)
         let pat = element(app, "online.pat")
-        XCTAssertEqual(pat.label, "pat, online")
+        XCTAssertEqual(pat.shownText, "pat, online")
         reveal(app, pat)
         pat.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "an online row opens the profile")
-        XCTAssertEqual(element(app, "profile.name").label, "pat")
+        XCTAssertEqual(element(app, "profile.name").shownText, "pat")
         app.terminate()
     }
 
@@ -149,8 +150,8 @@ final class PlayersSearchUITests: XCTestCase {
         // labels and my own row unchanged
         let kim = element(app, "online.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 3))
-        XCTAssertEqual(kim.label, "kim, online")
-        XCTAssertEqual(element(app, "online.ivy").label, "ivy, you, online", "my own row, marked as mine")
+        XCTAssertEqual(kim.shownText, "kim, online")
+        XCTAssertEqual(element(app, "online.ivy").shownText, "ivy, you, online", "my own row, marked as mine")
         // the same row height with a picture (kim) or an initial (pat, the last row)
         let kimHeight = kim.frame.height
         let pat = element(app, "online.pat")
@@ -196,7 +197,7 @@ final class PlayersSearchUITests: XCTestCase {
         sleep(3)
         XCTAssertEqual(probe(app, "players.onlinePictures"), "ivy:-,kim:-,hal:-,jon:-,ora:-,max:-,pat:-")
         XCTAssertEqual(probe(app, "players.cardsSent"), "ivy,kim,hal,jon,ora,max,pat", "asked once, never again")
-        XCTAssertFalse(app.alerts.firstMatch.exists, "never an error")
+        XCTAssertFalse(Fixture.alerts(app).firstMatch.exists, "never an error")
         // the rows still open profiles
         let kim = element(app, "online.kim")
         kim.tap()
@@ -209,8 +210,8 @@ final class PlayersSearchUITests: XCTestCase {
         type(app, "ki")
         let kim = element(app, "players.result.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 5), "results as you type")
-        XCTAssertEqual(kim.label, "kim, online", "the online dot, spoken")
-        XCTAssertEqual(element(app, "players.result.kimberly").label, "kimberly", "offline: no dot")
+        XCTAssertEqual(kim.shownText, "kim, online", "the online dot, spoken")
+        XCTAssertEqual(element(app, "players.result.kimberly").shownText, "kimberly", "offline: no dot")
         XCTAssertTrue(element(app, "players.result.kip").exists)
         XCTAssertFalse(element(app, "players.result.ora").exists, "only matches")
         XCTAssertFalse(element(app, "players.onlineHeader").exists, "the online list gives way to the results")
@@ -220,11 +221,11 @@ final class PlayersSearchUITests: XCTestCase {
         XCTAssertFalse(element(app, "players.result.kip").exists, "the latest query's results")
         shot("players-results")
         // the keyboard down, then the row
-        if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+        if app.keyboards.firstMatch.exists { Fixture.scroll(app, up: false, velocity: .slow, swiping: app) }
         reveal(app, kim)
         kim.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "a result opens the profile")
-        XCTAssertEqual(element(app, "profile.name").label, "kim")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
         shot("players-profile")
         app.terminate()
@@ -235,7 +236,7 @@ final class PlayersSearchUITests: XCTestCase {
         type(app, "zzz")
         let none = element(app, "players.noResults")
         XCTAssertTrue(none.waitForExistence(timeout: 5))
-        XCTAssertEqual(none.label, "No players found")
+        XCTAssertEqual(none.shownText, "No players found")
         clear(app)
         XCTAssertTrue(element(app, "players.onlineHeader").waitForExistence(timeout: 3), "an empty field: the online list")
         XCTAssertFalse(none.exists)
@@ -248,12 +249,12 @@ final class PlayersSearchUITests: XCTestCase {
         type(app, "ivy")
         let me = element(app, "players.result.ivy")
         XCTAssertTrue(me.waitForExistence(timeout: 5), "my own result is a row like the others")
-        XCTAssertEqual(me.label, "ivy, you, online")
-        if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+        XCTAssertEqual(me.shownText, "ivy, you, online")
+        if app.keyboards.firstMatch.exists { Fixture.scroll(app, up: false, velocity: .slow, swiping: app) }
         reveal(app, me)
         me.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my result opens my profile")
-        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
@@ -269,7 +270,7 @@ final class PlayersSearchUITests: XCTestCase {
         reveal(app, me)
         me.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
-        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
@@ -282,8 +283,8 @@ final class PlayersSearchUITests: XCTestCase {
         type(app, "kim")
         let line = element(app, "players.unavailable")
         XCTAssertTrue(line.waitForExistence(timeout: 5))
-        XCTAssertEqual(line.label, "Search is available once you're connected.")
-        XCTAssertFalse(app.alerts.firstMatch.exists, "never an error alert")
+        XCTAssertEqual(line.shownText, "Search is available once you're connected.")
+        XCTAssertFalse(Fixture.alerts(app).firstMatch.exists, "never an error alert")
         // typing on: the line stays, never blank, never "Searching..."
         for letter in ["b", "e", "r"] {
             app.typeText(letter)
@@ -359,7 +360,7 @@ final class PlayersSearchUITests: XCTestCase {
         // the avatar: kim's profile
         tap(row, at: CGPoint(x: kim.midX, y: kim.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the avatar opens the profile")
-        XCTAssertEqual(element(app, "profile.name").label, "kim")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertFalse(element(app, "leaderboard.details.kim").exists, "the avatar tap did not expand the row")
         shot("leaderboard-avatar-profile")
         element(app, "profile.close").tap()
@@ -383,7 +384,7 @@ final class PlayersSearchUITests: XCTestCase {
         guard let mine = avatarTargets(app)["ivy"] else { return XCTFail("no avatar target for my row") }
         tap(me, at: CGPoint(x: mine.midX, y: mine.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my own avatar opens my profile")
-        XCTAssertEqual(element(app, "profile.name").label, "ivy")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         XCTAssertFalse(element(app, "leaderboard.details.ivy").exists, "the avatar tap did not expand my row")
@@ -414,7 +415,7 @@ final class PlayersSearchUITests: XCTestCase {
         // the avatar itself still opens the profile
         tap(row, at: CGPoint(x: target.midX, y: target.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the avatar opens the profile")
-        XCTAssertEqual(element(app, "profile.name").label, name)
+        XCTAssertEqual(element(app, "profile.name").shownText, name)
         app.terminate()
     }
 
@@ -423,9 +424,9 @@ final class PlayersSearchUITests: XCTestCase {
     func testTheLeaderboardRowStaysOneElement() {
         let app = openLeaderboard()
         let row = element(app, "leaderboard.row.kim")
-        XCTAssertEqual(row.label, "Rank 2, kim", "one element, as before")
+        XCTAssertEqual(row.shownText, "Rank 2, kim", "one element, as before")
         // the clear target adds no element of its own: nothing but the row is named kim
-        let named = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'kim'"))
+        let named = app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS[c] 'kim'"))
             .allElementsBoundByIndex.filter { $0.exists && $0.identifier.hasPrefix("leaderboard") }
         XCTAssertEqual(Set(named.map(\.identifier)), ["leaderboard.row.kim"])
         app.terminate()

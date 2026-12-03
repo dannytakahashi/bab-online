@@ -93,17 +93,17 @@ struct ScoreBarView: View {
 
     /// "Hand 12", with a small muted "›" while the bar opens the scorecard.
     private var handLine: Text {
-        Text("Hand \(handNumber)") + Text(gameState.hasScorecard ? " \u{203A}" : "")
+        (Text("Hand \(handNumber)") + Text(gameState.hasScorecard ? " \u{203A}" : "")).latinLines()
     }
 
     private var trumpAndHand: some View {
         VStack(spacing: 2) {
             if let trump = gameState.trump {
                 HStack(spacing: Theme.Space.s1) {
-                    Text("Trump:")
+                    Text("Trump:").latinLines()
                         .font(.caption2)
                         .foregroundColor(Theme.textDim)
-                    Text(trumpDisplay(trump))
+                    Text(trumpDisplay(trump)).latinLines()
                         .font(.footnote.weight(.semibold))
                         .foregroundColor(trumpColor(trump))
                 }
@@ -129,7 +129,7 @@ struct ScoreBarView: View {
                             .font(.caption2)
                             .foregroundColor(Theme.textSecondary)
                     }
-                    Text(Self.tricksText(gameState.teamTricks, of: gameState.bidTotals?.mine))
+                    Text(Self.tricksText(gameState.teamTricks, of: gameState.bidTotals?.mine)).latinLines()
                         .font(.caption2)
                         .foregroundColor(Theme.textSecondary)
                 }
@@ -143,10 +143,10 @@ struct ScoreBarView: View {
             VStack(spacing: 2) {
                 if let trump = gameState.trump {
                     HStack(spacing: Theme.Space.s1) {
-                        Text("Trump:")
+                        Text("Trump:").latinLines()
                             .font(.caption2)
                             .foregroundColor(Theme.textDim)
-                        Text(trumpDisplay(trump))
+                        Text(trumpDisplay(trump)).latinLines()
                             .font(.footnote.weight(.semibold))
                             .foregroundColor(trumpColor(trump))
                     }
@@ -169,7 +169,7 @@ struct ScoreBarView: View {
                             .font(.caption2)
                             .foregroundColor(Theme.textSecondary)
                     }
-                    Text(Self.tricksText(gameState.oppTricks, of: gameState.bidTotals?.theirs))
+                    Text(Self.tricksText(gameState.oppTricks, of: gameState.bidTotals?.theirs)).latinLines()
                         .font(.caption2)
                         .foregroundColor(Theme.textSecondary)
                 }
@@ -193,7 +193,7 @@ struct ScoreBarView: View {
     /// decorative: VoiceOver said "Target With Concentric Rings").
     static func bidLabel(_ bids: String) -> some View {
         Label {
-            Text(bids)
+            Text(bids).latinLines()
         } icon: {
             Image(systemName: "target")
                 .accessibilityHidden(true)
@@ -235,7 +235,7 @@ struct ScoreBarView: View {
                 levelIdentifier: side == .mine ? "scoreBar.teamMult" : "scoreBar.oppMult"
             )
         } else {
-            Text("\(score)")
+            Text("\(score)").latinLines()
                 .font(.title3.bold())
                 .foregroundColor(Theme.team(team))
                 .accessibilityIdentifier(side == .mine ? "scoreBar.teamScore" : "scoreBar.oppScore")
@@ -262,12 +262,12 @@ struct ScoreBarView: View {
             }
         }
 
-        private var levelText: Text { Text(level).font(.caption2.bold()) }
+        private var levelText: Text { Text(level).latinLines().font(.caption2.bold()) }
 
         private func line(centred: Bool) -> some View {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s1) {
                 if centred { levelText.hidden().accessibilityHidden(true) }
-                Text("\(score)")
+                Text("\(score)").latinLines()
                     .font(.title3.bold())
                     .foregroundColor(color)
                     .accessibilityIdentifier(scoreIdentifier)
@@ -313,7 +313,7 @@ struct ScoreBarView: View {
     /// VoiceOver reads the two names (`namesAccessibilityLabel`). Identifiers:
     /// `scoreBar.teamNames` / `scoreBar.oppNames`.
     private func namesLabel(_ names: SideNames?, side: Side) -> some View {
-        Text(" ")
+        Text(" ").latinLines()
             .font(.caption2)
             .frame(maxWidth: .infinity)
             .hidden()
@@ -460,7 +460,7 @@ struct ScoreBarNamesLabel: View {
 
     var body: some View {
         GeometryReader { geo in
-            Text(names.map { ScoreBarView.fittedNames($0, width: geo.size.width, measure: ScoreBarView.captionWidth(typeSize)) } ?? "")
+            Text(names.map { ScoreBarView.fittedNames($0, width: geo.size.width, measure: ScoreBarView.captionWidth(typeSize)) } ?? "").latinLines()
                 .font(.caption2)
                 .foregroundColor(Theme.textDim)
                 .lineLimit(1)
@@ -481,18 +481,18 @@ struct SoloScoreColumn: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(column.name.isEmpty ? " " : column.name)
+            Text(column.name.isEmpty ? " " : column.name).latinLines()
                 .font(.caption2.weight(column.mine ? .bold : .regular))
                 .foregroundColor(column.mine ? Theme.textPrimary : Theme.textDim)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .minimumScaleFactor(ScoreBarView.namesMinScale)
-            Text("\(column.score)")
+            Text("\(column.score)").latinLines()
                 .font(.title3.bold())
                 .foregroundColor(Theme.team(Positions.colour(column.position, seats: GybRules.seats)))
                 .lineLimit(1)
                 .accessibilityIdentifier("scoreBar.seat.\(column.position).score")
-            Text(column.line)
+            Text(column.line).latinLines()
                 .font(.caption2)
                 .foregroundColor(Theme.textSecondary)
                 .lineLimit(1)
@@ -504,6 +504,7 @@ struct SoloScoreColumn: View {
         .accessibilityIdentifier("scoreBar.seat.\(column.position)")
         #if DEBUG
         .accessibilityValue("\(column.score)")  // the fixture UI tests read the score
+        .exposesValueOnMac()
         #endif
     }
 }
