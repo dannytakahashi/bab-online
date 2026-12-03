@@ -38,6 +38,9 @@ struct BABOnlineApp: App {
         // one main window, never a second: one socket per process means one ContentView (§3.1)
         Window("BAB Online", id: "main") {
             ContentView()
+                // the menus' screen and session, New Game's choices, the window's subtitle
+                // (BABCommands); inside `inject`, whose environment objects it reads
+                .macAppCommands()
                 .inject(graph)
                 .onAppear {
                     graph.setupSocket()
@@ -51,6 +54,8 @@ struct BABOnlineApp: App {
                 .onAppear {
                     AppPresence.shared.startMacPresence()
                     AppNapGuard.shared.start(appState: graph.appState)
+                    // Cmd-= as View > Larger Table, beside the menu's Cmd-+ (App/TableSizeKeys+macOS)
+                    TableSizeKeys.install()
                     #if DEBUG
                     // agents' probes: -uiProbeDump, -uiSnapshotTo, the window's origin (Debug/MacProbes+macOS)
                     MacProbes.start(appState: graph.appState)
@@ -60,11 +65,25 @@ struct BABOnlineApp: App {
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
                 .frame(minWidth: MacWindow.minSize.width, minHeight: MacWindow.minSize.height)
         }
+        // the menus and their shortcuts (plan §3.4)
+        .commands { BABCommands() }
         .defaultSize(MacWindow.defaultSize)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         // a hosted unit-test run opens no window
         .defaultLaunchBehavior(MacAppDelegate.underXCTest ? .suppressed : .automatic)
+
+        // Cmd-, (the app menu's Settings…): Account, Sound, Voice, Table (and Advanced in Debug
+        // builds), from the same state objects as the main window (Views/Settings)
+        Settings {
+            MacSettingsView()
+                .inject(graph)
+                .environment(\.horizontalSizeClass, .regular)
+                .environment(\.verticalSizeClass, .regular)
+        }
+
+        // the Stats and Admin windows, with sidebars (App/MacAuxWindows.swift); iOS keeps sheets
+        MacAuxWindows(graph: graph)
         #endif
     }
 }

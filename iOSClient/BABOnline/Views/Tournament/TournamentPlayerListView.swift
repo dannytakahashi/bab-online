@@ -113,6 +113,7 @@ struct TournamentPlayerListView: View {
                 .accessibilityLabel(myButton.mark.label)
                 .accessibilityHint(myButton.mark.hint)
                 .accessibilityIdentifier(TournamentLobbySlot.MyMark.identifier)
+                .macTooltip(myButton.mark.hint)
             } else {
                 readyMark(player.isReady)
                     .accessibilityElement(children: .ignore)

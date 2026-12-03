@@ -70,7 +70,9 @@ final class GybUITests: XCTestCase {
         XCTAssertTrue(any(app, "lobby.mode").exists)
         XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "Waiting for player...")).count, 1, "one seat waits")
         XCTAssertTrue(app.buttons["Add Bot"].exists)
-        XCTAssertTrue(any(app, "lobby.voiceHint").shownText.contains("The first 3"), any(app, "lobby.voiceHint").shownText)
+        // the voice line only with more people than seats (owner 2026-12-02, #522): two people
+        // for three seats see none; its 3-seat words are GetYourBidTests' (VoiceCopy.lobbyHint)
+        XCTAssertFalse(any(app, "lobby.voiceHint").exists, "no voice line with fewer people than seats")
     }
 
     // MARK: - The table
