@@ -256,4 +256,22 @@ final class FamilyLobbyUITests: XCTestCase {
         keep("voice-panel-muted")
         app.terminate()
     }
+
+    /// A lobby of the host alone (owner 2026-12-02, the closed Duo): no voice line, no line
+    /// under Rotate partners, and Ready on screen without scrolling.
+    func testTheHostAloneSeesNoVoiceLineAndReady() {
+        let app = launch("game-lobby-family", extra: ["-uiMembers", "1"])
+        XCTAssertTrue(app.staticTexts["ivy"].waitForExistence(timeout: 5))
+        XCTAssertTrue(any(app, "lobby.rotatePartners").waitForExistence(timeout: 5), "the switch is there")
+        XCTAssertFalse(any(app, "lobby.voiceHint").exists, "no voice line with one member")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'least recently'")).firstMatch.exists)
+        let ready = app.buttons["Ready"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 5))
+        XCTAssertTrue(ready.isHittable, "Ready on screen")
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(ready.frame.maxY, window.maxY + 0.5, "Ready inside the window: \(ready.frame) in \(window)")
+        keep("family-lobby-host-alone")
+        app.terminate()
+    }
+
 }
