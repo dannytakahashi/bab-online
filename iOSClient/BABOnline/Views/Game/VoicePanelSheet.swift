@@ -100,7 +100,7 @@ struct VoicePanelSheet: View {
         .navigationTitle("Voice Chat")
         .inlineNavigationTitle()
         .toolbar {
-            ToolbarItem(placement: .barTrailing) {
+            ToolbarItem(placement: .sheetDone) {
                 Button("Done") { dismiss() }
             }
         }
@@ -156,7 +156,7 @@ struct VoicePanelSheet: View {
                 .foregroundColor(Theme.textSecondary)
                 .accessibilityHidden(true)
             #if os(macOS)
-            // the Mac's Slider speaks its raw number ("1.5"): SpokenSlider speaks "150%"
+            // the Mac's Slider speaks its raw number ("1.5"): SpokenSlider says "150%"
             SpokenSlider(value: volumeBinding(socketId), range: VoiceVolume.range, step: VoiceVolume.step,
                          label: "\(info.username) volume", spokenValue: VoiceVolume.percentText(info.volume),
                          identifier: "voice.volume.\(info.username)", isEnabled: !info.isUnavailable, tint: Theme.teamA)

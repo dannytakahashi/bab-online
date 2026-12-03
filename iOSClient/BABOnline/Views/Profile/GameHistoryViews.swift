@@ -29,7 +29,7 @@ struct GameHistoryListView: View {
     @ObservedObject private var history = GameHistoryState.shared
     /// Asked for once per push: coming back from a game keeps the list.
     @State private var opened = false
-    /// The list's frame, for the last row's `onListRowShown` (measured on macOS only).
+    /// The list's frame, for the Show more row's `onShownOnMac` (measured on macOS only).
     @State private var viewport: CGRect = .null
 
     var body: some View {
@@ -60,7 +60,9 @@ struct GameHistoryListView: View {
                             GameHistoryRow(row: GameHistory.listRow(game))
                         }
                         .accessibilityIdentifier("history.game.\(game.gameId)")
-                        .onListRowShown(in: viewport) {
+                        // iOS: the next page when the last row comes on screen; the Mac pages
+                        // from the Show more row instead (ListRowShown.swift)
+                        .onAppearExceptOnMac {
                             if game.gameId == history.games.last?.gameId { history.requestMore(retry: false) }
                         }
                     }
@@ -99,6 +101,8 @@ struct GameHistoryListView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Theme.surface)
                 .accessibilityIdentifier("history.showMore")
+                // the Mac: the next page once this row (just after the last game) is in sight
+                .onShownOnMac(in: viewport) { history.requestMore(retry: false) }
         }
     }
 }

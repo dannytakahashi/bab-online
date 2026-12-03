@@ -10,6 +10,8 @@ extension ToolbarItemPlacement {
     static var barLeading: ToolbarItemPlacement { .topBarLeading }
     /// The bar's trailing edge (iOS: `.topBarTrailing`).
     static var barTrailing: ToolbarItemPlacement { .topBarTrailing }
+    /// A sheet's Done (iOS: the bar's trailing edge, `.topBarTrailing`, as `barTrailing`).
+    static var sheetDone: ToolbarItemPlacement { .topBarTrailing }
 }
 
 extension SearchFieldPlacement {

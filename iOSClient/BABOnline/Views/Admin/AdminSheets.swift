@@ -18,7 +18,7 @@ struct AdminTypedConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            AdminSheetForm {
                 Section {
                     Text(spec.title)
                         .font(.headline)
@@ -65,7 +65,6 @@ struct AdminTypedConfirmSheet: View {
                 }
                 .listRowBackground(Theme.surface)
             }
-            .adminListStyle()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Confirm")
             .inlineNavigationTitle()
@@ -117,7 +116,7 @@ struct AdminRenameSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            AdminSheetForm {
                 Section {
                     ForEach(AdminCopy.renameLines(oldName), id: \.self) { AdminBullet(text: $0) }
                 }
@@ -165,7 +164,6 @@ struct AdminRenameSheet: View {
                 }
                 .listRowBackground(Theme.surface)
             }
-            .adminListStyle()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Rename \(oldName)")
             .inlineNavigationTitle()

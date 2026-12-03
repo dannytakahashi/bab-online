@@ -34,14 +34,26 @@ struct PlayersSheet: View {
                     .map { "\($0.username):\($0.pictureKey ?? "-")" }.joined(separator: ","))
             }
             #endif
+            #if os(macOS)
+            // the Mac: an AppKit search field over the list whose one clickable button is its
+            // clear button (MacSearchField+macOS.swift); `.searchable` puts the system field in
+            // the sheet's title row with the magnifying glass as its first button
+            .safeAreaInset(edge: .top, spacing: 0) {
+                MacSearchField(text: text, prompt: Self.prompt, identifier: "players.search") { search.submit() }
+                    .padding(.horizontal, Theme.Space.s3)
+                    .padding(.vertical, Theme.Space.s2)
+                    .background(Theme.background)
+            }
+            #else
             .searchable(text: text, placement: .barDrawer, prompt: Self.prompt)
             .autocorrectionDisabled()
             .noAutocapitalization()
             .onSubmit(of: .search) { search.submit() }
+            #endif
             .navigationTitle("Players")
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .barTrailing) {
+                ToolbarItem(placement: .sheetDone) {
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("players.done")
                 }

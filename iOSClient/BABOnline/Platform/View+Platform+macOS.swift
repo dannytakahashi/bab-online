@@ -10,6 +10,10 @@ extension ToolbarItemPlacement {
     static var barLeading: ToolbarItemPlacement { .navigation }
     /// The bar's trailing edge (macOS: `.primaryAction`).
     static var barTrailing: ToolbarItemPlacement { .primaryAction }
+    /// A sheet's Done (macOS: `.confirmationAction`, the sheet's default button at its foot). A
+    /// Mac sheet has no toolbar for `.primaryAction`: the Players sheet's and the voice panel's
+    /// Done were in no element and could not be clicked (seen 2026-12-02 in the tart guest).
+    static var sheetDone: ToolbarItemPlacement { .confirmationAction }
 }
 
 extension SearchFieldPlacement {

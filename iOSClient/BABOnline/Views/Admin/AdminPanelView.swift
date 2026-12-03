@@ -229,3 +229,30 @@ extension View {
             .background(Theme.background)
     }
 }
+
+/// The typed-confirm and rename sheets' form. iOS: a List in the admin style, exactly as before.
+/// macOS: a scrolling stack of the same sections. In a List there (an AppKit table) a click on a
+/// field no longer started editing once the table had taken the keyboard focus, which it does
+/// as soon as a row is reloaded under a field being edited (the refusal line coming in) or one
+/// of its buttons is clicked: after "That name is taken." neither name field could be typed
+/// into again (`AdminPanelUITests.testRenameTakesTheNameTwice`, every run in the tart guest,
+/// 2026-12-02; the List kept failing with the buttons moved out of it, `.focusable(false)` on
+/// it, or the focus binding on the text field itself or left out). Section headers and
+/// footers show as plain text above and below their rows there.
+struct AdminSheetForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(macOS)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.s4) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.Space.s4)
+        }
+        .background(Theme.background)
+        #else
+        List { content }
+            .adminListStyle()
+        #endif
+    }
+}

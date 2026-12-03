@@ -2,18 +2,21 @@
 import AppKit
 import SwiftUI
 
-/// The voice panel's per-player volume slider on the Mac, whose accessibility value is the words
-/// it shows ("150%"). A SwiftUI `Slider` on macOS is an AppKit slider whose value for
-/// accessibility is the raw number, and `.accessibilityValue` does not reach it: VoiceOver and
-/// XCUITest read "1.5" for 150% (seen 2026-12-02 in the tart guest, macOS 27.2;
-/// `LobbyParityUITests.testEachPlayerHasAVolumeSlider` read no string at all). iOS keeps its
-/// `Slider` with `.accessibilityValue` (VoicePanelSheet).
+/// The voice panel's per-player volume slider on the Mac, which VoiceOver reads as the words it
+/// shows ("150%"). A SwiftUI `Slider` on macOS is an AppKit slider whose accessibility value is
+/// the raw number, and `.accessibilityValue` does not reach it: XCUITest read "1.5" for 150%
+/// (seen 2026-12-02 in the tart guest, macOS 27.2). The value stays the number, as every AppKit
+/// slider's (XCUITest's `adjust(toNormalizedSliderPosition:)` and `normalizedSliderPosition`
+/// read an NSSlider only through a numeric value: a string value sends them down the UIKit
+/// slider path, which an AppKit slider cannot answer, `kAXErrorParameterizedAttributeUnsupported`,
+/// seen in the tart guest), and its value description, what VoiceOver speaks, is "150%". iOS
+/// keeps its `Slider` with `.accessibilityValue` (VoicePanelSheet).
 struct SpokenSlider: NSViewRepresentable {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
     let label: String
-    /// The accessibility value, e.g. "150%".
+    /// The accessibility value description, e.g. "150%".
     let spokenValue: String
     let identifier: String
     var isEnabled = true
@@ -71,11 +74,10 @@ struct SpokenSlider: NSViewRepresentable {
     }
 }
 
-/// An NSSlider whose accessibility value is `spokenValue` (its value description too).
+/// An NSSlider whose accessibility value description (what VoiceOver speaks) is `spokenValue`.
 final class SpokenValueSlider: NSSlider {
     var spokenValue = ""
 
-    override func accessibilityValue() -> Any? { spokenValue }
     override func accessibilityValueDescription() -> String? { spokenValue }
 }
 #endif

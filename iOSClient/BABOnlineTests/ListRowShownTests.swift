@@ -2,8 +2,8 @@ import XCTest
 import SwiftUI
 @testable import BAB_Online
 
-/// `ListRowShown` / `onListRowShown` (Views/Components/ListRowShown.swift): the game history's
-/// next page when its last row is on screen. The rule on both platforms; on the Mac, a real List
+/// `ListRowShown` / `onShownOnMac` (Views/Components/ListRowShown.swift): the game history's
+/// next page when the end of its list is on screen. The rule on both platforms; on the Mac, a real List
 /// in an off-screen window, whose rows past its bottom edge are laid out (and `onAppear`) early.
 @MainActor
 final class ListRowShownTests: XCTestCase {
@@ -37,7 +37,7 @@ final class ListRowShownTests: XCTestCase {
                 ForEach(0..<count, id: \.self) { i in
                     Text("row \(i)").frame(height: 60)
                         .onAppear { log.appeared.insert(i) }
-                        .onListRowShown(in: viewport) { log.shown.append(i) }
+                        .onShownOnMac(in: viewport) { log.shown.append(i) }
                 }
             }
             .listViewport($viewport)
@@ -49,7 +49,7 @@ final class ListRowShownTests: XCTestCase {
     }
 
     /// The Mac's List runs `onAppear` for rows well past its bottom edge (the bug: the game
-    /// history's last row "appeared" at once and paged); `onListRowShown` runs only for the rows
+    /// history's last row "appeared" at once and paged); `onShownOnMac` runs only for the rows
     /// in sight, and for the last row once it is scrolled to.
     func testOnTheMacOnlyTheRowsInSightAndTheLastOnceScrolledTo() throws {
         let log = Log()
@@ -84,8 +84,9 @@ final class ListRowShownTests: XCTestCase {
         XCTAssertEqual(log.shown.filter { $0 == 39 }.count, 1, "once while it stays in sight")
     }
 
-    /// SpokenSlider (the voice panel's volume on the Mac): steps of 5% inside 0...200%, and its
-    /// accessibility value is the shown words, never the raw number.
+    /// SpokenSlider (the voice panel's volume on the Mac): steps of 5% inside 0...200%, VoiceOver
+    /// speaks the shown words (the value description), and the value stays the number (what
+    /// XCUITest's slider calls read on an AppKit slider).
     func testTheVoiceVolumeSliderSpeaksItsPercent() {
         XCTAssertEqual(SpokenSlider.stepped(1.02, range: VoiceVolume.range, step: VoiceVolume.step), 1.0, accuracy: 1e-9)
         XCTAssertEqual(SpokenSlider.stepped(1.03, range: VoiceVolume.range, step: VoiceVolume.step), 1.05, accuracy: 1e-9)
@@ -94,8 +95,11 @@ final class ListRowShownTests: XCTestCase {
         XCTAssertEqual(SpokenSlider.stepped(.nan, range: VoiceVolume.range, step: VoiceVolume.step), 0)
         let slider = SpokenValueSlider(value: 1.5, minValue: 0, maxValue: 2, target: nil, action: nil)
         slider.spokenValue = VoiceVolume.percentText(1.5)
-        XCTAssertEqual(slider.accessibilityValue() as? String, "150%")
         XCTAssertEqual(slider.accessibilityValueDescription(), "150%")
+        // the value is the slider's number (an NSSlider answers it through its cell): never the words
+        let value = slider.accessibilityValue() ?? slider.cell?.accessibilityValue()
+        XCTAssertEqual((value as? NSNumber)?.doubleValue, 1.5, "\(String(describing: value))")
+        XCTAssertNil(value as? String)
     }
     #endif
 }
