@@ -26,8 +26,13 @@ final class LobbyPlayersPopoverTests: XCTestCase {
     func testTheListFitsEveryMemberInItsColumn() {
         let three = size(lobby(["kim", "hal", "\u{1F916} Bot"]))
         let eight = size(lobby(["ann", "bob", "cat", "dan", "eve", "fay", "gus", "a-twenty-char-name-x"]))
+        // the column is a fixed width (so these hold by construction); a name too long for it
+        // stays on one line: eight rows with one 40-letter name are as tall as eight short ones
+        let eightShort = size(lobby(["ann", "bob", "cat", "dan", "eve", "fay", "gus", "hal"]))
+        let eightLong = size(lobby(["ann", "bob", "cat", "dan", "eve", "fay", "gus", String(repeating: "w", count: 40)]))
+        XCTAssertEqual(eightLong.height, eightShort.height, accuracy: 0.5, "a long name truncates to one line")
         XCTAssertEqual(three.width, LobbyPlayersPopover.listWidth, accuracy: 0.5)
-        XCTAssertEqual(eight.width, LobbyPlayersPopover.listWidth, accuracy: 0.5, "a long name truncates, the column holds")
+        XCTAssertEqual(eight.width, LobbyPlayersPopover.listWidth, accuracy: 0.5, "the column's fixed width")
         XCTAssertGreaterThan(eight.height, three.height + 4 * 30, "one row per member, no scrolling")
         XCTAssertLessThan(eight.height, MacProfilePopover.size.height, "8 members fit under the profile's height")
     }

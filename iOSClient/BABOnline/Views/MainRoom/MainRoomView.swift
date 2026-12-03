@@ -193,7 +193,7 @@ private struct MainRoomScreen: View {
                     Label("Account settings", systemImage: "gearshape.fill")
                 }
                 .accessibilityIdentifier("mainRoom.settings")
-                .macTooltip("Account settings (\u{2318},)")
+                .macTooltip("Account settings")
             }
             // the chat toggle last, in its own group
             ToolbarSpacer(.fixed, placement: .primaryAction)

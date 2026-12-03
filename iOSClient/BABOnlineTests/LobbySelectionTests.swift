@@ -152,6 +152,18 @@ final class LobbySelectionTests: XCTestCase {
         assertNamesOnly(m)
     }
 
+    /// A bot partner's heading is read without its emoji, as its row is ("Bot 2").
+    func testABotPartnersHeadingIsSpokenWithoutTheEmoji() throws {
+        let game = try lobby(["gameId": "g2", "inProgress": true, "currentHand": 3,
+                              "score": ["team1": 120, "team2": 40],
+                              "players": [["position": 1, "username": "\u{1F916} Bot 2"], ["position": 2, "username": "vic"],
+                                          ["position": 3, "username": "wes"], ["position": 4, "username": "xan"]]])
+        let m = try XCTUnwrap(LobbyMembers.of(game, inProgress: true, me: nil))
+        XCTAssertEqual(m.groups.map(\.spokenHeading), ["Bot 2 and wes, 120", "vic and xan, 40"])
+        XCTAssertEqual(m.groups[0].members[0].spokenLabel, "Bot 2")
+        XCTAssertFalse(m.groups.compactMap(\.spokenHeading).joined().contains("\u{1F916}"))
+    }
+
     func testTheFixturesGamesShowTheirPartnersByName() throws {
         // what the main-room-cards fixture seeds (LobbyParityUITests.testTheMacCardMenuViewsPlayers)
         let g1 = Lobby(id: "g1", name: "uma & wes vs vic & xan",

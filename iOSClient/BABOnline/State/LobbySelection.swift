@@ -113,13 +113,19 @@ struct LobbyMembers: Equatable {
         /// A row that opens a profile (a person's, mine included).
         var hasProfile: Bool { !isBot }
 
+        /// The name VoiceOver reads: a bot's without the 🤖 ("Bot 2", "Mary"), a person's as is.
+        var spokenName: String {
+            guard isBot else { return username }
+            let name = username.replacingOccurrences(of: "\u{1F916}", with: "").trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? "Bot" : name
+        }
+
         /// VoiceOver: "kim, you", "ann, 26 points", "Bot 2", "Mary, bot" (no emoji read out).
         var spokenLabel: String {
             var parts: [String]
             if isBot {
-                let name = username.replacingOccurrences(of: "\u{1F916}", with: "").trimmingCharacters(in: .whitespaces)
-                parts = [name.isEmpty ? "Bot" : name]
-                if !name.lowercased().hasPrefix("bot") { parts.append("bot") }
+                parts = [spokenName]
+                if !spokenName.lowercased().hasPrefix("bot") { parts.append("bot") }
             } else {
                 parts = [username]
                 if isMe { parts.append("you") }
@@ -145,10 +151,11 @@ struct LobbyMembers: Equatable {
         let tint: Tint?
         let members: [Member]
 
-        /// VoiceOver for the heading: "uma and wes, 120" (the card's spoken words).
+        /// VoiceOver for the heading: "uma and wes, 120" (the card's spoken words; a bot partner
+        /// by its spoken name, "Bot 2 and wes, 120").
         var spokenHeading: String? {
             guard heading != nil else { return nil }
-            let names = members.map(\.username).joined(separator: " and ")
+            let names = members.map(\.spokenName).joined(separator: " and ")
             return score.map { "\(names), \($0)" } ?? names
         }
     }
