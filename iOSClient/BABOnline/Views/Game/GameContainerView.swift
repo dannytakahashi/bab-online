@@ -319,6 +319,10 @@ private struct GameScreen: View {
                             Separator(vertical: true)
                         }
                         GameLogPanel(style: .docked)
+                            // a named container (every row, the field and the buttons stay
+                            // reachable): the UI tests tell the docked log's rows from the table's
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("gameLog.docked")
                             .frame(width: dockWidth(mode))
                             // only up and down: the side insets are the Duo's vertical bar (the
                             // status column and the Leave / Log items), which shows the felt

@@ -3,6 +3,10 @@ import XCTest
 /// Every table element VoiceOver can reach has a frame on screen (2026-11-22: chat bubbles and bid
 /// bubbles were plain SKNode containers, whose VoiceOver frame is empty, so the focus was a point),
 /// and a bubble is ONE element reading its whole line (its SKLabelNode's text was listed too).
+/// Where the game log is docked beside the table (the open iPhone Duo: GameContainerView's `.side`
+/// and `.book` docks, "gameLog.docked"), its rows legitimately repeat each chat line as their own
+/// text ("P3:" then "hmm", as ShoulderViewUITests notes): the one-element and stray-text counts
+/// are about the bubble's own nodes, so they leave out what lies in the docked log.
 final class TableAccessibilityFramesUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require(.table)
@@ -24,8 +28,12 @@ final class TableAccessibilityFramesUITests: XCTestCase {
         for (label, f) in all where f.width < 1 || f.height < 1 {
             XCTFail("\(fixture): \"\(label)\" has an empty frame \(f)")
         }
+        // only the table's elements from here: not the docked log's rows (2026-12-02, open Duo)
+        let dock = app.descendants(matching: .any)["gameLog.docked"]
+        let logFrame = dock.exists ? dock.frame : .null
+        let table = all.filter { logFrame.isNull || !logFrame.intersects($0.frame) }
         for line in bubbles + bids {
-            let hits = all.filter { $0.label == line }
+            let hits = table.filter { $0.label == line }
             XCTAssertEqual(hits.count, 1, "\(fixture): one element reads \"\(line)\": \(hits)")
             if let f = hits.first?.frame {
                 XCTAssertTrue(window.contains(f), "\(fixture): \"\(line)\" on screen \(f)")
@@ -35,7 +43,7 @@ final class TableAccessibilityFramesUITests: XCTestCase {
         // the bubble's drawn text is not listed apart from it
         for line in bubbles {
             let words = line.split(separator: " ").prefix(2).joined(separator: " ")
-            let partial = all.filter { $0.label != line && $0.label.hasPrefix(words) && !$0.label.contains(": ") }
+            let partial = table.filter { $0.label != line && $0.label.hasPrefix(words) && !$0.label.contains(": ") }
             XCTAssertTrue(partial.isEmpty, "\(fixture): stray text for \"\(line)\": \(partial)")
         }
         app.terminate()

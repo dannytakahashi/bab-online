@@ -747,7 +747,12 @@ failures arrive as `error` and/or `serverError`.
   button are SwiftUI (`GameContainerView.seatRow`; in `.row` / `.compact` an
   HStack, the button following HSI's slot, `SeatRowHSISlot`, fixed at 74 pt
   wide so the button never moves between "HSI 96.2" and "HSI 119.2", nor
-  with no HSI). The "Your tricks" VoiceOver element is over the box.
+  with no HSI). The "Your tricks" VoiceOver element is over the box. On the
+  Duo with its vertical bar my mic is the bar's item and the button's slot
+  stays empty, so the row's bottom is that slot's bottom (in `.row`, pips and
+  HSI sit about 12 pt above it); `SeatRowUITests` measures the gap to my hand
+  from there, and "on the right" against the table pane, which ends where
+  the docked log (`gameLog.docked`) starts.
   The row hides on my bid turn (the panel covers its spot) and the voice
   button with it, as before; a spectator has no row (their table is
   unchanged, pinned by `SeatRowTests.testSpectatorTableUnchanged`).
