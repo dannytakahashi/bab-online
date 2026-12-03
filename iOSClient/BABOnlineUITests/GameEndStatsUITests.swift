@@ -167,6 +167,15 @@ final class GameEndStatsUITests: XCTestCase {
             // back up to the Summary | Scorecard control, then the scorecard's way to the button
             let scorecard = app.descendants(matching: .any)["gameEnd.tabs"].buttons["Scorecard"]
             XCTAssertTrue(reveal(app, scorecard, up: false), "Summary | Scorecard reachable at \(tag)")
+            // Hittable is not enough: a swipe can stop with the control half above the results' top
+            // (the open Duo at AX5, 7.7 pt above it: build 66's release run), and a tap on its visible
+            // edge leaves Summary selected. Short drags down until all of it is inside.
+            let tabs = app.descendants(matching: .any)["gameEnd.tabs"]
+            for _ in 0..<8 where tabs.frame.minY < scroller(app).frame.minY + 1 {
+                let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                Fixture.dragScroll(Fixture.scrollView(app, holding: tabs), from: start, to: start.withOffset(CGVector(dx: 0, dy: 120)))
+            }
+            XCTAssertGreaterThanOrEqual(tabs.frame.minY, scroller(app).frame.minY - 1, "Summary | Scorecard wholly in sight at \(tag)")
             scorecard.tap()
             XCTAssertTrue(app.descendants(matching: .any)["scorecard.row.13"].waitForExistence(timeout: 3), "\(tag): the scorecard shows")
             XCTAssertTrue(reveal(app, button), "Return to Lobby reachable from the scorecard at \(tag)")
