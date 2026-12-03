@@ -34,6 +34,13 @@ struct TableChrome: Equatable {
     /// reads it (a banner taller than `TableLayout.zoomBannerReserve` steps the zoom down while
     /// it shows); the solve never does.
     var banner: CGFloat = 0
+    /// My seat's row reserves the 44 pt voice button's slot (TableLayout+SeatRow.swift). False
+    /// only where my mic goes to the iPhone Duo's vertical bar in this pose (owner 2026-12-02:
+    /// `MicSpot.barHoldsMic`, the bar showing the table's controls below the accessibility text
+    /// sizes), so the row hugs my hand at `seatRowGap` instead of sitting ~20 pt up beside an
+    /// empty slot. Decided from the pose, never from whether voice is running, so the row never
+    /// moves when voice connects or stops.
+    var seatRowVoice: Bool = true
 
     /// Every length times `k` (the pane's chrome in a zoomed table's scene units: k = 1 / zoom).
     func scaled(by k: CGFloat) -> TableChrome {
@@ -43,7 +50,8 @@ struct TableChrome: Equatable {
                            topBar: topBar * k, cornerButton: CGSize(width: cornerButton.width * k, height: cornerButton.height * k),
                            tutorialButton: CGSize(width: tutorialButton.width * k, height: tutorialButton.height * k),
                            cornerTrailingExtra: CGSize(width: cornerTrailingExtra.width * k, height: cornerTrailingExtra.height * k),
-                           bottomBar: bottomBar * k, fold: fold.map(r), occlusions: occlusions.map(r), banner: banner * k)
+                           bottomBar: bottomBar * k, fold: fold.map(r), occlusions: occlusions.map(r), banner: banner * k,
+                           seatRowVoice: seatRowVoice)
     }
 }
 
@@ -842,6 +850,7 @@ struct LayoutKey: Hashable {
     let w: CGFloat, h: CGFloat
     let insets: [CGFloat], topBar: CGFloat, corner: [CGFloat], bottomBar: CGFloat, banner: CGFloat
     let fold: [CGFloat]?, occlusions: [[CGFloat]]
+    let seatRowVoice: Bool
 
     init(size: CGSize, chrome c: TableChrome) {
         func r(_ r: CGRect) -> [CGFloat] { [r.minX, r.minY, r.width, r.height] }
@@ -850,6 +859,7 @@ struct LayoutKey: Hashable {
         topBar = c.topBar; corner = [c.cornerButton.width, c.cornerButton.height, c.cornerTrailingExtra.width, c.cornerTrailingExtra.height,
                   c.tutorialButton.width, c.tutorialButton.height]; bottomBar = c.bottomBar; banner = c.banner
         fold = c.fold.map(r); occlusions = c.occlusions.map(r)
+        seatRowVoice = c.seatRowVoice
     }
 }
 

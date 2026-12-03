@@ -23,6 +23,13 @@ import CoreGraphics
 ///
 /// Every slot is reserved at its largest (13 pips, "HSI 999.9" at its Dynamic Type
 /// cap, the 44 pt button), so nothing moves when the pips appear or HSI changes.
+/// Where my mic is a vertical bar item (the iPhone Duo closed, open in landscape, book
+/// pose, below the accessibility text sizes: `TableChrome.seatRowVoice` false; owner
+/// 2026-12-02) the row reserves no voice slot: each form drops the button and its
+/// spacing (`.row` 136 x 20, the others 74 x 44: pips over HSI), so pips and HSI sit
+/// `seatRowGap` above my lifted hand as on every other device. `voice` is then an empty
+/// rect at HSI's trailing edge (`SeatRow.hasVoice` false): it has no area, so it is never
+/// a keep-out, and a union with it is HSI's slot.
 /// My pips are a SpriteKit node (GameSKScene.myPipsNode at `myPipsCenter`), HSI and
 /// voice SwiftUI (GameContainerView.seatRow at `hsi` / `voice`; in `.row` and
 /// `.compact` the button follows HSI's fixed-width slot, SeatRowHSISlot).
@@ -36,13 +43,15 @@ extension TableLayout {
         let pips: CGRect
         /// HSI's slot (the badge is leading-aligned in it, vertically centred).
         let hsi: CGRect
-        /// The voice button.
+        /// The voice button (an empty rect at HSI's trailing edge when the row has no voice slot).
         let voice: CGRect
         /// The content fit with 8 pt to spare (false only in a degraded layout).
         let fits: Bool
 
         /// HSI and the voice button side by side (one HStack in SwiftUI).
         var voiceFollowsHSI: Bool { mode == .row || mode == .compact }
+        /// The row reserves the voice button's slot (false: my mic is in the Duo's vertical bar).
+        var hasVoice: Bool { voice.width > 0 }
     }
 
     /// The clear gap around my seat's row.
@@ -56,9 +65,17 @@ extension TableLayout {
     /// The voice button (Theme.hitTarget).
     static let voiceButtonSize: CGFloat = 44
 
-    /// The row's size in each form.
-    static func seatRowSize(_ mode: SeatRow.Mode) -> CGSize {
+    /// The row's size in each form, with the voice button's slot or without it (`voice` false:
+    /// my mic is in the Duo's vertical bar; pips and HSI only, so every form but `.row` is pips
+    /// over HSI).
+    static func seatRowSize(_ mode: SeatRow.Mode, voice: Bool = true) -> CGSize {
         let p = myPipsSize, h = hsiSize, v = voiceButtonSize, s = seatRowSpacing, c = seatRowColumnSpacing
+        guard voice else {
+            switch mode {
+            case .row: return CGSize(width: p.width + s + h.width, height: max(p.height, h.height))
+            case .compact, .narrow, .stacked: return CGSize(width: max(p.width, h.width), height: p.height + c + h.height)
+            }
+        }
         switch mode {
         case .row: return CGSize(width: p.width + s + h.width + s + v, height: max(p.height, h.height, v))
         case .compact: return CGSize(width: max(p.width, h.width) + c + v, height: max(p.height + c + h.height, v))
@@ -99,6 +116,7 @@ extension TableLayout {
 
     func computeSeatRow() -> SeatRow {
         let G = Self.seatRowGap
+        let voice = chrome.seatRowVoice
         let x0 = trickRect(.bottom).maxX + G
         // just above my lifted hand; in a tabletop pose that is below the fold, with the hand
         // (the bid panel's half), else above the fold beside the trick cluster
@@ -106,20 +124,38 @@ extension TableLayout {
         if let f = seatRowFold, f.width > f.height { floors.append(max(liftTop, f.maxY) + G) }
         for floor in floors {
             for mode in SeatRow.Mode.allCases {
-                let s = Self.seatRowSize(mode)
+                let s = Self.seatRowSize(mode, voice: voice)
                 let r = CGRect(x: x0, y: floor, width: s.width, height: s.height)
-                if seatRowIsClear(r) { return Self.seatRow(mode, r, fits: true) }
+                if seatRowIsClear(r) { return Self.seatRow(mode, r, fits: true, voice: voice) }
             }
         }
-        let s = Self.seatRowSize(.compact)
-        return Self.seatRow(.compact, CGRect(x: x0, y: floors[floors.count - 1], width: s.width, height: s.height), fits: false)
+        let s = Self.seatRowSize(.compact, voice: voice)
+        return Self.seatRow(.compact, CGRect(x: x0, y: floors[floors.count - 1], width: s.width, height: s.height), fits: false, voice: voice)
     }
 
-    /// The row's parts inside `content` (scene coordinates, y up: the hand is below).
-    static func seatRow(_ mode: SeatRow.Mode, _ content: CGRect, fits: Bool) -> SeatRow {
+    /// The row's parts inside `content` (scene coordinates, y up: the hand is below), with the
+    /// voice button's slot or without it (`voice` false: `seatRowSize(_:voice:)`).
+    static func seatRow(_ mode: SeatRow.Mode, _ content: CGRect, fits: Bool, voice: Bool = true) -> SeatRow {
         let p = myPipsSize, h = hsiSize, v = voiceButtonSize, s = seatRowSpacing, c = seatRowColumnSpacing
         let x = content.minX, y = content.minY
         func r(_ x: CGFloat, _ y: CGFloat, _ size: CGSize) -> CGRect { CGRect(origin: CGPoint(x: x, y: y), size: size) }
+        guard voice else {
+            // no voice slot: the empty `voice` sits at HSI's trailing edge, on its line
+            func row(pips: CGRect, hsi: CGRect) -> SeatRow {
+                SeatRow(mode: mode, content: content, pips: pips, hsi: hsi, voice: r(hsi.maxX, hsi.midY, .zero), fits: fits)
+            }
+            switch mode {
+            case .row:
+                let mid = content.midY
+                return row(pips: r(x, mid - p.height / 2, p), hsi: r(x + p.width + s, mid - h.height / 2, h))
+            case .narrow:
+                // my pips along the bottom, HSI above them (the button's place beside the pips gone)
+                return row(pips: r(x, y, p), hsi: r(x, y + p.height + c, h))
+            case .compact, .stacked:
+                // HSI along the bottom, my pips above it
+                return row(pips: r(x, y + h.height + c, p), hsi: r(x, y, h))
+            }
+        }
         let vs = CGSize(width: v, height: v)
         switch mode {
         case .row:
