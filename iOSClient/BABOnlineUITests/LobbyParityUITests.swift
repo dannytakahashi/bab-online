@@ -309,6 +309,23 @@ final class LobbyParityUITests: XCTestCase {
 
     // MARK: - Voice panel volume
 
+    /// Brings `slider` into reach in the voice panel: everyone joins muted, so the muted note sits
+    /// under my row and pushes the other rows below a medium sheet (the iPad, and the open Duo
+    /// since the panel's two heights, PR 527). Swipe on the note (never on a slider), then wait
+    /// up to 2 s for the slider before swiping again: the first swipe grows the sheet to full
+    /// height, and checking at once could read the slider before the sheet settled (the open
+    /// BAB 3 Duo, 2026-12-03: "kim's slider can be reached" failed in 1 of 2 runs on main and in
+    /// PR 528's merged run).
+    private func reachSlider(_ app: XCUIApplication, _ slider: XCUIElement) {
+        let note = app.staticTexts["voice.panel.note"]
+        let hittable = NSPredicate(format: "isHittable == true")
+        for _ in 0..<4 {
+            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: slider)], timeout: 2) == .completed { return }
+            guard note.exists, note.isHittable else { return }
+            note.swipeUp()
+        }
+    }
+
     func testEachPlayerHasAVolumeSlider() {
         let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES"])
         let kim = app.sliders["voice.volume.kim"]
@@ -323,10 +340,7 @@ final class LobbyParityUITests: XCTestCase {
         // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider;
         // the exact ends of the range are LobbyParityTests')
         func percent() -> Int { Int((kim.value as? String ?? "").dropLast()) ?? -1 }
-        // everyone joins muted, so the muted note sits under my row and pushes kim's row below
-        // the iPad's medium sheet: scroll the list (on the note, never on a slider) until it shows
-        let note = app.staticTexts["voice.panel.note"]
-        for _ in 0..<3 where !kim.isHittable && note.exists { note.swipeUp() }
+        reachSlider(app, kim)
         XCTAssertTrue(kim.isHittable, "kim's slider can be reached")
         kim.adjust(toNormalizedSliderPosition: 0)
         XCTAssertTrue((0...5).contains(percent()), "\(percent())%")
@@ -348,8 +362,7 @@ extension LobbyParityUITests {
         let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES"])
         let kim = app.sliders["voice.volume.kim"]
         XCTAssertTrue(kim.waitForExistence(timeout: 8))
-        let note = app.staticTexts["voice.panel.note"]
-        for _ in 0..<3 where !kim.isHittable && note.exists { note.swipeUp() }
+        reachSlider(app, kim)
         XCTAssertTrue(kim.isHittable)
         XCTAssertEqual(kim.value as? String, "100%")
         let thumb = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
