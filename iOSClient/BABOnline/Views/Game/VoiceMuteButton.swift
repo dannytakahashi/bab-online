@@ -53,6 +53,7 @@ struct VoiceMuteButton: View {
         // listen-only: the tap still tries the mic (VoiceOver says so; the web's button reads
         // "Tap to talk (no mic access yet)")
         .accessibilityHint(listenOnly ? "\(VoiceCopy.noMicHint) \(VoiceCopy.panelHint)" : VoiceCopy.panelHint)
+        .macTooltip("\(label). Press and hold for the voice panel.")
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .onChanged { _ in longPressFired = false }

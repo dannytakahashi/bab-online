@@ -10,12 +10,18 @@ struct OwnProfileSections: View {
     @Binding var pickedPhoto: PhotosPickerItem?
     @Binding var showsAvatarPicker: Bool
     let signOut: () -> Void
+    /// Why Sign Out is off (the Mac's Settings window away from the main room), nil when it works.
+    var signOutBlocked: String? = nil
 
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var profileState: ProfileState
     @EnvironmentObject var leaderboardState: LeaderboardState
     @EnvironmentObject var recordsState: RecordsState
     @EnvironmentObject var socketService: SocketService
+    #if os(macOS)
+    /// Upload Photo's file panel (OwnProfileHost presents it: a List row may be torn down).
+    @Environment(\.importOwnPicture) private var importOwnPicture
+    #endif
 
     /// One choice for the Stats sheet and both profiles, saved on disk (StatsScope).
     private var scope: Binding<StatsScope> {
@@ -65,7 +71,15 @@ struct OwnProfileSections: View {
 
             Button(action: signOut) {
                 Text("Sign Out")
-                    .foregroundColor(Theme.primary)
+                    .foregroundColor(signOutBlocked == nil ? Theme.primary : Theme.textSecondary)
+            }
+            .disabled(signOutBlocked != nil)
+            .accessibilityIdentifier("account.signOut")
+            if let signOutBlocked {
+                Text(signOutBlocked)
+                    .font(.caption)
+                    .foregroundColor(Theme.textSecondary)
+                    .accessibilityIdentifier("account.signOutBlocked")
             }
         }
         .listRowBackground(Theme.surface)
@@ -117,6 +131,10 @@ struct OwnProfileSections: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("Your profile picture is what other players see")
         .accessibilityIdentifier("profile.hero")
+        #if os(macOS)
+        // an image dropped on the hero is uploaded as Upload Photo's (OwnPictureImport+macOS)
+        .modifier(OwnPictureDrop(enabled: canChangePicture))
+        #endif
     }
 
     /// A picture change needs the connection (fixture mode has none and answers by itself).
@@ -141,10 +159,22 @@ struct OwnProfileSections: View {
                 .disabled(disabled)
                 .accessibilityIdentifier("profile.uploadPhoto")
         } else {
-            PhotosPicker(selection: $pickedPhoto, matching: .images) { label }
-                .disabled(disabled)
-                .accessibilityIdentifier("profile.uploadPhoto")
+            picker(label, disabled: disabled)
         }
+        #else
+        picker(label, disabled: disabled)
+        #endif
+    }
+
+    /// The system's picker: the photo library on iOS, a file panel on the Mac (an image file,
+    /// `.fileImporter`; images also drop on the hero).
+    @ViewBuilder
+    private func picker(_ label: some View, disabled: Bool) -> some View {
+        #if os(macOS)
+        Button { importOwnPicture?.open() } label: { label }
+            .disabled(disabled)
+            .help("Choose an image file, or drop one on your picture")
+            .accessibilityIdentifier("profile.uploadPhoto")
         #else
         PhotosPicker(selection: $pickedPhoto, matching: .images) { label }
             .disabled(disabled)
@@ -179,19 +209,29 @@ struct OwnProfileHost: ViewModifier {
                 guard let item else { return }
                 pickedPhoto = nil
                 Task { @MainActor in
-                    guard let data = try? await item.loadTransferable(type: Data.self) else {
-                        profileState.uploadFailed()
-                        return
-                    }
-                    // decode, crop and encode off the main thread (a large photo takes a moment)
-                    let made = await Task.detached(priority: .userInitiated) { ProfilePicture.upload(from: data) }.value
-                    profileState.upload(prepared: made)
+                    await Self.upload(try? await item.loadTransferable(type: Data.self), to: profileState)
                 }
             }
             .sheet(isPresented: $showsAvatarPicker) {
                 AvatarPickerView(current: isMine && profileState.ownAvatarPath == nil && profileState.ownUploaded == nil ? profileState.ownStockPic : nil)
                     .sheetSizedOnMac()
             }
+            #if os(macOS)
+            // Upload Photo's file panel (OwnPictureImport+macOS)
+            .modifier(OwnPictureImporter())
+            #endif
+    }
+
+    /// A picked, imported or dropped image's bytes (nil: they could not be read) go out as my
+    /// picture: decoded, cropped and encoded off the main thread (a large photo takes a moment).
+    @MainActor
+    static func upload(_ data: Data?, to profileState: ProfileState) async {
+        guard let data else {
+            profileState.uploadFailed()
+            return
+        }
+        let made = await Task.detached(priority: .userInitiated) { ProfilePicture.upload(from: data) }.value
+        profileState.upload(prepared: made)
     }
 }
 

@@ -71,13 +71,16 @@ extension GameSKScene {
 
     /// What a seat's context menu offers (a right click on its avatar; macOS): View Profile, and
     /// Watch Hand for a pure spectator (`ShoulderRules.allowed`), enabled where a click would
-    /// watch that seat (`ShoulderRules.tap`). Nil off every seat.
+    /// watch that seat (`ShoulderRules.tap`); then the profile's own Report and Block / Unblock
+    /// for another person's seat (`SeatMenuEntry.safety`). Nil off every seat.
     func seatMenuEntries(at point: CGPoint) -> (seat: (position: Int, name: String), entries: [SeatMenuEntry])? {
         guard let seat = seat(at: point) else { return nil }
         var entries = [SeatMenuEntry(action: .viewProfile, enabled: true)]
         if let gs = gameState, ShoulderRules.allowed(gs.state) {
             entries.append(SeatMenuEntry(action: .watchHand, enabled: ShoulderRules.tap(gs.state, position: seat.position) == .watch))
         }
+        entries += SeatMenuEntry.safety(name: seat.name, seat: gameState?.state.players.seats[seat.position],
+                                        me: gameState?.username, blocked: SeatSafety.blocked.contains(seat.name))
         return (seat, entries)
     }
 
@@ -90,6 +93,12 @@ extension GameSKScene {
         case .watchHand:
             guard let gs = gameState, ShoulderRules.tap(gs.state, position: position) == .watch else { return }
             watchSeat(position)
+        case .report:
+            SeatSafety.subject.send(.report(name))
+        case .block:
+            SeatSafety.subject.send(.block(name))
+        case .unblock:
+            SeatSafety.subject.send(.unblock(name))
         }
     }
 
@@ -123,8 +132,24 @@ extension GameSKScene {
         case let .hover(point):
             // the hovered hand card rises when playable (HandNode.setHovered); nil: the pointer left
             guard isSetUp else { return }
-            handNode.setHovered(point.flatMap { handNode.cardId(at: handNode.convert($0, from: self)) })
+            let card = point.flatMap { handNode.cardId(at: handNode.convert($0, from: self)) }
+            handNode.setHovered(card)
+            // a seat's avatar under the pointer (and no card over it) gets its ring
+            setSeatHover(card == nil ? point.flatMap { seat(at: $0)?.position } : nil)
         }
+    }
+
+    /// Rings the avatar of the seat at `position` (the pointer is over it) and no other; nil
+    /// clears every ring. Stateless: each hover sets every seat, so a seat rebuilt meanwhile
+    /// never keeps a stale ring.
+    func setSeatHover(_ position: Int?) {
+        guard let manager = opponentManager else { return }
+        for (pos, node) in manager.nodes { node.setHoverRing(pos == position) }
+    }
+
+    /// The seat whose avatar shows the hover ring (tests, probes).
+    var hoveredSeat: Int? {
+        opponentManager?.nodes.first { $0.value.hoverRing != nil }?.key
     }
 }
 
@@ -145,11 +170,17 @@ enum TableInput: Equatable {
 struct SeatMenuEntry: Equatable {
     enum Action: Equatable {
         case viewProfile, watchHand
+        /// The profile's own safety actions (PlayerProfileView's Report and Block / Unblock),
+        /// through the table's `SeatSafetyHost`: Report asks for a reason, Block confirms first.
+        case report, block, unblock
 
         var title: String {
             switch self {
             case .viewProfile: return "View Profile"
             case .watchHand: return "Watch Hand"
+            case .report: return "Report\u{2026}"
+            case .block: return "Block\u{2026}"
+            case .unblock: return "Unblock"
             }
         }
 
@@ -158,10 +189,29 @@ struct SeatMenuEntry: Equatable {
             switch self {
             case .viewProfile: return "seat.menu.profile"
             case .watchHand: return "seat.menu.watch"
+            case .report: return "seat.menu.report"
+            case .block: return "seat.menu.block"
+            case .unblock: return "seat.menu.unblock"
             }
         }
+
+        /// Report and Block / Unblock: the menu sets them apart with a separator.
+        var isSafety: Bool { self == .report || self == .block || self == .unblock }
     }
 
     let action: Action
     let enabled: Bool
+
+    /// Report and Block (or Unblock, for a name I block) where the profile offers them: another
+    /// person's seat. Never my own (the name I sign in with: a seat of mine, or my seat seen from
+    /// another device), never a bot's (a native bot, or a lazy or resign bot playing a seat: the
+    /// seat shows the bot, not its owner), and nothing for a seat with no name.
+    static func safety(name: String, seat: SeatState?, me: String?, blocked: Bool) -> [SeatMenuEntry] {
+        guard !name.isEmpty, name != me, !name.hasPrefix("\u{1F916}") else { return [] }
+        if let seat {
+            guard !seat.isBot, seat.controller == .human || seat.controller == .unknown else { return [] }
+        }
+        return [SeatMenuEntry(action: .report, enabled: true),
+                SeatMenuEntry(action: blocked ? .unblock : .block, enabled: true)]
+    }
 }

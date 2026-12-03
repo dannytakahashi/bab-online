@@ -107,7 +107,7 @@ struct PlayerProfileView: View {
             Button("Cancel", role: .cancel) {}
             Button("Block", role: .destructive) { SafetyEmitter.blockUser(username: name) }
         } message: {
-            Text("You will no longer see their chat messages. You can unblock them from their profile or from Account settings.")
+            Text(SeatSafety.blockMessage)
         }
     }
 

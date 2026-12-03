@@ -178,6 +178,12 @@ private struct TournamentLobbyScreen: View {
                 .sheetSizedOnMac()
                 .presentationBackground(Theme.background)
         }
+        // the Mac's Game menu: the slot's Ready / Unready (Cmd-R), Voice Panel… (BABCommands)
+        .macCommands(lobby: LobbyCommands(readyTitle: slot?.primary == .unready ? TournamentLobbySlot.Copy.unready : TournamentLobbySlot.Copy.ready,
+                                          canReady: canSendTournamentActions && (slot?.primary == .ready || slot?.primary == .unready),
+                                          offersAddBot: false, canAddBot: false,
+                                          ready: toggleReady, addBot: {},
+                                          voicePanel: { showVoicePanel = true }))
         // Cut for a buck: the screen's own state follows the cut's (verdicts, sounds, the intro)
         .onAppear(perform: attachCut)
         .onChange(of: tournamentState.cut) { old, new in cutModel.update(old: old, new: new) }
@@ -397,6 +403,7 @@ private struct TournamentLobbyScreen: View {
                     .cornerRadius(Theme.Radius.md)
             }
             .accessibilityIdentifier("results.return")
+            .macTooltip("Back to the main room")
             Text(CutCopy.lobbyOpenNote)
                 .font(.caption)
                 .foregroundColor(Theme.textSecondary)
@@ -665,6 +672,7 @@ private struct TournamentLobbyScreen: View {
         .accessibilityLabel(TournamentLobbyMenu.title(item))
         .accessibilityHint(TournamentLobbyMenu.hint(item))
         .accessibilityIdentifier(TournamentLobbyMenu.identifier(item))
+        .macTooltip(TournamentLobbyMenu.title(item))
     }
 
     /// The fallback where the accessibility controls row cannot fit Leave's words and End's icon:
@@ -695,6 +703,7 @@ private struct TournamentLobbyScreen: View {
         .accessibilityLabel(TournamentLobbyMenu.fallbackLabel)
         .accessibilityHint(TournamentLobbyMenu.fallbackHint)
         .accessibilityIdentifier(TournamentLobbyMenu.fallbackIdentifier)
+        .macTooltip(TournamentLobbyMenu.fallbackHint)
     }
 
     /// What the open confirmation depends on.
@@ -903,14 +912,17 @@ private struct TournamentLobbyScreen: View {
                        action: toggleReady)
                 .accessibilityHint(TournamentLobbySlot.Copy.readyHint)
                 .accessibilityIdentifier("tournament.ready")
+                .macTooltip(TournamentLobbySlot.Copy.readyHint)
         case .unready:
             slotButton(TournamentLobbySlot.Copy.unready, fill: Theme.surface, text: Theme.textPrimary, edge: true,
                        action: toggleReady)
                 .accessibilityHint(TournamentLobbySlot.Copy.unreadyHint)
                 .accessibilityIdentifier("tournament.ready")
+                .macTooltip(TournamentLobbySlot.Copy.unreadyHint)
         case .begin(let label):
             slotButton(label, fill: Theme.warning, text: Theme.warningForeground, action: beginRound)
                 .accessibilityIdentifier("tournament.begin")
+                .macTooltip("\(label) for everyone")
         }
     }
 

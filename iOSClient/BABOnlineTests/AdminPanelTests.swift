@@ -744,6 +744,28 @@ final class AdminPanelTests: XCTestCase {
         XCTAssertEqual(admin.plan?.errors.count, 1)
     }
 
+    /// The Mac's Admin window brought forward again (the shield, Account > Admin) while it is
+    /// open: what it shows and what waits stay (a reset emptied the Players list for good).
+    func testOpeningWhileOpenKeepsThePanel() async {
+        let script = Script()
+        rosterAnswers(script)
+        let admin = panel(script)
+        await admin.loadPlayers()
+        let roster = admin.roster
+        XCTAssertNotNil(roster)
+        admin.playerFilter = "kim"
+        admin.open()
+        XCTAssertTrue(admin.isPresented)
+        XCTAssertEqual(admin.roster, roster, "the list stays")
+        XCTAssertEqual(admin.playerFilter, "kim")
+        XCTAssertEqual(admin.tab, .players)
+        XCTAssertEqual(script.count(.listPlayers), 1, "nothing asked again")
+        // closed, the next opening is fresh as before
+        admin.close()
+        admin.open()
+        XCTAssertNil(admin.roster)
+    }
+
     func testOpeningAgainStartsFresh() async {
         let script = Script()
         rosterAnswers(script)

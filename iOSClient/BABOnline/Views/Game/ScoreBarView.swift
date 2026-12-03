@@ -434,7 +434,10 @@ struct ScoreBarView: View {
         return "\(gameState.currentHand)"
     }
 
-    private func trumpDisplay(_ trump: Card) -> String {
+    private func trumpDisplay(_ trump: Card) -> String { Self.trumpText(trump) }
+
+    /// The trump as the bar shows it: "A\u{2660}", "High Joker" (also the Mac's toolbar score).
+    static func trumpText(_ trump: Card) -> String {
         let suitSymbol: String
         switch trump.suit {
         case .spades:   suitSymbol = "\u{2660}"
@@ -446,7 +449,9 @@ struct ScoreBarView: View {
         return "\(trump.rank.rawValue)\(suitSymbol)"
     }
 
-    private func trumpColor(_ trump: Card) -> Color {
+    private func trumpColor(_ trump: Card) -> Color { Self.trumpColor(trump) }
+
+    static func trumpColor(_ trump: Card) -> Color {
         return Theme.suitOnDark(trump.suit)
     }
 }

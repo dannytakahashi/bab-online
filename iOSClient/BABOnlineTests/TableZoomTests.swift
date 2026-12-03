@@ -43,6 +43,20 @@ final class TableZoomTests: XCTestCase {
         }
     }
 
+    /// The pinned fingerprint of every zooming pane (`LayoutDigest.zoomedDigest`: iPads, large
+    /// windows, the Mac's window with no cap or ceiling), computed by the same code on Mac PR3's
+    /// 3c430530, before `maxTablePane` and the zoom ceiling (Mac PR4).
+    static let zoomedDigest = "61c246d8b4a9bb3e"
+
+    /// Mac PR4's `maxTablePane` and zoom ceiling are nil on iOS: every zooming pane lays out
+    /// exactly as before, value for value (zoom, scene size, every output, the fans).
+    func testZoomingPanesLayOutExactlyAsBeforeWithNoCapOrCeiling() {
+        let d = LayoutDigest.zoomedDigest()
+        print("[ZoomDigest] \(d.hash) over \(d.count) layouts")
+        XCTAssertEqual(d.count, 1610)
+        XCTAssertEqual(d.hash, Self.zoomedDigest, "a zooming pane changed with no cap and no ceiling: iPads must stay as they were")
+    }
+
     func testOnlyAPaneSevenHundredPointsOnItsShortSideMayZoom() {
         XCTAssertFalse(TableLayout.mayZoom(CGSize(width: 440, height: 956)), "the largest iPhone")
         XCTAssertFalse(TableLayout.mayZoom(CGSize(width: 956, height: 440)))
