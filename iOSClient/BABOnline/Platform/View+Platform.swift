@@ -12,6 +12,12 @@ extension ToolbarItemPlacement {
     static var barTrailing: ToolbarItemPlacement { .topBarTrailing }
 }
 
+extension SearchFieldPlacement {
+    /// A search field that always shows under the bar's title (iOS:
+    /// `.navigationBarDrawer(displayMode: .always)`).
+    static var barDrawer: SearchFieldPlacement { .navigationBarDrawer(displayMode: .always) }
+}
+
 /// A text field's content type for AutoFill (iOS: UITextContentType).
 typealias PlatformTextContentType = UITextContentType
 
@@ -29,6 +35,12 @@ extension View {
     /// The grouped list look of settings screens (iOS: `.insetGrouped`).
     func groupedInsetList() -> some View {
         listStyle(.insetGrouped)
+    }
+
+    /// Buttons that draw their whole face themselves (the table's bid panel, the mic): iOS's
+    /// default style adds nothing round the label (nothing to change).
+    func bareButtonStyle() -> some View {
+        self
     }
 }
 #endif

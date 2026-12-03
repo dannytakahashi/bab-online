@@ -9,6 +9,10 @@ import XCTest
 /// assert the Duo's pose, as FixtureScreenshotTests). `TEST_RUNNER_BAB_SHOTS=<folder>`
 /// (+ `TEST_RUNNER_BAB_DEVICE=<tag>`) saves PNGs.
 final class ScorecardUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() { continueAfterFailure = true }
@@ -166,7 +170,7 @@ final class ScorecardUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "the score bar's Scorecard button")
         XCTAssertEqual(entry.label, "Scorecard")
         XCTAssertTrue((entry.value as? String ?? "").contains("Hand 6"), "\(String(describing: entry.value))")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "\u{203A}")).count > 0
+        XCTAssertTrue(app.staticTexts.matching(Fixture.predicate("label CONTAINS %@", "\u{203A}")).count > 0
                       || entry.exists, "the hint")
         entry.tap()
         let sheet = any(app, "scorecard.sheet")
@@ -191,9 +195,9 @@ final class ScorecardUITests: XCTestCase {
 
     /// The same in landscape on the iPad, where the sheet is shorter than its rows.
     func testTheSheetOpensAtTheHandInPlayInLandscape() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the iPad")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
+        try XCTSkipUnless(Fixture.isPad, "the iPad")
+        Fixture.setOrientation(.landscapeLeft)
+        defer { Fixture.setOrientation(.portrait) }
         let app = launch("trick-mid-lead3", ["-uiScorecardHands", "12"])
         let entry = any(app, "scoreBar.scorecard")
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
@@ -224,7 +228,7 @@ final class ScorecardUITests: XCTestCase {
         XCTAssertLessThanOrEqual(current.frame.maxY, window.maxY + 1, "the hand in play is on screen: \(current.frame)")
         XCTAssertLessThanOrEqual(current.frame.maxY, sheet.frame.maxY + 1, "and inside the sheet")
         let first = any(app, "scorecard.row.1")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertGreaterThanOrEqual(first.frame.minY, sheet.frame.minY, "the iPad's sheet holds every hand")
         } else {
             let from = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))

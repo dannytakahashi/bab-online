@@ -29,28 +29,8 @@ final class SeatRowTests: XCTestCase {
 
     // MARK: every size class
 
-    /// (name, size, chrome, the form the row takes)
-    static let devices: [(String, CGSize, TableChrome, Mode)] = {
-        let ch = PolishLayoutTests.chrome
-        let i = TableLayoutTests.insets
-        return [
-            ("iPhone SE size", CGSize(width: 375, height: 667), ch(i(20, 0, 0, 0), 0, 75.5), .compact),
-            ("iPhone 17e", CGSize(width: 390, height: 844), ch(i(47, 0, 34, 0), 0, 75.5), .compact),
-            ("iPhone Pro Max", CGSize(width: 440, height: 956), ch(i(62, 0, 34, 0), 0, 75.5), .compact),
-            ("iPad 13 portrait", CGSize(width: 1032, height: 1376), ch(i(24, 0, 20, 0), 0, 75.5), .row),
-            ("iPad 13 landscape", CGSize(width: 1376, height: 1032), ch(i(24, 0, 20, 0), 0, 75.5), .row),
-            ("Duo closed (measured)", SceneLayoutTests.measured[0].0, SceneLayoutTests.measured[0].1, .compact),
-            ("Duo open", CGSize(width: 669, height: 951), ch(i(24, 0, 20, 0), 0, 75.5), .row),
-            ("Duo open landscape", CGSize(width: 951, height: 669), ch(i(0, 59, 21, 59), 0, 75.5), .row),
-            ("Duo open landscape, log docked", CGSize(width: 546, height: 669), ch(i(0, 0, 34, 0), 0, 75.5), .row),
-            ("Duo book, table page", CGSize(width: 455.5, height: 669), ch(i(0, 0, 34, 0), 0, 75.5), .compact),
-            ("Duo book, other landscape", CGSize(width: 455.5, height: 669), ch(i(0, 84, 34, 0), 0, 75.5), .compact),
-            ("iPad Slide Over, short", CGSize(width: 320, height: 700), ch(.zero, 0, 70), .narrow),
-        ]
-    }()
-
     func testTheRowSitsJustAboveMyHandOnTheRight() {
-        for (name, size, chrome, mode) in Self.devices {
+        for (name, size, chrome, mode) in SeatRowFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             let R = L.seatRow
             XCTAssertFalse(L.isDegraded, name)
@@ -148,43 +128,9 @@ final class SeatRowTests: XCTestCase {
         return out
     }
 
-    static var configs: [(String, TableLayout)] {
-        var out: [(String, TableLayout)] = []
-        for (name, size, chrome, _) in devices {
-            out.append((name, TableLayout(size: size, chrome: chrome)))
-            // a lazy owner's pill (Spectating / Exit) raises my seat, and my chat bubble with it
-            for bottomBar in [CGFloat(44), 45, 50] {
-                var lazy = chrome
-                lazy.bottomBar = bottomBar
-                out.append(("\(name) bottomBar \(bottomBar)", TableLayout(size: size, chrome: lazy)))
-            }
-        }
-        for (device, size, ins) in PolishLayoutTests.devices {
-            for topBar in [CGFloat(70), 75.5, 84] {
-                for bottomBar in [CGFloat(0), 45] {   // a lazy seat's pill
-                    out.append(("\(device) topBar \(topBar) bottomBar \(bottomBar)",
-                                TableLayout(size: size, chrome: PolishLayoutTests.chrome(ins, bottomBar: bottomBar, topBar: topBar))))
-                }
-            }
-        }
-        for (size, ins) in TableLayoutTests.listedSizes {
-            for topBar in [CGFloat(70), 84] {
-                for bottomBar in [CGFloat(0), 45] {
-                    out.append(("\(size) \(ins) topBar \(topBar) bottomBar \(bottomBar)",
-                                TableLayout(size: size, chrome: TableLayoutTests.chrome(ins, topBar: topBar, bottomBar: bottomBar))))
-                }
-            }
-        }
-        for (size, chrome) in SceneLayoutTests.measured { out.append(("measured \(size)", TableLayout(size: size, chrome: chrome))) }
-        for (fold, size, ins, topBar) in TableLayoutTests.reachableFolds {
-            out.append(("\(size) fold \(fold) topBar \(topBar)", TableLayout(size: size, chrome: TableLayoutTests.chrome(ins, topBar: topBar, fold: fold))))
-        }
-        return out
-    }
-
     func testTheRowKeepsEightPointsFromEverything() {
         var checked = 0
-        for (tag, L) in Self.configs where !L.isDegraded {
+        for (tag, L) in SeatRowFixtures.configs where !L.isDegraded {
             XCTAssertEqual(Self.clearanceProblems(L), [], tag)
             Self.checkOrder(L.seatRow, tag)
             checked += 1
@@ -258,7 +204,7 @@ final class SeatRowTests: XCTestCase {
     ]
 
     func testEveryPipStateFitsTheRow() throws {
-        for (name, size, chrome, _) in Self.devices {
+        for (name, size, chrome, _) in SeatRowFixtures.devices {
             for (bid, won, handSize, slots, over, bore) in Self.pipStates {
                 let tag = "\(name) bid \(bid) won \(won) hand \(handSize)"
                 let h = ReplayHarness()
@@ -275,7 +221,7 @@ final class SeatRowTests: XCTestCase {
                 XCTAssertEqual(shown.bore, bore, tag)
                 guard slots > 0 else { continue }
                 // the drawn pill (bore outline included) inside my pips' box, against its neighbour
-                let pill = Self.toScene(scene.myPipsNode.calculateAccumulatedFrame(), from: scene.myPipsNode.parent!, scene)
+                let pill = Self.toScene(scene.myPipsNode.drawnFrame(), from: scene.myPipsNode.parent!, scene)
                 XCTAssertTrue(L.myPips.insetBy(dx: -0.5, dy: -0.5).contains(pill), "\(tag): pill \(pill) box \(L.myPips)")
                 switch L.seatRow.mode {
                 case .row: XCTAssertLessThanOrEqual(L.seatRow.hsi.minX - pill.maxX, TableLayout.seatRowSpacing + 1.5, "\(tag): pill next to HSI")
@@ -304,7 +250,7 @@ final class SeatRowTests: XCTestCase {
         h.store.apply(.snapshot(try snapshot(myBid: "3", myTricks: 1), .rejoin, hints: nil))
         let model = TableRenderModel(h.store.state)
         XCTAssertEqual(model.mySpokenPips?.accessibilityLabel, "1 of 3 tricks")
-        for (name, size, chrome, _) in Self.devices {
+        for (name, size, chrome, _) in SeatRowFixtures.devices {
             let L = TableLayout(size: size, chrome: chrome)
             // GameContainerView.pipsAccessibility places "pips.mine" at layout.window(layout.myPips)
             XCTAssertEqual(L.myPips, L.seatRow.pips, name)
@@ -434,8 +380,7 @@ final class SeatRowTests: XCTestCase {
         for width in [CGFloat(340)] {   // the band's width (a narrower window is already narrower than the 7-cell grid)
             for type in [DynamicTypeSize.large, .xxLarge, .accessibility5] {
                 let v = BidOverlayView().environmentObject(h.store).environmentObject(h.actions).environment(\.dynamicTypeSize, type)
-                let host = UIHostingController(rootView: v)
-                let s = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+                let s = TestHosting.sizeThatFits(v, in: CGSize(width: width, height: .greatestFiniteMagnitude))
                 XCTAssertLessThanOrEqual(s.height, 140, "\(width) \(type)")
                 XCTAssertLessThanOrEqual(s.width, width, "\(width) \(type)")
             }

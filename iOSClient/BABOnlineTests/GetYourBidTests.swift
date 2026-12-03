@@ -672,7 +672,7 @@ final class GetYourBidTests: XCTestCase {
     // MARK: - Helpers
 
     /// RGBA, rounded: SKSpriteNode keeps its own copy of the color, which == does not match.
-    static func rgba(_ c: UIColor?) -> [Int]? {
+    static func rgba(_ c: PlatformColor?) -> [Int]? {
         guard let c else { return nil }
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getRed(&r, green: &g, blue: &b, alpha: &a)

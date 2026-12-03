@@ -4,16 +4,20 @@ import XCTest
 /// Needs a window that rotates (the iPad, the open Duo); on a portrait-only
 /// window the rotation is refused and the test skips.
 final class DraftRotationTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.device)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     func testMainRoomDraftSurvivesRotation() throws {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
         let app = Fixture.launch("main-room")
         let field = app.textFields["mainRoomChatField"]
         XCTAssertTrue(field.waitForExistence(timeout: 20))
@@ -21,8 +25,8 @@ final class DraftRotationTests: XCTestCase {
         field.typeText("half a thought")
         let before = Fixture.probe(app, "ui.pose")
         var rotated = false
-        for o in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
-            XCUIDevice.shared.orientation = o
+        for o in [Fixture.Orientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
+            Fixture.setOrientation(o)
             sleep(2)
             if Fixture.windowSize(Fixture.probe(app, "ui.pose")) != Fixture.windowSize(before) { rotated = true }
             let f = app.textFields["mainRoomChatField"]

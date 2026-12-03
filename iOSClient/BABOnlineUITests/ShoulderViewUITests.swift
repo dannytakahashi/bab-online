@@ -8,6 +8,10 @@ import XCTest
 /// posture before the run). `TEST_RUNNER_BAB_SHOTS=<folder>` (+ `TEST_RUNNER_BAB_DEVICE=<tag>`)
 /// saves PNGs.
 final class ShoulderViewUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
@@ -78,7 +82,7 @@ final class ShoulderViewUITests: XCTestCase {
         guard let p = seatPoint(app, pos) else { return XCTFail("no seat \(pos) in \(Fixture.probe(app, "table.shoulder"))") }
         // (the seat's name is the only element read exactly as the name: the pill, the score bar and
         // the log say more)
-        let label = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+        let label = app.descendants(matching: .any).matching(Fixture.predicate("label == %@", name)).allElementsBoundByIndex
             .first { $0.isHittable }
         if let label {
             label.tap()
@@ -397,7 +401,7 @@ final class ShoulderViewUITests: XCTestCase {
         // the bubble's element (the log's row has the same words: the one on the table, bubble-sized):
         // it reads the whole line even where a narrow bubble draws it cut to two lines (the closed
         // Duo), with the bubble's frame (SpokenGroupNode; TableAccessibilityFramesUITests)
-        let query = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text))
+        let query = app.descendants(matching: .any).matching(Fixture.predicate("label == %@", text))
         XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 8), "\(tag): the watched player's bubble", file: file, line: line)
         Thread.sleep(forTimeInterval: 1)  // the column settles; the bubble moves clear of it
         // at most 260 scene points wide plus its edge: 270 on a phone, wider where the table is
@@ -415,7 +419,7 @@ final class ShoulderViewUITests: XCTestCase {
         let b = bubble.frame.insetBy(dx: 1, dy: 1)
         let screen = app.windows.firstMatch.frame
         XCTAssertTrue(screen.contains(bubble.frame), "\(tag): on screen \(bubble.frame)", file: file, line: line)
-        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' of ' OR label CONTAINS 'Joker'"))
+        let cards = app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS ' of ' OR label CONTAINS 'Joker'"))
             .allElementsBoundByIndex.filter { !$0.frame.isEmpty && $0.frame.minY > b.minY - 300 }
         XCTAssertFalse(cards.isEmpty, "\(tag): the hand's cards", file: file, line: line)
         for c in cards {

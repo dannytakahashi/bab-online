@@ -283,7 +283,11 @@ final class DealAnimationTests: XCTestCase {
         let s = scene.handNode.sprites.values.sorted(by: { $0.zPosition < $1.zPosition })[3]
         let slot = scene.layout.handSlots(count: 13)[3]
         s.isLegal = true  // a card that may be picked up (the tap's path, not the rules)
+        #if os(iOS)
         s.touchesBegan([], with: nil)
+        #else
+        s.handleTap()  // a click's path (the Mac's mouse input calls it, PR3)
+        #endif
         XCTAssertNil(s.deal)
         XCTAssertNil(s.action(forKey: Deal.key))
         XCTAssertFalse(s.isHidden)
@@ -319,12 +323,11 @@ final class DealAnimationTests: XCTestCase {
 
     /// In a window, SpriteKit runs the deal: the cards leave the deck and land in their slots.
     func testTheDealLandsWhereTheRenderPutsTheCards() throws {
-        let window = UIWindow(frame: CGRect(origin: .zero, size: Self.size))
-        if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { window.windowScene = ws }
+        let window = TestWindow(size: Self.size)
         let view = SKView(frame: window.bounds)
-        window.addSubview(view)
-        window.isHidden = false
-        defer { window.isHidden = true }
+        window.add(view)
+        window.show()
+        defer { window.hide() }
         let h = ReplayHarness()
         let scene = GameSKScene(size: Self.size)
         scene.animator = LiveAnimator()

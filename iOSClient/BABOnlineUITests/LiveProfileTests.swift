@@ -10,6 +10,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_LIVE_PEER=<a signed-in player who keeps chatting in the main room>`
 /// (keep the password out of logs and the repo). `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
 final class LiveProfileTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -51,7 +55,7 @@ final class LiveProfileTests: XCTestCase {
             throw XCTSkip("opt-in: TEST_RUNNER_BAB_LIVE_SERVER (a localhost origin), _USER, _PASS, _PEER")
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-serverURL", server, "-uiPickPhoto", "YES"]
+        app.launchArguments = ["-serverURL", server, "-uiPickPhoto", "YES"] + Fixture.macLaunchArguments
         app.launch()
 
         // register, with a space after each password: it is not part of the password sent

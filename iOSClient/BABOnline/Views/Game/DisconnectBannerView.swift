@@ -101,6 +101,7 @@ struct DisconnectBannerView: View {
         // stops growing at accessibility2, where it already stacks, so it never covers the seats
         // and trick it is about
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .bareButtonStyle()
     }
 
     private func replaceWithBot(position: Int) {

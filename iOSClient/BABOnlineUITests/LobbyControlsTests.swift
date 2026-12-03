@@ -6,6 +6,10 @@ import XCTest
 /// reaches into it; elsewhere they are the header row. Either way each control
 /// exists exactly once and works.
 final class LobbyControlsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -29,7 +33,7 @@ final class LobbyControlsTests: XCTestCase {
     }
 
     private func buttons(_ app: XCUIApplication, _ predicate: String, _ arg: String) -> [XCUIElement] {
-        app.buttons.matching(NSPredicate(format: predicate, arg)).allElementsBoundByIndex
+        app.buttons.matching(Fixture.predicate(predicate, arg)).allElementsBoundByIndex
     }
 
     /// Exactly one button with this label; in the column where there is a vertical bar.
@@ -37,7 +41,7 @@ final class LobbyControlsTests: XCTestCase {
     private func assertControl(_ app: XCUIApplication, _ predicate: String, _ arg: String,
                                column: ClosedRange<CGFloat>?, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
         let found = buttons(app, predicate, arg)
-        XCTAssertEqual(found.count, 1, "\(arg): \(found.map(\.label))", file: file, line: line)
+        XCTAssertEqual(found.count, 1, "\(arg): \(found.map(\.shownText))", file: file, line: line)
         guard let e = found.first else { return nil }
         XCTAssertTrue(e.isHittable, "\(arg) is not hittable", file: file, line: line)
         if let column {
@@ -51,10 +55,10 @@ final class LobbyControlsTests: XCTestCase {
                                     file: StaticString = #filePath, line: UInt = #line) {
         guard let column else { return }
         for e in app.buttons.allElementsBoundByIndex where e.exists && !e.frame.isEmpty {
-            if barLabels.contains(where: { e.label.contains($0) }) { continue }
+            if barLabels.contains(where: { e.shownText.contains($0) }) { continue }
             let f = e.frame
             let overlaps = f.maxX > column.lowerBound + 1 && f.minX < column.upperBound - 1
-            XCTAssertFalse(overlaps, "\(e.label) at \(f) reaches into the vertical bar \(column)", file: file, line: line)
+            XCTAssertFalse(overlaps, "\(e.shownText) at \(f) reaches into the vertical bar \(column)", file: file, line: line)
         }
     }
 
@@ -74,7 +78,7 @@ final class LobbyControlsTests: XCTestCase {
         XCTAssertTrue(buttons(app, "label == %@", "Tournament").isEmpty, "no Tournament button")
 
         buttons(app, "label == %@", "Leaderboard").first?.tap()
-        XCTAssertTrue(app.navigationBars["Leaderboard"].waitForExistence(timeout: 5), "the trophy opens the leaderboard")
+        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard", within: 5), "the trophy opens the leaderboard")
         app.terminate()
     }
 
@@ -130,7 +134,9 @@ final class LobbyControlsTests: XCTestCase {
     /// On regular width a second launch with a synthetic book fold (`-uiFold book`,
     /// 20 pt at the window center) checks that neither column spans the hinge.
     private func chatPlacement(_ fixture: String, players playersId: String, field fieldId: String, playersScroll: Bool = false) {
-        if chatPlacement(fixture, players: playersId, field: fieldId, playersScroll: playersScroll, book: false) {
+        // the book pose (`-uiFold book`) is the iPhone Duo's: a Mac window has none
+        if chatPlacement(fixture, players: playersId, field: fieldId, playersScroll: playersScroll, book: false),
+           MacUIGuard.applies(.device) {
             _ = chatPlacement(fixture, players: playersId, field: fieldId, playersScroll: playersScroll, book: true)
         }
     }
@@ -146,9 +152,9 @@ final class LobbyControlsTests: XCTestCase {
         let field = app.textFields[fieldId]
         XCTAssertTrue(players.waitForExistence(timeout: 5), "\(fixture): no \(playersId)")
         XCTAssertTrue(field.waitForExistence(timeout: 5), "\(fixture): no \(fieldId)")
-        let p = players.frame, f = field.frame
+        let p = players.windowFrame, f = field.windowFrame
         let wide = pose.contains(" sc regular/")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertTrue(wide, "the iPad reports regular width: \(pose)")
         }
         if wide {
@@ -204,7 +210,7 @@ final class LobbyControlsTests: XCTestCase {
                              height: size.height - insets.top - insets.bottom)
         let field = app.textFields["tournamentChatField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no tournamentChatField")
-        let f = field.frame
+        let f = field.windowFrame
         XCTAssertTrue(window.contains(f), "\(pose): the chat field \(f) is not inside the window \(window)")
         XCTAssertTrue(visible.insetBy(dx: -1, dy: -1).contains(f), "\(pose): the chat field \(f) leaves the safe area \(visible)")
         XCTAssertTrue(field.isHittable, "\(pose): the chat field \(f) is not hittable")
@@ -224,7 +230,7 @@ final class LobbyControlsTests: XCTestCase {
             if typed.isHittable && (!up || typed.frame.maxY <= kb.frame.minY + 1) { break }
             Thread.sleep(forTimeInterval: 0.25)
         }
-        let t = typed.frame
+        let t = typed.windowFrame
         XCTAssertTrue(typed.isHittable, "\(pose): with the keyboard up the chat field \(t) is not hittable")
         XCTAssertTrue(window.contains(t), "\(pose): with the keyboard up the chat field \(t) leaves the window")
         // with a hardware keyboard attached the software one still exists, parked

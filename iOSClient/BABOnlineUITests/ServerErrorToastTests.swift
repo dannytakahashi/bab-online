@@ -5,6 +5,10 @@ import XCTest
 /// error toast showed as a tall, empty capsule with only its icon (owner screenshot,
 /// 2026-11-16: adding bots right after leaving a game). `-uiServerError` raises one.
 final class ServerErrorToastTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -18,7 +22,7 @@ final class ServerErrorToastTests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-bots").waitForExistence(timeout: 15))
         let t = toast(app)
         XCTAssertTrue(t.waitForExistence(timeout: 5))
-        XCTAssertTrue(t.label.contains("Lobby is full"), t.label)
+        XCTAssertTrue(t.shownText.contains("Lobby is full"), t.shownText)
         let screen = app.windows.firstMatch.frame
         // the element's frame is the message's: the bug gave it ~0 width and one glyph per line
         XCTAssertGreaterThan(t.frame.width, 80, "the message has room: \(t.frame)")
@@ -34,10 +38,11 @@ final class ServerErrorToastTests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
         let t = toast(app)
         XCTAssertTrue(t.waitForExistence(timeout: 5))
-        XCTAssertTrue(t.label.contains("The lobby closed while you were offline"), t.label)
+        XCTAssertTrue(t.shownText.contains("The lobby closed while you were offline"), t.shownText)
         let screen = app.windows.firstMatch.frame
-        // a phone wraps it at the screen's width; a 13-inch iPad fits it on one line (~585 pt)
-        XCTAssertGreaterThan(t.frame.width, min(screen.width * 0.6, 500), "the message has its width: \(t.frame)")
+        // a phone wraps it at the screen's width; a 13-inch iPad fits it on one line (~585 pt;
+        // the Mac's smaller body text: ~458 pt)
+        XCTAssertGreaterThan(t.frame.width, min(screen.width * 0.6, 500 * Fixture.bodyTextScale), "the message has its width: \(t.frame)")
         if t.frame.height > 30 {
             XCTAssertGreaterThan(t.frame.width, screen.width * 0.6, "wraps at the screen's width: \(t.frame)")
         }

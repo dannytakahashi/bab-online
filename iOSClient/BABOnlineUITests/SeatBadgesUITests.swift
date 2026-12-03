@@ -7,6 +7,10 @@ import XCTest
 /// a watcher's watched seat has its on the watching pill's avatar ("table.shoulderBadge").
 /// Runs on any device (the closed Duo, the iPad: whatever pose it is in).
 final class SeatBadgesUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = true
     }
@@ -54,7 +58,7 @@ final class SeatBadgesUITests: XCTestCase {
     }
 
     private func spoken(_ app: XCUIApplication, _ label: String) -> Bool {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).count > 0
+        app.descendants(matching: .any).matching(Fixture.predicate("label == %@", label)).count > 0
     }
 
     private func checkInWindow(_ app: XCUIApplication, _ frame: CGRect?, _ tag: String) {

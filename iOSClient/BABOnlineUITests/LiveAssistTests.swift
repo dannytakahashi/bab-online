@@ -9,6 +9,10 @@ import XCTest
 /// password out of logs and the repo; `TEST_RUNNER_BAB_LIVE_EXISTING=YES`: the account exists,
 /// sign in). `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
 final class LiveAssistTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

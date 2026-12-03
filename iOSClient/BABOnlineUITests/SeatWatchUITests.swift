@@ -7,6 +7,10 @@ import XCTest
 /// table, and nothing at all with today's list (no `shoulder`). `TEST_RUNNER_BAB_SHOTS=<folder>`
 /// saves PNGs (watch-*.png).
 final class SeatWatchUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -44,7 +48,7 @@ final class SeatWatchUITests: XCTestCase {
         let dealer = element(app, "dealer")
         if dealer.exists { others.append(("dealer", dealer.frame)) }
         for p in 1...4 where element(app, "fan.\(p)").exists { others.append(("fan.\(p)", element(app, "fan.\(p)").frame)) }
-        let bids = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bid '"))
+        let bids = app.descendants(matching: .any).matching(Fixture.predicate("label BEGINSWITH 'Bid '"))
         for i in 0..<bids.count { others.append(("bubble \(bids.element(boundBy: i).label)", bids.element(boundBy: i).frame)) }
         for id in ["leave", "log", "table.spectators"] where element(app, id).exists { others.append((id, element(app, id).frame)) }
         for (what, o) in others where o.width > 0 {
@@ -120,7 +124,7 @@ final class SeatWatchUITests: XCTestCase {
         badge.tap()
         XCTAssertTrue(app.staticTexts["zach"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["yan"].exists)
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'watching '")).count, 0)
+        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label CONTAINS 'watching '")).count, 0)
         app.terminate()
     }
 

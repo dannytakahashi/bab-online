@@ -6,6 +6,10 @@ import XCTest
 /// `draw-<device>-<state>[-landscape]` (export with iOSClient/scripts/ios-screenshots.sh);
 /// the layout itself is checked through the view's "draw.layoutCheck" probe.
 final class DrawPhaseUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     static let states = ["draw-start", "draw-in-progress", "draw-all", "draw-teams", "draw-long", "draw-spectator"]
     /// The largest Dynamic Type size (the view caps what it uses itself).
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -15,7 +19,7 @@ final class DrawPhaseUITests: XCTestCase {
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
+        Fixture.setOrientation(.portrait)
     }
 
     private var device: String {
@@ -31,9 +35,9 @@ final class DrawPhaseUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Draw for Deal"].waitForExistence(timeout: 20), "\(state) did not come up")
         if state == "draw-teams" {
             // the teams by name (no "Team 1" heading since owner 2026-11-17): fay and gus, seats 1 and 3
-            let team = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "fay and gus")).firstMatch
+            let team = app.descendants(matching: .any).matching(Fixture.predicate("label == %@", "fay and gus")).firstMatch
             XCTAssertTrue(team.waitForExistence(timeout: 8), "no teams")
-            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "🤖 Mike and eve")).firstMatch.exists, "team 2 by name")
+            XCTAssertTrue(app.descendants(matching: .any).matching(Fixture.predicate("label == %@", "🤖 Mike and eve")).firstMatch.exists, "team 2 by name")
             XCTAssertFalse(app.staticTexts["Team 1"].exists || app.staticTexts["Team 2"].exists, "a team number heading")
             sleep(1)
         } else {
@@ -53,11 +57,11 @@ final class DrawPhaseUITests: XCTestCase {
         for state in Self.states {
             let app = open(state)
             shoot(state)
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                XCUIDevice.shared.orientation = .landscapeLeft
+            if Fixture.isPad {
+                Fixture.setOrientation(.landscapeLeft)
                 sleep(2)
                 shoot("\(state)-landscape")
-                XCUIDevice.shared.orientation = .portrait
+                Fixture.setOrientation(.portrait)
             }
             app.terminate()
         }
@@ -100,12 +104,12 @@ final class DrawPhaseUITests: XCTestCase {
                     XCTAssertEqual(Fixture.probe(app, "draw.layoutCheck"), "ok", "\(state) \(extra)")
                 }
                 shoot("firstdeal-\(state)\(extra.isEmpty ? "" : "-ax5")")
-                if UIDevice.current.userInterfaceIdiom == .pad, extra.isEmpty, state == "draw-long" {
-                    XCUIDevice.shared.orientation = .landscapeLeft
+                if Fixture.isPad, extra.isEmpty, state == "draw-long" {
+                    Fixture.setOrientation(.landscapeLeft)
                     sleep(2)
                     XCTAssertEqual(Fixture.probe(app, "draw.layoutCheck"), "ok", "\(state) landscape")
                     shoot("firstdeal-\(state)-landscape")
-                    XCUIDevice.shared.orientation = .portrait
+                    Fixture.setOrientation(.portrait)
                 }
                 app.terminate()
             }
@@ -123,17 +127,21 @@ final class DrawPhaseUITests: XCTestCase {
         sleep(2)
         let shown = (line.value as? String) ?? ""
         XCTAssertFalse(shown.isEmpty, "the fixture's drawn line")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertGreaterThan(line.frame.width, 480.5, "the line's width \(line.frame)")
             XCTAssertFalse(shown.contains("…"), "a name cut on the iPad at AX3: \(shown)")
             XCTAssertEqual(Fixture.probe(app, "draw.layoutCheck"), "ok")
             shoot("firstdeal-draw-long-ax3")
-            XCUIDevice.shared.orientation = .landscapeLeft
+            Fixture.setOrientation(.landscapeLeft)
             sleep(2)
             XCTAssertFalse(((line.value as? String) ?? "").contains("…"), "landscape: \(line.value ?? "")")
             XCTAssertEqual(Fixture.probe(app, "draw.layoutCheck"), "ok", "landscape")
             shoot("firstdeal-draw-long-ax3-landscape")
-            XCUIDevice.shared.orientation = .portrait
+            Fixture.setOrientation(.portrait)
+        } else if (ProcessInfo.processInfo.environment["BAB_POSE"] ?? "").hasPrefix("open") {
+            // the open Duo is a regular width too: the line takes the width (DrawPhaseView.header)
+            XCTAssertGreaterThan(line.frame.width, 480.5, "the line's width on the open Duo \(line.frame)")
+            XCTAssertFalse(shown.contains("…"), "a name cut on the open Duo at AX3: \(shown)")
         } else {
             XCTAssertLessThanOrEqual(line.frame.width, 480.5)
         }

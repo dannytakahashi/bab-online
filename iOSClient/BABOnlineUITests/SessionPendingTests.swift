@@ -6,16 +6,20 @@ import XCTest
 /// (`-uiSessionPending YES` holds that moment) the actions that go to the server wait;
 /// the ones that only open a sheet do not.
 final class SessionPendingTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
 
     private func button(_ app: XCUIApplication, _ label: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        app.buttons.matching(Fixture.predicate("label == %@", label)).firstMatch
     }
 
     private func readyButton(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Ready", "Unready")).firstMatch
+        app.buttons.matching(Fixture.predicate("label == %@ OR label == %@", "Ready", "Unready")).firstMatch
     }
 
     func testMainRoomActionsWaitForTheSession() {
@@ -56,9 +60,9 @@ final class SessionPendingTests: XCTestCase {
             let ready = readyButton(app)  // "Unready": I am ready in this fixture
             XCTAssertTrue(ready.waitForExistence(timeout: 5), "\(extra)")
             XCTAssertFalse(ready.isEnabled, "Ready waits: \(extra)")
-            let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove")).allElementsBoundByIndex
+            let removes = app.buttons.matching(Fixture.predicate("label BEGINSWITH %@", "Remove")).allElementsBoundByIndex
             XCTAssertFalse(removes.isEmpty, "\(extra)")
-            for r in removes { XCTAssertFalse(r.isEnabled, "\(r.label) waits: \(extra)") }
+            for r in removes { XCTAssertFalse(r.isEnabled, "\(r.shownText) waits: \(extra)") }
             XCTAssertTrue(button(app, "Leave").isEnabled, "Leave never waits: \(extra)")
             app.terminate()
         }

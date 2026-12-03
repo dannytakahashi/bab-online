@@ -8,6 +8,10 @@ import XCTest
 /// table, a seat's table, the over-the-shoulder view's eye and its bidding spot.
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs (speaking-*.png).
 final class SpectatorSpeakingUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.table)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

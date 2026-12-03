@@ -4,6 +4,12 @@ import XCTest
 /// lobby option, the lists, the three-seat lobby, the three-seat table, the bid sheet's
 /// Forbidden Bid and the game-end screen's per-player results. Runs on phones and the iPad.
 final class GybUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        // (the game end's runs on the Mac: its rows inside the window hold at any size)
+        try MacUIGuard.require(self, .textSize, for: ["testTheBidSheetAtTheLargestTextSize"])
+    }
+
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() {
@@ -28,7 +34,7 @@ final class GybUITests: XCTestCase {
         for (choice, sent) in [("gyb", "createLobby:gyb"), ("classic", "createLobby")] {
             let app = Fixture.launch("main-room")
             XCTAssertTrue(any(app, "screen.mainRoom").waitForExistence(timeout: 15))
-            let newGame = app.buttons["New Game"].firstMatch
+            let newGame = Fixture.newGameButton(app)
             XCTAssertTrue(newGame.waitForExistence(timeout: 5))
             newGame.tap()
             let button = Fixture.newGameChoice(app, choice)
@@ -46,12 +52,14 @@ final class GybUITests: XCTestCase {
         let app = Fixture.launch("main-room-gyb")
         XCTAssertTrue(any(app, "screen.mainRoom").waitForExistence(timeout: 15))
         XCTAssertTrue(any(app, "lobbyCard.l-gyb").waitForExistence(timeout: 5))
-        XCTAssertTrue(any(app, "lobbyCard.l-gyb").label.contains("Get Your Bid"), any(app, "lobbyCard.l-gyb").label)
+        XCTAssertTrue(any(app, "lobbyCard.l-gyb").shownText.contains("Get Your Bid"), any(app, "lobbyCard.l-gyb").shownText)
         let table = any(app, "lobbyCard.g-gyb")
         XCTAssertTrue(table.waitForExistence(timeout: 5))
-        XCTAssertTrue(table.label.contains("ora 26, max 13, pat 0"), table.label)
-        XCTAssertTrue(app.staticTexts["ora 26 \u{00B7} max 13 \u{00B7} pat 0"].exists)
-        XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "gybChip").count, 2)
+        XCTAssertTrue(table.shownText.contains("ora 26, max 13, pat 0"), table.shownText)
+        if MacUIGuard.applies(.combinedCard) {  // the drawn line (the Mac's tree has only the spoken form, above)
+            XCTAssertTrue(app.staticTexts["ora 26 \u{00B7} max 13 \u{00B7} pat 0"].exists)
+        }
+        XCTAssertGreaterThanOrEqual(Fixture.texts(app, identifier: "gybChip", words: "Get Your Bid").count, 2)
         XCTAssertTrue(app.buttons["Spectate"].exists)
     }
 
@@ -60,9 +68,9 @@ final class GybUITests: XCTestCase {
         XCTAssertTrue(any(app, "screen.gameLobby").waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Ready 1/3"].waitForExistence(timeout: 5), "the count is out of 3")
         XCTAssertTrue(any(app, "lobby.mode").exists)
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Waiting for player...")).count, 1, "one seat waits")
+        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "Waiting for player...")).count, 1, "one seat waits")
         XCTAssertTrue(app.buttons["Add Bot"].exists)
-        XCTAssertTrue(any(app, "lobby.voiceHint").label.contains("The first 3"), any(app, "lobby.voiceHint").label)
+        XCTAssertTrue(any(app, "lobby.voiceHint").shownText.contains("The first 3"), any(app, "lobby.voiceHint").shownText)
     }
 
     // MARK: - The table
@@ -77,7 +85,7 @@ final class GybUITests: XCTestCase {
         let mine = any(app, "scoreBar.seat.1")
         XCTAssertTrue(mine.waitForExistence(timeout: 5))
         XCTAssertEqual(mine.value as? String, "26")
-        XCTAssertTrue(mine.label.hasPrefix("ivy, 26 points, bid 2, won 1"), mine.label)
+        XCTAssertTrue(mine.shownText.hasPrefix("ivy, 26 points, bid 2, won 1"), mine.shownText)
         XCTAssertEqual(any(app, "scoreBar.seat.2").value as? String, "13")
         XCTAssertEqual(any(app, "scoreBar.seat.3").value as? String, "11")
         XCTAssertLessThan(mine.frame.minX, any(app, "scoreBar.seat.2").frame.minX, "mine first")
@@ -106,10 +114,10 @@ final class GybUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         let forbidden = app.buttons["bid.forbidden"]
         XCTAssertTrue(forbidden.exists)
-        XCTAssertEqual(forbidden.label, "3, the Forbidden Bid")
+        XCTAssertEqual(forbidden.shownText, "3, the Forbidden Bid")
         XCTAssertFalse(forbidden.isEnabled)
         let line = any(app, "bid.forbiddenLine")
-        XCTAssertEqual(line.label, "Forbidden Bid: 3")
+        XCTAssertEqual(line.shownText, "Forbidden Bid: 3")
         // drawn whole inside the sheet (a layout priority once squeezed it to nothing)
         XCTAssertGreaterThan(line.frame.width, 80, "\(line.frame)")
         XCTAssertTrue(sheet.frame.contains(line.frame), "\(line.frame) in \(sheet.frame)")
@@ -117,14 +125,14 @@ final class GybUITests: XCTestCase {
         XCTAssertFalse(app.buttons["B"].exists)
         // a tap on the Forbidden Bid selects nothing; another bid does
         forbidden.tap()
-        XCTAssertEqual(sheet.value as? String, "-")
+        XCTAssertEqual(sheet.probeValue, "-")
         app.buttons["bid.2"].tap()
-        XCTAssertEqual(sheet.value as? String, "2")
+        XCTAssertEqual(sheet.probeValue, "2")
         // the chips: mine (0 so far), kim's 2, Mary's 1 of 6
         XCTAssertEqual(any(app, "bidChips").value as? String, "0+2+1/6")
         XCTAssertTrue(window(app).contains(sheet.frame), "the sheet is on screen")
         // Submit keeps its word beside the Forbidden Bid's line (it was cut to "Sub…")
-        XCTAssertGreaterThan(app.buttons["Submit"].frame.width, 100, "\(app.buttons["Submit"].frame)")
+        XCTAssertGreaterThan(app.buttons["Submit"].frame.width, 100 * Fixture.bodyTextScale, "\(app.buttons["Submit"].frame)")
     }
 
     func testTheBidSheetAtTheLargestTextSize() {
@@ -142,12 +150,12 @@ final class GybUITests: XCTestCase {
 
     func testTheGameEndListsEachPlayerBestFirst() {
         let app = launchTable("gyb-end")
-        XCTAssertEqual(any(app, "gameEnd.title").label, "Defeat")
-        XCTAssertEqual(any(app, "gameEnd.winnerLine").label, "kim wins!")
+        XCTAssertEqual(any(app, "gameEnd.title").shownText, "Defeat")
+        XCTAssertEqual(any(app, "gameEnd.winnerLine").shownText, "kim wins!")
         let kim = any(app, "gameEnd.solo.2"), me = any(app, "gameEnd.solo.1"), mary = any(app, "gameEnd.solo.3")
         XCTAssertTrue(kim.waitForExistence(timeout: 5))
-        XCTAssertEqual(kim.label, "kim, 83 points, bids made 8 of 13, winner")
-        XCTAssertEqual(me.label, "ivy, 62 points, bids made 5 of 13")
+        XCTAssertEqual(kim.shownText, "kim, 83 points, bids made 8 of 13, winner")
+        XCTAssertEqual(me.shownText, "ivy, 62 points, bids made 5 of 13")
         XCTAssertLessThan(kim.frame.minY, me.frame.minY)
         XCTAssertLessThan(me.frame.minY, mary.frame.minY)
         XCTAssertTrue(app.buttons["Return to Lobby"].exists)
@@ -157,8 +165,8 @@ final class GybUITests: XCTestCase {
 
     func testASharedTopScoreIsATie() {
         let app = launchTable("gyb-end", extra: ["-uiTie", "YES"])
-        XCTAssertEqual(any(app, "gameEnd.title").label, "Tie game")
-        XCTAssertEqual(any(app, "gameEnd.winnerLine").label, "ivy and kim tie!")
+        XCTAssertEqual(any(app, "gameEnd.title").shownText, "Tie game")
+        XCTAssertEqual(any(app, "gameEnd.winnerLine").shownText, "ivy and kim tie!")
     }
 
     func testTheGameEndAtTheLargestTextSize() {

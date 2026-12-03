@@ -5,13 +5,19 @@ import XCTest
 /// player's unmuted them). VoiceMuteButton skips the Button action SwiftUI fires when that
 /// long press lifts; a plain tap still mutes and unmutes. Voice starts muted (build 16).
 final class VoiceLongPressUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the lobby header's mic runs on the Mac; my seat's and a spectator's pill are at the table
+        try MacUIGuard.require(self, .table, for: ["testAtMySeatALongPressNeverTogglesTheMic",
+                                                   "testOnASpectatorsPillALongPressNeverTogglesTheMic"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
 
     private func closePanel(_ app: XCUIApplication) {
-        let bar = app.navigationBars["Voice Chat"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the long press opens the panel")
+        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the panel")
+        let bar = Fixture.sheet(app, "Voice Chat")
         bar.buttons["Done"].tap()
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the panel closed")
     }

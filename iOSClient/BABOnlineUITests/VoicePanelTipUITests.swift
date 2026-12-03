@@ -5,6 +5,18 @@ import XCTest
 /// Fixture mode shows it only with `-uiVoiceTip YES`; `-uiVoiceTipFresh YES` starts from a fresh
 /// install's flag.
 final class VoicePanelTipUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // only the lobby's tip runs on the Mac; every other case is at the table
+        try MacUIGuard.require(self, .table, for: ["testAtMySeatItShowsOnceClearOfTheMicAndTheHand",
+                                                   "testOpeningThePanelHidesTheTip",
+                                                   "testAMutedSpectatorHearsAboutTheMic",
+                                                   "testAListenOnlySpectatorHearsAboutTheHeadphones",
+                                                   "testUnderTheDrawAndGameEndOverlaysItWaitsAndIsNotUsedUp",
+                                                   "testANoticeInItsSpotHoldsItUntilTheNoticeGoes",
+                                                   "testFixtureModeWithoutTheFlagShowsNoTip",
+                                                   "testAtTheLargestTextItStaysWithinTheWindow"])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -27,7 +39,7 @@ final class VoicePanelTipUITests: XCTestCase {
         XCTAssertTrue(app.buttons["leave"].waitForExistence(timeout: 20))
         let t = tip(app)
         XCTAssertTrue(t.waitForExistence(timeout: 6), "the tip")
-        XCTAssertTrue(t.label.contains("touch and hold the mic for the voice panel"), t.label)
+        XCTAssertTrue(t.shownText.contains("touch and hold the mic for the voice panel"), t.shownText)
         let window = app.windows.firstMatch.frame
         XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(t.frame), "\(t.frame) in \(window)")
         let mic = app.buttons["Unmute microphone"]
@@ -85,7 +97,7 @@ final class VoicePanelTipUITests: XCTestCase {
         XCTAssertTrue(app.buttons["leave"].waitForExistence(timeout: 20))
         let t = tip(app)
         XCTAssertTrue(t.waitForExistence(timeout: 6))
-        XCTAssertTrue(t.label.contains("touch and hold the mic for the voice panel"), t.label)
+        XCTAssertTrue(t.shownText.contains("touch and hold the mic for the voice panel"), t.shownText)
         let mic = app.buttons["Unmute microphone"]
         XCTAssertTrue(mic.exists)
         XCTAssertFalse(t.frame.intersects(mic.frame), "tip \(t.frame) over \(mic.frame)")
@@ -99,7 +111,7 @@ final class VoicePanelTipUITests: XCTestCase {
         XCTAssertTrue(app.buttons["leave"].waitForExistence(timeout: 20))
         let t = tip(app)
         XCTAssertTrue(t.waitForExistence(timeout: 6))
-        XCTAssertTrue(t.label.contains("touch and hold the headphones"), t.label)
+        XCTAssertTrue(t.shownText.contains("touch and hold the headphones"), t.shownText)
         let mic = app.buttons["Listening only (no mic access)"]
         if mic.exists { XCTAssertFalse(t.frame.intersects(mic.frame), "tip \(t.frame) over \(mic.frame)") }
         keep("voice-tip-spectator-denied")

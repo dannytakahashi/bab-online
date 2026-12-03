@@ -6,13 +6,19 @@ import XCTest
 /// empty, error, rate-limited and failed-refresh states. Runs on any device: the iPad (and
 /// regular width with standard type) shows the table, phones and the Duo the list.
 final class StatsUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there; nor a pull to refresh
+        try MacUIGuard.require(self, [(.textSize, ["testLargeTypeUsesTheList", "testRecordsSuperlativesLargeType"]),
+                                      (.pullToRefresh, ["testFailedRefreshKeepsRows"])])
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
 
     /// The main room's trophy, which opens this sheet.
     static func trophy(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "mainRoom.leaderboard", "Leaderboard")).firstMatch
+        app.buttons.matching(Fixture.predicate("identifier == %@ OR label == %@", "mainRoom.leaderboard", "Leaderboard")).firstMatch
     }
 
     private func openStats(_ extra: [String] = []) -> XCUIApplication {
@@ -23,10 +29,10 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(stats.waitForExistence(timeout: 5))
         stats.tap()
         // titled by the tab on screen, Leaderboard at first (review of PR #438: not "Stats")
-        XCTAssertTrue(app.segmentedControls["stats.tabs"].waitForExistence(timeout: 5), "the trophy opens the Stats sheet")
-        let tab = app.segmentedControls["stats.tabs"].buttons.allElementsBoundByIndex.first { $0.isSelected }?.label ?? "-"
-        XCTAssertTrue(app.navigationBars[tab].exists, "the sheet is titled by its tab, \(tab)")
-        XCTAssertFalse(app.navigationBars["Stats"].exists, "never \"Stats\" under the Leaderboard button")
+        XCTAssertTrue(app.segmentedPickers["stats.tabs"].waitForExistence(timeout: 5), "the trophy opens the Stats sheet")
+        let tab = app.segmentedPickers["stats.tabs"].segments.allElementsBoundByIndex.first { $0.isPickedSegment }?.shownText ?? "-"
+        XCTAssertTrue(Fixture.hasSheet(app, tab), "the sheet is titled by its tab, \(tab)")
+        XCTAssertFalse(Fixture.hasSheet(app, "Stats"), "never \"Stats\" under the Leaderboard button")
         return app
     }
 
@@ -37,7 +43,7 @@ final class StatsUITests: XCTestCase {
     /// Row identifiers top to bottom.
     private func rowOrder(_ app: XCUIApplication) -> [String] {
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'leaderboard.row.'"))
-            .allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+            .allElementsBoundByIndex.filter { $0.exists && $0.hasLaidOutFrame }
         var seen = Set<String>()
         return rows.sorted { $0.frame.minY < $1.frame.minY }.compactMap {
             let id = String($0.identifier.dropFirst("leaderboard.row.".count))
@@ -55,7 +61,7 @@ final class StatsUITests: XCTestCase {
             element(app, "leaderboard.sort.\(column)").tap()
         } else {
             element(app, "leaderboard.sortMenu").tap()
-            let item = app.buttons[title].firstMatch
+            let item = Fixture.menuItem(app, title)
             XCTAssertTrue(item.waitForExistence(timeout: 3), "menu item \(title)")
             item.tap()
         }
@@ -70,10 +76,10 @@ final class StatsUITests: XCTestCase {
     /// Shows `title`'s card: a segment tap where one card fits across (phones), else nothing
     /// (every card is on screen).
     private func showPeriod(_ app: XCUIApplication, _ title: String) {
-        let picker = app.segmentedControls["records.periods"]
+        let picker = app.segmentedPickers["records.periods"]
         if picker.exists {
-            picker.buttons[title].tap()
-            XCTAssertTrue(picker.buttons[title].isSelected, title)
+            picker.segments[title].tap()
+            XCTAssertTrue(picker.segments[title].isPickedSegment, title)
         }
     }
 
@@ -89,19 +95,19 @@ final class StatsUITests: XCTestCase {
     /// first), side by side or stacked cards each show their own ("records.count.<period>").
     /// nil when no count is shown for it.
     private func countLabel(_ app: XCUIApplication, _ period: String, title: String) -> String? {
-        if app.segmentedControls["records.periods"].exists {
+        if app.segmentedPickers["records.periods"].exists {
             showPeriod(app, title)
             let line = element(app, "records.total")
-            return line.waitForExistence(timeout: 2) ? line.label : nil
+            return line.waitForExistence(timeout: 2) ? line.shownText : nil
         }
         let line = element(app, "records.count.\(period)")
-        return line.exists ? line.label : nil
+        return line.exists ? line.shownText : nil
     }
 
     /// Waits until the All Time count reads `label` (a reply landing after a scope switch).
     private func waitForAllTimeCount(_ app: XCUIApplication, _ label: String, timeout: TimeInterval = 5) -> Bool {
         app.descendants(matching: .any)
-            .matching(NSPredicate(format: "(identifier == 'records.total' OR identifier == 'records.count.allTime') AND label == %@", label))
+            .matching(Fixture.predicate("(identifier == 'records.total' OR identifier == 'records.count.allTime') AND label == %@", label))
             .firstMatch.waitForExistence(timeout: timeout)
     }
 
@@ -114,21 +120,21 @@ final class StatsUITests: XCTestCase {
 
     func testLeaderboardRowsColumnsAndSort() {
         let app = openStats()
-        XCTAssertTrue(app.segmentedControls["stats.tabs"].buttons["Leaderboard"].isSelected, "Leaderboard is the first tab")
-        XCTAssertTrue(app.navigationBars["Leaderboard"].exists, "the trophy's word is the sheet's title")
+        XCTAssertTrue(app.segmentedPickers["stats.tabs"].segments["Leaderboard"].isPickedSegment, "Leaderboard is the first tab")
+        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard"), "the trophy's word is the sheet's title")
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5), "rows from the reply")
         keepScreenshot(app, "stats-leaderboard")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if Fixture.isPad {
             XCTAssertTrue(isTable(app), "the iPad shows the eight-column table")
         }
         // the server's order is win rate descending; the population row sits among the players,
         // unranked; a row with only a name is kept (zeros), a row without one dropped
         XCTAssertEqual(Array(rowOrder(app).prefix(5)), ["Christopher Johnson1", "kim", "ivy", "max", "population"])
         XCTAssertTrue(element(app, "leaderboard.row.pat").exists, "a row with only its name")
-        XCTAssertEqual(element(app, "leaderboard.row.population").label, "Population average")
-        XCTAssertEqual(element(app, "leaderboard.row.kim").label, "Rank 2, kim")
-        XCTAssertEqual(element(app, "leaderboard.row.ivy").label, "Rank 3, ivy, you", "the signed-in player")
-        XCTAssertEqual(element(app, "leaderboard.row.hal").label, "Rank 5, hal", "the population row takes no rank")
+        XCTAssertEqual(element(app, "leaderboard.row.population").shownText, "Population average")
+        XCTAssertEqual(element(app, "leaderboard.row.kim").shownText, "Rank 2, kim")
+        XCTAssertEqual(element(app, "leaderboard.row.ivy").shownText, "Rank 3, ivy, you", "the signed-in player")
+        XCTAssertEqual(element(app, "leaderboard.row.hal").shownText, "Rank 5, hal", "the population row takes no rank")
 
         // Set % sorts ascending first (the web's defaultAscending), a second tap flips it
         sort(app, "setRate", title: "Set %")
@@ -156,7 +162,7 @@ final class StatsUITests: XCTestCase {
             XCTAssertTrue(details.waitForExistence(timeout: 3), "the row expands")
             for label in ["Games played 42", "Win rate 64.3%", "Points per game 225.0", "Bids per game 12.4",
                           "Tricks per bid 1.05", "Set rate 11.2%", "Drag 58.1", "Hand strength index 7.7"] {
-                XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).count > 0, label)
+                XCTAssertTrue(app.descendants(matching: .any).matching(Fixture.predicate("label == %@", label)).count > 0, label)
             }
             keepScreenshot(app, "stats-leaderboard-expanded")
         }
@@ -165,37 +171,37 @@ final class StatsUITests: XCTestCase {
 
     func testRecordsTab() {
         let app = openStats()
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertTrue(app.navigationBars["Records"].waitForExistence(timeout: 2), "the title follows the tab")
-        XCTAssertFalse(app.navigationBars["Leaderboard"].exists)
+        XCTAssertTrue(Fixture.hasSheet(app, "Records", within: 2), "the title follows the tab")
+        XCTAssertFalse(Fixture.hasSheet(app, "Leaderboard"))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count")
-        let picker = app.segmentedControls["records.periods"]
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        let picker = app.segmentedPickers["records.periods"]
+        if Fixture.hasPageSheetRoom {
             XCTAssertFalse(picker.exists, "the iPad shows the three cards side by side")
             for period in ["allTime", "thisYear", "thisMonth"] {
                 XCTAssertTrue(element(app, "records.period.\(period)").exists, period)
             }
         } else {
             XCTAssertTrue(picker.exists, "phones show one period at a time")
-            XCTAssertTrue(picker.buttons["All Time"].isSelected, "All Time first, as the web")
+            XCTAssertTrue(picker.segments["All Time"].isPickedSegment, "All Time first, as the web")
             XCTAssertFalse(element(app, "records.period.thisMonth").exists, "one card at a time")
         }
         let allTime = element(app, "records.period.allTime")
         XCTAssertTrue(allTime.staticTexts["All Time"].exists)
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.Highest Score"].label, "Highest Score, 610 pts, kim & ora")
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.Lowest Score"].label, "Lowest Score, -240 pts, jon & pat")
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.Biggest Win"].label,
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.Highest Score"].shownText, "Highest Score, 610 pts, kim & ora")
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.Lowest Score"].shownText, "Lowest Score, -240 pts, jon & pat")
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.Biggest Win"].shownText,
                        "Biggest Win, 705 pt margin, 610 - -95, winners kim & ora, losers pat & hal")
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.Least Bags"].label, "Least Bags, 0 bags, jon & hal")
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.Least Bags"].shownText, "Least Bags, 0 bags, jon & hal")
         keepScreenshot(app, "stats-records")
         // superlatives (additive 2026-11-20): under the records, rendered from the reply alone
         XCTAssertTrue(allTime.descendants(matching: .any)["records.superlatives"].exists, "the Superlatives header")
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.superlative.bagBoy"].label, "Bag Boy, kim, 2.4 bags a game")
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.superlative.helpFromFriends"].label,
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.superlative.bagBoy"].shownText, "Bag Boy, kim, 2.4 bags a game")
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.superlative.helpFromFriends"].shownText,
                        "A little help from my friends, ivy, 37 /help uses")
         XCTAssertFalse(allTime.descendants(matching: .any)["records.superlative.botFriends"].exists, "absent from the reply")
-        XCTAssertEqual(allTime.descendants(matching: .any)["records.superlative.luckyBuck"].label, "Lucky Buck, kim, 3 wins in 7 cuts",
+        XCTAssertEqual(allTime.descendants(matching: .any)["records.superlative.luckyBuck"].shownText, "Lucky Buck, kim, 3 wins in 7 cuts",
                        "a title the app has no code for shows as the server sent it")
         let anchor = allTime.descendants(matching: .any)["records.superlative.anchor"]
         for _ in 0..<4 where !anchor.isHittable { element(app, "records.list").swipeUp() }
@@ -209,9 +215,9 @@ final class StatsUITests: XCTestCase {
         XCTAssertEqual(countLabel(app, "allTime", title: "All Time"), "1,234 games played")
         showPeriod(app, "This Year")
         let thisYear = element(app, "records.period.thisYear")
-        XCTAssertEqual(thisYear.descendants(matching: .any)["records.Most Bags"].label, "Most Bags, no games yet",
+        XCTAssertEqual(thisYear.descendants(matching: .any)["records.Most Bags"].shownText, "Most Bags, no games yet",
                        "legacy games have no bag records")
-        XCTAssertEqual(thisYear.descendants(matching: .any)["records.superlative.bagBoy"].label,
+        XCTAssertEqual(thisYear.descendants(matching: .any)["records.superlative.bagBoy"].shownText,
                        "Bag Boy, hal, kim, ned, 2.1 bags a game (+2 more)", "a tie: names joined with commas")
         if picker.exists {
             let yearAnchor = thisYear.descendants(matching: .any)["records.superlative.anchor"]
@@ -228,12 +234,12 @@ final class StatsUITests: XCTestCase {
         if picker.exists { keepScreenshot(app, "stats-records-this-month") }
         // the tab (and the period) is kept for the session
         app.buttons["stats.close"].tap()
-        XCTAssertTrue(app.segmentedControls["stats.tabs"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedPickers["stats.tabs"].waitForNonExistence(timeout: 5))
         Self.trophy(app).tap()
         XCTAssertTrue(waitForRecords(app), "reopens on Records")
         if picker.exists {
-            XCTAssertTrue(picker.buttons["This Month"].isSelected, "and on the period last shown")
-            XCTAssertEqual(element(app, "records.total").label, "0 games played", "with that period's count")
+            XCTAssertTrue(picker.segments["This Month"].isPickedSegment, "and on the period last shown")
+            XCTAssertEqual(element(app, "records.total").shownText, "0 games played", "with that period's count")
         }
         app.terminate()
     }
@@ -242,30 +248,30 @@ final class StatsUITests: XCTestCase {
     /// (UIFixture+Stats), the choice kept across launches.
     func testScopePicker() {
         var app = openStats()
-        let scope = app.segmentedControls["stats.scope"]
+        let scope = app.segmentedPickers["stats.scope"]
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        XCTAssertEqual(scope.buttons.count, 3)
-        XCTAssertTrue(scope.buttons["Human games"].isSelected, "Humans by default (VoiceOver: Human games)")
-        XCTAssertTrue(scope.buttons["Bot games"].exists)
-        XCTAssertTrue(scope.buttons["All games"].exists)
+        XCTAssertEqual(scope.segments.count, 3)
+        XCTAssertTrue(scope.segments["Human games"].isPickedSegment, "Humans by default (VoiceOver: Human games)")
+        XCTAssertTrue(scope.segments["Bot games"].exists)
+        XCTAssertTrue(scope.segments["All games"].exists)
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5))
         keepScreenshot(app, "stats-scope-humans")
 
-        scope.buttons["Bot games"].tap()
+        scope.segments["Bot games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "no human-game row under Bots")
         keepScreenshot(app, "stats-scope-bots")
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertTrue(scope.buttons["Bot games"].isSelected, "one choice for both tabs")
+        XCTAssertTrue(scope.segments["Bot games"].isPickedSegment, "one choice for both tabs")
         XCTAssertTrue(waitForAllTimeCount(app, "6 games played"))
         XCTAssertFalse(element(app, "records.botsNote").exists, "the note is for an empty page")
         keepScreenshot(app, "stats-scope-bots-records")
         // the solo-games title appears only where the reply has it (Bots), rendered like any other
-        XCTAssertEqual(element(app, "records.superlative.botFriends").label,
+        XCTAssertEqual(element(app, "records.superlative.botFriends").shownText,
                        "Some of my best friends are bots, ora, 4 solo games")
 
-        scope.buttons["All games"].tap()
+        scope.segments["All games"].tap()
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")
         XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "323 games played")
         XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "6 games played")
@@ -275,8 +281,8 @@ final class StatsUITests: XCTestCase {
         app = Fixture.launch("main-room", extra: ["-uiStatsKeepScope", "YES"])
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         Self.trophy(app).tap()
-        XCTAssertTrue(app.segmentedControls["stats.scope"].buttons["All games"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.segmentedControls["stats.scope"].buttons["All games"].isSelected, "the choice is saved")
+        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedPickers["stats.scope"].segments["All games"].isPickedSegment, "the choice is saved")
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "All's rows: human and bot games")
         XCTAssertTrue(element(app, "leaderboard.row.ivy").exists)
         app.terminate()
@@ -287,15 +293,15 @@ final class StatsUITests: XCTestCase {
     /// shows its rows when selected again, with no "didn't answer" error.
     func testLateHumansReplyStaysOnHumans() {
         let app = openStats(["-uiStatsHumanDelay", "3"])
-        let scope = app.segmentedControls["stats.scope"]
+        let scope = app.segmentedPickers["stats.scope"]
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "Humans is still waiting")
-        scope.buttons["Bot games"].tap()
+        scope.segments["Bot games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         // the Humans reply lands about 3 s after the sheet opened
         XCTAssertFalse(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5), "no human-game row under Bots")
         XCTAssertTrue(element(app, "leaderboard.row.ora").exists)
-        scope.buttons["Human games"].tap()
+        scope.segments["Human games"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5), "the late reply filled Humans")
         XCTAssertFalse(element(app, "leaderboard.row.ora").exists)
         XCTAssertFalse(element(app, "stats.error").exists)
@@ -306,7 +312,7 @@ final class StatsUITests: XCTestCase {
     /// Month show no count rather than the all-time one.
     func testRecordsWithoutPeriodGames() {
         let app = openStats(["-uiStats", "noPeriodGames"])
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"))
         XCTAssertNil(countLabel(app, "thisYear", title: "This Year"), "no count known for This Year")
@@ -319,16 +325,16 @@ final class StatsUITests: XCTestCase {
     /// Bots with no games yet: bot games count from the server update on.
     func testScopeEmptyStates() {
         let app = openStats(["-uiStats", "empty"])
-        let scope = app.segmentedControls["stats.scope"]
+        let scope = app.segmentedPickers["stats.scope"]
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        scope.buttons["Bot games"].tap()
+        scope.segments["Bot games"].tap()
         XCTAssertTrue(app.staticTexts["No Bot Games Yet"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Games with bots count from this update on."].exists)
         keepScreenshot(app, "stats-scope-bots-empty")
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(element(app, "records.botsNote").waitForExistence(timeout: 5))
         XCTAssertTrue(waitForAllTimeCount(app, "0 games played"))
-        scope.buttons["Human games"].tap()
+        scope.segments["Human games"].tap()
         XCTAssertTrue(element(app, "records.botsNote").waitForNonExistence(timeout: 5), "no note under Humans")
         app.terminate()
     }
@@ -338,17 +344,17 @@ final class StatsUITests: XCTestCase {
         let empty = element(app, "stats.empty")
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No players have completed games yet."].exists)
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
         XCTAssertTrue(waitForAllTimeCount(app, "0 games played"))
-        if app.segmentedControls["records.periods"].exists {
+        if app.segmentedPickers["records.periods"].exists {
             for title in ["All Time", "This Year", "This Month"] {
                 showPeriod(app, title)
-                XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "No games yet")).count, 1, title)
-                XCTAssertEqual(element(app, "records.total").label, "0 games played", title)
+                XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "No games yet")).count, 1, title)
+                XCTAssertEqual(element(app, "records.total").shownText, "0 games played", title)
             }
         } else {
-            XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "No games yet")).count, 3)
+            XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "No games yet")).count, 3)
         }
         app.terminate()
     }
@@ -364,10 +370,10 @@ final class StatsUITests: XCTestCase {
             element(app, "leaderboard.row.kim").tap()
             XCTAssertTrue(element(app, "leaderboard.details.kim").waitForExistence(timeout: 3))
         }
-        let tabs = app.segmentedControls["stats.tabs"]
-        tabs.buttons["Records"].tap()
+        let tabs = app.segmentedPickers["stats.tabs"]
+        tabs.segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
-        tabs.buttons["Leaderboard"].tap()
+        tabs.segments["Leaderboard"].tap()
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5))
         XCTAssertEqual(rowOrder(app).first, "pat", "still sorted by set rate, ascending")
         if table {
@@ -387,7 +393,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Database error"].exists, "the server's message")
         XCTAssertTrue(app.buttons["Try Again"].isHittable)
         keepScreenshot(app, "stats-error")
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(app.staticTexts["Couldn't Load Records"].waitForExistence(timeout: 5))
         app.terminate()
 
@@ -441,9 +447,9 @@ final class StatsUITests: XCTestCase {
     /// the side) and keeps its one VoiceOver label.
     func testRecordsSuperlativesLargeType() {
         let app = openStats(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        app.segmentedControls["stats.tabs"].buttons["Records"].tap()
+        app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertFalse(app.segmentedControls["records.periods"].exists, "accessibility sizes stack the cards")
+        XCTAssertFalse(app.segmentedPickers["records.periods"].exists, "accessibility sizes stack the cards")
         let window = app.windows.firstMatch.frame
         let allTime = element(app, "records.period.allTime")
         let expected = [
@@ -460,20 +466,20 @@ final class StatsUITests: XCTestCase {
             let row = allTime.descendants(matching: .any)["records.superlative.\(id)"]
             for _ in 0..<12 where !row.isHittable { element(app, "records.list").swipeUp() }
             XCTAssertTrue(row.isHittable, "\(id) reachable")
-            XCTAssertEqual(row.label, label)
+            XCTAssertEqual(row.shownText, label)
             XCTAssertGreaterThanOrEqual(row.frame.minX, window.minX, "\(id) inside the window")
             XCTAssertLessThanOrEqual(row.frame.maxX, window.maxX, "\(id) inside the window")
             if id == "helpFromFriends", !shot { keepScreenshot(app, "stats-records-superlatives-ax5"); shot = true }
         }
         let tie = element(app, "records.period.thisYear").descendants(matching: .any)["records.superlative.bagBoy"]
         for _ in 0..<12 where !tie.isHittable { element(app, "records.list").swipeUp() }
-        XCTAssertEqual(tie.label, "Bag Boy, hal, kim, ned, 2.1 bags a game (+2 more)")
+        XCTAssertEqual(tie.shownText, "Bag Boy, hal, kim, ned, 2.1 bags a game (+2 more)")
         XCTAssertLessThanOrEqual(tie.frame.maxX, window.maxX)
         // short drags until the whole tie (names and the wrapped detail) is on screen for the shot
         let list = element(app, "records.list")
         for _ in 0..<6 where tie.frame.maxY > window.maxY - 40 {
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)))
+            Fixture.dragScroll(list, from: start, to: start.withOffset(CGVector(dx: 0, dy: -220)))
         }
         keepScreenshot(app, "stats-records-superlatives-ax5-tie")
         app.terminate()
@@ -495,10 +501,10 @@ final class StatsUITests: XCTestCase {
         // the main room's own bar items stay in the column beside the sheet (LobbyControlsTests)
         let barItems = ["New Game", "online", "Account settings"]
         for e in app.buttons.allElementsBoundByIndex where e.exists && !e.frame.isEmpty && e.identifier != "stats.close"
-            && e.identifier != "mainRoom.leaderboard" && !barItems.contains(where: { e.label.contains($0) }) {
+            && e.identifier != "mainRoom.leaderboard" && !barItems.contains(where: { e.shownText.contains($0) }) {
             let f = e.frame
             XCTAssertFalse(f.maxX > column.lowerBound + 1 && f.minX < column.upperBound - 1,
-                           "\(e.label) at \(f) reaches into the vertical bar \(column)")
+                           "\(e.shownText) at \(f) reaches into the vertical bar \(column)")
         }
         app.terminate()
     }

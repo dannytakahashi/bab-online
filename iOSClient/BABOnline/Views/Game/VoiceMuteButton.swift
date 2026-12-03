@@ -48,6 +48,7 @@ struct VoiceMuteButton: View {
                         .stroke(speaking ? Theme.success : Theme.inputBorder, lineWidth: speaking ? 2 : 1)
                 )
         }
+        .bareButtonStyle()
         .accessibilityLabel(label)
         // listen-only: the tap still tries the mic (VoiceOver says so; the web's button reads
         // "Tap to talk (no mic access yet)")

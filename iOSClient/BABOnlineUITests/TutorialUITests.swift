@@ -11,6 +11,10 @@ import XCTest
 /// buttons: probes "table.assist" and "table.tutorial").
 /// `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
 final class TutorialUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -316,7 +320,7 @@ final class TutorialUITests: XCTestCase {
         chip.tap()
         let alert = app.alerts["Turn on the tutorial?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
-        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "a win goes in your bot-game stats, a loss or tie stays in your human stats")).firstMatch.exists,
+        XCTAssertTrue(alert.staticTexts.matching(Fixture.predicate("label CONTAINS %@", "a win goes in your bot-game stats, a loss or tie stays in your human stats")).firstMatch.exists,
                       "the stats words")
         shot(app, "confirm")
         alert.buttons["Cancel"].tap()
@@ -342,10 +346,10 @@ final class TutorialUITests: XCTestCase {
 
     /// The welcome's row is in the log (opened where it is a drawer).
     private func welcomeTextInSightOrLogged(_ app: XCUIApplication) {
-        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Tutorial: Tips will appear above your cards.")).firstMatch
+        let row = app.staticTexts.matching(Fixture.predicate("label BEGINSWITH %@", "Tutorial: Tips will appear above your cards.")).firstMatch
         if !row.exists, app.buttons["log"].exists { app.buttons["log"].tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the welcome's row in the log")
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Tutorial: Tips will appear above your cards.")).count, 1, "once")
+        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label BEGINSWITH %@", "Tutorial: Tips will appear above your cards.")).count, 1, "once")
     }
 
     /// The tutorial went off: the switch stays, "Tutorial off".

@@ -5,6 +5,10 @@ import XCTest
 /// brought fully into view above the chat, and the part cut off by the cap
 /// fades instead of ending on a hard half row.
 final class TournamentListReachTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -41,7 +45,7 @@ final class TournamentListReachTests: XCTestCase {
                 let down = row.frame.maxY > viewport.frame.maxY
                 let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.75 : 0.25))
                 let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.4 : 0.6))
-                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+                Fixture.dragScroll(viewport, from: start, to: end, velocity: .slow, hold: 0.2)
                 tries += 1
             }
             XCTAssertTrue(shown(), "\(pose): row \(name) \(row.frame) never came fully into view \(viewport.frame)")

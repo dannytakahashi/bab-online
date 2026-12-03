@@ -12,6 +12,10 @@ import XCTest
 /// `TEST_RUNNER_BAB_LIVE_PASS=<random>` (keep the password out of logs and the repo),
 /// `TEST_RUNNER_BAB_LIVE_PEER=<the peer's name>`. Screenshots are kept attachments `live-pairings-*`.
 final class LiveTournamentPairingsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.tableInput)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

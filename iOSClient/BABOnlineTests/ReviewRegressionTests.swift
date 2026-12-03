@@ -269,3 +269,16 @@ final class ReviewRegressionTests: XCTestCase {
         XCTAssertTrue(h.emitter.snapshotRequests.contains("gap-1"), "\(h.emitter.snapshotRequests)")
     }
 }
+
+#if os(macOS)
+private extension SKNode {
+    /// UIKit's `convert(_:to:)` for a rect (SKNode is a UICoordinateSpace there): the bounding box
+    /// of the rect's corners in `node`'s space.
+    func convert(_ rect: CGRect, to node: SKNode) -> CGRect {
+        let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+                       CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)].map { convert($0, to: node) }
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+}
+#endif

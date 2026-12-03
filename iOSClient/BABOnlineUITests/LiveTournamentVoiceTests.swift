@@ -13,6 +13,10 @@ import XCTest
 /// no receive stream until media arrives, so it never starts playout and the VoiceProcessingIO
 /// unit (and `VoiceDucking`'s "[Voice] ducking set" in the simulator's log) never comes up.
 final class LiveTournamentVoiceTests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require(.voice)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

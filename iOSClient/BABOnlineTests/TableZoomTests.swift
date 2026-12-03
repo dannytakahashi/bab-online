@@ -367,7 +367,7 @@ final class TableZoomTests: XCTestCase {
     /// shows it 1:1 (a phone's factor is 1: its labels are what they were).
     func testLabelsAreDrawnForTheDevicesLargestZoom() {
         let k = CardTextureGenerator.textureZoom
-        XCTAssertEqual(k, UIDevice.current.userInterfaceIdiom == .phone ? 1 : TableLayout.maxZoom)
+        XCTAssertEqual(k, DeviceClass.current == .phone ? 1 : TableLayout.maxZoom)
         func labels(_ n: SKNode) -> [SKLabelNode] {
             let own: [SKLabelNode] = (n as? SKLabelNode).map { [$0] } ?? []
             return own + n.children.flatMap(labels)
@@ -391,7 +391,7 @@ final class TableZoomTests: XCTestCase {
     // MARK: SwiftUI at zoom
 
     func fit<V: View>(_ v: V, width: CGFloat) -> CGSize {
-        UIHostingController(rootView: v).sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+        TestHosting.sizeThatFits(v, in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
     }
 
     /// The bid panel grows with the band (cells and the bottom row; the type stays Dynamic

@@ -288,7 +288,16 @@ final class ProfileTests: XCTestCase {
     // MARK: - The upload's image
 
     /// Left half red, right half blue (so the crop shows).
-    private static func photo(width: CGFloat, height: CGFloat) -> UIImage {
+    private static func photo(width: CGFloat, height: CGFloat) -> PlatformImage {
+        #if os(macOS)
+        let ctx = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(NSColor.red.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
+        ctx.setFillColor(NSColor.blue.cgColor)
+        ctx.fill(CGRect(x: width / 2, y: 0, width: width / 2, height: height))
+        return PlatformImage(cgImage: ctx.makeImage()!, scale: 1)
+        #else
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
@@ -297,10 +306,11 @@ final class ProfileTests: XCTestCase {
             UIColor.blue.setFill()
             UIRectFill(CGRect(x: width / 2, y: 0, width: width / 2, height: height))
         }
+        #endif
     }
 
-    private static func rgba(_ image: UIImage, _ x: Int, _ y: Int) -> [UInt8] {
-        let cg = image.cgImage!
+    private static func rgba(_ image: PlatformImage, _ x: Int, _ y: Int) -> [UInt8] {
+        let cg = image.cgImageValue!
         var px = [UInt8](repeating: 0, count: 4)
         let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -312,8 +322,8 @@ final class ProfileTests: XCTestCase {
         // a 600 x 400 photo: the centre 400 x 400 square (x 100...500) fills the circle
         let out = ProfilePicture.render(Self.photo(width: 600, height: 400))
         XCTAssertEqual(out.size, CGSize(width: 200, height: 200))
-        XCTAssertEqual(out.scale, 1)
-        XCTAssertEqual(out.cgImage?.width, 200, "200 pixels, whatever the screen's scale")
+        XCTAssertEqual(TestImage.scale(of: out), 1)
+        XCTAssertEqual(out.cgImageValue?.width, 200, "200 pixels, whatever the screen's scale")
         // the 16% margin (32 px) is transparent on every edge, and so are the corners
         for (x, y) in [(0, 0), (199, 0), (0, 199), (199, 199), (100, 10), (100, 28), (10, 100), (28, 100), (189, 100), (100, 189), (45, 45)] {
             XCTAssertEqual(Self.rgba(out, x, y)[3], 0, "(\(x),\(y)) is outside the circle")
@@ -338,8 +348,8 @@ final class ProfileTests: XCTestCase {
         XCTAssertLessThanOrEqual(made.url.count, 682_666, "the handler's 500 KB check; the contract allows 682700")
         XCTAssertLessThanOrEqual(ProfilePicture.maxDataURLLength, 682_700)
         let back = try XCTUnwrap(ProfilePicture.image(fromDataURL: made.url))
-        XCTAssertEqual(back.cgImage?.width, 200)
-        XCTAssertEqual(back.cgImage?.height, 200)
+        XCTAssertEqual(back.cgImageValue?.width, 200)
+        XCTAssertEqual(back.cgImageValue?.height, 200)
         XCTAssertNil(ProfilePicture.image(fromDataURL: "/avatar/kim?v=1"))
 
         // a picked file: decoded no larger than 800 px before the crop, upright

@@ -139,6 +139,7 @@ struct BidOverlayView: View {
             panel(display)
                 .allowsHitTesting(!readOnly)
         }
+        .bareButtonStyle()
     }
 
     private func panel(_ clock: BidCountdownModel.Display) -> some View {
@@ -387,6 +388,7 @@ private struct BidPanelAccessibility: ViewModifier {
                 .accessibilityIdentifier("bidOverlay")
                 #if DEBUG
                 .accessibilityValue(selected ?? "-")  // the fixture UI tests read the selection
+                .macContainerValueProbe("bidOverlay", selected ?? "-")
                 #endif
         }
     }
@@ -531,6 +533,7 @@ struct BidChipRow: View {
         .accessibilityIdentifier("bidChips")
         #if DEBUG
         .accessibilityValue(chips.debugValue)  // the fixture UI tests read the totals
+        .exposesValueOnMac()
         #endif
     }
 

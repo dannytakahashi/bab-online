@@ -1,0 +1,69 @@
+{
+  "configurations" : [
+    {
+      "id" : "824FE18E-8FE5-4551-BD12-D42F73BA7509",
+      "name" : "macOS",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "commandLineArgumentEntries" : [
+      {
+        "argument" : "-ApplePersistenceIgnoreState YES"
+      }
+    ],
+    "defaultTestExecutionTimeAllowance" : 300,
+    "environmentVariableEntries" : [
+      {
+        "key" : "TEST_RUNNER_BAB_MAC_UI",
+        "value" : "1"
+      }
+    ],
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:BABOnline.xcodeproj",
+      "identifier" : "2AC5F2EA7EC758EF4B1916F8",
+      "name" : "BABOnline"
+    },
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "selectedTests" : [
+        "AdminPanelUITests",
+        "AuthScreensUITests",
+        "BadgesUITests",
+        "FamilyLobbyUITests",
+        "GameHistoryUITests",
+        "GybUITests",
+        "LiveGameHistoryTests",
+        "LiveLobbyBotTests",
+        "LiveLobbyRejoinTests",
+        "LiveProfileTests",
+        "LobbyControlsTests",
+        "LobbyMenuLayoutUITests",
+        "LobbyParityUITests",
+        "LobbyRemoveBotTests",
+        "PlayersSearchUITests",
+        "ProfileUITests",
+        "RotatePartnersUITests",
+        "ServerErrorToastTests",
+        "SessionGateBarTests",
+        "SessionPendingTests",
+        "SoundToggleUITests",
+        "StatsUITests",
+        "TournamentExtrasUITests",
+        "TournamentListReachTests",
+        "TournamentPairingsUITests",
+        "TournamentVoiceUITests",
+        "VoiceLongPressUITests",
+        "VoicePanelTipUITests"
+      ],
+      "target" : {
+        "containerPath" : "container:BABOnline.xcodeproj",
+        "identifier" : "29A61173821D71C3CF4364EE",
+        "name" : "BABOnlineUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

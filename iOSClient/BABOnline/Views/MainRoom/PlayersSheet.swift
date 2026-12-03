@@ -34,9 +34,9 @@ struct PlayersSheet: View {
                     .map { "\($0.username):\($0.pictureKey ?? "-")" }.joined(separator: ","))
             }
             #endif
-            .searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Self.prompt)
+            .searchable(text: text, placement: .barDrawer, prompt: Self.prompt)
             .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
+            .noAutocapitalization()
             .onSubmit(of: .search) { search.submit() }
             .navigationTitle("Players")
             .inlineNavigationTitle()

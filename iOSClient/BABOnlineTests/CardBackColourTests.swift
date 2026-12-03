@@ -123,8 +123,8 @@ final class CardBackColourTests: XCTestCase {
 
     // MARK: the scene
 
-    static let iPad = (CGSize(width: 1032, height: 1376), PolishLayoutTests.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5))
-    static let phone = (CGSize(width: 390, height: 844), PolishLayoutTests.chrome(TableLayoutTests.insets(47, 0, 34, 0), bottomBar: 0, topBar: 75.5))
+    static let iPad = (CGSize(width: 1032, height: 1376), PolishLayoutFixtures.chrome(TableLayoutTests.insets(24, 0, 20, 0), bottomBar: 0, topBar: 75.5))
+    static let phone = (CGSize(width: 390, height: 844), PolishLayoutFixtures.chrome(TableLayoutTests.insets(47, 0, 34, 0), bottomBar: 0, topBar: 75.5))
 
     private func makeScene(_ fixture: String, _ device: (CGSize, TableChrome), edit: (inout [String: Any]) -> Void = { _ in }) throws -> (ReplayHarness, GameSKScene) {
         let h = ReplayHarness()
@@ -229,7 +229,7 @@ final class CardBackColourTests: XCTestCase {
     func testTheBlueFanBackIsTheRedOnesSizeInBlue() {
         let red = CardFanNode.backTexture(.red), blue = CardFanNode.backTexture(.blue)
         XCTAssertEqual(red.size(), blue.size())
-        let p = CardArtTests.Pixels(UIImage(cgImage: blue.cgImage()))
+        let p = CardArtTests.Pixels(PlatformImage(cgImage: blue.cgImage()))
         let inkShare = Double(p.count(Theme.Palette.Card.backBlue, tol: 30)) / Double(p.w * p.h)
         XCTAssertGreaterThan(inkShare, 0.3, "blue ink share \(inkShare)")
         XCTAssertEqual(p.count(Theme.Palette.Card.backRed, tol: 30), 0, "no red ink")

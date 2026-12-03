@@ -7,6 +7,13 @@ import XCTest
 /// among the Records titles. `TEST_RUNNER_BAB_SHOTS=<folder>` also saves each screenshot there as
 /// `e2-<name>.png`.
 final class TournamentExtrasUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there
+        try MacUIGuard.require(self, .textSize, for: ["testThePickerAtTheLargestTextSize",
+                                                      "testVoiceIsFullAtTheLargestTextSize",
+                                                      "testMyTournamentHistoryAtTheLargestTextSize"])
+    }
+
     private static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
     override func setUp() {
@@ -30,7 +37,7 @@ final class TournamentExtrasUITests: XCTestCase {
     }
 
     private func text(_ app: XCUIApplication, containing s: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+        app.staticTexts.matching(Fixture.predicate("label CONTAINS %@", s)).firstMatch
     }
 
     private func lobby(_ extra: [String] = [], fixture: String = "tournament-rounds") -> XCUIApplication {
@@ -40,7 +47,7 @@ final class TournamentExtrasUITests: XCTestCase {
     }
 
     private func roundLine(_ app: XCUIApplication) -> String {
-        element(app, "tournament.roundLine").label
+        element(app, "tournament.roundLine").shownText
     }
 
     private func waitFor(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) {
@@ -60,10 +67,10 @@ final class TournamentExtrasUITests: XCTestCase {
     /// columns), sends setTournamentRounds and gets the server's system line.
     func testTheHostPicksTheRounds() {
         let app = lobby()
-        let picker = app.segmentedControls["tournament.rounds"]
+        let picker = app.segmentedPickers["tournament.rounds"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5), "the host's picker")
-        XCTAssertEqual(picker.buttons.count, 5)
-        XCTAssertTrue(picker.buttons.element(boundBy: 3).isSelected, "4 by default")
+        XCTAssertEqual(picker.segments.count, 5)
+        XCTAssertTrue(picker.segments.element(boundBy: 3).isPickedSegment, "4 by default")
         XCTAssertEqual(roundLine(app), "Waiting to start · 4 rounds")
         XCTAssertTrue(app.staticTexts["R4"].exists)
         XCTAssertFalse(app.staticTexts["R5"].exists)
@@ -77,19 +84,19 @@ final class TournamentExtrasUITests: XCTestCase {
         assertOnScreen(app, picker, "the picker")
         shot("rounds-host")
 
-        picker.buttons.element(boundBy: 2).tap()
+        picker.segments.element(boundBy: 2).tap()
         waitFor("the line follows the pick") { roundLine(app) == "Waiting to start · 3 rounds" }
         XCTAssertTrue(app.staticTexts["R3"].exists)
         XCTAssertFalse(app.staticTexts["R4"].exists, "the columns follow the count")
         XCTAssertTrue(text(app, containing: "ivy set the tournament to 3 rounds.").waitForExistence(timeout: 3), "the server's line")
         XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "setTournamentRounds:3")
 
-        picker.buttons.element(boundBy: 0).tap()
+        picker.segments.element(boundBy: 0).tap()
         waitFor("one round") { roundLine(app) == "Waiting to start · 1 round" }
         XCTAssertFalse(app.staticTexts["R2"].exists)
         XCTAssertTrue(text(app, containing: "set the tournament to 1 round.").waitForExistence(timeout: 3))
         // the same count again sends nothing
-        picker.buttons.element(boundBy: 0).tap()
+        picker.segments.element(boundBy: 0).tap()
         XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "setTournamentRounds:3|setTournamentRounds:1")
         shot("rounds-host-picked")
         app.terminate()
@@ -99,7 +106,7 @@ final class TournamentExtrasUITests: XCTestCase {
     /// columns, and the chat says who changed it.
     func testAMemberSeesTheHostsCount() {
         let app = lobby(["-uiHost", "kim", "-uiSettingsFrom", "kim:5"])
-        XCTAssertFalse(app.segmentedControls["tournament.rounds"].exists, "only the host picks")
+        XCTAssertFalse(app.segmentedPickers["tournament.rounds"].exists, "only the host picks")
         XCTAssertFalse(element(app, "tournament.rounds").exists)
         waitFor("the host's count arrives", timeout: 6) { roundLine(app) == "Waiting to start · 5 rounds" }
         XCTAssertTrue(app.staticTexts["R5"].exists)
@@ -113,9 +120,9 @@ final class TournamentExtrasUITests: XCTestCase {
     func testThePickerAtTheLargestTextSize() {
         let app = lobby(Self.ax5)
         let menu = element(app, "tournament.rounds")
-        for _ in 0..<6 where !(menu.exists && menu.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !(menu.exists && menu.isHittable) { Fixture.scroll(app, velocity: .slow, toward: menu) }
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.segmentedControls["tournament.rounds"].exists, "a menu at AX5")
+        XCTAssertFalse(app.segmentedPickers["tournament.rounds"].exists, "a menu at AX5")
         XCTAssertEqual(menu.value as? String, "4 rounds")
         assertOnScreen(app, menu, "the rounds menu")
         shot("rounds-host-ax5")
@@ -137,7 +144,7 @@ final class TournamentExtrasUITests: XCTestCase {
         let app = lobby(["-uiVoiceFull", "20", "-uiVoiceAdmit", "5"], fixture: "tournament-lobby")
         let note = element(app, "tournament.voiceFull")
         XCTAssertTrue(note.waitForExistence(timeout: 3))
-        XCTAssertEqual(note.label, "Voice is full (20 people)")
+        XCTAssertEqual(note.shownText, "Voice is full (20 people)")
         assertOnScreen(app, note, "the notice")
         shot("voice-full")
         XCTAssertTrue(note.waitForNonExistence(timeout: 8), "let in: the notice goes")
@@ -148,7 +155,7 @@ final class TournamentExtrasUITests: XCTestCase {
         let app = lobby(["-uiVoiceFull", "20"] + Self.ax5, fixture: "tournament-lobby")
         let note = element(app, "tournament.voiceFull")
         XCTAssertTrue(note.waitForExistence(timeout: 3))
-        XCTAssertEqual(note.label, "Voice is full (20 people)")
+        XCTAssertEqual(note.shownText, "Voice is full (20 people)")
         assertOnScreen(app, note, "the notice")
         XCTAssertTrue(element(app, "tournament.roundLine").exists)
         shot("voice-full-ax5")
@@ -160,10 +167,10 @@ final class TournamentExtrasUITests: XCTestCase {
     private func openAccount(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let gear = app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch
+        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5), "the Account sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
         return app
     }
 
@@ -183,14 +190,14 @@ final class TournamentExtrasUITests: XCTestCase {
                 break
             }
             let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy < 0 ? 0.75 : 0.4))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)))
+            Fixture.dragScroll(Fixture.scrollView(app, holding: e), from: start, to: start.withOffset(CGVector(dx: 0, dy: dy)))
         }
     }
 
     /// Swipes until `e` is hittable, then short drags until all of it is in the window (a swipe
     /// may stop with a row half under the bottom edge).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, swipes: Int = 10) {
-        for _ in 0..<swipes where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<swipes where !(e.exists && e.isHittable) { Fixture.scroll(app, velocity: .slow, toward: e) }
         if e.exists { dragFullyIn(app, e) }
     }
 
@@ -206,21 +213,21 @@ final class TournamentExtrasUITests: XCTestCase {
         XCTAssertEqual(element(app, "profile.tournamentStat.played").value as? String, "6")
         XCTAssertEqual(element(app, "profile.tournamentStat.won").value as? String, "2")
         XCTAssertEqual(element(app, "profile.tournamentStat.cut").value as? String, "2 of 3")
-        if stats.exists, !stats.frame.isEmpty {
+        if stats.exists, stats.hasLaidOutFrame {
             XCTAssertGreaterThan(section.frame.minY, stats.frame.maxY - 1, "after the statistics")
         }
         shot("history-account")
         let first = element(app, "profile.tournament.0")
         reveal(app, first)
-        XCTAssertTrue(first.label.hasPrefix("Sunday Cup, Won (tied), "), first.label)
-        XCTAssertTrue(first.label.hasSuffix("6 players · 3 rounds, Won cut for a buck"), first.label)
+        XCTAssertTrue(first.shownText.hasPrefix("Sunday Cup, Won (tied), "), first.shownText)
+        XCTAssertTrue(first.shownText.hasSuffix("6 players · 3 rounds, Won cut for a buck"), first.shownText)
         let second = element(app, "profile.tournament.1")
         reveal(app, second)
-        XCTAssertTrue(second.label.contains("2nd of 8"), second.label)
-        XCTAssertTrue(second.label.hasSuffix("Cut for a buck: kim"), second.label)
+        XCTAssertTrue(second.shownText.contains("2nd of 8"), second.shownText)
+        XCTAssertTrue(second.shownText.hasSuffix("Cut for a buck: kim"), second.shownText)
         let last = element(app, "profile.tournament.4")
         reveal(app, last)
-        XCTAssertTrue(last.label.hasPrefix("Practice, Finished"), last.label)
+        XCTAssertTrue(last.shownText.hasPrefix("Practice, Finished"), last.shownText)
         assertOnScreen(app, last, "the last result")
         shot("history-account-results")
         // the badges follow (ios/badges' rows sit below the new section)
@@ -262,7 +269,7 @@ final class TournamentExtrasUITests: XCTestCase {
     func testAnotherPlayersHistory() {
         var app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let online = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " online")).firstMatch
+        let online = app.buttons.matching(Fixture.predicate("label ENDSWITH %@", " online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
         var row = element(app, "online.kim")
@@ -274,10 +281,10 @@ final class TournamentExtrasUITests: XCTestCase {
         XCTAssertEqual(cut.value as? String, "1 of 1")
         let second = element(app, "profile.tournament.1")
         reveal(app, second)
-        XCTAssertTrue(second.label.hasPrefix("The Extremely Long Tournament Name For Testing, Won, "), second.label)
+        XCTAssertTrue(second.shownText.hasPrefix("The Extremely Long Tournament Name For Testing, Won, "), second.shownText)
         assertOnScreen(app, second, "the long name's row")
         let first = element(app, "profile.tournament.0")
-        XCTAssertTrue(first.label.hasSuffix("Won cut for a buck"), "kim won that cut: " + first.label)
+        XCTAssertTrue(first.shownText.hasSuffix("Won cut for a buck"), "kim won that cut: " + first.shownText)
         shot("history-player-kim")
         let chemistry = element(app, "profile.badge.chemistry")
         reveal(app, chemistry)

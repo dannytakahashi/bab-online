@@ -144,9 +144,9 @@ final class ThemeTests: XCTestCase {
         let size = GameSKScene.feltTexture.size()
         XCTAssertEqual(size.width, 256)
         // a font SpriteKit can load by name (never the Times fallback), from tokens.json font.ui
-        for w in [UIFont.Weight.regular, .medium, .bold] {
+        for w in [PlatformFont.Weight.regular, .medium, .bold] {
             let name = Theme.SK.fontName(w)
-            XCTAssertNotNil(UIFont(name: name, size: 14), name)
+            XCTAssertNotNil(PlatformFont(name: name, size: 14), name)
             XCTAssertFalse(name.hasPrefix("."), name)
         }
         XCTAssertEqual(Theme.SK.fontName(.bold), "HelveticaNeue-Bold")

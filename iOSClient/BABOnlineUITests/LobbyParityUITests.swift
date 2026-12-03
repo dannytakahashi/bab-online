@@ -4,6 +4,16 @@ import XCTest
 /// `game-lobby-reconnecting`, `tournament-deadline`, `tournament-results`, `-uiInfoToast`,
 /// `-uiVoicePanel`; the rules themselves are LobbyParityTests).
 final class LobbyParityUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // the Duo's book fold is an iOS device pose (`-uiFold book`); a Mac window has none
+        try MacUIGuard.require(self, [(.device, ["testInBookPoseTheResultsCardStaysOnOnePage",
+                                                 "testInBookPoseTheDeadlineControlsStayOnOnePage",
+                                                 "testInBookPoseTheCardsAndTheirButtonsStayOnOnePage",
+                                                 "testInBookPoseAHeldSeatStaysOnOnePage"])])
+        // (the results' text-size tests run on the Mac: Return reachable and the rows inside the
+        // card hold at any size, and the stacked check is a phone's, under 500 pt, by the pose)
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -31,16 +41,16 @@ final class LobbyParityUITests: XCTestCase {
         let app = launch("main-room-cards")
         let open = any(app, "lobbyCard.l1")
         XCTAssertTrue(open.waitForExistence(timeout: 5))
-        XCTAssertTrue(open.label.contains("3/4 players"), open.label)
-        XCTAssertTrue(open.label.contains("kim, hal"), open.label)
+        XCTAssertTrue(open.shownText.contains("3/4 players"), open.shownText)
+        XCTAssertTrue(open.shownText.contains("kim, hal"), open.shownText)
         // my held seat in a full lobby: Rejoin (an enabled button); another full lobby: Full, no button
-        XCTAssertTrue(any(app, "lobbyCard.l2").label.contains("ivy, jon, ora, max"))
+        XCTAssertTrue(any(app, "lobbyCard.l2").shownText.contains("ivy, jon, ora, max"))
         let rejoin = app.buttons["lobby.rejoin"]
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.rejoin").count, 1)
         XCTAssertTrue(rejoin.isEnabled)
-        XCTAssertEqual(rejoin.label, "Rejoin")
+        XCTAssertEqual(rejoin.shownText, "Rejoin")
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.join").count, 1)
-        XCTAssertTrue(app.staticTexts["Full"].exists)
+        XCTAssertTrue(Fixture.cardWords(app, "Full").exists)
         keep("main-room-cards")
     }
 
@@ -55,12 +65,12 @@ final class LobbyParityUITests: XCTestCase {
         }
         XCTAssertTrue(detailed.waitForExistence(timeout: 5))
         // VoiceOver hears words, not "uma/wes: 120 | vic/xan: -85"
-        XCTAssertEqual(detailed.label, "uma & wes vs vic & xan. Hand 5. uma and wes 120, vic and xan -85. 2 watching")
+        XCTAssertEqual(detailed.shownText, "uma & wes vs vic & xan. Hand 5. uma and wes 120, vic and xan -85. 2 watching")
         // a game listed without the details (an older server) keeps the old line
         let bare = any(app, "lobbyCard.g2")
         XCTAssertTrue(bare.waitForExistence(timeout: 5))
-        XCTAssertTrue(bare.label.contains("4/4 players"), bare.label)
-        XCTAssertFalse(bare.label.contains("Hand"), bare.label)
+        XCTAssertTrue(bare.shownText.contains("4/4 players"), bare.shownText)
+        XCTAssertFalse(bare.shownText.contains("Hand"), bare.shownText)
         keep("main-room-cards-in-progress")
     }
 
@@ -75,8 +85,8 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(any(app, "lobby.mic").exists, "the header's mic")
         let count = any(app, "lobby.count")
         XCTAssertTrue(count.waitForExistence(timeout: 5))
-        XCTAssertTrue(count.label.hasSuffix(" of 4 ready"), count.label)
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Players '")).firstMatch.exists, "no \"Players 4/4\"")
+        XCTAssertTrue(count.shownText.hasSuffix(" of 4 ready"), count.shownText)
+        XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label BEGINSWITH 'Players '")).firstMatch.exists, "no \"Players 4/4\"")
         var check = Fixture.probe(app, "lobby.headerCheck")
         for _ in 0..<10 where !check.hasSuffix(" ok") {
             Thread.sleep(forTimeInterval: 0.3)
@@ -94,7 +104,7 @@ final class LobbyParityUITests: XCTestCase {
         let marks = app.staticTexts.matching(identifier: "lobby.reconnecting")
         XCTAssertTrue(marks.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(marks.count, 1, "only hal's seat is held")
-        XCTAssertEqual(marks.firstMatch.label, "Reconnecting\u{2026}")
+        XCTAssertEqual(marks.firstMatch.shownText, "Reconnecting\u{2026}")
         let hal = any(app, "lobby.players").staticTexts["hal"]
         XCTAssertTrue(hal.exists)
         // the caption sits under hal's name, in his row
@@ -116,12 +126,12 @@ final class LobbyParityUITests: XCTestCase {
         let app = launch("tournament-deadline")
         let begin = app.buttons["tournament.begin"]
         XCTAssertTrue(begin.waitForExistence(timeout: 5))
-        XCTAssertEqual(begin.label, "Start with ready players")
+        XCTAssertEqual(begin.shownText, "Start with ready players")
         XCTAssertTrue(begin.isEnabled, "the host may begin although hal and max are not ready")
         // hal and max sit out; the host (not ready either) and ned (away) do not
         let sitting = app.staticTexts.matching(identifier: "tournament.sittingOut")
         XCTAssertTrue(sitting.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(sitting.firstMatch.label, "Sitting out")
+        XCTAssertEqual(sitting.firstMatch.shownText, "Sitting out")
         keep("tournament-deadline-host")
     }
 
@@ -146,19 +156,19 @@ final class LobbyParityUITests: XCTestCase {
         let winner = app.staticTexts["results.winner"]
         XCTAssertTrue(winner.waitForExistence(timeout: 5))
         // iOS 1.2.7 (41): the final results are the lobby itself (TournamentFinalView), in the web's words
-        XCTAssertEqual(winner.label, "You and kim share the win!")
+        XCTAssertEqual(winner.shownText, "You and kim share the win!")
         let max = any(app, "results.row.max")
         XCTAssertTrue(max.waitForExistence(timeout: 5))
-        XCTAssertEqual(max.label, "7. max, 82 points. Round 1: 55. Round 2: -20. Round 3: -30, left the table. Round 4: 77")
+        XCTAssertEqual(max.shownText, "7. max, 82 points. Round 1: 55. Round 2: -20. Round 3: -30, left the table. Round 4: 77")
         let ned = any(app, "results.row.ned")
-        XCTAssertTrue(ned.label.contains("Round 3: -30, sat out. Round 4: 31, sat out"), ned.label)
-        XCTAssertTrue(any(app, "results.row.jon").label.contains("Round 3: 45, table ended early"))
+        XCTAssertTrue(ned.shownText.contains("Round 3: -30, sat out. Round 4: 31, sat out"), ned.shownText)
+        XCTAssertTrue(any(app, "results.row.jon").shownText.contains("Round 3: 45, table ended early"))
         XCTAssertTrue(any(app, "results.table.wide").exists, "at the default text size the rounds sit beside the name")
         // the legend under the final standings
         let legend = any(app, "tournament.results").descendants(matching: .any)["tournament.flagLegend"]
         XCTAssertTrue(legend.exists)
         for part in ["table ended early", "left the table", "sat out"] {
-            XCTAssertTrue(legend.label.contains(part), legend.label)
+            XCTAssertTrue(legend.shownText.contains(part), legend.shownText)
         }
         // the whole card is on screen and Return is reachable
         let screen = app.windows.firstMatch.frame
@@ -179,7 +189,7 @@ final class LobbyParityUITests: XCTestCase {
         let app = launch("tournament-results", extra: ["-uiPlainResults", "YES"])
         let max = any(app, "results.row.max")
         XCTAssertTrue(max.waitForExistence(timeout: 5))
-        XCTAssertEqual(max.label, "7. max, 82 points. Round 1: 55. Round 2: -20. Round 3: -30. Round 4: 77")
+        XCTAssertEqual(max.shownText, "7. max, 82 points. Round 1: 55. Round 2: -20. Round 3: -30. Round 4: 77")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "tournament.flagLegend").count, 0)
     }
 
@@ -217,12 +227,20 @@ final class LobbyParityUITests: XCTestCase {
 
     // MARK: - Book pose (`-uiFold book`: a 20 pt hinge at the window center)
 
-    /// The hinge's x span when the window is wide enough for two pages (FoldReader.bookHinge).
-    private func bookHinge(_ app: XCUIApplication) -> ClosedRange<CGFloat>? {
+    /// The hinge's x span when the window is wide enough for two pages (FoldReader.bookHinge);
+    /// skips on a window too narrow for two. A missing or unreadable `ui.pose` probe fails: a
+    /// probe outage must never read as a skip.
+    private func bookHinge(_ app: XCUIApplication) throws -> ClosedRange<CGFloat> {
         let pose = Fixture.probe(app, "ui.pose")
-        guard pose.contains(" sc regular/"), let size = Fixture.windowSize(pose), size.width >= 500 else { return nil }
+        guard let size = Fixture.windowSize(pose) else {
+            XCTFail("no ui.pose probe (read \"\(pose)\")")
+            throw NoPoseProbe()
+        }
+        guard pose.contains(" sc regular/"), size.width >= 500 else { throw XCTSkip("no book hinge on a window this narrow") }
         return (size.width / 2 - 10)...(size.width / 2 + 10)
     }
+
+    private struct NoPoseProbe: Error {}
 
     private func assertClear(_ element: XCUIElement, of hinge: ClosedRange<CGFloat>, _ what: String) {
         let f = element.frame
@@ -235,7 +253,7 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["results.return"].isHittable)
         keep("tournament-results-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         XCTAssertLessThanOrEqual(card.frame.maxX, hinge.lowerBound + 1, "the results card \(card.frame) spans the hinge \(hinge)")
         assertClear(app.buttons["results.return"], of: hinge, "Return")
         assertClear(any(app, "results.row.kim"), of: hinge, "kim's row")
@@ -245,11 +263,11 @@ final class LobbyParityUITests: XCTestCase {
         let app = launch("tournament-deadline", extra: ["-uiFold", "book"])
         let begin = app.buttons["tournament.begin"]
         XCTAssertTrue(begin.waitForExistence(timeout: 5))
-        XCTAssertEqual(begin.label, "Start with ready players")
+        XCTAssertEqual(begin.shownText, "Start with ready players")
         let sitting = app.staticTexts.matching(identifier: "tournament.sittingOut").firstMatch
         XCTAssertTrue(sitting.exists)
         keep("tournament-deadline-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         assertClear(begin, of: hinge, "Begin")
         assertClear(sitting, of: hinge, "Sitting out")
     }
@@ -259,7 +277,7 @@ final class LobbyParityUITests: XCTestCase {
         let rejoin = app.buttons["lobby.rejoin"]
         XCTAssertTrue(rejoin.waitForExistence(timeout: 5))
         keep("main-room-cards-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         assertClear(rejoin, of: hinge, "Rejoin")
         assertClear(app.buttons["lobby.join"], of: hinge, "Join")
         assertClear(any(app, "lobbyCard.l2"), of: hinge, "the full lobby's card")
@@ -271,7 +289,7 @@ final class LobbyParityUITests: XCTestCase {
         let mark = app.staticTexts.matching(identifier: "lobby.reconnecting").firstMatch
         XCTAssertTrue(mark.waitForExistence(timeout: 5))
         keep("game-lobby-reconnecting-book")
-        guard let hinge = bookHinge(app) else { throw XCTSkip("no book hinge on a window this narrow") }
+        let hinge = try bookHinge(app)
         assertClear(mark, of: hinge, "Reconnecting")
     }
 
@@ -281,7 +299,7 @@ final class LobbyParityUITests: XCTestCase {
         let app = launch("tournament-lobby", extra: ["-uiInfoToast", "You are now the tournament host"])
         let toast = any(app, "infoToast")
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
-        XCTAssertTrue(toast.label.contains("You are now the tournament host"), toast.label)
+        XCTAssertTrue(toast.shownText.contains("You are now the tournament host"), toast.shownText)
         XCTAssertFalse(any(app, "serverErrorToast").exists, "a notice, not an error")
         let screen = app.windows.firstMatch.frame
         XCTAssertGreaterThan(toast.frame.width, 80)
@@ -295,7 +313,7 @@ final class LobbyParityUITests: XCTestCase {
         let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES"])
         let kim = app.sliders["voice.volume.kim"]
         XCTAssertTrue(kim.waitForExistence(timeout: 8))
-        XCTAssertEqual(kim.label, "kim volume")
+        XCTAssertEqual(kim.shownText, "kim volume")
         XCTAssertEqual(kim.value as? String, "100%")
         let hal = app.sliders["voice.volume.hal"]
         XCTAssertEqual(hal.value as? String, "150%")
