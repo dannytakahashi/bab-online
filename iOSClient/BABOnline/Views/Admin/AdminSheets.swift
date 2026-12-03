@@ -18,7 +18,7 @@ struct AdminTypedConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            AdminSheetForm {
                 Section {
                     Text(spec.title)
                         .font(.headline)
@@ -65,7 +65,6 @@ struct AdminTypedConfirmSheet: View {
                 }
                 .listRowBackground(Theme.surface)
             }
-            .adminListStyle()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Confirm")
             .inlineNavigationTitle()
@@ -78,6 +77,7 @@ struct AdminTypedConfirmSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .sheetSizedOnMac()
     }
 
     private func run() {
@@ -116,7 +116,7 @@ struct AdminRenameSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            AdminSheetForm {
                 Section {
                     ForEach(AdminCopy.renameLines(oldName), id: \.self) { AdminBullet(text: $0) }
                 }
@@ -164,7 +164,6 @@ struct AdminRenameSheet: View {
                 }
                 .listRowBackground(Theme.surface)
             }
-            .adminListStyle()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Rename \(oldName)")
             .inlineNavigationTitle()
@@ -177,6 +176,7 @@ struct AdminRenameSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .sheetSizedOnMac()
     }
 
     private func run() {
@@ -267,6 +267,7 @@ struct AdminResetLinkSheet: View {
         }
         // shown once: a stray swipe, or a tap beside the sheet on the iPad, must not lose it
         .interactiveDismissDisabled()
+        .sheetSizedOnMac()
     }
 
     /// This device only (no Universal Clipboard), and only until the link expires.

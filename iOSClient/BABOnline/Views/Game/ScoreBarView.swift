@@ -19,6 +19,8 @@ struct ScoreBarView: View {
         .onTapGesture { if gameState.hasScorecard { showsScorecard = true } }
         .sheet(isPresented: $showsScorecard) {
             ScorecardSheet().environmentObject(gameState)
+                .sheetClosableOnMac(identifier: "scorecard.close")
+                .sheetSizedOnMac()
         }
         // the game's end has its own Scorecard tab: the sheet goes with the table
         .onChange(of: gameState.phase) { _, phase in if phase == .ended || phase == .none { showsScorecard = false } }

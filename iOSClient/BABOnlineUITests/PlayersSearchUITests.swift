@@ -243,6 +243,27 @@ final class PlayersSearchUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Return in the field searches and leaves the sheet up (iOS: the keyboard's Search). On the
+    /// Mac the sheet's Done is its default button (`.confirmationAction`), and AppKit hands a
+    /// Return the field does not use to that button, which closes the sheet: with the field's
+    /// action taken out (a control run in the tart guest, 2026-12-03) this test fails.
+    func testReturnSearchesAndLeavesTheSheetUp() {
+        let app = openPlayers()
+        type(app, "zz\n")
+        sleep(1)
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 2), "Return leaves the Players sheet up")
+        #if os(macOS)
+        XCTAssertTrue(element(app, "players.done").exists, "the sheet's Done is still there")
+        #endif
+        // (an iPhone: the search stays active after Return, and its bar shows the field and its
+        // close button in place of the title row and Done, as on main; seen 2026-12-03)
+        let none = element(app, "players.noResults")
+        XCTAssertTrue(none.waitForExistence(timeout: 5), "Return searches")
+        XCTAssertEqual(none.shownText, "No players found")
+        XCTAssertEqual(searchField(app).value as? String, "zz", "the field keeps what was typed")
+        app.terminate()
+    }
+
     /// My own result opens my profile, as anyone's (owner 2026-11-28), with no Report or Block.
     func testMyOwnResultOpensMyProfile() {
         let app = openPlayers()

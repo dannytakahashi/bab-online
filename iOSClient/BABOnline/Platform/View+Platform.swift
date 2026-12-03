@@ -10,6 +10,8 @@ extension ToolbarItemPlacement {
     static var barLeading: ToolbarItemPlacement { .topBarLeading }
     /// The bar's trailing edge (iOS: `.topBarTrailing`).
     static var barTrailing: ToolbarItemPlacement { .topBarTrailing }
+    /// A sheet's Done (iOS: the bar's trailing edge, `.topBarTrailing`, as `barTrailing`).
+    static var sheetDone: ToolbarItemPlacement { .topBarTrailing }
 }
 
 extension SearchFieldPlacement {
@@ -40,6 +42,20 @@ extension View {
     /// Buttons that draw their whole face themselves (the table's bid panel, the mic): iOS's
     /// default style adds nothing round the label (nothing to change).
     func bareButtonStyle() -> some View {
+        self
+    }
+
+    /// A sheet whose content has no size of its own (a List, a scroll view, a form; the macOS
+    /// half gives it the Mac's form size): iOS's sheet takes the presentation's size and
+    /// detents (nothing to change).
+    func sheetSizedOnMac() -> some View {
+        self
+    }
+
+    /// A close button for a sheet that iOS closes with a swipe down (the cut chat, the scorecard;
+    /// the macOS half adds one, since a Mac sheet has no swipe): iOS's sheet keeps its swipe and
+    /// drag indicator (nothing to change).
+    func sheetClosableOnMac(identifier: String) -> some View {
         self
     }
 }
