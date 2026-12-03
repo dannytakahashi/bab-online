@@ -37,6 +37,7 @@ struct LobbyListView: View {
                     ForEach(mainRoomState.lobbies) { lobby in
                         LobbyRowView(lobby: lobby, isInProgress: false)
                             .lobbyRowClicks(id: lobby.id, action: LobbyRowAction.of(lobby, inProgress: false, username: authState.username),
+                                            members: { LobbyMembers.of(lobby, inProgress: false, me: authState.username) },
                                             selection: $selection, perform: activate)
                     }
 
@@ -52,6 +53,7 @@ struct LobbyListView: View {
                         ForEach(mainRoomState.inProgressGames) { game in
                             LobbyRowView(lobby: game, isInProgress: true)
                                 .lobbyRowClicks(id: game.id, action: LobbyRowAction.of(game, inProgress: true, username: authState.username),
+                                                members: { LobbyMembers.of(game, inProgress: true, me: authState.username) },
                                                 selection: $selection, perform: activate)
                         }
                     }
@@ -65,6 +67,7 @@ struct LobbyListView: View {
                             .padding(.horizontal)
                             .padding(.top, Theme.Space.s3)
 
+                        // no View Players: the list names no tournament's members
                         ForEach(mainRoomState.tournaments) { tournament in
                             TournamentRowView(tournament: tournament)
                                 .lobbyRowClicks(id: tournament.id, action: LobbyRowAction.of(tournament),

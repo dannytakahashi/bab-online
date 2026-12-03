@@ -2,7 +2,8 @@ import XCTest
 
 /// iOS 1.2.2 lobby parity with the web, on screen (fixtures: `main-room-cards`,
 /// `game-lobby-reconnecting`, `tournament-deadline`, `tournament-results`, `-uiInfoToast`,
-/// `-uiVoicePanel`; the rules themselves are LobbyParityTests).
+/// `-uiVoicePanel`; the rules themselves are LobbyParityTests). On the Mac also the card menu's
+/// View Players (`testTheMacCardMenuViewsPlayers`, macOS only).
 final class LobbyParityUITests: XCTestCase {
     override func setUpWithError() throws {
         // the Duo's book fold is an iOS device pose (`-uiFold book`); a Mac window has none
@@ -72,6 +73,163 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(bare.shownText.contains("4/4 players"), bare.shownText)
         XCTAssertFalse(bare.shownText.contains("Hand"), bare.shownText)
         keep("main-room-cards-in-progress")
+    }
+
+    // MARK: - Main-room cards: View Players (the Mac's card menu)
+
+    /// The card menu's View Players item (its identifier, or its title should the menu not carry it).
+    private func viewPlayersItem(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.windows.menuItems.matching(NSPredicate(format: "identifier == %@ OR title == %@",
+                                                          "lobby.menu.viewPlayers", "View Players")).firstMatch
+        #else
+        return Fixture.menuItem(app, "View Players")
+        #endif
+    }
+
+    private func pressEscape(_ app: XCUIApplication) {
+        #if os(macOS)
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        #endif
+    }
+
+    /// Every label, title and value in `root`'s tree.
+    private func allWords(_ root: XCUIElement) -> [String] {
+        guard let snap = try? root.snapshot() else { return [] }
+        var out: [String] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            out += [s.label, s.title, s.value as? String ?? ""].filter { !$0.isEmpty }
+            s.children.forEach(walk)
+        }
+        walk(snap)
+        return out
+    }
+
+    /// The Mac's right click on a casual card offers its own action, then View Players: a popover
+    /// listing the players by name (a game's partnerships headed by the partners' names), a
+    /// person's row opening their profile in the same popover and Players coming back; a Full
+    /// card offers View Players alone. iOS cards have no context menu (their buttons act).
+    func testTheMacCardMenuViewsPlayers() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's card context menu (iOS cards act through their buttons; no menu)")
+        let app = launch("main-room-cards")
+
+        // an open lobby: Join, then View Players
+        let open = any(app, "lobbyCard.l1")
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        Fixture.openContextMenu(open)
+        let join = Fixture.menuItem(app, "Join")
+        let view = viewPlayersItem(app)
+        XCTAssertTrue(view.waitForExistence(timeout: 5), "the card's menu has View Players")
+        XCTAssertTrue(join.exists, "the card's own action stays")
+        XCTAssertLessThan(join.frame.midY, view.frame.midY, "the card's action first, then View Players")
+        XCTAssertTrue(view.isEnabled)
+        view.tap()
+
+        let list = any(app, "lobbyPlayers")
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "View Players opens the list")
+        XCTAssertTrue(app.popovers.containing(.any, identifier: "lobbyPlayers").firstMatch.exists, "in a popover")
+        XCTAssertEqual(any(app, "lobbyPlayers.title").shownText, "Friday night")
+        XCTAssertEqual(any(app, "lobbyPlayers.subtitle").shownText, "3/4 players")
+        for name in ["kim", "hal"] {
+            let row = any(app, "lobbyPlayers.row.\(name)")
+            XCTAssertTrue(row.exists, name)
+            XCTAssertEqual(row.elementType, .button, "\(name)'s row opens a profile")
+        }
+        let bot = any(app, "lobbyPlayers.row.\u{1F916} Bot")
+        XCTAssertTrue(bot.exists, "the bot is listed")
+        XCTAssertNotEqual(bot.elementType, .button, "a bot has no profile")
+        keep("main-room-view-players")
+
+        // a name opens the profile in the same popover, Players comes back
+        any(app, "lobbyPlayers.row.kim").tap()
+        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's profile")
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3), "the profile replaces the list")
+        XCTAssertEqual(app.popovers.count, 1, "in the same popover, nothing stacked")
+        XCTAssertTrue(app.popovers.containing(.any, identifier: "profile.close").firstMatch.exists, "with its close button")
+        XCTAssertEqual(app.sheets.count, 0, "never a sheet")
+        let back = any(app, "lobbyPlayers.back")
+        XCTAssertTrue(back.exists)
+        keep("main-room-view-players-profile")
+        back.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "Players brings the list back")
+        XCTAssertFalse(any(app, "profile.name").exists)
+
+        // Escape closes the popover
+        pressEscape(app)
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3), "Escape closes View Players")
+
+        // a profile's close button closes it all
+        Fixture.openContextMenu(open)
+        XCTAssertTrue(view.waitForExistence(timeout: 5))
+        view.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        any(app, "lobbyPlayers.row.hal").tap()
+        XCTAssertTrue(Fixture.hasProfile(app, "hal", within: 5))
+        any(app, "profile.close").tap()
+        XCTAssertTrue(any(app, "profile.name").waitForNonExistence(timeout: 3), "the close button closes the popover")
+        XCTAssertFalse(list.exists)
+
+        // a Full card: View Players alone
+        let full = any(app, "lobbyCard.l3")
+        XCTAssertTrue(full.exists)
+        Fixture.openContextMenu(full)
+        XCTAssertTrue(view.waitForExistence(timeout: 5), "a Full card still offers View Players")
+        for word in ["Join", "Rejoin", "Spectate"] {
+            XCTAssertFalse(Fixture.menuItem(app, word).exists, "a Full card has no \(word)")
+        }
+        view.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(any(app, "lobbyPlayers.title").shownText, "Regulars")
+        for name in ["pat", "ned", "sam", "tia"] { XCTAssertTrue(any(app, "lobbyPlayers.row.\(name)").exists, name) }
+        pressEscape(app)
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3))
+
+        // a game in progress: Spectate, then View Players, its partnerships by name
+        let game = any(app, "lobbyCard.g1")
+        XCTAssertTrue(game.exists)
+        Fixture.openContextMenu(game)
+        XCTAssertTrue(view.waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.menuItem(app, "Spectate").exists)
+        view.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(any(app, "lobbyPlayers.subtitle").shownText, "Hand 5 \u{2022} 2 watching")
+        XCTAssertEqual(any(app, "lobbyPlayers.heading.0").shownText, "uma and wes, 120")
+        XCTAssertEqual(any(app, "lobbyPlayers.heading.1").shownText, "vic and xan, -85")
+        for name in ["uma", "wes", "vic", "xan"] { XCTAssertTrue(any(app, "lobbyPlayers.row.\(name)").exists, name) }
+        let popover = app.popovers.containing(.any, identifier: "lobbyPlayers").firstMatch
+        for text in allWords(popover) {
+            for banned in ["Team", "T1", "T2", "Opponents"] {
+                XCTAssertFalse(text.contains(banned), "player names only: \"\(text)\"")
+            }
+        }
+        keep("main-room-view-players-game")
+        pressEscape(app)
+        app.terminate()
+    }
+
+    /// View Players only informs, so it stays on while Join / Spectate wait for the session
+    /// (`-uiSessionPending YES`, the list's `.disabled`). If AppKit's menu keeps the item greyed
+    /// anyway, that is accepted (PR4b critic (c)5) and the test says so with a skip.
+    func testTheMacCardMenuViewsPlayersWhileTheSessionWaits() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's card context menu")
+        let app = Fixture.launch("main-room-cards", extra: ["-uiSessionPending", "YES"])
+        XCTAssertTrue(Fixture.readyElement(app, "main-room-cards").waitForExistence(timeout: 20))
+        let open = any(app, "lobbyCard.l1")
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        Fixture.openContextMenu(open)
+        let view = viewPlayersItem(app)
+        XCTAssertTrue(view.waitForExistence(timeout: 5))
+        guard view.isEnabled else {
+            pressEscape(app)
+            throw XCTSkip("View Players is greyed while the session waits: the context menu keeps the list's .disabled (accepted)")
+        }
+        view.tap()
+        let kim = any(app, "lobbyPlayers.row.kim")
+        XCTAssertTrue(kim.waitForExistence(timeout: 5))
+        XCTAssertTrue(kim.isEnabled, "the popover's rows are not held by the session gate")
+        kim.tap()
+        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5))
+        app.terminate()
     }
 
     // MARK: - Game lobby: the header
