@@ -229,7 +229,7 @@ final class FamilyLobbyUITests: XCTestCase {
     /// grows it to the large detent, where the watchers' section is on screen without scrolling the
     /// list (owner 2026-12-02: on the open Duo in landscape half height hid the watchers).
     /// Passed 2026-12-02 on the open Duo in landscape (951 x 669), the closed Duo, the iPad Air 11
-    /// (820 x 1180: a bottom sheet with detents there too) and the iPhones. Where SwiftUI shows the
+    /// (820 x 1180: a bottom sheet with detents there too) and the iPhone 17. Where SwiftUI shows the
     /// sheet as a form sheet that ignores detents (no grabber and its top already high: an iPhone
     /// in landscape, a larger iPad window), only the watchers' row is checked.
     func testTheVoicePanelOpensAtMediumAndGrowsToLarge() {
