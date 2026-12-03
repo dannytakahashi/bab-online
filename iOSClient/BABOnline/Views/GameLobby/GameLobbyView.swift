@@ -338,7 +338,10 @@ private struct GameLobbyScreen: View {
         }
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet()
-                .presentationDetents([.medium])
+                // medium first, large a drag away: on the open Duo in landscape half height hid the
+                // watchers (owner 2026-12-02); macOS sheets ignore both
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .onDisappear {
             VoiceChatManager.shared.clearCompany(from: .lobby)

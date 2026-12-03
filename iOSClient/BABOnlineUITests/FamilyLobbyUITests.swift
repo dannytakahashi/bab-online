@@ -200,12 +200,13 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertFalse(any(app, "voice.panel.listenOnly").exists)
         XCTAssertTrue(any(app, "voice.panel.note").label.hasPrefix("Muted"), any(app, "voice.panel.note").label)
         XCTAssertTrue(app.staticTexts["Watching"].exists || app.staticTexts["WATCHING"].exists, "the watchers' section")
-        // The panel is a medium-detent sheet over a List, which builds only the rows in view: where
+        // The panel opens at the medium detent over a List, which builds only the rows in view: where
         // the window is short (the open Duo in landscape, 669 pt: the sheet is about 385 pt) the
         // watchers' rows start below the fold, under the player's row and its volume slider
-        // (2026-12-02), so scroll the list to them rather than expect them in the tree at once.
-        // The drag starts 150 pt under the title (the list's top rows), never at the sheet's foot,
-        // where a swipe up is the system's home gesture.
+        // (2026-12-02), so drag up to them rather than expect them in the tree at once: the first
+        // drag grows the sheet to its large detent (owner 2026-12-02: medium and large), a later
+        // one scrolls the list. The drag starts 150 pt under the title (the list's top rows),
+        // never at the sheet's foot, where a swipe up is the system's home gesture.
         XCTAssertTrue(app.staticTexts["ivy"].exists, "the player's row")
         let watcherRow = app.staticTexts["(watching)"]
         let title = app.navigationBars["Voice Chat"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -220,6 +221,44 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Voice Chat"].waitForNonExistence(timeout: 5))
         app.buttons["Unmute microphone"].tap()
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
+        app.terminate()
+    }
+
+    /// The voice panel opens at the medium detent with the drag indicator, and dragging its top up
+    /// grows it to the large detent, where the watchers' section is on screen without scrolling the
+    /// list (owner 2026-12-02: on the open Duo in landscape half height hid the watchers).
+    func testTheVoicePanelOpensAtMediumAndGrowsToLarge() {
+        let app = launch("spectator-mid-hand", extra: ["-uiSpectatorVoice", "muted"])
+        let mic = app.buttons["Unmute microphone"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        Fixture.holdForVoicePanel(app, mic)
+        let bar = app.navigationBars["Voice Chat"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the long press opens the panel")
+        sleep(1)  // the sheet's presentation settles
+        let window = app.windows.firstMatch.frame
+        let medium = bar.frame
+        // medium: the sheet's top about half way down the window (never the large detent's top)
+        XCTAssertGreaterThan(medium.minY, window.minY + window.height * 0.3, "opens at medium: bar \(medium) window \(window)")
+        let grabber = app.descendants(matching: .any)["Sheet Grabber"]
+        let indicator = grabber.exists ? "grabber" : "none"
+        print("[VoicePanel] medium bar \(medium) window \(window) indicator \(indicator)")
+        XCTAssertTrue(grabber.exists, "the drag indicator shows: \(app.debugDescription)")
+        // drag the sheet's top (its navigation bar) up to the window's top
+        let from = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let to = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+        from.press(forDuration: 0.1, thenDragTo: to)
+        sleep(1)
+        let large = bar.frame
+        print("[VoicePanel] large bar \(large)")
+        XCTAssertLessThan(large.minY, medium.minY - 100, "the sheet grew: \(medium) -> \(large)")
+        XCTAssertLessThan(large.minY, window.minY + window.height * 0.25, "large: bar \(large) window \(window)")
+        // the watchers' section, now on screen without scrolling the list
+        let watcherRow = app.staticTexts["(watching)"]
+        XCTAssertTrue(watcherRow.waitForExistence(timeout: 3), "a watcher's row at large: \(app.debugDescription)")
+        XCTAssertTrue(watcherRow.isHittable, "the watcher's row is on screen")
+        keep("voice-panel-large")
+        bar.buttons["Done"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
         app.terminate()
     }
 

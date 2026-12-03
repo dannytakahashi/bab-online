@@ -390,7 +390,10 @@ private struct GameScreen: View {
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet(watching: Set(gameState.watching.spectators.map(\.username)),
                             forceListenOnly: fixtureSpectatorVoice == "denied")
-                .presentationDetents([.medium])
+                // medium first, large a drag away: on the open Duo in landscape half height hid the
+                // watchers (owner 2026-12-02); macOS sheets ignore both
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
         .playerProfileHost(seatTaps: true)
