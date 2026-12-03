@@ -24,12 +24,16 @@ final class SeatedLeave {
     private weak var owner: AnyObject?
     private var whenGone: [@MainActor () -> Void] = []
     private let after: (TimeInterval, @escaping @MainActor () -> Void) -> Void
+    private let soon: (@escaping @MainActor () -> Void) -> Void
 
-    /// `after`: the wait for the table to go (tests run it by hand).
+    /// `after`: the wait for the table to go; `soon`: the next main-queue turn (tests run both by hand).
     init(after: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { work() } }
+    }, soon: @escaping (@escaping @MainActor () -> Void) -> Void = { work in
+        DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
     }) {
         self.after = after
+        self.soon = soon
     }
 
     /// A table is on screen (`owner`: its scene, so a late removal by an older table does nothing).
@@ -38,14 +42,17 @@ final class SeatedLeave {
         self.ask = ask
     }
 
-    /// That table went away: what waits for it runs.
+    /// That table went away: what waits for it runs on the next main-queue turn, never inside
+    /// the table's onDisappear (a quit's terminate, with the SFU leave's short run loop, or the
+    /// window's close would otherwise run inside SwiftUI's update).
     func remove(owner: AnyObject) {
         guard self.owner === owner else { return }
         self.owner = nil
         ask = nil
         let waiting = whenGone
         whenGone = []
-        waiting.forEach { $0() }
+        guard !waiting.isEmpty else { return }
+        soon { waiting.forEach { $0() } }
     }
 
     /// A table is on screen.

@@ -47,15 +47,17 @@ final class ShellSeamTests: XCTestCase {
 
     /// After Exit, the close or quit waits for the table to go, at most `leaveWait`, and runs once.
     func testAfterLeavingWaitsForTheTableOrTheTimeoutOnce() {
-        let timers = Timers()
-        let leave = SeatedLeave(after: { timers.after($0, $1) })
+        let timers = Timers(), soon = Timers()
+        let leave = SeatedLeave(after: { timers.after($0, $1) }, soon: { soon.after(0, $0) })
         let owner = Owner()
         leave.install(owner: owner) { _ in true }
         var done = 0
         leave.afterLeaving { done += 1 }
         XCTAssertEqual(done, 0, "waits for the table to go")
         leave.remove(owner: owner)
-        XCTAssertEqual(done, 1)
+        XCTAssertEqual(done, 0, "never inside the table's onDisappear")
+        soon.run()
+        XCTAssertEqual(done, 1, "the next main-queue turn")
         XCTAssertFalse(leave.hasTable)
         timers.run()
         XCTAssertEqual(done, 1, "the timeout after the table went does nothing")
@@ -67,6 +69,7 @@ final class ShellSeamTests: XCTestCase {
         timers.run()
         XCTAssertEqual(done, 2)
         leave.remove(owner: owner2)
+        soon.run()
         XCTAssertEqual(done, 2, "once")
     }
 

@@ -28,6 +28,8 @@ final class MacShellTests: XCTestCase {
         let delegate: MacAppDelegate
         let leave: SeatedLeave
         let timers: Timers
+        /// SeatedLeave's next-turn queue (what waits for the table runs there).
+        let soon: Timers
         let table: Table
         let owner: Owner
     }
@@ -37,8 +39,8 @@ final class MacShellTests: XCTestCase {
     private var reveals = 0
 
     private func rig(table: Bool = true) -> Rig {
-        let timers = Timers()
-        let leave = SeatedLeave(after: { timers.after($0, $1) })
+        let timers = Timers(), soon = Timers()
+        let leave = SeatedLeave(after: { timers.after($0, $1) }, soon: { soon.after(0, $0) })
         let t = Table(), owner = Owner()
         if table {
             leave.install(owner: owner) { answered in
@@ -49,8 +51,9 @@ final class MacShellTests: XCTestCase {
         }
         let d = MacAppDelegate(seatedLeave: leave, terminate: { [weak self] in self?.quits += 1 },
                                leaveVoiceRoom: { [weak self] in self?.sfuLeaves += 1 },
-                               reveal: { [weak self] in self?.reveals += 1 })
-        return Rig(delegate: d, leave: leave, timers: timers, table: t, owner: owner)
+                               reveal: { [weak self] in self?.reveals += 1 },
+                               windowShown: { true }, whenShown: { _ in XCTFail("the window is on screen: no wait") })
+        return Rig(delegate: d, leave: leave, timers: timers, soon: soon, table: t, owner: owner)
     }
 
     func testOffATableQuitAndCloseGoThroughAtOnce() {
@@ -83,6 +86,8 @@ final class MacShellTests: XCTestCase {
         r.table.answer(true)
         XCTAssertEqual(quits, 0, "waits for the leave to land")
         r.leave.remove(owner: r.owner)  // the server's leftGame took the table down
+        XCTAssertEqual(quits, 0, "never inside the table's onDisappear")
+        r.soon.run()
         XCTAssertEqual(quits, 1)
         XCTAssertTrue(r.delegate.exitConfirmed)
         XCTAssertEqual(r.delegate.terminateReply(), .terminateNow)
@@ -121,9 +126,54 @@ final class MacShellTests: XCTestCase {
         XCTAssertFalse(r.delegate.shouldClose(w))
         r.table.answer(true)
         r.leave.remove(owner: r.owner)
+        XCTAssertEqual(closes, 0, "never inside the table's onDisappear")
+        r.soon.run()
         XCTAssertEqual(closes, 1, "Exit closed the window")
         XCTAssertTrue(r.delegate.shouldClose(w))
         XCTAssertEqual(r.delegate.terminateReply(), .terminateNow)
+    }
+
+    /// A quit from the Dock's menu while the app is hidden or the window is in the Dock: the window
+    /// is brought back and the quit cancelled without asking (a sheet needs a window on screen);
+    /// once the window is back the quit runs again and asks there.
+    func testAQuitWithTheWindowOffScreenAsksOnceItIsBack() {
+        var shown = false
+        var waiting: [@MainActor () -> Void] = []
+        let timers = Timers(), soon = Timers()
+        let leave = SeatedLeave(after: { timers.after($0, $1) }, soon: { soon.after(0, $0) })
+        let t = Table(), owner = Owner()
+        leave.install(owner: owner) { answered in
+            t.asks.append(answered)
+            return true
+        }
+        let d = MacAppDelegate(seatedLeave: leave, terminate: { [weak self] in self?.quits += 1 },
+                               leaveVoiceRoom: { [weak self] in self?.sfuLeaves += 1 },
+                               reveal: { [weak self] in self?.reveals += 1 },
+                               windowShown: { shown }, whenShown: { waiting.append($0) })
+        XCTAssertEqual(d.terminateReply(), .terminateCancel)
+        XCTAssertEqual(reveals, 1, "the window is brought back")
+        XCTAssertTrue(t.asks.isEmpty, "no sheet on a window that is not on screen")
+        XCTAssertEqual(waiting.count, 1)
+        shown = true
+        waiting.removeFirst()()
+        XCTAssertEqual(quits, 1, "the quit runs again once the window is back")
+        XCTAssertEqual(d.terminateReply(), .terminateCancel, "NSApp.terminate's second ask")
+        XCTAssertEqual(t.asks.count, 1, "asked on the window")
+        XCTAssertTrue(waiting.isEmpty, "no second wait")
+        t.answer(false)
+        XCTAssertEqual(quits, 1, "Cancel keeps the app")
+        XCTAssertEqual(sfuLeaves, 0)
+
+        // the window never comes back (the wait ran out): it still asks (and the presenter answers
+        // Cancel with no window), never waits twice
+        shown = false
+        XCTAssertEqual(d.terminateReply(), .terminateCancel)
+        waiting.removeFirst()()
+        XCTAssertEqual(quits, 2)
+        XCTAssertEqual(d.terminateReply(), .terminateCancel)
+        XCTAssertEqual(t.asks.count, 1)
+        XCTAssertTrue(waiting.isEmpty)
+        withExtendedLifetime(owner) {}
     }
 
     // MARK: MacWindowCloseGuard

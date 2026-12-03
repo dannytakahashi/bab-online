@@ -23,6 +23,13 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     /// Brings the app and its window forward for the Leave sheet (a Quit from the Dock's menu
     /// while the window is minimized or another app is in front).
     private let reveal: @MainActor () -> Void
+    /// The main window is on screen now (not hidden with the app, not in the Dock).
+    private let windowShown: @MainActor () -> Bool
+    /// Runs its work once the main window is back on screen after `reveal` (or after a short
+    /// wait if it never is): activation, unhiding and the Dock's deminiaturize are asynchronous.
+    private let whenShown: @MainActor (@escaping @MainActor () -> Void) -> Void
+    /// A quit is waiting for the window to come back before it asks (`terminateReply`).
+    private var quitWaitsForWindow = false
     /// Exit was answered and the table has gone (or the wait ran out): the next close or quit
     /// goes through without asking.
     private(set) var exitConfirmed = false
@@ -33,11 +40,15 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     init(seatedLeave: SeatedLeave? = nil,
          terminate: @escaping @MainActor () -> Void = { NSApp.terminate(nil) },
          leaveVoiceRoom: @escaping @MainActor () -> Void = { VoiceChatManager.shared.appWillTerminate() },
-         reveal: (@MainActor () -> Void)? = nil) {
+         reveal: (@MainActor () -> Void)? = nil,
+         windowShown: (@MainActor () -> Bool)? = nil,
+         whenShown: (@MainActor (@escaping @MainActor () -> Void) -> Void)? = nil) {
         self.seatedLeave = seatedLeave ?? .shared
         self.terminate = terminate
         self.leaveVoiceRoom = leaveVoiceRoom
         self.reveal = reveal ?? { MacAppDelegate.revealMainWindow() }
+        self.windowShown = windowShown ?? { MacAppDelegate.mainWindowShown() }
+        self.whenShown = whenShown ?? { MacAppDelegate.whenMainWindowShown($0) }
         super.init()
     }
 
@@ -85,13 +96,28 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `applicationShouldTerminate`'s answer (MacShellTests call it directly).
+    ///
+    /// A quit while the window is not on screen (the app hidden with Cmd-H, the window in the
+    /// Dock: a Quit from the Dock's menu) brings it back and is cancelled; once the window is
+    /// back (`whenShown`) the quit runs again and asks, since the sheet needs a window on screen.
     func terminateReply() -> NSApplication.TerminateReply {
         if !exitConfirmed, seatedLeave.hasTable {
             reveal()
+            if !quitWaitsForWindow, !windowShown() {
+                quitWaitsForWindow = true
+                // the quit again (NSApp.terminate: back here, where the flag skips this wait)
+                whenShown { [weak self] in
+                    guard let self, self.quitWaitsForWindow else { return }
+                    self.terminate()
+                }
+                return .terminateCancel
+            }
+            quitWaitsForWindow = false
             if seatedLeave.request({ [weak self] exit in self?.leaveAnswered(exit) { $0.terminate() } }) {
                 return .terminateCancel
             }
         }
+        quitWaitsForWindow = false
         leaveVoiceRoom()
         return .terminateNow
     }
@@ -119,10 +145,30 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     /// The app in front and its main window out of the Dock, so the Leave sheet is seen.
     static func revealMainWindow() {
+        if NSApp.isHidden { NSApp.unhide(nil) }
         NSApp.activate()
         for window in NSApp.windows where MacWindowCloseGuard.isMainWindow(window) && window.isMiniaturized {
             window.deminiaturize(nil)
         }
+    }
+
+    /// The main window is on screen: the app not hidden, the window visible and not in the Dock.
+    static func mainWindowShown() -> Bool {
+        !NSApp.isHidden && NSApp.windows.contains { MacWindowCloseGuard.isMainWindow($0) && $0.isVisible && !$0.isMiniaturized }
+    }
+
+    /// How long a quit waits for the window to come back before it asks anyway.
+    static let revealWait: TimeInterval = 1.5
+
+    /// `work` on the first main-queue turn the main window is on screen, checked every 50 ms,
+    /// at most `revealWait` (then it runs anyway: the Leave answers Cancel with no window).
+    static func whenMainWindowShown(_ work: @escaping @MainActor () -> Void) {
+        let deadline = Date().addingTimeInterval(revealWait)
+        func check() {
+            if mainWindowShown() || Date() >= deadline { return work() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { MainActor.assumeIsolated { check() } }
+        }
+        DispatchQueue.main.async { MainActor.assumeIsolated { check() } }
     }
 
     /// The main window (SwiftUI's `Window(id: "main")`) gets the close guard in front of its

@@ -116,5 +116,40 @@ final class MacInspectorTests: XCTestCase {
         }
         XCTAssertGreaterThan(opened, 0)
     }
+
+    /// The inspector hosted (GameInspector over GameLogPanel): open on Log, unread chat stays
+    /// unread (Chat's segment shows the count); on Chat it is marked read. The toolbar's toggle
+    /// (Cmd-L) leaves the marking to this panel, so opening on Log never clears the count.
+    @MainActor
+    func testTheLogSegmentLeavesChatUnreadAndTheChatSegmentReadsIt() throws {
+        let key = "macInspectorSegment"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        UserDefaults.standard.set(GameInspector.Segment.log.rawValue, forKey: key)
+        let store = GameState()
+        store.apply(.local(.identity(username: "me", playerId: "sid-me")))
+        store.apply(.local(.enterGameContext(gameId: "g1", tournamentId: nil)))
+        store.apply(T.ev("positionUpdate", [
+            "positions": [1, 2, 3, 4], "sockets": ["sid-me", "bot:l", "sid-p", "bot:r"],
+            "usernames": [["username": "me"], ["username": "L"], ["username": "P"], ["username": "R"]], "pics": [1, 2, 3, 4], "seq": 1,
+        ]))
+        store.apply(T.ev("gameStart", ["gameId": "g1", "hand": [T.card("spades", "A")], "trump": T.card("diamonds", "5"),
+                                       "score1": 0, "score2": 0, "dealer": 4, "position": 1, "currentHand": 1, "seq": 2]))
+        store.apply(T.ev("chatMessage", ["username": "fan", "message": "hi", "position": NSNull(),
+                                         "isSpectator": true, "type": "player", "seq": 3]))
+        XCTAssertEqual(store.unreadChatCount, 1)
+        let window = TestWindow(size: CGSize(width: MacInspectorState.width, height: 600))
+        window.host(GameInspector().environmentObject(store).environmentObject(SafetyState()))
+        window.show()
+        defer { window.hide() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(store.unreadChatCount, 1, "the Log segment marks nothing read")
+        UserDefaults.standard.set(GameInspector.Segment.chat.rawValue, forKey: key)
+        let deadline = Date().addingTimeInterval(3)
+        while store.unreadChatCount != 0, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(store.unreadChatCount, 0, "the Chat segment reads it")
+    }
 }
 #endif
