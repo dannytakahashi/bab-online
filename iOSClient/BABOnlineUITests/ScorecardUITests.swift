@@ -170,7 +170,7 @@ final class ScorecardUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "the score bar's Scorecard button")
         XCTAssertEqual(entry.label, "Scorecard")
         XCTAssertTrue((entry.value as? String ?? "").contains("Hand 6"), "\(String(describing: entry.value))")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "\u{203A}")).count > 0
+        XCTAssertTrue(app.staticTexts.matching(Fixture.predicate("label CONTAINS %@", "\u{203A}")).count > 0
                       || entry.exists, "the hint")
         entry.tap()
         let sheet = any(app, "scorecard.sheet")
