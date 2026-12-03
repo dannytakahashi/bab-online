@@ -86,6 +86,4 @@ object NoticeText {
 
 object RotatePartnersCopy {
     const val LABEL = "Rotate partners"
-    const val HINT = "New partners each game: the pairing played least recently here."
-    const val READ_ONLY_HINT = "The host picks. New partners each game: the pairing played least recently here."
 }

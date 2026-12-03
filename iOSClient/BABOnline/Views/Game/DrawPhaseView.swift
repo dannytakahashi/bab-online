@@ -531,6 +531,7 @@ private struct DrawLayoutProbeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .allowsHitTesting(false)
             .accessibilityElement()
+            .exposesValueOnMac()
             .accessibilityLabel("draw.layoutCheck")
             .accessibilityIdentifier("draw.layoutCheck")
             .accessibilityValue(check)

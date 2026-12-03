@@ -571,6 +571,7 @@ final class LeaderboardAvatarProbe: ObservableObject {
             if UIFixture.isActive {
                 Rectangle().fill(Color.black).frame(width: 1, height: 1).opacity(0.01)
                     .accessibilityElement()
+                    .exposesValueOnMac()
                     .accessibilityLabel("leaderboard.avatarTargets")
                     .accessibilityIdentifier("leaderboard.avatarTargets")
                     .accessibilityValue(probe.value)

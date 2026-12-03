@@ -117,7 +117,11 @@ struct AdminMergeView: View {
             }
             if !plan.botStatChanges.isEmpty {
                 Section("Bot-game stats that change") {
-                    ForEach(plan.botStatChanges) { Text(AdminCopy.statChange($0)).font(.subheadline).foregroundStyle(Theme.textPrimary) }
+                    // its own row ids: a stat's key alone ("gamesPlayed") is also a row of the
+                    // section above, and the Mac's List reused those rows here (it showed
+                    // "gamesPlayed: 30 → 35" for the bot games' 2 → 3, seen 2026-12-02 in the tart
+                    // guest). The same rows on iOS, where they were already right.
+                    ForEach(plan.botStatChanges, id: \.botGamesRowID) { Text(AdminCopy.statChange($0)).font(.subheadline).foregroundStyle(Theme.textPrimary) }
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -218,4 +222,9 @@ struct AdminMergeView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("admin.merge.account.\(a.role).\(a.username)")
     }
+}
+
+private extension AdminMergePlan.StatChange {
+    /// The bot-game section's row id, apart from the Stats section's (`id`, the key).
+    var botGamesRowID: String { "botGames." + key }
 }

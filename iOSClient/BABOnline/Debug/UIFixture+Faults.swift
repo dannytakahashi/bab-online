@@ -89,6 +89,7 @@ struct LogFaultsProbe: View {
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
                 .accessibilityElement()
+                .exposesValueOnMac()
                 .accessibilityLabel("table.logFaults")
                 .accessibilityIdentifier("table.logFaults")
                 .accessibilityValue("\(faults.count): " + faults.joined(separator: " | "))

@@ -65,6 +65,7 @@ struct ProfileTournamentsSection: View {
                     .accessibilityLabel(stat.spoken)
                     .accessibilityValue(stat.value)
                     .accessibilityIdentifier("profile.tournamentStat.\(stat.id)")
+                    .exposesValueOnMac()
                 }
             }
 

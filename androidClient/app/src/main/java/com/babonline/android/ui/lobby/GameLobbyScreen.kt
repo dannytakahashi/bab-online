@@ -333,7 +333,8 @@ private fun LobbyRosterColumn(
             }
 
             if (lobby.hasSettings) {
-                item {
+                // only while more people are here than the table seats (owner 2026-12-02)
+                if (lobby.members.size > lobby.seatLimit) item {
                     Text(
                         text = "The first ${lobby.seatLimit} to tap Ready play; everyone else watches and can talk.",
                         color = BabPalette.TextDim,
@@ -354,18 +355,13 @@ private fun LobbyRosterColumn(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             ) {
+                                // the label alone (owner 2026-12-02: "least recently" confused people)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         com.babonline.android.store.RotatePartnersCopy.LABEL,
                                         color = BabPalette.TextPrimary,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        if (amHost) com.babonline.android.store.RotatePartnersCopy.HINT
-                                        else com.babonline.android.store.RotatePartnersCopy.READ_ONLY_HINT,
-                                        color = BabPalette.TextDim,
-                                        fontSize = 12.sp,
                                     )
                                 }
                                 Switch(

@@ -55,7 +55,9 @@ private struct GameLobbyScreen: View {
     private var watchesOnly: Bool { !isReady && lobbyState.tableFullWithout(authState.username) }
 
     /// Family lobbies (1.2.2 (12)): what it means for those who do not get a seat. Spectators
-    /// always may talk (owner 2026-11-18: no host switch), so it is one line.
+    /// always may talk (owner 2026-11-18: no host switch), so it is one line, shown only while
+    /// more people are in the lobby than the table seats (owner 2026-12-02: it said nothing to a
+    /// lobby of four and pushed Ready under the chat field on the closed Duo).
     private var voiceSection: some View {
         Text(VoiceCopy.lobbyHint(seats: lobbyState.seats))
             .font(.caption)
@@ -77,7 +79,9 @@ private struct GameLobbyScreen: View {
     private var isHost: Bool { lobbyState.isHost(authState.username) }
 
     /// Rotate partners (owner 2026-11-28): the host's switch, read-only for everyone else, under
-    /// the voice line (the web's "Rotate partners" switch, GameLobby.js).
+    /// the voice line (the web's "Rotate partners" switch, GameLobby.js). The label alone, no
+    /// line under it (owner 2026-12-02: "least recently" confused people, and it cost the closed
+    /// Duo its Ready button); a non-host hears that the host picks.
     private var rotateSection: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s1) {
             Toggle(isOn: Binding(get: { rotatePending.sent ?? lobbyState.rotatePartners }, set: { setRotate($0) })) {
@@ -87,13 +91,8 @@ private struct GameLobbyScreen: View {
             }
             .tint(Theme.primary)
             .disabled(!isHost || !canSendLobbyActions || rotatePending.sent != nil)
-            .accessibilityHint(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
+            .accessibilityHint(isHost ? "" : RotatePartnersCopy.readOnlyHint)
             .accessibilityIdentifier("lobby.rotatePartners")
-            Text(isHost ? RotatePartnersCopy.hint : RotatePartnersCopy.readOnlyHint)
-                .font(.caption)
-                .foregroundColor(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)  // the switch's hint says it
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.s4)
@@ -243,7 +242,7 @@ private struct GameLobbyScreen: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("lobby.players")
 
-                if lobbyState.hasSettings { voiceSection }
+                if lobbyState.hasSettings && lobbyState.hasExtras { voiceSection }
                 if lobbyState.offersRotatePartners { rotateSection }
 
                 // Bot button (not over a place saved for the last game's players: play again)

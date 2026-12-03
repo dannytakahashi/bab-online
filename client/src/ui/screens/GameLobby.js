@@ -149,6 +149,7 @@ function membersOf(players, lobby) {
     lobbyView = {
       capacity: Number.isInteger(lobby.capacity) ? lobby.capacity : tableSize(),
       host: typeof lobby.host === 'string' ? lobby.host : null,
+      members: lobby.members.length,
       settings: lobby.settings && typeof lobby.settings === 'object' ? { spectatorsCanTalk: lobby.settings.spectatorsCanTalk !== false } : null,
     };
     // present only while one stands: absent means none
@@ -372,10 +373,13 @@ function drawMembers(container = document.getElementById('lobbyPlayersList')) {
   wantPictures([...members.filter((m) => !m.isBot).map((m) => m.username), ...saved]);
 }
 
-/** The words under the "Rotate partners" switch. */
+/**
+ * The "Rotate partners" switch's words: the label alone, nothing shown under it
+ * (owner 2026-12-02: "least recently" confused people); a non-host's
+ * screen reader hears that the host picks (visually hidden).
+ */
 export const ROTATE_LABEL = 'Rotate partners';
-export const ROTATE_HINT = 'New partners each game: the pairing played least recently here.';
-export const ROTATE_HINT_READONLY = 'The host picks. New partners each game: the pairing played least recently here.';
+export const ROTATE_HINT_READONLY = 'The host picks.';
 
 /**
  * The "Rotate partners" switch (a regular lobby on a server that sends the
@@ -409,7 +413,7 @@ function renderRotatePartners(currentUsername) {
         }, 5000);
       },
     });
-    const hint = el('p', { className: 'lobby-rotate-hint', attrs: { id: 'lobbyRotateHint' } });
+    const hint = el('p', { className: 'lobby-rotate-hint visually-hidden', attrs: { id: 'lobbyRotateHint' } });
     sw.setAttribute('aria-describedby', 'lobbyRotateHint');
     section.replaceChildren(sw, hint);
   }
@@ -420,18 +424,21 @@ function renderRotatePartners(currentUsername) {
   setSwitch(sw, { checked: rotatePartners, disabled: !isHost, pending: false });
   if (!isHost) sw.title = 'Only the host can change this';
   else sw.removeAttribute('title');
-  section.querySelector('#lobbyRotateHint').textContent = isHost ? ROTATE_HINT : ROTATE_HINT_READONLY;
+  section.querySelector('#lobbyRotateHint').textContent = isHost ? '' : ROTATE_HINT_READONLY;
 }
 
 /**
- * The lobby's voice line (a family-lobby payload only): everyone who does
+ * The lobby's voice line (a family-lobby payload with more members than the
+ * table seats): everyone who does
  * not get a seat watches the game and is in its voice chat, and may talk
  * (owner 2026-11-18: no host switch).
  */
 function renderVoiceSettings() {
   const section = document.getElementById('lobbyVoiceSettings');
   if (!section) return;
-  if (!lobbyView || !lobbyView.settings) {
+  // only while more people are in the lobby than the table seats (owner
+  // 2026-12-02: to a lobby of four it said nothing)
+  if (!lobbyView || !lobbyView.settings || !(lobbyView.members > tableSize())) {
     section.hidden = true;
     section.replaceChildren();
     return;
