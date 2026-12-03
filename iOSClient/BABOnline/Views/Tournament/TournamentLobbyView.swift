@@ -171,6 +171,7 @@ private struct TournamentLobbyScreen: View {
         .sheet(isPresented: $showsCutChat, onDismiss: { cutChatSeen = tournamentState.messages.count }) {
             TournamentChatView(showsTitle: true)
                 .presentationDetents([.medium, .large])
+                .sheetClosableOnMac(identifier: "tournamentChat.close")
                 .sheetSizedOnMac()
                 .presentationBackground(Theme.background)
         }

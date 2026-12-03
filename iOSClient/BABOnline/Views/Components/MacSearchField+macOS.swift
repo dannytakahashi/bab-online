@@ -27,6 +27,10 @@ struct MacSearchField: NSViewRepresentable {
         field.setAccessibilityPlaceholderValue(prompt)
         if let identifier { field.setAccessibilityIdentifier(identifier) }
         field.delegate = context.coordinator
+        // the action also keeps Return here: a text field with no action hands Return to the
+        // sheet's default button, the Players sheet's Done (`.sheetDone`, `.confirmationAction`),
+        // which closed the sheet instead of searching (the control run of
+        // PlayersSearchUITests.testReturnSearchesAndLeavesTheSheetUp in the tart guest, 2026-12-03)
         field.target = context.coordinator
         field.action = #selector(Coordinator.searched(_:))
         // the action on Return and on the clear button only, never per keystroke (the text

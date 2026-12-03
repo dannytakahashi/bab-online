@@ -12,6 +12,13 @@ import SwiftUI
 /// untouched (the iOS half returns `self`).
 @MainActor
 final class MacSheetSizingTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        // the Players sheet's and the avatar picker's pictures: never the network (a Debug
+        // build's server is localhost:3000)
+        OpponentHandNode.avatarLoader = StubAvatarLoader()
+    }
+
     private func spin(_ seconds: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
@@ -76,6 +83,81 @@ final class MacSheetSizingTests: XCTestCase {
     /// A NavigationStack on the Mac, never the NavigationView's sidebar split.
     func testTheVoicePanel() {
         assertSized(present(VoicePanelSheet()), "voice panel")
+    }
+
+    // MARK: - The cut chat, the scorecard and the avatar picker
+
+    /// The cut chat as TournamentLobbyView presents it.
+    private var cutChat: some View {
+        TournamentChatView(showsTitle: true)
+            .environmentObject(TournamentState())
+            .environmentObject(AuthState())
+            .environmentObject(SafetyState())
+            .presentationDetents([.medium, .large])
+            .sheetClosableOnMac(identifier: "tournamentChat.close")
+            .sheetSizedOnMac()
+    }
+
+    /// The scorecard sheet as ScoreBarView presents it.
+    private var scorecard: some View {
+        ScorecardSheet().environmentObject(GameState())
+            .sheetClosableOnMac(identifier: "scorecard.close")
+            .sheetSizedOnMac()
+    }
+
+    func testTheCutChatTheScorecardAndTheAvatarPicker() {
+        assertSized(present(cutChat), "cut chat")
+        assertSized(present(scorecard), "scorecard")
+        assertSized(present(AvatarPickerView(current: 3).environmentObject(ProfileState()).sheetSizedOnMac()), "avatar picker")
+    }
+
+    /// Presents `content` with a real binding (so the sheet's dismiss can close it).
+    private struct Presenter<Content: View>: View {
+        @State var shown = true
+        let content: Content
+        var body: some View { Color.clear.sheet(isPresented: $shown) { content } }
+    }
+
+    /// Presses Escape in `window` as AppKit does for a key down with no text field taking it
+    /// (the window's key equivalents, where SwiftUI's `.cancelAction` shortcut answers).
+    private func pressEscape(in window: NSWindow) -> Bool {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil,
+                                           characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                           isARepeat: false, keyCode: 53) else { return false }
+        return window.performKeyEquivalent(with: event)
+    }
+
+    /// Whether the sheet `content` shows closes on Escape, i.e. has a cancellation action (the
+    /// close button; SwiftUI's accessibility tree is empty in a hosted unit test, so the button is
+    /// reached by its key). iOS closes these sheets with a swipe down, which a Mac sheet does not
+    /// have: with no such action they could not be closed at all.
+    private func closesOnEscape<V: View>(_ content: V) -> Bool? {
+        let w = TestWindow(size: CGSize(width: 1180, height: 820))
+        w.host(Presenter(content: content))
+        w.show()
+        defer { w.hide() }
+        var deadline = Date().addingTimeInterval(5)
+        while w.window.attachedSheet == nil, Date() < deadline { spin(0.1) }
+        spin(0.8)
+        guard let sheet = w.window.attachedSheet else { return nil }
+        _ = pressEscape(in: sheet)
+        deadline = Date().addingTimeInterval(3)
+        while w.window.attachedSheet != nil, Date() < deadline { spin(0.1) }
+        return w.window.attachedSheet == nil
+    }
+
+    /// The control: the same sheets without `sheetClosableOnMac` stay up on Escape (so the checks
+    /// below can fail); with it, Escape presses the close button and the sheet goes.
+    func testTheCutChatAndTheScorecardCanBeClosed() {
+        let bareChat = TournamentChatView(showsTitle: true)
+            .environmentObject(TournamentState()).environmentObject(AuthState()).environmentObject(SafetyState())
+            .sheetSizedOnMac()
+        XCTAssertEqual(closesOnEscape(bareChat), false, "the cut chat without the close button (the bug)")
+        XCTAssertEqual(closesOnEscape(ScorecardSheet().environmentObject(GameState()).sheetSizedOnMac()), false,
+                       "the scorecard without the close button (the bug)")
+        XCTAssertEqual(closesOnEscape(cutChat), true, "the cut chat closes")
+        XCTAssertEqual(closesOnEscape(scorecard), true, "the scorecard closes")
     }
 }
 #endif

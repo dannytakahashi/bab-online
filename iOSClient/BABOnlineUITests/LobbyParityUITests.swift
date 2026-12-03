@@ -314,15 +314,15 @@ final class LobbyParityUITests: XCTestCase {
         let kim = app.sliders["voice.volume.kim"]
         XCTAssertTrue(kim.waitForExistence(timeout: 8))
         XCTAssertEqual(kim.shownText, "kim volume")
-        XCTAssertEqual(kim.value as? String, "100%")
+        XCTAssertEqual(kim.probeValue, "100%")
         let hal = app.sliders["voice.volume.hal"]
-        XCTAssertEqual(hal.value as? String, "150%")
+        XCTAssertEqual(hal.probeValue, "150%")
         XCTAssertEqual(app.sliders.count, 2, "none for my own row")
         keep("voice-panel-volume")
         // all the way down, then all the way up: 0% to 200%, in the web's range
         // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider;
         // the exact ends of the range are LobbyParityTests')
-        func percent() -> Int { Int((kim.value as? String ?? "").dropLast()) ?? -1 }
+        func percent() -> Int { Int((kim.probeValue ?? "").dropLast()) ?? -1 }
         // everyone joins muted, so the muted note sits under my row and pushes kim's row below
         // the iPad's medium sheet: scroll the list (on the note, never on a slider) until it shows
         let note = app.staticTexts["voice.panel.note"]
@@ -332,7 +332,7 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue((0...5).contains(percent()), "\(percent())%")
         kim.adjust(toNormalizedSliderPosition: 1)
         XCTAssertTrue((195...200).contains(percent()), "\(percent())%")
-        XCTAssertEqual(hal.value as? String, "150%", "one player's slider leaves the other's alone")
+        XCTAssertEqual(hal.probeValue, "150%", "one player's slider leaves the other's alone")
         // mute is separate and still there
         XCTAssertTrue(app.buttons["Mute kim"].exists)
         XCTAssertTrue(app.buttons["Unmute hal"].exists)
@@ -351,17 +351,17 @@ extension LobbyParityUITests {
         let note = app.staticTexts["voice.panel.note"]
         for _ in 0..<3 where !kim.isHittable && note.exists { note.swipeUp() }
         XCTAssertTrue(kim.isHittable)
-        XCTAssertEqual(kim.value as? String, "100%")
+        XCTAssertEqual(kim.probeValue, "100%")
         let thumb = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
         thumb.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: -0.3, dy: 0.5)))
-        XCTAssertEqual(kim.value as? String, "0%", "all the way down is 0%, not 5%")
+        XCTAssertEqual(kim.probeValue, "0%", "all the way down is 0%, not 5%")
         keep("voice-panel-volume-zero")
         // and a slow drag that ends right on the left end
         kim.adjust(toNormalizedSliderPosition: 0.5)
-        XCTAssertNotEqual(kim.value as? String, "0%")
+        XCTAssertNotEqual(kim.probeValue, "0%")
         let mid = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
         mid.press(forDuration: 0.3, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)),
                   withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertEqual(kim.value as? String, "0%", "dragged to the end: 0%")
+        XCTAssertEqual(kim.probeValue, "0%", "dragged to the end: 0%")
     }
 }

@@ -160,6 +160,11 @@ struct VoicePanelSheet: View {
             SpokenSlider(value: volumeBinding(socketId), range: VoiceVolume.range, step: VoiceVolume.step,
                          label: "\(info.username) volume", spokenValue: VoiceVolume.percentText(info.volume),
                          identifier: "voice.volume.\(info.username)", isEnabled: !info.isUnavailable, tint: Theme.teamA)
+            #if DEBUG
+                // its words for the fixture UI tests (`XCUIElement.probeValue`): the slider's value is
+                // the number, and XCUITest reads no value description
+                .macContainerValueProbe("voice.volume.\(info.username)", VoiceVolume.percentText(info.volume))
+            #endif
             #else
             Slider(value: volumeBinding(socketId), in: VoiceVolume.range, step: VoiceVolume.step)
                 .tint(Theme.teamA)

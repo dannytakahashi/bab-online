@@ -51,5 +51,12 @@ extension View {
     func sheetSizedOnMac() -> some View {
         self
     }
+
+    /// A close button for a sheet that iOS closes with a swipe down (the cut chat, the scorecard;
+    /// the macOS half adds one, since a Mac sheet has no swipe): iOS's sheet keeps its swipe and
+    /// drag indicator (nothing to change).
+    func sheetClosableOnMac(identifier: String) -> some View {
+        self
+    }
 }
 #endif
