@@ -62,7 +62,7 @@ final class TableAccessibilityTests: XCTestCase {
             XCTAssertTrue(e.label.contains("trick") || e.label.contains("bore"), "\(tag): \(e.id) reads \"\(e.label)\"")
         }
         // the bid icon: every "target" image sits inside a "Bid ..." element (VoiceOver reads that one)
-        let bids = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Bid '"))
+        let bids = app.otherElements.matching(Fixture.predicate("label BEGINSWITH 'Bid '"))
         let inBids = bids.allElementsBoundByIndex.reduce(0) { $0 + $1.images.matching(identifier: "target").count }
         XCTAssertEqual(app.images.matching(identifier: "target").count, inBids, "\(tag): a bid icon outside its Bid element")
         // the Exit icon sits inside the one "Exit game" button (seat and spectator alike)
@@ -82,7 +82,7 @@ final class TableAccessibilityTests: XCTestCase {
         XCTAssertEqual(app.otherElements["pips.2"].label, "kim: 0 of 1 trick")
         XCTAssertEqual(app.otherElements["pips.3"].label, "hal: 0 of 4 tricks")
         // the bid totals read "Bid ..."
-        XCTAssertEqual(app.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Bid '")).count, 2)
+        XCTAssertEqual(app.otherElements.matching(Fixture.predicate("label BEGINSWITH 'Bid '")).count, 2)
         XCTAssertTrue(app.otherElements["Bid 2/4"].exists)
         XCTAssertEqual(app.buttons["leave"].label, "Exit game")
         // the scene's cards and seats read as what they are
@@ -139,14 +139,14 @@ final class TableAccessibilityTests: XCTestCase {
         let score = app.staticTexts["scoreBar.teamScore"].frame
         XCTAssertGreaterThanOrEqual(mult.frame.minX, score.maxX, "after my score: \(mult.frame) \(score)")
         XCTAssertLessThanOrEqual(abs(score.midX - names.midX), 1, "my score stays centred under the names: \(score) \(names)")
-        let teamNumbers = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'T1:' OR label CONTAINS 'T2:'"))
+        let teamNumbers = app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS 'T1:' OR label CONTAINS 'T2:'"))
         XCTAssertEqual(teamNumbers.count, 0, "the old centre line")
         app.terminate()
     }
 
     /// Every button that exits the game: the corner / vertical-bar Leave ("leave") and any Exit / Leave.
     private func exitButtons(_ app: XCUIApplication) -> [String] {
-        let q = app.buttons.matching(NSPredicate(format: "identifier == 'leave' OR label CONTAINS[c] 'exit' OR label CONTAINS[c] 'leave'"))
+        let q = app.buttons.matching(Fixture.predicate("identifier == 'leave' OR label CONTAINS[c] 'exit' OR label CONTAINS[c] 'leave'"))
         return q.allElementsBoundByIndex.map { "\($0.identifier) | \($0.label)" }
     }
 

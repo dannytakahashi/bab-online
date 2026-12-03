@@ -231,6 +231,7 @@ final class SceneRenderTests: XCTestCase {
         let hand = TableRenderModel(h.store.state).hand!
         let card = try XCTUnwrap(hand.cards.first { hand.legalIds.contains($0.id) })
         let sprite = try XCTUnwrap(scene.handNode.sprite(for: card.id))
+        scene.handNode.activationPolicyOverride = .liftThenConfirm  // the lift path: iOS, and a Mac preference (the Mac default is .clickPlays)
         sprite.onTap?(card)  // first tap lifts
         XCTAssertEqual(scene.handNode.liftedCardId, card.id)
         let opponents = scene.opponentManager.nodes.mapValues { ObjectIdentifier($0) }

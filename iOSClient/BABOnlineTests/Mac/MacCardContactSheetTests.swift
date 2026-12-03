@@ -6,8 +6,8 @@ import CoreGraphics
 /// The Mac's card art for the owner's look (Mac PR3): all 54 faces and both backs rendered as
 /// the Mac app renders them (`CardTextureGenerator`'s faces at `Platform.displayScale`, the backs
 /// at the textures' `pixelSize()`), laid out on one contact sheet: a row per suit (2 to A), then
-/// HI, LO and the red and blue backs. No SHA pin: the Mac's art is pinned only after the owner
-/// OKs this sheet. The sheet goes to `BAB_CONTACT_SHEET` (a path, through the test runner's
+/// HI, LO and the red and blue backs. The owner OKed this sheet (2026-12-02); the Mac's faces are
+/// pinned by `CardArtTests.testStandardFacesAreUnchanged` (macOS 27.2). The sheet goes to `BAB_CONTACT_SHEET` (a path, through the test runner's
 /// `TEST_RUNNER_BAB_CONTACT_SHEET`), else to the temporary folder.
 final class MacCardContactSheetTests: XCTestCase {
     func testContactSheetHasEveryFaceAndBothBacks() throws {

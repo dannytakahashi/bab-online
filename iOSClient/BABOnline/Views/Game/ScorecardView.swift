@@ -121,6 +121,7 @@ struct ScorecardTable: View {
         .accessibilityIdentifier("scorecard")
         #if DEBUG
         .accessibilityValue(Self.layoutProbe(wd) + " " + headProbe + redealProbe)
+        .macContainerValueProbe("scorecard", Self.layoutProbe(wd) + " " + headProbe + redealProbe)
         #endif
     }
 

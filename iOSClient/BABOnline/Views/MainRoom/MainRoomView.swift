@@ -206,6 +206,7 @@ private struct MainRoomScreen: View {
                 Text(choice.blurb)
             }
             .accessibilityIdentifier(choice.identifier)
+            .menuItemWordsOnMac("\(choice.title), \(choice.blurb)")
         }
     }
 

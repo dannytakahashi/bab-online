@@ -15,8 +15,9 @@ import SpriteKit
 /// the iOS hand is unchanged.
 class HandNode: SKNode {
     /// What a click (a tap) on a legal card does (owner question Q1). `.liftThenConfirm` is the
-    /// iOS behaviour and the default on both platforms: the first tap lifts, a second tap on the
-    /// lifted card plays. `.clickPlays` (the web's click) plays at once.
+    /// iOS behaviour: the first tap lifts, a second tap on the lifted card plays. `.clickPlays`
+    /// (the web's click) plays at once, the Mac's default (owner 2026-12-02: "click plays on the
+    /// Mac", iOS unchanged).
     enum ActivationPolicy: String, CaseIterable {
         case liftThenConfirm
         case clickPlays
@@ -25,8 +26,12 @@ class HandNode: SKNode {
         /// sets it too; the Mac's Settings > Table writes it, MacSettings).
         static let defaultsKey = "cardActivation"
 
-        /// The policy with no stored preference: the one line that flips a platform's default.
+        /// The policy with no stored preference: click plays on the Mac, lift then confirm on iOS.
+        #if os(macOS)
+        static let platformDefault: ActivationPolicy = .clickPlays
+        #else
         static let platformDefault: ActivationPolicy = .liftThenConfirm
+        #endif
 
         /// The stored preference, else the platform default.
         static func stored(in defaults: UserDefaults = .standard) -> ActivationPolicy {

@@ -443,6 +443,7 @@ struct SoundVolumeRows: View {
                 if UIFixture.isActive {
                     Color.clear.frame(width: 1, height: 1)
                         .accessibilityElement()
+                        .exposesValueOnMac()
                         .accessibilityIdentifier("settings.soundVolume.stored")
                         .accessibilityValue(String(format: "%.2f", sounds.volume))
                 }

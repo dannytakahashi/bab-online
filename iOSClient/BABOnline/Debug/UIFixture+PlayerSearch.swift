@@ -110,6 +110,7 @@ final class PlayerCardsProbe: ObservableObject {
         private func dot(_ id: String, _ value: String) -> some View {
             Rectangle().fill(Color.black).frame(width: 1, height: 1).opacity(0.01)
                 .accessibilityElement()
+                .exposesValueOnMac()
                 .accessibilityLabel(id)
                 .accessibilityIdentifier(id)
                 .accessibilityValue(value)

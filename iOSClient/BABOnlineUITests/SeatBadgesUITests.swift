@@ -58,7 +58,7 @@ final class SeatBadgesUITests: XCTestCase {
     }
 
     private func spoken(_ app: XCUIApplication, _ label: String) -> Bool {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).count > 0
+        app.descendants(matching: .any).matching(Fixture.predicate("label == %@", label)).count > 0
     }
 
     private func checkInWindow(_ app: XCUIApplication, _ frame: CGRect?, _ tag: String) {

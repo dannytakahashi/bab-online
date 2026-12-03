@@ -2084,10 +2084,10 @@ struct HSIBadge: View {
     private var label: some View {
         switch reading {
         case .value(let v):
-            Text(Self.text(v))
+            Text(Self.text(v)).latinLines()
         case .pending:
-            Text(Self.pendingWidthTemplate).hidden()
-                .overlay(alignment: .leading) { Text(Self.pendingText) }
+            Text(Self.pendingWidthTemplate).latinLines().hidden()
+                .overlay(alignment: .leading) { Text(Self.pendingText).latinLines() }
         }
     }
 }

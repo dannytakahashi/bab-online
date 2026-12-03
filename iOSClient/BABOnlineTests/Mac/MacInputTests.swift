@@ -145,16 +145,16 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(h.emitter.sent.last, .play(legal, 1))
     }
 
-    func testTheActivationPolicyIsOneStoredPreferenceWithLiftThenConfirmTheDefault() throws {
-        XCTAssertEqual(HandNode.ActivationPolicy.platformDefault, .liftThenConfirm, "owner question Q1: unchanged until answered")
+    func testTheActivationPolicyIsOneStoredPreferenceWithClickPlaysTheMacDefault() throws {
+        XCTAssertEqual(HandNode.ActivationPolicy.platformDefault, .clickPlays, "owner 2026-12-02 (Q1): click plays on the Mac")
         let suite = "MacInputTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(HandNode.ActivationPolicy.stored(in: defaults), .liftThenConfirm, "nothing stored")
-        defaults.set("clickPlays", forKey: HandNode.ActivationPolicy.defaultsKey)
-        XCTAssertEqual(HandNode.ActivationPolicy.stored(in: defaults), .clickPlays)
+        XCTAssertEqual(HandNode.ActivationPolicy.stored(in: defaults), .clickPlays, "nothing stored")
+        defaults.set("liftThenConfirm", forKey: HandNode.ActivationPolicy.defaultsKey)
+        XCTAssertEqual(HandNode.ActivationPolicy.stored(in: defaults), .liftThenConfirm)
         defaults.set("nonsense", forKey: HandNode.ActivationPolicy.defaultsKey)
-        XCTAssertEqual(HandNode.ActivationPolicy.stored(in: defaults), .liftThenConfirm, "an unknown value: the default")
+        XCTAssertEqual(HandNode.ActivationPolicy.stored(in: defaults), .clickPlays, "an unknown value: the default")
         // a hand with no override reads the stored preference
         let hand = HandNode()
         XCTAssertEqual(hand.activationPolicy, .stored())
