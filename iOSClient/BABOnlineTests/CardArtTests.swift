@@ -349,9 +349,17 @@ final class CardArtTests: XCTestCase {
         let key = String(format: "%.0fx-z%.1f", CardTextureGenerator.displayScale, CardTextureGenerator.textureZoom)
         let digest = Self.standardFacesDigest()
         #if os(macOS)
+        // The Mac's own pin: the faces of the contact sheet the owner approved (2026-12-02, "Cards look good!"),
+        // recorded on macOS 27.2.1 at the Mac's render scale (2x) and the table's largest zoom.
         _ = golden
+        let macGolden = ["2x-z1.4": "f66fe930ef3a85940f2911e592058bbd38fe24f892ea9b0b78f5034efb6c2c50"]
+        let os = ProcessInfo.processInfo.operatingSystemVersion
         print("[CardArt] standard faces \(key) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString): \(digest)")
-        throw XCTSkip("macOS: the pin is the iOS 27.2 simulator's faces; the Mac's own pin is recorded once the owner approves its contact sheet (plan §5, PR3)")
+        guard os.majorVersion == 27, os.minorVersion == 2 else {
+            throw XCTSkip("recorded on macOS 27.2, this is \(os.majorVersion).\(os.minorVersion)")
+        }
+        let want = try XCTUnwrap(macGolden[key], "no Mac recording for \(key)")
+        XCTAssertEqual(digest, want, "a standard face changed on the Mac (\(key))")
         #else
         print("[CardArt] standard faces \(key) on iOS \(UIDevice.current.systemVersion): \(digest)")
         guard UIDevice.current.systemVersion == "27.2" else { throw XCTSkip("recorded on iOS 27.2, this is \(UIDevice.current.systemVersion)") }
