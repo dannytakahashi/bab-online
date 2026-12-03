@@ -95,8 +95,8 @@ final class TallScriptLinesTests: XCTestCase {
     /// the helper's 13.3 on the iPhone 17 (2026-12-02), and this still passes.
     func testTheHelperGivesACaptionItsLatinHeight() {
         let size = CGSize(width: 300, height: 100)
-        let plain = TestHosting.sizeThatFits(Text("Tricks: 2/7").font(.caption2), in: size)
-        let latin = TestHosting.sizeThatFits(Text("Tricks: 2/7").latinLines().font(.caption2), in: size)
+        let plain = UIHostingController(rootView: Text("Tricks: 2/7").font(.caption2)).sizeThatFits(in: size)
+        let latin = UIHostingController(rootView: Text("Tricks: 2/7").latinLines().font(.caption2)).sizeThatFits(in: size)
         XCTAssertLessThanOrEqual(latin.height, plain.height + 0.5, "never taller than a plain line")
         #if canImport(UIKit)
         // the point size, not UIFont.lineHeight, which follows the languages too (16.1 under
