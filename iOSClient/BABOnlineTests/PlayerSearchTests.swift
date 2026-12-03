@@ -583,11 +583,12 @@ final class PlayerSearchTests: XCTestCase {
     }
 
     func testTheLeaderboardRowKeepsItsHintAndGainsTheViewProfileAction() throws {
-        // XCUITest cannot read custom actions or hints: the source is the check
+        // XCUITest cannot read custom actions or hints: the source is the check (the action goes
+        // through `openProfile`, the sheet on iOS and the Mac's popover since PR4b)
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let src = try String(contentsOf: ios.appendingPathComponent("BABOnline/Views/MainRoom/LeaderboardView.swift"), encoding: .utf8)
         let squashed = src.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        XCTAssertTrue(squashed.contains(".accessibilityActions { Button(\"View profile\", action: open) }"), "the custom action")
+        XCTAssertTrue(squashed.contains(".accessibilityActions { Button(\"View profile\") { openProfile(open) } }"), "the custom action")
         XCTAssertTrue(squashed.contains(".accessibilityHint(open ? \"Hides the other stats\" : \"Shows all stats\")"), "the expand hint")
         // on both row kinds, after the row's own label (one element)
         XCTAssertEqual(src.components(separatedBy: ".modifier(AvatarProfileTarget(username: e.username, open: profileOpener(e)))").count - 1, 2)
