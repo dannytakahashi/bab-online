@@ -176,6 +176,7 @@ final class MacSettingsWindowTests: XCTestCase {
     func testEveryTabRenders() throws {
         let graph = AppGraph()
         let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         func render<V: View>(_ name: String, _ view: V, size: CGSize) throws {
             let window = TestWindow(size: size)
             defer { window.hide() }
