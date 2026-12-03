@@ -58,7 +58,7 @@ final class SoundToggleUITests: XCTestCase {
     /// The Sound section sits under the profile and its badges (iOS 1.2.2, 1.2.7): scroll the
     /// Account sheet to it.
     private func revealSound(_ app: XCUIApplication, _ toggle: XCUIElement) {
-        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
         for _ in 0..<9 where !(toggle.exists && toggle.isHittable) { Fixture.scroll(app, velocity: .slow, toward: toggle) }
     }
 

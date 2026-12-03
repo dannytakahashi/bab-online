@@ -50,7 +50,7 @@ final class AdminPanelUITests: XCTestCase {
         let settings = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
     }
 
     /// Main room -> Account -> Admin. (The Admin entry sits under the profile, its statistics
@@ -64,7 +64,7 @@ final class AdminPanelUITests: XCTestCase {
         reveal(app, entry)
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "an admin's Account sheet has the Admin entry")
         entry.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Admin").waitForExistence(timeout: 8), "the Admin entry opens the panel")
+        XCTAssertTrue(Fixture.hasSheet(app, "Admin", within: 8), "the Admin entry opens the panel")
         return app
     }
 
@@ -298,7 +298,7 @@ final class AdminPanelUITests: XCTestCase {
         filterPlayers(app, "alan2")
         openMenu(app, "alan2", item: "Rename…")
         let submit = app.buttons["admin.rename.submit"]
-        XCTAssertTrue(Fixture.sheet(app, "Rename alan2").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Rename alan2", within: 5))
         reveal(app, submit)
         XCTAssertTrue(submit.exists)
         XCTAssertFalse(submit.isEnabled)
@@ -393,7 +393,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(Fixture.alert(app, "Remove ivy's admin?").staticTexts["You will lose access to this panel at once."].waitForExistence(timeout: 3))
         Fixture.alerts(app).firstMatch.buttons["Remove admin"].tap()
         waitForStatus(app, containing: "\"ivy\" is the only admin. Make someone else an admin first.")
-        XCTAssertTrue(Fixture.sheet(app, "Admin").exists)
+        XCTAssertTrue(Fixture.hasSheet(app, "Admin"))
 
         // with another admin, removing myself closes the panel and hides the entry
         selectTab(app, "Players")
@@ -425,7 +425,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertEqual(entry.shownText, "Admin")
         shot(app, "header-entry")
         entry.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Admin").waitForExistence(timeout: 8))
+        XCTAssertTrue(Fixture.hasSheet(app, "Admin", within: 8))
         XCTAssertTrue(element(app, "admin.players.count").waitForExistence(timeout: 8))
         app.buttons["admin.close"].tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
@@ -586,7 +586,7 @@ final class AdminPanelUITests: XCTestCase {
     func testNoAnswerIsSaidAndThePanelStays() {
         let app = openAdmin("silent")
         waitForStatus(app, containing: "No answer from the server. Check the connection and try again.")
-        XCTAssertTrue(Fixture.sheet(app, "Admin").exists)
+        XCTAssertTrue(Fixture.hasSheet(app, "Admin"))
         shot(app, "no-answer")
         app.buttons["admin.close"].tap()
         XCTAssertTrue(Fixture.sheet(app, "Admin").waitForNonExistence(timeout: 5))

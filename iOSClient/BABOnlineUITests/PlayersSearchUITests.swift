@@ -53,7 +53,7 @@ final class PlayersSearchUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5), "the online count")
         online.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Players").waitForExistence(timeout: 5), "the Players sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5), "the Players sheet")
         return app
     }
 

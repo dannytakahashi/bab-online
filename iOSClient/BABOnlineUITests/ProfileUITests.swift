@@ -62,7 +62,7 @@ final class ProfileUITests: XCTestCase {
         let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5), "the Account sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
         return app
     }
 
@@ -140,7 +140,7 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
-        XCTAssertTrue(Fixture.sheet(app, "Select Profile Picture").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5))
         // the current picture (31) is marked and scrolled to
         let current = element(app, "avatarPicker.31")
         XCTAssertTrue(current.waitForExistence(timeout: 5))
@@ -188,7 +188,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertGreaterThan(choose.frame.midY, bar.frame.maxY, "and below the bar")
         shot("account-hero-scrolled-away")
         choose.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Select Profile Picture").waitForExistence(timeout: 5), "the picker opens without the hero row")
+        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5), "the picker opens without the hero row")
         let pick = element(app, "avatarPicker.33")
         XCTAssertTrue(pick.waitForExistence(timeout: 5))
         pick.tap()
@@ -330,7 +330,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         openProfileFromChat(app, line: "rematch?")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
-        XCTAssertTrue(Fixture.sheet(app, "kim").exists)
+        XCTAssertTrue(Fixture.hasSheet(app, "kim"))
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "kim's stats")
         let humanGames = stat(app, "gamesPlayed")
         XCTAssertNotEqual(humanGames, "0")
@@ -426,7 +426,7 @@ final class ProfileUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Players").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
         let row = element(app, "online.ora")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         row.tap()
@@ -445,7 +445,7 @@ final class ProfileUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Players").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
         let me = element(app, "online.ivy")
         XCTAssertTrue(me.waitForExistence(timeout: 3), "my own row is a button")
         me.tap()
@@ -464,7 +464,7 @@ final class ProfileUITests: XCTestCase {
         let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
         let hero = element(app, "profile.hero")
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
         XCTAssertTrue(hero.shownText.contains("ivy"), hero.shownText)

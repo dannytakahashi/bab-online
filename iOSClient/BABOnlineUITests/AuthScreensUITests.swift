@@ -5,8 +5,10 @@ import XCTest
 /// `<device>-<name>.png` (the device is `TEST_RUNNER_BAB_DEVICE`, else "device").
 final class AuthScreensUITests: XCTestCase {
     override func setUpWithError() throws {
-        // the Mac has no Dynamic Type: the text-size tests cannot apply there
-        try MacUIGuard.require(self, .textSize, for: ["testLargestTextSize"])
+        // testLargestTextSize runs on the Mac too: its size argument changes nothing there (no
+        // Dynamic Type), and what it checks (every field and button reachable, 44 pt buttons)
+        // holds at any size
+        try MacUIGuard.require()
     }
 
     override func setUp() {

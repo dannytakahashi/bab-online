@@ -8,9 +8,9 @@ import XCTest
 /// pose are the layouts to look at; screenshots are kept as attachments).
 final class BadgesUITests: XCTestCase {
     override func setUpWithError() throws {
-        // the Mac has no Dynamic Type: the text-size tests cannot apply there
-        try MacUIGuard.require(self, .textSize, for: ["testMyBadgesAtTheLargestTextSize",
-                                                      "testManyBadgesAtTheLargestTextSize"])
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there (the many-badges
+        // toast's runs: it checks the toast's words and that it is on screen, at any size)
+        try MacUIGuard.require(self, .textSize, for: ["testMyBadgesAtTheLargestTextSize"])
     }
 
     override func setUp() {
@@ -38,7 +38,7 @@ final class BadgesUITests: XCTestCase {
         let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5), "the Account sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
         return app
     }
 
@@ -143,7 +143,7 @@ final class BadgesUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Players").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
         var row = element(app, "online.kim")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         row.tap()

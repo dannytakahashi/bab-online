@@ -31,7 +31,7 @@ final class StatsUITests: XCTestCase {
         // titled by the tab on screen, Leaderboard at first (review of PR #438: not "Stats")
         XCTAssertTrue(app.segmentedPickers["stats.tabs"].waitForExistence(timeout: 5), "the trophy opens the Stats sheet")
         let tab = app.segmentedPickers["stats.tabs"].segments.allElementsBoundByIndex.first { $0.isPickedSegment }?.shownText ?? "-"
-        XCTAssertTrue(Fixture.sheet(app, tab).exists, "the sheet is titled by its tab, \(tab)")
+        XCTAssertTrue(Fixture.hasSheet(app, tab), "the sheet is titled by its tab, \(tab)")
         XCTAssertFalse(Fixture.hasSheet(app, "Stats"), "never \"Stats\" under the Leaderboard button")
         return app
     }
@@ -121,7 +121,7 @@ final class StatsUITests: XCTestCase {
     func testLeaderboardRowsColumnsAndSort() {
         let app = openStats()
         XCTAssertTrue(app.segmentedPickers["stats.tabs"].segments["Leaderboard"].isPickedSegment, "Leaderboard is the first tab")
-        XCTAssertTrue(Fixture.sheet(app, "Leaderboard").exists, "the trophy's word is the sheet's title")
+        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard"), "the trophy's word is the sheet's title")
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5), "rows from the reply")
         keepScreenshot(app, "stats-leaderboard")
         if Fixture.isPad {
@@ -173,7 +173,7 @@ final class StatsUITests: XCTestCase {
         let app = openStats()
         app.segmentedPickers["stats.tabs"].segments["Records"].tap()
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertTrue(Fixture.sheet(app, "Records").waitForExistence(timeout: 2), "the title follows the tab")
+        XCTAssertTrue(Fixture.hasSheet(app, "Records", within: 2), "the title follows the tab")
         XCTAssertFalse(Fixture.hasSheet(app, "Leaderboard"))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count")
         let picker = app.segmentedPickers["records.periods"]

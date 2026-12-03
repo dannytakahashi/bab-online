@@ -6,8 +6,8 @@ import XCTest
 final class GybUITests: XCTestCase {
     override func setUpWithError() throws {
         // the Mac has no Dynamic Type: the text-size tests cannot apply there
-        try MacUIGuard.require(self, .textSize, for: ["testTheBidSheetAtTheLargestTextSize",
-                                                      "testTheGameEndAtTheLargestTextSize"])
+        // (the game end's runs on the Mac: its rows inside the window hold at any size)
+        try MacUIGuard.require(self, .textSize, for: ["testTheBidSheetAtTheLargestTextSize"])
     }
 
     static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

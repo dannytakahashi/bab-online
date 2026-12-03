@@ -170,7 +170,7 @@ final class TournamentExtrasUITests: XCTestCase {
         let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Account").waitForExistence(timeout: 5), "the Account sheet")
+        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
         return app
     }
 

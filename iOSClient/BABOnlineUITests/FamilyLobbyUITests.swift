@@ -175,7 +175,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.rejoin").count, 1)
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.join").count, 1)
         XCTAssertTrue(any(app, "lobbyCard.l3").shownText.contains("4/4 players"))
-        XCTAssertTrue(app.staticTexts["Full"].exists)
+        XCTAssertTrue(Fixture.cardWords(app, "Full").exists)
         keep("family-main-room")
         app.terminate()
     }
@@ -195,7 +195,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isHittable)
         keep("spectator-voice-muted")
         mic.press(forDuration: 1.0)
-        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForExistence(timeout: 5), "the long press opens the panel")
+        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the panel")
         XCTAssertFalse(any(app, "voice.panel.listenOnly").exists)
         XCTAssertTrue(any(app, "voice.panel.note").shownText.hasPrefix("Muted"), any(app, "voice.panel.note").shownText)
         XCTAssertTrue(app.staticTexts["Watching"].exists || app.staticTexts["WATCHING"].exists, "the watchers' section")
@@ -221,7 +221,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isEnabled)
         keep("spectator-voice-denied")
         mic.press(forDuration: 1.0)
-        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5))
         XCTAssertEqual(any(app, "voice.panel.listenOnly").shownText, "listening only (no mic access)")
         XCTAssertTrue(any(app, "voice.panel.note").shownText.contains("allow the microphone"), any(app, "voice.panel.note").shownText)
         app.terminate()
@@ -253,7 +253,7 @@ final class FamilyLobbyUITests: XCTestCase {
     /// The voice panel: no "Spectators can talk" switch; my own row starts muted, with its note.
     func testThePanelStartsMutedWithNoSwitch() {
         let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES"])
-        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5))
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists)
         XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
         let me = app.buttons["Unmute microphone"]

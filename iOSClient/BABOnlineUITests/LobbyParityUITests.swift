@@ -6,13 +6,12 @@ import XCTest
 final class LobbyParityUITests: XCTestCase {
     override func setUpWithError() throws {
         // the Duo's book fold is an iOS device pose (`-uiFold book`); a Mac window has none
-        // and the Mac has no Dynamic Type: the text-size tests cannot apply there
         try MacUIGuard.require(self, [(.device, ["testInBookPoseTheResultsCardStaysOnOnePage",
                                                  "testInBookPoseTheDeadlineControlsStayOnOnePage",
                                                  "testInBookPoseTheCardsAndTheirButtonsStayOnOnePage",
-                                                 "testInBookPoseAHeldSeatStaysOnOnePage"]),
-                                      (.textSize, ["testResultsAtTheLargestTextSizeKeepReturnReachable",
-                                                   "testResultsStackWhenTheRoundsLeaveNoRoomForTheName"])])
+                                                 "testInBookPoseAHeldSeatStaysOnOnePage"])])
+        // (the results' text-size tests run on the Mac: Return reachable and the rows inside the
+        // card hold at any size, and the stacked check is a phone's, under 500 pt, by the pose)
     }
 
     override func setUp() {
@@ -51,7 +50,7 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(rejoin.isEnabled)
         XCTAssertEqual(rejoin.shownText, "Rejoin")
         XCTAssertEqual(app.buttons.matching(identifier: "lobby.join").count, 1)
-        XCTAssertTrue(app.staticTexts["Full"].exists)
+        XCTAssertTrue(Fixture.cardWords(app, "Full").exists)
         keep("main-room-cards")
     }
 

@@ -16,8 +16,9 @@ import XCTest
 final class LobbyMenuLayoutUITests: XCTestCase {
     override func setUpWithError() throws {
         // the Mac has no Dynamic Type: the text-size tests cannot apply there
-        try MacUIGuard.require(self, .textSize, for: ["testTheSlotAtLargeTextSizes",
-                                                      "testTheHostsWordsAtAccessibilitySizes",
+        // (testTheSlotAtLargeTextSizes runs: the slot pinned and on screen, the caption, the
+        // host's buttons hold at any size; only "it grows with the text" is iOS's)
+        try MacUIGuard.require(self, .textSize, for: ["testTheHostsWordsAtAccessibilitySizes",
                                                       "testTheMainRoomHeaderAtAX5"])
     }
 
@@ -631,7 +632,9 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             XCTAssertTrue(slot.waitForExistence(timeout: 5), "\(tag): the slot")
             XCTAssertTrue(slot.isHittable, "\(tag): the slot is pinned, on screen at once")
             assertOnScreen(app, slot, "\(tag) slot")
-            XCTAssertGreaterThan(slot.frame.height, 44, "\(tag): it grows with the text")
+            if MacUIGuard.applies(.textSize) {  // the Mac's text does not grow
+                XCTAssertGreaterThan(slot.frame.height, 44, "\(tag): it grows with the text")
+            }
             let caption = element(app, "tournament.slotCaption")
             assertOnScreen(app, caption, "\(tag) caption")
             XCTAssertTrue(endButton(app).exists && leaveButton(app).exists, "\(tag): the host's two buttons")
@@ -771,7 +774,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         print("ax5 header: New Game \(newGame.frame) trophy \(button.frame)")
         shot("mainroom-header-ax5")
         button.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Leaderboard").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard", within: 5))
         app.terminate()
     }
 
@@ -816,7 +819,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
                        "a tournament is New Game's choice")
         shot("mainroom-header")
         button.tap()
-        XCTAssertTrue(Fixture.sheet(app, "Leaderboard").waitForExistence(timeout: 5), "the leaderboard's sheet, titled as its button")
+        XCTAssertTrue(Fixture.hasSheet(app, "Leaderboard", within: 5), "the leaderboard's sheet, titled as its button")
         XCTAssertFalse(Fixture.hasSheet(app, "Stats"))
         XCTAssertTrue(app.segmentedPickers.segments["Leaderboard"].exists, "the Leaderboard tab")
         XCTAssertTrue(app.segmentedPickers.segments["Records"].exists, "Records is there too")
