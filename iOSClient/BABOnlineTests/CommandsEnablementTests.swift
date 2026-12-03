@@ -200,36 +200,36 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertEqual(CommandsEnablement.of(inputs(screen: .game, table: t)).tutorialTitle, "Tutorial")
     }
 
-    // MARK: - The window's subtitle
+    // MARK: - The window's title and subtitle
 
-    func testTheWindowSubtitleNamesTheRoom() {
-        func s(_ screen: AppState.Screen, lobby: String = "", tournament: String = "", inTournament: Bool = false) -> String {
-            MacWindowSubtitle.text(screen: screen, lobbyName: lobby, tournamentName: tournament, inTournament: inTournament)
+    /// Plan §3.1: "BAB Online" in the main room, the lobby or tournament name in a lobby, the
+    /// lobby's name at the table (a tournament table: the tournament's).
+    func testTheWindowTitleNamesTheRoom() {
+        func t(_ screen: AppState.Screen, lobby: String = "", tournament: String = "", inTournament: Bool = false) -> String {
+            MacWindowSubtitle.title(screen: screen, lobbyName: lobby, tournamentName: tournament, inTournament: inTournament)
         }
-        XCTAssertEqual(s(.signIn), "")
-        XCTAssertEqual(s(.register), "")
-        XCTAssertEqual(s(.mainRoom), "Main Room")
-        XCTAssertEqual(s(.gameLobby, lobby: "kim's Game"), "kim's Game")
-        XCTAssertEqual(s(.gameLobby, lobby: "  "), "Game Lobby")
-        XCTAssertEqual(s(.tournamentLobby, tournament: "Friday Cup"), "Friday Cup")
-        XCTAssertEqual(s(.tournamentLobby), "Tournament")
-        XCTAssertEqual(s(.game, lobby: "kim's Game"), "kim's Game")
-        XCTAssertEqual(s(.game), "Table")
-        XCTAssertEqual(s(.game, lobby: "kim's Game", tournament: "Friday Cup", inTournament: true), "Friday Cup")
+        XCTAssertEqual(t(.signIn), "BAB Online")
+        XCTAssertEqual(t(.register), "BAB Online")
+        XCTAssertEqual(t(.mainRoom), "BAB Online")
+        XCTAssertEqual(t(.gameLobby, lobby: "kim's Game"), "kim's Game")
+        XCTAssertEqual(t(.gameLobby, lobby: "  "), "BAB Online")
+        XCTAssertEqual(t(.tournamentLobby, tournament: "Friday Cup"), "Friday Cup")
+        XCTAssertEqual(t(.tournamentLobby), "Tournament")
+        XCTAssertEqual(t(.game, lobby: "kim's Game"), "kim's Game")
+        XCTAssertEqual(t(.game), "BAB Online")
+        XCTAssertEqual(t(.game, lobby: "kim's Game", tournament: "Friday Cup", inTournament: true), "Friday Cup")
     }
 
-    /// At the table, once dealt: the plan's "Hand 5 · Trump ♠" after the room's name (the draw
-    /// has neither); elsewhere the hand and trump are never shown.
+    /// Plan §3.1: the table's subtitle is "Hand 5 · Trump ♠" once dealt (the draw has neither);
+    /// no subtitle anywhere else.
     func testTheTableSubtitleSaysTheHandAndTrump() {
         let spade = Card(suit: .spades, rank: .ace)
         let low = Card(suit: .joker, rank: .lo)
-        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, lobbyName: "kim's Game", tournamentName: "", inTournament: false,
-                                              hand: 5, trump: spade), "kim's Game \u{00B7} Hand 5 \u{00B7} Trump A\u{2660}")
-        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, lobbyName: "", tournamentName: "Friday Cup", inTournament: true,
-                                              hand: 12, trump: low), "Friday Cup \u{00B7} Hand 12 \u{00B7} Trump Low Joker")
-        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, lobbyName: "kim's Game", tournamentName: "", inTournament: false),
-                       "kim's Game", "the draw: no hand yet")
-        XCTAssertEqual(MacWindowSubtitle.text(screen: .gameLobby, lobbyName: "kim's Game", tournamentName: "", inTournament: false,
-                                              hand: 5, trump: spade), "kim's Game")
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, hand: 5, trump: spade), "Hand 5 \u{00B7} Trump A\u{2660}")
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .game, hand: 12, trump: low), "Hand 12 \u{00B7} Trump Low Joker")
+        XCTAssertEqual(MacWindowSubtitle.text(screen: .game), "", "the draw: no hand yet")
+        for screen in [AppState.Screen.signIn, .register, .mainRoom, .gameLobby, .tournamentLobby] {
+            XCTAssertEqual(MacWindowSubtitle.text(screen: screen, hand: 5, trump: spade), "", "\(screen)")
+        }
     }
 }

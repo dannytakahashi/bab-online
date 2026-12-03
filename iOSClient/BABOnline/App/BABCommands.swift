@@ -117,8 +117,8 @@ struct BABCommands: Commands {
 }
 
 /// The main window's root (BABOnlineApp, macOS): its screen and session for the menus, New
-/// Game's choices, and the window's subtitle (the room, the lobby or the table's name, and the
-/// table's hand and trump).
+/// Game's choices, and the window's title (the room, the lobby or the table's name) and
+/// subtitle (the table's hand and trump).
 struct MacAppCommands: ViewModifier {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var authState: AuthState
@@ -134,15 +134,15 @@ struct MacAppCommands: ViewModifier {
                                               startNewGame: { choice in
                                                   NewGameCommand.start(choice, tournament: tournament, canSend: SocketService.shared.canSendMainRoomActions)
                                               }))
-            .navigationSubtitle(MacWindowSubtitle.text(screen: appState.screen, lobbyName: lobbyState.lobbyName,
-                                                       tournamentName: tournamentState.name,
-                                                       inTournament: gameState.tournamentId != nil,
-                                                       hand: gameState.currentHand, trump: gameState.trump))
+            .navigationTitle(MacWindowSubtitle.title(screen: appState.screen, lobbyName: lobbyState.lobbyName,
+                                                     tournamentName: tournamentState.name,
+                                                     inTournament: gameState.tournamentId != nil))
+            .navigationSubtitle(MacWindowSubtitle.text(screen: appState.screen, hand: gameState.currentHand, trump: gameState.trump))
     }
 }
 
 extension View {
-    /// The main window's menus and subtitle (MacAppCommands).
+    /// The main window's menus, title and subtitle (MacAppCommands).
     func macAppCommands() -> some View { modifier(MacAppCommands()) }
 }
 #endif
