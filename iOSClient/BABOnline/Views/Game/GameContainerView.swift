@@ -87,6 +87,8 @@ private struct GameScreen: View {
     @State private var leaveAlert = LeaveAlertPresenter()
     /// When the Leave alert opens and reopens (LeaveAlertFlow).
     @State private var leaveFlow = LeaveAlertFlow()
+    /// A window close or quit waiting on the Leave alert's answer (SeatedLeave, macOS).
+    @State private var windowLeaveAnswer: (@MainActor (Bool) -> Void)?
     @ObservedObject private var voiceManager = VoiceChatManager.shared
 
     /// Everything but the size TableLayout needs, measured below. Each input
@@ -115,6 +117,13 @@ private struct GameScreen: View {
     @State private var dock = Dock.none
     /// Inner landscape: the Log button hides / shows the docked panel.
     @State private var logCollapsed = false
+    #if os(macOS)
+    /// The Mac inspector (Chat | Log, MacInspectorState): the player's choices, remembered
+    /// across games, and the window's content below the toolbar, as last measured.
+    @AppStorage("macInspectorClosed") private var inspectorClosed = false
+    @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
+    @State private var windowContent: CGSize = .zero
+    #endif
 
     /// Where the game log goes: the drawer (`none`), a side panel in the open
     /// Duo's landscape (`side`, on the right), or the right page in book pose (`book`, from the hinge).
@@ -204,7 +213,21 @@ private struct GameScreen: View {
     private var pillShowsExit: Bool { !inGame && gameState.gameEndData == nil }
 
     /// Leave / Log as toolbar items in the vertical bar instead of the corner buttons.
-    private var showsBarControls: Bool { usesVerticalBar && inGame }
+    private var showsBarControls: Bool { controlsInBar && inGame }
+
+    /// The table's controls (Exit, Log, /help, the tutorial switch, my mic) are toolbar items
+    /// instead of the felt's corner buttons: the Duo's vertical bar, or the Mac window's toolbar
+    /// (plan §3.3), where the corner buttons are never drawn.
+    private var controlsInBar: Bool { usesVerticalBar || Self.macToolbar }
+
+    /// The Mac window's toolbar holds the table's controls (always on macOS).
+    static var macToolbar: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         gameContent
@@ -223,7 +246,7 @@ private struct GameScreen: View {
                                showsBarControls: showsBarControls)
             .toolbar {
                 if showsBarControls {
-                    ToolbarItem(placement: .barLeading) { leaveBarButton }
+                    ToolbarItem(placement: .barLeading) { leaveBarButton.macHelp(leaveLabel) }
                     // the bar's first trailing item: it folds its items into the overflow menu
                     // from the last one up, and the mic asks for the high visibility priority too
                     if micInBar && !Self.barMicLast { micBarItem }
@@ -237,13 +260,13 @@ private struct GameScreen: View {
                     }
                     #endif
                     if showsLogButton {
-                        ToolbarItem(placement: .barTrailing) { logBarButton }
+                        ToolbarItem(placement: .barTrailing) { logBarButton.macHelp(logHelp) }
                     }
                     if askInBar {
-                        ToolbarItem(placement: .barTrailing) { askBarButton }
+                        ToolbarItem(placement: .barTrailing) { askBarButton.macHelp(askHelpText) }
                     }
                     if tutorialInBar {
-                        ToolbarItem(placement: .barTrailing) { tutorialBarToggle }
+                        ToolbarItem(placement: .barTrailing) { tutorialBarToggle.macHelp(tutorialHelp) }
                     }
                     if micInBar && Self.barMicLast { micBarItem }
                 }
@@ -301,7 +324,25 @@ private struct GameScreen: View {
                             // status column and the Leave / Log items), which shows the felt
                             .background(Theme.surface.ignoresSafeArea(edges: .vertical))
                     }
+                    #if os(macOS)
+                    // the Mac's Chat | Log inspector, on the right as the docked log (the pane
+                    // shrinks with it; MacInspectorState collapses it where the pane would drop
+                    // under 900 x 600)
+                    if inspectorOpen {
+                        Separator(vertical: true)
+                            .ignoresSafeArea(edges: .vertical)
+                        GameInspector()
+                    }
+                    #endif
                 }
+                #if os(macOS)
+                .onChange(of: outer.size, initial: true) { _, size in
+                    windowContent = size
+                    var state = inspectorState
+                    state.sized(size)
+                    inspectorState = state
+                }
+                #endif
                 .onChange(of: mode, initial: true) { _, m in
                     dock = m
                     if m != .none { showGameLog = false }
@@ -315,7 +356,7 @@ private struct GameScreen: View {
             }
             .modifier(HingeTick(tick: $hingeTick))
             // the felt behind everything: what the vertical bar shows beside the docked log
-            .background(Theme.Palette.Felt.edge.color.ignoresSafeArea())
+            .background(feltBackground)
 
             // Game end modal
             if gameState.phase == .ended, gameState.gameEndData != nil {
@@ -350,8 +391,11 @@ private struct GameScreen: View {
             scene.configure(gameState: gameState, actions: actions)
             // 21.14: a seat talks in every game (lobby, queue, tournament, rejoin); idempotent
             if !gameState.isSpectator { VoiceChatManager.shared.ensureStarted() }
+            SeatedLeave.shared.install(owner: scene) { askLeaveForWindow($0) }
         }
         .onDisappear {
+            SeatedLeave.shared.remove(owner: scene)
+            answerWindowLeave(false)
             VoiceChatManager.shared.clearCompany(from: .table)
             // a SwiftUI alert went with the view; this UIKit one is dropped, and Leave starts over
             leaveAlert.discard()
@@ -384,6 +428,41 @@ private struct GameScreen: View {
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2)
         .playerProfileHost(seatTaps: true)
     }
+
+    /// The felt behind the table (and, on the Mac, run on under the window's Liquid Glass
+    /// toolbar: plan §3.3).
+    @ViewBuilder private var feltBackground: some View {
+        #if os(macOS)
+        Theme.Palette.Felt.edge.color.ignoresSafeArea()
+            .backgroundExtensionEffect()
+        #else
+        Theme.Palette.Felt.edge.color.ignoresSafeArea()
+        #endif
+    }
+
+    #if os(macOS)
+    // MARK: - The Mac inspector (Chat | Log)
+
+    /// The player's choices (remembered across games).
+    private var inspectorState: MacInspectorState {
+        get { MacInspectorState(closedByPlayer: inspectorClosed, openedWithoutRoom: inspectorOpenedWithoutRoom) }
+        nonmutating set {
+            if inspectorClosed != newValue.closedByPlayer { inspectorClosed = newValue.closedByPlayer }
+            if inspectorOpenedWithoutRoom != newValue.openedWithoutRoom { inspectorOpenedWithoutRoom = newValue.openedWithoutRoom }
+        }
+    }
+
+    /// The inspector shows: at the table (the draw included), as the player and the room allow.
+    private var inspectorOpen: Bool { inGame && inspectorState.isOpen(in: windowContent) }
+
+    /// The toolbar's log button and Cmd-L.
+    private func toggleInspector() {
+        var state = inspectorState
+        state.toggle(in: windowContent)
+        inspectorState = state
+        // no chatRead here: GameLogPanel marks chat read when it shows the Chat segment, never on Log
+    }
+    #endif
 
     // MARK: - Fold and dock (27-4)
 
@@ -549,7 +628,7 @@ private struct GameScreen: View {
                     Spacer()
                 }
 
-                if inGame && !usesVerticalBar { cornerButtons(layout) }
+                if inGame && !controlsInBar { cornerButtons(layout) }
 
                 pills
 
@@ -683,7 +762,7 @@ private struct GameScreen: View {
     private var chrome: TableChrome {
         TableChrome(safeArea: paneSafeArea,
                     topBar: showsTable ? scoreBarHeight : 0,
-                    cornerButton: inGame && !usesVerticalBar ? cornerSize : .zero,
+                    cornerButton: inGame && !controlsInBar ? cornerSize : .zero,
                     tutorialButton: showsCornerTutorial ? tutorialButtonSize : .zero,
                     bottomBar: showsPill && pillHeight > 0 ? pillHeight + 12 : 0,
                     fold: paneFoldRect,
@@ -836,13 +915,38 @@ private struct GameScreen: View {
     private var logBarButton: some View {
         let unread = logIsOpen ? 0 : gameState.unreadChatCount
         return Button(action: toggleLog) {
-            Label("Game log", systemImage: logIsOpen ? "xmark.circle.fill" : "text.bubble.fill")
+            Label("Game log", systemImage: logSymbol)
         }
+        #if os(macOS)
+        // Cmd-L shows and hides the inspector (no Commands menu yet: PR4's BABCommands adds
+        // Game > Show Game Log and View > Show/Hide Inspector, Opt-Cmd-I)
+        .keyboardShortcut("l", modifiers: .command)
+        #endif
         .disabled(gameState.phase == .draw)
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
         .badge(unread)
         .id(voiceOverOn ? 0 : unread)
+    }
+
+    /// The log button's symbol: the bar's close glyph while the log is open (iOS); on the Mac the
+    /// inspector's toggle keeps its chat bubble, filled while the inspector shows.
+    private var logSymbol: String {
+        #if os(macOS)
+        return logIsOpen ? "text.bubble.fill" : "text.bubble"
+        #else
+        return logIsOpen ? "xmark.circle.fill" : "text.bubble.fill"
+        #endif
+    }
+
+    // The Mac toolbar's tooltips (`.help`; nothing on iOS).
+    private var logHelp: String { logIsOpen ? "Hide chat and game log (\u{2318}L)" : "Show chat and game log (\u{2318}L)" }
+    private var askHelpText: String {
+        gameState.showsAssistAsk ? "\(AssistRules.askLabel): what our strongest bot would play" : "\(AssistRules.askLabel) (on your turn)"
+    }
+    private var tutorialHelp: String {
+        (gameState.tutorialOn && !gameState.tutorialOffSent) ? "Tutorial on: tips and advice every turn. Click to turn it off."
+            : "Tutorial off. Click to turn it on: tips and advice every turn."
     }
 
     #if DEBUG
@@ -866,14 +970,23 @@ private struct GameScreen: View {
             ToolbarItem(placement: .barTrailing) { micBarButton }
         }
         #else
-        ToolbarItem(placement: .barTrailing) { micBarButton }
+        ToolbarItem(placement: .barTrailing) { micBarButton.macHelp(micHelp) }
         #endif
+    }
+
+    /// My mic's tooltip on the Mac: what a click does, and that its menu opens the voice panel.
+    private var micHelp: String {
+        if voiceManager.isListenOnly { return "\(VoiceCopy.noMic). Its menu opens the voice panel." }
+        return (voiceManager.isSelfMuted ? "Unmute microphone" : "Mute microphone") + ". Its menu opens the voice panel."
     }
 
     /// DEBUG `-uiBarMicLast YES`: the mic as the bar's last item (the overflow check: does the
     /// priority keep it when the bar folds from the end?).
     private static var barMicLast: Bool {
-        #if DEBUG
+        #if os(macOS)
+        // the Mac toolbar's last item (plan §3.3): Log, Ask, Tutorial, then my mic
+        return true
+        #elseif DEBUG
         return UIFixture.barMicLast
         #else
         return false
@@ -905,7 +1018,7 @@ private struct GameScreen: View {
     private var tutorialInBar: Bool { showsBarControls && gameState.showsAssistBarItem }
     /// Elsewhere (an iPhone, an iPad, the Duo without its bar) the same switch is a round button
     /// in the top trailing corner under the log's (owner 2026-11-21), for the whole game.
-    private var showsCornerTutorial: Bool { inGame && !usesVerticalBar && gameState.showsAssistBarItem }
+    private var showsCornerTutorial: Bool { inGame && !controlsInBar && gameState.showsAssistBarItem }
     /// The corner button's place: TableLayout puts it under the log's, or beside it on a short
     /// pane (`layout.tutorialBeside`), and keeps the trailing corner that much bigger
     /// (TableChrome.cornerTrailingExtra), the column too (cornerRects).
@@ -972,6 +1085,9 @@ private struct GameScreen: View {
 
     /// The drawer, or the docked panel in inner landscape.
     private func toggleLog() {
+        #if os(macOS)
+        toggleInspector()
+        #else
         withAnimation {
             if dock == .side {
                 logCollapsed.toggle()
@@ -982,14 +1098,19 @@ private struct GameScreen: View {
                 }
             }
         }
+        #endif
     }
 
     private var logIsOpen: Bool {
+        #if os(macOS)
+        return inspectorOpen
+        #else
         switch dock {
         case .none: return showGameLog
         case .side: return !logCollapsed
         case .book: return true
         }
+        #endif
     }
 
     @State private var leaveSize: CGSize = .zero
@@ -1191,7 +1312,7 @@ private struct GameScreen: View {
     /// Exit and the game log's button under the score bar (cornerButtons), in the pane's
     /// points: the column's box starts below them where it spans them (a phone's width).
     private func cornerRects(_ layout: TableLayout, full: CGSize) -> [CGRect] {
-        guard inGame && !usesVerticalBar, cornerSize != .zero else { return [] }
+        guard inGame && !controlsInBar, cornerSize != .zero else { return [] }
         let y = paneSafeArea.top + chrome.topBar + 8
         let lead = CGRect(x: paneSafeArea.left + 12 + layout.paneOccludedLeft, y: y, width: cornerSize.width, height: cornerSize.height)
         // the tutorial's button under or beside the log's (its room in scene units, times the zoom)
@@ -1607,9 +1728,29 @@ private struct GameScreen: View {
         }
         if isPureSpectator { return leave() }
         // an alert already up (a Leave opened before the trouble) sits above this view and asks the same
-        leaveAlert.present(message: UnreadableTableLeave.message(inTournament: gameState.tournamentId != nil)) { answer in
+        let shown = leaveAlert.present(message: UnreadableTableLeave.message(inTournament: gameState.tournamentId != nil)) { answer in
             if answer == .confirm { leave() }
+            // a Cmd-W / Cmd-Q made while this alert was up is answered by it (never left waiting
+            // for a later Exit, which would then quit or close)
+            answerWindowLeave(answer == .confirm)
         }
+        // no window to ask on (an alert already up answers for itself): a waiting Cmd-W / Cmd-Q keeps the window
+        if !shown && !leaveAlert.isUp { answerWindowLeave(false) }
+    }
+
+    /// Cmd-W or Cmd-Q at the table (SeatedLeave): a seat's Leave, as the Exit button's; a pure
+    /// spectator closes and quits at once (false).
+    private func askLeaveForWindow(_ answered: @escaping @MainActor (Bool) -> Void) -> Bool {
+        guard !isPureSpectator else { return false }
+        windowLeaveAnswer = answered
+        if !leaveAlert.isUp { handleLeaveTapped() }
+        return true
+    }
+
+    private func answerWindowLeave(_ exit: Bool) {
+        guard let answer = windowLeaveAnswer else { return }
+        windowLeaveAnswer = nil
+        answer(exit)
     }
 
     /// Carries out a LeaveAlertFlow step.
@@ -1625,9 +1766,11 @@ private struct GameScreen: View {
             // hedged until Leave's snapshot settles owners who may have left unannounced
             let shown = leaveAlert.present(message: outcome.alertMessage) { answer in
                 if answer == .confirm { ChatEmitter.sendMessage("/leave") }
+                answerWindowLeave(answer == .confirm)
                 leaveAlertGone()
             }
-            guard shown else { leaveAlertGone(); return }
+            // no window to ask on: a waiting Cmd-W / Cmd-Q keeps the window (Cancel)
+            guard shown else { answerWindowLeave(false); leaveAlertGone(); return }
             #if DEBUG
             UIFixture.leaveAlertPresented(gameState)
             #endif
@@ -1946,5 +2089,17 @@ private struct TableVoiceCompany: View {
                 .accessibilityHidden(true)
                 .onChange(of: company, initial: true) { _, c in VoiceChatManager.shared.setCompany(c, from: .table) }
         }
+    }
+}
+
+private extension View {
+    /// A toolbar item's tooltip on the Mac (`.help`); nothing on iOS, where the Duo bar's items
+    /// keep their labels and hints exactly as they were.
+    @ViewBuilder func macHelp(_ text: String) -> some View {
+        #if os(macOS)
+        help(text)
+        #else
+        self
+        #endif
     }
 }

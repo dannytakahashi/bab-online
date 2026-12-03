@@ -97,6 +97,7 @@ final class SceneLayoutTests: XCTestCase {
             let ordered = scene.handNode.sprites.values.sorted { $0.zPosition < $1.zPosition }
             XCTAssertEqual(ordered.count, 13)
             for lift in [ordered.first!, ordered.last!] {
+                scene.handNode.activationPolicyOverride = .liftThenConfirm  // the lift path: iOS, and a Mac preference (the Mac default is .clickPlays)
                 lift.onTap?(lift.card)
                 scene.cardManager.apply(layout: L, animator: InstantAnimator())  // finish the lift
                 XCTAssertTrue(lift.isLifted)

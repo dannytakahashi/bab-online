@@ -99,6 +99,9 @@ class GameSKScene: SKScene, TableRenderer {
         scaleMode = .resizeFill
         buildLayersOnce()
         renderLatestFromStore(reset: true)
+        #if os(macOS)
+        installPointerInput(in: view)  // the hover's tracking area and the keyboard's focus (GameSKScene+Mouse)
+        #endif
         #if DEBUG
         if let effect = UIFixture.effect, didMoveCount == 1 {
             // after the chrome relayouts of the first second (a reset render clears transient)

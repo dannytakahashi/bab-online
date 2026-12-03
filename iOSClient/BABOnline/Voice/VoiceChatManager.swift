@@ -306,6 +306,10 @@ final class VoiceChatManager: ObservableObject {
                                                                        queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appWillTerminate() }
             }
+            #if os(macOS)
+            // a new default input or output device mid-call: the local track is made again
+            MacVoiceAudio.shared.follow(self)
+            #endif
         }
     }
 
@@ -442,6 +446,47 @@ final class VoiceChatManager: ObservableObject {
         print("[Voice] Initialized (\(isSelfMuted ? "muted" : "unmuted, as this session's last choice")), username: \(localUsername ?? "nil")")
     }
 
+    /// The Mac's default input or output device changed while voice runs (MacVoiceAudio): every
+    /// call is made again, so WebRTC's audio device module opens the new default devices.
+    ///
+    /// The module (AudioDeviceMac) takes the default device when it initializes recording and
+    /// playout, never follows a later default change, and stops for good when its device goes
+    /// ("Capture device is not alive (probably removed)"); the ObjC API has no device control,
+    /// and a new track on the same senders changes nothing there (its source is not a device).
+    /// What does: with no audio stream left the voice engine stops the module's recording and
+    /// playout, and the next call's streams initialize them again on the default device of that
+    /// moment. So every mesh call is closed and offered again at once (`connectToPeer(again:)`,
+    /// the failed call's restart: the peer's `handleOffer` replaces its side; rows, mutes and
+    /// volumes stay), and the SFU session is renewed (`renewSession`: pushes again if I publish,
+    /// pulls everyone again). Calls marked unavailable stay closed. Voice not running: nothing.
+    func rebindAudioDevices() {
+        guard isActive else { return }
+        audioRebinds += 1
+        let generation = startGeneration
+        print("[Voice] Default audio device changed: making every call again on the new devices")
+        Task { @MainActor in
+            // the restart's ICE servers (a TURN answer may have run out), as a failed call's restart
+            _ = await self.iceStore.ensure(username: self.localUsername)
+            guard self.isActive, generation == self.startGeneration else { return }
+            let calls = self.peers
+                .filter { self.peerInfos[$0.key]?.isUnavailable != true && $0.value.connection.signalingState != .closed }
+                .map { (socketId: $0.key, username: $0.value.username) }
+                .sorted { $0.socketId < $1.socketId }
+            // every stream closes in this turn (the module stops), then the calls are made again
+            for call in calls { self.closePeer(call.socketId, keepRecovery: true) }
+            if self.sfu.holdsSession { self.sfu.renewSession(why: "audio device change") }
+            for call in calls { self.connectToPeer(call.socketId, username: call.username, again: true) }
+            self.audioRebindsDone += 1
+        }
+    }
+
+    /// For tests: how often a device change asked for the calls to be made again
+    /// (`rebindAudioDevices`), and how many of those made them.
+    private(set) var audioRebinds = 0
+    private(set) var audioRebindsDone = 0
+    /// For tests: the local track's id (nil: voice off).
+    var localTrackId: String? { localAudioTrack?.trackId }
+
     /// Made at the start, disabled: an allowed unmute enables it. Making it asks for nothing.
     private func createLocalTrack() {
         let audioSource = factory.audioSource(with: mediaConstraints)
@@ -496,12 +541,8 @@ final class VoiceChatManager: ObservableObject {
     /// No microphone (no permission prompt, no audio session) in Debug fixture
     /// mode (`-uiFixture`, item 26) or in an Xcode preview, on every start path
     /// (game entry, rejoin, the game and tournament lobbies).
+    /// The macOS app has voice as iOS has (Mac PR3: WebRTC's macOS audio module, MacVoiceAudio).
     static var voiceDisabled: Bool {
-        #if os(macOS)
-        // Voice is off in the macOS app until the Mac PR that proves it live (mesh and SFU); with
-        // no session there is no mic button. Hosted unit tests keep it (silent audio devices).
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { return true }
-        #endif
         #if DEBUG
         return UIFixture.isActive || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         #else
