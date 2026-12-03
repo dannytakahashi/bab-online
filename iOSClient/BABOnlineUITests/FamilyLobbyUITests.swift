@@ -200,9 +200,20 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertFalse(any(app, "voice.panel.listenOnly").exists)
         XCTAssertTrue(any(app, "voice.panel.note").label.hasPrefix("Muted"), any(app, "voice.panel.note").label)
         XCTAssertTrue(app.staticTexts["Watching"].exists || app.staticTexts["WATCHING"].exists, "the watchers' section")
-        XCTAssertTrue(app.staticTexts["(watching)"].exists)
+        // The panel is a medium-detent sheet over a List, which builds only the rows in view: where
+        // the window is short (the open Duo in landscape, 669 pt: the sheet is about 385 pt) the
+        // watchers' rows start below the fold, under the player's row and its volume slider
+        // (2026-12-02), so scroll the list to them rather than expect them in the tree at once.
+        // The drag starts 150 pt under the title (the list's top rows), never at the sheet's foot,
+        // where a swipe up is the system's home gesture.
+        XCTAssertTrue(app.staticTexts["ivy"].exists, "the player's row")
+        let watcherRow = app.staticTexts["(watching)"]
+        let title = app.navigationBars["Voice Chat"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<3 where !watcherRow.exists {
+            title.withOffset(CGVector(dx: 0, dy: 150)).press(forDuration: 0.05, thenDragTo: title)
+        }
+        XCTAssertTrue(watcherRow.exists, "a watcher's row: \(app.debugDescription)")
         XCTAssertTrue(app.staticTexts["lou"].exists)
-        XCTAssertTrue(app.staticTexts["ivy"].exists)
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists, "no in-game switch")
         keep("spectator-voice-panel")
         app.navigationBars["Voice Chat"].buttons["Done"].tap()
