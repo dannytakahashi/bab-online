@@ -21,8 +21,14 @@ enum VoicePanelTipRule {
         return testHost || uiTestLaunch
     }
 
+    #if os(macOS)
+    /// The Mac's words: the mic's tooltip and hint say "Press and hold" too.
+    static let micText = "Tip: press and hold the mic for the voice panel"
+    static let headphonesText = "Tip: press and hold the headphones for the voice panel"
+    #else
     static let micText = "Tip: touch and hold the mic for the voice panel"
     static let headphonesText = "Tip: touch and hold the headphones for the voice panel"
+    #endif
 
     /// The button shows headphones while listen-only (the microphone was refused).
     static func text(listenOnly: Bool) -> String {
