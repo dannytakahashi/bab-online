@@ -142,20 +142,33 @@ final class TableKeyboard {
     /// or a view the table's SKView sits in, e.g. SwiftUI's hosting view) makes the SKView the
     /// first responder and goes to the scene, as a click on the felt would have done first.
     /// nil: not routed (the event goes on as before); true: the hand used it.
+    ///
+    /// A hand key typed while the voice panel's popover has the keys (and no control of it has
+    /// them: a focused slider keeps its arrows) always goes to the scene: AppKit sends it to the
+    /// popover's window, never to the table's SKView, whoever the table window's first responder
+    /// is (review 2026-12-04: with the SKView already first responder there, after a click on the
+    /// felt or the first routed arrow, every arrow but the first went nowhere). The SKView takes
+    /// the table window's keys too, unless a control there holds them.
     func routeHandKey(_ event: NSEvent) -> Bool? {
         guard event.type == .keyDown, let scene, scene.isSetUp, let view = scene.view, let window = view.window,
-              window.firstResponder !== view,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return nil }
         let key = GameSKScene.handKey(event.keyCode)
-        // from the voice panel's popover only while no control of it has the keys (a focused
-        // slider keeps its arrows)
-        if let panel = voicePanelWindow(), event.window === panel,
-           !Self.voicePanelLeavesKeys(panel.firstResponder, panel: panel) { return nil }
+        var fromPanel = false
+        if let panel = voicePanelWindow(), event.window === panel {
+            guard Self.voicePanelLeavesKeys(panel.firstResponder, panel: panel) else { return nil }
+            fromPanel = true
+        }
+        // in the table's window the SKView's own keyDown has the key when it is first responder
+        if !fromPanel {
+            guard window.firstResponder !== view,
+                  Self.leavesKeysToTable(window.firstResponder, window: window, view: view) else { return nil }
+        }
         guard Self.routesToHand(key, handFocused: scene.handNode.keyboard.focusedId != nil,
                                 bidHighlighted: bidPanel?.current.selected != nil),
-              Self.leavesKeysToTable(window.firstResponder, window: window, view: view),
               context(for: event).keysFree else { return nil }
-        window.makeFirstResponder(view)
+        if window.firstResponder !== view, Self.leavesKeysToTable(window.firstResponder, window: window, view: view) {
+            window.makeFirstResponder(view)
+        }
         return scene.handleTableKey(event)
     }
 

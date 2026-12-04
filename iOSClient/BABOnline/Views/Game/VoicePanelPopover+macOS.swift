@@ -39,10 +39,11 @@ final class VoicePanelPresenter: ObservableObject {
     /// from there too (TableKeyboard).
     private(set) weak var popoverWindow: NSWindow?
 
-    /// The mics that can carry the panel, by their modifier's id.
-    private var anchors: [UUID: (kind: VoicePanelPlacement.Kind, showing: () -> Bool)] = [:]
+    /// The mics that can carry the panel, by their modifier's id (`owner`: the probe view that
+    /// registered it, so only that probe's end unregisters it).
+    private var anchors: [UUID: (kind: VoicePanelPlacement.Kind, owner: ObjectIdentifier?, showing: () -> Bool)] = [:]
     /// The screens' corners (by host id): ready once in a window.
-    private var corners: [UUID: () -> Bool] = [:]
+    private var corners: [UUID: (owner: ObjectIdentifier?, ready: () -> Bool)] = [:]
 
     private struct Request {
         let host: UUID
@@ -73,21 +74,34 @@ final class VoicePanelPresenter: ObservableObject {
 
     // MARK: - Anchors
 
-    func registerAnchor(_ id: UUID, kind: VoicePanelPlacement.Kind, showing: @escaping () -> Bool) {
-        anchors[id] = (kind, showing)
+    // A mic or a corner stays registered for its probe view's whole life (made to dismantled),
+    // not from SwiftUI's onAppear to onDisappear: a view can disappear and come back with its
+    // NSView kept (the toolbar's mic folded into the overflow menu, then shown again), and a
+    // registration lost on the disappear never came back (review 2026-12-04). `showing` and
+    // `ready` already read the view's window, so a folded mic still falls back to the corner.
+    // `owner`: the probe; a dismantled probe never removes the registration of a newer one.
+
+    func registerAnchor(_ id: UUID, kind: VoicePanelPlacement.Kind, owner: AnyObject? = nil, showing: @escaping () -> Bool) {
+        anchors[id] = (kind, owner.map(ObjectIdentifier.init), showing)
     }
 
-    func unregisterAnchor(_ id: UUID) {
+    func unregisterAnchor(_ id: UUID, owner: AnyObject? = nil) {
+        guard let entry = anchors[id], owner == nil || entry.owner == owner.map(ObjectIdentifier.init) else { return }
         anchors[id] = nil
     }
 
-    func registerCorner(_ host: UUID, ready: @escaping () -> Bool) {
-        corners[host] = ready
+    func registerCorner(_ host: UUID, owner: AnyObject? = nil, ready: @escaping () -> Bool) {
+        corners[host] = (owner.map(ObjectIdentifier.init), ready)
     }
 
-    func unregisterCorner(_ host: UUID) {
+    func unregisterCorner(_ host: UUID, owner: AnyObject? = nil) {
+        guard let entry = corners[host], owner == nil || entry.owner == owner.map(ObjectIdentifier.init) else { return }
         corners[host] = nil
     }
+
+    /// Registered (tests).
+    func hasAnchor(_ id: UUID) -> Bool { anchors[id] != nil }
+    func hasCorner(_ host: UUID) -> Bool { corners[host] != nil }
 
     func popoverAppeared(in window: NSWindow?) {
         popoverWindow = window
@@ -172,7 +186,7 @@ final class VoicePanelPresenter: ObservableObject {
     private func placePanel(attempt: Int) {
         guard let request else { return }
         let mics = anchors.map { VoicePanelPlacement.Anchor(id: $0.key, kind: $0.value.kind, showing: $0.value.showing()) }
-        let cornerReady = corners[request.host]?() ?? false
+        let cornerReady = corners[request.host]?.ready() ?? false
         if let found = VoicePanelPlacement.place(anchors: mics, host: request.host, cornerReady: cornerReady) {
             place = found
             return
@@ -277,10 +291,12 @@ struct VoicePanelPopoverHost: ViewModifier {
         content
             .background(alignment: .topTrailing) {
                 ViewWindowProbe { view in
-                    presenter.registerCorner(host) { [weak view] in
+                    presenter.registerCorner(host, owner: view) { [weak view] in
                         guard let view else { return false }
                         return view.window?.isVisible == true
                     }
+                } gone: { view in
+                    presenter.unregisterCorner(host, owner: view)
                 }
                 .frame(width: 1, height: 1)
                 .padding(.trailing, Self.cornerInset)
@@ -301,10 +317,7 @@ struct VoicePanelPopoverHost: ViewModifier {
             .onChange(of: watching) { _, now in
                 presenter.update(host: host, watching: now, forceListenOnly: forceListenOnly)
             }
-            .onDisappear {
-                presenter.hide(host: host)
-                presenter.unregisterCorner(host)
-            }
+            .onDisappear { presenter.hide(host: host) }
     }
 }
 
@@ -317,7 +330,7 @@ struct VoicePanelAnchorModifier: ViewModifier {
         content
             .background {
                 ViewWindowProbe { view in
-                    presenter.registerAnchor(id, kind: kind) { [weak view] in
+                    presenter.registerAnchor(id, kind: kind, owner: view) { [weak view] in
                         guard let view else { return false }
                         let visible = view.visibleRect
                         return VoicePanelPlacement.isShowing(inWindow: view.window != nil,
@@ -325,30 +338,41 @@ struct VoicePanelAnchorModifier: ViewModifier {
                                                              hidden: view.isHiddenOrHasHiddenAncestor,
                                                              visibleArea: visible.width * visible.height)
                     }
+                } gone: { view in
+                    presenter.unregisterAnchor(id, owner: view)
                 }
                 .accessibilityHidden(true)
             }
             .popover(isPresented: presenter.binding(for: .anchor(id)), arrowEdge: .bottom) {
                 presenter.panel()
             }
-            .onDisappear { presenter.unregisterAnchor(id) }
     }
 }
 
-/// An empty AppKit view that hands itself over once made, so its window and visibility can be
-/// read when the panel opens.
+/// An empty AppKit view that hands itself over once made (`made`), so its window and visibility
+/// can be read when the panel opens, and again when SwiftUI dismantles it (`gone`).
 struct ViewWindowProbe: NSViewRepresentable {
     let made: (NSView) -> Void
+    var gone: (NSView) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NSView {
         let view = ProbeView()
+        view.gone = gone
         made(view)
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
 
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        guard let view = view as? ProbeView else { return }
+        let gone = view.gone
+        view.gone = nil
+        gone?(view)
+    }
+
     private final class ProbeView: NSView {
+        var gone: ((NSView) -> Void)?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override var acceptsFirstResponder: Bool { false }
     }

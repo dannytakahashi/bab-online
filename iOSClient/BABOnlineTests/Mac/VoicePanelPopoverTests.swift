@@ -112,6 +112,54 @@ final class VoicePanelPopoverTests: XCTestCase {
         XCTAssertEqual(p.place, .corner(host))
     }
 
+    /// Review 2026-12-04: a mic or corner stays registered for its probe view's whole life, and a
+    /// dismantled probe never removes the registration of the probe that replaced it.
+    func testARegistrationBelongsToItsProbe() {
+        let p = VoicePanelPresenter()
+        p.installsKeyMonitor = false
+        let host = UUID(), mic = UUID()
+        let old = NSView(), new = NSView()
+        p.registerAnchor(mic, kind: .toolbar, owner: old) { true }
+        p.registerCorner(host, owner: old) { true }
+        p.registerAnchor(mic, kind: .toolbar, owner: new) { true }
+        p.registerCorner(host, owner: new) { true }
+        p.unregisterAnchor(mic, owner: old)
+        p.unregisterCorner(host, owner: old)
+        XCTAssertTrue(p.hasAnchor(mic), "the old probe's end leaves the new probe's mic")
+        XCTAssertTrue(p.hasCorner(host))
+        p.show(host: host, watching: [], forceListenOnly: false) {}
+        XCTAssertEqual(p.place, .anchor(mic))
+        p.hide(host: host)
+        p.unregisterAnchor(mic, owner: new)
+        p.unregisterCorner(host, owner: new)
+        XCTAssertFalse(p.hasAnchor(mic))
+        XCTAssertFalse(p.hasCorner(host))
+    }
+
+    /// The probe hands itself over when SwiftUI makes it and again when SwiftUI dismantles it
+    /// (the registrations' ends), not on an onDisappear that can come with the view kept.
+    func testTheProbeReportsItsMakeAndItsDismantle() {
+        let model = PresentModel()
+        var made: [ObjectIdentifier] = [], gone: [ObjectIdentifier] = []
+        let w = TestWindow(size: CGSize(width: 200, height: 200))
+        w.host(ProbeHarness(model: model, made: { made.append(ObjectIdentifier($0)) },
+                            gone: { gone.append(ObjectIdentifier($0)) }))
+        w.show()
+        defer { w.hide() }
+        spin(0.2)
+        XCTAssertTrue(made.isEmpty)
+        model.open = true
+        spin(0.3)
+        XCTAssertEqual(made.count, 1, "made once")
+        XCTAssertTrue(gone.isEmpty)
+        model.open = false
+        spin(0.3)
+        XCTAssertEqual(gone, made, "the same probe, dismantled")
+        model.open = true
+        spin(0.3)
+        XCTAssertEqual(made.count, 2, "a new probe registers again")
+    }
+
     func testItWaitsForAWindowThenGivesUp() {
         let p = VoicePanelPresenter()
         p.installsKeyMonitor = false
@@ -255,6 +303,14 @@ final class VoicePanelPopoverTests: XCTestCase {
 
     // MARK: - The content
 
+    /// One name on the Mac for opening the panel (review 2026-12-04): the mic's pull-down item and
+    /// the Voice menu say "Voice Panel…", the mic's VoiceOver action "Voice Panel".
+    func testTheMicsActionHasTheMenusName() {
+        XCTAssertEqual(VoiceBarButton.panelItem, "Voice Panel\u{2026}")
+        XCTAssertEqual(VoiceBarButton.panelAction, "Voice Panel")
+        XCTAssertEqual(VoiceBarButton.panelItem, VoiceBarButton.panelAction + "\u{2026}")
+    }
+
     func testTheContentIsCompact() {
         let manager = VoiceChatManager.shared
         let saved = manager.peerInfos
@@ -382,6 +438,22 @@ final class VoicePanelPopoverTests: XCTestCase {
 @MainActor
 private final class PresentModel: ObservableObject {
     @Published var open = false
+}
+
+private struct ProbeHarness: View {
+    @ObservedObject var model: PresentModel
+    let made: (NSView) -> Void
+    let gone: (NSView) -> Void
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if model.open {
+                ViewWindowProbe(made: made, gone: gone).frame(width: 10, height: 10)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
 
 private struct PopoverHarness: View {

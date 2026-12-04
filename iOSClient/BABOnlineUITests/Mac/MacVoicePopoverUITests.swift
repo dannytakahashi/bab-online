@@ -4,7 +4,8 @@ import XCTest
 /// The Mac's voice panel is a popover from my mic, not a sheet (Mac native design audit
 /// 2026-12-04, "Do next" 3; Views/Game/VoicePanelPopover+macOS.swift): it hangs from the mic
 /// with its arrow on it, closes on Esc and on a click outside, and leaves the table playable
-/// while it is up (the bid panel's digits, then Esc closes the popover before it clears the bid).
+/// while it is up (the bid panel's digits, the hand's arrows, Home and End, then Esc closes the
+/// popover before it clears the bid).
 /// Voice never starts in fixtures, so the mic comes from `-uiVoice YES` and the held `` ` `` and
 /// the Voice menu's item (both need a voice session) are the unit tests' (VoicePanelPopoverTests,
 /// TableKeyboardMacTests).
@@ -97,6 +98,20 @@ final class MacVoicePopoverUITests: XCTestCase {
         app.typeKey("3", modifierFlags: [])
         XCTAssertEqual(waitBid(app, "3"), "3", "a digit highlights my bid with the popover up")
         XCTAssertTrue(panel.exists, "the popover stays up while I bid")
+        // the hand's arrows reach the table from the popover, every one of them (review
+        // 2026-12-04: only the first did, once the table's SKView had its window's keys)
+        app.typeKey(.rightArrow, modifierFlags: [])
+        let stop = handFocus(app) { $0 != "-" }
+        XCTAssertNotEqual(stop, "-", "the first arrow focuses a card: \(Fixture.probe(app, "table.keys"))")
+        app.typeKey(.home, modifierFlags: [])
+        let first = handFocus(app) { $0 != stop }
+        app.typeKey(.end, modifierFlags: [])
+        let last = handFocus(app) { $0 != first }
+        XCTAssertNotEqual(last, first, "Home then End move the focus with the popover up: \(Fixture.probe(app, "table.keys"))")
+        app.typeKey(.leftArrow, modifierFlags: [])
+        XCTAssertNotEqual(handFocus(app) { $0 != last }, last, "a later arrow still moves it")
+        XCTAssertTrue(panel.exists, "the popover stays up while I move through my hand")
+        XCTAssertEqual(selectedBid(app), "3", "the bid stays highlighted")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "Esc closes the popover")
         XCTAssertEqual(selectedBid(app), "3", "and keeps the bid")
@@ -104,6 +119,21 @@ final class MacVoicePopoverUITests: XCTestCase {
         XCTAssertEqual(waitBid(app, "-"), "-", "the next Esc clears the bid")
         XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "nothing sent")
         app.terminate()
+    }
+
+    /// The hand's focused card from the probe "table.keys" ("-": none), polled until `ok` holds.
+    private func handFocus(_ app: XCUIApplication, timeout: TimeInterval = 5, _ ok: (String) -> Bool) -> String {
+        func focus() -> String {
+            Fixture.probe(app, "table.keys").split(separator: " ").first { $0.hasPrefix("focus=") }
+                .map { String($0.dropFirst("focus=".count)) } ?? "<no focus>"
+        }
+        var now = focus()
+        let deadline = Date().addingTimeInterval(timeout)
+        while !ok(now) && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+            now = focus()
+        }
+        return now
     }
 
     private func selectedBid(_ app: XCUIApplication) -> String {
