@@ -73,6 +73,24 @@ struct MacInspectorState: Equatable {
     static func badge(unread: Int, open: Bool) -> Int { open ? 0 : max(0, unread) }
 }
 
+/// Game > Show / Hide Game Log (Cmd-L) on the Mac (keyboard-only play, 2026-12-04). With the
+/// inspector one stream (owner 2026-12-04) the game log shows exactly while the inspector is
+/// open, so the item opens or closes it.
+enum MacGameLogCommand {
+    /// The game log is on screen.
+    static func isShown(inspectorOpen: Bool) -> Bool { inspectorOpen }
+
+    /// What the item does.
+    enum Step: Equatable {
+        /// The log shows: hide the inspector.
+        case hideInspector
+        /// Open the inspector (the log).
+        case showLog
+    }
+
+    static func step(inspectorOpen: Bool) -> Step { inspectorOpen ? .hideInspector : .showLog }
+}
+
 /// The Mac table's inspector (plan §3.3): the game log as one stream, as the iOS drawer and the
 /// Duo's docked panel show it (owner 2026-12-04: "we can have them together in one stream like we
 /// do in ios and on the web? then we can remove the toggle at the top?"): `GameLogPanel(style:
