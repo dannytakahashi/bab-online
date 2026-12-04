@@ -33,7 +33,7 @@ final class LeaveAlertPresenter {
     }
 
     nonisolated static let title = "Exit game?"
-    /// The destructive button's key with Command (Cmd-D).
+    /// The destructive button's key with Command (Cmd-D; why not the HIG's Cmd-Delete: `present`).
     nonisolated static let confirmKey = "d"
 
     /// The open alert (nil: none, or closing).
@@ -82,9 +82,13 @@ final class LeaveAlertPresenter {
         let confirm = a.addButton(withTitle: words.confirm)
         let keep = a.addButton(withTitle: words.keep)
         confirm.hasDestructiveAction = true
-        // a destructive choice is never the Return key, but the keyboard reaches it: Cmd-D, the
-        // Mac's key for the alert's destructive non-default button (Don't Save's), so a player
-        // with no mouse and Full Keyboard Access off can leave (keyboard-only play, 2026-12-04)
+        // a destructive choice is never the Return key, but the keyboard reaches it, so a player
+        // with no mouse and Full Keyboard Access off can leave (keyboard-only play, 2026-12-04).
+        // Cmd-D is a deliberate choice, not the current convention: the macOS HIG gives a
+        // dialog's Delete / Don't Save button Cmd-Delete (Cmd-D is the older Don't Save key),
+        // but Cmd-Delete is also Leave Game…'s own key, so a doubled or held press would open
+        // this alert and confirm it in one move; Cmd-D needs a second, different key. Owner's
+        // call pending (review 2026-12-04).
         confirm.keyEquivalent = Self.confirmKey
         confirm.keyEquivalentModifierMask = .command
         keep.keyEquivalent = "\u{1b}"       // Escape keeps

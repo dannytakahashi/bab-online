@@ -3,6 +3,7 @@ import XCTest
 import AppKit
 import Combine
 import SpriteKit
+import SwiftUI
 @testable import BAB_Online
 
 /// The Mac table's mouse and keys (plan §2.14, §2.15 / §3.5; SpriteKit/GameSKScene+Mouse.swift,
@@ -553,6 +554,43 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(h.emitter.sent.last, .play(firstPlayable, 1))
     }
 
+    /// Review 2026-12-04: on my bid turn with a card still focused (arrowed through the hand
+    /// earlier) and the keys back with the window (a removed inspector's field), Return went to
+    /// the card (a dimmed card's refusal, no bid) although a bid was highlighted. TableKeys'
+    /// order wins: Return submits the highlighted bid; with none highlighted it is the card's.
+    func testReturnSubmitsAHighlightedBidEvenWithACardFocused() throws {
+        let (_, scene) = try table("bidding-mid", policy: .clickPlays)
+        let keys = TableKeyboard.shared
+        keys.attach(scene: scene, voiceOn: false) { _ in }
+        keys.keysFreeOverride = { _ in true }
+        var selected: String?
+        var submits = 0
+        let panelId = UUID()
+        defer {
+            keys.clearBidPanel(id: panelId)
+            keys.detach(scene: scene)
+            keys.keysFreeOverride = nil
+        }
+        keys.setBidPanel(BidPanelKeyHandle(panel: .init(maxBid: 12),
+                                           selection: Binding(get: { selected }, set: { selected = $0 }),
+                                           submit: { submits += 1 }), id: panelId)
+        window.window.makeFirstResponder(nil)
+        // arrow into the hand from nowhere: a card has the focus, the SKView the keys
+        XCTAssertNil(keys.handle(try key(GameSKScene.KeyCode.right)))
+        XCTAssertNotNil(scene.handNode.keyboard.focusedId, "a card has the focus")
+        // the keys go back to the window (the inspector's field removed); a bid is highlighted
+        window.window.makeFirstResponder(nil)
+        selected = "3"
+        XCTAssertNil(keys.routeHandKey(try key(GameSKScene.KeyCode.returnKey)), "Return is not the hand's")
+        XCTAssertNil(keys.handle(try key(GameSKScene.KeyCode.returnKey)), "the table used it")
+        XCTAssertEqual(submits, 1, "Return submits the highlighted bid")
+        XCTAssertNotNil(scene.handNode.keyboard.focusedId, "the card keeps its focus")
+        // with no bid highlighted, Return from nowhere is the focused card's again
+        selected = nil
+        XCTAssertNotNil(keys.routeHandKey(try key(GameSKScene.KeyCode.returnKey)), "the focused card's")
+        XCTAssertEqual(submits, 1)
+    }
+
     func testWhichKeysAndRespondersLeaveTheHandItsKeys() {
         for k in [HandKeyboard.Key.left, .right, .up, .down, .home, .end] {
             XCTAssertTrue(TableKeyboard.routesToHand(k, handFocused: false), "\(k)")
@@ -561,6 +599,9 @@ final class MacInputTests: XCTestCase {
         XCTAssertFalse(TableKeyboard.routesToHand(.space, handFocused: false))
         XCTAssertTrue(TableKeyboard.routesToHand(.enter, handFocused: true))
         XCTAssertTrue(TableKeyboard.routesToHand(.space, handFocused: true))
+        XCTAssertFalse(TableKeyboard.routesToHand(.enter, handFocused: true, bidHighlighted: true), "the bid's Return")
+        XCTAssertTrue(TableKeyboard.routesToHand(.space, handFocused: true, bidHighlighted: true))
+        XCTAssertTrue(TableKeyboard.routesToHand(.right, handFocused: true, bidHighlighted: true))
         XCTAssertFalse(TableKeyboard.routesToHand(.tab, handFocused: true))
         XCTAssertFalse(TableKeyboard.routesToHand(.other, handFocused: true))
 

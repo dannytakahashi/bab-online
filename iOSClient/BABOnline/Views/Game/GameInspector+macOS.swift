@@ -107,8 +107,11 @@ struct GameInspector: View {
         case chat, log
     }
 
+    /// Where the segment is remembered (a fixture launch clears it: `UIFixture.resetMacInspectors`).
+    static let segmentDefaultsKey = "macInspectorSegment"
+
     /// The segment on screen, remembered across games.
-    @AppStorage("macInspectorSegment") private var segment: Segment = .chat
+    @AppStorage(GameInspector.segmentDefaultsKey) private var segment: Segment = .chat
 
     var body: some View {
         VStack(spacing: 0) {

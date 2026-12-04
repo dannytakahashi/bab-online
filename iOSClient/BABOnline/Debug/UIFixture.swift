@@ -38,13 +38,16 @@ enum UIFixture {
     /// The Mac: a fixture launch starts with every chat inspector open (the main room's and the
     /// lobbies', `MacChatInspectorPlace.defaultsKeys`), so a test or a person in the VM that closed
     /// one never hides a chat field from every later launch. Run before any view reads its
-    /// `@AppStorage` (AppGraph). Only the app's own domain is cleared: a launch argument such as
+    /// `@AppStorage` (AppGraph), and the table inspector's Chat | Log back on Chat. Only the app's own domain is cleared: a launch argument such as
     /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`. Outside
     /// fixture mode (`active` false: a developer's own DEBUG run) nothing is touched. iOS: nothing.
     static func resetMacInspectors(_ defaults: UserDefaults = .standard, active: Bool = isActive) {
         #if os(macOS)
         guard active else { return }
         for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
+        // the table inspector's segment starts on Chat (its default), so a run that left it on Log
+        // never decides what the next launch's Cmd-L or Opt-Cmd-I shows (review 2026-12-04)
+        defaults.removeObject(forKey: GameInspector.segmentDefaultsKey)
         #endif
     }
 

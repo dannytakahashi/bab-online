@@ -124,7 +124,7 @@ private struct GameScreen: View {
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
     /// The inspector's segment (GameInspector's own `macInspectorSegment`): Game > Show Game Log
     /// picks Log (MacGameLogCommand).
-    @AppStorage("macInspectorSegment") private var inspectorSegment: GameInspector.Segment = .chat
+    @AppStorage(GameInspector.segmentDefaultsKey) private var inspectorSegment: GameInspector.Segment = .chat
     @State private var windowContent: CGSize = .zero
     /// The player's table size (View > Larger / Smaller / Actual Table Size, TableZoomCeiling).
     @ObservedObject private var tableSize = TableZoomCeilingStore.shared

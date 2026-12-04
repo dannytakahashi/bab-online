@@ -141,7 +141,8 @@ final class TableKeyboard {
               window.firstResponder !== view,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return nil }
         let key = GameSKScene.handKey(event.keyCode)
-        guard Self.routesToHand(key, handFocused: scene.handNode.keyboard.focusedId != nil),
+        guard Self.routesToHand(key, handFocused: scene.handNode.keyboard.focusedId != nil,
+                                bidHighlighted: bidPanel?.current.selected != nil),
               Self.leavesKeysToTable(window.firstResponder, window: window, view: view),
               context(for: event).keysFree else { return nil }
         window.makeFirstResponder(view)
@@ -150,11 +151,14 @@ final class TableKeyboard {
 
     /// The hand keys routed from nowhere: the arrows, Home and End always (the first one reaches
     /// the hand's stop); Return and Space only while a card has the focus (else Return is the
-    /// bid panel's or nobody's, and Space a focused control's).
-    static func routesToHand(_ key: HandKeyboard.Key, handFocused: Bool) -> Bool {
+    /// bid panel's or nobody's, and Space a focused control's). Return never while my bid panel
+    /// has a bid highlighted: that Return submits the bid (TableKeys' order), even with a card
+    /// still focused from before (review 2026-12-04: it went to the card, a refusal toast).
+    static func routesToHand(_ key: HandKeyboard.Key, handFocused: Bool, bidHighlighted: Bool = false) -> Bool {
         switch key {
         case .left, .right, .up, .down, .home, .end: return true
-        case .enter, .space: return handFocused
+        case .enter: return handFocused && !bidHighlighted
+        case .space: return handFocused
         case .tab, .other: return false
         }
     }
