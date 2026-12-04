@@ -1,6 +1,6 @@
 # iOS releases
 
-How a build goes to TestFlight and the App Store, the update gates, the privacy manifest, and what each build carried. Android: `androidClient/RELEASE.md`.
+How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 (67), the Mac: one app record, universal purchase), the update gates, the privacy manifest, and what each build carried. Android: `androidClient/RELEASE.md`.
 
 ## Checklist
 
@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 66 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 67 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -25,6 +25,15 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 - Without Xcode's window (from build 18, uploaded this way): `xcodebuild ... -archivePath <archive> -allowProvisioningUpdates archive`, then `xcodebuild -exportArchive -archivePath <archive> -exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates` with ExportOptions `method` app-store-connect, `destination` upload, `teamID` 9SYNY7K2HE, `signingStyle` automatic and `manageAppVersionAndBuildNumber` false (required: xcodebuild and Organizer both default it to on); it signs with the keychain's Apple Distribution identity and uploads with the account signed in to Xcode (with it off, a build number App Store Connect already has is refused: "The bundle version must be higher").
 - Set it off in Organizer too (Distribute App > options: untick "Manage Version and Build Number"): left on, an archive whose number is taken is silently renumbered and uploaded, which is how build 16's archive went up as "17".
 
+### The Mac
+
+- One version and build number for both: the project's one `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` serves iOS and the Mac, and the server's update gate reads the Mac's build from the same User-Agent, so a number is never reused for different code. A build may go to one platform only: 67 is the Mac's alone (iOS stays on 66), so the next iOS upload is 68, and a later build may go to both from the same archive commit. App Store Connect keeps a separate version and build train per platform (`platform` MAC_OS) on the one app record (id 6759510890, bundle id `com.bab-online.BABOnline`, registered UNIVERSAL), so a Mac build may share an iOS build's number.
+- Archive: `xcodebuild -project iOSClient/BABOnline.xcodeproj -scheme BABOnline -configuration Release -destination 'generic/platform=macOS' -archivePath <archive> -allowProvisioningUpdates archive`. The Release Mac signature carries the sandbox and its keys (app-sandbox, network.client, network.server for WebRTC, device.audio-input, files.user-selected.read-only), the hardened runtime and Associated Domains (`webcredentials:babonline.io`); check it with `codesign -d --entitlements :- "<archive>/Products/Applications/BAB Online.app"`. Associated Domains needs a provisioning profile, so the archive needs Xcode signed in to the team, or else `CODE_SIGNING_ALLOWED=NO` and an ad-hoc signature with those entitlements and the hardened runtime before the export re-signs it (`codesign -f -s - "<app>/Contents/Frameworks/WebRTC.framework"`, then `codesign -f -s - -o runtime --entitlements iOSClient/scripts/mac-appstore.entitlements "<app>"`; that file holds the Release entitlements above and `ReleaseMetadataTests` keeps it equal to them).
+- Export and upload as for iOS (ExportOptions `method` app-store-connect, `destination` upload, `manageAppVersionAndBuildNumber` false): the export makes a `.pkg` signed with the "3rd Party Mac Developer Installer" (Mac Installer Distribution) identity. It needs a Mac App Store provisioning profile for the bundle id ("BAB Online Mac App Store", Apple Distribution certificate); the App Store Connect API key cannot create one (nor register a Mac or add the macOS platform), so the account holder makes it once in Certificates, Identifiers & Profiles, and the export then names it (`signingStyle` manual, `provisioningProfiles` {`com.bab-online.BABOnline`: "BAB Online Mac App Store"}, `signingCertificate` "Apple Distribution", `installerSigningCertificate` "3rd Party Mac Developer Installer").
+- Before the first Mac upload: App Store Connect > the app > Add Platform > macOS (done once; the category, age rating, pricing and privacy answers are the app's).
+- Screenshots: `iOSClient/scripts/mac-screenshots.sh <Debug "BAB Online.app"> <outdir>` renders the fixtures' windows (1280 x 800 by default, toolbar and table) on 2880 x 1800 canvases (an App Store Mac size) as JPEG (App Store Connect refuses an alpha channel), with no cursor or Screen Recording.
+- Once the native Mac app is live: Pricing and Availability > turn off "iPhone and iPad Apps on Apple Silicon Macs", so the Mac App Store offers only the native app.
+
 ### Export compliance
 
 - `ITSAppUsesNonExemptEncryption = NO` in `Info.plist` (HTTPS and WebRTC's standard DTLS/SRTP only), so App Store Connect does not ask on each upload.
@@ -33,7 +42,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 ## Contract baseline
 
 - On every upload, TestFlight or review: from the commit the archive was made from, `npm run contract:baseline -- --build <n>` (or `-- --build <n> --commit <sha>`) freezes what that build relies on in `contract/baselines/` (the contract it was cut from and what its Swift decodes); commit both files and add the build's row to `contract/baselines/README.md`, which also says when a baseline may be edited and how it is retired once `MIN_IOS_BUILD` gates the build.
-- Builds 6 to 57 were frozen and are retired (`MIN_IOS_BUILD` 58 gates them); 1.2.9 (58), (59), (60) and 1.2.10 (61), (62), (63) and 1.2.11 (64), (65) and (66) are frozen from their release branches' commits, which they are archived from; `contract/__tests__/additiveOnly.test.js` fails a change that would break any of them and names the build.
+- Builds 6 to 57 were frozen and are retired (`MIN_IOS_BUILD` 58 gates them); 1.2.9 (58), (59), (60) and 1.2.10 (61), (62), (63) and 1.2.11 (64), (65) and (66) and 1.2.12 (67) are frozen from their release branches' commits, which they are archived from; `contract/__tests__/additiveOnly.test.js` fails a change that would break any of them and names the build.
 
 ## TestFlight checks before submitting
 
@@ -81,9 +90,13 @@ The same file (owner 2026-12-01).
 
 Newest first. "Still 1.2.x" means the version did not change.
 
+### 1.2.12
+
+- **1.2.12 (67)**: 1.2.11 (66) was released: the first Mac App Store build, the native SwiftUI app for macOS 26 on the same app record (universal purchase), from the macOS PRs (#398, #516, #517, #519, #523, #525, #528, #529 and #533 to #537: the Mac window, menus, Settings, Stats and Admin windows, click to play, voice, the toolbar and inspector); on iOS the same app as 66 apart from shared code that iOS draws identically, so no iOS upload is planned for 67; no wire change; archived from a0cc5ee9 and uploaded to the Mac App Store 2026-12-03
+
 ### 1.2.11
 
-- **1.2.11 (66)**: 65 plus, on the iPhone Duo where the vertical bar holds my mic (closed, open in landscape, book pose), my seat's row keeps no empty voice slot, so my pips and HSI sit 8 pt above my lifted cards; the voice panel opens at half height and drags to full height everywhere (#527); no wire change; archived from e0ac647a (the release commit 843c9303 plus the GameEndStats UI-test fix from #530: test-only, the app is the same), uploaded 2026-12-03 and swapped into the 1.2.11 review in place of 65 after its simulator gate passed (iPhone 17, open Duo, iPad and unit)
+- **1.2.11 (66)**: 65 plus, on the iPhone Duo where the vertical bar holds my mic (closed, open in landscape, book pose), my seat's row keeps no empty voice slot, so my pips and HSI sit 8 pt above my lifted cards; the voice panel opens at half height and drags to full height everywhere (#527); no wire change; archived from e0ac647a (the release commit 843c9303 plus the GameEndStats UI-test fix from #530: test-only, the app is the same), uploaded 2026-12-03 and swapped into the 1.2.11 review in place of 65 after its simulator gate passed (iPhone 17, open Duo, iPad and unit), and released
 - **1.2.11 (65)**: 64 plus the lobby's "The first 4 to tap Ready play" line only while more people are in the lobby than seats, and Rotate partners without the line under it, so Ready fits on the closed Duo (#522); no wire change; archived from a9373b44, uploaded 2026-12-02 and swapped into the 1.2.11 review in place of 64 before its simulator gate ran (owner's call; 64 goes back in if the gate fails)
 - **1.2.11 (64)**: 1.2.10 (63) was released: with a tall script such as Thai or Vietnamese in the device's languages, the score bar, the presence banner and the HSI badge keep English line heights and fit their slots again (#520); no wire change; archived from 9133206c (the release commit with the new test calling UIKit directly: TestHosting is newer), uploaded and submitted for review 2026-12-02
 
