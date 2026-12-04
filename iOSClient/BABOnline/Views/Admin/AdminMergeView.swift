@@ -11,7 +11,9 @@ struct AdminMergeView: View {
     @State private var confirmText = ""
 
     var body: some View {
-        List {
+        // iOS: the List in the admin style; macOS: a stack, not a List (AdminForm: a lazy
+        // AppKit table kept the confirm field's accessibility frame stale past the window)
+        AdminForm {
             Section {
                 AdminField(label: "Keep this account", placeholder: "e.g. Alan", text: $admin.mergeKeep, identifier: "admin.merge.keep")
                 AdminField(label: "Merge these accounts into it (comma separated)", placeholder: "e.g. alan2, AlanB",
@@ -47,7 +49,6 @@ struct AdminMergeView: View {
                 .accessibilityIdentifier("admin.merge.result")
             }
         }
-        .adminListStyle()
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: admin.plan) { confirmText = "" }
     }
