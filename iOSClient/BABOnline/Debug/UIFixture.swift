@@ -129,6 +129,8 @@ enum UIFixture {
         // which the fixtures above set only where a toast needs it (iOS reads it for the toast
         // layer alone, so iOS fixtures keep their layers as they were)
         if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
+        // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
+        seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
         #endif
     }
 

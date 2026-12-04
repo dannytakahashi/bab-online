@@ -229,6 +229,9 @@ private struct MainRoomScreen: View {
 
     /// The toolbar's chat toggle. Its Opt-Cmd-I is View > Show / Hide Inspector's (BABCommands,
     /// through `.macCommands(inspector:)` above): one key, registered once.
+    ///
+    /// No unread badge here, deliberately (unlike the lobbies' toggles, `MacChatUnread`): the
+    /// room-wide chat is the one players hide as noise, and a count would nag them back to it.
     private var inspectorToggle: some View {
         Button {
             inspectorClosed.toggle()
