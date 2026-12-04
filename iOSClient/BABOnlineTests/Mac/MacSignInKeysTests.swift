@@ -306,5 +306,52 @@ final class MacSignInKeysTests: XCTestCase {
         show(register: true)
         XCTAssertTrue(String(describing: Swift.type(of: try defaultButton())).contains("SwiftUIAppKitButton"))
     }
+
+    // focus with AppKit (review 2026-12-04): only the person's click or key, or the app's own
+    // move, goes to the screen's focus; AppKit's first-key-view pick when the window becomes
+    // key never does, and the screen's focus is applied again then, except during a click
+
+    func testOnlyAClickOrAKeyIsThePersons() {
+        typealias C = MacAuthTextField.Coordinator
+        for type: NSEvent.EventType in [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown] {
+            XCTAssertTrue(C.isPersonsEvent(type), "\(type)")
+        }
+        for type: NSEvent.EventType? in [nil, .leftMouseUp, .keyUp, .flagsChanged, .appKitDefined, .mouseMoved, .scrollWheel] {
+            XCTAssertFalse(C.isPersonsEvent(type), "\(String(describing: type))")
+        }
+    }
+
+    func testAppKitsOwnPickIsUndoneWhenTheWindowBecomesKey() throws {
+        show(rememberedUser: "ivy")
+        XCTAssertTrue(try edited("Password"))
+        // AppKit's pick: the first key view, with no event of the person's
+        window.window.makeFirstResponder(try field("Username"))
+        settle(0.1)
+        XCTAssertTrue(try edited("Username"))
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window.window)
+        settle(0.2)
+        XCTAssertTrue(try edited("Password"), "the screen's focus (Password) again, not AppKit's pick")
+        XCTAssertFalse(try edited("Username"))
+    }
+
+    func testAClickThatMakesTheWindowKeyKeepsItsField() throws {
+        show(rememberedUser: "ivy")
+        let username = try field("Username")
+        let coordinator = try XCTUnwrap(username.delegate as? MacAuthTextField.Coordinator)
+        window.window.makeFirstResponder(username)
+        settle(0.1)
+        coordinator.windowBecameKey(during: .leftMouseDown)
+        settle(0.2)
+        XCTAssertTrue(try edited("Username"), "the click's field keeps the cursor")
+        coordinator.windowBecameKey(during: nil)
+        settle(0.2)
+        XCTAssertTrue(try edited("Username"), "Username's own screen focus is not on it: nothing to apply")
+        let password = try XCTUnwrap(try field("Password").delegate as? MacAuthTextField.Coordinator)
+        password.windowBecameKey(during: .keyDown)
+        settle(0.2)
+        XCTAssertTrue(try edited("Username"), "a key that made the window key keeps the field too")
+        XCTAssertTrue(password.reportsFocus(during: .leftMouseDown))
+        XCTAssertFalse(password.reportsFocus(during: nil))
+    }
 }
 #endif
