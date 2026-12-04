@@ -81,7 +81,7 @@ final class ReleaseMetadataTests: XCTestCase {
     /// build 64 is 1.2.11: Latin line heights in the score bar, presence banner and HSI badge; build 65 shows the lobby's voice line only with more people than
     /// seats and drops the line under Rotate partners; build 66 drops the seat row's voice slot where the Duo's bar holds
     /// the mic and lets the voice panel grow to full height, and was released; build 67 is 1.2.12, the first Mac App Store
-    /// build, uploaded for iOS and the Mac from one commit).
+    /// build).
     static let minimumBuild = 67
 
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }
