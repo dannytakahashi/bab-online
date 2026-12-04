@@ -146,10 +146,16 @@ final class GameHistoryUITests: XCTestCase {
     }
     private var shotAccount: ((XCUIApplication) -> Void)?
 
+    /// Opens a list row's game. iOS: a tap. macOS: a double click (the list is a native Table
+    /// there: a click only selects the row, 2026-12-04).
+    private func activate(_ row: XCUIElement) {
+        if Fixture.isMac { row.doubleTap() } else { row.tap() }
+    }
+
     private func openGame(_ app: XCUIApplication, _ id: String = "fx-1") {
         let game = any(app, "history.game.\(id)")
         XCTAssertTrue(game.waitForExistence(timeout: 8), "the game's row")
-        game.tap()
+        activate(game)
         XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 8), "the game's scorecard")
     }
 
@@ -335,7 +341,7 @@ final class GameHistoryUITests: XCTestCase {
         retry.tap()
         let game = any(app, "history.game.fx-2")
         XCTAssertTrue(game.waitForExistence(timeout: 8), "the second try is answered")
-        game.tap()
+        activate(game)
         let again = any(app, "history.detail.retry")
         XCTAssertTrue(again.waitForExistence(timeout: 8))
         XCTAssertEqual(any(app, "history.detail.failure").shownText, "Could not load that game. Try again.")
@@ -349,7 +355,7 @@ final class GameHistoryUITests: XCTestCase {
             openHistory(app)
             let game = any(app, "history.game.fx-1")
             XCTAssertTrue(game.waitForExistence(timeout: 8))
-            game.tap()
+            activate(game)
             let failure = any(app, "history.detail.failure")
             XCTAssertTrue(failure.waitForExistence(timeout: 8), mode)
             XCTAssertEqual(failure.shownText, line, mode)
@@ -387,7 +393,15 @@ final class GameHistoryUITests: XCTestCase {
         openHistory(back)
         XCTAssertTrue(any(back, "history.list.failure").waitForExistence(timeout: 5))
         XCTAssertTrue(any(back, "history.game.fx-1").waitForExistence(timeout: 45), "asked again once the session is back, untouched")
-        XCTAssertEqual(sent(back), ["getGameHistory:-"])
+        if Fixture.isMac {
+            // the Mac's table rows are short: a window that shows the first page's last row asks
+            // for the next page at once (the iOS rule: the next page once the last row is on
+            // screen), so the first page is asked for once and anything after is a later page
+            XCTAssertEqual(sent(back).first, "getGameHistory:-")
+            XCTAssertEqual(sent(back).filter { $0 == "getGameHistory:-" }.count, 1, "\(sent(back))")
+        } else {
+            XCTAssertEqual(sent(back), ["getGameHistory:-"])
+        }
         back.terminate()
     }
 
@@ -409,6 +423,39 @@ final class GameHistoryUITests: XCTestCase {
         openHistory(app)
         XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
         XCTAssertEqual(sent(app).filter { $0 == "getGameHistory:-" }.count, 2, "\(sent(app))")
+        app.terminate()
+    }
+
+    /// The Mac's list is a native Table (2026-12-04): a click selects a row and opens nothing,
+    /// Return opens the selected game, a double click opens a game, and the hand page's Command-Right
+    /// steps to the next hand.
+    func testTheMacTableSelectsOnAClickAndOpensOnReturnOrADoubleClick() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's table (iOS rows open on a tap)")
+        let app = launch()
+        openHistory(app)
+        let second = any(app, "history.game.fx-2")
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        second.tap()
+        XCTAssertFalse(any(app, "scorecard").waitForExistence(timeout: 2), "a click only selects")
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Game History"), "still the list")
+        shot("mac-selected")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 8), "Return opens the selected game")
+        XCTAssertTrue(any(app, "history.game.header").shownText.contains("Won 312 to 248"), any(app, "history.game.header").shownText)
+        // one Back is the list: Return pushed the game once (a table that also takes Return as
+        // its primary action pushes nothing more, GameHistoryWindowRules.push)
+        back(app, to: "Game History")
+        openGame(app, "fx-1")
+        XCTAssertTrue(any(app, "history.game.header").shownText.contains("Lost 167 to 232"))
+        openHand(app, 3)
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 3 of 13"))
+        app.typeKey(.rightArrow, modifierFlags: .command)
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 4 of 13", within: 5), "Command-Right: the next hand")
+        app.typeKey(.leftArrow, modifierFlags: .command)
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 3 of 13", within: 5), "Command-Left: the previous hand")
+        shot("mac-hand")
+        back(app, to: "Game")
+        back(app, to: "Game History")
         app.terminate()
     }
 
