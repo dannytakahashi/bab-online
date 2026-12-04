@@ -42,6 +42,16 @@ final class MacLobbyScreenshotTests: XCTestCase {
         add(a)
     }
 
+    /// The window at `size` ("WxH"): a restored window keeps its own size, so it is dragged.
+    private func fit(_ app: XCUIApplication, _ size: String) {
+        let wh = size.split(separator: "x").compactMap { Double($0) }
+        guard wh.count == 2 else { return }
+        let want = CGSize(width: wh[0], height: wh[1])
+        let got = Fixture.resizeMainWindow(app, to: want)
+        XCTAssertEqual(got.width, want.width, accuracy: 2, "the window at \(size): \(got)")
+        XCTAssertEqual(got.height, want.height, accuracy: 2, "the window at \(size): \(got)")
+    }
+
     private func launch(_ fixture: String, _ extra: [String], size: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiFixture", fixture] + extra + ["-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", size]
@@ -59,6 +69,7 @@ final class MacLobbyScreenshotTests: XCTestCase {
                     app.terminate()
                     continue
                 }
+                fit(app, size)
                 sleep(2)
                 shoot(app, "\(name)-\(size)")
                 app.terminate()
@@ -77,6 +88,7 @@ final class MacLobbyScreenshotTests: XCTestCase {
                 app.terminate()
                 continue
             }
+            fit(app, size)
             back.click()
             XCTAssertTrue(app.descendants(matching: .any)["screen.gameLobby"].waitForExistence(timeout: 5))
             sleep(2)

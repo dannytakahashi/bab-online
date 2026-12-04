@@ -92,6 +92,26 @@ enum Fixture {
         #endif
     }
 
+    /// Drags the main window's bottom-right corner so the window is `size` (the window keeps
+    /// `MacWindow.minSize` as its floor). `-uiWindowSize` sets only a new window's size, and a
+    /// window SwiftUI restores keeps its own, so a test that needs the smallest window drags it.
+    /// Returns the window's size afterwards (on iOS, where nothing resizes, the window's size).
+    @discardableResult
+    static func resizeMainWindow(_ app: XCUIApplication, to size: CGSize) -> CGSize {
+        let window = mainWindow(app)
+        let f = window.frame
+        #if os(macOS)
+        guard abs(f.width - size.width) > 1 || abs(f.height - size.height) > 1 else { return f.size }
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        let target = corner.withOffset(CGVector(dx: size.width - f.width, dy: size.height - f.height))
+        corner.press(forDuration: 0.3, thenDragTo: target)
+        Thread.sleep(forTimeInterval: 0.8)
+        return window.frame.size
+        #else
+        return f.size
+        #endif
+    }
+
     /// Whether `e` sits in the main window's toolbar (Mac PR4b: the main room's controls).
     /// iOS: false (no window toolbar).
     static func inWindowToolbar(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
@@ -767,7 +787,19 @@ enum Fixture {
     static func holdForVoicePanel(_ app: XCUIApplication, _ mic: XCUIElement, duration: TimeInterval = 1.0) {
         mic.press(forDuration: duration)
         let item = app.buttons["Voice panel\u{2026}"]
-        if item.waitForExistence(timeout: 1.5) { item.tap() }
+        if item.waitForExistence(timeout: 1.5) { item.tap(); return }
+        #if os(macOS)
+        // a toolbar mic (the native game lobby's, VoiceBarButton): the hold opens its pull-down,
+        // whose row is a menu item; else its menu by the control's own menu indicator
+        let menuItem = app.menuItems["Voice panel\u{2026}"].firstMatch
+        if menuItem.waitForExistence(timeout: 1.5) { menuItem.click(); return }
+        if hasSheet(app, "Voice Chat", within: 0.5) { return }
+        // the split control's menu indicator (its trailing chevron)
+        mic.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        if menuItem.waitForExistence(timeout: 1.5) { menuItem.click(); return }
+        mic.rightClick()
+        if menuItem.waitForExistence(timeout: 1.5) { menuItem.click() }
+        #endif
     }
 
     static func probe(_ app: XCUIApplication, _ id: String) -> String {

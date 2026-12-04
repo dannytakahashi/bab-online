@@ -73,6 +73,10 @@ enum MacLobbyRules {
     static let playersHeader = "Players"
     static let optionsHeader = "Options"
     static let emptySeat = "Waiting for player..."
+    /// The button row's side inset: the grouped form's section inset plus its rows' (measured in
+    /// the VM at 1180 x 820: Add Bot's leading edge on the "Players" header's, Ready's trailing
+    /// edge on the rows' trailing marks).
+    static let buttonRowInset: CGFloat = 38
 
     /// How many empty seats the list shows: the table's seats while fewer are in, never over a
     /// place saved for the last game's expected players (the iOS view's range).
@@ -106,17 +110,34 @@ struct MacGameLobbyForm: View {
     private var mayRelease: Bool { lobbyState.canRelease(me) }
     private var readyButton: MacLobbyRules.ReadyButton { .of(isReady: isReady, watchesOnly: watchesOnly) }
 
+    /// The form's whole height (its content and insets), measured from its scroll view: the form
+    /// is never taller, so the button row sits right under the last section, and in a window too
+    /// short for it the form scrolls above the row, which stays in view (a dialog's buttons).
+    @State private var formHeight: CGFloat = 0
+
     var body: some View {
-        Form {
-            if lobbyState.mode == .gyb { gybSection }
-            playersSection
-            if !lobbyState.expected.isEmpty { expectedSection }
-            if lobbyState.offersRotatePartners { optionsSection }
+        VStack(spacing: 0) {
+            Form {
+                if lobbyState.mode == .gyb { gybSection }
+                playersSection
+                if !lobbyState.expected.isEmpty { expectedSection }
+                if lobbyState.offersRotatePartners { optionsSection }
+            }
+            .formStyle(.grouped)
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom
+            } action: { _, height in
+                if abs(height - formHeight) > 0.5 { formHeight = height }
+            }
+            .frame(maxHeight: formHeight > 0 ? formHeight : .infinity)
+            .accessibilityIdentifier("lobby.players")
+            actionRow
+                .padding(.horizontal, MacLobbyRules.buttonRowInset)
+                .padding(.bottom, Theme.Space.s5)
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
         .frame(maxWidth: MacChatInspectorPlace.contentColumnMaxWidth)
         .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("lobby.players")
         // the voice panel tip, once (VoicePanelTip): at the content's top, under the toolbar's mic
         .overlay(alignment: .top) {
             VoicePanelTipToast()
@@ -173,17 +194,8 @@ struct MacGameLobbyForm: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("lobby.voiceHint")
                 }
-                if lastSection == .players { actionRow }
             }
         }
-    }
-
-    /// The content's last section, whose footer holds the button row (a Form has no row outside
-    /// a section, and an empty section would draw an empty box).
-    private enum Last { case players, expected, options }
-    private var lastSection: Last {
-        if lobbyState.offersRotatePartners { return .options }
-        return lobbyState.expected.isEmpty ? .players : .expected
     }
 
     private var emptySeat: some View {
@@ -227,8 +239,6 @@ struct MacGameLobbyForm: View {
         } header: {
             Text(PlayAgainCopy.expected)
                 .accessibilityIdentifier("lobby.expected")
-        } footer: {
-            if lastSection == .expected { actionRow }
         }
     }
 
@@ -245,8 +255,6 @@ struct MacGameLobbyForm: View {
         } header: {
             Text(MacLobbyRules.optionsHeader)
                 .accessibilityIdentifier("lobby.rotate")
-        } footer: {
-            if lastSection == .options { actionRow }
         }
     }
 
@@ -265,7 +273,6 @@ struct MacGameLobbyForm: View {
             Spacer(minLength: Theme.Space.s3)
             readyControl
         }
-        .padding(.top, Theme.Space.s2)
     }
 
     @ViewBuilder

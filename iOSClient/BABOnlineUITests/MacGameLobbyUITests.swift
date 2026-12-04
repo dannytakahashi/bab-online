@@ -126,6 +126,50 @@ final class MacGameLobbyUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The fullest lobby (seven members, the voice line, Rotate partners) in the smallest
+    /// window: the list scrolls and the button row stays in view under it, never cut off.
+    func testInTheSmallestWindowTheButtonsStayInView() {
+        let app = Fixture.launch("game-lobby-family", extra: ["-uiVoice", "YES"])
+        XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20))
+        let size = Fixture.resizeMainWindow(app, to: CGSize(width: 960, height: 640))
+        XCTAssertEqual(size.height, 640, accuracy: 2, "the smallest window: \(size)")
+        sleep(1)
+        let window = Fixture.mainWindow(app)
+        let ready = app.buttons["Ready"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 5))
+        XCTAssertTrue(ready.isHittable, "Ready in view: \(ready.frame) in \(window.frame)")
+        XCTAssertLessThanOrEqual(ready.frame.maxY, window.frame.maxY - 8, "Ready inside the window: \(ready.frame) in \(window.frame)")
+        XCTAssertTrue(app.buttons["Add Bot"].isHittable || !app.buttons["Add Bot"].exists)
+        keep(app, "mac-lobby-family-smallest")
+        ready.click()
+        XCTAssertTrue(app.buttons["Unready"].waitForExistence(timeout: 3))
+        app.terminate()
+    }
+
+    /// The toolbar mic: a click mutes / unmutes, its menu ("Voice panel…") opens the voice panel
+    /// and leaves the mute alone. The control's shape (a split button: the mic and its menu
+    /// indicator) is written to the log and kept as screenshots.
+    func testTheToolbarMicsMenuOpensTheVoicePanel() {
+        let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"])
+        let mic = any(app, "lobby.mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        let parts = Fixture.mainWindow(app).toolbars.firstMatch.descendants(matching: .any).allElementsBoundByIndex
+            .map { "\($0.elementType.rawValue) '\($0.label)' id=\($0.identifier) \($0.frame)" }
+        let info = XCTAttachment(string: "mic: \(mic.elementType.rawValue) \(mic.frame)\ntoolbar:\n" + parts.joined(separator: "\n"))
+        info.name = "mac-lobby-mic-parts"
+        info.lifetime = .keepAlways
+        add(info)
+        XCTAssertEqual(mic.label, "Unmute microphone", "muted at the start")
+        Fixture.holdForVoicePanel(app, mic)
+        keep(app, "mac-lobby-mic-panel")
+        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the mic's menu opens the panel")
+        let sheet = Fixture.sheet(app, "Voice Chat")
+        sheet.buttons["Done"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(any(app, "lobby.mic").label, "Unmute microphone", "the menu left the mute alone")
+        app.terminate()
+    }
+
     /// The table filled without me: the disabled "Table full — you'll watch" in the same place.
     func testTheTableFullButtonIsARegularDisabledButton() {
         let app = Fixture.launch("game-lobby-family-full")
