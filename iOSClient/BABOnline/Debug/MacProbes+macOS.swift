@@ -16,7 +16,7 @@ import SpriteKit
 ///   when a table is showing, `scene.png`, `-uiSnapshotDelay <s>` seconds after the window
 ///   appears (default 3), then quits;
 /// - `-uiMenuDump <file>` writes the main menu (titles, shortcuts, enabled) after the same delay,
-///   then quits unless a snapshot is also asked for.
+///   then quits (after the snapshot, when one is also asked for).
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
 @MainActor
 enum MacProbes {
@@ -43,14 +43,14 @@ enum MacProbes {
         if let file = defaults.string(forKey: "uiMenuDump") {
             // after the snapshot's delay, so the screen (a fixture's table) has published its menus
             let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
-            let quits = defaults.string(forKey: "uiSnapshotTo") == nil
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
                 // the menus enable from the focused scene's values: the main window is made key
                 // (never ordered front, and the app is not activated), then read a moment later
                 mainWindow?.makeKey()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     write(Data(menuTree().utf8), to: URL(fileURLWithPath: file))
-                    if quits { quit() }
+                    // last of the two probes: a snapshot asked for too was taken a second ago
+                    quit()
                 }
             }
         }
@@ -58,7 +58,8 @@ enum MacProbes {
             let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
                 snapshot(to: URL(fileURLWithPath: dir, isDirectory: true))
-                quit()
+                // with a menu dump asked for too, its write a second later quits
+                if defaults.string(forKey: "uiMenuDump") == nil { quit() }
             }
         }
     }

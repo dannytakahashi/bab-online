@@ -92,7 +92,7 @@ Newest first. "Still 1.2.x" means the version did not change.
 
 ### 1.2.12
 
-- **1.2.12 (67)**: 1.2.11 (66) was released: the first Mac App Store build, the native SwiftUI app for macOS 26 on the same app record (universal purchase), from the macOS PRs (#398, #516, #517, #519, #523, #525, #528, #529 and #533 to #537: the Mac window, menus, Settings, Stats and Admin windows, click to play, voice, the toolbar and inspector); on iOS the same app as 66 apart from shared code that iOS draws identically, so no iOS upload is planned for 67; no wire change
+- **1.2.12 (67)**: 1.2.11 (66) was released: the first Mac App Store build, the native SwiftUI app for macOS 26 on the same app record (universal purchase), from the macOS PRs (#398, #516, #517, #519, #523, #525, #528, #529 and #533 to #537: the Mac window, menus, Settings, Stats and Admin windows, click to play, voice, the toolbar and inspector); on iOS the same app as 66 apart from shared code that iOS draws identically, so no iOS upload is planned for 67; no wire change; archived from a0cc5ee9 and uploaded to the Mac App Store 2026-12-03
 
 ### 1.2.11
 
