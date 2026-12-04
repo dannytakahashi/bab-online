@@ -1,6 +1,6 @@
 # iOS releases
 
-How a build goes to TestFlight and the App Store, the update gates, the privacy manifest, and what each build carried. Android: `androidClient/RELEASE.md`.
+How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 (67), the Mac: one app record, universal purchase), the update gates, the privacy manifest, and what each build carried. Android: `androidClient/RELEASE.md`.
 
 ## Checklist
 
@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 66 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 67 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -25,6 +25,15 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 - Without Xcode's window (from build 18, uploaded this way): `xcodebuild ... -archivePath <archive> -allowProvisioningUpdates archive`, then `xcodebuild -exportArchive -archivePath <archive> -exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates` with ExportOptions `method` app-store-connect, `destination` upload, `teamID` 9SYNY7K2HE, `signingStyle` automatic and `manageAppVersionAndBuildNumber` false (required: xcodebuild and Organizer both default it to on); it signs with the keychain's Apple Distribution identity and uploads with the account signed in to Xcode (with it off, a build number App Store Connect already has is refused: "The bundle version must be higher").
 - Set it off in Organizer too (Distribute App > options: untick "Manage Version and Build Number"): left on, an archive whose number is taken is silently renumbered and uploaded, which is how build 16's archive went up as "17".
 
+### The Mac
+
+- The same commit, version and build number as the iOS upload: the project's one `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` serves both, and the server's update gate reads the Mac's build from the same User-Agent, so the Mac never carries a lower build than iOS. App Store Connect keeps a separate version and build train per platform (`platform` MAC_OS) on the one app record (id 6759510890, bundle id `com.bab-online.BABOnline`, registered UNIVERSAL), so a Mac build may share an iOS build's number.
+- Archive: `xcodebuild -project iOSClient/BABOnline.xcodeproj -scheme BABOnline -configuration Release -destination 'generic/platform=macOS' -archivePath <archive> archive`. The Release Mac signature carries the sandbox and its keys (app-sandbox, network.client, network.server for WebRTC, device.audio-input, files.user-selected.read-only), the hardened runtime and Associated Domains (`webcredentials:babonline.io`); check it with `codesign -d --entitlements :- "<archive>/Products/Applications/BAB Online.app"`. Associated Domains needs a provisioning profile, so the archive needs Xcode signed in to the team, or else `CODE_SIGNING_ALLOWED=NO` and an ad-hoc signature with those entitlements before the export re-signs it (`codesign -f -s - --entitlements <file> "<app>"`, WebRTC.framework first).
+- Export and upload as for iOS (ExportOptions `method` app-store-connect, `destination` upload, `manageAppVersionAndBuildNumber` false): the export makes a `.pkg` signed with the "3rd Party Mac Developer Installer" (Mac Installer Distribution) identity. It needs a Mac App Store provisioning profile for the bundle id ("BAB Online Mac App Store", Apple Distribution certificate); the App Store Connect API key cannot create one (nor register a Mac or add the macOS platform), so the account holder makes it once in Certificates, Identifiers & Profiles, and the export then names it (`signingStyle` manual, `provisioningProfiles` {`com.bab-online.BABOnline`: "BAB Online Mac App Store"}, `signingCertificate` "Apple Distribution", `installerSigningCertificate` "3rd Party Mac Developer Installer").
+- Before the first Mac upload: App Store Connect > the app > Add Platform > macOS (done once; the category, age rating, pricing and privacy answers are the app's).
+- Screenshots: `iOSClient/scripts/mac-screenshots.sh <Debug "BAB Online.app"> <outdir>` renders the fixtures' windows at 1440 x 900 on 2880 x 1800 canvases (an App Store Mac size), with no cursor or Screen Recording.
+- Once the native Mac app is live: Pricing and Availability > turn off "iPhone and iPad Apps on Apple Silicon Macs", so the Mac App Store offers only the native app.
+
 ### Export compliance
 
 - `ITSAppUsesNonExemptEncryption = NO` in `Info.plist` (HTTPS and WebRTC's standard DTLS/SRTP only), so App Store Connect does not ask on each upload.
@@ -33,7 +42,7 @@ How a build goes to TestFlight and the App Store, the update gates, the privacy 
 ## Contract baseline
 
 - On every upload, TestFlight or review: from the commit the archive was made from, `npm run contract:baseline -- --build <n>` (or `-- --build <n> --commit <sha>`) freezes what that build relies on in `contract/baselines/` (the contract it was cut from and what its Swift decodes); commit both files and add the build's row to `contract/baselines/README.md`, which also says when a baseline may be edited and how it is retired once `MIN_IOS_BUILD` gates the build.
-- Builds 6 to 57 were frozen and are retired (`MIN_IOS_BUILD` 58 gates them); 1.2.9 (58), (59), (60) and 1.2.10 (61), (62), (63) and 1.2.11 (64), (65) and (66) are frozen from their release branches' commits, which they are archived from; `contract/__tests__/additiveOnly.test.js` fails a change that would break any of them and names the build.
+- Builds 6 to 57 were frozen and are retired (`MIN_IOS_BUILD` 58 gates them); 1.2.9 (58), (59), (60) and 1.2.10 (61), (62), (63) and 1.2.11 (64), (65) and (66) and 1.2.12 (67) are frozen from their release branches' commits, which they are archived from; `contract/__tests__/additiveOnly.test.js` fails a change that would break any of them and names the build.
 
 ## TestFlight checks before submitting
 
@@ -80,6 +89,10 @@ The same file (owner 2026-12-01).
 ## History
 
 Newest first. "Still 1.2.x" means the version did not change.
+
+### 1.2.12
+
+- **1.2.12 (67)**: 1.2.11 (66) was released: the first Mac App Store build, the native SwiftUI app for macOS 26 on the same app record (universal purchase), from the macOS PRs (#398, #516, #517, #519, #523, #525, #528, #529 and #533 to #537: the Mac window, menus, Settings, Stats and Admin windows, click to play, voice, the toolbar and inspector); on iOS the same app as 66 apart from shared code that iOS draws identically; no wire change
 
 ### 1.2.11
 
