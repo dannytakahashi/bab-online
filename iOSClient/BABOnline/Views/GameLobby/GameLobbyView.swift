@@ -333,7 +333,9 @@ private struct GameLobbyScreen: View {
         }
         // the Mac: the lobby chat in the window's inspector, outside the tap that resigns the
         // field (iOS: nothing; the chat is in the layout above)
-        .macChatInspector(.lobby) { LobbyChatView(titleHeight: 38) }
+        .macChatInspector(.lobby, room: lobbyState.lobbyId, messages: lobbyState.messages, me: authState.username) {
+            LobbyChatView(titleHeight: 38)
+        }
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
             if bar.usesVerticalBar {

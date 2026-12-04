@@ -296,7 +296,96 @@ final class LobbyControlsTests: XCTestCase {
         #endif
     }
 
+    /// The Mac: a hidden lobby chat counts other people's lines on its toggle (`MacChatUnread`):
+    /// the lobby's history never badges, a line from someone else while it is hidden reads
+    /// "1 unread" (VoiceOver's value; the badge on the toolbar button), never mine or the room's
+    /// System line, opening the chat clears it, and hiding it again counts from there. The fixture's
+    /// `-uiChatWhileClosed YES` sends System, my own and hal's line 1 s after each close.
+    func testAHiddenLobbyChatCountsUnreadLines() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's window inspector; iOS lays the chat out in the lobby")
+        #else
+        hiddenChatCountsUnread("game-lobby", toggle: "lobby.inspector", field: "lobbyChatField")
+        hiddenChatCountsUnread("tournament-lobby", toggle: "tournament.inspector", field: "tournamentChatField")
+        #endif
+    }
+
+    /// The Mac: a player who hid the lobby chat once arrives in every later lobby with it hidden
+    /// (`macLobbyInspectorClosed` persists). Arriving counts as seeing, so the lobby's history (four
+    /// lines from kim, hal and jon in the fixture) never badges: the toggle has no value on arrival,
+    /// and when the fixture's System, my own and hal's lines come (5 s after launch), it reads
+    /// "1 unread", not "5 unread". Nothing toggles the chat, so only the arrival marks the history seen.
+    func testALobbyChatHiddenOnArrivalCountsNoHistory() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's window inspector; iOS lays the chat out in the lobby")
+        #else
+        for (fixture, toggleId, fieldId) in [("game-lobby", "lobby.inspector", "lobbyChatField"),
+                                             ("tournament-lobby", "tournament.inspector", "tournamentChatField")] {
+            let app = Fixture.launch(fixture, extra: ["-macLobbyInspectorClosed", "YES", "-uiChatWhileClosed", "YES"])
+            XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), fixture)
+            let toggle = app.buttons[toggleId]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5), "\(fixture): no \(toggleId)")
+            XCTAssertEqual(toggle.shownText, "Show Chat", "\(fixture): the chat starts hidden")
+            XCTAssertFalse(app.textFields[fieldId].exists, "\(fixture): the hidden chat's field shows")
+            XCTAssertEqual(unreadValue(toggle), "", "\(fixture): the lobby's history counts on arrival")
+            XCTAssertTrue(waitForUnread(toggle, "1 unread", timeout: 12),
+                          "\(fixture): after hal's line the hidden chat's value is \"\(unreadValue(toggle))\"")
+            app.terminate()
+        }
+        #endif
+    }
+
     #if os(macOS)
+    private func unreadValue(_ e: XCUIElement) -> String { (e.value as? String) ?? "" }
+
+    private func waitForUnread(_ e: XCUIElement, _ words: String, timeout: TimeInterval = 6) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", words), object: e)
+        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
+    }
+
+    private func hiddenChatCountsUnread(_ fixture: String, toggle toggleId: String, field fieldId: String,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        let app = Fixture.launch(fixture, extra: ["-uiChatWhileClosed", "YES"])
+        XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), fixture, file: file, line: line)
+        sleep(1)
+        let toggle = app.buttons[toggleId]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "\(fixture): no \(toggleId)", file: file, line: line)
+        XCTAssertEqual(toggle.shownText, "Hide Chat", "\(fixture): open at a fixture launch", file: file, line: line)
+        XCTAssertEqual(unreadValue(toggle), "", "\(fixture): the open chat (its history) counts nothing", file: file, line: line)
+
+        // hidden: hal's line counts, mine and the System line do not
+        toggle.tap()
+        XCTAssertTrue(app.textFields[fieldId].waitForNonExistence(timeout: 5), "\(fixture): the chat did not close", file: file, line: line)
+        XCTAssertTrue(waitForUnread(toggle, "1 unread"), "\(fixture): the hidden chat's value is \"\(unreadValue(toggle))\"",
+                      file: file, line: line)
+        XCTAssertEqual(app.buttons.matching(identifier: toggleId).count, 1, "\(fixture): the toggle keeps its id", file: file, line: line)
+        XCTAssertEqual(toggle.shownText, "Show Chat", file: file, line: line)
+        XCTAssertTrue(Fixture.inWindowToolbar(app, toggle), "\(fixture): the toggle left the toolbar", file: file, line: line)
+        let bar = XCTAttachment(screenshot: Fixture.mainWindow(app).toolbars.firstMatch.screenshot())
+        bar.name = "mac-\(fixture)-unread-toolbar"
+        bar.lifetime = .keepAlways
+        add(bar)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "mac-\(fixture)-unread-window"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // opening it clears the count
+        toggle.tap()
+        XCTAssertTrue(app.textFields[fieldId].waitForExistence(timeout: 5), "\(fixture): the chat did not open", file: file, line: line)
+        XCTAssertTrue(waitForUnread(toggle, ""), "\(fixture): still \"\(unreadValue(toggle))\" with the chat open", file: file, line: line)
+
+        // hidden again (by the menu's key): counts from what was seen, so hal's new line is the one
+        app.typeKey("i", modifierFlags: [.option, .command])
+        XCTAssertTrue(app.textFields[fieldId].waitForNonExistence(timeout: 5), "\(fixture): Opt-Cmd-I did not close it", file: file, line: line)
+        XCTAssertTrue(waitForUnread(toggle, "1 unread"), "\(fixture): the second close reads \"\(unreadValue(toggle))\"",
+                      file: file, line: line)
+        app.typeKey("i", modifierFlags: [.option, .command])
+        XCTAssertTrue(app.textFields[fieldId].waitForExistence(timeout: 5), "\(fixture): Opt-Cmd-I did not open it", file: file, line: line)
+        XCTAssertTrue(waitForUnread(toggle, ""), "\(fixture): Opt-Cmd-I left \"\(unreadValue(toggle))\"", file: file, line: line)
+        app.terminate()
+    }
+
     private func chatInspectorToggles(_ fixture: String, toggle toggleId: String, field fieldId: String, players playersId: String,
                                       file: StaticString = #filePath, line: UInt = #line) {
         let app = Fixture.launch(fixture)

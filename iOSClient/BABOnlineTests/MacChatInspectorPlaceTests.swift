@@ -15,6 +15,105 @@ final class MacChatInspectorPlaceTests: XCTestCase {
         XCTAssertFalse(MacChatInspectorPlace.defaultsKeys.contains("macInspectorClosed"), "the table's Chat | Log keeps its own")
     }
 
+    // MARK: - The hidden chat's unread lines (MacChatUnread)
+
+    private let base = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func line(_ who: String, _ text: String = "hi", at s: Double, type: ChatMessage.MessageType = .player) -> ChatMessage {
+        ChatMessage(username: who, message: text, type: type, timestamp: base.addingTimeInterval(s))
+    }
+
+    /// Someone else's chat counts; mine, the room's lines and private rows never do.
+    func testOnlyOtherPeoplesChatCounts() {
+        XCTAssertTrue(MacChatUnread.counts(line("hal", at: 0), me: "ivy"))
+        XCTAssertTrue(MacChatUnread.counts(line("hal", at: 0, type: .spectator), me: "ivy"), "a watcher's line")
+        XCTAssertFalse(MacChatUnread.counts(line("ivy", at: 0), me: "ivy"), "mine (another device)")
+        XCTAssertFalse(MacChatUnread.counts(line("System", "kim is ready", at: 0, type: .system), me: "ivy"))
+        XCTAssertFalse(MacChatUnread.counts(line("kim", "kim joined", at: 0, type: .system), me: "ivy"), "a system line with a name")
+        XCTAssertFalse(MacChatUnread.counts(line("System", at: 0), me: "ivy"), "a player-typed line named System")
+        XCTAssertFalse(MacChatUnread.counts(line("", at: 0), me: "ivy"))
+        for flag in [\ChatMessage.isPrivate, \.isFault, \.isHelp, \.isTutorial] {
+            var m = line("hal", at: 0)
+            m[keyPath: flag] = true
+            XCTAssertFalse(MacChatUnread.counts(m, me: "ivy"), "\(flag)")
+        }
+        // no name yet (signed out): every named line is someone else's
+        XCTAssertTrue(MacChatUnread.counts(line("hal", at: 0), me: ""))
+    }
+
+    /// Seen at arrival, then lines while the chat is hidden count; opening it clears them.
+    func testLinesAfterTheLastSeenCount() {
+        var chat = [line("kim", at: 0), line("System", at: 1, type: .system), line("hal", at: 2)]
+        var unread = MacChatUnread()
+        unread.markSeen(chat)  // arriving in the lobby: its history never badges
+        XCTAssertEqual(unread.count(chat, me: "ivy"), 0)
+        chat += [line("hal", "you there?", at: 3), line("ivy", "brb", at: 4), line("System", at: 5, type: .system), line("kim", at: 6)]
+        XCTAssertEqual(unread.count(chat, me: "ivy"), 2, "hal's and kim's, never mine or System's")
+        unread.markSeen(chat)  // opened
+        XCTAssertEqual(unread.count(chat, me: "ivy"), 0)
+        chat.append(line("jon", at: 7))
+        XCTAssertEqual(unread.count(chat, me: "ivy"), 1)
+    }
+
+    /// An empty chat seen: every counted line after it is unread.
+    func testNothingSeenCountsEveryLine() {
+        var unread = MacChatUnread()
+        unread.markSeen([])
+        let chat = [line("hal", at: 0), line("ivy", at: 1), line("kim", at: 2)]
+        XCTAssertEqual(unread.count(chat, me: "ivy"), 2)
+        XCTAssertEqual(MacChatUnread().count(chat, me: "ivy"), 2, "a fresh state is the same")
+    }
+
+    /// Trimming older lines keeps the anchor; a list without it falls back to the server's times,
+    /// never negative and never the whole history again.
+    func testATrimmedOrReplacedListKeepsASaneCount() {
+        let chat = (0..<10).map { line($0 % 2 == 0 ? "hal" : "kim", "line \($0)", at: Double($0)) }
+        var unread = MacChatUnread()
+        unread.markSeen(chat)
+        let later = chat + [line("hal", "new", at: 20)]
+        // trimmed from the front, anchor still there
+        XCTAssertEqual(unread.count(Array(later.dropFirst(8)), me: "ivy"), 1)
+        // replaced (a rejoin's history: same times, fresh ids)
+        let replaced = later.map { line($0.username, $0.message, at: $0.timestamp.timeIntervalSince(base)) }
+        XCTAssertEqual(unread.count(replaced, me: "ivy"), 1, "only the line after the anchor's time")
+        // replaced by history older than the anchor: nothing, never negative
+        XCTAssertEqual(unread.count(Array(replaced.prefix(5)), me: "ivy"), 0)
+        // trimmed past the anchor: the times decide
+        XCTAssertEqual(unread.count([line("kim", at: 30), line("hal", at: 31)], me: "ivy"), 2)
+        // emptied (the lobby reset)
+        XCTAssertEqual(unread.count([], me: "ivy"), 0)
+        // the anchor's own line removed (a block) with a later line kept
+        var blocked = later
+        blocked.remove(at: 9)
+        XCTAssertEqual(unread.count(blocked, me: "ivy"), 1)
+    }
+
+    /// The badge caps at "9+"; VoiceOver hears "n unread", nothing at 0; the tooltip says it too.
+    func testTheBadgeAndTheSpokenWords() {
+        XCTAssertNil(MacChatUnread.badge(0))
+        XCTAssertNil(MacChatUnread.badge(-3), "never a negative badge")
+        XCTAssertEqual(MacChatUnread.badge(1), "1")
+        XCTAssertEqual(MacChatUnread.badge(9), "9")
+        XCTAssertEqual(MacChatUnread.badge(10), "9+")
+        XCTAssertEqual(MacChatUnread.badge(250), "9+")
+        XCTAssertNil(MacChatUnread.spoken(0))
+        XCTAssertEqual(MacChatUnread.spoken(1), "1 unread")
+        XCTAssertEqual(MacChatUnread.spoken(12), "12 unread")
+        XCTAssertEqual(MacChatInspectorPlace.lobby.help(open: false, unread: 3), "Show the lobby chat: 3 unread (\u{2325}\u{2318}I)")
+        XCTAssertEqual(MacChatInspectorPlace.tournament.help(open: false, unread: 1), "Show the tournament chat: 1 unread (\u{2325}\u{2318}I)")
+        XCTAssertEqual(MacChatInspectorPlace.lobby.help(open: false, unread: 0), "Show the lobby chat (\u{2325}\u{2318}I)")
+        XCTAssertEqual(MacChatInspectorPlace.lobby.help(open: true, unread: 3), "Hide the lobby chat (\u{2325}\u{2318}I)", "open: nothing unread")
+    }
+
+    /// The main room has no unread badge, deliberately: the lobbies only.
+    func testTheMainRoomHasNoUnreadSignal() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("BABOnline/Views/MainRoom/MainRoomView.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(source.contains("MacChatUnread."), "the main room's chat toggle counts nothing")
+        XCTAssertFalse(source.contains(".badge("), "no badge in the main room")
+    }
+
     func testTheToggleIdsAndWords() {
         XCTAssertEqual(MacChatInspectorPlace.lobby.identifier, "lobby.inspector")
         XCTAssertEqual(MacChatInspectorPlace.tournament.identifier, "tournament.inspector")
