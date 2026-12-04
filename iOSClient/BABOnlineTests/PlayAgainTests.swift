@@ -495,11 +495,16 @@ final class PlayAgainTests: XCTestCase {
     }
 
     func testTheWords() {
+        #if os(macOS)
+        let ready = "Click Ready to play again."
+        #else
+        let ready = "Tap Ready to play again."
+        #endif
         XCTAssertEqual(LobbyReturn.backInText("Family night"),
-                       "Back in \u{201C}Family night\u{201D}. Tap Ready to play again.")
+                       "Back in \u{201C}Family night\u{201D}. \(ready)")
         XCTAssertEqual(LobbyReturn.backInText("Family night", tableFull: true),
                        "Back in \u{201C}Family night\u{201D}. The table is full; you'll watch this one.")
-        XCTAssertEqual(LobbyReturn.backInText(""), "Back in your lobby. Tap Ready to play again.")
+        XCTAssertEqual(LobbyReturn.backInText(""), "Back in your lobby. \(ready)")
         XCTAssertEqual(PlayAgainCopy.dontWaitFor("kim"), "Don't wait for kim")
         XCTAssertEqual(LobbyReturn.gameEndWait, 5)
         XCTAssertTrue(ClientHello.caps.contains("playAgain"))

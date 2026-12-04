@@ -68,7 +68,7 @@ final class FamilyLobbyUITests: XCTestCase {
         let hint = any(app, "lobby.voiceHint")
         reveal(app, hint)
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
-        XCTAssertEqual(hint.shownText, "The first 4 to tap Ready play; everyone else watches and can talk")
+        XCTAssertEqual(hint.shownText, "The first 4 to \(Fixture.isMac ? "click" : "tap") Ready play; everyone else watches and can talk")
         XCTAssertFalse(app.switches["lobby.spectatorsCanTalk"].exists, "no switch")
         XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label CONTAINS 'can only listen'")).firstMatch.exists)

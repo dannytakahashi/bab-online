@@ -195,7 +195,7 @@ final class CutForABuckUITests: XCTestCase {
 
     func testATapOnTheDeckDrawsAndTheCardsFlipTogether() {
         let app = open(6, "drawing", ["-uiCutView", "ring", "-uiCutPlay", "YES"])
-        XCTAssertEqual(any(app, "cut.status").label, "Tap the deck to draw")
+        XCTAssertEqual(any(app, "cut.status").label, (Fixture.isMac ? "Click the deck to draw" : "Tap the deck to draw"))
         XCTAssertTrue(any(app, "cut.statusSub").label.hasPrefix("Auto-draw in"))
         let deck = any(app, "cut.deck")
         XCTAssertEqual(deck.label, "Draw a card")
@@ -210,7 +210,7 @@ final class CutForABuckUITests: XCTestCase {
         let sent = Fixture.probe(app, "fixture.sent")
         XCTAssertEqual(sent.components(separatedBy: "cutForABuckDraw").count - 1, 1, "one draw a round: \(sent)")
         // the next round: my draw is open again, and a tap draws again
-        waitFor(8, "round 4 opens") { any(app, "cut.status").label == "Tap the deck to draw" }
+        waitFor(8, "round 4 opens") { any(app, "cut.status").label == (Fixture.isMac ? "Click the deck to draw" : "Tap the deck to draw") }
         XCTAssertTrue(any(app, "cut.round").label.hasPrefix("Round 4"))
         deck.tap()
         waitFor(3, "the second draw went out") { Fixture.probe(app, "fixture.sent").contains("cutForABuckDraw:4:") }
@@ -252,7 +252,7 @@ final class CutForABuckUITests: XCTestCase {
         app.terminate()
         app = open(8, "reshuffle", ["-uiCutView", "ring"])
         XCTAssertEqual(any(app, "cut.deckCaption").label, "54 cards left")
-        XCTAssertEqual(any(app, "cut.status").label, "Tap the deck to draw")
+        XCTAssertEqual(any(app, "cut.status").label, (Fixture.isMac ? "Click the deck to draw" : "Tap the deck to draw"))
         keep("reshuffle")
     }
 
@@ -396,7 +396,7 @@ final class CutForABuckUITests: XCTestCase {
         app.buttons["List"].tap()
         XCTAssertTrue(any(app, "cut.list").waitForExistence(timeout: 3))
         XCTAssertTrue(any(app, "cut.row.kim").exists)
-        XCTAssertEqual(any(app, "cut.status").label, "Tap Draw a card")
+        XCTAssertEqual(any(app, "cut.status").label, (Fixture.isMac ? "Click Draw a card" : "Tap Draw a card"))
         app.buttons["Ring"].tap()
         XCTAssertTrue(any(app, "cut.ring").waitForExistence(timeout: 3))
     }

@@ -80,7 +80,11 @@ enum TutorialRules {
     }
     /// The welcome's row in the log on iOS, where it is no card (TableReducer.tutorialTip): the
     /// server's text names the card's Turn off, which iOS does not draw; the switch is the cap.
+    #if os(macOS)
+    static let hiddenWelcomeText = "Tips will appear above your cards. Only you see them. Close one with \u{00D7}, or click the graduation cap to stop them."
+    #else
     static let hiddenWelcomeText = "Tips will appear above your cards. Only you see them. Close one with \u{00D7}, or tap the graduation cap to stop them."
+    #endif
     /// A tip's close button.
     static let closeLabel = "Close tip"
 

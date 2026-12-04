@@ -304,9 +304,18 @@ enum CutCopy {
     static let drewForYou = "We drew a card for you"
     static let watching = "Watching cut for a buck"
     static let outWatching = "You're out. Watching the rest"
+    /// The Mac's pointer words: click, never tap (iOS keeps its words).
+    #if os(macOS)
+    static let tapToDraw = "Click the deck to draw"
+    #else
     static let tapToDraw = "Tap the deck to draw"
+    #endif
     /// The list (and a tabletop's lower half) has no deck: its own button.
+    #if os(macOS)
+    static let tapDrawButton = "Click Draw a card"
+    #else
     static let tapDrawButton = "Tap Draw a card"
+    #endif
 
     /// The status where the draw is the list's button, not the deck.
     static func forList(_ st: Status, list: Bool) -> Status {

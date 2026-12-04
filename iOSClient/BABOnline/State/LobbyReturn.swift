@@ -34,7 +34,12 @@ enum LobbyReturn {
     /// “X”. The table is full; you'll watch this one."
     static func backInText(_ name: String, tableFull: Bool = false) -> String {
         let back = name.isEmpty ? "Back in your lobby." : "Back in \u{201C}\(name)\u{201D}."
-        return tableFull ? "\(back) The table is full; you'll watch this one." : "\(back) Tap Ready to play again."
+        #if os(macOS)
+        let again = "Click Ready to play again."
+        #else
+        let again = "Tap Ready to play again."
+        #endif
+        return tableFull ? "\(back) The table is full; you'll watch this one." : "\(back) \(again)"
     }
 
     /// The toast, read at high priority: VoiceOver's own speech for the new screen (the
