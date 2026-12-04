@@ -17,11 +17,16 @@ struct ScoreBarView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { if gameState.hasScorecard { showsScorecard = true } }
+        #if os(macOS)
+        // the Mac's content bar (MacScoreBar.enabled off): the toolbar score's popover
+        .scorecardPopover(isPresented: $showsScorecard, gameState: gameState)
+        #else
         .sheet(isPresented: $showsScorecard) {
             ScorecardSheet().environmentObject(gameState)
                 .sheetClosableOnMac(identifier: "scorecard.close")
                 .sheetSizedOnMac()
         }
+        #endif
         // the game's end has its own Scorecard tab: the sheet goes with the table
         .onChange(of: gameState.phase) { _, phase in if phase == .ended || phase == .none { showsScorecard = false } }
     }
