@@ -276,7 +276,7 @@ final class TournamentExtrasUITests: XCTestCase {
         online.tap()
         var row = element(app, "online.kim")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
-        row.tap()
+        Fixture.openPlayerRow(row)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 6))
         let cut = element(app, "profile.tournamentStat.cut")
         reveal(app, cut)
@@ -295,7 +295,7 @@ final class TournamentExtrasUITests: XCTestCase {
 
         row = element(app, "online.ora")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
+        Fixture.openPlayerRow(row)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 6))
         let empty = element(app, "profile.badgesEmpty")
         reveal(app, empty)

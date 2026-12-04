@@ -26,8 +26,9 @@
  *     bot-made bid ends the run of zeros), Hammer Time (the hand's bid
  *     was the human's), Double Rainbow (the seat's own hand was the
  *     human's), Bet Big Win Big / Lost the Farm (the 4B was a human's
- *     bid) and the over-trumped count behind Child Labor (the beaten
- *     card was a human's). The badges about the result (the scores,
+ *     bid), the over-trumped count behind Child Labor (the beaten
+ *     card was a human's) and Life Raft (owner 2026-12-04: the seat's
+ *     bid and every card of the hand were the human's). The badges about the result (the scores,
  *     sets, leads, a hand's points, the tricks of a won game) are the
  *     team's and stay as they are.
  *
@@ -79,7 +80,10 @@ const BADGES = Object.freeze([
     { id: 'graduate', name: 'Graduate', description: 'Finished a game with the tutorial on.' },
     { id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice 5 times.' },
     { id: 'contrarian', name: 'Contrarian', description: 'Asked for /help and did something else 5 times.' },
-    { id: 'faultless', name: 'Faultless', description: 'Finished 5 games without a single fault.' }
+    { id: 'faultless', name: 'Faultless', description: 'Finished 5 games without a single fault.' },
+    // Owner 2026-12-04: short of your own bid, but your partner's extra
+    // tricks kept the team from being set (the fault lines' opposite case)
+    { id: 'life-raft', name: 'Life Raft', description: 'Fell short of your bid 3 times in a game, but your partner kept the team afloat.' }
 ].map(Object.freeze));
 
 const BY_ID = new Map(BADGES.map((b) => [b.id, b]));
@@ -114,6 +118,7 @@ const LIMITS = Object.freeze({
     helpTaken: 5,          // Teacher's Pet
     helpIgnored: 5,        // Contrarian
     faultlessGames: 5,     // Faultless
+    carriedHands: 3,       // Life Raft: hands in one game
     helpPerGame: 104       // a cap on one game's `pet` / `contra`: a seat's 13 bids and 91 cards
 });
 
@@ -167,10 +172,14 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
  * the release before has 0 / 1 there, which reads as that count), and
  * `sg` the seat's pending suggestion: {key: the decision's turnKey, bid}
  * or {key, card: {suit, rank}} (noteHelpSuggestion), null once that seat
- * bids or plays.
+ * bids or plays. Since 2026-12-04 (Life Raft): `hh` 1 while the seat's
+ * bid of this hand and every card of it so far were the HUMAN's (set by
+ * noteBid, cleared by a card a bot played), `cr` the hands of this game
+ * the seat was carried (noteHandScored). A doc without them reads 0: it
+ * under-awards, never wrongly.
  */
 function newSeatTrack() {
-    return { ot: 0, zeros: 0, zeroBest: 0, bigBid: 0, hi: 0, dbl: 0, hb: 0, hp: 0, mv: 0, bot: 0, untut: 0, pet: 0, contra: 0, sg: null };
+    return { ot: 0, zeros: 0, zeroBest: 0, bigBid: 0, hi: 0, dbl: 0, hb: 0, hp: 0, mv: 0, bot: 0, untut: 0, pet: 0, contra: 0, sg: null, hh: 0, cr: 0 };
 }
 
 /**
@@ -231,7 +240,8 @@ function normalizeTrack(v) {
             hb: s.hb === 1 ? 1 : 0, hp: s.hp === 1 ? 1 : 0,
             mv: count(s.mv), bot: s.bot === 0 ? 0 : 1, untut: s.untut === 0 ? 0 : 1,
             pet: helpCount(s.pet), contra: helpCount(s.contra),
-            sg: normalizeSuggestion(s.sg)
+            sg: normalizeSuggestion(s.sg),
+            hh: s.hh === 1 ? 1 : 0, cr: Math.min(13, count(s.cr))
         };
     }
     return out;
@@ -314,6 +324,7 @@ function noteBid(track, pos, human, move = {}) {
     const seat = track?.byPos?.[pos];
     if (!seat) return;
     seat.hb = human ? 1 : 0;
+    seat.hh = human ? 1 : 0;
     noteMove(seat, human, move, (sg) => (typeof sg.bid === 'string' ? sg.bid.toUpperCase() === String(move.bid).toUpperCase() : null));
 }
 
@@ -325,6 +336,7 @@ function notePlay(track, pos, human, move = {}) {
     const seat = track?.byPos?.[pos];
     if (!seat) return;
     seat.hp = human ? 1 : 0;
+    if (!human) seat.hh = 0;
     noteMove(seat, human, move, (sg) => (sg.card ? sg.card.suit === move.card?.suit && sg.card.rank === move.card?.rank : null));
 }
 
@@ -413,8 +425,9 @@ function noteTrick(track, { lead, cards, trump }) {
  * @param {{team1: number, team2: number}} hand.bids - the capped team bids
  * @param {{team1: number, team2: number}} hand.tricks
  * @param {{team1: number, team2: number}} hand.rainbows
+ * @param {Object} [hand.handTricks] - {1..4: tricks each seat won this hand} (Life Raft)
  */
-function noteHandScored(track, { score, delta, playerBids, bids, tricks, rainbows }) {
+function noteHandScored(track, { score, delta, playerBids, bids, tricks, rainbows, handTricks }) {
     if (!track) return;
     for (const team of ['team1', 'team2']) {
         const own = int(score?.[team]);
@@ -431,6 +444,47 @@ function noteHandScored(track, { score, delta, playerBids, bids, tricks, rainbow
         // Double Rainbow: for each seat whose own hand was the human's
         if (int(rainbows?.[team]) >= 2) for (const pos of seats) if (track.byPos[pos].hb === 1) track.byPos[pos].dbl = 1;
     }
+    for (const pos of carriedSeats({ playerBids, bids, tricks, handTricks })) {
+        const seat = track.byPos[pos];
+        if (seat.hh === 1) seat.cr = Math.min(13, count(seat.cr) + 1);
+    }
+}
+
+/**
+ * Life Raft's hand (owner 2026-12-04): the seats that took fewer tricks
+ * than their own bid on a team that was NOT set, because the partner took
+ * more than THEIR own bid (the fault lines' opposite: rules.handFaults is
+ * the same shortfall on a set team). Decisions (documented in
+ * server/CLAUDE.md, Badges): a team with a bore (either seat) never
+ * counts, since its contract was the whole hand for both and a made bore
+ * took every trick (as rules.seatBags treats it); a 0 bid can never be
+ * short; and a team that made its bid only because the combined bid was
+ * capped at the hand size, with the partner exactly on their own bid,
+ * does not count (nobody took extra). Whether the bids and cards were the
+ * human's is the caller's (noteHandScored: `hh`; the backfill: the
+ * record's bot marks). Pure; the backfill reads it too.
+ * @param {Object} hand
+ * @param {Array} hand.playerBids - by position - 1
+ * @param {{team1: number, team2: number}} hand.bids - the capped team bids
+ * @param {{team1: number, team2: number}} hand.tricks
+ * @param {Object} hand.handTricks - {1..4: tricks}
+ * @returns {number[]} positions, ascending
+ */
+function carriedSeats({ playerBids, bids, tricks, handTricks } = {}) {
+    if (!Array.isArray(playerBids) || !handTricks || !bids || !tricks) return [];
+    const out = [];
+    for (const pos of POSITIONS) {
+        const team = teamKey(pos);
+        const partner = partnerOf(pos);
+        const mine = playerBids[pos - 1];
+        const theirs = playerBids[partner - 1];
+        if (isBore(mine) || isBore(theirs)) continue;
+        if (int(tricks[team]) < int(bids[team])) continue; // set: the fault lines' case
+        const bid = parseInt(mine, 10) || 0;
+        const partnerBid = parseInt(theirs, 10) || 0;
+        if (count(handTricks[pos]) < bid && count(handTricks[partner]) > partnerBid) out.push(pos);
+    }
+    return out;
 }
 
 /**
@@ -477,6 +531,7 @@ function gameBadges(game) {
             if (seat.bigBid) ids.push('go-big-or-go-home');
             if (seat.zeroBest >= LIMITS.zeroRun) ids.push('spectator');
             if (seat.hi >= LIMITS.hiJokers) ids.push('hammer-time');
+            if (seat.cr >= LIMITS.carriedHands) ids.push('life-raft');
             const marked = track.marks === 1 && seat.mv > 0;
             if (marked && seat.untut === 0 && tutorialAtEnd(game, pos)) ids.push('graduate');
         }
@@ -587,6 +642,7 @@ module.exports = {
     noteHandKept,
     noteTrick,
     noteHandScored,
+    carriedSeats,
     noteHelpSuggestion,
     noteTutorialOff,
     gameBadges,

@@ -3,9 +3,11 @@ import SwiftUI
 import AppKit
 
 /// Game History in its own window on the Mac (Settings > Account's Show Game History, View >
-/// Show Game History): the iOS pages (the list, a game's scorecard, a hand) in a NavigationStack,
+/// Show Game History): the pages (the list, a game's scorecard, a hand) in a NavigationStack,
 /// whose system back button and page titles ("Game History", "Game", "Hand 3 of 13") work in a
-/// plain window. iOS pushes the same pages in the Account sheet.
+/// plain window, on the window's own background (2026-12-04: the list is a native Table,
+/// GameHistoryTable+macOS, the pages' chrome the system's). iOS pushes the same pages in the
+/// Account sheet.
 ///
 /// Mine only: the window closes on sign-out (and with the main window), and closing it empties
 /// GameHistoryState, so one account's games never show after a sign-in as another.
@@ -17,12 +19,11 @@ struct GameHistoryWindowView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            GameHistoryListView(open: { path.append($0) })
+            GameHistoryListView(open: { GameHistoryWindowRules.push($0, onto: &path) })
                 .navigationDestination(for: GameHistoryRoute.self) { route in
-                    route.page { path.append($0) }
+                    route.page { GameHistoryWindowRules.push($0, onto: &path) }
                 }
         }
-        .background(Theme.background.ignoresSafeArea())
         // every opening starts at a fresh list: the single-instance window keeps this view's
         // state across a close, and the close emptied GameHistoryState (a reopened window sat
         // on "Loading..." for good). The list's own onAppear asks too (GameHistoryListView,
@@ -60,6 +61,13 @@ enum GameHistoryWindowRules {
     /// first opening, and on every reopening after its close emptied the state; never on a
     /// return from a game page (the state stays open, the list is kept).
     static func asks(isOpen: Bool) -> Bool { !isOpen }
+
+    /// Pushes `route` unless it is the page on top already: a double click and the Return key can
+    /// both reach a table row's open, and the second must not push the same game again.
+    static func push(_ route: GameHistoryRoute, onto path: inout [GameHistoryRoute]) {
+        guard path.last != route else { return }
+        path.append(route)
+    }
 
     /// Each opening starts at the list (DEBUG: `-uiHistoryOpen`'s game and hand).
     static func startPath() -> [GameHistoryRoute] {

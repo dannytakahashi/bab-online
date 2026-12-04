@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The Mac's windows besides the main one (plan §3.1): Stats and Admin, each a single-instance
-/// `Window` with a sidebar (NavigationSplitView: the only places where navigation really is
-/// parallel), and Game History (a NavigationStack: list, game, hand). iOS keeps its sheets
+/// The Mac's windows besides the main one (plan §3.1): Stats (its two pages switched by a
+/// segmented control in its toolbar, 2026-12-04), Admin (a single-instance `Window` with a sidebar:
+/// NavigationSplitView, where navigation really is parallel), and Game History (a NavigationStack:
+/// list, game, hand). iOS keeps its sheets
 /// (MainRoomView, the Account sheet); the ids and the rules are shared so the main room and the
 /// tests read one source.
 enum MacWindowID {
@@ -15,6 +16,9 @@ enum MacWindowID {
     static let admin = "admin"
     /// My finished games (Settings > Account's Show Game History; View > Show Game History).
     static let gameHistory = "gameHistory"
+    /// Who is online, and find a player (the main room toolbar's "N online"; macOS only, iOS keeps
+    /// the Players sheet): `PlayersWindowView`, Views/MainRoom/PlayersWindow+macOS.swift.
+    static let players = "players"
 }
 
 /// When the Stats and Admin windows stay open.
@@ -39,7 +43,8 @@ enum MacAuxWindowRules {
     /// The Game History window's smallest size.
     static let gameHistoryMinSize = CGSize(width: 520, height: 480)
 
-    /// The sidebar's symbol of a Stats tab.
+    /// A Stats tab's symbol (the sidebar's until 2026-12-04; the window's switch is a segmented
+    /// control of words now).
     static func symbol(_ tab: StatsTab) -> String {
         switch tab {
         case .leaderboard: return "trophy"
@@ -60,7 +65,7 @@ enum MacAuxWindowRules {
 }
 
 #if os(macOS)
-/// The Stats, Admin and Game History scenes (BABOnlineApp adds them after the main window).
+/// The Stats, Admin, Game History and Players scenes (BABOnlineApp adds them after the main window).
 /// None opens at launch or is restored at relaunch, and none is listed in the Window menu by
 /// itself (Admin is for admins only; Stats has View > Show Stats, Game History View > Show Game
 /// History): they open from the main room or Settings > Account (`openWindow(id:)`).
@@ -78,7 +83,9 @@ struct MacAuxWindows: Scene {
                 // section header, a footer) was black on Theme.background and the chrome light
                 .preferredColorScheme(.dark)
         }
-        .defaultSize(width: 860, height: 680)
+        // every Leaderboard column at its ideal width with the Table's spacing: Avg HSI on screen,
+        // no name cut off at the default size (MacStatsWindowTests lays the Table out at it)
+        .defaultSize(LeaderboardTableMetrics.defaultWindow)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
@@ -112,6 +119,20 @@ struct MacAuxWindows: Scene {
         }
         // a hand's page takes two columns from 640 pt (GameHistoryHandView.wide)
         .defaultSize(width: 760, height: 720)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+
+        // the main room's "N online" (owner 2026-12-04: the Players sheet "doesn't feel like native
+        // macOS design language"): a window to browse beside the main room, never a modal sheet
+        Window(PlayersWindowRules.title, id: MacWindowID.players) {
+            PlayersWindowView()
+                .inject(graph)
+                .frame(minWidth: PlayersWindowRules.minSize.width, minHeight: PlayersWindowRules.minSize.height)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: PlayersWindowRules.defaultSize.width, height: PlayersWindowRules.defaultSize.height)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
