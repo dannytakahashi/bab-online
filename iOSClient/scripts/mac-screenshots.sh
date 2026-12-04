@@ -6,7 +6,9 @@
 # Dock showing), the app writes its own window (`-uiSnapshotTo`: frame.png, the toolbar and the
 # table's scene; Debug/MacProbes+macOS.swift) and quits, and the window is set on a 2880 x 1800
 # canvas, one of the App Store's Mac sizes (1280x800, 1440x900, 2560x1600, 2880x1800), in the
-# table's dark green. Each line prints the window's real pixel size: check it.
+# table's dark green, and saved as JPEG: App Store Connect refuses a screenshot with an alpha
+# channel, which the window's PNG has (its rounded corners). Each line prints the window's real
+# pixel size: check it.
 #
 #   iOSClient/scripts/mac-screenshots.sh <Debug "BAB Online.app"> <outdir> [fixture...]
 #
@@ -46,7 +48,15 @@ for fx in "${fixtures[@]}"; do
     if [ $((w * maxh)) -gt $((h * maxw)) ]; then sips --resampleWidth "$maxw" "$f" >/dev/null
     else sips --resampleHeight "$maxh" "$f" >/dev/null; fi
   fi
-  sips -p "$canvas_h" "$canvas_w" --padColor "$pad" "$f" >/dev/null 2>&1
-  echo "$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/ {printf "%s ", $2}') $f (window ${w}x${h})"
+  # sips prints the pad colour's CGColor on stderr: show stderr only when the padding fails
+  if ! sips -p "$canvas_h" "$canvas_w" --padColor "$pad" "$f" >/dev/null 2>"$dir/sips.err"; then
+    echo "FAIL $fx: padding"; cat "$dir/sips.err"; rm -rf "$dir"; continue
+  fi
+  jpg="${f%.png}.jpg"
+  if ! sips -s format jpeg -s formatOptions 95 "$f" --out "$jpg" >/dev/null; then
+    echo "FAIL $fx: JPEG"; rm -rf "$dir"; continue
+  fi
+  rm -f "$f"
+  echo "$(sips -g pixelWidth -g pixelHeight -g hasAlpha "$jpg" | awk '/pixel|hasAlpha/ {printf "%s ", $2}') $jpg (window ${w}x${h})"
   rm -rf "$dir"
 done

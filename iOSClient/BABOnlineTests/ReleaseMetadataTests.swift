@@ -147,6 +147,18 @@ final class ReleaseMetadataTests: XCTestCase {
         // the entitlements file keeps password autofill's web credentials for the site
         let entitlements = try String(contentsOf: root.appendingPathComponent("iOSClient/BABOnline/BABOnline.entitlements"), encoding: .utf8)
         XCTAssertTrue(entitlements.contains("webcredentials:babonline.io"))
+        // the fallback's ad-hoc entitlements (docs/ios-releases.md, "The Mac") are exactly what the
+        // Release settings above and the entitlements file give the archive
+        let fallbackURL = root.appendingPathComponent("iOSClient/scripts/mac-appstore.entitlements")
+        let fallback = try XCTUnwrap(NSDictionary(contentsOf: fallbackURL) as? [String: Any], "no readable mac-appstore.entitlements")
+        XCTAssertEqual(Set(fallback.keys), ["com.apple.security.app-sandbox", "com.apple.security.network.client",
+                                            "com.apple.security.network.server", "com.apple.security.device.audio-input",
+                                            "com.apple.security.files.user-selected.read-only",
+                                            "com.apple.developer.associated-domains"])
+        for key in fallback.keys where key.hasPrefix("com.apple.security.") {
+            XCTAssertEqual(fallback[key] as? Bool, true, "\(key) is not true in mac-appstore.entitlements")
+        }
+        XCTAssertEqual(fallback["com.apple.developer.associated-domains"] as? [String], ["webcredentials:babonline.io"])
         // the Mac icon set has the App Store's 1024 pt image
         let icon = root.appendingPathComponent("iOSClient/BABOnline/Resources/Assets.xcassets/AppIconMac.appiconset/icon_1024.png")
         XCTAssertTrue(FileManager.default.fileExists(atPath: icon.path))

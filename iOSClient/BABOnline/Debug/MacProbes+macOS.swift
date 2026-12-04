@@ -9,9 +9,10 @@ import SpriteKit
 ///   40 pt in from the top left of the main screen's visible frame;
 /// - `-uiProbeDump <file>` writes the app's screen, its connection, MacPresence and
 ///   TableDebugProbe's values as JSON every second (atomically, so a reader never sees half);
-/// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, with each
-///   SKView's scene from `texture(from:)` composited under it, since the cached display leaves
-///   the Metal content out), `frame.png` (the window's frame view, its toolbar included, the scenes composited the same way) and,
+/// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, each SKView's
+///   scene from `texture(from:)` put in as an image subview for the capture, since the cached
+///   display leaves the Metal content out), `frame.png` (the window's frame view, its toolbar
+///   included, the scenes the same way) and,
 ///   when a table is showing, `scene.png`, `-uiSnapshotDelay <s>` seconds after the window
 ///   appears (default 3), then quits;
 /// - `-uiMenuDump <file>` writes the main menu (titles, shortcuts, enabled) after the same delay,
@@ -210,87 +211,34 @@ enum MacProbes {
             print("[MacProbes] no window to snapshot")
             return
         }
-        view.cacheDisplay(in: view.bounds, to: rep)
+        // The cached display leaves an SKView's Metal content out. For the capture each SKView
+        // gets its scene (`texture(from:)`) as an image subview, so whatever SwiftUI draws over
+        // the table (the bid panel, the draw's or the results' translucent scrim) blends over the
+        // scene as on screen; removed right after.
         let skViews = skViews(in: view)
-        let picture = skViews.isEmpty ? rep : composite(rep, scenes: skViews, in: view)
-        write(picture.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("window.png"))
+        var standIns: [NSImageView] = []
+        for sk in skViews {
+            guard let scene = sk.scene, let image = sk.texture(from: scene)?.cgImage() else { continue }
+            let standIn = NSImageView(frame: sk.bounds)
+            standIn.image = NSImage(cgImage: image, size: sk.bounds.size)
+            standIn.imageScaling = .scaleAxesIndependently
+            standIn.autoresizingMask = [.width, .height]
+            sk.addSubview(standIn)
+            standIns.append(standIn)
+        }
+        defer { standIns.forEach { $0.removeFromSuperview() } }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        write(rep.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("window.png"))
         // the whole window frame (its toolbar's items: the score in the principal slot, Mac PR4),
-        // drawn the same way, with the table's scene composited in as for window.png (the frame
-        // view's cached display leaves the Metal content out): the App Store screenshots' source
-        // (scripts/mac-screenshots.sh)
+        // with the scene the same way: the App Store screenshots' source (scripts/mac-screenshots.sh)
         if let frame = view.superview, let frameRep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
             frame.cacheDisplay(in: frame.bounds, to: frameRep)
-            let framed = skViews.isEmpty ? frameRep : composite(frameRep, scenes: skViews, in: frame)
-            write(framed.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("frame.png"))
+            write(frameRep.representation(using: .png, properties: [:]), to: dir.appendingPathComponent("frame.png"))
         }
         if let sk = skViews.first, let scene = sk.scene, let image = sk.texture(from: scene)?.cgImage() {
             write(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                   to: dir.appendingPathComponent("scene.png"))
         }
-    }
-
-    /// `cached` with each SKView's scene drawn under it at the view's frame. The cached display
-    /// leaves an SKView's Metal content out and paints the flat background behind it instead,
-    /// so inside each SKView's frame that background colour (the most common pixel there) is made
-    /// clear first: the scene shows through, and the SwiftUI chrome over the table stays on top.
-    private static func composite(_ cached: NSBitmapImageRep, scenes: [SKView], in view: NSView) -> NSBitmapImageRep {
-        let size = view.bounds.size
-        let w = cached.pixelsWide, h = cached.pixelsHigh
-        func rgbaRep() -> NSBitmapImageRep? {
-            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
-                                       samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                       colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32)
-            rep?.size = size  // before any context, so its user space is the view's points
-            return rep
-        }
-        guard let keyed = rgbaRep(), let out = rgbaRep(),
-              let keyedContext = NSGraphicsContext(bitmapImageRep: keyed),
-              let outContext = NSGraphicsContext(bitmapImageRep: out),
-              let pixels = keyed.bitmapData else { return cached }
-        let whole = CGRect(origin: .zero, size: size)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = keyedContext
-        cached.draw(in: whole, from: .zero, operation: .copy, fraction: 1, respectFlipped: false, hints: nil)
-        keyedContext.flushGraphics()
-        NSGraphicsContext.restoreGraphicsState()
-
-        let pixelScale = CGFloat(w) / max(size.width, 1)
-        var layers: [(image: NSImage, rect: CGRect)] = []
-        for sk in scenes {
-            guard let scene = sk.scene, let cg = sk.texture(from: scene)?.cgImage() else { continue }
-            let r = sk.convert(sk.bounds, to: view)
-            let y = view.isFlipped ? size.height - r.maxY : r.minY
-            layers.append((NSImage(cgImage: cg, size: r.size), CGRect(x: r.minX, y: y, width: r.width, height: r.height)))
-            // the frame in pixel rows from the top (bitmapData's order)
-            let top = view.isFlipped ? r.minY : size.height - r.maxY
-            let x0 = max(0, Int(r.minX * pixelScale)), x1 = min(w, Int(r.maxX * pixelScale))
-            let y0 = max(0, Int(top * pixelScale)), y1 = min(h, Int((top + r.height) * pixelScale))
-            guard x1 > x0, y1 > y0 else { continue }
-            func pixel(_ x: Int, _ y: Int) -> UInt32 {
-                let i = (y * w + x) * 4
-                return UInt32(pixels[i]) << 24 | UInt32(pixels[i + 1]) << 16 | UInt32(pixels[i + 2]) << 8 | UInt32(pixels[i + 3])
-            }
-            var counts: [UInt32: Int] = [:]
-            for yy in stride(from: y0, to: y1, by: 8) { for xx in stride(from: x0, to: x1, by: 8) { counts[pixel(xx, yy), default: 0] += 1 } }
-            guard let key = counts.max(by: { $0.value < $1.value })?.key else { continue }
-            let kr = Int(key >> 24), kg = Int(key >> 16 & 0xFF), kb = Int(key >> 8 & 0xFF), ka = Int(key & 0xFF)
-            for yy in y0..<y1 {
-                for xx in x0..<x1 {
-                    let i = (yy * w + xx) * 4
-                    if abs(Int(pixels[i]) - kr) <= 2, abs(Int(pixels[i + 1]) - kg) <= 2,
-                       abs(Int(pixels[i + 2]) - kb) <= 2, abs(Int(pixels[i + 3]) - ka) <= 2 {
-                        pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 0
-                    }
-                }
-            }
-        }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = outContext
-        for layer in layers { layer.image.draw(in: layer.rect) }
-        keyed.draw(in: whole, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
-        outContext.flushGraphics()
-        NSGraphicsContext.restoreGraphicsState()
-        return out
     }
 
     private static func skViews(in view: NSView) -> [SKView] {
