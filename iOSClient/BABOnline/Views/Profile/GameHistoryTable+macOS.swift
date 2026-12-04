@@ -91,6 +91,9 @@ struct GameHistoryTable: View {
             return .handled
         }
         .listViewport($viewport)
+        // the list's id on the Table alone: set on a view that holds the overlay and the bar
+        // below, it would replace their own ids (history.empty, history.more.retry, ...)
+        .accessibilityIdentifier("history.list")
         .overlay { state }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if GameHistoryMacCopy.showsBar(phase: history.phase, more: history.more, loadingMore: history.loadingMore,

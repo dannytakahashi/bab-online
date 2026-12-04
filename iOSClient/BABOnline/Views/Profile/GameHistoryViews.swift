@@ -37,7 +37,9 @@ struct GameHistoryListView: View {
         list
             .navigationTitle("Game History")
             .inlineNavigationTitle()
+            #if !os(macOS)
             .accessibilityIdentifier("history.list")
+            #endif
             .onAppear {
                 #if os(macOS)
                 // the Mac's own window (GameHistoryWindow+macOS) outlives this view's state across a
