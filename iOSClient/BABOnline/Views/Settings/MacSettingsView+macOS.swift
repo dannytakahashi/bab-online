@@ -5,7 +5,7 @@ import SwiftUI
 /// scene, built through `AppGraph.inject` like the main window, so every tab reads the same
 /// state objects. Account is the iOS Account sheet's own view; Sound, Voice and Table hold the
 /// Mac's preferences (MacSettings, SoundPlayer); Advanced (DEBUG builds only) the server
-/// override.
+/// override. Every pane is a grouped Form (Account: AccountPane+macOS).
 struct MacSettingsView: View {
     enum Pane: String, CaseIterable {
         case account, sound, voice, table
@@ -64,12 +64,22 @@ struct MacSettingsView: View {
         UserDefaults.standard.set(pane.rawValue, forKey: paneKey)
     }
 
+    /// A tab's height: its `size`, or in Debug builds `-uiSettingsHeight <h>` (agents' snapshots
+    /// of a whole pane, MacProbes).
+    static func height(_ p: Pane) -> CGFloat {
+        #if DEBUG
+        let tall = UserDefaults.standard.double(forKey: "uiSettingsHeight")
+        if tall > 0 { return tall }
+        #endif
+        return p.size.height
+    }
+
     var body: some View {
         TabView(selection: $pane) {
             ForEach(Pane.allCases, id: \.self) { p in
                 Tab(p.title, systemImage: p.symbol, value: p) {
                     content(p)
-                        .frame(width: p.size.width, height: p.size.height)
+                        .frame(width: p.size.width, height: Self.height(p))
                 }
             }
         }
@@ -92,17 +102,17 @@ struct MacSettingsView: View {
     }
 }
 
-/// Account: the iOS Account sheet's own view (OwnProfileSections, Upload Photo through a file
-/// panel or a drop on the picture, Choose Avatar, Game History, Change Password, Sign Out,
-/// Blocked Users, Delete Account), without its close button and Sound section. The main room's
-/// gear opens it (Mac PR4b). It has no Admin row: the main room's toolbar shield is the Mac's
-/// one Admin entry (Settings opens on any screen; the panel opens only in the main room).
+/// Account: the Mac's own grouped Form (AccountPane+macOS: my picture, statistics, tournaments,
+/// badges, Game History in its own window, Change Password…, Blocked Users…, Sign Out…, Delete
+/// Account…), from the iOS Account sheet's state and rules. The main room's gear opens it (Mac
+/// PR4b). It has no Admin row: the main room's toolbar shield is the Mac's one Admin entry
+/// (Settings opens on any screen; the panel opens only in the main room).
 struct AccountSettingsTab: View {
     @EnvironmentObject var authState: AuthState
 
     var body: some View {
         if authState.isAuthenticated {
-            AccountSettingsView(inSettingsWindow: true)
+            AccountPane()
         } else {
             ContentUnavailableView("Not Signed In", systemImage: "person.crop.circle",
                                    description: Text("Sign in to change your picture, your password or your account."))

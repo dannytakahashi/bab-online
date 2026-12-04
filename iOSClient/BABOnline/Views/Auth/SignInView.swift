@@ -111,14 +111,21 @@ struct SignInView: View {
 
 // MARK: - Custom TextField Style
 
-/// The chat fields' style (main room, lobbies, the game log).
+/// The chat fields' style (main room, lobbies, the game log). macOS: the system field alone (its
+/// own bezel and focus ring; owner 2026-12-03: the box drawn round it read as "a field within a
+/// field"), at the large control size.
 struct BABTextFieldStyle: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
+        #if os(macOS)
+        configuration
+            .controlSize(.large)
+        #else
         configuration
             .padding(Theme.Space.s3)
             .background(Theme.inputBackground)
             .cornerRadius(Theme.Radius.md)
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.inputBorder, lineWidth: 1))
             .foregroundColor(Theme.textPrimary)
+        #endif
     }
 }

@@ -69,6 +69,7 @@ struct UnreadableTableView: View {
                         .foregroundColor(Theme.buttonForeground)
                         .cornerRadius(Theme.Radius.md)
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                 .accessibilityIdentifier("unreadableTable.appStore")
             } else {
                 ProgressView()
@@ -84,6 +85,7 @@ struct UnreadableTableView: View {
                     .padding(.vertical, 14)
                     .secondaryButtonStyle(radius: Theme.Radius.md)
             }
+            .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             .accessibilityIdentifier("unreadableTable.leave")
         }
         .padding(.vertical, Theme.Space.s6)

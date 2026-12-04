@@ -63,10 +63,14 @@ struct BABOnlineApp: App {
                 }
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
+                #if DEBUG
+                // agents' snapshots: -uiOpenSettings <pane>, -uiOpenWindow <id> (Debug/MacProbes+macOS)
+                .modifier(MacProbeWindows())
+                #endif
                 .frame(minWidth: MacWindow.minSize.width, minHeight: MacWindow.minSize.height)
         }
         // the menus and their shortcuts (plan §3.4)
-        .commands { BABCommands() }
+        .commands { BABCommands(auth: graph.authState) }
         .defaultSize(MacWindow.defaultSize)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)

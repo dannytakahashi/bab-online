@@ -67,6 +67,7 @@ struct MainRoomChatView: View {
                 }
                 .disabled(message.isEmpty)
                 .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
+                .borderlessOnMac()
             }
             .padding(10)
         }

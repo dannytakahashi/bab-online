@@ -81,9 +81,15 @@ struct GameHistoryListView: View {
         .inlineNavigationTitle()
         .accessibilityIdentifier("history.list")
         .onAppear {
+            #if os(macOS)
+            // the Mac's own window (GameHistoryWindow+macOS) outlives this view's state across a
+            // close, which empties GameHistoryState: ask whenever the state is closed
+            if GameHistoryWindowRules.asks(isOpen: history.isOpen) { history.open() }
+            #else
             guard !opened else { return }
             opened = true
             history.open()
+            #endif
         }
     }
 
@@ -258,10 +264,17 @@ struct GameHistoryGameView: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("history.game.header")
 
+        #if os(macOS)
+        Text("Click a hand to see every trick.")
+            .font(.footnote)
+            .foregroundStyle(Theme.textDim)
+            .padding(.horizontal, Theme.Space.s4)
+        #else
         Text("Tap a hand to see every trick.")
             .font(.footnote)
             .foregroundStyle(Theme.textDim)
             .padding(.horizontal, Theme.Space.s4)
+        #endif
 
         ScorecardTable(model: sheet.model, redeals: sheet.redeals) { r in
             if let i = sheet.index[r.handNo] { openHand(i) }
@@ -718,10 +731,10 @@ struct FlowLayout: Layout {
     }
 }
 
-/// A row that pushes `route`. iOS: a NavigationLink, as before. macOS (PR4b, Account in the
-/// Settings window): a button that appends to the stack's path, with the link's chevron. A
-/// List's NavigationLink there stayed selected after the page's Back (`SettingsWindowBack`, a
-/// path pop) and a second click on it pushed nothing (seen in the VM).
+/// A row that pushes `route`. iOS: a NavigationLink, as before. macOS (Game History's own
+/// window, GameHistoryWindow+macOS): a button that appends to the stack's path, with the link's
+/// chevron. A List's NavigationLink stayed selected after the page's Back (a path pop) and a
+/// second click on it pushed nothing (seen in the VM, PR4b).
 struct MacPushRow<Label: View>: View {
     let route: GameHistoryRoute
     let open: (GameHistoryRoute) -> Void

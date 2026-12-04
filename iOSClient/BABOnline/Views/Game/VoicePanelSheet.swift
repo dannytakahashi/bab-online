@@ -56,6 +56,7 @@ struct VoicePanelSheet: View {
                             .foregroundColor(Theme.textSecondary)
                             .frame(width: Theme.hitTarget, height: Theme.hitTarget)
                     }
+                    .borderlessOnMac()
                     .accessibilityLabel(VoiceCopy.noMic)
                     .accessibilityHint(VoiceCopy.noMicHint)
                 } else {
@@ -67,6 +68,7 @@ struct VoicePanelSheet: View {
                             .foregroundColor(voiceManager.isSelfMuted ? Theme.error : Theme.textSecondary)
                             .frame(width: Theme.hitTarget, height: Theme.hitTarget)
                     }
+                    .borderlessOnMac()
                     .accessibilityLabel(voiceManager.isSelfMuted ? "Unmute microphone" : "Mute microphone")
                 }
             }
@@ -139,6 +141,7 @@ struct VoicePanelSheet: View {
                                     .foregroundColor(info.isMuted ? Theme.error : Theme.textSecondary)
                                     .frame(width: Theme.hitTarget, height: Theme.hitTarget)
                             }
+                            .borderlessOnMac()
                             .accessibilityLabel(info.isMuted ? "Unmute \(info.username)" : "Mute \(info.username)")
                         }
                         volumeRow(socketId, info)

@@ -16,16 +16,23 @@ struct MacSearchField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
     var identifier: String?
+    /// VoiceOver's name for the field when the placeholder is not one ("Filter by name": the
+    /// placeholder goes once text is typed); nil leaves the system's.
+    var accessibilityLabel: String?
     /// Return in the field (iOS: `onSubmit(of: .search)`).
     var onSubmit: () -> Void = {}
+    /// The system field with its magnifying glass (the Admin window's toolbar filter, where a
+    /// field without one read as Refresh's); false: `ClearOnlyCell`, the Players sheet's.
+    var showsSearchGlass = false
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSSearchField {
-        let field = ClearOnlySearchField()
+        let field = showsSearchGlass ? NSSearchField() : ClearOnlySearchField()
         field.placeholderString = prompt
         field.setAccessibilityPlaceholderValue(prompt)
         if let identifier { field.setAccessibilityIdentifier(identifier) }
+        if let accessibilityLabel { field.setAccessibilityLabel(accessibilityLabel) }
         field.delegate = context.coordinator
         // the action also keeps Return here: a text field with no action hands Return to the
         // sheet's default button, the Players sheet's Done (`.sheetDone`, `.confirmationAction`),

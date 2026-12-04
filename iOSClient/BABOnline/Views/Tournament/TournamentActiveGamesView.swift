@@ -44,6 +44,7 @@ struct TournamentActiveGamesView: View {
                                 .padding(.vertical, Theme.Space.s2)
                                 .secondaryButtonStyle()
                         }
+                        .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                         .macTooltip("Watch this table")
                     }
                     .padding(.horizontal)

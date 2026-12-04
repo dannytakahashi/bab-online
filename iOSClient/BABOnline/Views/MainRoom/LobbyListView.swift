@@ -145,6 +145,7 @@ struct LobbyRowView: View {
                         .padding(.vertical, Theme.Space.s2)
                         .secondaryButtonStyle()
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             } else {
                 switch lobby.action(for: authState.username) {
                 case .full:
@@ -170,6 +171,7 @@ struct LobbyRowView: View {
                             .background(Theme.buttonBackground)
                             .cornerRadius(Theme.Radius.sm)
                     }
+                    .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                     .accessibilityIdentifier(rejoin ? "lobby.rejoin" : "lobby.join")
                 }
             }
@@ -271,6 +273,7 @@ struct TournamentRowView: View {
                         .background(Theme.buttonBackground)
                         .cornerRadius(Theme.Radius.sm)
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             } else if canSpectate {
                 Button(action: {
                     TournamentRejoin.startFromMainRoom(tournamentState)
@@ -282,6 +285,7 @@ struct TournamentRowView: View {
                         .padding(.vertical, Theme.Space.s2)
                         .secondaryButtonStyle()
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             }
         }
         .padding(.horizontal)

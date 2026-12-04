@@ -276,6 +276,7 @@ private struct GameLobbyScreen: View {
                             .background(Theme.surface)
                             .cornerRadius(Theme.Radius.md)
                     }
+                    .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                     .disabled(!canSendLobbyActions)
                     .opacity(canSendLobbyActions ? 1 : 0.5)
                     .macTooltip(LobbyTooltips.addBot)
@@ -308,6 +309,7 @@ private struct GameLobbyScreen: View {
                         .foregroundColor(watchesOnly ? Theme.buttonDisabledForeground : isReady ? Theme.dangerForeground : Theme.buttonForeground)
                         .cornerRadius(Theme.Radius.md)
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                 .disabled(!canSendLobbyActions || watchesOnly)
                 .opacity(canSendLobbyActions ? 1 : 0.5)
                 .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))

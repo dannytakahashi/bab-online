@@ -138,7 +138,8 @@ final class GameHistoryUITests: XCTestCase {
         let row = any(app, "account.gameHistory")
         reveal(app, row)
         XCTAssertTrue(row.exists && row.isHittable, "the Game History row")
-        XCTAssertEqual(row.shownText, "Game History")
+        // the Mac's Settings > Account: a button opening Game History's own window
+        XCTAssertEqual(row.shownText, Fixture.isMac ? "Show Game History" : "Game History")
         shotAccount?(app)
         row.tap()
         XCTAssertTrue(Fixture.hasAccountPage(app, "Game History", within: 5), "the list's page")
@@ -396,7 +397,13 @@ final class GameHistoryUITests: XCTestCase {
         let app = launch()
         openHistory(app)
         XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
+        #if os(macOS)
+        // the Mac: Game History's own window closed (it empties GameHistoryState), then Account
+        app.windows["gameHistory"].buttons[XCUIIdentifierCloseWindow].tap()
+        XCTAssertTrue(wait { !app.windows["gameHistory"].exists })
+        #else
         back(app, to: "Account")
+        #endif
         Fixture.accountClose(app).tap()
         XCTAssertTrue(wait { !Fixture.hasAccount(app) })
         openHistory(app)

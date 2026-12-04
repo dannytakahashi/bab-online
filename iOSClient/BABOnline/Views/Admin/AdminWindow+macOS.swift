@@ -3,7 +3,11 @@ import SwiftUI
 import AppKit
 
 /// The Mac's Admin window (plan §3.1; admins only): the panel's five sections in a sidebar, each
-/// section's own view in the detail with the status line over it, and the iOS sheet's rules kept
+/// section in the detail with the status line over it (native tables and a grouped form since
+/// 2026-12-04: AdminPlayersTable, AdminMergeForm, AdminReportsTable, AdminAdminsTable,
+/// AdminAuditTable, on the window's own background; the section's count is the window's subtitle,
+/// the Players filter a search field and Reports' Open / All a segmented control in the toolbar),
+/// and the iOS sheet's rules kept
 /// (AdminPanelView): a section loads each time it is opened, the reset link's sheet comes up over
 /// whichever section shows, and the window cannot be closed while a change waits for its
 /// answer. The panel's life is `AdminState`'s: `open()` (the main room) then this window;
@@ -27,42 +31,94 @@ struct AdminWindowView: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
             .accessibilityIdentifier("admin.tabs")
         } detail: {
-            VStack(spacing: 0) {
-                AdminStatusLine(status: admin.status)
-                    .padding(.top, admin.status == nil ? 0 : Theme.Space.s2)
-                Divider().background(Theme.divider)
-                Group {
-                    switch admin.tab {
-                    case .players: AdminPlayersView(admin: admin)
-                    case .merge: AdminMergeView(admin: admin)
-                    case .reports: AdminReportsView(admin: admin)
-                    case .admins: AdminAdminsView(admin: admin)
-                    case .audit: AdminAuditView(admin: admin)
+            Group {
+                switch admin.tab {
+                case .players: AdminPlayersTable(admin: admin)
+                case .merge: AdminMergeForm(admin: admin)
+                case .reports: AdminReportsTable(admin: admin)
+                case .admins: AdminAdminsTable(admin: admin)
+                case .audit: AdminAuditTable(admin: admin)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // the status in a bar under the section, never over it: a status line above the
+            // table pushed every row down ~30 pt when it came and back up when it went, under
+            // the pointer (review 2026-12-04)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if admin.status != nil {
+                    VStack(spacing: 0) {
+                        Divider()
+                        AdminStatusLine(status: admin.status)
+                            .padding(.top, Theme.Space.s2)
+                    }
+                    .background(.bar)
+                }
+            }
+            #if DEBUG
+            // the subtitle's words for the UI tests (a window's subtitle has no identifier): the
+            // same `windowSubtitle` the window shows; under Players only, where the tests read it
+            .overlay(alignment: .topLeading) {
+                if UIFixture.isActive, admin.tab == .players, let words = admin.windowSubtitle {
+                    Text(words)
+                        .font(.system(size: 1))
+                        .frame(width: 1, height: 1)
+                        .opacity(0.01)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel(words)
+                        .accessibilityIdentifier("admin.players.count")
+                }
+            }
+            #endif
+            .navigationTitle(admin.tab.title)
+            .navigationSubtitle(admin.windowSubtitle ?? "")
+            .toolbar {
+                if admin.tab == .reports {
+                    ToolbarItem(placement: .principal) {
+                        Picker("Show", selection: $admin.reportFilter) {
+                            ForEach(AdminState.ReportFilter.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("admin.reports.filter")
+                        .help("Open reports only, or every report")
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(admin.tab.title)
-            .toolbar {
-                // the section's lists have no pull to refresh on the Mac (the Stats window's Refresh)
+                // the section's lists have no pull to refresh on the Mac (the Stats window's Refresh).
+                // While a request waits, the button shows the spinner in place of its arrow, as
+                // Safari's reload does: a spinner as a toolbar item of its own, coming and going,
+                // left Refresh's glass stretched toward where it had been (a capsule cut off at
+                // the window's edge, or reaching under the search field; review 2026-12-04)
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         Task { await admin.refreshShown() }
                     } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
+                        if admin.inFlight > 0 {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel("Waiting for the server")
+                                .accessibilityIdentifier("admin.busy")
+                        } else {
+                            Label("Refresh", systemImage: "arrow.clockwise")
+                                .labelStyle(.iconOnly)
+                        }
                     }
                     .disabled(admin.tab == .merge)
                     .accessibilityIdentifier("admin.refresh")
-                    .help("Refresh \(admin.tab.title.lowercased())")
+                    .help(admin.inFlight > 0 ? "Waiting for the server" : "Refresh \(admin.tab.title.lowercased())")
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    if admin.inFlight > 0 {
-                        ProgressView()
-                            .controlSize(.small)
-                            .accessibilityLabel("Waiting for the server")
-                            .accessibilityIdentifier("admin.busy")
-                            .help("Waiting for the server")
+                if admin.tab == .players {
+                    // a gap of its own: next to Refresh with nothing between, macOS 26 drew both
+                    // in one glass capsule, Refresh's arrow where the field's glass would be
+                    // (review 2026-12-04)
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    // the system search field, magnifying glass included, in the toolbar (an
+                    // NSSearchField, MacSearchField: its id and VoiceOver name kept for the tests
+                    // and the round-1 label); never a field in the table, whose focus would
+                    // swallow its clicks (AdminForm)
+                    ToolbarItem(placement: .primaryAction) {
+                        MacSearchField(text: $admin.playerFilter, prompt: "Filter by name", identifier: "admin.players.filter",
+                                       accessibilityLabel: "Filter by name", showsSearchGlass: true)
+                            .frame(width: 200)
+                            .help("Filter by name, or by the account a merged name points at")
                     }
                 }
             }
@@ -73,6 +129,8 @@ struct AdminWindowView: View {
             guard admin.isPresented else { return }
             await admin.tabOpened(admin.tab)
         }
+        // a player's profile from the Players table (View Profile, a double click)
+        .playerProfileHost()
         // over any section: the link's answer can land after the section changed
         .sheet(item: $admin.resetLink) { AdminResetLinkSheet(link: $0, admin: admin) }
         // a change on its way is not closed away unseen (the sheet's interactiveDismissDisabled)

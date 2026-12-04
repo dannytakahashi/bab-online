@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The Mac's windows besides the main one (plan §3.1): Stats and Admin, each a single-instance
 /// `Window` with a sidebar (NavigationSplitView: the only places where navigation really is
-/// parallel). iOS keeps its sheets (MainRoomView); the ids and the rules are shared so the main
-/// room and the tests read one source.
+/// parallel), and Game History (a NavigationStack: list, game, hand). iOS keeps its sheets
+/// (MainRoomView, the Account sheet); the ids and the rules are shared so the main room and the
+/// tests read one source.
 enum MacWindowID {
     /// The main window (BABOnlineApp's `Window("BAB Online", id: "main")`).
     static let main = "main"
@@ -12,6 +13,8 @@ enum MacWindowID {
     /// The admin panel (admins only; the main room's toolbar shield, the Mac's one entry: the iOS
     /// Account sheet's row has no counterpart in Settings > Account).
     static let admin = "admin"
+    /// My finished games (Settings > Account's Show Game History; View > Show Game History).
+    static let gameHistory = "gameHistory"
 }
 
 /// When the Stats and Admin windows stay open.
@@ -22,9 +25,19 @@ enum MacAuxWindowRules {
         screen != .signIn && screen != .register
     }
 
+    /// Game History is mine only: it closes on sign-out (and closing it empties
+    /// GameHistoryState), so another account never sees the previous one's games. It stays open in
+    /// a lobby, a tournament or at a table, as Stats.
+    static func gameHistoryStaysOpen(screen: AppState.Screen) -> Bool {
+        screen != .signIn && screen != .register
+    }
+
     /// Admin follows the panel's own life (`AdminState.isPresented`): it closes off the main room,
     /// when the admin flag drops, on a `forbidden` answer and on sign-out, as the iOS sheet does.
     static func adminStaysOpen(isPresented: Bool) -> Bool { isPresented }
+
+    /// The Game History window's smallest size.
+    static let gameHistoryMinSize = CGSize(width: 520, height: 480)
 
     /// The sidebar's symbol of a Stats tab.
     static func symbol(_ tab: StatsTab) -> String {
@@ -47,10 +60,10 @@ enum MacAuxWindowRules {
 }
 
 #if os(macOS)
-/// The Stats and Admin scenes (BABOnlineApp adds them after the main window). Neither opens at
-/// launch nor is restored at relaunch, and neither is listed in the Window menu by itself (Admin
-/// is for admins only; Stats has View > Show Stats): they open from the main room
-/// (`openWindow(id:)`).
+/// The Stats, Admin and Game History scenes (BABOnlineApp adds them after the main window).
+/// None opens at launch or is restored at relaunch, and none is listed in the Window menu by
+/// itself (Admin is for admins only; Stats has View > Show Stats, Game History View > Show Game
+/// History): they open from the main room or Settings > Account (`openWindow(id:)`).
 struct MacAuxWindows: Scene {
     let graph: AppGraph
 
@@ -82,6 +95,22 @@ struct MacAuxWindows: Scene {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 980, height: 720)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+
+        Window("Game History", id: MacWindowID.gameHistory) {
+            GameHistoryWindowView()
+                .inject(graph)
+                .environment(\.horizontalSizeClass, .regular)
+                .environment(\.verticalSizeClass, .regular)
+                .frame(minWidth: MacAuxWindowRules.gameHistoryMinSize.width,
+                       minHeight: MacAuxWindowRules.gameHistoryMinSize.height)
+                .preferredColorScheme(.dark)
+        }
+        // a hand's page takes two columns from 640 pt (GameHistoryHandView.wide)
+        .defaultSize(width: 760, height: 720)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)

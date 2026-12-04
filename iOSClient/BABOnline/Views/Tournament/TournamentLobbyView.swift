@@ -449,6 +449,7 @@ private struct TournamentLobbyScreen: View {
                     .foregroundColor(Theme.buttonForeground)
                     .cornerRadius(Theme.Radius.md)
             }
+            .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             .accessibilityIdentifier("results.return")
             .macTooltip("Back to the main room")
             Text(CutCopy.lobbyOpenNote)
@@ -997,6 +998,7 @@ private struct TournamentLobbyScreen: View {
                 }
             }
         }
+        .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
         .accessibilityLabel(Text(title))
         .disabled(!canSendTournamentActions)
         .opacity(canSendTournamentActions ? 1 : 0.5)  // custom fills do not dim by themselves

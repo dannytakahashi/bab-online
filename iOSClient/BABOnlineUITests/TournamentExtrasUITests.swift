@@ -205,9 +205,11 @@ final class TournamentExtrasUITests: XCTestCase {
     /// with the cut lines in the owner's words.
     func testMyTournamentHistoryBetweenStatsAndBadges() {
         let app = openAccount()
-        let stats = element(app, "profile.stats")
+        // the Mac's Settings > Account is a grouped Form: the statistics' last row (HSI), and the
+        // Tournaments section's first row
+        let stats = element(app, Fixture.isMac ? "profile.stat.hsi" : "profile.stats")
         XCTAssertTrue(stats.waitForExistence(timeout: 6))
-        let section = element(app, "profile.tournaments")
+        let section = element(app, Fixture.isMac ? "profile.tournamentStat.played" : "profile.tournaments")
         reveal(app, element(app, "profile.tournamentStat.cut"))
         XCTAssertTrue(section.waitForExistence(timeout: 5), "my history")
         XCTAssertEqual(element(app, "profile.tournamentStat.played").value as? String, "6")
@@ -305,7 +307,8 @@ final class TournamentExtrasUITests: XCTestCase {
         let felted = element(app, "profile.badge.felted")
         reveal(app, felted)
         XCTAssertTrue(felted.exists)
-        XCTAssertFalse(element(app, "profile.tournaments").exists, "a server without the history")
+        XCTAssertFalse(element(app, Fixture.isMac ? "profile.tournamentStat.played" : "profile.tournaments").exists,
+                       "a server without the history")
         app.terminate()
     }
 }

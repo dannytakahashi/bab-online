@@ -193,7 +193,12 @@ struct GameLogPanel: View {
                                     }
                                     .padding(.horizontal, Theme.Space.s3)
                                     .padding(.vertical, Theme.Space.s2)
+                                    #if os(macOS)
+                                    .contentShape(Rectangle())
+                                    #endif
                                 }
+                                // a suggestion list, not a stack of push buttons, on the Mac
+                                .bareButtonStyle()
                             }
                         }
                         .background(Theme.surface, ignoresSafeAreaEdges: .bottom)
@@ -218,6 +223,7 @@ struct GameLogPanel: View {
                         }
                         .disabled(chatMessage.isEmpty)
                         .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
+                        .borderlessOnMac()
                     }
                     .padding(Theme.Space.s2)
                     }

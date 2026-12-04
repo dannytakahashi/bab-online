@@ -146,6 +146,7 @@ struct StatsMessageView: View {
                         .foregroundStyle(Theme.buttonForeground)
                         .clipShape(Capsule())
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                 .padding(.top, Theme.Space.s2)
             }
         }

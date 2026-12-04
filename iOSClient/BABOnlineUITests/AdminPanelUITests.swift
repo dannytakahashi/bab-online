@@ -171,8 +171,17 @@ final class AdminPanelUITests: XCTestCase {
         Fixture.panelClose(app, "admin.close", window: "admin")
     }
 
+    /// A text field by identifier; on the Mac the Players filter is the system search field
+    /// (MacSearchField, an NSSearchField: a search field to XCUITest).
+    private static func field(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        #if os(macOS)
+        if id == "admin.players.filter" { return app.searchFields[id].firstMatch }
+        #endif
+        return app.textFields[id].firstMatch
+    }
+
     private func type(_ app: XCUIApplication, _ id: String, _ text: String, replacing: Bool = false) {
-        let field = app.textFields[id].firstMatch
+        let field = Self.field(app, id)
         // a long sheet builds its lower rows only once they are scrolled to, and a short one
         // (the closed Duo, with the keyboard up) may have scrolled a field above its top
         if !(field.waitForExistence(timeout: 3) && inView(app, field)) {
@@ -181,9 +190,17 @@ final class AdminPanelUITests: XCTestCase {
         }
         XCTAssertTrue(field.exists, id)
         field.tap()
+        #if os(macOS)
+        // a grouped Form's field (Merge) right-aligns its text, so a click in its middle puts the
+        // caret before the text and deletes would remove nothing: select it all, type over it
+        if replacing, let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
+            field.typeKey("a", modifierFlags: .command)
+        }
+        #else
         if replacing, let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
         }
+        #endif
         field.typeText(text)
     }
 
@@ -194,12 +211,39 @@ final class AdminPanelUITests: XCTestCase {
     }
 
     private func openMenu(_ app: XCUIApplication, _ name: String, item: String) {
+        #if os(macOS)
+        // the Mac's Players table: a row's actions are its context menu (AdminPlayersTable)
+        let row = element(app, "admin.player.\(name)")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "row of \(name)")
+        Fixture.openContextMenu(row)
+        #else
         let menu = app.buttons["admin.player.menu.\(name)"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "menu of \(name)")
         menu.tap()
+        #endif
         let entry = Fixture.menuItem(app, item)
         XCTAssertTrue(entry.waitForExistence(timeout: 3), "menu item \(item)")
         entry.tap()
+    }
+
+    /// The Mac's Players table has a cell per column (`admin.player.<name>.<cell>`: games,
+    /// botGames, lastSeen, note, and online for the green dot); iOS has one row element.
+    private func cell(_ app: XCUIApplication, _ name: String, _ cell: String) -> XCUIElement {
+        element(app, "admin.player.\(name).\(cell)")
+    }
+
+    /// Admins: Remove admin… (iOS: the row's button; the Mac: the row's context menu).
+    private func removeAdmin(_ app: XCUIApplication, _ name: String) {
+        #if os(macOS)
+        let row = element(app, "admin.admins.row.\(name)")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "admin row \(name)")
+        Fixture.openContextMenu(row)
+        let entry = Fixture.menuItem(app, "Remove admin…")
+        XCTAssertTrue(entry.waitForExistence(timeout: 3), "Remove admin…")
+        entry.tap()
+        #else
+        app.buttons["admin.admins.remove.\(name)"].tap()
+        #endif
     }
 
     // MARK: - Entry
@@ -219,18 +263,35 @@ final class AdminPanelUITests: XCTestCase {
         let app = openAdmin()
         let count = element(app, "admin.players.count")
         XCTAssertTrue(count.waitForExistence(timeout: 8))
-        XCTAssertEqual(count.shownText, "13 accounts.")
+        // (the Mac: the window's subtitle, read from its DEBUG probe)
+        XCTAssertEqual(count.shownText, Fixture.isMac ? "13 accounts" : "13 accounts.")
         // newest first: the top rows
         let first = element(app, "admin.player.AlanB")
         XCTAssertTrue(first.waitForExistence(timeout: 3))
+        #if os(macOS)
+        XCTAssertEqual(cell(app, "AlanB", "games").shownText, "1")
+        XCTAssertEqual(cell(app, "AlanB", "botGames").shownText, "1")
+        XCTAssertTrue(cell(app, "ghost", "note").shownText.contains("deleted, name held until"), "a held name says so")
+        #else
         XCTAssertTrue(first.shownText.contains("Games 1"), first.shownText)
         XCTAssertTrue(first.shownText.contains("Bot games 1"), first.shownText)
         XCTAssertTrue(element(app, "admin.player.ghost").shownText.contains("deleted, name held until"), "a held name says so")
+        #endif
         shot(app, "players")
 
         // sort by player name: Alan first, then alan2
+        #if os(macOS)
+        // the Player column's header (a sort button of the table's header)
+        let header = app.windows["admin"].buttons["Player"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 3), "the Player column's header")
+        // a click at its middle: AppKit's accessibility hit test on the table's header view
+        // answers the header view, not the column's button, so XCUITest calls the button not
+        // hittable though a click on it sorts (VM 2026-12-04)
+        header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        #else
         element(app, "admin.players.sortMenu").tap()
         Fixture.menuItem(app, "Player").tap()
+        #endif
         let alan = element(app, "admin.player.Alan"), alan2 = element(app, "admin.player.alan2")
         XCTAssertTrue(alan.waitForExistence(timeout: 3))
         XCTAssertLessThan(alan.frame.minY, alan2.frame.minY)
@@ -238,12 +299,18 @@ final class AdminPanelUITests: XCTestCase {
 
         // filter: the name, or the account a tombstone points at
         filterPlayers(app, "kim")
-        XCTAssertEqual(count.shownText, "2 of 13 accounts match \"kim\".")
+        XCTAssertEqual(count.shownText, Fixture.isMac ? "2 of 13 accounts" : "2 of 13 accounts match \"kim\".")
         let kim = element(app, "admin.player.kim")
         XCTAssertTrue(kim.exists)
+        #if os(macOS)
+        XCTAssertTrue(cell(app, "kim", "online").exists, "the online dot")
+        XCTAssertEqual(cell(app, "kim", "lastSeen").shownText, "now")
+        XCTAssertEqual(cell(app, "kim2", "note").shownText, "merged into kim")
+        #else
         XCTAssertTrue(kim.shownText.contains("online"), kim.shownText)
         XCTAssertTrue(kim.shownText.contains("Last seen now"), kim.shownText)
         XCTAssertTrue(element(app, "admin.player.kim2").shownText.contains("merged into kim"))
+        #endif
 
         // the one-time link: shown once, with Copy and Share
         openMenu(app, "kim", item: "Reset link")
@@ -265,7 +332,13 @@ final class AdminPanelUITests: XCTestCase {
 
         // a filter with no match
         filterPlayers(app, "zzzz")
+        #if os(macOS)
+        let empty = element(app, "admin.players.empty")
+        XCTAssertTrue(empty.waitForExistence(timeout: 3))
+        XCTAssertEqual(empty.shownText, "No account matches the filter.")
+        #else
         XCTAssertTrue(app.staticTexts["No account matches the filter."].waitForExistence(timeout: 3))
+        #endif
     }
 
     func testSignOutEverywhereAsksFirst() {
@@ -282,7 +355,11 @@ final class AdminPanelUITests: XCTestCase {
         openMenu(app, "hal", item: "Sign out everywhere…")
         Fixture.alerts(app).firstMatch.buttons["Sign out everywhere"].tap()
         waitForStatus(app, containing: "hal is signed out: 2 saved session(s) revoked, 1 live connection(s) closed.")
+        #if os(macOS)
+        XCTAssertTrue(cell(app, "hal", "online").waitForNonExistence(timeout: 5), "the reloaded row")
+        #else
         XCTAssertFalse(element(app, "admin.player.hal").shownText.contains("online"), "the reloaded row")
+        #endif
     }
 
     func testDeleteNeedsTheExactNameAndARefusalStaysInTheSheet() {
@@ -294,9 +371,10 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertFalse(element(app, "admin.confirm.field").exists)
         #if os(macOS)
         // a long status once raised the window content's minimum height past the window, which
-        // drew the sidebar and the list above its top (AdminStatusLine)
+        // drew the sidebar and the list above its top (AdminStatusLine); the filter is the
+        // window toolbar's search field now (AdminWindow+macOS)
         let window = app.windows["admin"].frame
-        XCTAssertTrue(window.contains(app.textFields["admin.players.filter"].firstMatch.frame), "the filter stays in the window")
+        XCTAssertTrue(window.contains(Self.field(app, "admin.players.filter").frame), "the filter stays in the window")
         XCTAssertTrue(window.contains(app.staticTexts["admin.sidebar.players"].frame), "the sidebar stays in the window")
         #endif
 
@@ -337,7 +415,8 @@ final class AdminPanelUITests: XCTestCase {
         patSubmit.tap()
         waitForStatus(app, containing: "pat is deleted: 3 game record update(s) to [deleted], 1 report(s) marked, 0 live connection(s) closed.")
         XCTAssertFalse(app.buttons["admin.confirm.submit"].exists, "the sheet closed")
-        XCTAssertTrue(element(app, "admin.player.pat").shownText.contains("deleted, name held until"), "the name is held")
+        XCTAssertTrue((Fixture.isMac ? cell(app, "pat", "note") : element(app, "admin.player.pat")).shownText
+            .contains("deleted, name held until"), "the name is held")
 
         // the held name can be freed, with its own words
         openMenu(app, "pat", item: "Free name…")
@@ -385,17 +464,30 @@ final class AdminPanelUITests: XCTestCase {
         waitForStatus(app, containing: "alan2 is now called Alan Two: 1 live connection(s) signed out")
         // the old name stays as a redirect
         XCTAssertTrue(element(app, "admin.player.alan2").waitForExistence(timeout: 3))
-        XCTAssertTrue(element(app, "admin.player.alan2").shownText.contains("renamed to Alan Two"))
+        XCTAssertTrue((Fixture.isMac ? cell(app, "alan2", "note") : element(app, "admin.player.alan2")).shownText
+            .contains("renamed to Alan Two"))
 
         // an unfinished rename is finished from its row
         filterPlayers(app, "max")
-        XCTAssertTrue(element(app, "admin.player.max").shownText.contains("rename unfinished"))
+        XCTAssertTrue((Fixture.isMac ? cell(app, "max", "note") : element(app, "admin.player.max")).shownText
+            .contains("rename unfinished"))
         openMenu(app, "max", item: "Finish rename")
         let alert = Fixture.alert(app, "Finish renaming maxx to max?")
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
         alert.buttons["Finish rename"].tap()
         waitForStatus(app, containing: "The rename of maxx to max is finished")
+        #if os(macOS)
+        // the finished rename clears the Merged cell, and SwiftUI leaves an empty Text out of
+        // the tree: the note goes away rather than changing its words
+        let maxNote = cell(app, "max", "note")
+        let unfinished = Date().addingTimeInterval(5)
+        while maxNote.exists && maxNote.shownText.contains("rename unfinished") && Date() < unfinished {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertTrue(!maxNote.exists || !maxNote.shownText.contains("rename unfinished"))
+        #else
         XCTAssertFalse(element(app, "admin.player.max").shownText.contains("rename unfinished"))
+        #endif
     }
 
     // MARK: - Reports
@@ -414,16 +506,27 @@ final class AdminPanelUITests: XCTestCase {
         waitForStatus(app, containing: "Report resolved.")
         XCTAssertFalse(app.buttons["admin.report.resolve.\(first)"].exists, "a closed report leaves the open list")
 
+        #if os(macOS)
+        // the window toolbar's segmented control (a radio group to XCUITest)
+        app.radioGroups["admin.reports.filter"].radioButtons["All"].tap()
+        #else
         app.segmentedPickers["admin.reports.filter"].segments["All"].tap()
+        #endif
         let resolution = element(app, "admin.report.resolution.\(first)")
         XCTAssertTrue(resolution.waitForExistence(timeout: 5))
         XCTAssertTrue(resolution.shownText.hasPrefix("Resolved by ivy "), resolution.shownText)
         XCTAssertTrue(resolution.shownText.hasSuffix(": Warned in chat"), resolution.shownText)
 
         // the reported name opens that player under Players
+        #if os(macOS)
+        // (the Mac: the selected report's details hold it; the other report kept the selection)
+        element(app, "admin.report.\(first)").tap()
+        XCTAssertTrue(element(app, "admin.report.player.\(first)").waitForExistence(timeout: 3))
+        #endif
         element(app, "admin.report.player.\(first)").tap()
         XCTAssertTrue(element(app, "admin.player.hal").waitForExistence(timeout: 5))
-        XCTAssertEqual(element(app, "admin.players.count").shownText, "1 of 13 accounts match \"hal\".")
+        XCTAssertEqual(element(app, "admin.players.count").shownText,
+                       Fixture.isMac ? "1 of 13 accounts" : "1 of 13 accounts match \"hal\".")
     }
 
     // MARK: - Admins
@@ -437,7 +540,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(element(app, "admin.admins.row.jon").exists)
         shot(app, "admins")
 
-        app.buttons["admin.admins.remove.jon"].tap()
+        removeAdmin(app, "jon")
         let alert = Fixture.alert(app, "Remove jon's admin?")
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
         XCTAssertTrue(alert.staticTexts["jon loses access to this panel at once."].exists)
@@ -446,7 +549,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertFalse(element(app, "admin.admins.row.jon").exists)
 
         // the only admin left cannot remove themselves
-        app.buttons["admin.admins.remove.ivy"].tap()
+        removeAdmin(app, "ivy")
         XCTAssertTrue(Fixture.alert(app, "Remove ivy's admin?").staticTexts["You will lose access to this panel at once."].waitForExistence(timeout: 3))
         Fixture.alerts(app).firstMatch.buttons["Remove admin"].tap()
         waitForStatus(app, containing: "\"ivy\" is the only admin. Make someone else an admin first.")
@@ -499,7 +602,16 @@ final class AdminPanelUITests: XCTestCase {
         filterPlayers(app, "kim")
         openMenu(app, "kim", item: "Reset link")
         XCTAssertFalse(closeButton(app).isEnabled, "a change on its way: Close waits")
+        #if os(macOS)
+        // the row's context menu: every action off while the link is on its way
+        Fixture.openContextMenu(element(app, "admin.player.kim"))
+        let again = Fixture.menuItem(app, "Reset link")
+        XCTAssertTrue(again.waitForExistence(timeout: 3))
+        XCTAssertFalse(again.isEnabled, "no second link, no other dialog meanwhile")
+        app.typeKey(.escape, modifierFlags: [])
+        #else
         XCTAssertFalse(app.buttons["admin.player.menu.kim"].firstMatch.isEnabled, "no second link, no other dialog meanwhile")
+        #endif
         selectTab(app, "Audit")
         let url = element(app, "admin.resetLink.url")
         XCTAssertTrue(url.waitForExistence(timeout: 20), "the link's sheet over the Audit section")
@@ -534,12 +646,13 @@ final class AdminPanelUITests: XCTestCase {
         shot(app, "audit")
         let more = app.buttons["admin.audit.more"]
         #if os(macOS)
-        // the Mac's Load more is in a bar under the list (AdminAuditView), always in view; the
-        // list's rows are all in the Mac's tree, so the second page's last row needs no scroll
+        // the Mac's Load more is in a bar under the table (AdminAuditTable), always in view; a
+        // table builds only the rows in sight, so the second page's last row is scrolled to
         XCTAssertTrue(more.waitForExistence(timeout: 5) && more.isHittable, "50 rows, then Load more")
         more.doubleTap()  // the second tap asks nothing: one page, no row twice
         let oldest = element(app, "admin.audit.row.\(String(format: "%024x", 941))")
-        _ = oldest.waitForExistence(timeout: 8)
+        XCTAssertTrue(more.waitForNonExistence(timeout: 8), "the second page came")
+        for _ in 0..<20 where !oldest.exists { Fixture.scroll(app, velocity: .fast) }
         #else
         for _ in 0..<40 where !more.exists { Fixture.scroll(app, velocity: .fast) }
         XCTAssertTrue(more.exists, "50 rows, then Load more")
@@ -626,7 +739,9 @@ final class AdminPanelUITests: XCTestCase {
         // the merged names are tombstones of Alan now
         selectTab(app, "Players")
         filterPlayers(app, "alan2")
-        XCTAssertTrue(element(app, "admin.player.alan2").shownText.contains("merged into Alan"))
+        // (the Mac: the note is the row's Merged cell)
+        XCTAssertTrue((Fixture.isMac ? cell(app, "alan2", "note") : element(app, "admin.player.alan2")).shownText
+            .contains("merged into Alan"))
     }
 
     func testAStalePlanGoesBackToPreview() {
@@ -694,7 +809,8 @@ final class AdminPanelUITests: XCTestCase {
         let cap = element(app, "admin.players.cap")
         XCTAssertTrue(cap.waitForExistence(timeout: 8))
         XCTAssertEqual(cap.shownText, "Showing the newest 13 of 333 accounts. Sorting and the filter cover only these.")
-        XCTAssertEqual(element(app, "admin.players.count").shownText, "13 accounts (of 333).")
+        XCTAssertEqual(element(app, "admin.players.count").shownText,
+                       Fixture.isMac ? "13 of 333 accounts" : "13 accounts (of 333).")
     }
 
     /// The largest accessibility type size: the section control is a menu, a row's actions

@@ -69,7 +69,8 @@ final class BadgesUITests: XCTestCase {
     /// server's order, each one element read as its name and description.
     func testMyBadgesAreBelowMyStatistics() {
         let app = openAccount()
-        let stats = element(app, "profile.stats")
+        // the Mac's Settings > Account is a grouped Form: its statistics are rows, the last HSI
+        let stats = element(app, Fixture.isMac ? "profile.stat.hsi" : "profile.stats")
         XCTAssertTrue(stats.waitForExistence(timeout: 6))
         let felted = element(app, "profile.badge.felted")
         reveal(app, felted)
