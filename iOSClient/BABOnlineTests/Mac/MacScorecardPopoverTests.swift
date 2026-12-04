@@ -7,8 +7,10 @@ import SwiftUI
 /// The mid-game scorecard on the Mac is a popover (owner 2026-12-04: "it should also be
 /// closable by clicking outside of it"): presented over an off-screen window as the toolbar's
 /// score presents it (`scorecardPopover`), it is a popover window, never a sheet, of the
-/// scorecard's width and its content's height up to what the window leaves, and a click outside
-/// it, Escape or the phase change closes it.
+/// scorecard's width and its content's height up to what the table's window leaves (read from
+/// the anchor's window, never the key window, which is the popover's own once it is up), with
+/// no close button, and a click outside it, Escape or the phase change closes it; the click on
+/// the score that closes it does not open it again.
 @MainActor
 final class MacScorecardPopoverTests: XCTestCase {
     private func spin(_ seconds: TimeInterval) {
@@ -71,10 +73,12 @@ final class MacScorecardPopoverTests: XCTestCase {
 
     final class Flag: ObservableObject { @Published var shown = true }
 
-    /// The score's place in the window (the toolbar's top middle) with the popover hanging from it.
+    /// The score's place in the window (the toolbar's top middle) with the popover hanging from it;
+    /// it reads the store, as the toolbar's score does, so every publish runs the popover's content
+    /// closure again.
     private struct Opener: View {
         @ObservedObject var flag: Flag
-        let gameState: GameState
+        @ObservedObject var gameState: GameState
         var body: some View {
             Color.gray.frame(width: 300, height: 36)
                 .scorecardPopover(isPresented: $flag.shown, gameState: gameState)
@@ -82,10 +86,15 @@ final class MacScorecardPopoverTests: XCTestCase {
         }
     }
 
+    /// The opener in a window, the popover opened once it is on screen (as a click opens it).
     private func hosted(_ flag: Flag, _ g: GameState, window: CGSize) -> TestWindow {
         let w = TestWindow(size: window)
+        let open = flag.shown
+        flag.shown = false
         w.host(Opener(flag: flag, gameState: g))
         w.show()
+        spin(0.1)
+        flag.shown = open
         return w
     }
 
@@ -152,9 +161,61 @@ final class MacScorecardPopoverTests: XCTestCase {
         let popover = try XCTUnwrap(window.value(forKey: "_popover") as? NSPopover, "the popover window's NSPopover")
         XCTAssertEqual(popover.behavior, .transient, "closes on a click outside it")
         XCTAssertIdentical(window.parent, w.window, "hangs from the table's window")
+        MacScorecardPopover.closedAt = .distantPast
         popover.performClose(nil)
         XCTAssertTrue(waitForNoPopover())
         XCTAssertFalse(flag.shown, "AppKit's close (a click outside) clears the opener's state")
+        // the click that closed it (on the score) does not open it again on its mouse-up
+        XCTAssertFalse(MacScorecardPopover.mayOpen(), "an open right after the close is that click's")
+        XCTAssertTrue(MacScorecardPopover.mayOpen(now: Date().addingTimeInterval(MacScorecardPopover.reopenGuard + 0.05)))
     }
+
+    /// The guard's rule: an open within `reopenGuard` of a close is refused, later ones go.
+    func testAnOpenRightAfterACloseIsRefused() {
+        let saved = MacScorecardPopover.closedAt
+        defer { MacScorecardPopover.closedAt = saved }
+        let t = Date()
+        MacScorecardPopover.closedAt = t
+        XCTAssertFalse(MacScorecardPopover.mayOpen(now: t))
+        XCTAssertFalse(MacScorecardPopover.mayOpen(now: t.addingTimeInterval(0.2)))
+        XCTAssertTrue(MacScorecardPopover.mayOpen(now: t.addingTimeInterval(MacScorecardPopover.reopenGuard + 0.01)))
+        MacScorecardPopover.closedAt = .distantPast
+        XCTAssertTrue(MacScorecardPopover.mayOpen(now: t))
+    }
+
+    /// The cap is the table window's room (not the 640 pt window's fallback), and it holds while
+    /// the popover is the key window and the store publishes (it read the key window, the
+    /// popover's own, and lost about 64 pt per update). Thirteen rows want 622 pt (the popover's
+    /// own 26 pt of arrow and insets included), so a 660 pt window caps them at 570 + 26 and the
+    /// smallest window (640 pt, whose cap is the fallback's 550) at 550 + 26: 20 pt apart.
+    func testItsCapIsTheTableWindowsAndHoldsThroughStoreUpdates() throws {
+        let g = try store(rows: 13)
+        func opened(height: CGFloat) throws -> (TestWindow, NSWindow) {
+            let w = hosted(Flag(), g, window: CGSize(width: 1180, height: height))
+            let popover = try XCTUnwrap(waitForPopover())
+            spin(0.5)
+            return (w, popover)
+        }
+        let (small, smallPopover) = try opened(height: MacWindow.minSize.height)
+        let smallest = try XCTUnwrap(smallPopover.contentView).frame.height
+        closeLeftovers(small)
+        XCTAssertTrue(waitForNoPopover())
+        let (w, popover) = try opened(height: Self.tallTestHeight)
+        defer { closeLeftovers(w) }
+        let first = try XCTUnwrap(popover.contentView).frame.height
+        let gain = MacScorecardPopover.maxHeight(windowHeight: Self.tallTestHeight) - MacScorecardPopover.maxHeight(windowHeight: MacWindow.minSize.height)
+        print("[Scorecard] 13 rows: \(first) pt in a \(Self.tallTestHeight) pt window, \(smallest) pt in the smallest")
+        XCTAssertEqual(first - smallest, gain, accuracy: 2, "the table window's room, not the fallback's")
+        popover.makeKey()
+        for _ in 0..<4 {
+            g.objectWillChange.send()
+            spin(0.3)
+        }
+        XCTAssertEqual(try XCTUnwrap(popover.contentView).frame.height, first, accuracy: 0.5, "the same height after the store's updates")
+    }
+
+    /// A window short enough that thirteen rows (576 pt) reach its cap (570 pt), taller than the
+    /// smallest window (whose cap, 550 pt, is also the fallback's).
+    static let tallTestHeight: CGFloat = 660
 }
 #endif

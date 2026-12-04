@@ -6,11 +6,12 @@ import AppKit
 /// up, but I have to click esc to close it, it should also be closable by clicking outside of
 /// it"): a popover from what was clicked (the toolbar's score, or the score bar over the felt
 /// with `MacScoreBar.enabled` off), its arrow on it. SwiftUI's popover on the Mac is AppKit's
-/// transient NSPopover: a click anywhere outside it closes it, as does Escape (its close button
-/// is the cancel action, `scorecard.close`). The scorecard's content and identifiers are the
-/// sheet's (`ScorecardSheet`: the table opens at the hand in play, under its headings, and
-/// follows the table live); the popover is `width` wide and its content's height, up to what the
-/// window leaves (`maxHeight`), the rows scrolling inside beyond that. iOS keeps its sheet.
+/// transient NSPopover: a click anywhere outside it closes it, as does Escape (a hidden cancel
+/// action: a transient popover has no close button, as the system's own). The scorecard's
+/// content and identifiers are the sheet's (`ScorecardSheet`: the table opens at the hand in
+/// play, under its headings, and follows the table live); the popover is `width` wide and its
+/// content's height, up to what the table's window leaves (`maxHeight`), the rows scrolling
+/// inside beyond that. iOS keeps its sheet.
 enum MacScorecardPopover {
     /// The sheet's width on the Mac (`MacSheet.minSize`): a team game's and Get Your Bid's
     /// columns whole, the names on two lines at most.
@@ -26,15 +27,53 @@ enum MacScorecardPopover {
         max(minHeight, (windowHeight ?? MacWindow.minSize.height) - windowMargin)
     }
 
-    /// The key window's content height (the window the click was in), else none.
+    /// A click on the score while the popover is up: its mouse-down closes the transient
+    /// popover, and its mouse-up (the tap) must not open it again. An open within `reopenGuard`
+    /// of the popover closing is that click's.
+    static let reopenGuard: TimeInterval = 0.4
+    @MainActor static var closedAt = Date.distantPast
+
     @MainActor
-    static var windowHeight: CGFloat? {
-        (NSApp.keyWindow ?? NSApp.mainWindow).map(\.contentLayoutRect.height)
+    static func mayOpen(now: Date = Date()) -> Bool {
+        now.timeIntervalSince(closedAt) >= reopenGuard
     }
 }
 
-/// The popover's content: the scorecard at the popover's width, its close button over the top
-/// trailing corner (as the profile popover's).
+/// The window the popover's anchor is in (the table's window), read once it is in one: never
+/// the key window, which is the popover's own once it is up (reading that shrank the popover
+/// by its margin at every store update). Before the anchor is in a window, the main window (a
+/// popover's window never becomes main).
+final class AnchorWindow {
+    weak var window: NSWindow?
+    /// Its content's height (none before the anchor is in a window and with no main window).
+    @MainActor
+    var height: CGFloat? { (window ?? NSApp.mainWindow).map(\.contentLayoutRect.height) }
+}
+
+private struct AnchorWindowReader: NSViewRepresentable {
+    let anchor: AnchorWindow
+
+    final class Reader: NSView {
+        var anchor: AnchorWindow?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { anchor?.window = window }
+        }
+    }
+
+    func makeNSView(context: Context) -> Reader {
+        let view = Reader()
+        view.anchor = anchor
+        return view
+    }
+
+    func updateNSView(_ view: Reader, context: Context) {
+        view.anchor = anchor
+        if let window = view.window { anchor.window = window }
+    }
+}
+
+/// The popover's content: the scorecard at the popover's width, Escape closing it.
 struct ScorecardPopoverContent: View {
     @ObservedObject var gameState: GameState
     let maxHeight: CGFloat
@@ -45,24 +84,34 @@ struct ScorecardPopoverContent: View {
             .environmentObject(gameState)
             .frame(width: MacScorecardPopover.width)
             .frame(maxHeight: maxHeight)
-            .overlay(alignment: .topTrailing) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("scorecard.close")
-                .help("Close")
-                .padding(Theme.Space.s2)
+            .background {
+                // Escape: a cancel action with nothing drawn and no focus (no focus ring)
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
             }
-            // one container, so the sheet's identifier stays off the close button
-            .accessibilityElement(children: .contain)
+    }
+}
+
+private struct ScorecardPopoverModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    let gameState: GameState
+    @State private var anchor = AnchorWindow()
+
+    func body(content: Content) -> some View {
+        content
+            .background(AnchorWindowReader(anchor: anchor))
+            .popover(isPresented: Binding(get: { isPresented }, set: { shown in
+                if !shown { MacScorecardPopover.closedAt = Date() }
+                isPresented = shown
+            }), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                ScorecardPopoverContent(gameState: gameState,
+                                        maxHeight: MacScorecardPopover.maxHeight(windowHeight: anchor.height))
+            }
     }
 }
 
@@ -70,10 +119,7 @@ extension View {
     /// The scorecard as a popover from this view, its arrow on it (below it: the toolbar's
     /// score and the score bar are at the window's top).
     func scorecardPopover(isPresented: Binding<Bool>, gameState: GameState) -> some View {
-        popover(isPresented: isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
-            ScorecardPopoverContent(gameState: gameState,
-                                    maxHeight: MacScorecardPopover.maxHeight(windowHeight: MacScorecardPopover.windowHeight))
-        }
+        modifier(ScorecardPopoverModifier(isPresented: isPresented, gameState: gameState))
     }
 }
 #endif

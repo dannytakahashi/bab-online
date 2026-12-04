@@ -16,7 +16,13 @@ struct ScoreBarView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if gameState.hasScorecard { showsScorecard = true } }
+        .onTapGesture {
+            #if os(macOS)
+            // the click that just closed the popover (on its mouse-down) does not reopen it
+            guard MacScorecardPopover.mayOpen() else { return }
+            #endif
+            if gameState.hasScorecard { showsScorecard = true }
+        }
         #if os(macOS)
         // the Mac's content bar (MacScoreBar.enabled off): the toolbar score's popover
         .scorecardPopover(isPresented: $showsScorecard, gameState: gameState)

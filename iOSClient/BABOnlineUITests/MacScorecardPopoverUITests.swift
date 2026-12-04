@@ -3,7 +3,7 @@ import XCTest
 /// The Mac's toolbar score and its scorecard popover (owner 2026-12-04: "when clicking it the
 /// score card comes up, but I have to click esc to close it, it should also be closable by
 /// clicking outside of it"): a click on the score opens the scorecard in a popover, and a click
-/// on the felt, Escape or its close button closes it. The Mac only (iOS keeps its sheet:
+/// on the felt, a second click on the score or Escape closes it (no close button). The Mac only (iOS keeps its sheet:
 /// ScorecardUITests); in the macOS UI plan, in the tart guest.
 final class MacScorecardPopoverUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -68,16 +68,30 @@ final class MacScorecardPopoverUITests: XCTestCase {
         app.terminate()
     }
 
-    func testEscapeAndTheCloseButtonCloseIt() {
+    /// Escape closes it; there is no close button (a transient popover, as the system's own).
+    func testEscapeClosesItAndThereIsNoCloseButton() {
         let app = launch()
         var card = open(app)
+        XCTAssertFalse(any(app, "scorecard.close").exists, "no close button")
         app.typeKey(.escape, modifierFlags: [])
         waitGone(card, "Escape closes the scorecard")
         card = open(app)
-        let close = any(app, "scorecard.close")
-        XCTAssertTrue(close.exists, "the close button")
-        close.tap()
-        waitGone(card, "the close button closes the scorecard")
+        app.typeKey(.escape, modifierFlags: [])
+        waitGone(card, "and again")
+        app.terminate()
+    }
+
+    /// A second click on the score closes it (the click's mouse-down closes the transient
+    /// popover; its mouse-up must not open it again), and a later click opens it again.
+    func testASecondClickOnTheScoreClosesIt() {
+        let app = launch()
+        let card = open(app)
+        let entry = any(app, "scoreBar.scorecard")
+        entry.click()
+        waitGone(card, "a click on the score while it is up closes the scorecard")
+        sleep(1)
+        XCTAssertFalse(any(app, "scorecard.sheet").exists, "and it stays closed")
+        _ = open(app)
         app.terminate()
     }
 
