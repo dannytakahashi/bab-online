@@ -81,7 +81,18 @@ struct VoiceBarButton: View {
             // the Menu's tint (muted red, talking green) is the bar glyph's only, never the item's
             .tint(.primary)
         } label: {
+            #if os(macOS)
+            // a Mac toolbar draws this as a split control and names its click half by the icon:
+            // the mic's words, never the symbol's ("Studio microphone with a slash, filled")
+            Label {
+                Text(label)
+            } icon: {
+                Image(systemName: symbol)
+                    .accessibilityLabel(label)
+            }
+            #else
             Label(label, systemImage: symbol)
+            #endif
         } primaryAction: {
             tapped()
         }

@@ -338,11 +338,17 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5))
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists)
         XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
-        let me = app.buttons["Unmute microphone"]
+        // the panel's own row (on the Mac the toolbar's mic carries the same words)
+        #if os(macOS)
+        let panel: XCUIElement = Fixture.sheet(app, "Voice Chat")
+        #else
+        let panel: XCUIElement = app
+        #endif
+        let me = panel.buttons["Unmute microphone"]
         XCTAssertTrue(me.waitForExistence(timeout: 5), "my row starts muted")
         XCTAssertTrue(any(app, "voice.panel.note").shownText.hasPrefix("Muted"))
         me.tap()
-        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
+        XCTAssertTrue(panel.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         XCTAssertFalse(any(app, "voice.panel.note").exists, "no muted note once unmuted")
         keep("voice-panel-muted")
         app.terminate()

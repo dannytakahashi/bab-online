@@ -132,7 +132,7 @@ final class MacGameLobbyUITests: XCTestCase {
         let app = Fixture.launch("game-lobby-family", extra: ["-uiVoice", "YES"])
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20))
         let size = Fixture.resizeMainWindow(app, to: CGSize(width: 960, height: 640))
-        XCTAssertEqual(size.height, 640, accuracy: 2, "the smallest window: \(size)")
+        XCTAssertLessThanOrEqual(size.height, 695, "the smallest window (640 pt of content and the toolbar): \(size)")
         sleep(1)
         let window = Fixture.mainWindow(app)
         let ready = app.buttons["Ready"]
@@ -167,6 +167,14 @@ final class MacGameLobbyUITests: XCTestCase {
         sheet.buttons["Done"].click()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertEqual(any(app, "lobby.mic").label, "Unmute microphone", "the menu left the mute alone")
+        // the split control's click half carries the mic's words (VoiceOver), and a click there unmutes
+        let toolbar = Fixture.mainWindow(app).toolbars.firstMatch
+        XCTAssertTrue(toolbar.buttons["Unmute microphone"].exists,
+                      "the click half's name: \(toolbar.buttons.allElementsBoundByIndex.map(\.label))")
+        Fixture.clickMic(any(app, "lobby.mic"))
+        let unmuted = Date().addingTimeInterval(3)
+        while any(app, "lobby.mic").label != "Mute microphone" && Date() < unmuted { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertEqual(any(app, "lobby.mic").label, "Mute microphone", "a click on the mic unmutes")
         app.terminate()
     }
 

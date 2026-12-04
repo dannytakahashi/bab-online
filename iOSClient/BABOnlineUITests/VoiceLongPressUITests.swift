@@ -52,13 +52,13 @@ final class VoiceLongPressUITests: XCTestCase {
     /// The game lobby's header mic: the same button, the same rule.
     func testInTheLobbyHeaderALongPressNeverTogglesTheMic() {
         let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"])
-        let mic = app.buttons["Unmute microphone"]
+        let mic = app.buttons["Unmute microphone"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 20), "muted at the start")
         Fixture.holdForVoicePanel(app, mic)
         closePanel(app)
         XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "still muted after the long press")
         XCTAssertFalse(app.buttons["Mute microphone"].exists)
-        app.buttons["Unmute microphone"].tap()
+        Fixture.clickMic(app.buttons["Unmute microphone"].firstMatch)
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         app.terminate()
     }

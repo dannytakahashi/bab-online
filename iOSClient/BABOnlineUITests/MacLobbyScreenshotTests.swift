@@ -42,14 +42,16 @@ final class MacLobbyScreenshotTests: XCTestCase {
         add(a)
     }
 
-    /// The window at `size` ("WxH"): a restored window keeps its own size, so it is dragged.
+    /// The window's frame at `size` ("WxH", at least the smallest frame): a restored window keeps
+    /// its own size, so it is dragged.
     private func fit(_ app: XCUIApplication, _ size: String) {
         let wh = size.split(separator: "x").compactMap { Double($0) }
         guard wh.count == 2 else { return }
         let want = CGSize(width: wh[0], height: wh[1])
         let got = Fixture.resizeMainWindow(app, to: want)
-        XCTAssertEqual(got.width, want.width, accuracy: 2, "the window at \(size): \(got)")
-        XCTAssertEqual(got.height, want.height, accuracy: 2, "the window at \(size): \(got)")
+        // the frame; the content's floor (640) puts the smallest frame at 692 with the toolbar
+        XCTAssertEqual(got.width, want.width, accuracy: 5, "the window at \(size): \(got)")
+        XCTAssertTrue(got.height >= want.height - 5 && got.height <= max(want.height, 692) + 5, "the window at \(size): \(got)")
     }
 
     private func launch(_ fixture: String, _ extra: [String], size: String) -> XCUIApplication {

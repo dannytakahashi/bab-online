@@ -92,8 +92,8 @@ enum Fixture {
         #endif
     }
 
-    /// Drags the main window's bottom-right corner so the window is `size` (the window keeps
-    /// `MacWindow.minSize` as its floor). `-uiWindowSize` sets only a new window's size, and a
+    /// Drags the main window's bottom-right corner so the window's frame is `size` (its content
+    /// keeps `MacWindow.minSize` as its floor, so the smallest frame is 960 x 692 with the toolbar). `-uiWindowSize` sets only a new window's size, and a
     /// window SwiftUI restores keeps its own, so a test that needs the smallest window drags it.
     /// Returns the window's size afterwards (on iOS, where nothing resizes, the window's size).
     @discardableResult
@@ -106,6 +106,13 @@ enum Fixture {
         let target = corner.withOffset(CGVector(dx: size.width - f.width, dy: size.height - f.height))
         corner.press(forDuration: 0.3, thenDragTo: target)
         Thread.sleep(forTimeInterval: 0.8)
+        // a drag lands within a few points: one more from where the corner is now
+        let g = window.frame
+        if abs(g.width - size.width) > 1 || abs(g.height - size.height) > 1 {
+            let again = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+            again.press(forDuration: 0.3, thenDragTo: again.withOffset(CGVector(dx: size.width - g.width, dy: size.height - g.height)))
+            Thread.sleep(forTimeInterval: 0.8)
+        }
         return window.frame.size
         #else
         return f.size
@@ -784,6 +791,18 @@ enum Fixture {
 
     /// Touch and hold my mic for the voice panel: on the felt the hold opens it, in the vertical
     /// bar it opens the mic's menu, whose "Voice panel…" opens it (VoiceBarButton).
+    /// A click on a mic button: on a Mac toolbar's split mic (VoiceBarButton, a pop-up whose
+    /// leading half is the mute toggle and trailing half its menu) the leading half; else a tap.
+    static func clickMic(_ mic: XCUIElement) {
+        #if os(macOS)
+        if mic.elementType == .popUpButton || mic.elementType == .menuButton {
+            mic.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).click()
+            return
+        }
+        #endif
+        mic.tap()
+    }
+
     static func holdForVoicePanel(_ app: XCUIApplication, _ mic: XCUIElement, duration: TimeInterval = 1.0) {
         mic.press(forDuration: duration)
         let item = app.buttons["Voice panel\u{2026}"]
@@ -794,8 +813,11 @@ enum Fixture {
         let menuItem = app.menuItems["Voice panel\u{2026}"].firstMatch
         if menuItem.waitForExistence(timeout: 1.5) { menuItem.click(); return }
         if hasSheet(app, "Voice Chat", within: 0.5) { return }
-        // the split control's menu indicator (its trailing chevron)
-        mic.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        // the split control's menu indicator (its trailing chevron), on the whole control
+        let whole = mic.elementType == .popUpButton ? mic
+            : app.popUpButtons.matching(NSPredicate(format: "identifier IN %@", ["lobby.mic", "voice.bar"])).firstMatch
+        guard whole.exists else { return }
+        whole.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
         if menuItem.waitForExistence(timeout: 1.5) { menuItem.click(); return }
         mic.rightClick()
         if menuItem.waitForExistence(timeout: 1.5) { menuItem.click() }
