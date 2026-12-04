@@ -447,6 +447,11 @@ private struct GameScreen: View {
                 TableVoiceCompany(lobby: nil)
             }
         }
+        #if os(macOS)
+        // the Mac: a popover from the toolbar's mic, not a sheet (VoicePanelPopover+macOS.swift)
+        .voicePanelPopoverHost(isPresented: $showVoicePanel, watching: Set(gameState.watching.spectators.map(\.username)),
+                               forceListenOnly: fixtureSpectatorVoice == "denied")
+        #else
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet(watching: Set(gameState.watching.spectators.map(\.username)),
                             forceListenOnly: fixtureSpectatorVoice == "denied")
@@ -455,6 +460,7 @@ private struct GameScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        #endif
         // a tapped seat avatar opens that player's profile (GameSKScene+SeatTap; iOS 1.2.2): a
         // sheet on iOS, on the Mac a popover at the seat (or the watching pill), which a click on
         // another seat replaces (`layoutOverlays`, `pills`)

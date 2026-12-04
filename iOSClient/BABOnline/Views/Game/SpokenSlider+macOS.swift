@@ -21,6 +21,8 @@ struct SpokenSlider: NSViewRepresentable {
     let identifier: String
     var isEnabled = true
     var tint: Color?
+    /// The slider's size (the voice panel's popover uses `.small`, Control Center's slim slider).
+    var controlSize: NSControl.ControlSize = .regular
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -28,7 +30,7 @@ struct SpokenSlider: NSViewRepresentable {
         let slider = SpokenValueSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound,
                                        target: context.coordinator, action: #selector(Coordinator.changed(_:)))
         slider.isContinuous = true
-        slider.controlSize = .regular
+        slider.controlSize = controlSize
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         update(slider)
@@ -45,6 +47,7 @@ struct SpokenSlider: NSViewRepresentable {
         slider.maxValue = range.upperBound
         if slider.doubleValue != value { slider.doubleValue = value }
         slider.isEnabled = isEnabled
+        if slider.controlSize != controlSize { slider.controlSize = controlSize }
         slider.trackFillColor = tint.map { NSColor($0) }
         slider.spokenValue = spokenValue
         slider.setAccessibilityLabel(label)

@@ -335,7 +335,7 @@ final class FamilyLobbyUITests: XCTestCase {
     /// The voice panel: no "Spectators can talk" switch; my own row starts muted, with its note.
     func testThePanelStartsMutedWithNoSwitch() {
         let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES"])
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5))
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5))
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists)
         XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
         let me = app.buttons["Unmute microphone"]
