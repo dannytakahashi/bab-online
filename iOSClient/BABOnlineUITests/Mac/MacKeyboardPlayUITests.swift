@@ -130,13 +130,12 @@ final class MacKeyboardPlayUITests: XCTestCase {
         // Home: the hand's first card, the 5 of Spades, dimmed (I must follow clubs): Return says why
         press(app, .home)
         let dimmed = field(waitProbe(app, "table.keys") { field($0, "focus") != "-" }, "focus")
-        if dimmed != stop {
-            press(app, .return)
-            let toast = app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS %@", "Must follow suit")).firstMatch
-            XCTAssertTrue(toast.waitForExistence(timeout: 5), "Return on the dimmed \(dimmed) says why")
-            XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "a dimmed card plays nothing")
-            XCTAssertTrue(Fixture.settledState(app).contains("hand=12"), Fixture.probe(app, "table.state"))
-        }
+        XCTAssertEqual(dimmed, "5_spades", "Home: the hand's first card")
+        press(app, .return)
+        let toast = app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS %@", "Must follow suit")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "Return on the dimmed \(dimmed) says why")
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "a dimmed card plays nothing")
+        XCTAssertTrue(Fixture.settledState(app).contains("hand=12"), Fixture.probe(app, "table.state"))
 
         // to the first playable card, then Return plays it (click plays)
         var steps = 0
