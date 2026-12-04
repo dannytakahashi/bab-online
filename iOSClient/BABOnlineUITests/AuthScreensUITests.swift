@@ -266,8 +266,10 @@ final class AuthScreensUITests: XCTestCase {
     /// into the Username field with its change notification and the password into Password's
     /// FIELD EDITOR with `setString:`, which posts nothing) reaches the screen's state: both
     /// fields show it and Sign In turns on. With SwiftUI's own fields the password showed and
-    /// Sign In stayed off (the binding never heard of it). Then Return (Username to Password)
-    /// and typing still go where they did. iOS: AutoFill is UIKit's there (not this path).
+    /// Sign In stayed off (the binding never heard of it). Then typing still reaches the
+    /// binding (Password cleared turns Sign In off, typed again on, before anything is sent),
+    /// and Return in Username signs in with the whole form (audit item 5: Return through
+    /// `returnKey(in:)` / MacAuthKeys). iOS: AutoFill is UIKit's there (not this path).
     func testAutoFillReachesTheSignIn() throws {
         #if os(macOS)
         let app = Fixture.launch("sign-in", extra: ["-uiAutoFill", "ivy-autofill:autofill-test-pass"])
@@ -283,18 +285,24 @@ final class AuthScreensUITests: XCTestCase {
         wait(for: [enabled], timeout: 5)
         XCTAssertEqual((pass.value as? String)?.count, "autofill-test-pass".count, "the password's dots")
         shot("signin-autofilled")
-        // the fields still take typing and Return after a fill: with the filled password the
-        // form can go, so Return in Username signs in (audit 2026-12-04, item 5)
+        // the fields still take typing after a fill, checked BEFORE anything is sent (a sent
+        // request holds Sign In off for 5 s, which would pass an off-check on its own): the
+        // filled password cleared turns Sign In off, typed again turns it back on
+        pass.tap()
+        pass.typeKey("a", modifierFlags: .command)
+        pass.typeText(XCUIKeyboardKey.delete.rawValue)
+        let off = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: signIn)
+        wait(for: [off], timeout: 5)
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("signIn"), "nothing sent yet")
+        pass.typeText("autofill-test-pass")
+        let on = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: signIn)
+        wait(for: [on], timeout: 5)
+        // and Return: with a whole form, Return in Username signs in (audit 2026-12-04, item 5)
         name.tap()
         name.typeKey("a", modifierFlags: .command)
         name.typeText("ivy\n")
         XCTAssertEqual(name.value as? String, "ivy")
         XCTAssertTrue(waitForSent(app, "signIn:ivy"), Fixture.probe(app, "fixture.sent"))
-        pass.tap()
-        pass.typeKey("a", modifierFlags: .command)
-        pass.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 1))
-        let off = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: signIn)
-        wait(for: [off], timeout: 5)
         #else
         throw XCTSkip("macOS only: AppKit's AutoFill write paths (iOS AutoFill is UIKit's)")
         #endif
