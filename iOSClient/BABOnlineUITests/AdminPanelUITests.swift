@@ -91,9 +91,16 @@ final class AdminPanelUITests: XCTestCase {
     /// macOS: hittable is not enough. An outline row laid out below the Admin window's bottom
     /// edge (the merge's confirm field at y 1142 under a window ending at 930, 2026-12-03) is
     /// "hittable", and the tap then lands outside the window and gives the field no focus, so
-    /// the element must also lie inside the window that holds it.
+    /// the element must also lie inside the window that holds it. (Since then the Merge section
+    /// is a stack on the Mac, `AdminForm`, whose rows have their real frames; the check stays
+    /// for the sections that are Lists.)
+    ///
+    /// The loop stops at the first check that finds `e` in view: a `for ... where` (as this was)
+    /// runs the check on every pass even after it holds, `drags` checks of several queries
+    /// each (about 0.9 s on the Mac), some 20 s per reveal for nothing (2026-12-03).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, towardTop: Bool = false, drags: Int = 24) {
-        for _ in 0..<drags where !inView(app, e) {
+        for _ in 0..<drags {
+            if inView(app, e) { return }
             scrollList(app, towardTop: towardTop, toward: e)
         }
     }
