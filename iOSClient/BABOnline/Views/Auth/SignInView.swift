@@ -38,12 +38,12 @@ struct SignInView: View {
                 }
 
                 AuthField(label: "Username", text: $username, contentType: .username, focus: $focus, field: .username,
-                          onReturn: toPassword, onFilled: afterUsernameFill)
+                          onReturn: { returnKey(in: .username) }, onFilled: afterUsernameFill)
                     .submitLabel(.next)
                     .onSubmit(toPassword)
 
                 AuthField(label: "Password", text: $password, secure: true, contentType: .password, focus: $focus, field: .password,
-                          onReturn: submit)
+                          onReturn: { returnKey(in: .password) })
                     .submitLabel(.go)
                     .onSubmit(submit)
 
@@ -54,6 +54,22 @@ struct SignInView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                #if os(macOS)
+                // the system's buttons (audit 2026-12-04, item 5): Sign In the blue default
+                // button (Return), Create Account a link beside "New user?", as a Mac sign-in
+                MacAuthDefaultButton(title: "Sign In", isLoading: isLoading, action: submit)
+                    .disabled(!canSignIn)
+
+                HStack(spacing: 4) {
+                    Text("New user?")
+                        .foregroundStyle(.secondary)
+                    Button("Create Account") { appState.screen = .register }
+                        .buttonStyle(.link)
+                        // a button to VoiceOver and the UI tests (`app.buttons`), as before
+                        .accessibilityAddTraits(.isButton)
+                }
+                .padding(.top, Theme.Space.s1)
+                #else
                 Button(action: signIn) {
                     HStack(spacing: Theme.Space.s2) {
                         if isLoading {
@@ -71,6 +87,7 @@ struct SignInView: View {
 
                 Button("Create Account") { appState.screen = .register }
                     .buttonStyle(AuthButtonStyle(kind: .secondary))
+                #endif
             }
         }
         .onAppear {
@@ -79,6 +96,12 @@ struct SignInView: View {
                 username = authState.username
             }
             authState.error = nil
+            #if os(macOS)
+            // the cursor where the typing starts: Password under a remembered username, else
+            // Username (next turn: a FocusState set before the fields are up is dropped)
+            let first = MacAuthKeys.firstFocus(username: username, usernameField: Field.username, passwordField: .password)
+            DispatchQueue.main.async { if focus == nil { focus = first } }
+            #endif
         }
         .onChange(of: authState.error) { _, error in
             // the trimmed password was refused and the typed one had a space at an edge: an
@@ -94,8 +117,21 @@ struct SignInView: View {
     /// Return / Next in Username.
     private func toPassword() { focus = .password }
 
-    /// Return / Go in Password.
+    /// Return / Go in Password; the Mac's Sign In button.
     private func submit() { if canSignIn { signIn() } }
+
+    /// macOS: Return in a field (`MacAuthTextField.onReturn`): signs in from either field when
+    /// the form can go, else Username moves on to Password (MacAuthKeys). iOS: the keyboard's
+    /// Next / Go run `onSubmit` (toPassword / submit); AuthField ignores `onReturn` there.
+    private func returnKey(in field: Field) {
+        #if os(macOS)
+        switch MacAuthKeys.onReturn(in: field, order: [Field.username, .password], canSubmit: canSignIn) {
+        case .submit: signIn()
+        case .focus(let next): focus = next
+        case .stay: break
+        }
+        #endif
+    }
 
     /// macOS: AutoFill wrote the username alone (its group worked out from Username's field
     /// editor holds no password: MacAuthTextField): on to an empty Password, where AutoFill's

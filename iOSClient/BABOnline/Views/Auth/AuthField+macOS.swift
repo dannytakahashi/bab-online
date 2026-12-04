@@ -31,7 +31,8 @@ import SwiftUI
 /// any change to the field editor's text while this field is being edited, `setString:`
 /// included (the field editor's NSTextStorage `didProcessEditingNotification`, observed from
 /// becoming first responder to the end of editing), plus once more when editing ends. Return
-/// runs `onReturn` (SwiftUI's `onSubmit` never reaches an AppKit view), the screen's focus
+/// runs `onReturn` (SwiftUI's `onSubmit` never reaches an AppKit view), Esc `onEscape` when
+/// given (the register's way back), the screen's focus
 /// moves it to this field (a rising `focused`), and becoming first responder reports `onFocus`.
 /// VoiceOver and the UI tests name it by `label` (its accessibility label and identifier).
 ///
@@ -65,6 +66,8 @@ struct MacAuthTextField: NSViewRepresentable {
     var onReturn: (() -> Void)?
     /// The field editor's text was replaced whole with no typing (AutoFill's `setString:`).
     var onFilled: (() -> Void)?
+    /// Esc in the field (`cancelOperation:`); nil leaves Esc to the field editor.
+    var onEscape: (() -> Void)?
 
     /// The width with no width proposed (the card always proposes its own).
     static let idealWidth: CGFloat = 240
@@ -334,6 +337,10 @@ struct MacAuthTextField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if selector == #selector(NSResponder.cancelOperation(_:)), let onEscape = parent.onEscape {
+                onEscape()
+                return true
+            }
             guard selector == #selector(NSResponder.insertNewline(_:)), let onReturn = parent.onReturn else { return false }
             if let field = control as? NSTextField { push(Self.currentText(of: field)) }
             onReturn()

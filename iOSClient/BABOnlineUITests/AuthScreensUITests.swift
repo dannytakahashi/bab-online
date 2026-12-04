@@ -6,8 +6,8 @@ import XCTest
 final class AuthScreensUITests: XCTestCase {
     override func setUpWithError() throws {
         // testLargestTextSize runs on the Mac too: its size argument changes nothing there (no
-        // Dynamic Type), and what it checks (every field and button reachable, 44 pt buttons)
-        // holds at any size
+        // Dynamic Type), and what it checks (every field and button reachable; 44 pt buttons on
+        // iOS) holds at any size
         try MacUIGuard.require()
     }
 
@@ -67,12 +67,27 @@ final class AuthScreensUITests: XCTestCase {
         let signIn = button(app, "Sign In")
         XCTAssertTrue(signIn.exists)
         XCTAssertFalse(signIn.isEnabled, "no password yet")
+        #if os(macOS)
+        // the system's push button (Sign In at the extra large size); 44 pt is iOS's target
+        XCTAssertGreaterThanOrEqual(signIn.frame.height, 24)
+        // a remembered username puts the cursor in Password (audit 2026-12-04, item 5)
+        XCTAssertTrue((pass.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "the cursor starts in Password")
+        #else
         XCTAssertGreaterThanOrEqual(signIn.frame.height, 44)
+        #endif
         XCTAssertFalse(Fixture.words(app, "Connecting to server...").exists)
         shot("signin")
         pass.tap()
         pass.typeText("12345678")
         XCTAssertTrue(signIn.isEnabled)
+        #if os(macOS)
+        // the Mac: Return in Username with a whole form signs in (the default button's), and
+        // the cursor stays (macReturnSignsInFromEitherField covers the rest)
+        name.tap()
+        name.typeText("\n")
+        XCTAssertTrue(waitForSent(app, "signIn:ivy"), Fixture.probe(app, "fixture.sent"))
+        XCTAssertTrue((name.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "the cursor stays in Username")
+        #else
         // the keyboard's return goes from Username to Password
         name.tap()
         // a simulator with a hardware keyboard connected (an iPad's, often) shows no
@@ -82,6 +97,7 @@ final class AuthScreensUITests: XCTestCase {
         let nextKey = app.keyboards.buttons.matching(Fixture.predicate("label ==[c] %@", "next")).firstMatch
         if nextKey.waitForExistence(timeout: 2) && nextKey.isHittable { nextKey.tap() } else { name.typeText("\n") }
         XCTAssertTrue((pass.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "Next moves to Password")
+        #endif
 
         // iOS AutoFill: leaving a filled password field asks "Save Password?" over the next
         // screen, and a new-password field's "Use Strong Password?" sheet covers the bottom of
@@ -122,6 +138,93 @@ final class AuthScreensUITests: XCTestCase {
         dismissAutoFill(app, wait: 2)  // the strong-password suggestion comes up after the focus
         reg.typeText("short")
         XCTAssertTrue(element(app, "register.passwordRule").waitForExistence(timeout: 3))
+    }
+
+    /// "fixture.sent" (the fixture's record of what the app sent) comes to hold `entry`.
+    private func waitForSent(_ app: XCUIApplication, _ entry: String, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if Fixture.probe(app, "fixture.sent").split(separator: "|").contains(Substring(entry)) { return true }
+            usleep(200_000)
+        } while Date() < deadline
+        return false
+    }
+
+    private func hasFocus(_ e: XCUIElement) -> Bool { (e.value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
+
+    /// The Mac's sign-in keys (Mac native-design audit 2026-12-04, item 5: "Return should sign in
+    /// from either field, with Sign In as the blue default button ... Put the cursor in the
+    /// password field when the username is already filled in"): the cursor starts in Password
+    /// under the remembered "ivy", typing goes there, Return signs in (fixture.sent
+    /// `signIn:ivy`); then Username's Return with an empty password moves on to Password
+    /// (Sign In disabled takes no key), and with a whole form signs in from Username. iOS: the
+    /// keyboard's Next / Go (testSignInAndRegister).
+    func testMacReturnSignsInFromEitherField() throws {
+        #if os(macOS)
+        let app = Fixture.launch("sign-in", extra: ["-uiPhrase", "13"])
+        XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 20))
+        let name = app.textFields["Username"], pass = app.secureTextFields["Password"]
+        XCTAssertTrue(name.exists)
+        XCTAssertEqual(name.value as? String, "ivy")
+        XCTAssertTrue(hasFocus(pass), "the cursor starts in Password under a remembered username")
+        // typed with no click: the keys go where the cursor is
+        app.typeText("12345678")
+        XCTAssertEqual((pass.value as? String)?.count, 8, "the typing went into Password")
+        XCTAssertTrue(button(app, "Sign In").isEnabled)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(waitForSent(app, "signIn:ivy"), Fixture.probe(app, "fixture.sent"))
+        app.terminate()
+
+        // Username's Return: an empty password moves on, a whole form signs in from there
+        let again = Fixture.launch("sign-in", extra: ["-uiPhrase", "13"])
+        XCTAssertTrue(element(again, "screen.signIn").waitForExistence(timeout: 20))
+        let name2 = again.textFields["Username"], pass2 = again.secureTextFields["Password"]
+        name2.tap()
+        name2.typeKey("a", modifierFlags: .command)
+        name2.typeText("kim")
+        again.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(hasFocus(pass2), "Return moved on to the empty Password")
+        XCTAssertFalse(Fixture.probe(again, "fixture.sent").contains("signIn"), "nothing sent without a password")
+        pass2.typeText("12345678")
+        name2.tap()
+        again.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(waitForSent(again, "signIn:kim"), Fixture.probe(again, "fixture.sent"))
+        XCTAssertTrue(hasFocus(name2), "the cursor stays in Username")
+        #else
+        throw XCTSkip("macOS only: the iOS keyboard's Next / Go are testSignInAndRegister's")
+        #endif
+    }
+
+    /// The Mac's register keys: the cursor starts in Username, Return moves on through the
+    /// fields while the form cannot go and registers from any of them once it can (fixture.sent
+    /// `signUp:<name>`), and Esc in a field goes back to the sign-in (the field's own Esc and
+    /// Back to Sign In's cancel action; Esc with no field: MacSignInKeysTests).
+    func testMacRegisterReturnAndEsc() throws {
+        #if os(macOS)
+        let app = Fixture.launch("register")
+        XCTAssertTrue(element(app, "screen.register").waitForExistence(timeout: 20))
+        let name = app.textFields["Username"], pass = app.secureTextFields["Password"],
+            confirm = app.secureTextFields["Confirm Password"]
+        XCTAssertTrue(hasFocus(name), "the cursor starts in Username")
+        app.typeText("newbie")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(hasFocus(pass), "on to Password")
+        dismissAutoFill(app, wait: 2)  // a strong-password suggestion, if the system offers one
+        pass.typeText("longpassword")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(hasFocus(confirm), "on to Confirm Password")
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("signUp"), "nothing sent while the form cannot go")
+        confirm.typeText("longpassword")
+        XCTAssertTrue(button(app, "Register").isEnabled)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(waitForSent(app, "signUp:newbie"), Fixture.probe(app, "fixture.sent"))
+        // Esc in a field: back to the sign-in
+        name.tap()
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 5), "Esc went back")
+        #else
+        throw XCTSkip("macOS only: no Esc or Return keys on the iOS register")
+        #endif
     }
 
     /// The plaque is inside the window and above the form, and takes a third of a short height at most.
@@ -180,12 +283,14 @@ final class AuthScreensUITests: XCTestCase {
         wait(for: [enabled], timeout: 5)
         XCTAssertEqual((pass.value as? String)?.count, "autofill-test-pass".count, "the password's dots")
         shot("signin-autofilled")
-        // the fields still take typing and Return after a fill
+        // the fields still take typing and Return after a fill: with the filled password the
+        // form can go, so Return in Username signs in (audit 2026-12-04, item 5)
         name.tap()
         name.typeKey("a", modifierFlags: .command)
         name.typeText("ivy\n")
         XCTAssertEqual(name.value as? String, "ivy")
-        XCTAssertTrue((pass.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "Return moves to Password")
+        XCTAssertTrue(waitForSent(app, "signIn:ivy"), Fixture.probe(app, "fixture.sent"))
+        pass.tap()
         pass.typeKey("a", modifierFlags: .command)
         pass.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 1))
         let off = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: signIn)
@@ -227,7 +332,10 @@ final class AuthScreensUITests: XCTestCase {
                 let b = button(app, label)
                 reveal(app, b)
                 XCTAssertTrue(b.isHittable, "\(fixture): \(label)")
+                #if !os(macOS)
+                // iOS's 44 pt target; the Mac's are the system's push button and links
                 XCTAssertGreaterThanOrEqual(b.frame.height, 44)
+                #endif
             }
             app.terminate()
         }

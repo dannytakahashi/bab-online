@@ -532,6 +532,12 @@ enum UIFixture {
         case SocketEvents.Client.setSpectatorsCanTalk:
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
+        #if os(macOS)
+        case SocketEvents.Client.signIn, SocketEvents.Client.signUp:
+            // the Mac's Return and default buttons (AuthKeys+macOS): which request went, and
+            // for whom (never the password)
+            message = "\(event):\(data["username"] as? String ?? "-")"
+        #endif
         default:
             return
         }

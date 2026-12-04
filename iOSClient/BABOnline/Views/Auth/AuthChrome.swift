@@ -423,6 +423,9 @@ struct AuthField<Focus: Hashable>: View {
     /// macOS: AutoFill replaced the field's text with no typing (MacAuthTextField's `onFilled`;
     /// the sign-in moves on to an empty Password). iOS ignores it.
     var onFilled: (() -> Void)?
+    /// macOS: Esc in the field (the register goes back to the sign-in; the field editor would
+    /// otherwise take Esc for completion). iOS ignores it.
+    var onEscape: (() -> Void)?
 
     private var isFocused: Bool { focus.wrappedValue == field }
 
@@ -440,7 +443,7 @@ struct AuthField<Focus: Hashable>: View {
             // focus on it (Return moves on, as the iOS keyboard's Next)
             MacAuthTextField(label: label, text: $text, secure: secure, contentType: contentType,
                              focused: isFocused, onFocus: { focus.wrappedValue = field }, onReturn: onReturn,
-                             onFilled: onFilled)
+                             onFilled: onFilled, onEscape: onEscape)
                 .focused(focus, equals: field)
                 // SwiftUI sets a hosted control's size from the environment (regular otherwise)
                 .controlSize(.extraLarge)
