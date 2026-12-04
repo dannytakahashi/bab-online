@@ -443,8 +443,13 @@ final class StatsUITests: XCTestCase {
         XCTAssertFalse(element(app, "records.botsNote").exists, "the note is for an empty page")
         keepScreenshot(app, "stats-scope-bots-records")
         // the solo-games title appears only where the reply has it (Bots), rendered like any other
-        XCTAssertEqual(element(app, "records.superlative.botFriends").shownText,
-                       "Some of my best friends are bots, ora, 4 solo games")
+        #if os(macOS)
+        // the Mac's grouped Table: each period's row has its own id, scrolled into view
+        let botFriends = revealRecord(app, "records.allTime.superlative.botFriends")
+        #else
+        let botFriends = element(app, "records.superlative.botFriends")
+        #endif
+        XCTAssertEqual(botFriends.shownText, "Some of my best friends are bots, ora, 4 solo games")
 
         segments(scope)["All games"].tap()
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")
