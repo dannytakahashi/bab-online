@@ -183,61 +183,30 @@ final class MacKeyboardPlayUITests: XCTestCase {
 
     // MARK: - The menus' keys
 
-    /// Cmd-/ asks a bot (the fixture answers /help as the server does); Cmd-L shows the game log:
-    /// from the inspector closed it opens on Log, from the inspector open on Chat it switches to
-    /// Log (the old Cmd-L hid it), and on Log it hides it; Opt-Cmd-I shows and hides the
-    /// inspector, all with the keys alone. A fixture launch starts the segment on Chat
-    /// (`UIFixture.resetMacInspectors`), so a remembered Log never decides the result.
+    /// Cmd-/ asks a bot (the fixture answers /help as the server does); Cmd-L shows and hides the
+    /// one chat and log stream (the inspector), as Opt-Cmd-I does, all with the keys alone.
     func testAskAndTheLogByTheirShortcuts() {
-        var app = launch("bidding-mid", ["-uiAssist", "YES"])
+        let app = launch("bidding-mid", ["-uiAssist", "YES"])
         press(app, "/", .command)
         let sent = waitProbe(app, "fixture.sent") { $0.contains("/help") }
         XCTAssertTrue(sent.contains("/help"), "Cmd-/ asks a bot for advice: \(sent)")
 
-        // from the inspector closed (the table remembers it across launches) on Chat
-        var inspector = app.descendants(matching: .any)["inspector"].firstMatch
+        // from the inspector closed (the table remembers it across launches)
+        let inspector = app.descendants(matching: .any)["inspector"].firstMatch
         if inspector.exists {
             press(app, "i", [.option, .command])
             XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Opt-Cmd-I hides the inspector")
         }
         press(app, "l", .command)
         XCTAssertTrue(inspector.waitForExistence(timeout: 3), "Cmd-L shows the game log")
-        XCTAssertTrue(picked(inspector, "Log"), "on its Log segment, from Chat")
         attach(app, "kb-log")
         press(app, "l", .command)
         XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Cmd-L again hides it")
-        app.terminate()
-
-        // a new launch: the segment is back on Chat; the inspector open on Chat, Cmd-L picks Log
-        app = launch("bidding-mid")
-        inspector = app.descendants(matching: .any)["inspector"].firstMatch
-        if !inspector.exists {
-            press(app, "i", [.option, .command])
-            XCTAssertTrue(inspector.waitForExistence(timeout: 3), "Opt-Cmd-I shows the inspector")
-        }
-        XCTAssertTrue(picked(inspector, "Chat"), "a fixture launch starts on Chat")
-        press(app, "l", .command)
-        XCTAssertTrue(picked(inspector, "Log"), "Cmd-L switches the open inspector to Log")
-        XCTAssertTrue(inspector.exists, "and keeps it open")
-        press(app, "l", .command)
-        XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Cmd-L on Log hides it")
         press(app, "i", [.option, .command])
         XCTAssertTrue(inspector.waitForExistence(timeout: 3), "Opt-Cmd-I shows the inspector")
         press(app, "i", [.option, .command])
         XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Opt-Cmd-I hides it again")
         app.terminate()
-    }
-
-    /// The inspector's segment whose title starts with `title` ("Chat" may read "Chat (1)") is
-    /// the picked one (polled up to 3 s).
-    private func picked(_ inspector: XCUIElement, _ title: String) -> Bool {
-        let segment = inspector.radioButtons.matching(NSPredicate(format: "title BEGINSWITH %@ OR label BEGINSWITH %@", title, title)).firstMatch
-        let deadline = Date().addingTimeInterval(3)
-        repeat {
-            if segment.exists && segment.isPickedSegment { return true }
-            Thread.sleep(forTimeInterval: 0.2)
-        } while Date() < deadline
-        return false
     }
 
     // MARK: - Leaving

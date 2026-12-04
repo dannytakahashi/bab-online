@@ -8,7 +8,7 @@ import SwiftUI
 /// The main room keeps its own inspector (MainRoomView, `macMainRoomInspectorClosed`): the room-wide
 /// chat is the one some players hide as noise, while a lobby's chat is how a table gets together, so
 /// hiding the main room's never hides a lobby's. The two lobbies share one choice: both are a
-/// waiting room's chat. The table keeps its own (`macInspectorClosed`, Chat | Log).
+/// waiting room's chat. The table keeps its own (`macInspectorClosed`, the game log).
 enum MacChatInspectorPlace: CaseIterable {
     case lobby, tournament
 

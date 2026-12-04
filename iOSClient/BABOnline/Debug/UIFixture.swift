@@ -45,9 +45,6 @@ enum UIFixture {
         #if os(macOS)
         guard active else { return }
         for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
-        // the table inspector's segment starts on Chat (its default), so a run that left it on Log
-        // never decides what the next launch's Cmd-L or Opt-Cmd-I shows (review 2026-12-04)
-        defaults.removeObject(forKey: GameInspector.segmentDefaultsKey)
         #endif
     }
 
@@ -134,6 +131,7 @@ enum UIFixture {
         if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
         // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
         seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
+        if appState.screen == .game { seedTableChatWhileClosed(store) }
         #endif
     }
 
