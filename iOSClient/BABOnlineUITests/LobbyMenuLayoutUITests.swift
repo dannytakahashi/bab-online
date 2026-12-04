@@ -857,9 +857,21 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             // leading, then trailing, each in order
             let x = controls.map { $0.0.frame.midX }
             XCTAssertEqual(x, x.sorted(), "left to right: \(controls.map(\.1)) at \(x)")
+            // New Game and the trophy on the window's left half, the rest on its right (without the
+            // title's gap the trailing group slid left beside New Game)
+            let mid = Fixture.mainWindow(app).frame.midX
+            for (e, name) in controls {
+                let leading = e == newGame || e == cup
+                XCTAssertEqual(e.frame.midX < mid, leading, "\(name) on the \(leading ? "left" : "right") half: \(e.frame) vs \(mid)")
+            }
             XCTAssertGreaterThan(newGame.frame.width, 80, "New Game shows its word: \(newGame.frame)")
             XCTAssertEqual(cup.shownText, "Leaderboard", "the trophy shows its word")
             XCTAssertEqual(online.shownText, "7 online")
+            // no "BAB Online" title in the toolbar after the two controls; the window keeps it
+            XCTAssertEqual(Fixture.mainWindow(app).title, "BAB Online", "the window's title, for the Window menu")
+            let titles = Fixture.mainWindow(app).staticTexts.matching(Fixture.predicate("label == %@ OR value == %@", "BAB Online", "BAB Online"))
+            let shownTitles = titles.allElementsBoundByIndex.filter { $0.exists && Fixture.inWindowToolbar(app, $0) }
+            XCTAssertTrue(shownTitles.isEmpty, "no title text in the main room's toolbar: \(shownTitles.map(\.frame))")
             XCTAssertEqual(gear.label, "Account settings", "the gear keeps the label every test reads")
             // one of each, none in the content
             let types = [XCUIElement.ElementType.menuButton, .popUpButton, .button].map(\.rawValue)

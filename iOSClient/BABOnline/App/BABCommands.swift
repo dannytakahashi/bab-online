@@ -138,6 +138,7 @@ struct MacAppCommands: ViewModifier {
                                                      tournamentName: tournamentState.name,
                                                      inTournament: gameState.tournamentId != nil))
             .navigationSubtitle(MacWindowSubtitle.text(screen: appState.screen, hand: gameState.currentHand, trump: gameState.trump))
+            .toolbar(removing: MacWindowSubtitle.showsTitle(screen: appState.screen) ? nil : .title)
     }
 }
 
