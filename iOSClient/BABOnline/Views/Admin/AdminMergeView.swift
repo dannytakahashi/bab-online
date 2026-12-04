@@ -42,8 +42,10 @@ struct AdminMergeView: View {
             }
             if let plan = admin.plan { planSections(plan) }
             if let result = admin.mergeResult {
-                Section("Merged") {
+                Section {
                     ForEach(AdminCopy.mergedLines(result), id: \.self) { AdminBullet(text: $0) }
+                } header: {
+                    Text("Merged").accessibilityAddTraits(.isHeader)
                 }
                 .listRowBackground(Theme.surface)
                 .accessibilityIdentifier("admin.merge.result")
@@ -81,6 +83,7 @@ struct AdminMergeView: View {
             }
         } header: {
             Text("Look-alike names (most games first)").textCase(nil)
+                .accessibilityAddTraits(.isHeader)
         }
         .listRowBackground(Theme.surface)
     }
@@ -98,6 +101,7 @@ struct AdminMergeView: View {
                 }
             } header: {
                 Text(AdminCopy.planHeading(plan)).textCase(nil)
+                    .accessibilityAddTraits(.isHeader)
             }
             .listRowBackground(Theme.surface)
             .accessibilityIdentifier("admin.merge.errors")
@@ -106,23 +110,28 @@ struct AdminMergeView: View {
                 ForEach(plan.accounts) { account($0) }
             } header: {
                 Text(AdminCopy.planHeading(plan)).textCase(nil)
+                    .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("admin.merge.planHeading")
             }
             .listRowBackground(Theme.surface)
 
             if !plan.statChanges.isEmpty {
-                Section("Stats that change") {
+                Section {
                     ForEach(plan.statChanges) { Text(AdminCopy.statChange($0)).font(.subheadline).foregroundStyle(Theme.textPrimary) }
+                } header: {
+                    Text("Stats that change").accessibilityAddTraits(.isHeader)
                 }
                 .listRowBackground(Theme.surface)
             }
             if !plan.botStatChanges.isEmpty {
-                Section("Bot-game stats that change") {
+                Section {
                     // its own row ids: a stat's key alone ("gamesPlayed") is also a row of the
                     // section above, and the Mac's List reused those rows here (it showed
                     // "gamesPlayed: 30 → 35" for the bot games' 2 → 3, seen 2026-12-02 in the tart
                     // guest). The same rows on iOS, where they were already right.
                     ForEach(plan.botStatChanges, id: \.botGamesRowID) { Text(AdminCopy.statChange($0)).font(.subheadline).foregroundStyle(Theme.textPrimary) }
+                } header: {
+                    Text("Bot-game stats that change").accessibilityAddTraits(.isHeader)
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -151,13 +160,15 @@ struct AdminMergeView: View {
             .listRowBackground(Theme.surface)
 
             if !plan.warnings.isEmpty {
-                Section("Warnings") {
+                Section {
                     ForEach(plan.warnings, id: \.self) { text in
                         Text(text)
                             .font(.subheadline)
                             .foregroundStyle(Theme.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                } header: {
+                    Text("Warnings").accessibilityAddTraits(.isHeader)
                 }
                 .listRowBackground(Theme.surface)
             }
