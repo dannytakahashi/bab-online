@@ -12,7 +12,12 @@ struct RegisterView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var isLoading = false
+    #if os(macOS)
+    /// The screen's focus (AuthField's macOS note: never a FocusState there).
+    @State private var focus: Field?
+    #else
     @FocusState private var focus: Field?
+    #endif
 
     private enum Field { case username, password, confirm }
 
@@ -120,7 +125,7 @@ struct RegisterView: View {
         .onAppear {
             authState.error = nil
             #if os(macOS)
-            // the cursor in Username (next turn: a FocusState set before the fields are up is dropped)
+            // the cursor in Username (next turn: once the fields are up and in the window)
             DispatchQueue.main.async { focus = .username }
             #endif
         }

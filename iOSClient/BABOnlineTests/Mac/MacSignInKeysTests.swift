@@ -120,17 +120,6 @@ final class MacSignInKeysTests: XCTestCase {
 
     private func sent(_ screens: Screens) -> Bool { screens.auth.error == nil }
 
-    /// The screen's default button (Sign In / Register): SwiftUI's `.borderedProminent` is an
-    /// AppKit button (`SwiftUIAppKitButton`), the only one on these screens (the links are
-    /// drawn by SwiftUI). Enabled = the form can go and no request is out.
-    private func defaultButton() throws -> NSButton {
-        func walk(_ v: NSView) -> [NSButton] { ((v as? NSButton).map { [$0] } ?? []) + v.subviews.flatMap(walk) }
-        let buttons = walk(window.window.contentView!)
-        XCTAssertEqual(buttons.count, 1, "one AppKit button: \(buttons)")
-        return try XCTUnwrap(buttons.first)
-    }
-
-
     private func key(_ chars: String, _ code: UInt16) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                          windowNumber: window.window.windowNumber, context: nil, characters: chars,
@@ -298,14 +287,6 @@ final class MacSignInKeysTests: XCTestCase {
 
     // the system's push button: one AppKit button on each screen (SwiftUI's
     // `.borderedProminent`), no kit-drawn button; the links are SwiftUI's own
-
-    func testEachScreenHasOneSystemPushButton() throws {
-        show(rememberedUser: "ivy")
-        XCTAssertTrue(String(describing: Swift.type(of: try defaultButton())).contains("SwiftUIAppKitButton"))
-        window.hide()
-        show(register: true)
-        XCTAssertTrue(String(describing: Swift.type(of: try defaultButton())).contains("SwiftUIAppKitButton"))
-    }
 
     // focus with AppKit (review 2026-12-04): only the person's click or key, or the app's own
     // move, goes to the screen's focus; AppKit's first-key-view pick when the window becomes

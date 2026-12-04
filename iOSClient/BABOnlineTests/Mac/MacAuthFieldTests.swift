@@ -40,7 +40,7 @@ final class MacAuthFieldTests: XCTestCase {
     private struct Form: View {
         @ObservedObject var model: Model
         var register = false
-        @FocusState private var focus: Field?
+        @State private var focus: Field?  // as the Mac sign-in (AuthField: never a FocusState on the Mac)
 
         var body: some View {
             VStack(spacing: 12) {

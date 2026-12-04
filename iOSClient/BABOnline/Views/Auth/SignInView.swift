@@ -17,7 +17,12 @@ struct SignInView: View {
     @State private var attempt = 0
     /// One phrase per screen, as the web picks one when its screen is made.
     @State private var phrase = SplashPhrases.random()
+    #if os(macOS)
+    /// The screen's focus (AuthField's macOS note: never a FocusState there).
+    @State private var focus: Field?
+    #else
     @FocusState private var focus: Field?
+    #endif
 
     private enum Field { case username, password }
 

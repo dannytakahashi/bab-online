@@ -415,7 +415,15 @@ struct AuthField<Focus: Hashable>: View {
     @Binding var text: String
     var secure = false
     let contentType: PlatformTextContentType
+    #if os(macOS)
+    /// The screen's focus, kept by the screen and the field alone (`MacAuthTextField`: its
+    /// `focused` and `onFocus`). Not a FocusState: SwiftUI's `.focused` follows AppKit's first
+    /// responder, so AppKit's own pick (the first key view when the window becomes key) became
+    /// the screen's focus (unit test 2026-12-04: Username picked, the sign-in's Password lost).
+    let focus: Binding<Focus?>
+    #else
     let focus: FocusState<Focus?>.Binding
+    #endif
     let field: Focus
     /// macOS: Return in the field (SwiftUI's `onSubmit` never reaches an AppKit field). iOS
     /// ignores it: there the caller's `onSubmit` runs, as before.
@@ -439,12 +447,12 @@ struct AuthField<Focus: Hashable>: View {
             // the system field alone: its bezel and focus ring are the only box and ring (owner
             // 2026-12-03: the kit's fill and edge round it read as "a field within a field"); an
             // AppKit field, so AutoFill's text reaches the binding (MacAuthTextField). It names
-            // itself (accessibility label and identifier `label`); `.focused` keeps the screen's
-            // focus on it (Return moves on, as the iOS keyboard's Next)
+            // itself (accessibility label and identifier `label`); the screen's focus moves the
+            // cursor (`focused`) and the person's click or key reports back (`onFocus`); no
+            // `.focused`, which would let AppKit's own first-responder pick rewrite it
             MacAuthTextField(label: label, text: $text, secure: secure, contentType: contentType,
                              focused: isFocused, onFocus: { focus.wrappedValue = field }, onReturn: onReturn,
                              onFilled: onFilled, onEscape: onEscape)
-                .focused(focus, equals: field)
                 // SwiftUI sets a hosted control's size from the environment (regular otherwise)
                 .controlSize(.extraLarge)
             #else
