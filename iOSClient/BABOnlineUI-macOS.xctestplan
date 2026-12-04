@@ -43,6 +43,7 @@
         "LobbyMenuLayoutUITests",
         "LobbyParityUITests",
         "LobbyRemoveBotTests",
+        "MacScorecardPopoverUITests",
         "PlayersSearchUITests",
         "ProfileUITests",
         "RotatePartnersUITests",
