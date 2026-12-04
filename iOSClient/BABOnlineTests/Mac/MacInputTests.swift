@@ -3,6 +3,7 @@ import XCTest
 import AppKit
 import Combine
 import SpriteKit
+import SwiftUI
 @testable import BAB_Online
 
 /// The Mac table's mouse and keys (plan §2.14, §2.15 / §3.5; SpriteKit/GameSKScene+Mouse.swift,
@@ -505,6 +506,120 @@ final class MacInputTests: XCTestCase {
             XCTAssertEqual(asked, owner == .nowhere ? 1 : 0, "only from nowhere does the table take the first responder")
             tearDown()
         }
+    }
+
+    /// Keyboard-only play (2026-12-04, found in the VM: a table opens with the window itself as
+    /// the first responder, so with no click on the felt the arrows went nowhere): TableKeyboard
+    /// hands a hand key to the scene while no control has the keys, and gives the SKView the keys.
+    func testTheHandsKeysReachTheTableFromNowhere() throws {
+        let (h, scene) = try table(policy: .clickPlays)
+        let keys = TableKeyboard.shared
+        keys.attach(scene: scene, voiceOn: false) { _ in }
+        keys.keysFreeOverride = { _ in true }
+        defer {
+            keys.detach(scene: scene)
+            keys.keysFreeOverride = nil
+        }
+        let hand = try XCTUnwrap(TableRenderModel(h.store.state).hand)
+        let firstPlayable = try XCTUnwrap(hand.cards.first { hand.legalIds.contains($0.id) })
+        window.window.makeFirstResponder(nil)
+        XCTAssertTrue(window.window.firstResponder === window.window, "the window has the keys, as at a table's launch")
+
+        // Return with nothing focused is not the hand's: it goes on
+        XCTAssertNotNil(keys.handle(try key(GameSKScene.KeyCode.returnKey)))
+        // a Command arrow is the menus'
+        XCTAssertNotNil(keys.handle(try key(GameSKScene.KeyCode.right, modifiers: .command)))
+        XCTAssertNil(scene.handNode.keyboard.focusedId)
+        // a text field (or any control) with the keys keeps them
+        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 50, height: 20))
+        window.window.contentView?.addSubview(field)
+        window.window.makeFirstResponder(field)
+        XCTAssertNotNil(keys.handle(try key(GameSKScene.KeyCode.right)))
+        XCTAssertNil(scene.handNode.keyboard.focusedId, "the field kept the arrow")
+        field.removeFromSuperview()
+        window.window.makeFirstResponder(nil)
+
+        // the first arrow from nowhere: the hand's stop, and the table has the keys
+        XCTAssertNil(keys.handle(try key(GameSKScene.KeyCode.right)), "the hand used it")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, firstPlayable.id)
+        XCTAssertTrue(scene.handNode.keyboard.showsRing)
+        XCTAssertTrue(window.window.firstResponder === skView, "the SKView has the keys now")
+        // from here the scene's own keyDown has them: the monitor routes nothing more
+        XCTAssertNil(keys.routeHandKey(try key(GameSKScene.KeyCode.right)))
+
+        // the keys left for the window again (a click on the toolbar): Return still plays the focused card
+        window.window.makeFirstResponder(nil)
+        XCTAssertNil(keys.handle(try key(GameSKScene.KeyCode.returnKey)))
+        XCTAssertTrue(played(firstPlayable, in: scene), "Return plays the focused card")
+        XCTAssertEqual(h.emitter.sent.last, .play(firstPlayable, 1))
+    }
+
+    /// Review 2026-12-04: on my bid turn with a card still focused (arrowed through the hand
+    /// earlier) and the keys back with the window (a removed inspector's field), Return went to
+    /// the card (a dimmed card's refusal, no bid) although a bid was highlighted. TableKeys'
+    /// order wins: Return submits the highlighted bid; with none highlighted it is the card's.
+    func testReturnSubmitsAHighlightedBidEvenWithACardFocused() throws {
+        let (_, scene) = try table("bidding-mid", policy: .clickPlays)
+        let keys = TableKeyboard.shared
+        keys.attach(scene: scene, voiceOn: false) { _ in }
+        keys.keysFreeOverride = { _ in true }
+        var selected: String?
+        var submits = 0
+        let panelId = UUID()
+        defer {
+            keys.clearBidPanel(id: panelId)
+            keys.detach(scene: scene)
+            keys.keysFreeOverride = nil
+        }
+        keys.setBidPanel(BidPanelKeyHandle(panel: .init(maxBid: 12),
+                                           selection: Binding(get: { selected }, set: { selected = $0 }),
+                                           submit: { submits += 1 }), id: panelId)
+        window.window.makeFirstResponder(nil)
+        // arrow into the hand from nowhere: a card has the focus, the SKView the keys
+        XCTAssertNil(keys.handle(try key(GameSKScene.KeyCode.right)))
+        XCTAssertNotNil(scene.handNode.keyboard.focusedId, "a card has the focus")
+        // the keys go back to the window (the inspector's field removed); a bid is highlighted
+        window.window.makeFirstResponder(nil)
+        selected = "3"
+        XCTAssertNil(keys.routeHandKey(try key(GameSKScene.KeyCode.returnKey)), "Return is not the hand's")
+        XCTAssertNil(keys.handle(try key(GameSKScene.KeyCode.returnKey)), "the table used it")
+        XCTAssertEqual(submits, 1, "Return submits the highlighted bid")
+        XCTAssertNotNil(scene.handNode.keyboard.focusedId, "the card keeps its focus")
+        // with no bid highlighted, Return from nowhere is the focused card's again
+        selected = nil
+        XCTAssertNotNil(keys.routeHandKey(try key(GameSKScene.KeyCode.returnKey)), "the focused card's")
+        XCTAssertEqual(submits, 1)
+    }
+
+    func testWhichKeysAndRespondersLeaveTheHandItsKeys() {
+        for k in [HandKeyboard.Key.left, .right, .up, .down, .home, .end] {
+            XCTAssertTrue(TableKeyboard.routesToHand(k, handFocused: false), "\(k)")
+        }
+        XCTAssertFalse(TableKeyboard.routesToHand(.enter, handFocused: false))
+        XCTAssertFalse(TableKeyboard.routesToHand(.space, handFocused: false))
+        XCTAssertTrue(TableKeyboard.routesToHand(.enter, handFocused: true))
+        XCTAssertTrue(TableKeyboard.routesToHand(.space, handFocused: true))
+        XCTAssertFalse(TableKeyboard.routesToHand(.enter, handFocused: true, bidHighlighted: true), "the bid's Return")
+        XCTAssertTrue(TableKeyboard.routesToHand(.space, handFocused: true, bidHighlighted: true))
+        XCTAssertTrue(TableKeyboard.routesToHand(.right, handFocused: true, bidHighlighted: true))
+        XCTAssertFalse(TableKeyboard.routesToHand(.tab, handFocused: true))
+        XCTAssertFalse(TableKeyboard.routesToHand(.other, handFocused: true))
+
+        let w = TestWindow(size: CGSize(width: 200, height: 200))
+        defer { w.hide() }
+        let holder = NSView(frame: w.bounds)
+        let view = SKView(frame: holder.bounds)
+        holder.addSubview(view)
+        w.window.contentView?.addSubview(holder)
+        XCTAssertTrue(TableKeyboard.leavesKeysToTable(nil, window: w.window, view: view))
+        XCTAssertTrue(TableKeyboard.leavesKeysToTable(w.window, window: w.window, view: view))
+        XCTAssertTrue(TableKeyboard.leavesKeysToTable(holder, window: w.window, view: view), "a view the table sits in")
+        XCTAssertTrue(TableKeyboard.leavesKeysToTable(w.window.contentView, window: w.window, view: view))
+        XCTAssertFalse(TableKeyboard.leavesKeysToTable(view, window: w.window, view: view), "the scene's own keyDown")
+        XCTAssertFalse(TableKeyboard.leavesKeysToTable(NSButton(), window: w.window, view: view))
+        XCTAssertFalse(TableKeyboard.leavesKeysToTable(NSTextField(), window: w.window, view: view))
+        XCTAssertFalse(TableKeyboard.leavesKeysToTable(NSTextView(), window: w.window, view: view))
+        XCTAssertFalse(TableKeyboard.leavesKeysToTable(NSView(), window: w.window, view: view), "another view")
     }
 
     func testTheWindowsFocusOwner() throws {

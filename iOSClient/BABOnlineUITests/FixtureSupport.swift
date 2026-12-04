@@ -417,10 +417,11 @@ enum Fixture {
     }
 
     /// One of the Stats panel's tabs (Leaderboard / Records): iOS the sheet's segment; macOS the
-    /// Stats window's sidebar row text (`stats.sidebar.<tab>`).
+    /// Stats window toolbar's segment (`stats.tabs`).
     static func statsTab(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         #if os(macOS)
-        return app.windows["stats"].staticTexts["stats.sidebar.\(title.lowercased())"]
+        // the window toolbar's segmented control (2026-12-04; a radio group to XCUITest)
+        return app.windows["stats"].radioGroups["stats.tabs"].radioButtons[title]
         #else
         return app.segmentedPickers.segments[title]
         #endif

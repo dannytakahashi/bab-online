@@ -32,31 +32,33 @@ struct AdminPlayersTable: View {
 
     var body: some View {
         Table(admin.shownPlayers, selection: $selection, sortOrder: sortOrder) {
-            // widths for the default 980 x 720 window: Last Seen fits "11/30/26, 12:51 AM", and
-            // Merged, last, takes what is left (every truncated cell has its words as a tooltip)
+            // widths (AdminTableColumns): a 20-character name in full at the default window's size,
+            // Last Seen fits "11/30/26, 12:51 AM", Merged, last, takes what is left; every column
+            // can be dragged, a name cut short truncates in the middle, and every truncated cell
+            // has its words as a tooltip
             TableColumn("Player", sortUsing: AdminPlayerComparator(.username)) { p in
                 nameCell(p)
             }
-            .width(min: 110, ideal: 150)
+            .width(AdminTableColumns.player)
             TableColumn("Created", sortUsing: AdminPlayerComparator(.createdAt)) { p in
                 cell(p, AdminDates.day(p.createdAt))
             }
-            .width(min: 70, ideal: 84)
+            .width(AdminTableColumns.created)
             TableColumn("Last Seen", sortUsing: AdminPlayerComparator(.lastSeenAt)) { p in
                 cell(p, AdminCopy.lastSeen(p), id: "lastSeen")
             }
-            .width(min: 90, ideal: 180)
+            .width(AdminTableColumns.lastSeen)
             // numbers and the checkmark: the header and the values share one alignment, as in
             // Finder's Size column
             TableColumn("Games", sortUsing: AdminPlayerComparator(.gamesPlayed)) { p in
                 number(p, p.gamesPlayed, id: "games")
             }
-            .width(min: 44, ideal: 52)
+            .width(AdminTableColumns.games)
             .alignment(.numeric)
             TableColumn("Bot Games", sortUsing: AdminPlayerComparator(.botGamesPlayed)) { p in
                 number(p, p.botGamesPlayed, id: "botGames")
             }
-            .width(min: 72, ideal: 76)
+            .width(AdminTableColumns.botGames)
             .alignment(.numeric)
             TableColumn("Admin", sortUsing: AdminPlayerComparator(.isAdmin)) { p in
                 if p.isAdmin {
@@ -66,12 +68,12 @@ struct AdminPlayersTable: View {
                         .accessibilityIdentifier("admin.player.\(p.username).admin")
                 }
             }
-            .width(min: 52, ideal: 56)
+            .width(AdminTableColumns.admin)
             .alignment(.center)
             TableColumn("Merged", sortUsing: AdminPlayerComparator(.mergedInto)) { p in
                 cell(p, note(p), id: "note")
             }
-            .width(min: 100, ideal: 210)
+            .width(AdminTableColumns.merged)
         }
         .contextMenu(forSelectionType: AdminPlayer.ID.self) { ids in
             if let p = player(ids) { menu(p) }
@@ -134,6 +136,8 @@ struct AdminPlayersTable: View {
                 .fontWeight(p.isTombstone ? .regular : .medium)
                 .foregroundStyle(p.isTombstone ? .secondary : .primary)
                 .lineLimit(1)
+                // a name cut short keeps its start and its end, as Finder's names do
+                .truncationMode(.middle)
                 .accessibilityIdentifier("admin.player.\(p.username)")
         }
         // a name the column cuts off can still be read
