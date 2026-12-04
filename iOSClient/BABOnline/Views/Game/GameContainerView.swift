@@ -999,6 +999,11 @@ private struct GameScreen: View {
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
         .badge(unread)
+        #if os(macOS)
+        // again after the badge, whose count would otherwise be the window toolbar item's value
+        // ("1", seen in the VM): VoiceOver says "1 unread", as the lobbies' chat toggle
+        .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
+        #endif
         .id(voiceOverOn ? 0 : unread)
     }
 
@@ -1013,7 +1018,12 @@ private struct GameScreen: View {
     }
 
     // The Mac toolbar's tooltips (`.help`; nothing on iOS).
-    private var logHelp: String { logIsOpen ? "Hide chat and game log (\u{2318}L)" : "Show chat and game log (\u{2318}L)" }
+    private var logHelp: String {
+        if logIsOpen { return "Hide chat and game log (\u{2318}L)" }
+        // the hidden inspector's unread lines, as the lobbies' toggle says them (MacChatInspectorPlace.help)
+        let unread = gameState.unreadChatCount
+        return unread > 0 ? "Show chat and game log: \(unread) unread (\u{2318}L)" : "Show chat and game log (\u{2318}L)"
+    }
     private var askHelpText: String {
         gameState.showsAssistAsk ? "\(AssistRules.askLabel): what our strongest bot would play" : "\(AssistRules.askLabel) (on your turn)"
     }
