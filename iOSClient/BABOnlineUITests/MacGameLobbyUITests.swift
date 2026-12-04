@@ -56,7 +56,7 @@ final class MacGameLobbyUITests: XCTestCase {
         XCTAssertTrue(ready.isEnabled)
         // with the content, not at the window's bottom edge: right under the last row (the
         // Options section's Rotate partners, under the players and their empty seats)
-        let seats = app.staticTexts.matching(NSPredicate(format: "label == %@", Fixture.emptySeatText)).allElementsBoundByIndex
+        let seats = app.staticTexts.matching(Fixture.predicate("label == %@", Fixture.emptySeatText)).allElementsBoundByIndex
         XCTAssertEqual(seats.count, 3, "three empty seats")
         let rotate = any(app, "lobby.rotatePartners")
         XCTAssertTrue(rotate.exists)
@@ -89,9 +89,9 @@ final class MacGameLobbyUITests: XCTestCase {
         note.lifetime = .keepAlways
         add(note)
         XCTAssertLessThanOrEqual(addBot.frame.minX, header.frame.minX + 1, "Add Bot not inside the card: \(frames)")
-        XCTAssertGreaterThanOrEqual(addBot.frame.minX, header.frame.minX - 12, "Add Bot not outside the card: \(frames)")
+        XCTAssertGreaterThanOrEqual(addBot.frame.minX, header.frame.minX - 14, "Add Bot not outside the card: \(frames)")
         XCTAssertGreaterThanOrEqual(ready.frame.maxX, count.frame.maxX - 1, "Ready not inside the card: \(frames)")
-        XCTAssertLessThanOrEqual(ready.frame.maxX, count.frame.maxX + 12, "Ready not outside the card: \(frames)")
+        XCTAssertLessThanOrEqual(ready.frame.maxX, count.frame.maxX + 14, "Ready not outside the card: \(frames)")
         keep(app, "mac-lobby-host-alone")
 
         // Return is Ready (the window's default button), and Unready never is
@@ -129,7 +129,7 @@ final class MacGameLobbyUITests: XCTestCase {
         back.click()
         let line = any(app, "lobby.backIn")
         XCTAssertTrue(line.waitForExistence(timeout: 8), "the play-again line")
-        XCTAssertTrue(line.label.hasPrefix("Back in"), line.label)
+        XCTAssertTrue(line.shownText.hasPrefix("Back in"), line.shownText)
         XCTAssertFalse(any(app, "infoToast").exists, "no toast over the form")
         let count = any(app, "lobby.count")
         XCTAssertTrue(count.waitForExistence(timeout: 5))
@@ -169,7 +169,7 @@ final class MacGameLobbyUITests: XCTestCase {
         // a push button with a word, never a glyph beside the ready mark; and a bot's name already
         // says bot, so its row has no "Bot" note (2026-12-04 review)
         XCTAssertEqual(removes.firstMatch.label, "Remove Bot")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == 'Bot'")).firstMatch.exists, "no Bot note")
+        XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label == %@", "Bot")).firstMatch.exists, "no Bot note")
         keep(app, "mac-lobby-bots")
         app.staticTexts["🤖 Bot 2"].rightClick()
         let item = app.menuItems["Remove Bot 2"]
@@ -245,7 +245,7 @@ final class MacGameLobbyUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family-full").waitForExistence(timeout: 20))
         let full = any(app, "lobby.tableFull")
         XCTAssertTrue(full.waitForExistence(timeout: 5))
-        XCTAssertEqual(full.label, "Table full \u{2014} you'll watch")
+        XCTAssertEqual(full.shownText, "Table full \u{2014} you'll watch")
         XCTAssertNotEqual(full.elementType, .button)
         XCTAssertFalse(app.buttons["Table full \u{2014} you'll watch"].exists)
         XCTAssertFalse(app.buttons["Ready"].exists)

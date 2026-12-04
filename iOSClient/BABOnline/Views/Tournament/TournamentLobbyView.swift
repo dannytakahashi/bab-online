@@ -490,7 +490,7 @@ private struct TournamentLobbyScreen: View {
             .accessibilityIdentifier("results.return")
             .help("Back to the main room")
         }
-        .padding(.horizontal, MacLobbyRules.formMargin)
+        .padding(.horizontal, MacLobbyRules.buttonRowInset)
         .padding(.vertical, Theme.Space.s3)
         #else
         VStack(spacing: Theme.Space.s1) {

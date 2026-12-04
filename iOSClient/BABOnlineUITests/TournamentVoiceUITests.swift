@@ -43,7 +43,7 @@ final class TournamentVoiceUITests: XCTestCase {
                 let mic = any(app, "tournament.mic")
                 XCTAssertTrue(mic.waitForExistence(timeout: 5), "\(fixture) \(tag): the header's mic")
                 XCTAssertEqual(mic.shownText, "Unmute microphone", "muted at the start")
-                let window = app.windows.firstMatch.frame
+                let window = Fixture.isMac ? Fixture.mainWindow(app).frame : app.windows.firstMatch.frame
                 XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(mic.frame), "\(fixture) \(tag): \(mic.frame) in \(window)")
                 XCTAssertTrue(mic.isHittable, "\(fixture) \(tag)")
                 if Fixture.isMac {
@@ -81,18 +81,19 @@ final class TournamentVoiceUITests: XCTestCase {
 
     func testATapUnmutesAndALongPressOnlyOpensThePanel() {
         let app = launch("tournament-lobby", extra: ["-uiVoice", "YES"])
-        let mic = app.buttons["Unmute microphone"]
+        // the first: on the Mac the toolbar's split control and its click half both carry the words
+        let mic = app.buttons["Unmute microphone"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         Fixture.holdForVoicePanel(app, mic)
         XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the voice panel")
         let bar = Fixture.sheet(app, "Voice Chat")
         bar.buttons["Done"].tap()
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "still muted after the long press")
-        app.buttons["Unmute microphone"].tap()
-        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
-        app.buttons["Mute microphone"].tap()
-        XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "a tap mutes")
+        XCTAssertTrue(app.buttons["Unmute microphone"].firstMatch.waitForExistence(timeout: 3), "still muted after the long press")
+        Fixture.clickMic(app.buttons["Unmute microphone"].firstMatch)
+        XCTAssertTrue(app.buttons["Mute microphone"].firstMatch.waitForExistence(timeout: 3), "a tap unmutes")
+        Fixture.clickMic(app.buttons["Mute microphone"].firstMatch)
+        XCTAssertTrue(app.buttons["Unmute microphone"].firstMatch.waitForExistence(timeout: 3), "a tap mutes")
         app.terminate()
     }
 

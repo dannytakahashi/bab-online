@@ -162,7 +162,7 @@ final class FamilyLobbyUITests: XCTestCase {
             // (2026-12-04 review)
             let note = any(app, "lobby.tableFull")
             XCTAssertTrue(note.waitForExistence(timeout: 5))
-            XCTAssertEqual(note.label, "Table full \u{2014} you'll watch")
+            XCTAssertEqual(note.shownText, "Table full \u{2014} you'll watch")
             XCTAssertFalse(app.buttons["Table full \u{2014} you'll watch"].exists, "not a button")
         } else {
             let ready = app.buttons["Table full \u{2014} you'll watch"]

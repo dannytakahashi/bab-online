@@ -187,7 +187,8 @@ final class MacGameLobbyTests: XCTestCase {
         XCTAssertFalse(form.contains("VoicePanelTipToast"))
         // the button row and the cards share one margin
         XCTAssertTrue(form.contains(".contentMargins(.horizontal, MacLobbyRules.formMargin, for: .scrollContent)"))
-        XCTAssertTrue(form.contains(".padding(.horizontal, MacLobbyRules.formMargin)"))
+        XCTAssertTrue(form.contains(".padding(.horizontal, MacLobbyRules.buttonRowInset)"))
+        XCTAssertEqual(MacLobbyRules.buttonRowInset, MacLobbyRules.formMargin + MacLobbyRules.groupedCardInset)
         XCTAssertTrue(form.contains("ToolbarSpacer(.fixed, placement: .primaryAction)"), "the mic apart from the inspector toggle")
         XCTAssertTrue(form.contains(".toggleStyle(.switch)"), "Rotate partners is a Mac switch")
         XCTAssertTrue(form.contains("ToolbarItem(placement: .navigation)"), "Leave is the toolbar's navigation item")

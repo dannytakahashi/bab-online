@@ -87,7 +87,7 @@ final class LiveGybTests: XCTestCase {
         XCTAssertTrue(addBot.waitForExistence(timeout: 5))
         addBot.tap()
         // a web tab joins (the person running the check, within 5 minutes)
-        let waiting = app.staticTexts.matching(NSPredicate(format: "label == %@", Fixture.emptySeatText))
+        let waiting = app.staticTexts.matching(Fixture.predicate("label == %@", Fixture.emptySeatText))
         XCTAssertTrue(wait(300) { waiting.count == 0 }, "nobody joined the lobby")
         XCTAssertFalse(addBot.exists, "Add Bot only below 3")
         shot("1-lobby")

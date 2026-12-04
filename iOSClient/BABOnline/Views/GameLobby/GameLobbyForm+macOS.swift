@@ -80,11 +80,17 @@ enum MacLobbyRules {
     /// An open seat's row (the Mac's ellipsis; iOS keeps "Waiting for player..."; the UI tests
     /// read `Fixture.emptySeatText`).
     static let emptySeat = "Waiting for player\u{2026}"
-    /// The grouped form's side margin (its cards' edges) and the button row's: one value for both,
-    /// so Add Bot's leading edge is the cards' leading edge and Ready's trailing edge their
-    /// trailing edge at every width, as System Settings' buttons under a group (2026-12-04 review).
-    /// Set on the form with `.contentMargins` (20 is also the grouped form's own margin).
+    /// The grouped form's scroll-content margin (`.contentMargins`), set rather than left to the
+    /// system so the button row can be lined up with the cards from one source.
     static let formMargin: CGFloat = 20
+    /// The grouped form draws its sections' cards a further 20 pt inside its content margin
+    /// (measured in the VM run of 2026-12-04: the cards at 40 pt from the column's edges with a
+    /// 20 pt margin, the first cut of the row at 20 pt sticking 20 pt out), so the button row's
+    /// side inset is both: Add Bot's leading edge is the cards' leading edge and Ready's trailing
+    /// edge their trailing edge at every width, as System Settings' buttons under a group
+    /// (2026-12-04 review). `MacGameLobbyUITests` checks the edges against the header and count.
+    static let groupedCardInset: CGFloat = 20
+    static let buttonRowInset: CGFloat = formMargin + groupedCardInset
 
     /// Under the players while the lobby's actions wait (the session gate, the re-entry after a
     /// reconnect): why Ready, Add Bot and the remove buttons are dimmed.
@@ -152,7 +158,7 @@ struct MacGameLobbyForm: View {
             .frame(maxHeight: formHeight > 0 ? formHeight : .infinity)
             .accessibilityIdentifier("lobby.players")
             actionRow
-                .padding(.horizontal, MacLobbyRules.formMargin)
+                .padding(.horizontal, MacLobbyRules.buttonRowInset)
                 .padding(.bottom, Theme.Space.s5)
             Spacer(minLength: 0)
         }
@@ -293,7 +299,7 @@ struct MacGameLobbyForm: View {
 
     /// Add Bot and Ready at the foot of the content, as a Mac sheet's buttons: Add Bot leading
     /// (only while a seat is open), Ready trailing, regular size, Ready the default button. The
-    /// row's edges are the cards' (`MacLobbyRules.formMargin`).
+    /// row's edges are the cards' (`MacLobbyRules.buttonRowInset`).
     private var actionRow: some View {
         HStack(spacing: Theme.Space.s3) {
             if lobbyState.canAddBot {

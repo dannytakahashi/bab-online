@@ -37,7 +37,7 @@ final class MacLobbyScreenshotTests: XCTestCase {
         ("tournament-deadline", "tournament-deadline", []),
         ("tournament-round", "tournament-round", ["-uiHost", "ivy"]),
         ("tournament-spectator", "tournament-pairings", ["-uiSpectator", "YES"]),
-        ("tournament-cut", "tournament-cut", []),
+        ("tournament-cut", "tournament-cut", ["-uiCut", "6 drawing"]),
         ("tournament-results", "tournament-results", ["-uiPlainResults", "YES"]),
     ]
 
@@ -74,7 +74,9 @@ final class MacLobbyScreenshotTests: XCTestCase {
         for size in Self.sizes {
             for (name, fixture, extra) in Self.states {
                 let app = launch(fixture, extra, size: size)
-                let ready = Fixture.readyElement(app, fixture)
+                // Get Your Bid's lobby has no entry in the fixtures' ready table (its tests wait on the screen)
+                let ready = fixture == "gyb-lobby" ? app.descendants(matching: .any)["screen.gameLobby"]
+                    : Fixture.readyElement(app, fixture)
                 if !ready.waitForExistence(timeout: 20) {
                     XCTFail("\(name) at \(size) never came up")
                     app.terminate()

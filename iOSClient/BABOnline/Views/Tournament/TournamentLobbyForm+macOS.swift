@@ -73,7 +73,7 @@ struct MacTournamentLobbyForm: View {
             .accessibilityIdentifier("tournament.players")
             if let slot {
                 slotRow(slot)
-                    .padding(.horizontal, MacLobbyRules.formMargin)
+                    .padding(.horizontal, MacLobbyRules.buttonRowInset)
                     .padding(.bottom, Theme.Space.s5)
             }
             Spacer(minLength: 0)
@@ -310,8 +310,12 @@ struct MacTournamentLobbyToolbar: ToolbarContent {
                     }
                     .help("Back to the main room")
                 case .item(let item):
+                    // the whole choice as its word ("Leave Tournament", "Stop Watching"): an AppKit
+                    // toolbar item is named by its title, never by SwiftUI's accessibilityLabel, so
+                    // VoiceOver hears what the button does (iOS's header says "Leave" and is
+                    // labelled "Leave Tournament")
                     Button { ask(item) } label: {
-                        Label(TournamentLobbyMenu.buttonTitle(item), systemImage: TournamentLobbyMenu.icon(item))
+                        Label(TournamentLobbyMenu.title(item), systemImage: TournamentLobbyMenu.icon(item))
                             .labelStyle(.titleAndIcon)
                     }
                     .accessibilityLabel(TournamentLobbyMenu.title(item))
