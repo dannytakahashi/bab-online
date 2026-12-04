@@ -67,12 +67,25 @@ final class GameAttentionWatcher {
         running = GameAttentionWatcher(game: game, tournament: tournament, auth: auth)
     }
 
+    /// This app sent a cut draw (TournamentEmitter.cutForABuckDraw): the server clears my away
+    /// strikes on any draw of mine, even one it drops as a repeat (the say-back tap).
+    nonisolated static func cutDrawSent() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { running?.drewByHand() }
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated { running?.drewByHand() } }
+        }
+    }
+
     private let attention: TurnAttention
     private var lastTable: TableState?
     private var tableNeed: AttentionNeed?
     private var cutNeed: AttentionNeed?
     /// My draws the server made in a row this cut (CUT_AWAY_STRIKES: from 2 it draws for me at
-    /// each open), and the last cut event counted (`CutState.seq`).
+    /// each open), and the last cut event counted (`CutState.seq`). The server clears its count
+    /// (cutForABuck.js) on my draw by hand, on any c2s draw of mine even one it drops (the say-back
+    /// tap: `drewByHand`), and on noteBack (returnToTournament, joinTournament's reattach: both
+    /// answer tournamentJoined first, which loads the cut afresh, `last == .restore`); so does this.
     private(set) var cutAutoDraws = 0
     private var cutSeq: Int?
     private var cancellables = Set<AnyCancellable>()
@@ -112,7 +125,11 @@ final class GameAttentionWatcher {
 
     /// The cut changed (internal for GameAttentionTests).
     func cutChanged(_ c: CutState?, tournamentId: String, me: String?, spectator: Bool) {
-        if let c, c.seq != cutSeq {
+        if let c, c.last == .restore {
+            // the cut loaded from the server (tournamentJoined): back, no strikes; no event since
+            cutSeq = c.seq
+            cutAutoDraws = 0
+        } else if let c, c.seq != cutSeq {
             cutSeq = c.seq
             if c.stage == .gather { cutAutoDraws = 0 }
             if case .drew(let who, _, let auto) = c.last, who == me { cutAutoDraws = auto ? cutAutoDraws + 1 : 0 }
@@ -126,6 +143,12 @@ final class GameAttentionWatcher {
         if let old = cutNeed { attention.needClosed(old) }
         cutNeed = need
         if let need { attention.needOpened(need, title: TurnAttentionPolicy.cutTitle) }
+    }
+
+    /// I sent a cut draw (internal for GameAttentionTests): no longer away, the next round waits
+    /// for me (the server's strikes cleared). The need follows at the next cut event.
+    func drewByHand() {
+        cutAutoDraws = 0
     }
 }
 #endif

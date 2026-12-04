@@ -332,6 +332,56 @@ final class GameAttentionTests: XCTestCase {
         XCTAssertTrue(recorder.badged)
     }
 
+    /// Away after two timeouts, then a say-back tap in round 3: the server drops that draw as a
+    /// repeat (no cutForABuckDrew comes back) but clears my strikes, so round 4 waits 15 s for me
+    /// and a timeout is a strike: it asks (review of audit item 4).
+    func testASayBackTapEndsAwayAndTheNextRoundAsks() {
+        tournament.tournamentId = "t1"
+        awayAfterTwoTimeouts()
+        cut(.round, ["round": 3, "participants": ["me", "kim"], "alive": ["me", "kim"], "closesInMs": 15000])
+        cut(.drew, ["round": 3, "username": "me", "slot": 5, "auto": true])
+        XCTAssertEqual(recorder.posts.count, 2, "away: round 3 does not ask")
+        // the tap (CutScreenModel.draw's canSayBack, TournamentEmitter.cutForABuckDraw)
+        watcher.drewByHand()
+        XCTAssertEqual(watcher.cutAutoDraws, 0)
+        cut(.round, ["round": 4, "participants": ["me", "kim"], "alive": ["me", "kim"], "closesInMs": 15000])
+        XCTAssertEqual(recorder.posts.count, 3, "back: round 4 asks")
+        XCTAssertTrue(recorder.badged)
+    }
+
+    /// Away, then back on the lobby screen (returnToTournament, joinTournament's reattach): the
+    /// server's noteBack clears my strikes right after its tournamentJoined, which loads the cut
+    /// afresh; the next round asks.
+    func testBackOnTheLobbyEndsAwayAndTheNextRoundAsks() {
+        tournament.tournamentId = "t1"
+        awayAfterTwoTimeouts()
+        cut(.round, ["round": 3, "participants": ["me", "kim"], "alive": ["me", "kim"], "closesInMs": 15000])
+        cut(.drew, ["round": 3, "username": "me", "slot": 5, "auto": true])
+        tournament.loadFromServerState([
+            "tournamentId": "t1", "phase": CutForABuck.phase,
+            "cut": ["stage": "drawing", "round": 3, "inMs": 9000,
+                    "participants": ["me", "kim"], "alive": ["me", "kim"],
+                    "drawn": [["username": "me", "slot": 5]]] as [String: Any],
+        ])
+        XCTAssertEqual(watcher.cutAutoDraws, 0)
+        XCTAssertEqual(recorder.posts.count, 2, "my round-3 draw is made: nothing to ask yet")
+        cut(.round, ["round": 4, "participants": ["me", "kim"], "alive": ["me", "kim"], "closesInMs": 15000])
+        XCTAssertEqual(recorder.posts.count, 3, "back: round 4 asks")
+        XCTAssertTrue(recorder.badged)
+    }
+
+    /// Gather, rounds 1 and 2 timed out (the server drew for me twice): away. Posts: the gather's
+    /// and round 2's.
+    private func awayAfterTwoTimeouts() {
+        cut(.start, ["candidates": ["me", "kim"], "startsInMs": 15000])
+        cut(.round, ["round": 1, "participants": ["me", "kim"], "alive": ["me", "kim"], "closesInMs": 15000])
+        cut(.drew, ["round": 1, "username": "me", "slot": 2, "auto": true])
+        cut(.round, ["round": 2, "participants": ["me", "kim"], "alive": ["me", "kim"], "closesInMs": 15000])
+        cut(.drew, ["round": 2, "username": "me", "slot": 4, "auto": true])
+        XCTAssertEqual(watcher.cutAutoDraws, GameAttentionWatcher.cutAwayStrikes)
+        XCTAssertEqual(recorder.posts.count, 2)
+    }
+
     func testOutOfTheCutNothingAsks() {
         tournament.tournamentId = "t1"
         cut(.start, ["candidates": ["kim", "bo"], "startsInMs": 15000])
