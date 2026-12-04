@@ -70,23 +70,29 @@ final class MacLobbyScreenshotTests: XCTestCase {
         return app
     }
 
-    func testLobbyScreens() {
-        for size in Self.sizes {
-            for (name, fixture, extra) in Self.states {
-                let app = launch(fixture, extra, size: size)
-                // Get Your Bid's lobby has no entry in the fixtures' ready table (its tests wait on the screen)
-                let ready = fixture == "gyb-lobby" ? app.descendants(matching: .any)["screen.gameLobby"]
-                    : Fixture.readyElement(app, fixture)
-                if !ready.waitForExistence(timeout: 20) {
-                    XCTFail("\(name) at \(size) never came up")
-                    app.terminate()
-                    continue
-                }
-                fit(app, size)
-                sleep(2)
-                shoot(app, "\(name)-\(size)")
+    /// One lobby and one size per test: the plan's 5-minute allowance per test cut a run of every
+    /// state at both sizes short (the 2026-12-04 run lost the small window's tournament states).
+    func testGameLobbiesAtTheDefaultWindow() { lobbyScreens(game: true, size: Self.sizes[0]) }
+    func testGameLobbiesAtTheSmallestWindow() { lobbyScreens(game: true, size: Self.sizes[1]) }
+    func testTournamentLobbiesAtTheDefaultWindow() { lobbyScreens(game: false, size: Self.sizes[0]) }
+    func testTournamentLobbiesAtTheSmallestWindow() { lobbyScreens(game: false, size: Self.sizes[1]) }
+
+    private func lobbyScreens(game: Bool, size: String) {
+        executionTimeAllowance = 600
+        for (name, fixture, extra) in Self.states where name.hasPrefix("game-") == game {
+            let app = launch(fixture, extra, size: size)
+            // Get Your Bid's lobby has no entry in the fixtures' ready table (its tests wait on the screen)
+            let ready = fixture == "gyb-lobby" ? app.descendants(matching: .any)["screen.gameLobby"]
+                : Fixture.readyElement(app, fixture)
+            if !ready.waitForExistence(timeout: 20) {
+                XCTFail("\(name) at \(size) never came up")
                 app.terminate()
+                continue
             }
+            fit(app, size)
+            sleep(2)
+            shoot(app, "\(name)-\(size)")
+            app.terminate()
         }
     }
 
