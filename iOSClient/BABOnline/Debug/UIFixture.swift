@@ -532,6 +532,12 @@ enum UIFixture {
         case SocketEvents.Client.setSpectatorsCanTalk:
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
+        case SocketEvents.Client.playerReady, SocketEvents.Client.playerUnready:
+            // the game lobby's Ready / Unready (the Mac lobby's Return: MacGameLobbyUITests)
+            message = event
+        case SocketEvents.Client.lobbyChat:
+            // a line sent from the game lobby's chat (a Return there sends it, never Ready)
+            message = "lobbyChat:\(data["message"] as? String ?? "-")"
         default:
             return
         }

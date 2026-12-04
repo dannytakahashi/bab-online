@@ -90,7 +90,7 @@ final class FamilyLobbyUITests: XCTestCase {
             var extra = ["-uiVoice", "YES"]
             if let size { extra += ["-UIPreferredContentSizeCategoryName", size] }
             let app = launch("game-lobby-family", extra: extra, env: ["UI_FIXTURE_LOBBY_NAME": "iosplay1's Game"])
-            XCTAssertTrue(app.staticTexts["iosplay1's Game"].exists, "\(tag): the title")
+            XCTAssertTrue(Fixture.showsLobbyTitle(app, "iosplay1's Game"), "\(tag): the title")
             let check = headerCheck(app)
             let pose = Fixture.probe(app, "ui.pose")
             XCTAssertTrue(check.hasSuffix(" ok"), "\(tag): \(check) (\(pose))")

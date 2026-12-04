@@ -239,7 +239,7 @@ final class LobbyParityUITests: XCTestCase {
     func testTheLegacyHeaderCountIsFullyVisible() {
         let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"], env: ["UI_FIXTURE_LOBBY_NAME": "iosplay1's Game"])
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["iosplay1's Game"].exists)
+        XCTAssertTrue(Fixture.showsLobbyTitle(app, "iosplay1's Game"))
         XCTAssertTrue(any(app, "lobby.mic").exists, "the header's mic")
         let count = any(app, "lobby.count")
         XCTAssertTrue(count.waitForExistence(timeout: 5))

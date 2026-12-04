@@ -70,6 +70,16 @@ enum Fixture {
         #endif
     }
 
+    /// The game lobby's name on screen. iOS: the header's title. macOS (the native lobby,
+    /// 2026-12-04): the name is shown once, as the main window's title.
+    static func showsLobbyTitle(_ app: XCUIApplication, _ name: String) -> Bool {
+        #if os(macOS)
+        return mainWindow(app).title == name || app.staticTexts[name].exists
+        #else
+        return app.staticTexts[name].exists
+        #endif
+    }
+
     /// The app's main window. iOS: `app.windows.firstMatch`. macOS: the window identified
     /// `main` (BABOnlineApp's `Window(..., id: MacWindowID.main)`), else the first window: with
     /// the Settings, Stats or Admin window up, `windows.firstMatch` can be one of those.

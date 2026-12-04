@@ -180,7 +180,91 @@ private struct GameLobbyScreen: View {
         #endif
     }
 
+    /// The Mac's form (GameLobbyForm+macOS.swift: the native lobby, owner 2026-12-04); iOS's
+    /// layout below.
+    @ViewBuilder
+    private var lobbyContent: some View {
+        #if os(macOS)
+        MacGameLobbyForm(isReady: isReady, watchesOnly: watchesOnly, canSend: canSendLobbyActions,
+                         removing: removing, releasing: releasing,
+                         rotateOn: rotatePending.sent ?? lobbyState.rotatePartners, rotateWaiting: rotatePending.sent != nil,
+                         toggleReady: toggleReady, addBot: addRandomBot, removeBot: removeBot,
+                         release: releaseHold, setRotate: setRotate)
+        #else
+        iosContent
+        #endif
+    }
+
     var body: some View {
+        lobbyContent
+        // the Mac: the lobby chat in the window's inspector, outside the tap that resigns the
+        // field (iOS: nothing; the chat is in the layout above)
+        .macChatInspector(.lobby, room: lobbyState.lobbyId, messages: lobbyState.messages, me: authState.username) {
+            LobbyChatView(titleHeight: 38)
+        }
+        .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
+        .toolbar {
+            if bar.usesVerticalBar {
+                ToolbarItem(placement: .barLeading) {
+                    Button(action: leaveLobby) {
+                        Label("Leave", systemImage: "chevron.left")
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        // the Mac: Leave and the mic in the window's toolbar (the lobby's name is its title)
+        .toolbar {
+            MacGameLobbyToolbar(shows: appState.screen == .gameLobby, showsMic: showsMic,
+                                micHelp: MacLobbyRules.micHelp(listenOnly: voiceManager.isListenOnly, muted: voiceManager.isSelfMuted),
+                                leave: leaveLobby, openVoicePanel: { showVoicePanel = true })
+        }
+        #endif
+        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel… (BABCommands)
+        .macCommands(lobby: LobbyCommands(readyTitle: isReady ? "Unready" : "Ready",
+                                          canReady: canSendLobbyActions && !watchesOnly,
+                                          offersAddBot: lobbyState.canAddBot, canAddBot: canSendLobbyActions,
+                                          ready: toggleReady, addBot: addRandomBot,
+                                          voicePanel: { showVoicePanel = true }))
+        .onAppear {
+            startVoice()
+            syncReady()
+            #if DEBUG
+            if UIFixture.showsVoicePanel { showVoicePanel = true }
+            #endif
+        }
+        .onChange(of: lobbyState.players) { _, _ in
+            // every list the server sends answers the removals sent before it
+            removing = []
+            releasing = []
+            syncReady()
+        }
+        .onChange(of: lobbyState.expected) { _, _ in releasing = [] }
+        // the server's list answers the switch: any lobby event with the family keys says whether
+        // it is on (the same value comes back too, to the sender only; the web clears on every render)
+        .onChange(of: lobbyState.familyAnswers) { _, _ in rotatePending.answered() }
+        // no voice alone (owner 2026-11-19): voice runs while another human member is here
+        .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
+            VoiceChatManager.shared.setCompany(company, from: .lobby)
+        }
+        .sheet(isPresented: $showVoicePanel) {
+            VoicePanelSheet()
+                // medium first, large a drag away: on the open Duo in landscape half height hid the
+                // watchers (owner 2026-12-02); macOS sheets ignore both
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .onDisappear {
+            VoiceChatManager.shared.clearCompany(from: .lobby)
+            // Only shut down voice if we're not transitioning to game
+            // (game screen takes over voice lifecycle)
+            if appState.screen != .game {
+                VoiceChatManager.shared.shutdown()
+            }
+        }
+    }
+
+    private var iosContent: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
@@ -331,63 +415,6 @@ private struct GameLobbyScreen: View {
             }
             .onTapGesture {
                 Keyboard.dismiss()
-            }
-        }
-        // the Mac: the lobby chat in the window's inspector, outside the tap that resigns the
-        // field (iOS: nothing; the chat is in the layout above)
-        .macChatInspector(.lobby, room: lobbyState.lobbyId, messages: lobbyState.messages, me: authState.username) {
-            LobbyChatView(titleHeight: 38)
-        }
-        .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
-        .toolbar {
-            if bar.usesVerticalBar {
-                ToolbarItem(placement: .barLeading) {
-                    Button(action: leaveLobby) {
-                        Label("Leave", systemImage: "chevron.left")
-                    }
-                }
-            }
-        }
-        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel… (BABCommands)
-        .macCommands(lobby: LobbyCommands(readyTitle: isReady ? "Unready" : "Ready",
-                                          canReady: canSendLobbyActions && !watchesOnly,
-                                          offersAddBot: lobbyState.canAddBot, canAddBot: canSendLobbyActions,
-                                          ready: toggleReady, addBot: addRandomBot,
-                                          voicePanel: { showVoicePanel = true }))
-        .onAppear {
-            startVoice()
-            syncReady()
-            #if DEBUG
-            if UIFixture.showsVoicePanel { showVoicePanel = true }
-            #endif
-        }
-        .onChange(of: lobbyState.players) { _, _ in
-            // every list the server sends answers the removals sent before it
-            removing = []
-            releasing = []
-            syncReady()
-        }
-        .onChange(of: lobbyState.expected) { _, _ in releasing = [] }
-        // the server's list answers the switch: any lobby event with the family keys says whether
-        // it is on (the same value comes back too, to the sender only; the web clears on every render)
-        .onChange(of: lobbyState.familyAnswers) { _, _ in rotatePending.answered() }
-        // no voice alone (owner 2026-11-19): voice runs while another human member is here
-        .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
-            VoiceChatManager.shared.setCompany(company, from: .lobby)
-        }
-        .sheet(isPresented: $showVoicePanel) {
-            VoicePanelSheet()
-                // medium first, large a drag away: on the open Duo in landscape half height hid the
-                // watchers (owner 2026-12-02); macOS sheets ignore both
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .onDisappear {
-            VoiceChatManager.shared.clearCompany(from: .lobby)
-            // Only shut down voice if we're not transitioning to game
-            // (game screen takes over voice lifecycle)
-            if appState.screen != .game {
-                VoiceChatManager.shared.shutdown()
             }
         }
     }
