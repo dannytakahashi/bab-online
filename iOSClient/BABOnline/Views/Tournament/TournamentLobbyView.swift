@@ -200,7 +200,8 @@ private struct TournamentLobbyScreen: View {
                 .presentationBackground(Theme.background)
         }
         // the Mac's Game menu: the slot's Ready / Unready (Cmd-R), Voice Panel…, Leave Tournament… /
-        // Stop Watching… (Cmd-Delete) and the host's End Tournament…, each through its alert (BABCommands)
+        // Stop Watching… (Cmd-Delete; Return to Main Room on the results) and the host's End
+        // Tournament…, each through its alert (BABCommands)
         .macCommands(lobby: LobbyCommands(readyTitle: slot?.primary == .unready ? TournamentLobbySlot.Copy.unready : TournamentLobbySlot.Copy.ready,
                                           canReady: canSendTournamentActions && (slot?.primary == .ready || slot?.primary == .unready),
                                           offersAddBot: false, canAddBot: false,
@@ -757,16 +758,18 @@ private struct TournamentLobbyScreen: View {
     }
 
     /// The Mac's Game menu items for the lobby's buttons (BABCommands): Leave / Stop Watching (the
-    /// leading side, "Leave Tournament…" / "Stop Watching…") and the host's End Tournament (the
-    /// trailing side), the fallback menu's words, each asking in its own alert (`ask`). The results
-    /// (no button but Main Room) keep "Leave Tournament…" greyed; End is nil where not offered.
+    /// leading side, "Leave Tournament…" / "Stop Watching…"; on the results the screen's "Return to
+    /// Main Room") and the host's End Tournament (the trailing side), the fallback menu's words,
+    /// each asking in its own alert (`ask`): `TournamentLobbyMenu.leaveCommand` / `endCommand`.
     private func menuCommand(side: TournamentLobbyMenu.Side) -> ScreenCommand? {
-        guard let item = TournamentLobbyMenu.items(menuEntry, on: side).first else {
-            return side == .leading ? ScreenCommand(title: TournamentLobbyMenu.menuTitle(.leave), enabled: false, perform: {}) : nil
+        switch side {
+        case .leading:
+            return TournamentLobbyMenu.leaveCommand(menuEntry, phase: tournamentState.phase,
+                                                    canSend: canSendTournamentActions,
+                                                    ask: { ask($0) }, returnToMainRoom: { returnToMainRoom() })
+        case .trailing:
+            return TournamentLobbyMenu.endCommand(menuEntry, canSend: canSendTournamentActions, ask: { ask($0) })
         }
-        return ScreenCommand(title: TournamentLobbyMenu.menuTitle(item),
-                             enabled: TournamentLobbyMenu.isEnabled(item, canSend: canSendTournamentActions),
-                             perform: { ask(item) })
     }
 
     /// What the open confirmation depends on.

@@ -8,6 +8,8 @@ import SwiftUI
 /// read through UserDefaults' argument domain like the `-ui*` fixture flags:
 /// - `-uiWindowSize <w>x<h>` (MacWindow.defaultSize) also places the window at a fixed origin,
 ///   40 pt in from the top left of the main screen's visible frame;
+/// - `-uiWindowCycle <s>` narrows the main window `s` seconds after it appears and grows it back
+///   2.5 s later (`cycleWindow`: the table's inspector collapses and comes back by itself);
 /// - `-uiProbeDump <file>` writes the app's screen, its connection, MacPresence and
 ///   TableDebugProbe's values as JSON every second (atomically, so a reader never sees half);
 /// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, each SKView's
@@ -47,6 +49,9 @@ enum MacProbes {
         let defaults = UserDefaults.standard
         if defaults.string(forKey: "uiWindowSize") != nil {
             DispatchQueue.main.async { placeWindow() }
+        }
+        if defaults.object(forKey: "uiWindowCycle") != nil {
+            cycleWindow(after: max(0.5, defaults.double(forKey: "uiWindowCycle")))
         }
         if let file = defaults.string(forKey: "uiProbeDump") {
             let url = URL(fileURLWithPath: file)
@@ -92,6 +97,29 @@ enum MacProbes {
     }
 
     /// The window's top left at a fixed point, so window-relative checks repeat.
+    /// `-uiWindowCycle <s>`: `s` seconds after the window appears, the main window narrows to
+    /// `cycleNarrowWidth` (no room for the table's inspector: it collapses by itself), and
+    /// `cycleHold` seconds later grows back to its frame (the inspector shows again by itself), as
+    /// a person's resize does; the top left corner stays put. MacGameInspectorUITests: a chat
+    /// shown again by a resize never takes the cursor.
+    static let cycleNarrowWidth: CGFloat = 1100
+    static let cycleHold: TimeInterval = 2.5
+
+    private static func cycleWindow(after seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            guard let window = mainWindow else { return }
+            let frame = window.frame
+            var narrow = frame
+            narrow.size.width = min(frame.width, cycleNarrowWidth)
+            print("MacProbes: window cycle narrows \(frame.size) -> \(narrow.size)")
+            window.setFrame(narrow, display: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + cycleHold) {
+                print("MacProbes: window cycle grows back to \(frame.size)")
+                window.setFrame(frame, display: true)
+            }
+        }
+    }
+
     private static func placeWindow() {
         guard let window = mainWindow, let screen = window.screen ?? NSScreen.main else { return }
         let visible = screen.visibleFrame

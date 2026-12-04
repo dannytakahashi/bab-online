@@ -154,11 +154,18 @@ final class CommandsEnablementTests: XCTestCase {
         let end = { (on: Bool) in ScreenCommand(title: CommandsEnablement.endTournamentTitle, enabled: on, perform: {}) }
         XCTAssertTrue(CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(end: end(true)))).endTournament)
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(end: end(false)))).endTournament)
-        // the results: Leave greyed (Main Room is the screen's way back)
-        e = CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(leave: ScreenCommand(
-            title: TournamentLobbyMenu.menuTitle(.leave), enabled: false, perform: {}))))
-        XCTAssertFalse(e.leave)
-        XCTAssertEqual(e.leaveTitle, "Leave Tournament\u{2026}")
+        // the results: the item is the screen's own way back, Return to Main Room, enabled as its
+        // button (review: a greyed Leave Tournament… left the menu bar no way out there)
+        var back = 0
+        let results = TournamentLobbyMenu.leaveCommand(.none, phase: "complete", canSend: false,
+                                                       ask: { _ in XCTFail("the results ask nothing") },
+                                                       returnToMainRoom: { back += 1 })
+        e = CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(leave: results)))
+        XCTAssertTrue(e.leave)
+        XCTAssertEqual(e.leaveTitle, "Return to Main Room")
+        XCTAssertEqual(e.leaveFrom, .lobby)
+        results.perform()
+        XCTAssertEqual(back, 1, "the item goes back to the main room")
         // a lobby value left over on another screen does nothing
         e = CommandsEnablement.of(inputs(screen: .mainRoom, lobby: lobby(leave: ScreenCommand(title: "x", enabled: true, perform: {}),
                                                                        end: end(true))))

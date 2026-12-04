@@ -287,6 +287,8 @@ final class LobbyControlsTests: XCTestCase {
         let room = Fixture.launch("main-room", extra: closed)
         XCTAssertTrue(Fixture.readyElement(room, "main-room").waitForExistence(timeout: 20))
         XCTAssertTrue(room.textFields["mainRoomChatField"].waitForExistence(timeout: 5), "the main room's chat follows its own key")
+        XCTAssertFalse(Self.waitFocus(room.textFields["mainRoomChatField"], timeout: 1),
+                       "the main room's chat shown at launch took the cursor (audit item 6: only the player's open does)")
         room.terminate()
         // ...and the main room's closed chat leaves the lobby's open
         let lobby = Fixture.launch("game-lobby", extra: ["-macMainRoomInspectorClosed", "YES"])
@@ -403,6 +405,8 @@ final class LobbyControlsTests: XCTestCase {
         // a draft in the inspector's field
         let field = app.textFields[fieldId]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "\(fixture): no \(fieldId)", file: file, line: line)
+        // shown by itself at launch (a fixture launch opens the lobbies' chat): no cursor in it
+        XCTAssertFalse(Self.waitFocus(field, timeout: 1), "\(fixture): the chat shown at launch took the cursor", file: file, line: line)
         let players = app.descendants(matching: .any)[playersId]
         XCTAssertTrue(players.waitForExistence(timeout: 5), "\(fixture): no \(playersId)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(field.windowFrame.minX, players.windowFrame.maxX - 1,
@@ -452,8 +456,9 @@ final class LobbyControlsTests: XCTestCase {
     /// The Mac's Game menu leaves a lobby as its Leave does (audit item 6, 2026-12-04: the item
     /// "Exit Game…" at the table has a match for a lobby or tournament): the game lobby's "Leave
     /// Lobby" (Cmd-Delete; no question, as its button), the tournament member's "Leave
-    /// Tournament…" (Cmd-Delete, its alert), the host's "End Tournament…" (its alert). The menu
-    /// never says "Leave Game…" or "Show Game Log".
+    /// Tournament…" (Cmd-Delete, its alert), the host's "End Tournament…" (its alert), the results'
+    /// "Return to Main Room" (Cmd-Delete, as its button). The menu never says "Leave Game…" or
+    /// "Show Game Log".
     func testTheGameMenuLeavesTheLobbies() throws {
         #if !os(macOS)
         throw XCTSkip("the Mac's menu bar")
@@ -504,6 +509,22 @@ final class LobbyControlsTests: XCTestCase {
         XCTAssertTrue(endAsk.waitForNonExistence(timeout: 3))
         XCTAssertFalse(Fixture.probe(host, "fixture.sent").contains("cancelTournament"), "keeping sends nothing")
         host.terminate()
+
+        // the results: the item is the screen's Return to Main Room (no Leave there), enabled, and
+        // Cmd-Delete goes back to the main room as the button does, asking nothing
+        let results = Fixture.launch("tournament-results", extra: ["-uiPlainResults", "YES"])
+        XCTAssertTrue(Fixture.readyElement(results, "tournament-results").waitForExistence(timeout: 20))
+        sleep(1)
+        results.typeKey(.escape, modifierFlags: [])
+        Self.openGameMenu(results)
+        XCTAssertTrue(Self.menuItem(results, "Return to Main Room").isEnabled, "Game > Return to Main Room on the results")
+        XCTAssertFalse(Self.menuItem(results, "Leave Tournament\u{2026}").exists, "no greyed Leave on the results")
+        XCTAssertFalse(Self.menuItem(results, "End Tournament\u{2026}").isEnabled)
+        results.typeKey(.escape, modifierFlags: [])
+        results.typeKey(.delete, modifierFlags: .command)
+        XCTAssertTrue(results.descendants(matching: .any)["screen.mainRoom"].waitForExistence(timeout: 5),
+                      "Cmd-Delete returns to the main room")
+        results.terminate()
         #endif
     }
 

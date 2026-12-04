@@ -11,8 +11,9 @@ import SwiftUI
 ///   flow at a seat, SeatedLeave).
 /// - Game: Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), Tutorial (the switch,
 ///   with its question), Exit Game… (Cmd-Delete; the screen's own words: Leave Lobby in the game
-///   lobby, Leave Tournament… / Stop Watching… in the tournament lobby; off while a text field has
-///   the keys, where Cmd-Delete deletes to the line's start), End Tournament… (the host's).
+///   lobby, Leave Tournament… / Stop Watching… in the tournament lobby, Return to Main Room on its
+///   results; off while a text field has the keys, where Cmd-Delete deletes to the line's start),
+///   End Tournament… (the host's).
 /// - Voice: Mute / Unmute Microphone (Shift-Cmd-M; bare M at the table), Voice Panel… (no
 ///   shortcut: Cmd-` cycles the windows; hold bare `` ` `` at the table).
 /// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show Chat / Hide Chat (Opt-Cmd-I: the
@@ -122,7 +123,8 @@ struct BABCommands: Commands {
 }
 
 extension BABCommands {
-    /// Exit Game… / Leave Lobby / Leave Tournament… / Stop Watching…: the screen's own way out.
+    /// Exit Game… / Leave Lobby / Leave Tournament… / Stop Watching… / Return to Main Room: the
+    /// screen's own way out.
     @MainActor
     private func leave(_ from: CommandsEnablement.LeaveSource) {
         switch from {

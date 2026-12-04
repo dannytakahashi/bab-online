@@ -35,16 +35,25 @@ enum UIFixture {
     static let name: String? = UserDefaults.standard.string(forKey: "uiFixture")
     static var isActive: Bool { name != nil }
 
+    /// The table inspector's remembered choices (GameContainerView's @AppStorage).
+    static let tableInspectorKeys = ["macInspectorClosed", "macInspectorOpenedWithoutRoom"]
+
     /// The Mac: a fixture launch starts with every chat inspector open (the main room's and the
     /// lobbies', `MacChatInspectorPlace.defaultsKeys`), so a test or a person in the VM that closed
     /// one never hides a chat field from every later launch. Run before any view reads its
     /// `@AppStorage` (AppGraph), and the table inspector's Chat | Log back on Chat. Only the app's own domain is cleared: a launch argument such as
-    /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`. Outside
+    /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`, unless
+    /// `-uiTableInspectorOpen YES` asks (`tableInspectorKeys`). Outside
     /// fixture mode (`active` false: a developer's own DEBUG run) nothing is touched. iOS: nothing.
     static func resetMacInspectors(_ defaults: UserDefaults = .standard, active: Bool = isActive) {
         #if os(macOS)
         guard active else { return }
         for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
+        // `-uiTableInspectorOpen YES`: the table's own choice cleared too, so a wide window starts
+        // with its inspector shown by itself (MacGameInspectorUITests); never otherwise
+        if defaults.bool(forKey: "uiTableInspectorOpen") {
+            for key in tableInspectorKeys { defaults.removeObject(forKey: key) }
+        }
         #endif
     }
 

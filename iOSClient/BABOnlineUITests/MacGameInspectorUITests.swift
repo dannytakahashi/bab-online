@@ -38,6 +38,40 @@ final class MacGameInspectorUITests: XCTestCase {
         scope.staticTexts.matching(Fixture.predicate("label CONTAINS %@", words)).firstMatch
     }
 
+    /// A chat that shows by itself never takes the cursor (audit item 6, review): a window wide
+    /// enough for the inspector (1300 pt; the tests' default 1180 collapses it) with the table's
+    /// remembered choice cleared (`-uiTableInspectorOpen YES`) shows it at launch with the keys
+    /// left to the table; `-uiWindowCycle 10` then narrows the window (the inspector collapses by
+    /// itself) and grows it back 2.5 s later (it shows again by itself): still no cursor. Then the
+    /// player's own open (Opt-Cmd-I twice: hide, show) does put it there.
+    func testAChatShownByItselfNeverTakesTheCursor() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiFixture", "trick-mid-lead3", "-uiTableInspectorOpen", "YES", "-uiWindowCycle", "10",
+                               "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", "1300x820"]
+        app.launch()
+        XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 15))
+        let inspector = app.descendants(matching: .any)["inspector"]
+        let field = inspector.textFields["Chat..."]
+        XCTAssertTrue(inspector.waitForExistence(timeout: 5), "a 1300 pt window shows the inspector by itself at launch")
+        XCTAssertTrue(field.waitForExistence(timeout: 3), "the chat field")
+        XCTAssertFalse(waitFocus(field, true, timeout: 1), "shown at launch: the keys stay the table's")
+        XCTAssertEqual(app.buttons["log"].shownText, "Hide Chat")
+
+        // the window narrowed: collapsed by itself; grown back: shown by itself, still no cursor
+        XCTAssertTrue(inspector.waitForNonExistence(timeout: 15), "the narrowed window (MacProbes' -uiWindowCycle) collapses the inspector")
+        XCTAssertTrue(inspector.waitForExistence(timeout: 8), "the window grown back shows the inspector again")
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertFalse(waitFocus(field, true, timeout: 1.5), "a resize's re-show leaves the keys to the table")
+
+        // the player's open does take it
+        app.typeKey("i", modifierFlags: [.option, .command])
+        XCTAssertTrue(inspector.waitForNonExistence(timeout: 5), "Opt-Cmd-I hides it")
+        app.typeKey("i", modifierFlags: [.option, .command])
+        XCTAssertTrue(inspector.waitForExistence(timeout: 5), "Opt-Cmd-I shows it")
+        XCTAssertTrue(waitFocus(inspector.textFields["Chat..."], true), "the player's open puts the cursor in the field")
+        app.terminate()
+    }
+
     func testTheInspectorIsOneStreamAndItsUnreadCountIsOnTheHiddenToggle() {
         let app = Fixture.launch("trick-mid-lead3", extra: ["-uiChat", "2|good luck all", "-uiChatWhileClosed", "YES"])
         XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 15))
