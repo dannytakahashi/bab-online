@@ -32,40 +32,46 @@ struct AdminPlayersTable: View {
 
     var body: some View {
         Table(admin.shownPlayers, selection: $selection, sortOrder: sortOrder) {
+            // widths for the default 980 x 720 window: Last Seen fits "11/30/26, 12:51 AM", and
+            // Merged, last, takes what is left (every truncated cell has its words as a tooltip)
             TableColumn("Player", sortUsing: AdminPlayerComparator(.username)) { p in
                 nameCell(p)
             }
-            .width(min: 120, ideal: 170)
+            .width(min: 110, ideal: 150)
             TableColumn("Created", sortUsing: AdminPlayerComparator(.createdAt)) { p in
                 cell(p, AdminDates.day(p.createdAt))
             }
-            .width(min: 70, ideal: 90)
+            .width(min: 70, ideal: 84)
             TableColumn("Last Seen", sortUsing: AdminPlayerComparator(.lastSeenAt)) { p in
                 cell(p, AdminCopy.lastSeen(p), id: "lastSeen")
             }
-            .width(min: 90, ideal: 165)
+            .width(min: 90, ideal: 180)
+            // numbers and the checkmark: the header and the values share one alignment, as in
+            // Finder's Size column
             TableColumn("Games", sortUsing: AdminPlayerComparator(.gamesPlayed)) { p in
                 number(p, p.gamesPlayed, id: "games")
             }
-            .width(min: 44, ideal: 56)
+            .width(min: 44, ideal: 52)
+            .alignment(.numeric)
             TableColumn("Bot Games", sortUsing: AdminPlayerComparator(.botGamesPlayed)) { p in
                 number(p, p.botGamesPlayed, id: "botGames")
             }
-            .width(min: 72, ideal: 80)
+            .width(min: 72, ideal: 76)
+            .alignment(.numeric)
             TableColumn("Admin", sortUsing: AdminPlayerComparator(.isAdmin)) { p in
                 if p.isAdmin {
                     Image(systemName: "checkmark")
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
                         .accessibilityLabel("admin")
                         .accessibilityIdentifier("admin.player.\(p.username).admin")
                 }
             }
-            .width(min: 40, ideal: 48)
+            .width(min: 52, ideal: 56)
+            .alignment(.center)
             TableColumn("Merged", sortUsing: AdminPlayerComparator(.mergedInto)) { p in
                 cell(p, note(p), id: "note")
             }
-            .width(min: 100, ideal: 200)
+            .width(min: 100, ideal: 210)
         }
         .contextMenu(forSelectionType: AdminPlayer.ID.self) { ids in
             if let p = player(ids) { menu(p) }
@@ -94,19 +100,6 @@ struct AdminPlayersTable: View {
             }
         }
         #if DEBUG
-        // the subtitle's words for the UI tests (a window's subtitle has no identifier)
-        .overlay(alignment: .topLeading) {
-            if UIFixture.isActive, let words = AdminWindowCopy.players(shown: admin.shownPlayers.count, roster: admin.roster,
-                                                                       query: admin.playerFilter) {
-                Text(words)
-                    .font(.system(size: 1))
-                    .frame(width: 1, height: 1)
-                    .opacity(0.01)
-                    .allowsHitTesting(false)
-                    .accessibilityLabel(words)
-                    .accessibilityIdentifier("admin.players.count")
-            }
-        }
         // `-uiAdminConfirm <name>`: the snapshot probe's question (MacProbes)
         .onReceive(NotificationCenter.default.publisher(for: MacAdminProbe.asked)) { _ in
             guard let name = MacAdminProbe.confirmName,
@@ -143,6 +136,8 @@ struct AdminPlayersTable: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("admin.player.\(p.username)")
         }
+        // a name the column cuts off can still be read
+        .help(p.username)
     }
 
     private func cell(_ p: AdminPlayer, _ text: String, id: String? = nil) -> some View {
@@ -158,7 +153,6 @@ struct AdminPlayersTable: View {
         Text(p.isTombstone ? "—" : "\(n)")
             .monospacedDigit()
             .foregroundStyle(p.isTombstone ? .secondary : .primary)
-            .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityIdentifier("admin.player.\(p.username).\(id)")
     }
 

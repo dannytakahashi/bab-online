@@ -21,19 +21,6 @@ struct AdminWindowView: View {
         Binding(get: { admin.tab }, set: { if let t = $0 { admin.tab = t } })
     }
 
-    /// The section's row count under the title (AdminWindowCopy); none for Merge or before a load.
-    private var subtitle: String {
-        let words: String?
-        switch admin.tab {
-        case .players: words = AdminWindowCopy.players(shown: admin.shownPlayers.count, roster: admin.roster, query: admin.playerFilter)
-        case .reports: words = AdminWindowCopy.reports(admin.reports?.count, openOnly: admin.reportFilter == .open)
-        case .admins: words = AdminWindowCopy.admins(admin.admins?.count)
-        case .audit: words = AdminWindowCopy.audit(admin.audit?.count, hasMore: admin.auditHasMore)
-        case .merge: words = nil
-        }
-        return words ?? ""
-    }
-
     var body: some View {
         NavigationSplitView {
             List(AdminTab.allCases, selection: tab) { t in
@@ -44,25 +31,46 @@ struct AdminWindowView: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
             .accessibilityIdentifier("admin.tabs")
         } detail: {
-            VStack(spacing: 0) {
-                if admin.status != nil {
-                    AdminStatusLine(status: admin.status)
-                        .padding(.top, Theme.Space.s2)
-                    Divider()
+            Group {
+                switch admin.tab {
+                case .players: AdminPlayersTable(admin: admin)
+                case .merge: AdminMergeForm(admin: admin)
+                case .reports: AdminReportsTable(admin: admin)
+                case .admins: AdminAdminsTable(admin: admin)
+                case .audit: AdminAuditTable(admin: admin)
                 }
-                Group {
-                    switch admin.tab {
-                    case .players: AdminPlayersTable(admin: admin)
-                    case .merge: AdminMergeForm(admin: admin)
-                    case .reports: AdminReportsTable(admin: admin)
-                    case .admins: AdminAdminsTable(admin: admin)
-                    case .audit: AdminAuditTable(admin: admin)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // the status in a bar under the section, never over it: a status line above the
+            // table pushed every row down ~30 pt when it came and back up when it went, under
+            // the pointer (review 2026-12-04)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if admin.status != nil {
+                    VStack(spacing: 0) {
+                        Divider()
+                        AdminStatusLine(status: admin.status)
+                            .padding(.top, Theme.Space.s2)
+                    }
+                    .background(.bar)
+                }
+            }
+            #if DEBUG
+            // the subtitle's words for the UI tests (a window's subtitle has no identifier): the
+            // same `windowSubtitle` the window shows; under Players only, where the tests read it
+            .overlay(alignment: .topLeading) {
+                if UIFixture.isActive, admin.tab == .players, let words = admin.windowSubtitle {
+                    Text(words)
+                        .font(.system(size: 1))
+                        .frame(width: 1, height: 1)
+                        .opacity(0.01)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel(words)
+                        .accessibilityIdentifier("admin.players.count")
+                }
+            }
+            #endif
             .navigationTitle(admin.tab.title)
-            .navigationSubtitle(subtitle)
+            .navigationSubtitle(admin.windowSubtitle ?? "")
             .toolbar {
                 if admin.tab == .reports {
                     ToolbarItem(placement: .principal) {
@@ -74,33 +82,41 @@ struct AdminWindowView: View {
                         .help("Open reports only, or every report")
                     }
                 }
-                // the section's lists have no pull to refresh on the Mac (the Stats window's Refresh)
+                // the section's lists have no pull to refresh on the Mac (the Stats window's Refresh).
+                // While a request waits, the button shows the spinner in place of its arrow, as
+                // Safari's reload does: a spinner as a toolbar item of its own, coming and going,
+                // left Refresh's glass stretched toward where it had been (a capsule cut off at
+                // the window's edge, or reaching under the search field; review 2026-12-04)
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         Task { await admin.refreshShown() }
                     } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
+                        if admin.inFlight > 0 {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel("Waiting for the server")
+                                .accessibilityIdentifier("admin.busy")
+                        } else {
+                            Label("Refresh", systemImage: "arrow.clockwise")
+                                .labelStyle(.iconOnly)
+                        }
                     }
                     .disabled(admin.tab == .merge)
                     .accessibilityIdentifier("admin.refresh")
-                    .help("Refresh \(admin.tab.title.lowercased())")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    if admin.inFlight > 0 {
-                        ProgressView()
-                            .controlSize(.small)
-                            .accessibilityLabel("Waiting for the server")
-                            .accessibilityIdentifier("admin.busy")
-                            .help("Waiting for the server")
-                    }
+                    .help(admin.inFlight > 0 ? "Waiting for the server" : "Refresh \(admin.tab.title.lowercased())")
                 }
                 if admin.tab == .players {
-                    // the system search field in the toolbar (an NSSearchField, MacSearchField: its
-                    // id and VoiceOver name kept for the tests and the round-1 label); never a field
-                    // in the table, whose focus would swallow its clicks (AdminForm)
+                    // a gap of its own: next to Refresh with nothing between, macOS 26 drew both
+                    // in one glass capsule, Refresh's arrow where the field's glass would be
+                    // (review 2026-12-04)
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    // the system search field, magnifying glass included, in the toolbar (an
+                    // NSSearchField, MacSearchField: its id and VoiceOver name kept for the tests
+                    // and the round-1 label); never a field in the table, whose focus would
+                    // swallow its clicks (AdminForm)
                     ToolbarItem(placement: .primaryAction) {
                         MacSearchField(text: $admin.playerFilter, prompt: "Filter by name", identifier: "admin.players.filter",
-                                       accessibilityLabel: "Filter by name")
+                                       accessibilityLabel: "Filter by name", showsSearchGlass: true)
                             .frame(width: 200)
                             .help("Filter by name, or by the account a merged name points at")
                     }

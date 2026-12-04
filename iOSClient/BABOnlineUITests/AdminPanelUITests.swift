@@ -284,7 +284,10 @@ final class AdminPanelUITests: XCTestCase {
         // the Player column's header (a sort button of the table's header)
         let header = app.windows["admin"].buttons["Player"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 3), "the Player column's header")
-        header.tap()
+        // a click at its middle: AppKit's accessibility hit test on the table's header view
+        // answers the header view, not the column's button, so XCUITest calls the button not
+        // hittable though a click on it sorts (VM 2026-12-04)
+        header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         #else
         element(app, "admin.players.sortMenu").tap()
         Fixture.menuItem(app, "Player").tap()
@@ -474,12 +477,14 @@ final class AdminPanelUITests: XCTestCase {
         alert.buttons["Finish rename"].tap()
         waitForStatus(app, containing: "The rename of maxx to max is finished")
         #if os(macOS)
+        // the finished rename clears the Merged cell, and SwiftUI leaves an empty Text out of
+        // the tree: the note goes away rather than changing its words
         let maxNote = cell(app, "max", "note")
         let unfinished = Date().addingTimeInterval(5)
-        while maxNote.shownText.contains("rename unfinished") && Date() < unfinished {
+        while maxNote.exists && maxNote.shownText.contains("rename unfinished") && Date() < unfinished {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        XCTAssertFalse(maxNote.shownText.contains("rename unfinished"))
+        XCTAssertTrue(!maxNote.exists || !maxNote.shownText.contains("rename unfinished"))
         #else
         XCTAssertFalse(element(app, "admin.player.max").shownText.contains("rename unfinished"))
         #endif
@@ -734,7 +739,9 @@ final class AdminPanelUITests: XCTestCase {
         // the merged names are tombstones of Alan now
         selectTab(app, "Players")
         filterPlayers(app, "alan2")
-        XCTAssertTrue(element(app, "admin.player.alan2").shownText.contains("merged into Alan"))
+        // (the Mac: the note is the row's Merged cell)
+        XCTAssertTrue((Fixture.isMac ? cell(app, "alan2", "note") : element(app, "admin.player.alan2")).shownText
+            .contains("merged into Alan"))
     }
 
     func testAStalePlanGoesBackToPreview() {

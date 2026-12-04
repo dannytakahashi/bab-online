@@ -145,6 +145,35 @@ final class MacAdminWindowTests: XCTestCase {
         XCTAssertEqual(AdminWindowCopy.auditResult("failed").symbol, "exclamationmark.triangle")
     }
 
+    func testTheAuditOffersOnlyAnAccountToShowInPlayers() {
+        func entry(_ action: String, _ target: Any?) -> AdminAuditEntry {
+            var d: [String: Any] = ["id": "e1", "action": action, "result": "ok", "actor": "ivy"]
+            if let target { d["target"] = target }
+            return AdminAuditEntry(d)!
+        }
+        let reportId = String(format: "%024x", 9001)
+        XCTAssertEqual(AdminWindowCopy.auditAccount(entry("deleteAccount", "hal")), "hal")
+        XCTAssertEqual(AdminWindowCopy.auditAccount(entry("resolveReport", "hal")), "hal", "the reported name")
+        XCTAssertNil(AdminWindowCopy.auditAccount(entry("resolveReport", reportId)), "a report's id is no account")
+        XCTAssertNil(AdminWindowCopy.auditAccount(entry("listPlayers", nil)))
+        XCTAssertTrue(AdminWindowCopy.isObjectId(reportId))
+        XCTAssertFalse(AdminWindowCopy.isObjectId("hal"))
+        // the menu reads the rule, never the raw target
+        XCTAssertTrue(try source("BABOnline/Views/Admin/AdminAuditTable+macOS.swift").contains("AdminWindowCopy.auditAccount(e)"))
+    }
+
+    func testTheSubtitleAndItsProbeReadOneSource() throws {
+        let admin = AdminState(notifications: NotificationCenter())
+        XCTAssertNil(admin.windowSubtitle, "nothing loaded yet")
+        admin.tab = .merge
+        XCTAssertNil(admin.windowSubtitle, "Merge has no count")
+        let window = try source("BABOnline/Views/Admin/AdminWindow+macOS.swift")
+        XCTAssertTrue(window.contains(".navigationSubtitle(admin.windowSubtitle"))
+        XCTAssertTrue(window.contains("let words = admin.windowSubtitle"), "the DEBUG probe reads the window's own words")
+        XCTAssertFalse(try source("BABOnline/Views/Admin/AdminPlayersTable+macOS.swift").contains("admin.players.count"),
+                       "no second copy of the words in the table")
+    }
+
     // MARK: Reports and Admins
 
     func testAReportsStatusAndSortKeys() {

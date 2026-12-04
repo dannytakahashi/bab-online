@@ -21,11 +21,14 @@ struct MacSearchField: NSViewRepresentable {
     var accessibilityLabel: String?
     /// Return in the field (iOS: `onSubmit(of: .search)`).
     var onSubmit: () -> Void = {}
+    /// The system field with its magnifying glass (the Admin window's toolbar filter, where a
+    /// field without one read as Refresh's); false: `ClearOnlyCell`, the Players sheet's.
+    var showsSearchGlass = false
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSSearchField {
-        let field = ClearOnlySearchField()
+        let field = showsSearchGlass ? NSSearchField() : ClearOnlySearchField()
         field.placeholderString = prompt
         field.setAccessibilityPlaceholderValue(prompt)
         if let identifier { field.setAccessibilityIdentifier(identifier) }

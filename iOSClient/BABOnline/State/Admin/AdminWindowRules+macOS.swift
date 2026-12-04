@@ -167,6 +167,38 @@ enum AdminWindowCopy {
     static func reportStatus(_ r: AdminReport) -> String {
         r.isOpen ? "Open" : AdminCopy.reportResolution(r)
     }
+
+    /// The audit row's target as an account to show in Players, or nil when it is none. The
+    /// server's target is "the account (or report id) acted on" (server/admin/audit.js): a
+    /// resolveReport logs the reported name, or the report's id when it has none or the action
+    /// failed (`report.reported || id`, the catch's `value.id`), and an id would filter Players
+    /// to "No Matches".
+    static func auditAccount(_ e: AdminAuditEntry) -> String? {
+        guard let target = e.target, !target.isEmpty else { return nil }
+        if e.action == AdminAction.resolveReport.rawValue, isObjectId(target) { return nil }
+        return target
+    }
+
+    /// A Mongo ObjectId's 24 hex digits (a report's id).
+    static func isObjectId(_ s: String) -> Bool {
+        s.count == 24 && s.allSatisfy { $0.isHexDigit }
+    }
+}
+
+// MARK: - The window's subtitle, read once
+
+extension AdminState {
+    /// The shown section's row count under the window's title (AdminWindowCopy); nil for Merge
+    /// or before a load. The window's `.navigationSubtitle` and its DEBUG probe both read it.
+    var windowSubtitle: String? {
+        switch tab {
+        case .players: return AdminWindowCopy.players(shown: shownPlayers.count, roster: roster, query: playerFilter)
+        case .reports: return AdminWindowCopy.reports(reports?.count, openOnly: reportFilter == .open)
+        case .admins: return AdminWindowCopy.admins(admins?.count)
+        case .audit: return AdminWindowCopy.audit(audit?.count, hasMore: auditHasMore)
+        case .merge: return nil
+        }
+    }
 }
 
 // MARK: - Reports and Admins: the columns' sort keys

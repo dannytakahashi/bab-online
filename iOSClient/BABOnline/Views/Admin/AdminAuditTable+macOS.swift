@@ -51,8 +51,10 @@ struct AdminAuditTable: View {
         }
         .contextMenu(forSelectionType: AdminAuditEntry.ID.self) { ids in
             if ids.count == 1, let e = admin.audit?.first(where: { $0.id == ids.first }) {
-                if let target = e.target { Button("Show \(target) in Players") { admin.showPlayer(target) } }
-                if let actor = e.actor, actor != e.target { Button("Show \(actor) in Players") { admin.showPlayer(actor) } }
+                // the target only when it is an account (a resolveReport may log the report's id)
+                let account = AdminWindowCopy.auditAccount(e)
+                if let account { Button("Show \(account) in Players") { admin.showPlayer(account) } }
+                if let actor = e.actor, actor != account { Button("Show \(actor) in Players") { admin.showPlayer(actor) } }
             }
         }
         .overlay {
