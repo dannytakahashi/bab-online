@@ -176,13 +176,17 @@ final class MacChatInspectorPlaceTests: XCTestCase {
             defaults.set(true, forKey: "macMainRoomInspectorClosed")
             defaults.set(true, forKey: "macLobbyInspectorClosed")
             defaults.set(true, forKey: "macInspectorClosed")
+            defaults.set("log", forKey: "macInspectorSegment")
         }
         closeAll()
         UIFixture.resetMacInspectors(defaults, active: false)
         XCTAssertTrue(defaults.bool(forKey: "macLobbyInspectorClosed"), "a developer's own run keeps the choice")
         XCTAssertTrue(defaults.bool(forKey: "macMainRoomInspectorClosed"))
+        XCTAssertEqual(defaults.string(forKey: "macInspectorSegment"), "log")
 
         UIFixture.resetMacInspectors(defaults, active: true)
+        XCTAssertNil(defaults.object(forKey: "macInspectorSegment"), "the table inspector's segment back on Chat (its default)")
+        XCTAssertEqual(GameInspector.segmentDefaultsKey, "macInspectorSegment", "the key the players' choice is stored under")
         XCTAssertNil(defaults.object(forKey: "macLobbyInspectorClosed"))
         XCTAssertNil(defaults.object(forKey: "macMainRoomInspectorClosed"))
         XCTAssertTrue(defaults.bool(forKey: "macInspectorClosed"), "never the table's Chat | Log")

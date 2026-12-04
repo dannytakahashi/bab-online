@@ -93,12 +93,13 @@ struct MacAuxWindows: Scene {
                 .inject(graph)
                 .environment(\.horizontalSizeClass, .regular)
                 .environment(\.verticalSizeClass, .regular)
-                .frame(minWidth: 760, minHeight: 520)
+                .frame(minWidth: MacAuxWindowRules.adminMinSize.width, minHeight: MacAuxWindowRules.adminMinSize.height)
                 // dark, as above: the merge plan's "Stats that change" headers were black on the
                 // dark form in a light Mac (seen 2026-12-04 in the tart guest)
                 .preferredColorScheme(.dark)
         }
-        .defaultSize(width: 980, height: 720)
+        // wide enough for the tables' columns at their ideals (AdminTableColumns)
+        .defaultSize(MacAuxWindowRules.adminDefaultSize)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)

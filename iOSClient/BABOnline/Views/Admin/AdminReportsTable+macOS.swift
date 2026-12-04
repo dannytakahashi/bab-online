@@ -33,31 +33,36 @@ struct AdminReportsTable: View {
     }
 
     private var table: some View {
+        // widths: AdminTableColumns (names in full at the default window's size, middle truncation
+        // and a tooltip where one is still cut short)
         Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Date", value: \.sortDate) { r in
                 Text(AdminDates.dateTime(r.createdAt))
                     .lineLimit(1)
                     .accessibilityIdentifier("admin.report.\(r.id)")
             }
-            .width(min: 90, ideal: 130)
+            .width(AdminTableColumns.reportDate)
             TableColumn("Reporter", value: \.sortReporter) { r in
                 Text(r.reporter + (r.reporterDeleted ? " (deleted)" : ""))
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(r.reporter + (r.reporterDeleted ? " (deleted)" : ""))
             }
-            .width(min: 70, ideal: 100)
+            .width(AdminTableColumns.reporter)
             TableColumn("Reported", value: \.sortReported) { r in
                 Text(r.reported + (r.reportedDeleted ? " (account deleted)" : ""))
                     .fontWeight(.medium)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                     .help(r.reported + (r.reportedDeleted ? " (account deleted)" : ""))
             }
-            .width(min: 70, ideal: 130)
+            .width(AdminTableColumns.reported)
             TableColumn("Reason") { r in
                 Text(r.reason)
                     .lineLimit(1)
                     .help(r.context.isEmpty ? r.reason : "\(r.reason)\n\(r.context)")
             }
-            .width(min: 120, ideal: 220)
+            .width(AdminTableColumns.reason)
             TableColumn("Status", value: \.sortStatus) { r in
                 Text(AdminWindowCopy.reportStatus(r))
                     .foregroundStyle(r.isOpen ? .primary : .secondary)
@@ -65,7 +70,7 @@ struct AdminReportsTable: View {
                     .help(AdminWindowCopy.reportStatus(r))
                     .accessibilityIdentifier(r.isOpen ? "" : "admin.report.resolution.\(r.id)")
             }
-            .width(min: 60, ideal: 200)
+            .width(AdminTableColumns.status)
         }
         .contextMenu(forSelectionType: AdminReport.ID.self) { ids in
             if let r = report(ids) {
