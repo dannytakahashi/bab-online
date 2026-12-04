@@ -80,7 +80,8 @@ struct MacAuxWindows: Scene {
                 // section header, a footer) was black on Theme.background and the chrome light
                 .preferredColorScheme(.dark)
         }
-        // every Leaderboard column at its ideal width, so no name is cut off at the default size
+        // every Leaderboard column at its ideal width with the Table's spacing: Avg HSI on screen,
+        // no name cut off at the default size (MacStatsWindowTests lays the Table out at it)
         .defaultSize(LeaderboardTableMetrics.defaultWindow)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)

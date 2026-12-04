@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import SwiftUI
 import XCTest
 @testable import BAB_Online
 
@@ -115,7 +116,6 @@ final class MacStatsWindowTests: XCTestCase {
             // the avatar, the gap, the cell's own inset either side
             XCTAssertLessThanOrEqual(M.avatar + 6 + text + 16, M.player.ideal, name)
         }
-        XCTAssertGreaterThanOrEqual(M.defaultWindow.width, M.idealTableWidth, "every column at its ideal width")
         XCTAssertGreaterThanOrEqual(M.defaultWindow.width, 640, "the window's minimum")
         // each stat header fits its ideal width ("Tricks/Bid" the widest)
         let header = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize + 1)
@@ -124,6 +124,46 @@ final class MacStatsWindowTests: XCTestCase {
             XCTAssertLessThanOrEqual(w + 22, M.stat(c).ideal, "\(c.title) with its sort indicator")
             XCTAssertLessThanOrEqual(M.stat(c).min, M.stat(c).ideal)
         }
+    }
+
+    /// The real Table at the default window's width, offscreen: every column, Avg HSI the last,
+    /// inside the table's visible width, so nothing needs the horizontal scroller. (The first VM
+    /// run's screenshots had Avg HSI past the window's edge at 916 pt: the Table puts 17 pt
+    /// between columns, which the width did not allow for.)
+    func testEveryColumnFitsTheDefaultWindow() throws {
+        let M = LeaderboardTableMetrics.self
+        let state = LeaderboardState(send: { _ in })
+        state.request()
+        state.apply(response: UIFixture.leaderboardFixture)
+        let window = TestWindow(size: CGSize(width: M.defaultWindow.width, height: 600))
+        window.host(LeaderboardTable().environmentObject(state).environmentObject(AuthState()))
+        window.show()
+        defer { window.hide() }
+        var table: NSTableView?
+        for _ in 0..<40 where table?.numberOfRows ?? 0 == 0 {
+            window.layout()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            table = Self.tableView(in: window.rootView)
+        }
+        let t = try XCTUnwrap(table, "the Leaderboard is an NSTableView")
+        XCTAssertGreaterThan(t.numberOfRows, 0)
+        XCTAssertEqual(t.numberOfColumns, 2 + LeaderboardColumn.allCases.count)
+        XCTAssertLessThanOrEqual(t.intercellSpacing.width, M.columnSpacing, "the allowance between columns")
+        let visible = try XCTUnwrap(t.enclosingScrollView).contentView.bounds
+        let last = t.rect(ofColumn: t.numberOfColumns - 1)
+        XCTAssertLessThanOrEqual(last.maxX, visible.maxX + 0.5,
+                                 "Avg HSI ends at \(last.maxX) pt, the table shows \(visible.width) pt in a \(M.defaultWindow.width) pt window")
+        for i in 0..<t.numberOfColumns {
+            let c = t.tableColumns[i]
+            XCTAssertGreaterThanOrEqual(c.width + 0.5, i == 1 ? M.player.ideal : c.minWidth, "column \(i) at least its ideal width")
+        }
+        print("[MacStats] default \(M.defaultWindow.width) pt: last column ends \(last.maxX) of \(visible.width), spacing \(t.intercellSpacing.width), widths \(t.tableColumns.map { Int($0.width) })")
+    }
+
+    private static func tableView(in view: NSView) -> NSTableView? {
+        if let t = view as? NSTableView { return t }
+        for v in view.subviews { if let t = tableView(in: v) { return t } }
+        return nil
     }
 
     // MARK: Records

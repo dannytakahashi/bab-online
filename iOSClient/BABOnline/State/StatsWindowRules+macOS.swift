@@ -119,11 +119,20 @@ enum LeaderboardRowMenu {
 // MARK: - Leaderboard: widths
 
 /// The Leaderboard table's column widths and the window's default size. The default window is
-/// wide enough for every column at its ideal width, so a 20-character name (a new account's
+/// wide enough for every column at its ideal width with the Table's own spacing between them, so
+/// Avg HSI (the last) needs no horizontal scrolling and a 20-character name (a new account's
 /// longest, e.g. "Christopher Johnson1") with " (you)" is never cut off at the default size
-/// (`MacStatsWindowTests` measures it in the system font); a longer one has its name as a tooltip.
+/// (`MacStatsWindowTests` measures the name in the system font and lays the real Table out at
+/// that width); a longer one has its name as a tooltip.
 enum LeaderboardTableMetrics {
     static let avatar: CGFloat = 20
+    /// What the Mac's SwiftUI Table adds to each column's width: its NSTableView's intercell
+    /// spacing (17 pt, measured: the VM's screenshots and `testEveryColumnFitsTheDefaultWindow`).
+    static let columnSpacing: CGFloat = 17
+    /// The inset style's margin either side of the rows (about 7 pt in the VM's screenshots).
+    static let tableInset: CGFloat = 8
+    /// A vertical scroller, when the system shows scroll bars always and the rows overflow.
+    static let scroller: CGFloat = 16
     static let rank = (min: CGFloat(28), ideal: CGFloat(34))
     static let player = (min: CGFloat(150), ideal: CGFloat(240))
 
@@ -141,10 +150,11 @@ enum LeaderboardTableMetrics {
         }
     }
 
-    /// Every column at its ideal width, with room for the cells' spacing and the table's insets.
+    /// Every column at its ideal width, with the Table's spacing after each, its insets either
+    /// side and a vertical scroller (998 pt; was 916, which left Avg HSI off the window's edge).
     static var idealTableWidth: CGFloat {
         let columns = [rank.ideal, player.ideal] + LeaderboardColumn.allCases.map { stat($0).ideal }
-        return columns.reduce(0, +) + CGFloat(columns.count) * 8 + 40
+        return columns.reduce(0, +) + CGFloat(columns.count) * columnSpacing + 2 * tableInset + scroller
     }
 
     /// The Stats window's default size (MacAuxWindows).

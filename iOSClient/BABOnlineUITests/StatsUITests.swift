@@ -252,6 +252,12 @@ final class StatsUITests: XCTestCase {
         XCTAssertEqual(rowOrder(app).first, "ivy", "games descending: 51 first")
 
         if Fixture.isMac {
+            // the default window holds every column: Avg HSI, the last, inside the window (it sat
+            // past the edge behind a horizontal scroller at the first 916 pt width)
+            let hsi = element(app, "leaderboard.cell.kim.avgHSI"), window = Fixture.statsPanel(app).frame
+            XCTAssertTrue(hsi.exists, "the Avg HSI cell")
+            XCTAssertTrue(window.contains(hsi.frame), "Avg HSI \(hsi.frame) inside the window \(window)")
+            XCTAssertEqual(hsi.shownText, "Hand strength index 7.7")
             // a native Table (2026-12-04): a cell per stat, each read with its column's name
             XCTAssertEqual(element(app, "leaderboard.cell.kim.tricksPerBid").shownText, "Tricks per bid 1.05")
             XCTAssertEqual(element(app, "leaderboard.cell.kim.winRate").shownText, "Win rate 64.3%")
