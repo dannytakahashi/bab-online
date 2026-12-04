@@ -4,17 +4,21 @@ import AppKit
 import SwiftUI
 @testable import BAB_Online
 
-/// A main-room card's own button (Join, Rejoin, Spectate: `bareButtonStyle()` since the native
-/// controls pass, 2026-12-03, so no push-button bezel draws round its face) inside a card with
-/// `lobbyRowClicks` (a click selects, a double click runs the card's action). Real NSEvent mouse
-/// events synthesized in an offscreen TestWindow and sent through the window, as AppKit delivers
-/// them.
+/// A main-room card's own button (Join, Rejoin, Spectate: `bareButtonStyle()`, no push-button
+/// bezel round its face) inside a card with `lobbyRowClicks` (a click selects, a double click
+/// runs the card's action). Real NSEvent mouse events synthesized in an offscreen TestWindow,
+/// posted to the app's queue and dispatched by `NSApp.sendEvent`, as AppKit delivers them (so
+/// `NSApp.currentEvent` is each click's event, whose clickCount the card reads).
 ///
-/// Measured here (2026-12-03): the plain button routes clicks exactly as the default bordered
-/// button did before that pass (a click joins once after the card's double-click wait, ~0.35 s,
-/// and selects the card; a double click on Join runs the card's action once and not Join's), so
-/// the bezel's removal changed nothing in how a click lands, and a double click on Join sends
-/// ONE join. (`.borderless` would join at once but twice on a double click.)
+/// The Join delay (2026-12-04): the card had a `TapGesture(count: 2)` (exclusive) beside a
+/// simultaneous single tap, and a button inside it waited for the double-click recognizer to
+/// fail: Join acted ~0.35 s after the click. Measured with the old gestures here (same events):
+/// one click on Join sent nothing for the first 68 ms and Join after the wait; a double click on
+/// Join ran the card's action and not Join's. Measured with one exclusive single tap reading
+/// the click count: Join on the click itself (within the first event pump), the card never
+/// seeing the button's clicks; a simultaneous single tap saw them too. A double click on Join
+/// fires the button twice, so the button asks the card first (`lobbyCardButtonClick`,
+/// `LobbySelection.buttonClick`): one join per click run.
 @MainActor
 final class LobbyRowClicksMacTests: XCTestCase {
     private var window: TestWindow!
@@ -49,23 +53,41 @@ final class LobbyRowClicksMacTests: XCTestCase {
                             perform: { _ in counts.performed += 1 })
         }
 
-        @ViewBuilder
-        private var face: some View {
-            let button = Button { counts.button += 1 } label: {
-                Text("Join")
-                    .padding(.horizontal, 20).padding(.vertical, 8)
-                    .background(Color.green)
-                    .cornerRadius(6)
-            }
-            switch style {
-            case .bare: button.bareButtonStyle()
-            case .systemDefault: button  // the bordered push button the cards had before
+        /// The card's button as LobbyRowView makes it: its action through `lobbyCardAction`.
+        private struct Face: View {
+            @ObservedObject var counts: Counts
+            let style: Style
+            @Environment(\.lobbyCardButtonClick) private var buttonClick
+
+            var body: some View {
+                let button = Button { lobbyCardAction(buttonClick) { counts.button += 1 } } label: {
+                    Text("Join")
+                        .padding(.horizontal, 20).padding(.vertical, 8)
+                        .background(Color.green)
+                        .cornerRadius(6)
+                }
+                switch style {
+                case .bare: button.bareButtonStyle()
+                case .systemDefault: button  // the bordered push button the cards had before
+                }
             }
         }
+
+        private var face: some View { Face(counts: counts, style: style) }
     }
 
     private func spin(_ seconds: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Dispatches the queued events (as NSApp.run does) for `seconds`.
+    private func pump(_ seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let e = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.005), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(e)
+            }
+        }
     }
 
     private func card(_ counts: Counts, style: Style = .bare) -> NSView {
@@ -77,68 +99,150 @@ final class LobbyRowClicksMacTests: XCTestCase {
         return host
     }
 
-    /// `count` clicks at a point in the host (y from the card's top), then the double-click wait.
-    private func click(_ x: CGFloat, count: Int, host: NSView) throws {
+    /// One click run: a click at each x in turn (y the card's middle), counted 1, 2, 3..., each
+    /// down / up pair dispatched for 20 ms. Nothing more is pumped: the caller reads what the
+    /// clicks did at once, then `settle()`s past the double-click interval.
+    private func clicks(_ xs: [CGFloat], host: NSView) throws {
         let y = host.isFlipped ? 40 : host.bounds.height - 40
-        let inWindow = host.convert(CGPoint(x: x, y: y), to: nil)
-        for n in 1...count {
+        for (i, x) in xs.enumerated() {
+            let inWindow = host.convert(CGPoint(x: x, y: y), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let e = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: inWindow, modifierFlags: [],
                                                          timestamp: ProcessInfo.processInfo.systemUptime,
                                                          windowNumber: window.window.windowNumber, context: nil,
-                                                         eventNumber: 0, clickCount: n, pressure: type == .leftMouseDown ? 1 : 0))
-                window.window.sendEvent(e)
-                spin(0.02)
+                                                         eventNumber: 0, clickCount: i + 1, pressure: type == .leftMouseDown ? 1 : 0))
+                NSApp.postEvent(e, atStart: false)
+                pump(0.02)
             }
         }
-        spin(0.8)
     }
+
+    /// Past the double-click interval (and the old recognizer's wait).
+    private func settle() { pump(max(0.8, NSEvent.doubleClickInterval + 0.3)) }
 
     /// Join's face: trailing, inside the card's 16 pt padding.
     private let joinX: CGFloat = 400 - 16 - 30
     private let nameX: CGFloat = 60
 
-    func testAClickOnTheCardSelectsAndADoubleClickRunsItsAction() throws {
-        let counts = Counts()
-        let host = card(counts)
-        try click(nameX, count: 1, host: host)
-        XCTAssertTrue(counts.selection.isSelected("l1"), "a click on the card selects it (the events reach SwiftUI)")
-        XCTAssertEqual(counts.joins, 0)
-        try click(nameX, count: 2, host: host)
-        XCTAssertEqual(counts.performed, 1, "a double click on the card runs its action once")
-        XCTAssertEqual(counts.button, 0)
-    }
+    // MARK: - Join on one click, at once
 
-    func testAClickOnJoinJoinsOnce() throws {
+    func testAClickOnJoinJoinsAtOnce() throws {
         let counts = Counts()
         let host = card(counts)
-        try click(joinX, count: 1, host: host)
-        XCTAssertEqual(counts.button, 1, "Join's click is Join's")
+        let start = ProcessInfo.processInfo.systemUptime
+        try clicks([joinX], host: host)
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertEqual(counts.button, 1, "Join on the click itself (\(Int(elapsed * 1000)) ms), never after a double-click wait")
+        XCTAssertLessThan(elapsed, 0.25, "the check ran before the old ~0.35 s wait could end")
+        XCTAssertTrue(counts.selection.isSelected("l1"), "and the card is selected")
+        settle()
+        XCTAssertEqual(counts.button, 1, "Join's click is Join's, once")
         XCTAssertEqual(counts.performed, 0, "and never the card's action too")
     }
 
     func testADoubleClickOnJoinSendsOneJoin() throws {
         let counts = Counts()
         let host = card(counts)
-        try click(joinX, count: 2, host: host)
+        try clicks([joinX, joinX], host: host)
+        XCTAssertEqual(counts.button, 1, "the first click joined at once")
+        settle()
         XCTAssertEqual(counts.joins, 1, "one join, never two (button \(counts.button), card \(counts.performed))")
     }
 
+    func testATripleClickOnJoinSendsOneJoin() throws {
+        let counts = Counts()
+        let host = card(counts)
+        try clicks([joinX, joinX, joinX], host: host)
+        settle()
+        XCTAssertEqual(counts.joins, 1, "button \(counts.button), card \(counts.performed)")
+    }
+
+    // MARK: - The card: select at once, double click activates once
+
+    func testAClickOnTheCardSelectsAtOnceAndADoubleClickRunsItsActionOnce() throws {
+        let counts = Counts()
+        let host = card(counts)
+        try clicks([nameX], host: host)
+        XCTAssertTrue(counts.selection.isSelected("l1"), "a click on the card selects it at once")
+        settle()
+        XCTAssertEqual(counts.joins, 0, "a click only selects")
+        try clicks([nameX, nameX], host: host)
+        XCTAssertEqual(counts.performed, 1, "the double click's second click runs the card's action at once")
+        settle()
+        XCTAssertEqual(counts.performed, 1, "once")
+        XCTAssertEqual(counts.button, 0)
+    }
+
+    func testATripleClickOnTheCardRunsItsActionOnce() throws {
+        let counts = Counts()
+        let host = card(counts)
+        try clicks([nameX, nameX, nameX], host: host)
+        settle()
+        XCTAssertEqual(counts.joins, 1, "button \(counts.button), card \(counts.performed)")
+    }
+
+    // MARK: - A run split between the card and Join
+
+    func testTheCardThenJoinSendsOneJoin() throws {
+        let counts = Counts()
+        let host = card(counts)
+        try clicks([nameX, joinX], host: host)
+        settle()
+        XCTAssertEqual(counts.joins, 1, "the first click selected, Join's (count 2) joins: button \(counts.button), card \(counts.performed)")
+        XCTAssertEqual(counts.button, 1)
+    }
+
+    func testJoinThenTheCardSendsOneJoin() throws {
+        let counts = Counts()
+        let host = card(counts)
+        try clicks([joinX, nameX], host: host)
+        settle()
+        XCTAssertEqual(counts.joins, 1, "Join joined; the card's second click does not again: button \(counts.button), card \(counts.performed)")
+        XCTAssertEqual(counts.button, 1)
+    }
+
     /// The control: the default bordered button the cards had before routes every click the same
-    /// way, so `bareButtonStyle()` changed the look only.
+    /// way, so `bareButtonStyle()` changes the look only.
     func testTheBareButtonRoutesClicksAsTheOldBorderedOne() throws {
         for count in [1, 2] {
             var seen: [[Int]] = []
             for style in [Style.bare, .systemDefault] {
                 let counts = Counts()
                 let host = card(counts, style: style)
-                try click(joinX, count: count, host: host)
+                try clicks(Array(repeating: joinX, count: count), host: host)
+                settle()
                 seen.append([counts.button, counts.performed, counts.selection.isSelected("l1") ? 1 : 0])
                 window.hide()
                 window = nil
             }
             XCTAssertEqual(seen[0], seen[1], "\(count) click(s): bare \(seen[0]) vs bordered \(seen[1]) (button, card, selected)")
         }
+    }
+
+    // MARK: - The click count
+
+    func testTheClickCountIsTheMouseEventsAndOneOtherwise() throws {
+        XCTAssertEqual(MacClickCount.of(nil), 1)
+        for (type, n) in [(NSEvent.EventType.leftMouseUp, 2), (.leftMouseDown, 3), (.rightMouseUp, 1), (.leftMouseUp, 0)] {
+            let e = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                                                     windowNumber: 0, context: nil, eventNumber: 0, clickCount: n, pressure: 0))
+            XCTAssertEqual(MacClickCount.of(e), max(1, n), "\(type.rawValue) x\(n)")
+        }
+        // a key press (Space on a focused Join): clickCount would raise; counted as one click
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                 context: nil, characters: " ", charactersIgnoringModifiers: " ",
+                                                 isARepeat: false, keyCode: 49))
+        XCTAssertEqual(MacClickCount.of(key), 1)
+    }
+
+    /// Outside a card (no `lobbyRowClicks`) the gate is nil and the action runs; a gate that
+    /// says no stops it.
+    func testTheCardActionRunsUnlessTheCardSaysNo() {
+        var ran = 0
+        lobbyCardAction(nil) { ran += 1 }
+        lobbyCardAction({ true }) { ran += 1 }
+        lobbyCardAction({ false }) { ran += 1 }
+        XCTAssertEqual(ran, 2)
     }
 }
 #endif

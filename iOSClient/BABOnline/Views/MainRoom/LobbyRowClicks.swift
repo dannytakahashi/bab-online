@@ -1,11 +1,16 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 extension View {
     /// The Mac's row clicks on a main-room card (`LobbySelection`): a click selects it (tinted,
     /// and VoiceOver hears it selected), a double click runs `action` (the row's button, also
-    /// offered in the row's context menu). `members` (a casual card's; never a tournament's)
-    /// adds View Players after the action: a popover listing the card's players by name, each
-    /// opening its profile in the same popover (`LobbyPlayersPopover`). Nothing on iOS, where a
+    /// offered in the row's context menu). The card's own button acts on its first click, at
+    /// once, and asks the card first (`lobbyCardButtonClick`), so one click run sends once.
+    /// `members` (a casual card's; never a tournament's) adds View Players after the action: a
+    /// popover listing the card's players by name, each opening its profile in the same popover
+    /// (`LobbyPlayersPopover`). Nothing on iOS, where a
     /// card is not selectable and `members` is never called.
     @ViewBuilder
     func lobbyRowClicks(id: String, action: LobbyRowAction?, members: (() -> LobbyMembers?)? = nil,
@@ -41,11 +46,15 @@ private struct LobbyRowClicks: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
+            // the card's button asks the card before it sends (a double click on Join joins once)
+            .environment(\.lobbyCardButtonClick, { selection.buttonClick(id, count: MacClickCount.of(NSApp.currentEvent)) })
             .contentShape(Rectangle())
-            // the double click first: its second click activates; every click selects at once
-            // (simultaneous, so a single click never waits for a possible second)
-            .gesture(TapGesture(count: 2).onEnded { click(2) })
-            .simultaneousGesture(TapGesture(count: 1).onEnded { click(1) })
+            // ONE single-click recognizer, its count read from the click's own event: every click
+            // selects at once and a run's second click activates. Never a TapGesture(count: 2):
+            // a button inside the row then waited for it to fail, so Join acted ~0.35 s after the
+            // click (2026-12-04). Exclusive, so a click on the card's button is the button's
+            // alone (measured in LobbyRowClicksMacTests: a simultaneous one saw them too).
+            .gesture(TapGesture(count: 1).onEnded { click(MacClickCount.of(NSApp.currentEvent)) })
             // the card's own action, then View Players (one item each; a Full card has only
             // View Players). View Players only informs, so it stays on while the list waits for
             // the session (LobbyListView's `.disabled`), and so do the popover's rows.
@@ -77,4 +86,35 @@ private struct LobbyRowClicks: ViewModifier {
         if case .activate = selection.click(id, count: count), let action { perform(action) }
     }
 }
+
+/// The click count of the click being handled: a mouse event's `clickCount` (1, 2 on a double
+/// click's second click, ...), else 1 (no event, or a key press: `clickCount` raises on a
+/// non-mouse event), so a click that cannot be counted selects and never double-sends.
+enum MacClickCount {
+    static func of(_ event: NSEvent?) -> Int {
+        guard let event else { return 1 }
+        switch event.type {
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp:
+            return max(1, event.clickCount)
+        default:
+            return 1
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Inside a main-room card (`lobbyRowClicks`): the card's own button (Join, Rejoin,
+    /// Spectate) calls it before it sends; false: this click's run already sent an action (the
+    /// second click of a double click on the button). nil outside a card: the button sends.
+    @Entry var lobbyCardButtonClick: (() -> Bool)? = nil
+}
 #endif
+
+/// Runs a main-room card's button action (`LobbyRowView`, `TournamentRowView`). The Mac asks
+/// the card's clicks first (`gate`, the environment's `lobbyCardButtonClick`); iOS has no gate
+/// and runs it as before.
+@MainActor
+func lobbyCardAction(_ gate: (() -> Bool)?, _ action: () -> Void) {
+    if let gate, !gate() { return }
+    action()
+}

@@ -18,8 +18,48 @@ final class LobbySelectionTests: XCTestCase {
         XCTAssertEqual(s.click("l2", count: 2), .activate("l2"))
         XCTAssertTrue(s.isSelected("l2"))
         XCTAssertFalse(s.isSelected("l1"), "one row at a time")
-        // a triple click's third click counts as a double click's
-        XCTAssertEqual(s.click("l2", count: 3), .activate("l2"))
+        // a triple click's third click activates no more (one action per click run)
+        XCTAssertEqual(s.click("l2", count: 3), .selected("l2"))
+        // the next run starts with a click of count 1
+        XCTAssertEqual(s.click("l2", count: 1), .selected("l2"))
+        XCTAssertEqual(s.click("l2", count: 2), .activate("l2"), "a new double click activates again")
+    }
+
+    // MARK: - The card's own button (Join at once, one join per click run; the Mac)
+
+    func testTheButtonSendsOnItsFirstClickAndOncePerRun() {
+        var s = LobbySelection()
+        XCTAssertTrue(s.buttonClick("l1", count: 1), "a click on Join sends at once")
+        XCTAssertTrue(s.isSelected("l1"), "and selects its card")
+        XCTAssertFalse(s.buttonClick("l1", count: 2), "a double click's second click on Join: one join")
+        XCTAssertFalse(s.buttonClick("l1", count: 3), "a triple click's third")
+        XCTAssertTrue(s.buttonClick("l1", count: 1), "a new run sends again")
+    }
+
+    func testADoubleClickSplitBetweenTheCardAndItsButtonSendsOnce() {
+        // Join then the card: Join's join, the card's second click no activation
+        var s = LobbySelection()
+        XCTAssertTrue(s.buttonClick("l1", count: 1))
+        XCTAssertEqual(s.click("l1", count: 2), .selected("l1"))
+        // the card then Join: the first click selected, Join's (count 2) is the run's one send
+        var t = LobbySelection()
+        XCTAssertEqual(t.click("l1", count: 1), .selected("l1"))
+        XCTAssertTrue(t.buttonClick("l1", count: 2))
+        XCTAssertFalse(t.buttonClick("l1", count: 3))
+        XCTAssertEqual(t.click("l1", count: 4), .selected("l1"))
+        // a double click on the card, then a third click on Join: nothing more
+        var u = LobbySelection()
+        _ = u.click("l1", count: 1)
+        XCTAssertEqual(u.click("l1", count: 2), .activate("l1"))
+        XCTAssertFalse(u.buttonClick("l1", count: 3))
+    }
+
+    func testAKeyPressOnTheButtonAlwaysSends() {
+        // a keyboard or VoiceOver press has no mouse event: counted as a run's first click
+        var s = LobbySelection()
+        _ = s.click("l1", count: 1)
+        XCTAssertEqual(s.click("l1", count: 2), .activate("l1"))
+        XCTAssertTrue(s.buttonClick("l1", count: 1), "a press is its own run")
     }
 
     func testADoubleClickOnAnotherRowSelectsAndActivatesIt() {
