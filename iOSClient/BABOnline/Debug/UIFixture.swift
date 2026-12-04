@@ -1,6 +1,9 @@
 #if DEBUG
 import SwiftUI
 import SpriteKit
+#if os(macOS)
+import AppKit
+#endif
 
 /// Fixture mode (roadmap item 26), DEBUG builds only: `-uiFixture <name>`
 /// (read through UserDefaults' argument domain) seeds the app from a contract
@@ -532,6 +535,15 @@ enum UIFixture {
         case SocketEvents.Client.setSpectatorsCanTalk:
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
+        #if os(macOS)
+        case SocketEvents.Client.playerBid:
+            // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
+            message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"
+        case SocketEvents.Client.playCard:
+            // the card the hand sent ("Q_clubs", Card.id)
+            let card = data["card"] as? [String: Any]
+            message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
+        #endif
         default:
             return
         }
@@ -965,6 +977,45 @@ final class TableDebugProbe: ObservableObject {
     @Published var chrome = TableChrome()
     @Published var layoutCheck = "-"
     @Published var tableState = "-"
+    #if os(macOS)
+    /// The Mac table's keys (MacKeyboardPlayUITests): "responder=<table|nowhere|elsewhere> focus=<card
+    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>",
+    /// read every 0.2 s while a table is up (a key press re-renders nothing, so `update(scene:)` alone
+    /// would not see it).
+    @Published var tableKeys = "-"
+    private weak var keysScene: GameSKScene?
+    private var keysTimer: Timer?
+
+    private func watchKeys(_ scene: GameSKScene) {
+        keysScene = scene
+        guard keysTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
+            MainActor.assumeIsolated { TableDebugProbe.shared.updateKeys() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        keysTimer = timer
+    }
+
+    private func updateKeys() {
+        guard let scene = keysScene, scene.isSetUp else { return }
+        let owner: String
+        switch scene.keyFocusOwner() {
+        case .table: owner = "table"
+        case .nowhere: owner = "nowhere"
+        case .elsewhere: owner = "elsewhere"
+        }
+        let k = scene.handNode.keyboard
+        let focus: String
+        switch k.focus {
+        case .none: focus = "-"
+        case .card(let id): focus = id
+        case .announcer: focus = "announcer"
+        }
+        let first = (NSApp.keyWindow?.firstResponder).map { String(describing: type(of: $0)) } ?? "-"
+        let text = "responder=\(owner) focus=\(focus) ring=\(k.showsRing ? 1 : 0) lifted=\(scene.handNode.liftedCardId ?? "-") first=\(first)"
+        if text != tableKeys { tableKeys = text }
+    }
+    #endif
     /// 1.2.2: "fans=2:5,3:5,4:4 dealer=3" (card backs per seat, "-" where the table shows
     /// no fans; the dealer's seat, "me", or "-"). Its own probe: a rotation may gain or lose the fans.
     @Published var tableExtras = "-"
@@ -1154,6 +1205,9 @@ final class TableDebugProbe: ObservableObject {
 
     /// The scene after a render or relayout: are the stable nodes inside the safe rect?
     func update(scene: GameSKScene) {
+        #if os(macOS)
+        watchKeys(scene)
+        #endif
         let L = scene.layout
         let safe = L.safeRect.insetBy(dx: -1, dy: -1)
         var bad: [String] = []
@@ -1313,6 +1367,9 @@ struct FixtureProbes: View {
             dot("table.voice", probe.tableVoice)
             dot("table.spectatorsSpeaking", probe.spectatorsSpeaking)
             dot("mainRoom.gate", probe.gate)
+            #if os(macOS)
+            dot("table.keys", probe.tableKeys)
+            #endif
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
