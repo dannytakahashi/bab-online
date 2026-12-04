@@ -61,6 +61,9 @@ struct MacAuxWindows: Scene {
                 .environment(\.horizontalSizeClass, .regular)
                 .environment(\.verticalSizeClass, .regular)
                 .frame(minWidth: 640, minHeight: 480)
+                // the app is dark only (ContentView, Settings): in a light Mac, unstyled text (a
+                // section header, a footer) was black on Theme.background and the chrome light
+                .preferredColorScheme(.dark)
         }
         .defaultSize(width: 860, height: 680)
         .windowResizability(.contentMinSize)
@@ -74,6 +77,9 @@ struct MacAuxWindows: Scene {
                 .environment(\.horizontalSizeClass, .regular)
                 .environment(\.verticalSizeClass, .regular)
                 .frame(minWidth: 760, minHeight: 520)
+                // dark, as above: the merge plan's "Stats that change" headers were black on the
+                // dark form in a light Mac (seen 2026-12-04 in the tart guest)
+                .preferredColorScheme(.dark)
         }
         .defaultSize(width: 980, height: 720)
         .windowResizability(.contentMinSize)

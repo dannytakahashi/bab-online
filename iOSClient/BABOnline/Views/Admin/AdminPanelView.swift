@@ -240,7 +240,8 @@ extension View {
     }
 }
 
-/// The typed-confirm and rename sheets' form. iOS: a List in the admin style, exactly as before.
+/// The admin's forms: the typed-confirm and rename sheets, and the Merge section
+/// (AdminMergeView). iOS: a List in the admin style, exactly as before.
 /// macOS: a scrolling stack of the same sections. In a List there (an AppKit table) a click on a
 /// field no longer started editing once the table had taken the keyboard focus, which it does
 /// as soon as a row is reloaded under a field being edited (the refusal line coming in) or one
@@ -249,7 +250,15 @@ extension View {
 /// 2026-12-02; the List kept failing with the buttons moved out of it, `.focusable(false)` on
 /// it, or the focus binding on the text field itself or left out). Section headers and
 /// footers show as plain text above and below their rows there.
-struct AdminSheetForm<Content: View>: View {
+///
+/// Merge on the Mac (2026-12-03): as a List, its confirm field, near the end of a plan that
+/// grows below the fields, kept an accessibility frame where the table had first laid it out
+/// (y 1142 under an Admin window ending at 930, or a 2 x 2 stand-in at the screen's foot) after
+/// the list was scrolled to its end, the Audit "Load more" row's fault (AdminAuditView), so a
+/// click aimed at it landed outside the window and gave it no focus, and
+/// `AdminPanelUITests.testMergePreviewAndTypedApply` scrolled for minutes (258 s in the tart
+/// guest). A stack lays every row out, at its real place.
+struct AdminForm<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
