@@ -223,6 +223,10 @@ final class RestoreAnswerWaitTests: XCTestCase {
     func testTheWaitIsCapped() {
         SocketService.restoreAnswerWaitCap = 2
         script.set([.drop, .drop])
+        // answered 1 s late (inside the 2 s wait), as in the backoff test above: answered at once,
+        // the third connection restored about 15 ms after the second rebuild on a CI runner and
+        // reset the wait to 1.5 s before the capped value was read
+        server.replyDelays = ["restoreSessionResponse": 1]
         connect()
         wait("the first restore sent") { self.restores == 1 }
         let opened = service.connectionsOpened
