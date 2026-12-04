@@ -411,6 +411,9 @@ final class PlayersSearchUITests: XCTestCase {
 
     func testTheLeaderboardAvatarOpensAProfileAndTheRowStillExpands() {
         let app = openLeaderboard()
+        #if os(macOS)
+        macLeaderboardProfiles(app)
+        #else
         let row = element(app, "leaderboard.row.kim")
         let targets = avatarTargets(app)
         guard let kim = targets["kim"] else { return XCTFail("no avatar target for kim: \(targets)") }
@@ -464,7 +467,56 @@ final class PlayersSearchUITests: XCTestCase {
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         XCTAssertFalse(element(app, "leaderboard.details.ivy").exists, "the avatar tap did not expand my row")
         app.terminate()
+        #endif
     }
+
+    #if os(macOS)
+    /// The Mac's Leaderboard is a native Table (2026-12-04): no avatar target. A row's double
+    /// click, Return and its context menu's View Profile open the profile in a popover at the
+    /// player cell; my own row too (no Report or Block); never the population row.
+    private func macLeaderboardProfiles(_ app: XCUIApplication) {
+        XCTAssertFalse(element(app, "leaderboard.avatarTargets").exists, "no avatar targets on the Mac's table")
+        let kim = element(app, "leaderboard.row.kim")
+        kim.doubleClick()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "a double click opens the profile")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
+        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
+        shot("leaderboard-doubleclick-profile")
+        element(app, "profile.close").tap()
+        XCTAssertTrue(element(app, "profile.name").waitForNonExistence(timeout: 3))
+
+        // my own row from its context menu, with no Report or Block
+        let me = element(app, "leaderboard.row.ivy")
+        Fixture.openContextMenu(me)
+        let item = Fixture.menuItem(app, "View Profile")
+        XCTAssertTrue(item.waitForExistence(timeout: 3), "the row's context menu offers View Profile")
+        item.tap()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my own row opens my profile")
+        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
+        assertProfilePopoverOnMac(app, "ivy", rightOf: me.frame)
+        XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
+        XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
+        element(app, "profile.close").tap()
+        XCTAssertTrue(element(app, "profile.name").waitForNonExistence(timeout: 3))
+
+        // Return on the selected row
+        kim.click()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "Return opens the selected row's profile")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
+        element(app, "profile.close").tap()
+        XCTAssertTrue(element(app, "profile.name").waitForNonExistence(timeout: 3))
+
+        // the population row: nothing
+        let population = element(app, "leaderboard.row.population")
+        population.doubleClick()
+        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "the population row opens no profile")
+        Fixture.openContextMenu(population)
+        XCTAssertFalse(Fixture.menuItem(app, "View Profile").waitForExistence(timeout: 1), "nor offers one")
+        app.typeKey(.escape, modifierFlags: [])
+        app.terminate()
+    }
+    #endif
 
     /// Accessibility sizes stack each row's stats under the name (on every device: the table
     /// is never used there). A tap on those stats, under the avatar, still expands the row.
