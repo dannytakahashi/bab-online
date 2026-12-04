@@ -510,6 +510,13 @@ private struct GameScreen: View {
         inspectorState = state
         // no chatRead here: the inspector's GameLogPanel (.docked) marks chat read when it appears
     }
+
+    /// Game > Show / Hide Game Log (Cmd-L): the inspector (the one stream) open or closed.
+    private func menuGameLog() {
+        switch MacGameLogCommand.step(inspectorOpen: inspectorOpen) {
+        case .hideInspector, .showLog: toggleInspector()
+        }
+    }
     #endif
 
     // MARK: - Fold and dock (27-4)
@@ -1186,7 +1193,14 @@ private struct GameScreen: View {
 
     /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
     private var tableCommands: TableCommands {
-        TableCommands(gameState: gameState, inGame: inGame, logOpen: logIsOpen,
+        #if os(macOS)
+        let logOpen = MacGameLogCommand.isShown(inspectorOpen: inspectorOpen)
+        let toggleLog = menuGameLog
+        #else
+        let logOpen = logIsOpen
+        let toggleLog = self.toggleLog
+        #endif
+        return TableCommands(gameState: gameState, inGame: inGame, logOpen: logOpen,
                       zoom: scene.isSetUp ? scene.layout.zoom : nil,
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
