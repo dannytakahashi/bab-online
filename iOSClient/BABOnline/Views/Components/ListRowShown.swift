@@ -8,11 +8,13 @@ import SwiftUI
 /// its second and third pages at once (`GameHistoryUITests.testOfflineSaysSoAndLoadsOnceBack`:
 /// three getGameHistory requests in the tart guest). There a row's frame is checked against the
 /// List's visible frame instead, both in global coordinates, which follow the scroll
-/// (`onShownOnMac`, `ListRowShownTests`). The Mac watches the row after the last game (Show
-/// more), never a NavigationLink row: a NavigationLink row with this modifier (its @State and
-/// geometry reads) no longer opened its game a second time after coming back to the list
-/// (`GameHistoryUITests.testTheListAGameAndItsHands`, seen twice in the guest; with `onAppear`
-/// on the row it passed).
+/// (`onShownOnMac`, `ListRowShownTests`). Never on a NavigationLink row: a NavigationLink row
+/// with this modifier (its @State and geometry reads) no longer opened its game a second time
+/// after coming back to the list (`GameHistoryUITests.testTheListAGameAndItsHands`, seen twice in
+/// the guest; with `onAppear` on the row it passed), so the Mac's List watched the Show more row
+/// after the last game. Since 2026-12-04 the Mac's Game History is a native Table
+/// (GameHistoryTable+macOS), which builds only the rows in sight and opens a game by its primary
+/// action, not a link: it watches the last game's own row.
 enum ListRowShown {
     /// Whether `row` shows inside `viewport` (the List's frame): at least 1 pt of its height.
     /// A row or list not laid out yet (null or empty) is not shown.
