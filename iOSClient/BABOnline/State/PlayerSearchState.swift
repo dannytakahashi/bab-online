@@ -95,6 +95,10 @@ final class PlayerSearchState: ObservableObject {
 
     /// The query of the latest searchPlayers sent (nil: none, or the field was cleared since).
     private(set) var latestQuery: String?
+    /// The query the results on screen answer (nil: none on screen). The field may already hold
+    /// the next query while they stay up (`keepsWhileSearching`), so the Mac's "No username
+    /// matches" names this one, never the field (review of the Players window, 2026-12-04).
+    private(set) var answeredQuery: String?
 
     // MARK: Player cards (the online list's pictures)
 
@@ -181,6 +185,7 @@ final class PlayerSearchState: ObservableObject {
 
     private func clear() {
         latestQuery = nil
+        answeredQuery = nil
         phase = .idle
         stopTimers()
         // the online list is back: the names it gained meanwhile, after the pause
@@ -305,7 +310,7 @@ final class PlayerSearchState: ObservableObject {
         guard !q.isEmpty else { return }
         guard q.count <= Self.maxQueryLength else {
             latestQuery = nil
-            show([])
+            show([], answering: q)
             return
         }
         guard isConnected() else {
@@ -349,8 +354,9 @@ final class PlayerSearchState: ObservableObject {
         showsProgress = false
     }
 
-    private func show(_ results: [PlayerSearchResult]) {
+    private func show(_ results: [PlayerSearchResult], answering query: String) {
         stopTimers()
+        answeredQuery = query
         phase = .results(results)
     }
 
@@ -370,7 +376,7 @@ final class PlayerSearchState: ObservableObject {
                 .filter { seen.insert($0.username).inserted }
             // a result row is a card too (the same row shape): the online list can use it
             remember(results)
-            show(results)
+            show(results, answering: latest)
         } else {
             stopTimers()
             phase = .unavailable(Self.noAnswerLine)

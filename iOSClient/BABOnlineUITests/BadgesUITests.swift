@@ -143,10 +143,10 @@ final class BadgesUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
+        XCTAssertTrue(Fixture.hasPlayers(app, within: 5))
         var row = element(app, "online.kim")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
-        row.tap()
+        Fixture.openPlayerRow(row)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 6))
         let chemistry = element(app, "profile.badge.chemistry")
         reveal(app, chemistry)
@@ -160,7 +160,7 @@ final class BadgesUITests: XCTestCase {
 
         row = element(app, "online.ora")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
+        Fixture.openPlayerRow(row)
         let empty = element(app, "profile.badgesEmpty")
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 6))
         reveal(app, empty)

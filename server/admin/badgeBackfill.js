@@ -11,7 +11,15 @@
  *       BOTH partners' seats went to the human bucket, dated by the 20th
  *       (the live rule, badgeAwards.gamesTogether);
  *   century     users.stats.gamesPlayed >= 100 (the human bucket), dated
- *       when the backfill runs (the 100th game is not recorded as such).
+ *       when the backfill runs (the 100th game is not recorded as such);
+ *   life-raft   (owner 2026-12-04) a record with both the scorecard and
+ *       the play history (`scorecard` and `plays`, games since 2026-11-28)
+ *       holds each hand's bids and tricks and which bids and cards a bot
+ *       made, so a seat in the human bucket that was carried 3 times in
+ *       one game (badges.carriedSeats, the live rule) with its own bid and
+ *       every card of those hands the human's earns it, dated by that
+ *       game. A hand missing from the history, or a record without one,
+ *       counts nothing (it under-awards, never wrongly).
  *
  * Nothing else can be backfilled: the other badges need what happened
  * inside a game, which no record holds. A seat counts by the stats'
@@ -28,12 +36,13 @@
 
 'use strict';
 
-const { LIMITS, isBadgeId, recordSeatCounts } = require('../game/badges');
+const { LIMITS, isBadgeId, recordSeatCounts, carriedSeats } = require('../game/badges');
+const { decodePlays } = require('../game/playHistory');
 const { DELETED_NAME } = require('./nameHold');
 
 const RECORD_PROJECTION = {
     _id: 0, gameId: 1, completedAt: 1, withBots: 1, team1Score: 1, team2Score: 1, team1Players: 1, team2Players: 1,
-    'statsDeltas.bucket': 1, 'statsDeltas.bucketByPosition': 1, 'statsDeltas.names': 1
+    'statsDeltas.bucket': 1, 'statsDeltas.bucketByPosition': 1, 'statsDeltas.names': 1, scorecard: 1, plays: 1
 };
 const TEAM_SEATS = Object.freeze({ 1: [1, 3], 2: [2, 4] });
 const isName = (v) => typeof v === 'string' && v.length > 0 && v !== DELETED_NAME;
@@ -47,6 +56,38 @@ function scoreBadges(score) {
     if (score >= LIMITS.fourHundred) ids.push('four-hundred');
     if (score < 0) ids.push('felted');
     return ids;
+}
+
+/**
+ * The seats one stored game carried at least LIMITS.carriedHands times
+ * (Life Raft), from its scorecard rows and its play history: a hand counts
+ * for a seat only when the history has it and marks neither the seat's bid
+ * nor any of its cards as a bot's (or the bid clock's). Every seat, whatever
+ * its bucket (the caller filters).
+ * @param {{scorecard?: Array, plays?: Object}} record
+ * @returns {number[]} positions
+ */
+function lifeRaftSeats(record) {
+    const rows = Array.isArray(record?.scorecard) ? record.scorecard : [];
+    const hands = rows.length > 0 ? decodePlays(record.plays) : null;
+    if (!hands) return [];
+    const byNo = new Map(hands.map((h) => [h.handNo, h]));
+    const carried = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (const row of rows) {
+        const hand = byNo.get(row?.handNo);
+        if (!hand || !Array.isArray(row.bids) || row.bids.length !== 4 || !Array.isArray(row.took) || row.took.length !== 4) continue;
+        const handTricks = { 1: row.took[0], 2: row.took[1], 3: row.took[2], 4: row.took[3] };
+        const tricks = { team1: row.took[0] + row.took[2], team2: row.took[1] + row.took[3] };
+        // the team bid as GameState.recordBid totals it: capped at the hand
+        // (a bore team never counts, so its total does not matter here)
+        const cap = (a, b) => Math.min((parseInt(a, 10) || 0) + (parseInt(b, 10) || 0), Number(row.handSize) || 13);
+        const bids = { team1: cap(row.bids[0], row.bids[2]), team2: cap(row.bids[1], row.bids[3]) };
+        for (const pos of carriedSeats({ playerBids: row.bids, bids, tricks, handTricks })) {
+            const botMade = hand.botBids.includes(pos) || hand.timeoutBids.includes(pos) || hand.tricks.some((t) => t.auto.includes(pos));
+            if (!botMade) carried[pos]++;
+        }
+    }
+    return [1, 2, 3, 4].filter((pos) => carried[pos] >= LIMITS.carriedHands);
 }
 
 /**
@@ -88,6 +129,10 @@ async function plan(db, { now = new Date() } = {}) {
                 together.set(key, games);
                 if (games === LIMITS.chemistryGames) for (const username of players) note(username, 'chemistry', record);
             }
+        }
+        for (const pos of lifeRaftSeats(record)) {
+            const username = record.statsDeltas?.names?.[pos];
+            if (recordSeatCounts(record, pos) && isName(username)) note(username, 'life-raft', record);
         }
     }
 
@@ -139,4 +184,4 @@ async function apply(db, awards) {
     return out;
 }
 
-module.exports = { plan, apply, scoreBadges };
+module.exports = { plan, apply, scoreBadges, lifeRaftSeats };

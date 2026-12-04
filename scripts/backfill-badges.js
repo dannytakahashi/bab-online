@@ -3,7 +3,8 @@
  * Give players the badges the stored data proves they already earned before
  * badges existed (server/admin/badgeBackfill.js): 500, 400 and Felted from
  * the human game records, Chemistry from 20 recorded games with the same
- * partner, Century from 100 human games. Bot games never count.
+ * partner, Century from 100 human games, Life Raft from the games whose
+ * record keeps the play history (since 2026-11-28). Bot games never count.
  *
  * Read-only by default; --apply writes after you type BADGES:
  *

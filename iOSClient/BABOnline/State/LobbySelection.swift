@@ -2,11 +2,19 @@ import Foundation
 
 /// The main room's list on the Mac (plan §3.2): a click selects a row, a double click activates
 /// it (what the row's own button does: Join, Rejoin, Spectate, a tournament's Join or Spectate).
-/// The row's buttons still act on one click. iOS rows take taps on their buttons only and never
-/// select.
+/// The row's buttons still act on one click, at once (2026-12-04: they waited ~0.35 s for the
+/// row's double-click recognizer). One click run (the clicks of one multi-click, the event's
+/// clickCount 1, 2, 3...) sends at most one action, wherever its clicks land: a double click on
+/// Join joins once, a double click on the card activates once, a triple click no more.
+/// iOS rows take taps on their buttons only and never select.
 struct LobbySelection: Equatable {
     /// The selected row (a lobby, game or tournament id); nil when none is.
     private(set) var selectedId: String?
+    /// An action (a double click's or a card button's) went out in this click run; a run's
+    /// first click (count 1) clears it. Set only when one really went out (`acted()`), so a
+    /// double click that sent nothing (a Full card, the session not ready) never stops a later
+    /// press.
+    private(set) var actedInRun = false
 
     enum Outcome: Equatable {
         /// The row is selected (a single click).
@@ -15,11 +23,33 @@ struct LobbySelection: Equatable {
         case activate(String)
     }
 
-    /// A click on row `id`; `count` is the click count (2 on a double click's second click; a
-    /// third click of a triple counts as a double click's, once more).
+    /// A click on row `id` (its body, not its button); `count` is the click count (2 on a double
+    /// click's second click). The run's second click activates unless an action already went
+    /// out in this run (its first click was on the row's button, or a triple click's third).
+    /// The caller calls `acted()` once the activation's action went out.
     mutating func click(_ id: String, count: Int) -> Outcome {
         selectedId = id
-        return count >= 2 ? .activate(id) : .selected(id)
+        if count <= 1 {
+            actedInRun = false
+            return .selected(id)
+        }
+        guard !actedInRun else { return .selected(id) }
+        return .activate(id)
+    }
+
+    /// An activation's action went out (`click` said `.activate` and the row performed it): the
+    /// rest of this click run sends nothing more.
+    mutating func acted() { actedInRun = true }
+
+    /// A click on row `id`'s own button (Join, Rejoin, Spectate; the Mac): selects the row and
+    /// says whether the button sends. A run's first click always sends (a keyboard press counts
+    /// as one); a later click of the same run (a double click on the button, its second click)
+    /// sends only if nothing went out in this run yet (its first click selected the row).
+    mutating func buttonClick(_ id: String, count: Int) -> Bool {
+        selectedId = id
+        guard count <= 1 || !actedInRun else { return false }
+        actedInRun = true
+        return true
     }
 
     func isSelected(_ id: String) -> Bool { selectedId == id }

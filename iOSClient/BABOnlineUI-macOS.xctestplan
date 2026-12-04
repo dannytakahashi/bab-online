@@ -46,6 +46,7 @@
         "MacGameEndUITests",
         "MacGameInspectorUITests",
         "MacKeyboardPlayUITests",
+        "MacScorecardPopoverUITests",
         "PlayersSearchUITests",
         "ProfileUITests",
         "RotatePartnersUITests",
