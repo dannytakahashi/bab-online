@@ -232,6 +232,70 @@ final class LobbyParityUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The Mac's card clicks (2026-12-04: Join waited ~0.35 s for the card's double-click
+    /// recognizer): a click on a card's Join / Rejoin / Spectate sends on that click at once
+    /// ("fixture.sentClick": the send's event is the click, count 1, well under the old wait), a
+    /// double click on Join sends one join, and a double click on the card body runs its action
+    /// once, on the second click. The rules: LobbySelectionTests, LobbyRowClicksMacTests.
+    func testTheMacCardsButtonsActOnOneClickAndOnce() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's card clicks (iOS cards act through their buttons' taps)")
+        let app = launch("main-room-cards")
+        func sent() -> String { Fixture.probe(app, "fixture.sent") }
+        func sentClick() -> String { Fixture.probe(app, "fixture.sentClick") }
+        func waitForSent(_ expected: String, _ what: String) {
+            let deadline = Date().addingTimeInterval(5)
+            while sent() != expected, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertEqual(sent(), expected, what)
+        }
+        /// "count=<n> lag=<ms>": the send's own click and how long after its event it went out.
+        func assertPrompt(count: Int, _ what: String) {
+            let click = sentClick()
+            let parts = Dictionary(uniqueKeysWithValues: click.split(separator: " ").compactMap { pair -> (String, String)? in
+                let kv = pair.split(separator: "=", maxSplits: 1)
+                return kv.count == 2 ? (String(kv[0]), String(kv[1])) : nil
+            })
+            XCTAssertEqual(parts["count"], "\(count)", "\(what): sent on click \(count) itself (\(click))")
+            let lag = Int(parts["lag"] ?? "") ?? .max
+            XCTAssertLessThan(lag, 150, "\(what): sent \(lag) ms after its click (the old double-click wait was ~350)")
+        }
+
+        let join = app.buttons["lobby.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 5))
+        XCTAssertEqual(sent(), "-")
+
+        // one click on Join: joinLobby at once
+        join.tap()
+        waitForSent("joinLobby:l1", "one click on Join sends one joinLobby")
+        assertPrompt(count: 1, "Join")
+
+        // a double click on Join: one more join, never two
+        join.doubleTap()
+        waitForSent("joinLobby:l1|joinLobby:l1", "a double click on Join sends one joinLobby")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(sent(), "joinLobby:l1|joinLobby:l1", "and nothing more after the double-click interval")
+        assertPrompt(count: 1, "a double click's Join")
+
+        // a double click on the card body: its action once, on the second click
+        any(app, "lobbyCard.l1").doubleTap()
+        waitForSent("joinLobby:l1|joinLobby:l1|joinLobby:l1", "a double click on the card joins once")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(sent(), "joinLobby:l1|joinLobby:l1|joinLobby:l1")
+        assertPrompt(count: 2, "the card's double click")
+
+        // Rejoin and Spectate act on one click too
+        let rejoin = app.buttons["lobby.rejoin"]
+        XCTAssertTrue(rejoin.exists)
+        rejoin.tap()
+        waitForSent("joinLobby:l1|joinLobby:l1|joinLobby:l1|joinLobby:l2", "Rejoin")
+        assertPrompt(count: 1, "Rejoin")
+        let spectate = app.buttons.matching(Fixture.predicate("label == 'Spectate'")).firstMatch
+        XCTAssertTrue(spectate.exists)
+        spectate.tap()
+        waitForSent("joinLobby:l1|joinLobby:l1|joinLobby:l1|joinLobby:l2|joinAsSpectator:g1", "Spectate")
+        assertPrompt(count: 1, "Spectate")
+        app.terminate()
+    }
+
     // MARK: - Game lobby: the header
 
     /// A lobby from a server without the family keys: the ready count only, "Ready n/4", in

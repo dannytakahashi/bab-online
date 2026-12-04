@@ -21,7 +21,7 @@ import SwiftUI
 /// - `-uiMenuDump <file>` writes the main menu (titles, shortcuts, enabled) after the same delay,
 ///   then quits (after the snapshot, when one is also asked for);
 /// - `-uiOpenSettings <pane>` (account, sound, voice, table, advanced) opens Settings on that pane
-///   and `-uiOpenWindow <id>` (gameHistory, stats, admin) that window, 1.5 s after the main window
+///   and `-uiOpenWindow <id>` (gameHistory, stats, admin, players) that window, 1.5 s after the main window
 ///   appears (`MacProbeWindows`); the snapshot then also writes each other window shown, as
 ///   `<name>-window.png` / `<name>-frame.png` (`settings` for the Settings window, else the
 ///   window's id), and a sheet on it as `<name>-sheet.png` (`-uiAccountSheet changePassword |

@@ -29,9 +29,9 @@ function game({ score = [0, 0], sets = [0, 0], tricks = [10, 10, 10, 10], track 
 }
 
 describe('the catalog', () => {
-    test('24 badges, each id once, each with a name and a sentence', () => {
-        expect(badges.BADGES).toHaveLength(24);
-        expect(new Set(badges.BADGE_IDS).size).toBe(24);
+    test('25 badges, each id once, each with a name and a sentence', () => {
+        expect(badges.BADGES).toHaveLength(25);
+        expect(new Set(badges.BADGE_IDS).size).toBe(25);
         for (const b of badges.BADGES) {
             expect(b.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
             expect(b.name.length).toBeGreaterThan(0);
@@ -340,7 +340,7 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
     const of = (g, pos) => badges.gameBadges(g)[pos];
 
     test('the catalog: names and sentences, and only Graduate in any bucket', () => {
-        expect(badges.BADGE_IDS.slice(-4)).toEqual(['graduate', 'teachers-pet', 'contrarian', 'faultless']);
+        expect(badges.BADGE_IDS.slice(-5, -1)).toEqual(['graduate', 'teachers-pet', 'contrarian', 'faultless']);
         expect(badges.publicBadge('teachers-pet')).toEqual({ id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice 5 times.' });
         expect(badges.publicBadge('contrarian').description).toBe('Asked for /help and did something else 5 times.');
         expect(badges.publicBadge('graduate').description).toBe('Finished a game with the tutorial on.');
@@ -507,5 +507,105 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
         expect(badges.normalizeTrack(bad).byPos[3].sg).toBeNull();
         expect(badges.normalizeTrack(bad).byPos[1].bot).toBe(1);
         expect(badges.normalizeTrack({ byPos: {} })).toMatchObject({ marks: 0, byPos: { 1: { mv: 0, bot: 1, untut: 1, pet: 0, contra: 0, sg: null } } });
+    });
+});
+
+describe('Life Raft (owner 2026-12-04): short of your own bid, the team not set, the partner over theirs', () => {
+    /** One scored hand: bids and tricks by position - 1, the team bids capped at the hand. */
+    const hand = (bids, took, handSize = 13) => {
+        const cap = (a, b) => Math.min(handSize, (parseInt(a, 10) || 0) + (parseInt(b, 10) || 0));
+        return {
+            playerBids: bids,
+            bids: { team1: /B/.test(bids[0] + bids[2]) ? handSize : cap(bids[0], bids[2]), team2: /B/.test(bids[1] + bids[3]) ? handSize : cap(bids[1], bids[3]) },
+            tricks: { team1: took[0] + took[2], team2: took[1] + took[3] },
+            handTricks: { 1: took[0], 2: took[1], 3: took[2], 4: took[3] },
+            score: { team1: 0, team2: 0 }, delta: { team1: 0, team2: 0 }, rainbows: { team1: 0, team2: 0 }
+        };
+    };
+    /** Every seat's bid and every card of the hand made by its human (or not, for `bots`). */
+    const moves = (t, { bots = [], botCard = [] } = {}) => {
+        for (const p of [1, 2, 3, 4]) badges.noteBid(t, p, !bots.includes(p), { key: `b${p}`, bid: '1' });
+        for (const p of [1, 2, 3, 4]) badges.notePlay(t, p, !botCard.includes(p), { key: `c${p}`, card: card('2c') });
+    };
+    // seat 3 bid 4 and took 2; its partner (1) bid 3 and took 6: team 1 made 7 of 7, seat 3 carried
+    const CARRIED = () => hand(['3', '3', '4', '2'], [6, 3, 2, 2], 13);
+    const of = (track, pos) => badges.gameBadges({ score: { team1: 100, team2: 50 }, badgeTrack: track })[pos];
+
+    test('the catalog entry, last in the toast\'s order', () => {
+        expect(badges.BADGE_IDS.at(-1)).toBe('life-raft');
+        expect(badges.publicBadge('life-raft')).toEqual({ id: 'life-raft', name: 'Life Raft', description: 'Fell short of your bid 3 times in a game, but your partner kept the team afloat.' });
+        expect(badges.LIMITS.carriedHands).toBe(3);
+        expect(badges.anyBucket('life-raft')).toBe(false);
+    });
+
+    test('carriedSeats: which seats a hand carried', () => {
+        expect(badges.carriedSeats(CARRIED())).toEqual([3]);
+        // both teams: seat 2 short (bid 4, took 1) with 4 over (bid 1, took 5)
+        expect(badges.carriedSeats(hand(['3', '4', '4', '1'], [5, 1, 2, 5]))).toEqual([2, 3]);
+        // a SET team is the fault lines' case, never this one
+        expect(badges.carriedSeats(hand(['3', '3', '5', '2'], [5, 3, 2, 3]))).toEqual([]);
+        // the partner exactly on their bid: made only by the cap (7 + 7 on 13), nobody took extra
+        expect(badges.carriedSeats(hand(['7', '0', '7', '0'], [7, 0, 6, 0]))).toEqual([]);
+        // a 0 bid can never be short; its partner over a 0 bid is not carried either
+        expect(badges.carriedSeats(hand(['0', '0', '3', '0'], [4, 3, 3, 3]))).toEqual([]);
+        // a team with a bore (either seat) never counts: its contract was the whole hand
+        expect(badges.carriedSeats(hand(['B', '0', '2', '0'], [4, 0, 0, 0], 4))).toEqual([]);
+        expect(badges.carriedSeats(hand(['2', '0', 'B', '0'], [4, 0, 0, 0], 4))).toEqual([]);
+        // nothing to read: none
+        expect(badges.carriedSeats({})).toEqual([]);
+        expect(badges.carriedSeats(undefined)).toEqual([]);
+    });
+
+    test('3 carried hands in one game earn it; 2 are not enough', () => {
+        const t = badges.newTrack();
+        for (let i = 0; i < 2; i++) { moves(t); badges.noteHandScored(t, CARRIED()); }
+        expect(t.byPos[3].cr).toBe(2);
+        expect(of(t, 3)).not.toContain('life-raft');
+        moves(t);
+        badges.noteHandScored(t, CARRIED());
+        expect(t.byPos[3].cr).toBe(3);
+        expect(of(t, 3)).toContain('life-raft');
+        // only the carried seat: never its partner, never the other team
+        for (const pos of [1, 2, 4]) expect(of(t, pos)).not.toContain('life-raft');
+    });
+
+    test('a set team does not count, however short', () => {
+        const t = badges.newTrack();
+        for (let i = 0; i < 5; i++) { moves(t); badges.noteHandScored(t, hand(['3', '3', '5', '2'], [5, 3, 2, 3])); }
+        expect(t.byPos[3].cr).toBe(0);
+        expect(of(t, 3)).not.toContain('life-raft');
+    });
+
+    test('a bid or a card a bot made (lazy, AFK, resign) counts nothing for that hand (owner 2026-11-25)', () => {
+        const t = badges.newTrack();
+        moves(t, { bots: [3] });                // a bot's bid
+        badges.noteHandScored(t, CARRIED());
+        moves(t, { botCard: [3] });             // the human's bid, a bot's card
+        badges.noteHandScored(t, CARRIED());
+        expect(t.byPos[3].cr).toBe(0);
+        moves(t);                               // the next hand is all the human's again
+        badges.noteHandScored(t, CARRIED());
+        expect(t.byPos[3].cr).toBe(1);
+        expect(of(t, 3)).not.toContain('life-raft');
+        // the partner's bot does not take it from the carried seat
+        moves(t, { bots: [1], botCard: [1] });
+        badges.noteHandScored(t, CARRIED());
+        expect(t.byPos[3].cr).toBe(2);
+    });
+
+    test('the tracker fields round-trip; a doc without them reads 0 (under-awards, never wrongly); Get Your Bid earns none', () => {
+        const t = badges.newTrack();
+        for (let i = 0; i < 3; i++) { moves(t); badges.noteHandScored(t, CARRIED()); }
+        const back = badges.normalizeTrack(JSON.parse(JSON.stringify(t)));
+        expect(back).toEqual(t);
+        expect(back.byPos[3]).toMatchObject({ hh: 1, cr: 3 });
+        const old = JSON.parse(JSON.stringify(t));
+        for (const p of [1, 2, 3, 4]) { delete old.byPos[p].hh; delete old.byPos[p].cr; }
+        expect(badges.normalizeTrack(old).byPos[3]).toMatchObject({ hh: 0, cr: 0 });
+        const bad = JSON.parse(JSON.stringify(t));
+        bad.byPos[3].cr = 'lots';
+        bad.byPos[3].hh = true;
+        expect(badges.normalizeTrack(bad).byPos[3]).toMatchObject({ hh: 0, cr: 0 });
+        expect(badges.gameBadges({ mode: 'gyb', badgeTrack: t })[3]).toEqual([]);
     });
 });
