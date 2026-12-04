@@ -255,19 +255,6 @@ enum StatsWindowCopy {
         n.formatted() + (n == 1 ? " game played" : " games played")
     }
 
-    /// The window's subtitle: the Leaderboard's ranked players ("12 players"), Records' All Time
-    /// count; nothing while a page has no data.
-    static func subtitle(tab: StatsTab, entries: [LeaderboardEntry]?, records: GameRecords?) -> String {
-        switch tab {
-        case .leaderboard:
-            guard let entries else { return "" }
-            let n = entries.filter { !$0.isPopulation }.count
-            return n == 1 ? "1 player" : "\(n) players"
-        case .records:
-            return records?.games(in: .allTime).map(gamesPlayed) ?? ""
-        }
-    }
-
     /// A refresh that failed with data still shown (the iOS banner's words).
     static func refreshFailed(_ f: StatsFailure) -> String {
         f.isRateLimited ? "Too many requests. Showing the last update." : "Couldn't refresh: \(f.message)"

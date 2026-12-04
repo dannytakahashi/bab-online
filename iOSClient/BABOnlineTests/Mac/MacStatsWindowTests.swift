@@ -196,12 +196,6 @@ final class MacStatsWindowTests: XCTestCase {
     func testTheWindowsWords() {
         XCTAssertEqual(StatsWindowCopy.gamesPlayed(1), "1 game played")
         XCTAssertEqual(StatsWindowCopy.gamesPlayed(1234), "1,234 games played")
-        XCTAssertEqual(StatsWindowCopy.subtitle(tab: .leaderboard, entries: entries, records: nil), "8 players",
-                       "the ranked players, never the population row")
-        XCTAssertEqual(StatsWindowCopy.subtitle(tab: .leaderboard, entries: Array(entries.prefix(1)), records: nil), "1 player")
-        XCTAssertEqual(StatsWindowCopy.subtitle(tab: .leaderboard, entries: nil, records: records), "", "nothing while loading")
-        XCTAssertEqual(StatsWindowCopy.subtitle(tab: .records, entries: entries, records: records), "1,234 games played")
-        XCTAssertEqual(StatsWindowCopy.subtitle(tab: .records, entries: nil, records: nil), "")
         let failed = StatsWindowCopy.failure(StatsFailure(message: "Database error"), what: "Leaderboard")
         XCTAssertEqual(failed.title, "Couldn't Load Leaderboard")
         XCTAssertEqual(failed.message, "Database error")
@@ -221,7 +215,7 @@ final class MacStatsWindowTests: XCTestCase {
 
     func testTheWindowIsNativeAndKeepsTheIOSViewsAsTheyWere() throws {
         let window = try source("BABOnline/Views/Stats/StatsWindow+macOS.swift")
-        for gone in ["NavigationSplitView", "Theme.background", "LeaderboardView()", "RecordsView()", "stats.sidebar"] {
+        for gone in ["NavigationSplitView", "Theme.background", "LeaderboardView()", "RecordsView()", "stats.sidebar", ".navigationSubtitle("] {
             XCTAssertFalse(window.contains(gone), "no \(gone): the window is native")
         }
         for kept in ["LeaderboardTable()", "RecordsTable()", "\"stats.tabs\"", "\"stats.scope\"", "\"stats.refresh\"",

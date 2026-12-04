@@ -8,8 +8,9 @@ import AppKit
 /// a grouped Table (RecordsTable). The toolbar holds the switches as the system's segmented
 /// controls: Leaderboard | Records in its centre (`stats.tabs`), the games counted (Humans / Bots /
 /// All, `StatsScope`, `stats.scope`) and Refresh (`stats.refresh`, the spinner while a request
-/// waits) at its trailing end. The window's title is the page's name, its subtitle the
-/// Leaderboard's player count or Records' All Time game count. The tab, the scope and the sort
+/// waits) at its trailing end. The window's title is the page's name alone, no subtitle: a
+/// subtitle joins the window's title as the system reads it, and the sheet's rule (and its UI
+/// tests, `Fixture.hasStats`) is a window titled by its tab. The tab, the scope and the sort
 /// stay on the states as on iOS, so the sheet's choices and the window's are one. It closes on
 /// sign-out and with the main window.
 struct StatsWindowView: View {
@@ -35,10 +36,6 @@ struct StatsWindowView: View {
         }
     }
 
-    private var subtitle: String {
-        StatsWindowCopy.subtitle(tab: tab, entries: leaderboardState.load.value, records: recordsState.load.value)
-    }
-
     var body: some View {
         Group {
             switch tab {
@@ -48,7 +45,6 @@ struct StatsWindowView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(tab.title)
-        .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Show", selection: $leaderboardState.tab) {
