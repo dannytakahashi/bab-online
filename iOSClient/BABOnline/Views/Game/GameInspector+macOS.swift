@@ -103,9 +103,15 @@ enum MacGameLogCommand {
 /// Unread chat: the panel marks it read while it is on screen (`.docked`: on appear and as lines
 /// come), and it is in the window only while open, so the count builds only while the inspector is
 /// hidden and shows on the toolbar's log toggle (`MacInspectorState.badge`).
+///
+/// Under the results (GameEndPlacement `.tablePane`) it stays as it was, the log readable, with the
+/// chat field off and saying why (`chatClosed`: `GameEndKeys.chatClosedPrompt`).
 struct GameInspector: View {
+    /// The chat field's closed words (the results), nil while it takes lines.
+    var chatClosed: String? = nil
+
     var body: some View {
-        GameLogPanel(style: .docked)
+        GameLogPanel(style: .docked, chatClosed: chatClosed)
             .frame(width: MacInspectorState.width)
             .frame(maxHeight: .infinity)
             // up under the toolbar and down to the window's edge, as a Mac inspector

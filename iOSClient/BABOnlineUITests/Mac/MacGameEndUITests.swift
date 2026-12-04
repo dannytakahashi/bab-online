@@ -1,0 +1,103 @@
+#if os(macOS)
+import XCTest
+
+/// The Mac window kept whole when a game ends (the Mac native-design audit's item 1, 2026-12-04:
+/// "show the results over the table area only, the way the draw already does. Keep the chat, the
+/// mic and the toolbar. Make Return to Lobby a standard default button so Return triggers it."):
+/// at the `game-end` / `game-end-spectator` fixtures the results card sits in the table pane, the
+/// inspector (the game's one stream) stays beside it with its log, its chat field closed with
+/// "Chat ended with the game" (the server retires a game at its gameEnd, so nothing typed there
+/// would reach anyone), the toolbar keeps Exit (waiting) and the log toggle, and Return, from
+/// nowhere and after a click on the closed field, is Return to Lobby: the lobby play again
+/// returned me to (`-uiLobbyReturn YES`, lobbyReturnSeen sent once), else the main room.
+/// macOS only (the whole file): iOS's results are PlayAgainUITests' and GameEndStatsUITests'.
+final class MacGameEndUITests: XCTestCase {
+    override func setUpWithError() throws {
+        try MacUIGuard.require()
+        continueAfterFailure = false
+    }
+
+    private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: Fixture.mainWindow(app).screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// The fixture's results up, the inspector open (the table's `macInspectorClosed` survives
+    /// fixture launches: the toolbar toggle opens it if a run closed it).
+    private func launch(_ fixture: String, _ extra: [String] = []) -> (XCUIApplication, XCUIElement) {
+        let app = Fixture.launch(fixture, extra: extra)
+        XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), "\(fixture): the results")
+        let toggle = app.buttons["log"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the toolbar's log toggle stays at the results")
+        XCTAssertTrue(Fixture.inWindowToolbar(app, toggle), "in the window's toolbar")
+        let inspector = any(app, "inspector")
+        if !inspector.waitForExistence(timeout: 3) { toggle.tap() }
+        XCTAssertTrue(inspector.waitForExistence(timeout: 5), "the inspector shows at the results")
+        return (app, inspector)
+    }
+
+    /// The window keeps its chrome round the results: the card left of the inspector, the
+    /// inspector's log and its closed field, Exit waiting in the toolbar, the log toggle working.
+    private func assertWindowKept(_ app: XCUIApplication, _ inspector: XCUIElement) {
+        let card = any(app, "gameEnd")
+        XCTAssertTrue(card.exists, "the results")
+        XCTAssertLessThanOrEqual(card.frame.maxX, inspector.frame.minX + 1, "the results stay in the table pane")
+        XCTAssertTrue(app.buttons["Return to Lobby"].isHittable)
+        // the log is still readable beside the results
+        XCTAssertTrue(inspector.staticTexts.matching(Fixture.predicate("label CONTAINS %@", "Game Log")).firstMatch.exists,
+                      "the log's header")
+        XCTAssertGreaterThan(inspector.staticTexts.count, 2, "the game's rows under the header")
+        let field = inspector.textFields["Chat ended with the game"]
+        XCTAssertTrue(field.exists, "the chat field says why it is closed")
+        XCTAssertFalse(field.isEnabled, "nothing typed there would reach anyone")
+        XCTAssertFalse(inspector.textFields["Chat..."].exists)
+        // Exit stays in the toolbar and waits; Ask a bot and the tutorial's switch are gone
+        let exit = app.buttons["leave"]
+        XCTAssertTrue(exit.exists && Fixture.inWindowToolbar(app, exit), "Exit stays in the toolbar")
+        XCTAssertFalse(exit.isEnabled, "Return to Lobby is the way out")
+        XCTAssertFalse(any(app, "assist.ask").exists)
+        XCTAssertFalse(any(app, "tutorial.chip").exists)
+        // the log toggle hides and shows the inspector under the results, as at the table
+        let toggle = app.buttons["log"]
+        toggle.tap()
+        XCTAssertTrue(inspector.waitForNonExistence(timeout: 5), "the toggle hides it")
+        XCTAssertTrue(any(app, "gameEnd").exists, "the results stay")
+        app.typeKey("l", modifierFlags: .command)
+        XCTAssertTrue(inspector.waitForExistence(timeout: 5), "Cmd-L shows it again under the results")
+    }
+
+    func testTheWindowStaysAndReturnEntersTheLobby() {
+        let (app, inspector) = launch("game-end", ["-uiLobbyReturn", "YES"])
+        assertWindowKept(app, inspector)
+        Thread.sleep(forTimeInterval: 1.5)  // lobbyReturn came at 0.5 s: the results stay
+        XCTAssertTrue(any(app, "gameEnd").exists, "lobbyReturn changes no screen")
+        keep(app, "mac-game-end-window-kept")
+
+        // a click on the closed field takes no keys: Return is still the results' default button
+        inspector.textFields["Chat ended with the game"].click()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(any(app, "screen.gameLobby").waitForExistence(timeout: 5), "Return entered the lobby")
+        XCTAssertFalse(any(app, "screen.mainRoom").exists)
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent").components(separatedBy: "|").filter { $0 == "lobbyReturnSeen" }.count, 1,
+                       "Return told the server the results were left, once")
+        keep(app, "mac-game-end-return-lobby")
+        app.terminate()
+    }
+
+    func testASpectatorKeepsTheWindowAndReturnGoesToTheMainRoom() {
+        let (app, inspector) = launch("game-end-spectator")
+        XCTAssertEqual(any(app, "gameEnd.title").shownText, "Game Over")
+        assertWindowKept(app, inspector)
+        keep(app, "mac-game-end-spectator")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(any(app, "screen.mainRoom").waitForExistence(timeout: 5), "no lobby to return to: the main room")
+        app.terminate()
+    }
+}
+#endif

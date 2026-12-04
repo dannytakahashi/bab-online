@@ -38,6 +38,9 @@ struct TableCommands {
     var inGame: Bool
     /// The draw covers the table (Exit and the log button are disabled under it).
     var drawing: Bool
+    /// The results are up over the table pane with the window's chrome kept (the Mac,
+    /// GameEndPlacement): the log is still offered, Leave is not (Return to Lobby is the way out).
+    var resultsKeepChrome = false
     /// `GameState.showsAssistAsk`: my turn at my seat, no answer up or on its way.
     var showsAssistAsk: Bool
     /// `GameState.showsAssistBarItem`: the tutorial's switch (and /help's lightbulb) at my seat.
@@ -70,7 +73,10 @@ extension TableCommands {
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
          toggleLog: @escaping @MainActor () -> Void, leave: @escaping @MainActor () -> Void,
          voicePanel: (@MainActor () -> Void)?) {
-        self.init(inGame: inGame, drawing: g.phase == .draw, showsAssistAsk: g.showsAssistAsk,
+        self.init(inGame: inGame, drawing: g.phase == .draw,
+                  resultsKeepChrome: GameEndPlacement.keepsTableChrome(
+                      inGame: false, resultsUp: GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)),
+                  showsAssistAsk: g.showsAssistAsk,
                   showsAssistBarItem: g.showsAssistBarItem,
                   tutorialShowsOn: (g.tutorialOn || g.tutorialOnSent) && !g.tutorialOffSent,
                   tutorialWaits: g.tutorialOffSent || g.tutorialOnSent,
@@ -211,7 +217,7 @@ struct CommandsEnablement: Equatable {
             e.tutorialTitle = !e.tutorialOn && t.tutorialNeedsConfirm ? "Tutorial\u{2026}" : "Tutorial"
             e.startTutorial = e.tutorial && !e.tutorialOn
             // the log button and Exit: at the table, never under the draw
-            e.showGameLog = t.inGame && !t.drawing
+            e.showGameLog = (t.inGame || t.resultsKeepChrome) && !t.drawing
             e.gameLogTitle = t.logOpen ? "Hide Game Log" : "Show Game Log"
             // Cmd-Delete deletes text in a text field: the item gives the key back there
             e.leaveGame = t.inGame && !t.drawing && !i.editingText
@@ -246,6 +252,8 @@ struct CommandsEnablement: Equatable {
 /// ("Hand 5 · Trump ♠"), else empty. Pure.
 enum MacWindowSubtitle {
     static let appName = "BAB Online"
+    /// The subtitle under the results.
+    static let gameOverText = "Game over"
 
     private static func name(_ s: String, else fallback: String) -> String {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -269,8 +277,11 @@ enum MacWindowSubtitle {
     /// a table show their names; the sign-in screens have no toolbar items beside it.
     static func showsTitle(screen: AppState.Screen) -> Bool { screen != .mainRoom }
 
-    static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil) -> String {
+    /// `gameOver`: the results are up (the Mac keeps the window round them): "Game over" in
+    /// place of the last hand's.
+    static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil, gameOver: Bool = false) -> String {
         guard screen == .game else { return "" }
+        if gameOver { return gameOverText }
         var parts: [String] = []
         if hand > 0 { parts.append("Hand \(hand)") }
         if let trump { parts.append("Trump \(ScoreBarView.trumpText(trump))") }

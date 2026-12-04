@@ -43,6 +43,7 @@
         "LobbyMenuLayoutUITests",
         "LobbyParityUITests",
         "LobbyRemoveBotTests",
+        "MacGameEndUITests",
         "MacGameInspectorUITests",
         "MacKeyboardPlayUITests",
         "PlayersSearchUITests",

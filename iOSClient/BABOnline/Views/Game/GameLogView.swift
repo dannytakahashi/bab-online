@@ -43,6 +43,28 @@ struct GameLogPanel: View {
     /// "Unknown command: /x" over the command list, until the field changes (ChatCommand).
     @State private var commandHint: String?
     @State private var reportTarget: String?
+    #if os(macOS)
+    /// The Mac's results (GameEndPlacement `.tablePane`): the chat field is off and says this
+    /// (`GameEndKeys.chatClosedPrompt`); nil, open as everywhere else.
+    var chatClosed: String? = nil
+    #endif
+
+    /// The chat field takes lines (always on iOS).
+    private var chatOpen: Bool {
+        #if os(macOS)
+        return chatClosed == nil
+        #else
+        return true
+        #endif
+    }
+
+    /// The chat field: "Chat...", or on the Mac's results the closed field with its words.
+    private var chatTextField: TextField<Text> {
+        #if os(macOS)
+        if let chatClosed { return TextField(chatClosed, text: .constant("")) }
+        #endif
+        return TextField("Chat...", text: $chatMessage)
+    }
 
     private var availableCommands: [SlashCommand] {
         Self.commands(pureSpectator: gameState.isSpectator && !gameState.isLazy, leave: gameState.leaveOutcome,
@@ -129,7 +151,7 @@ struct GameLogPanel: View {
 
                     // Slash command autocomplete; after an unknown command, why nothing was sent
                     // and every command (the web gets the server's "Unknown command: /x")
-                    if showAutocomplete && (!filteredCommands.isEmpty || commandHint != nil) {
+                    if showAutocomplete && chatOpen && (!filteredCommands.isEmpty || commandHint != nil) {
                         VStack(spacing: 0) {
                             if let hint = commandHint {
                                 HStack(spacing: Theme.Space.s2) {
@@ -173,7 +195,7 @@ struct GameLogPanel: View {
 
                     // Chat input
                     HStack(spacing: Theme.Space.s2) {
-                        TextField("Chat...", text: $chatMessage)
+                        chatTextField
                             .textFieldStyle(BABTextFieldStyle())
                             .onChange(of: chatMessage) {
                                 commandHint = nil
@@ -182,13 +204,16 @@ struct GameLogPanel: View {
                             }
                             .onAppear { if chatMessage.isEmpty { chatMessage = gameState.chatDraft } }
                             .onSubmit(sendChat)
+                            #if os(macOS)
+                            .disabled(!chatOpen)
+                            #endif
 
                         Button(action: sendChat) {
                             Image(systemName: "arrow.up.circle.fill")
                                 .font(.title3)
                                 .foregroundColor(chatMessage.isEmpty ? Theme.textDim : Theme.primary)
                         }
-                        .disabled(chatMessage.isEmpty)
+                        .disabled(chatMessage.isEmpty || !chatOpen)
                         .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
                         .borderlessOnMac()
                     }
@@ -201,6 +226,7 @@ struct GameLogPanel: View {
     }
 
     private func sendChat() {
+        guard chatOpen else { return }
         let text = chatMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
 
