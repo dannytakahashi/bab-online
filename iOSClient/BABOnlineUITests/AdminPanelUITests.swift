@@ -324,7 +324,15 @@ final class AdminPanelUITests: XCTestCase {
         shot(app, "reset-link")
         app.buttons["admin.resetLink.copy"].tap()
         XCTAssertTrue(app.staticTexts["Link copied. Text it to the player."].waitForExistence(timeout: 3))
+        #if os(macOS)
+        // the Mac's own sheet (AdminResetLinkSheet+macOS): one title, and Return is Done, the
+        // default button
+        XCTAssertEqual(element(app, "admin.resetLink.title").shownText, "Reset Link for kim")
+        XCTAssertTrue(app.buttons["admin.resetLink.done"].isEnabled)
+        app.typeKey(.return, modifierFlags: [])
+        #else
         app.buttons["admin.resetLink.done"].tap()
+        #endif
         waitForStatus(app, containing: "Reset link made for kim.")
         XCTAssertFalse(status(app).contains("reset#"), "the link is never in the status line")
         let sent = Fixture.probe(app, "fixture.sent")
@@ -623,6 +631,11 @@ final class AdminPanelUITests: XCTestCase {
         beside.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
         Fixture.scroll(app, up: false, velocity: .fast, swiping: app)
         XCTAssertTrue(url.waitForExistence(timeout: 3), "still there")
+        #if os(macOS)
+        // nor Escape: the Mac sheet has no cancel action, only Done
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(url.waitForExistence(timeout: 3), "Escape leaves it up")
+        #endif
 
         Fixture.pressHome()
         app.activate()

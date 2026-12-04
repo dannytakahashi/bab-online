@@ -79,12 +79,13 @@ final class AdaptivityTests: XCTestCase {
     @MainActor
     func testDraftSurvivesASizeClassChange() throws {
         #if os(macOS)
-        // the Mac's chat inspectors start open here, whatever a run left stored (a closed main
-        // room inspector has no chat field: found 2026-12-04, the host's dev defaults said closed)
-        let keys = MacChatInspectorPlace.defaultsKeys
-        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
-        defer { for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) } }
-        for key in keys { UserDefaults.standard.set(false, forKey: key) }
+        // The chat is in an inspector on the Mac, and a player (or another test, or a UI run on this
+        // Mac) who closed it leaves `macMainRoomInspectorClosed` / `macLobbyInspectorClosed` true in
+        // the app's defaults: then there is no field to type into. Open both for this test.
+        let defaults = UserDefaults.standard
+        let saved = MacChatInspectorPlace.defaultsKeys.map { ($0, defaults.object(forKey: $0)) }
+        MacChatInspectorPlace.defaultsKeys.forEach { defaults.set(false, forKey: $0) }
+        defer { saved.forEach { key, value in defaults.set(value, forKey: key) } }
         #endif
         let main = MainRoomState(), auth = AuthState(), app = AppState(), tournament = TournamentState()
         tournament.phase = "lobby"

@@ -45,6 +45,7 @@
         "LobbyRemoveBotTests",
         "MacGameInspectorUITests",
         "MacKeyboardPlayUITests",
+        "MacScorecardPopoverUITests",
         "MacVoicePopoverUITests",
         "PlayersSearchUITests",
         "ProfileUITests",

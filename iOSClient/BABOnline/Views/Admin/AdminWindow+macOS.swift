@@ -28,7 +28,8 @@ struct AdminWindowView: View {
                     .tag(t)
                     .accessibilityIdentifier("admin.sidebar.\(t.rawValue)")
             }
-            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
+            .navigationSplitViewColumnWidth(min: MacAuxWindowRules.adminSidebarMin, ideal: MacAuxWindowRules.adminSidebarIdeal,
+                                                max: MacAuxWindowRules.adminSidebarMax)
             .accessibilityIdentifier("admin.tabs")
         } detail: {
             Group {
