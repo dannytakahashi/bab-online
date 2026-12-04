@@ -26,13 +26,12 @@ extension GameHistoryRoute {
 /// screen, or Show more); a row opens the game. Only games the server kept the plays of
 /// (four people at the start, played since the feature), which the empty line says.
 struct GameHistoryListView: View {
-    /// Pushes a game (the Mac's rows: `MacPushRow`); iOS's rows are NavigationLinks.
+    /// Pushes a game: on the Mac GameHistoryTable's double click, Return or Open Game; iOS's rows
+    /// are NavigationLinks.
     var open: (GameHistoryRoute) -> Void = { _ in }
     @ObservedObject private var history = GameHistoryState.shared
     /// Asked for once per push: coming back from a game keeps the list.
     @State private var opened = false
-    /// The list's frame, for the Show more row's `onShownOnMac` (measured on macOS only).
-    @State private var viewport: CGRect = .null
 
     var body: some View {
         list
@@ -97,7 +96,6 @@ struct GameHistoryListView: View {
                 footer
             }
         }
-        .listViewport($viewport)
         .groupedInsetList()
         .scrollContentBackground(.hidden)
         .background(Theme.background)
@@ -120,8 +118,6 @@ struct GameHistoryListView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Theme.surface)
                 .accessibilityIdentifier("history.showMore")
-                // the Mac: the next page once this row (just after the last game) is in sight
-                .onShownOnMac(in: viewport) { history.requestMore(retry: false) }
         }
     }
 }

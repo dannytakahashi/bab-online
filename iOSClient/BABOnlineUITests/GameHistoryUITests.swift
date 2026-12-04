@@ -471,7 +471,7 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertTrue(game.exists)
         checkInside(app, game, "AX5 list")
         shot("list-ax5")
-        game.tap()
+        activate(game)
         XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 8))
         checkInside(app, any(app, "history.game.header"), "AX5 game header")
         shot("game-ax5")
@@ -504,7 +504,11 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertTrue(any(app, "history.next").isHittable, "the steppers stay in reach")
         XCTAssertTrue(any(app, "history.place").isHittable, "and the hand's place")
         checkInside(app, any(app, "history.place"), "AX5 place")
-        XCTAssertGreaterThanOrEqual(any(app, "history.next").frame.height, 43.5)
+        // iOS's steppers are touch targets; the Mac's are the system's push buttons (about 22 pt
+        // tall, 2026-12-04), and -UIPreferredContentSizeCategoryName sizes nothing there
+        if !Fixture.isMac {
+            XCTAssertGreaterThanOrEqual(any(app, "history.next").frame.height, 43.5)
+        }
         app.terminate()
     }
 

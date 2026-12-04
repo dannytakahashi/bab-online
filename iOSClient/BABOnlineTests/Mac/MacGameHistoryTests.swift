@@ -130,6 +130,41 @@ final class MacGameHistoryTests: XCTestCase {
         }
         let window = try source("BABOnline/Views/Profile/GameHistoryWindow+macOS.swift")
         XCTAssertFalse(window.contains("Theme.background"), "the window's own background")
+        // the list view keeps no viewport of its own: the Table measures its own (review, 2026-12-04)
+        XCTAssertFalse(views.contains("listViewport("), "GameHistoryListView measures nothing")
+        XCTAssertFalse(views.contains("MacPushRow`)"), "no stale MacPushRow note on open")
+    }
+
+    /// The Mac UI plan runs GameHistoryUITests and LiveGameHistoryTests whole, and a click on the
+    /// Table only selects (2026-12-04 review: the AX5 and live tests still tapped a row and waited
+    /// for the scorecard). In each test function a `history.game.` row is opened by `activate` or a
+    /// double click on the Mac; a bare `.tap()` only in a Mac-only test (a deliberate select).
+    /// The 44 pt stepper height is iOS's touch target, not the Mac's push buttons.
+    func testTheMacUITestsOpenARowByADoubleClick() throws {
+        for file in ["BABOnlineUITests/GameHistoryUITests.swift", "BABOnlineUITests/LiveGameHistoryTests.swift"] {
+            let text = try source(file)
+            let functions = text.components(separatedBy: "\n    func ")
+                .flatMap { $0.components(separatedBy: "\n    private func ") }
+            for body in functions where !body.contains("XCTSkipUnless(Fixture.isMac") {
+                let lines = body.components(separatedBy: "\n")
+                let rows = lines.compactMap { line -> String? in
+                    guard line.contains("history.game."), let at = line.range(of: "let ") else { return nil }
+                    let name = line[at.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+                    return name.isEmpty ? nil : String(name)
+                }
+                for row in rows {
+                    for line in lines where line.contains("\(row).tap()") {
+                        XCTAssertTrue(line.contains("Fixture.isMac") && line.contains("\(row).doubleTap()"),
+                                      "\(file): `\(line.trimmingCharacters(in: .whitespaces))` only selects on the Mac")
+                    }
+                }
+            }
+            let lines = text.components(separatedBy: "\n")
+            for (i, line) in lines.enumerated() where line.contains("\"history.next\").frame.height") {
+                let before = lines[max(0, i - 3)..<i].joined(separator: "\n")
+                XCTAssertTrue(before.contains("if !Fixture.isMac"), "\(file):\(i + 1): the Mac's steppers are push buttons")
+            }
+        }
     }
 }
 #endif
