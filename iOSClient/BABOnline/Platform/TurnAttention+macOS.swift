@@ -13,7 +13,8 @@ extension TurnAttention {
                       cancel: { NSApp.cancelUserAttentionRequest($0) },
                       setBadge: { NSApp.dockTile.badgeLabel = $0 ? TurnAttentionPolicy.badgeLabel : nil },
                       notify: { TurnNotifications.post($0) },
-                      clearNotifications: { TurnNotifications.clear() })
+                      clearNotifications: { TurnNotifications.clear() },
+                      post: { TurnNotifications.post(title: $0) })
     }
 
     static func observeActivation(_ activated: @escaping @MainActor () -> Void) {
@@ -26,8 +27,9 @@ extension TurnAttention {
 
 /// The turn's notification (UNUserNotificationCenter): one at a time (a newer turn's replaces
 /// the one delivered, by its identifier), no sound of its own (the table's chime plays per the
-/// Sound setting); a click on it brings the app to the front. The permission is asked only when
-/// the user turns "Notify me when it's my turn" on (Settings > Table).
+/// Sound setting); a click on it brings the app and its main window to the front, out of the Dock
+/// (`MacNotificationClicks`). The permission is asked only when the user turns "Notify me when
+/// the game needs me" on (Settings > Table).
 enum TurnNotifications {
     static let identifier = "bab.turn"
 
@@ -44,8 +46,14 @@ enum TurnNotifications {
     }
 
     static func post(_ action: TurnAction) {
+        post(title: TurnAttentionPolicy.notificationTitle(action))
+    }
+
+    /// Any of the app's notifications (a turn, my draw, my table, the cut's draw, the bot's
+    /// notice): the same identifier, so the newest replaces the one delivered.
+    static func post(title: String) {
         let content = UNMutableNotificationContent()
-        content.title = TurnAttentionPolicy.notificationTitle(action)
+        content.title = title
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             if let error { print("[App] Turn notification not posted: \(error.localizedDescription)") }
