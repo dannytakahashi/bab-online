@@ -175,10 +175,14 @@ enum MacProbes {
                                             inspector: MacCommandsProbe.inspector,
                                             voiceActive: VoiceChatManager.shared.isActive,
                                             muted: VoiceChatManager.shared.isSelfMuted,
-                                            editingText: false, zoomCeiling: TableZoomCeilingStore.shared.ceiling))
+                                            editingText: false, zoomCeiling: TableZoomCeilingStore.shared.ceiling,
+                                            roomList: MacCommandsProbe.roomList))
         let atKey: [([String], Bool, String)] = [
             (["New Game", "New \(GybRules.name) Game"], e.newGame, ""),
             (["New Tournament"], e.newTournament, ""),
+            (["Join", "Rejoin"], e.joinGame, e.joinTitle),
+            (["Spectate"], e.spectateGame, ""),
+            (["View Players"], e.viewPlayers, ""),
             (["Ready", "Unready", "Not Ready", e.readyTitle], e.ready, e.readyTitle),
             (["Add Bot"], e.addBot, ""),
             (["Ask a Bot for Advice"], e.askBot, ""),
