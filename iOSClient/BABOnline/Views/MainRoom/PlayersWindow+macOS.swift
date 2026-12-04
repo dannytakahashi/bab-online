@@ -34,7 +34,7 @@ struct PlayersWindowView: View {
     private var content: PlayersWindowContent {
         PlayersWindowRules.content(phase: search.phase, showsProgress: search.showsProgress,
                                    online: mainRoomState.onlineUsers, me: authState.username,
-                                   cards: search.cards, text: search.text)
+                                   cards: search.cards, answeredQuery: search.answeredQuery)
     }
 
     var body: some View {
@@ -54,6 +54,13 @@ struct PlayersWindowView: View {
             search.sheetOpened(online: mainRoomState.onlineUsers)
         }
         .onChange(of: mainRoomState.onlineUsers) { _, online in search.onlineChanged(online) }
+        // the popover's row left the list (that player went offline, or the search moved on):
+        // its anchor is gone, so the profile is too, or it would pop up again unasked when the
+        // name came back
+        .onChange(of: content) { _, now in
+            let kept = PlayersWindowRules.keptProfile(profile, in: now)
+            if kept != profile { profile = kept }
+        }
         // a reconnect while the window is up: the names whose answer never came are asked again
         // (a publisher, not an observed SocketService, so its other changes never redraw the list)
         .onReceive(SocketService.shared.$isSessionReady.removeDuplicates().dropFirst()) { ready in
@@ -219,7 +226,7 @@ enum PlayersWindowContent: Equatable {
     case searching
     /// Nothing typed and nobody in the online list (before the main room's first answer).
     case noOneOnline
-    /// The latest query found nobody.
+    /// The answered query found nobody (the query answered, not the field: it may hold the next).
     case noResults(query: String)
     /// No search could be made or none answered: PlayerSearchState's quiet line.
     case unavailable(String)
@@ -238,15 +245,26 @@ enum PlayersWindowRules {
     static let avatarSize: CGFloat = 28
     /// The window's default and smallest sizes: room for the title beside the toolbar's search
     /// field while it is focused (it widens then; at 440 pt the VM showed "Pl..." and an overflow
-    /// chevron, 2026-12-04).
+    /// chevron, 2026-12-04, so the window never gets narrower than the 520 pt seen to fit).
     static let defaultSize = CGSize(width: 520, height: 600)
-    static let minSize = CGSize(width: 440, height: 360)
+    static let minSize = CGSize(width: 520, height: 360)
 
     /// The online list's section header (the iOS sheet's words).
     static func onlineHeader(_ count: Int) -> String { "Online now \u{00B7} \(count)" }
 
     static func noResultsDescription(query: String) -> String {
-        "No username matches \u{201C}\(query)\u{201D}."
+        query.isEmpty ? "No username matches." : "No username matches \u{201C}\(query)\u{201D}."
+    }
+
+    /// The profile popover kept after the list changed: only while its row is still shown.
+    static func keptProfile(_ profile: ProfileTarget?, in content: PlayersWindowContent) -> ProfileTarget? {
+        guard let profile else { return nil }
+        let rows: [PlayerSearchState.Row]
+        switch content {
+        case .online(let shown), .results(let shown): rows = shown
+        default: rows = []
+        }
+        return rows.contains(where: { $0.username == profile.username }) ? profile : nil
     }
 
     /// The empty state's title over PlayerSearchState's quiet line (its description).
@@ -272,7 +290,7 @@ enum PlayersWindowRules {
     }
 
     static func content(phase: PlayerSearchState.Phase, showsProgress: Bool, online: [String], me: String,
-                        cards: [String: String], text: String) -> PlayersWindowContent {
+                        cards: [String: String], answeredQuery: String?) -> PlayersWindowContent {
         switch phase {
         case .idle:
             let rows = PlayerSearchState.onlineRows(online, me: me, cards: cards)
@@ -280,7 +298,7 @@ enum PlayersWindowRules {
         case .searching:
             return showsProgress ? .searching : .waiting
         case .results(let results):
-            if results.isEmpty { return .noResults(query: text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if results.isEmpty { return .noResults(query: answeredQuery ?? "") }
             return .results(PlayerSearchState.resultRows(results, online: online, me: me))
         case .unavailable(let line):
             return .unavailable(line)

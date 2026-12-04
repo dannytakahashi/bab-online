@@ -19,9 +19,9 @@ final class MacPlayersWindowTests: XCTestCase {
     private let online = ["ivy", "kim", "hal"]
 
     private func content(_ phase: PlayerSearchState.Phase, progress: Bool = false, online: [String]? = nil,
-                         text: String = "") -> PlayersWindowContent {
+                         answered: String? = nil) -> PlayersWindowContent {
         PlayersWindowRules.content(phase: phase, showsProgress: progress, online: online ?? self.online, me: "ivy",
-                                   cards: ["kim": "/avatar/kim?v=3"], text: text)
+                                   cards: ["kim": "/avatar/kim?v=3"], answeredQuery: answered)
     }
 
     // MARK: Content
@@ -49,7 +49,7 @@ final class MacPlayersWindowTests: XCTestCase {
     func testResultsCarryTheOnlineDotAndMyName() {
         let results = [PlayerSearchResult(username: "kim", pictureKey: "5"), PlayerSearchResult(username: "kimberly", pictureKey: "6"),
                        PlayerSearchResult(username: "ivy", pictureKey: "31")]
-        guard case .results(let rows) = content(.results(results), text: "ki") else { return XCTFail("results") }
+        guard case .results(let rows) = content(.results(results), answered: "ki") else { return XCTFail("results") }
         XCTAssertEqual(rows.map(\.username), ["kim", "kimberly", "ivy"])
         XCTAssertEqual(rows.map(PlayersWindowRules.showsOnlineDot), [true, false, true], "online results get the dot")
         XCTAssertEqual(rows.map(\.isMe), [false, false, true])
@@ -58,9 +58,51 @@ final class MacPlayersWindowTests: XCTestCase {
     }
 
     func testNoResultsNamesTheQuery() {
-        XCTAssertEqual(content(.results([]), text: "  zzz "), .noResults(query: "zzz"))
+        XCTAssertEqual(content(.results([]), answered: "zzz"), .noResults(query: "zzz"))
         XCTAssertEqual(PlayersWindowRules.noResultsTitle, "No Players Found")
         XCTAssertEqual(PlayersWindowRules.noResultsDescription(query: "zzz"), "No username matches \u{201C}zzz\u{201D}.")
+        XCTAssertEqual(PlayersWindowRules.noResultsDescription(query: ""), "No username matches.", "never empty quotes")
+    }
+
+    /// Review of the window: an empty answer stays up while the next query waits (the debounce,
+    /// the round trip), and the field already holds that next query. The description names the
+    /// query that came back empty, never the field, until the next answer replaces it.
+    func testNoResultsNamesTheAnsweredQueryNotTheFieldWhileTheNextOneWaits() {
+        let state = PlayerSearchState()
+        var sent: [String] = []
+        var due: [() -> Void] = []
+        state.send = { sent.append($0) }
+        state.isConnected = { true }
+        // the debounce waits until run below; the spinner's and the answer's timers never fire
+        state.schedule = { [debounce = state.debounce] delay, work in
+            if delay == debounce { due.append(work) }
+            return {}
+        }
+        func now() -> PlayersWindowContent {
+            PlayersWindowRules.content(phase: state.phase, showsProgress: state.showsProgress, online: online, me: "ivy",
+                                       cards: state.cards, answeredQuery: state.answeredQuery)
+        }
+        state.setText(" zzz ")
+        due.removeAll(); state.submit()
+        XCTAssertEqual(sent, ["zzz"])
+        state.apply(response: ["success": true, "query": "zzz", "players": []])
+        XCTAssertEqual(now(), .noResults(query: "zzz"))
+        // deleting back to "k": the empty answer stays up while "k" waits, still about "zzz"
+        state.setText("k")
+        XCTAssertEqual(state.text, "k")
+        XCTAssertEqual(now(), .noResults(query: "zzz"), "the answered query, not the field's \"k\"")
+        due.forEach { $0() }
+        XCTAssertEqual(sent, ["zzz", "k"])
+        XCTAssertEqual(now(), .noResults(query: "zzz"), "sent, not yet answered")
+        state.apply(response: ["success": true, "query": "k", "players": [["username": "kim", "profilePic": 5]]])
+        guard case .results(let rows) = now() else { return XCTFail("kim: \(now())") }
+        XCTAssertEqual(rows.map(\.username), ["kim"])
+        // a query too long for any username is answered here: it names that query
+        state.setText(String(repeating: "q", count: PlayerSearchState.maxQueryLength + 1))
+        due.removeAll(); state.submit()
+        XCTAssertEqual(now(), .noResults(query: String(repeating: "q", count: PlayerSearchState.maxQueryLength + 1)))
+        state.setText("")
+        XCTAssertNil(state.answeredQuery, "cleared with the field")
     }
 
     func testTheQuietLinesAreTheEmptyStatesDescriptions() {
@@ -90,7 +132,7 @@ final class MacPlayersWindowTests: XCTestCase {
         }
         func now() -> PlayersWindowContent {
             PlayersWindowRules.content(phase: state.phase, showsProgress: state.showsProgress, online: online, me: "ivy",
-                                       cards: state.cards, text: state.text)
+                                       cards: state.cards, answeredQuery: state.answeredQuery)
         }
         state.setText("kim")
         XCTAssertEqual(now(), .unavailable(PlayerSearchState.offlineLine), "offline: the quiet line, nothing sent")
@@ -116,6 +158,28 @@ final class MacPlayersWindowTests: XCTestCase {
         XCTAssertEqual(PlayersWindowRules.viewProfile, "View Profile")
     }
 
+    /// Review of the window: the one popover belongs to the window, so when its row leaves the
+    /// list (the player signs out, the search moves on) it is dropped, or it would pop up again
+    /// unasked when that name came back.
+    func testTheProfileGoesWhenItsRowLeavesTheList() {
+        let kim = ProfileTarget(username: "kim")
+        XCTAssertEqual(PlayersWindowRules.keptProfile(kim, in: content(.idle)), kim, "still listed")
+        XCTAssertNil(PlayersWindowRules.keptProfile(kim, in: content(.idle, online: ["ivy", "hal"])), "kim signed out")
+        XCTAssertNil(PlayersWindowRules.keptProfile(kim, in: content(.idle, online: [])), "nobody listed")
+        let results = content(.results([PlayerSearchResult(username: "kim", pictureKey: "5")]), answered: "ki")
+        XCTAssertEqual(PlayersWindowRules.keptProfile(kim, in: results), kim, "kim among the results")
+        XCTAssertNil(PlayersWindowRules.keptProfile(ProfileTarget(username: "hal"), in: results), "hal is not")
+        for rowless in [content(.searching), content(.searching, progress: true), content(.results([]), answered: "zz"),
+                        content(.unavailable(PlayerSearchState.offlineLine))] {
+            XCTAssertNil(PlayersWindowRules.keptProfile(kim, in: rowless), "\(rowless)")
+        }
+        XCTAssertNil(PlayersWindowRules.keptProfile(nil, in: content(.idle)))
+        // and the window applies it whenever what it lists changes
+        let window = (try? source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")) ?? ""
+        XCTAssertTrue(window.contains(".onChange(of: content) { _, now in"))
+        XCTAssertTrue(window.contains("PlayersWindowRules.keptProfile(profile, in: now)"))
+    }
+
     // MARK: The window
 
     func testTheWindowLivesInTheMainRoomOnly() {
@@ -126,6 +190,9 @@ final class MacPlayersWindowTests: XCTestCase {
         XCTAssertEqual(MacWindowID.players, "players")
         XCTAssertGreaterThanOrEqual(PlayersWindowRules.defaultSize.width, PlayersWindowRules.minSize.width)
         XCTAssertGreaterThanOrEqual(PlayersWindowRules.defaultSize.height, PlayersWindowRules.minSize.height)
+        // review: never narrower than the width the VM showed the title fitting beside the
+        // focused search field (at 440 pt it read "Pl..." with an overflow chevron)
+        XCTAssertGreaterThanOrEqual(PlayersWindowRules.minSize.width, 520)
     }
 
     func testTheWindowIsBuiltFromSystemPieces() throws {
