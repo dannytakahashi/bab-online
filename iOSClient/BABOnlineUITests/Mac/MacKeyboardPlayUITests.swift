@@ -127,9 +127,13 @@ final class MacKeyboardPlayUITests: XCTestCase {
         XCTAssertEqual(field(waitProbe(app, "table.keys") { field($0, "focus") == "-" }, "focus"), "-", "Esc clears the focus")
         XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "moving the focus sends nothing")
 
-        // Home: the hand's first card, the 5 of Spades, dimmed (I must follow clubs): Return says why
+        // with nothing focused any navigation key only reaches the stop (the web's one tab stop)
         press(app, .home)
-        let dimmed = field(waitProbe(app, "table.keys") { field($0, "focus") != "-" }, "focus")
+        XCTAssertEqual(field(waitProbe(app, "table.keys") { field($0, "focus") != "-" }, "focus"), stop,
+                       "the first key after Esc reaches the stop again")
+        // then Home: the hand's first card, the 5 of Spades, dimmed (I must follow clubs): Return says why
+        press(app, .home)
+        let dimmed = field(waitProbe(app, "table.keys") { field($0, "focus") != stop }, "focus")
         XCTAssertEqual(dimmed, "5_spades", "Home: the hand's first card")
         press(app, .return)
         let toast = app.descendants(matching: .any).matching(Fixture.predicate("label CONTAINS %@", "Must follow suit")).firstMatch
