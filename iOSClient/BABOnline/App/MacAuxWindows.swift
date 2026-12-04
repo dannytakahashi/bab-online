@@ -15,6 +15,9 @@ enum MacWindowID {
     static let admin = "admin"
     /// My finished games (Settings > Account's Show Game History; View > Show Game History).
     static let gameHistory = "gameHistory"
+    /// Who is online, and find a player (the main room toolbar's "N online"; macOS only, iOS keeps
+    /// the Players sheet): `PlayersWindowView`, Views/MainRoom/PlayersWindow+macOS.swift.
+    static let players = "players"
 }
 
 /// When the Stats and Admin windows stay open.
@@ -60,7 +63,7 @@ enum MacAuxWindowRules {
 }
 
 #if os(macOS)
-/// The Stats, Admin and Game History scenes (BABOnlineApp adds them after the main window).
+/// The Stats, Admin, Game History and Players scenes (BABOnlineApp adds them after the main window).
 /// None opens at launch or is restored at relaunch, and none is listed in the Window menu by
 /// itself (Admin is for admins only; Stats has View > Show Stats, Game History View > Show Game
 /// History): they open from the main room or Settings > Account (`openWindow(id:)`).
@@ -111,6 +114,20 @@ struct MacAuxWindows: Scene {
         }
         // a hand's page takes two columns from 640 pt (GameHistoryHandView.wide)
         .defaultSize(width: 760, height: 720)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+
+        // the main room's "N online" (owner 2026-12-04: the Players sheet "doesn't feel like native
+        // macOS design language"): a window to browse beside the main room, never a modal sheet
+        Window(PlayersWindowRules.title, id: MacWindowID.players) {
+            PlayersWindowView()
+                .inject(graph)
+                .frame(minWidth: PlayersWindowRules.minSize.width, minHeight: PlayersWindowRules.minSize.height)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: PlayersWindowRules.defaultSize.width, height: PlayersWindowRules.defaultSize.height)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
