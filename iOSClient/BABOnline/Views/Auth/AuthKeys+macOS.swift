@@ -63,3 +63,22 @@ struct MacAuthDefaultButton: View {
     }
 }
 #endif
+
+#if os(macOS)
+/// A link-looking button on the Mac sign-in / register (Create Account, Back to Sign In): the
+/// link colour and the pointing-hand cursor, but a plain Button, so it stays a button to
+/// VoiceOver and the UI tests (`app.buttons`, which the live tests sign up through). SwiftUI's
+/// `.buttonStyle(.link)` makes it an AXLink, which `.accessibilityAddTraits(.isButton)` does not
+/// change (VM run 2026-12-04: `app.buttons["Create Account"]` matched nothing).
+struct MacAuthLinkButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .foregroundStyle(.link)
+            .pointerStyle(.link)
+    }
+}
+#endif

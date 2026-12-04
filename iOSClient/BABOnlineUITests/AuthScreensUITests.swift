@@ -43,6 +43,15 @@ final class AuthScreensUITests: XCTestCase {
     /// Scrolls the auth page until `e` is hittable (short screens, large type).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
         for _ in 0..<6 where !e.isHittable { Fixture.scroll(app, toward: e) }
+        if !e.isHittable { attachTree(app, "not-hittable") }
+    }
+
+    /// The app's accessibility tree, kept with the result (what a failed lookup or focus saw).
+    private func attachTree(_ app: XCUIApplication, _ name: String) {
+        let a = XCTAttachment(string: app.debugDescription)
+        a.name = "tree-\(name)"
+        a.lifetime = .keepAlways
+        add(a)
     }
 
     /// The sign-in has the web's parts, the fields the live tests find by name, and its
@@ -71,7 +80,8 @@ final class AuthScreensUITests: XCTestCase {
         // the system's push button (Sign In at the extra large size); 44 pt is iOS's target
         XCTAssertGreaterThanOrEqual(signIn.frame.height, 24)
         // a remembered username puts the cursor in Password (audit 2026-12-04, item 5)
-        XCTAssertTrue((pass.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "the cursor starts in Password")
+        if !hasFocus(pass) { attachTree(app, "focus") }
+        XCTAssertTrue(hasFocus(pass), "the cursor starts in Password")
         #else
         XCTAssertGreaterThanOrEqual(signIn.frame.height, 44)
         #endif
@@ -166,6 +176,7 @@ final class AuthScreensUITests: XCTestCase {
         let name = app.textFields["Username"], pass = app.secureTextFields["Password"]
         XCTAssertTrue(name.exists)
         XCTAssertEqual(name.value as? String, "ivy")
+        if !hasFocus(pass) { attachTree(app, "focus-return") }
         XCTAssertTrue(hasFocus(pass), "the cursor starts in Password under a remembered username")
         // typed with no click: the keys go where the cursor is
         app.typeText("12345678")

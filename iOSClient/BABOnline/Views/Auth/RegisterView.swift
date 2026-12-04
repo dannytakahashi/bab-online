@@ -108,10 +108,8 @@ struct RegisterView: View {
                 #if os(macOS)
                 // a link, as the sign-in's Create Account; Esc is its cancel action (the fields'
                 // own Esc goes to `back` as well: `onEscape`)
-                Button("Back to Sign In", action: back)
-                    .buttonStyle(.link)
-                    // a button to VoiceOver and the UI tests (`app.buttons`), as before
-                    .accessibilityAddTraits(.isButton)
+                // a button to VoiceOver and the UI tests (`app.buttons`), as before
+                MacAuthLinkButton(title: "Back to Sign In", action: back)
                     .keyboardShortcut(.cancelAction)
                 #else
                 Button("Back to Sign In") { appState.screen = .signIn }
@@ -123,7 +121,7 @@ struct RegisterView: View {
             authState.error = nil
             #if os(macOS)
             // the cursor in Username (next turn: a FocusState set before the fields are up is dropped)
-            DispatchQueue.main.async { if focus == nil { focus = .username } }
+            DispatchQueue.main.async { focus = .username }
             #endif
         }
     }

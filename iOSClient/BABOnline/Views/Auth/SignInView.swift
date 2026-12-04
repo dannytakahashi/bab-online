@@ -63,10 +63,8 @@ struct SignInView: View {
                 HStack(spacing: 4) {
                     Text("New user?")
                         .foregroundStyle(.secondary)
-                    Button("Create Account") { appState.screen = .register }
-                        .buttonStyle(.link)
-                        // a button to VoiceOver and the UI tests (`app.buttons`), as before
-                        .accessibilityAddTraits(.isButton)
+                    // a button to VoiceOver and the UI tests (`app.buttons`), as before
+                    MacAuthLinkButton(title: "Create Account") { appState.screen = .register }
                 }
                 .padding(.top, Theme.Space.s1)
                 #else
@@ -98,9 +96,13 @@ struct SignInView: View {
             authState.error = nil
             #if os(macOS)
             // the cursor where the typing starts: Password under a remembered username, else
-            // Username (next turn: a FocusState set before the fields are up is dropped)
-            let first = MacAuthKeys.firstFocus(username: username, usernameField: Field.username, passwordField: .password)
-            DispatchQueue.main.async { if focus == nil { focus = first } }
+            // Username. Read from the source, not `username`: a @State written in this closure
+            // can still read its old (empty) value here, which put the cursor in Username (VM
+            // run 2026-12-04). Set on the next turn (a FocusState set before the fields are up
+            // is dropped) and whatever the focus is by then: nobody has clicked yet, and AppKit's
+            // or SwiftUI's own first pick (Username, the first key view) must not win.
+            let first = MacAuthKeys.firstFocus(username: firstFocusUsername, usernameField: Field.username, passwordField: .password)
+            DispatchQueue.main.async { focus = first }
             #endif
         }
         .onChange(of: authState.error) { _, error in
@@ -113,6 +115,10 @@ struct SignInView: View {
         }
         .onDisappear { asTypedRetry.clear() }
     }
+
+    /// The username the screen opens with: the remembered one (Keychain), else what the field
+    /// already holds.
+    private var firstFocusUsername: String { authState.username.isEmpty ? username : authState.username }
 
     /// Return / Next in Username.
     private func toPassword() { focus = .password }

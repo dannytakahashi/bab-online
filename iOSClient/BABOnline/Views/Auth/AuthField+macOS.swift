@@ -111,6 +111,7 @@ struct MacAuthTextField: NSViewRepresentable {
     static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) {
         coordinator.stopWatching()
         coordinator.restoreCorrections()
+        coordinator.stopFollowingWindow()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
@@ -127,6 +128,7 @@ struct MacAuthTextField: NSViewRepresentable {
         func fieldSet(_ field: NSTextField)
         func fieldBecameFirstResponder(_ field: NSTextField)
         func fieldEndedEditing(_ field: NSTextField)
+        func fieldMovedToWindow(_ field: NSTextField)
     }
 
     /// The username field.
@@ -148,6 +150,10 @@ struct MacAuthTextField: NSViewRepresentable {
             super.textDidEndEditing(notification)
             sync?.fieldEndedEditing(self)
         }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            sync?.fieldMovedToWindow(self)
+        }
     }
 
     /// The password fields.
@@ -168,6 +174,10 @@ struct MacAuthTextField: NSViewRepresentable {
         override func textDidEndEditing(_ notification: Notification) {
             super.textDidEndEditing(notification)
             sync?.fieldEndedEditing(self)
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            sync?.fieldMovedToWindow(self)
         }
     }
 
@@ -218,13 +228,47 @@ struct MacAuthTextField: NSViewRepresentable {
             }
             let rising = parent.focused && !wasFocused
             wasFocused = parent.focused
-            if rising, field.currentEditor() == nil {
-                // after this update, once the field is in its window
-                DispatchQueue.main.async { [weak field] in
-                    guard let field, let window = field.window, field.currentEditor() == nil else { return }
-                    window.makeFirstResponder(field)
+            // after this update, once the field is in its window
+            if rising { DispatchQueue.main.async { [weak self] in self?.takeFocusIfWanted() } }
+        }
+
+        /// The screen's focus is on this field and the field is not being edited: make it first
+        /// responder. Run on a rising `focused` and again when the field reaches a window and
+        /// when that window becomes key (VM run 2026-12-04: a rising edge spent while the field
+        /// had no window yet, or AppKit's own pick of the first key view (Username) when the
+        /// window became key, left the cursor out of Password for good).
+        func takeFocusIfWanted() {
+            guard parent.focused, let field, let window = field.window, field.currentEditor() == nil else { return }
+            window.makeFirstResponder(field)
+        }
+
+        /// The window that `takeFocusIfWanted` follows: its becoming key re-applies the focus.
+        private weak var keyWindow: NSWindow?
+        private var keyObserver: NSObjectProtocol?
+
+        func fieldMovedToWindow(_ field: NSTextField) {
+            if keyWindow !== field.window {
+                if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+                keyObserver = nil
+                keyWindow = field.window
+                if let window = field.window {
+                    keyObserver = NotificationCenter.default.addObserver(
+                        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+                    ) { [weak self] _ in
+                        // after AppKit's own first-responder pick for the window
+                        MainActor.assumeIsolated {
+                            DispatchQueue.main.async { self?.takeFocusIfWanted() }
+                        }
+                    }
                 }
             }
+            DispatchQueue.main.async { [weak self] in self?.takeFocusIfWanted() }
+        }
+
+        func stopFollowingWindow() {
+            if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+            keyObserver = nil
+            keyWindow = nil
         }
 
         /// The field's text to the binding (never while the binding is written into it).
@@ -242,9 +286,13 @@ struct MacAuthTextField: NSViewRepresentable {
         func fieldBecameFirstResponder(_ field: NSTextField) {
             watchEditor(of: field)
             suppressCorrections(in: field)
-            let report = parent.onFocus
-            // not inside AppKit's responder change: SwiftUI state is set after it
-            DispatchQueue.main.async { report() }
+            // not inside AppKit's responder change: SwiftUI state is set after it, and only if
+            // this field still has the cursor then (a pick AppKit took back in the same turn,
+            // e.g. the first key view before `takeFocusIfWanted`, must not move the screen's focus)
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self, let field, field.currentEditor() != nil else { return }
+                self.parent.onFocus()
+            }
         }
 
         func fieldEndedEditing(_ field: NSTextField) {
