@@ -12,7 +12,7 @@ final class MacChatInspectorPlaceTests: XCTestCase {
         XCTAssertEqual(MacChatInspectorPlace.lobby.defaultsKey, "macLobbyInspectorClosed")
         XCTAssertEqual(MacChatInspectorPlace.tournament.defaultsKey, "macLobbyInspectorClosed")
         XCTAssertEqual(Set(MacChatInspectorPlace.defaultsKeys), ["macMainRoomInspectorClosed", "macLobbyInspectorClosed"])
-        XCTAssertFalse(MacChatInspectorPlace.defaultsKeys.contains("macInspectorClosed"), "the table's Chat | Log keeps its own")
+        XCTAssertFalse(MacChatInspectorPlace.defaultsKeys.contains("macInspectorClosed"), "the table's game log keeps its own")
     }
 
     // MARK: - The hidden chat's unread lines (MacChatUnread)
@@ -176,20 +176,16 @@ final class MacChatInspectorPlaceTests: XCTestCase {
             defaults.set(true, forKey: "macMainRoomInspectorClosed")
             defaults.set(true, forKey: "macLobbyInspectorClosed")
             defaults.set(true, forKey: "macInspectorClosed")
-            defaults.set("log", forKey: "macInspectorSegment")
         }
         closeAll()
         UIFixture.resetMacInspectors(defaults, active: false)
         XCTAssertTrue(defaults.bool(forKey: "macLobbyInspectorClosed"), "a developer's own run keeps the choice")
         XCTAssertTrue(defaults.bool(forKey: "macMainRoomInspectorClosed"))
-        XCTAssertEqual(defaults.string(forKey: "macInspectorSegment"), "log")
 
         UIFixture.resetMacInspectors(defaults, active: true)
-        XCTAssertNil(defaults.object(forKey: "macInspectorSegment"), "the table inspector's segment back on Chat (its default)")
-        XCTAssertEqual(GameInspector.segmentDefaultsKey, "macInspectorSegment", "the key the players' choice is stored under")
         XCTAssertNil(defaults.object(forKey: "macLobbyInspectorClosed"))
         XCTAssertNil(defaults.object(forKey: "macMainRoomInspectorClosed"))
-        XCTAssertTrue(defaults.bool(forKey: "macInspectorClosed"), "never the table's Chat | Log")
+        XCTAssertTrue(defaults.bool(forKey: "macInspectorClosed"), "never the table's game log")
         // (a launch argument such as `-macLobbyInspectorClosed YES` lives in the argument domain,
         // which removeObject never touches: LobbyControlsTests.testLobbyChatRemembersClosed)
     }

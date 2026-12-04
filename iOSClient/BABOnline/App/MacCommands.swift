@@ -48,7 +48,7 @@ struct TableCommands {
     var tutorialWaits: Bool
     /// `TutorialRules.needsConfirm`: turning it on asks first.
     var tutorialNeedsConfirm: Bool
-    /// The log (the Mac's Chat | Log inspector) shows.
+    /// The log (the Mac's game log inspector) shows.
     var logOpen: Bool
     /// The table's zoom (TableLayout.zoom), for Smaller.
     var zoom: CGFloat?
@@ -79,7 +79,7 @@ extension TableCommands {
     }
 }
 
-/// A screen's inspector (the table's Chat | Log; the main room's chat and players, Mac PR4; the game
+/// A screen's inspector (the table's game log; the main room's chat and players, Mac PR4; the game
 /// lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`).
 struct InspectorCommand {
     var isOpen: Bool

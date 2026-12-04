@@ -8,7 +8,7 @@ import Metal
 
 /// The Mac table at the window sizes the owner looks at (Mac PR4, plan §3.6): the toolbar's
 /// score fitting the toolbar in every window, and a contact sheet of the table at 960 x 640,
-/// 1180 x 820, 1728 x 1117 and 2560 x 1440 with the Chat | Log inspector closed and open. The
+/// 1180 x 820, 1728 x 1117 and 2560 x 1440 with the game log inspector closed and open. The
 /// sheet is drawn here, offscreen (no window on a screen, no screen capture): each table is
 /// the app's GameSKScene for the `trick-mid-lead3` fixture rendered through SKRenderer at the
 /// pane's size with the Mac's chrome (the cap, the score in the toolbar), under a drawing of
@@ -229,18 +229,17 @@ final class MacTableSizesTests: XCTestCase {
         }
     }
 
-    /// The inspector as drawn on the sheet: Chat | Log over a few rows.
+    /// The inspector as drawn on the sheet: the game log's header (one stream) over a few rows.
     private struct InspectorDrawing: View {
         let height: CGFloat
 
         var body: some View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 0) {
-                    Text("Chat").frame(maxWidth: .infinity).padding(4).background(Color.white.opacity(0.2))
-                    Text("Log").frame(maxWidth: .infinity).padding(4)
+                    Text("Game Log").font(.headline)
+                    Spacer()
+                    Image(systemName: "speaker.wave.2.fill")
                 }
-                .font(.callout)
-                .background(Capsule().stroke(Color.white.opacity(0.3)))
                 ForEach(0..<6, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)).frame(height: i % 2 == 0 ? 18 : 30)
                 }
