@@ -37,13 +37,15 @@ struct SignInView: View {
                     .accessibilityElement(children: .combine)
                 }
 
-                AuthField(label: "Username", text: $username, contentType: .username, focus: $focus, field: .username)
+                AuthField(label: "Username", text: $username, contentType: .username, focus: $focus, field: .username,
+                          onReturn: toPassword)
                     .submitLabel(.next)
-                    .onSubmit { focus = .password }
+                    .onSubmit(toPassword)
 
-                AuthField(label: "Password", text: $password, secure: true, contentType: .password, focus: $focus, field: .password)
+                AuthField(label: "Password", text: $password, secure: true, contentType: .password, focus: $focus, field: .password,
+                          onReturn: submit)
                     .submitLabel(.go)
-                    .onSubmit { if canSignIn { signIn() } }
+                    .onSubmit(submit)
 
                 if let error = authState.error {
                     Text(error)
@@ -88,6 +90,12 @@ struct SignInView: View {
         }
         .onDisappear { asTypedRetry.clear() }
     }
+
+    /// Return / Next in Username.
+    private func toPassword() { focus = .password }
+
+    /// Return / Go in Password.
+    private func submit() { if canSignIn { signIn() } }
 
     private var canSignIn: Bool {
         !username.isEmpty && !PasswordEntry.sent(password).isEmpty && socketService.isConnected && !isLoading

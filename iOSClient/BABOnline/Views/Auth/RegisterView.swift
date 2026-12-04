@@ -40,18 +40,20 @@ struct RegisterView: View {
                     .accessibilityElement(children: .combine)
                 }
 
-                AuthField(label: "Username", text: $username, contentType: .username, focus: $focus, field: .username)
+                AuthField(label: "Username", text: $username, contentType: .username, focus: $focus, field: .username,
+                          onReturn: toPassword)
                     .submitLabel(.next)
-                    .onSubmit { focus = .password }
+                    .onSubmit(toPassword)
 
-                AuthField(label: "Password", text: $password, secure: true, contentType: .newPassword, focus: $focus, field: .password)
+                AuthField(label: "Password", text: $password, secure: true, contentType: .newPassword, focus: $focus, field: .password,
+                          onReturn: toConfirm)
                     .submitLabel(.next)
-                    .onSubmit { focus = .confirm }
+                    .onSubmit(toConfirm)
 
                 AuthField(label: "Confirm Password", text: $confirmPassword, secure: true, contentType: .newPassword,
-                          focus: $focus, field: .confirm)
+                          focus: $focus, field: .confirm, onReturn: submit)
                     .submitLabel(.go)
-                    .onSubmit { if canRegister { signUp() } }
+                    .onSubmit(submit)
 
                 if let error = authState.error {
                     Text(error)
@@ -105,6 +107,15 @@ struct RegisterView: View {
             authState.error = nil
         }
     }
+
+    /// Return / Next in Username.
+    private func toPassword() { focus = .password }
+
+    /// Return / Next in Password.
+    private func toConfirm() { focus = .confirm }
+
+    /// Return / Go in Confirm Password.
+    private func submit() { if canRegister { signUp() } }
 
     private var canRegister: Bool {
         // the password as it is sent: without spaces at its edges, like the web's (PasswordEntry)

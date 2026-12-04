@@ -407,7 +407,9 @@ struct AuthCard<Content: View>: View {
 /// turns team.a while focused. The input carries the label as its accessibility label
 /// (SwiftUI does not expose a TextField's title to VoiceOver when it has a prompt), so
 /// VoiceOver reads it once, the visible label being hidden from it; the identifier is the
-/// label too, which the live UI tests find the fields by.
+/// label too, which the live UI tests find the fields by. On the Mac the input is AppKit's own
+/// field (`MacAuthTextField`), so AutoFill's text reaches `text` (owner 2026-12-04: 1Password's
+/// fill did not fill); Return there runs `onReturn`, which iOS leaves to the caller's `onSubmit`.
 struct AuthField<Focus: Hashable>: View {
     let label: String
     @Binding var text: String
@@ -415,6 +417,9 @@ struct AuthField<Focus: Hashable>: View {
     let contentType: PlatformTextContentType
     let focus: FocusState<Focus?>.Binding
     let field: Focus
+    /// macOS: Return in the field (SwiftUI's `onSubmit` never reaches an AppKit field). iOS
+    /// ignores it: there the caller's `onSubmit` runs, as before.
+    var onReturn: (() -> Void)?
 
     private var isFocused: Bool { focus.wrappedValue == field }
 
@@ -426,14 +431,15 @@ struct AuthField<Focus: Hashable>: View {
                 .accessibilityHidden(true)
             #if os(macOS)
             // the system field alone: its bezel and focus ring are the only box and ring (owner
-            // 2026-12-03: the kit's fill and edge round it read as "a field within a field")
-            input
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.extraLarge)
-                .textContentType(contentType)
+            // 2026-12-03: the kit's fill and edge round it read as "a field within a field"); an
+            // AppKit field, so AutoFill's text reaches the binding (MacAuthTextField). It names
+            // itself (accessibility label and identifier `label`); `.focused` keeps the screen's
+            // focus on it (Return moves on, as the iOS keyboard's Next)
+            MacAuthTextField(label: label, text: $text, secure: secure, contentType: contentType,
+                             focused: isFocused, onFocus: { focus.wrappedValue = field }, onReturn: onReturn)
                 .focused(focus, equals: field)
-                .accessibilityLabel(Text(label))
-                .accessibilityIdentifier(label)
+                // SwiftUI sets a hosted control's size from the environment (regular otherwise)
+                .controlSize(.extraLarge)
             #else
             input
                 .themeFont(Theme.TypeScale.md, relativeTo: .body)
@@ -456,6 +462,7 @@ struct AuthField<Focus: Hashable>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    #if !os(macOS)
     @ViewBuilder private var input: some View {
         if secure {
             SecureField(label, text: $text, prompt: Text(""))
@@ -465,6 +472,7 @@ struct AuthField<Focus: Hashable>: View {
                 .autocorrectionDisabled()
         }
     }
+    #endif
 }
 
 // MARK: - Buttons

@@ -157,6 +157,44 @@ final class AuthScreensUITests: XCTestCase {
         } while Date() < deadline
     }
 
+    /// The Mac (owner 2026-12-04, Mac App Store 1.2.12 (69): 1Password's popup was right but
+    /// "when I click it to fill it doesn't fill"): a login filled the way AppKit's AutoFill
+    /// writes one (`-uiAutoFill`, MacAutoFillProbe: Password being edited, so the username goes
+    /// into the Username field with its change notification and the password into Password's
+    /// FIELD EDITOR with `setString:`, which posts nothing) reaches the screen's state: both
+    /// fields show it and Sign In turns on. With SwiftUI's own fields the password showed and
+    /// Sign In stayed off (the binding never heard of it). Then Return (Username to Password)
+    /// and typing still go where they did. iOS: AutoFill is UIKit's there (not this path).
+    func testAutoFillReachesTheSignIn() throws {
+        #if os(macOS)
+        let app = Fixture.launch("sign-in", extra: ["-uiAutoFill", "ivy-autofill:autofill-test-pass"])
+        XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 20))
+        let name = app.textFields["Username"], pass = app.secureTextFields["Password"]
+        let signIn = button(app, "Sign In")
+        XCTAssertTrue(name.exists)
+        XCTAssertTrue(pass.exists)
+        XCTAssertFalse(signIn.isEnabled, "no password before the fill")
+        let filled = expectation(for: NSPredicate(format: "value == %@", "ivy-autofill"), evaluatedWith: name)
+        wait(for: [filled], timeout: 10)
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: signIn)
+        wait(for: [enabled], timeout: 5)
+        XCTAssertEqual((pass.value as? String)?.count, "autofill-test-pass".count, "the password's dots")
+        shot("signin-autofilled")
+        // the fields still take typing and Return after a fill
+        name.tap()
+        name.typeKey("a", modifierFlags: .command)
+        name.typeText("ivy\n")
+        XCTAssertEqual(name.value as? String, "ivy")
+        XCTAssertTrue((pass.value(forKey: "hasKeyboardFocus") as? Bool) ?? false, "Return moves to Password")
+        pass.typeKey("a", modifierFlags: .command)
+        pass.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 1))
+        let off = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: signIn)
+        wait(for: [off], timeout: 5)
+        #else
+        throw XCTSkip("macOS only: AppKit's AutoFill write paths (iOS AutoFill is UIKit's)")
+        #endif
+    }
+
     /// Not connected: both forms say so and keep their buttons off.
     func testConnecting() {
         let app = Fixture.launch("sign-in", extra: ["-uiOffline", "YES"])
