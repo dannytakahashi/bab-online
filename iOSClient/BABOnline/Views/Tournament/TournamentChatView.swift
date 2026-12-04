@@ -4,6 +4,9 @@ struct TournamentChatView: View {
     /// A "Chat" section title above the messages, styled like "Players" and
     /// "Scoreboard" (the wide lobby's right column).
     var showsTitle = false
+    /// The Mac's window inspector (macChatInspector): the main room chat's "Chat" header row in
+    /// place of the caption title, so the three inspectors look alike. False everywhere on iOS.
+    var inspectorHeader = false
 
     @EnvironmentObject var tournamentState: TournamentState
     @EnvironmentObject var authState: AuthState
@@ -12,7 +15,17 @@ struct TournamentChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showsTitle {
+            if inspectorHeader {
+                // MainRoomChatView's header row
+                HStack {
+                    Text("Chat")
+                        .font(.headline)
+                        .foregroundColor(Theme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 10)
+            } else if showsTitle {
                 HStack {
                     Text("Chat")
                         .font(.caption.bold())

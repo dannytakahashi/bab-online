@@ -79,7 +79,8 @@ extension TableCommands {
     }
 }
 
-/// A screen's inspector (the table's Chat | Log; the main room's chat and players, Mac PR4).
+/// A screen's inspector (the table's Chat | Log; the main room's chat and players, Mac PR4; the game
+/// lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`).
 struct InspectorCommand {
     var isOpen: Bool
     /// The inspector can be shown or hidden now.

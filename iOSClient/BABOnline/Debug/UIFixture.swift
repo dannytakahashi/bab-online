@@ -35,6 +35,19 @@ enum UIFixture {
     static let name: String? = UserDefaults.standard.string(forKey: "uiFixture")
     static var isActive: Bool { name != nil }
 
+    /// The Mac: a fixture launch starts with every chat inspector open (the main room's and the
+    /// lobbies', `MacChatInspectorPlace.defaultsKeys`), so a test or a person in the VM that closed
+    /// one never hides a chat field from every later launch. Run before any view reads its
+    /// `@AppStorage` (AppGraph). Only the app's own domain is cleared: a launch argument such as
+    /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`. Outside
+    /// fixture mode (`active` false: a developer's own DEBUG run) nothing is touched. iOS: nothing.
+    static func resetMacInspectors(_ defaults: UserDefaults = .standard, active: Bool = isActive) {
+        #if os(macOS)
+        guard active else { return }
+        for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
+        #endif
+    }
+
     enum Fold: String { case book, tabletop }
     /// Synthetic 20 pt division at the window center (screenshots only; the real API is FoldReader's).
     static let fold: Fold? = UserDefaults.standard.string(forKey: "uiFold").flatMap(Fold.init(rawValue:))
@@ -110,6 +123,13 @@ enum UIFixture {
         seed(fixture: name, store, appState, mainRoom: mainRoom, lobby: lobby, tournament: tournament, auth: auth)
         // `game-end-tournament -uiCut "<n> <stage>"`: the score screen's Cut for a buck strip (UIFixture+Cut)
         seedCutOnScoreScreen(store, tournament: tournament)
+        #if os(macOS)
+        // signed in on every screen past the sign-in, as the app is there: the Settings window's
+        // Account tab (Mac PR4b, the gear's) and the menus' enablement read `isAuthenticated`,
+        // which the fixtures above set only where a toast needs it (iOS reads it for the toast
+        // layer alone, so iOS fixtures keep their layers as they were)
+        if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
+        #endif
     }
 
     /// Seeds the stores from the fixture `name` (also used by the #Preview blocks).

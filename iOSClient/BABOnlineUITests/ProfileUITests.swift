@@ -38,6 +38,24 @@ final class ProfileUITests: XCTestCase {
         }
     }
 
+    /// How another player's profile shows on the Mac (PR4b): a popover from the online list's
+    /// rows (`popover` true: no sheet titled `name`, the popover holds the close button), the
+    /// sheet from a chat line (`popover` false: no profile popover). iOS: nothing (always the
+    /// sheet, which the tests check by its title).
+    private func assertProfileFormOnMac(_ app: XCUIApplication, _ name: String, popover: Bool,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        guard Fixture.isMac else { return }
+        let p = app.popovers.containing(.any, identifier: "profile.name").firstMatch
+        if popover {
+            XCTAssertTrue(p.waitForExistence(timeout: 5), "\(name)'s profile is a popover", file: file, line: line)
+            XCTAssertFalse(Fixture.hasSheet(app, name), "not a sheet titled \(name)", file: file, line: line)
+            XCTAssertTrue(p.descendants(matching: .any)["profile.close"].exists, "the popover's close button", file: file, line: line)
+        } else {
+            XCTAssertTrue(Fixture.hasSheet(app, name, within: 5), "\(name)'s profile is a sheet", file: file, line: line)
+            XCTAssertFalse(p.exists, "a chat line's profile is no popover", file: file, line: line)
+        }
+    }
+
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -59,10 +77,8 @@ final class ProfileUITests: XCTestCase {
     private func openAccount(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra, env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
-        XCTAssertTrue(gear.waitForExistence(timeout: 5))
-        gear.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5), "the Account sheet")
+        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
+        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
         return app
     }
 
@@ -128,7 +144,9 @@ final class ProfileUITests: XCTestCase {
         // one choice with the Stats sheet
         // (the close button stays in reach with the list scrolled down; on the closed Duo a bar's
         // text Done would not, iOS 27 minimizes the navigation bar there)
-        app.buttons["account.close"].tap()
+        // (the Mac's Settings window can cover the main room's trophy: closed first)
+        Fixture.accountClose(app).tap()
+        XCTAssertTrue(Fixture.accountPanel(app).waitForNonExistence(timeout: 5), "Account closed")
         StatsUITests.trophy(app).tap()
         let all = StatsUITests.segments(StatsUITests.scopeControl(app))["All games"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
@@ -337,7 +355,10 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         openProfileFromChat(app, line: "rematch?")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
-        XCTAssertTrue(Fixture.hasSheet(app, "kim"))
+        XCTAssertTrue(Fixture.hasProfile(app, "kim"))
+        // chat lines keep the sheet on the Mac (PR4b moved the online list, the leaderboard and
+        // the seats to popovers)
+        assertProfileFormOnMac(app, "kim", popover: false)
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "kim's stats")
         let humanGames = stat(app, "gamesPlayed")
         XCTAssertNotEqual(humanGames, "0")
@@ -439,7 +460,84 @@ final class ProfileUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5))
         XCTAssertEqual(element(app, "profile.name").shownText, "ora")
+        // a sheet titled ora; on the Mac that sheet, or a popover (PR4b)
+        XCTAssertTrue(Fixture.hasProfile(app, "ora", within: 5), "ora's profile")
+        assertProfileFormOnMac(app, "ora", popover: true)
         XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
+        app.terminate()
+    }
+
+    /// The online list's profile: Report (the reason prompt, then the server's thanks), Block
+    /// (Cancel, then Block) and Unblock, with the profile still up after every alert. Today a
+    /// sheet over the Players sheet; on the Mac a popover from the row (PR4b), where this is the
+    /// only test of alerts shown from a popover's content (`Fixture.alert` takes a sheet or a
+    /// dialog labelled "alert").
+    func testOnlineListProfileReportAndBlock() {
+        let app = Fixture.launch("main-room", env: env)
+        XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
+        let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
+        XCTAssertTrue(online.waitForExistence(timeout: 5))
+        online.tap()
+        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
+        let row = element(app, "online.kim")
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        row.tap()
+        XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "kim's profile")
+        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
+        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's profile")
+        assertProfileFormOnMac(app, "kim", popover: true)
+        func stillUp(_ step: String) {
+            XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 2), "the profile stays up after \(step)")
+            XCTAssertTrue(element(app, "profile.name").exists, "the profile stays up after \(step)")
+            // the Mac: the same popover, its alert gone (an alert from it is a sheet on it)
+            assertProfileFormOnMac(app, "kim", popover: true)
+            XCTAssertTrue(Fixture.alerts(app).firstMatch.waitForNonExistence(timeout: 3), "no alert left after \(step)")
+        }
+
+        // Report: the reason prompt, then the server's thanks
+        let reportButton = element(app, "profile.report")
+        XCTAssertTrue(reportButton.waitForExistence(timeout: 6))
+        reportButton.tap()
+        let report = Fixture.alert(app, "Report kim")
+        XCTAssertTrue(report.waitForExistence(timeout: 5), "the report prompt")
+        Fixture.typeIntoAlertField(report.textFields.firstMatch, "abusive chat")
+        shot("online-profile-report")
+        report.buttons["Submit Report"].tap()
+        XCTAssertTrue(Fixture.alert(app, "Safety").staticTexts["Report submitted. Thank you."].waitForExistence(timeout: 5))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(waitForSent(app, containing: "reportUser:kim").contains("reportUser:kim"))
+        stillUp("Report")
+
+        // Block asks first; Cancel keeps them
+        let block = element(app, "profile.block")
+        XCTAssertEqual(block.shownText, "Block")
+        block.tap()
+        let confirm = Fixture.alert(app, "Block kim?")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the block confirmation")
+        shot("online-profile-block-confirm")
+        confirm.buttons["Cancel"].tap()
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("blockUser:kim"))
+        stillUp("Block's Cancel")
+        block.tap()
+        XCTAssertTrue(Fixture.alert(app, "Block kim?").waitForExistence(timeout: 5))
+        Fixture.alert(app, "Block kim?").buttons["Block"].tap()
+        XCTAssertTrue(Fixture.alert(app, "Safety").staticTexts["Block list updated."].waitForExistence(timeout: 5))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(waitForLabel(block, "Unblock"), "the block list says kim is blocked: \(block.shownText)")
+        stillUp("Block")
+        shot("online-profile-blocked")
+
+        // Unblock is direct
+        block.tap()
+        XCTAssertTrue(Fixture.alert(app, "Safety").waitForExistence(timeout: 5))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(waitForLabel(block, "Block"), block.shownText)
+        XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("unblockUser:kim"))
+        stillUp("Unblock")
+
+        element(app, "profile.close").tap()
+        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
+        XCTAssertTrue(Fixture.hasSheet(app, "Players"), "the Players sheet stays")
         app.terminate()
     }
 
@@ -458,6 +556,8 @@ final class ProfileUITests: XCTestCase {
         me.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
+        XCTAssertTrue(Fixture.hasProfile(app, "ivy", within: 5), "my profile")
+        assertProfileFormOnMac(app, "ivy", popover: true)
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
@@ -468,10 +568,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertFalse(Fixture.hasSheet(app, "Players", within: 2))
 
         // the Account sheet: still my own profile, my own numbers and controls
-        let gear = app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch
-        XCTAssertTrue(gear.waitForExistence(timeout: 5))
-        gear.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
+        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
         let hero = element(app, "profile.hero")
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
         XCTAssertTrue(hero.shownText.contains("ivy"), hero.shownText)

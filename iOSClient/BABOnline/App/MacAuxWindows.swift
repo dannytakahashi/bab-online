@@ -9,7 +9,8 @@ enum MacWindowID {
     static let main = "main"
     /// Leaderboard and Records (the trophy; View > Show Stats).
     static let stats = "stats"
-    /// The admin panel (admins only; the main room's shield and the Account sheet's entry).
+    /// The admin panel (admins only; the main room's toolbar shield, the Mac's one entry: the iOS
+    /// Account sheet's row has no counterpart in Settings > Account).
     static let admin = "admin"
 }
 

@@ -520,7 +520,9 @@ final class GameHistoryTests: XCTestCase {
 
     /// The one way in (owner): a row of the Account sheet, no main-room button or bar icon.
     func testOnlyTheAccountSheetOpensGameHistory() throws {
-        XCTAssertTrue(try source("BABOnline/Views/MainRoom/AccountSettingsView.swift").contains("NavigationLink(value: GameHistoryRoute.list)"))
+        // (MacPushRow: iOS's NavigationLink, the Mac's button pushing onto the path, PR4b)
+        XCTAssertTrue(try source("BABOnline/Views/MainRoom/AccountSettingsView.swift").contains("MacPushRow(route: .list, open: { path.append($0) })"))
+        XCTAssertTrue(try source("BABOnline/Views/Profile/GameHistoryViews.swift").contains("NavigationLink(value: route) { label() }"))
         for file in ["MainRoom/MainRoomView.swift", "MainRoom/PlayersSheet.swift", "Profile/PlayerProfileView.swift", "Profile/OwnProfileSections.swift"] {
             XCTAssertFalse(try source("BABOnline/Views/\(file)").contains("GameHistory"), file)
         }

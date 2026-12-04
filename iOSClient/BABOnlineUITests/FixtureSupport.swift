@@ -47,12 +47,282 @@ enum Fixture {
     }
 
     /// The main room's New Game (the spade's Menu). iOS: the button labelled "New Game". macOS:
-    /// SwiftUI's Menu is a MenuButton (not among `app.buttons`) whose words are its title.
+    /// SwiftUI's Menu is a MenuButton (not among `app.buttons`) whose words are its title; in
+    /// the window's toolbar (Mac PR4b) a Menu may also be a pop-up button or a plain button, so
+    /// any of the three whose title or label is "New Game".
     static func newGameButton(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
-        return app.menuButtons.matching(NSPredicate(format: "title == %@ OR label == %@", "New Game", "New Game")).firstMatch
+        let types = [XCUIElement.ElementType.menuButton, .popUpButton, .button].map(\.rawValue)
+        return app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND (title == %@ OR label == %@)",
+                                                                    types, "New Game", "New Game")).firstMatch
         #else
         return app.buttons["New Game"].firstMatch
+        #endif
+    }
+
+    /// The run is on the Mac (BABOnlineUI-macOS). A test that branches on the platform reads
+    /// this, never `#if`, so its iOS half is plainly today's.
+    static var isMac: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// The app's main window. iOS: `app.windows.firstMatch`. macOS: the window identified
+    /// `main` (BABOnlineApp's `Window(..., id: MacWindowID.main)`), else the first window: with
+    /// the Settings, Stats or Admin window up, `windows.firstMatch` can be one of those.
+    static func mainWindow(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        let main = app.windows["main"]
+        return main.exists ? main : app.windows.firstMatch
+        #else
+        return app.windows.firstMatch
+        #endif
+    }
+
+    /// Whether `e` sits in the main window's toolbar (Mac PR4b: the main room's controls).
+    /// iOS: false (no window toolbar).
+    static func inWindowToolbar(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
+        #if os(macOS)
+        let bar = mainWindow(app).toolbars.firstMatch
+        guard bar.exists, let f = (try? e.firstMatch.snapshot())?.frame, !f.isEmpty else { return false }
+        return bar.frame.insetBy(dx: -1, dy: -1).contains(f)
+        #else
+        return false
+        #endif
+    }
+
+    // MARK: The Account panel: the iOS sheet, the Mac's Account sheet or Settings > Account
+
+    /// The gear that opens Account ("Account settings"). macOS: also the toolbar gear's
+    /// identifier `mainRoom.settings` (Mac PR4b), in case its label reads otherwise there.
+    static func accountGear(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [
+            predicate("label == %@", "Account settings"), NSPredicate(format: "identifier == %@", "mainRoom.settings")])).firstMatch
+        #else
+        return app.buttons.matching(predicate("label == %@", "Account settings")).firstMatch
+        #endif
+    }
+
+    /// Taps the gear and waits up to `within` seconds for Account (`hasAccount`). iOS: the gear
+    /// (waited for 5 s), then the sheet titled "Account". macOS: today the same sheet; with the
+    /// gear opening Settings (Mac PR4b) the Settings window on its Account tab, which this
+    /// clicks when the window came up on another tab.
+    @discardableResult
+    static func openAccount(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
+        let gear = accountGear(app)
+        guard gear.waitForExistence(timeout: 5) else { return false }
+        gear.tap()
+        #if os(macOS)
+        if hasAccount(app, within: within) { return true }
+        // Settings up on another tab (the pane is remembered)
+        if settingsWindow(app).exists { _ = settingsTab(app, "Account") }
+        return hasAccount(app, within: 1)
+        #else
+        return hasAccount(app, within: within)
+        #endif
+    }
+
+    /// Account is up, polling up to `within` seconds. iOS: the sheet titled "Account"
+    /// (`hasSheet`). macOS: that sheet (the Mac before PR4b), or the Settings window showing its
+    /// Account tab: titled "Account" (the window takes its tab's title), or, should the title
+    /// not follow the tab, holding the Account tab's own profile hero (`profile.hero`).
+    static func hasAccount(_ app: XCUIApplication, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        let deadline = Date().addingTimeInterval(within)
+        repeat {
+            if sheetTitles(app).contains("Account") { return true }
+            let settings = settingsWindow(app)
+            if settings.exists, let snap = try? settings.snapshot() {
+                if snap.title == "Account" || snapshot(snap, holds: "profile.hero") { return true }
+            }
+            if Date() < deadline { usleep(250_000) }
+        } while Date() < deadline
+        return false
+        #else
+        return hasSheet(app, "Account", within: within)
+        #endif
+    }
+
+    /// A page of Account is up titled `title` (Game History's pushed pages, or "Account" itself
+    /// after Back), polling up to `within` seconds. iOS: `hasSheet`. macOS: a sheet so titled
+    /// (`hasSheet`, the Mac before PR4b), or, in the Settings window (PR4b), the window's title,
+    /// a static text in its toolbar (a NavigationStack's title there) or its top group's first
+    /// static text (the way `sheetTitles` reads a sheet).
+    static func hasAccountPage(_ app: XCUIApplication, _ title: String, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        let deadline = Date().addingTimeInterval(within)
+        repeat {
+            if sheetTitles(app).contains(title) || settingsTitles(app).contains(title) { return true }
+            if Date() < deadline { usleep(250_000) }
+        } while Date() < deadline
+        return false
+        #else
+        return hasSheet(app, title, within: within)
+        #endif
+    }
+
+    /// Account itself, as a container to wait for it to go. iOS: the sheet's navigation bar
+    /// (`sheet(app, "Account")`). macOS: the Settings window when it is up (PR4b), else the
+    /// Account sheet.
+    static func accountPanel(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        let settings = settingsWindow(app)
+        return settings.exists ? settings : sheet(app, "Account")
+        #else
+        return sheet(app, "Account")
+        #endif
+    }
+
+    /// Account's close control. iOS: the sheet's `account.close`. macOS: the Settings window's
+    /// close button when it is up (PR4b: the window has no Close of its own), else the sheet's
+    /// `account.close`. Close Settings before clicking in the main window: it can cover it.
+    static func accountClose(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        let settings = settingsWindow(app)
+        return settings.exists ? settings.buttons[XCUIIdentifierCloseWindow] : app.buttons["account.close"]
+        #else
+        return app.buttons["account.close"]
+        #endif
+    }
+
+    /// Opens the Sound settings (`settings.sound`, `settings.soundVolume`): iOS the Account
+    /// sheet (its Sound section); macOS the Account sheet before PR4b, or the Settings window's
+    /// Sound tab once the gear opens Settings (its Account tab has no Sound section).
+    @discardableResult
+    static func openSoundSettings(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
+        guard openAccount(app, within: within) else { return false }
+        #if os(macOS)
+        if settingsWindow(app).exists { return settingsTab(app, "Sound") }
+        #endif
+        return true
+    }
+
+    #if os(macOS)
+    /// SwiftUI's Settings window's identifier (believed; to confirm in the VM).
+    static let settingsWindowID = "com_apple_SwiftUI_Settings_window"
+    /// MacSettingsView's tab titles (the Settings window takes the shown tab's title).
+    static let settingsTabTitles = ["Account", "Sound", "Voice", "Table", "Advanced"]
+
+    /// The Settings window: SwiftUI's settings identifier, any identifier naming settings, or a
+    /// window that is none of the app's scenes (MacWindowID) titled by a Settings tab.
+    static func settingsWindow(_ app: XCUIApplication) -> XCUIElement {
+        app.windows.matching(NSPredicate(format: "identifier == %@ OR identifier CONTAINS[c] %@ OR (NOT (identifier IN %@) AND title IN %@)",
+                                         settingsWindowID, "settings", ["main", "stats", "admin"], settingsTabTitles)).firstMatch
+    }
+
+    /// Clicks the Settings window's tab `title` (a toolbar item) and waits up to `within` seconds
+    /// for the window to show it (its title). True when it does.
+    @discardableResult
+    static func settingsTab(_ app: XCUIApplication, _ title: String, within: TimeInterval = 5) -> Bool {
+        let window = settingsWindow(app)
+        guard window.waitForExistence(timeout: within) else { return false }
+        if window.title == title { return true }
+        let words = NSPredicate(format: "label == %@ OR title == %@ OR identifier == %@", title, title, title)
+        let clickable = NSPredicate(format: "elementType IN %@", [XCUIElement.ElementType.button, .toolbarButton, .radioButton,
+                                                                  .checkBox, .tab].map(\.rawValue))
+        var tab = window.toolbars.descendants(matching: .any).matching(words).matching(clickable).firstMatch
+        if !tab.exists { tab = window.toolbars.descendants(matching: .any).matching(words).firstMatch }
+        if !tab.exists { tab = window.descendants(matching: .any).matching(words).matching(clickable).firstMatch }
+        guard tab.exists else { return false }
+        tab.click()
+        let deadline = Date().addingTimeInterval(within)
+        repeat {
+            if window.exists && window.title == title { return true }
+            usleep(250_000)
+        } while Date() < deadline
+        return window.exists && window.title == title
+    }
+
+    /// The Settings window's titles (see `hasAccountPage`), from one snapshot; none when it is
+    /// not up.
+    static func settingsTitles(_ app: XCUIApplication) -> [String] {
+        let settings = settingsWindow(app)
+        guard settings.exists, let snap = try? settings.snapshot() else { return [] }
+        var titles = [snap.title]
+        func words(_ s: XCUIElementSnapshot) -> String { s.label.isEmpty ? (s.value as? String) ?? "" : s.label }
+        func texts(_ s: XCUIElementSnapshot, _ out: inout [String]) {
+            if s.elementType == .staticText { out.append(words(s)) }
+            s.children.forEach { texts($0, &out) }
+        }
+        for bar in snap.children where bar.elementType == .toolbar { texts(bar, &titles) }
+        if let group = snap.children.first(where: { $0.elementType == .group }),
+           let first = group.children.first(where: { $0.elementType == .staticText }) {
+            titles.append(words(first))
+        }
+        return titles.filter { !$0.isEmpty }
+    }
+
+    /// Whether `snap` or anything under it has the identifier `id`.
+    static func snapshot(_ snap: XCUIElementSnapshot, holds id: String) -> Bool {
+        snap.identifier == id || snap.children.contains { snapshot($0, holds: id) }
+    }
+    #endif
+
+    // MARK: Another player's profile: a sheet, or a popover on the Mac (PR4b)
+
+    /// Another player's profile as a container. iOS: the `playerProfile` element (the sheet's
+    /// root). macOS: the popover holding `profile.name` when one is up (PR4b), else that element
+    /// (the sheet, before PR4b, and the chat lines' sheet).
+    static func profilePanel(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        let popover = app.popovers.containing(.any, identifier: "profile.name").firstMatch
+        return popover.exists ? popover : app.descendants(matching: .any)["playerProfile"].firstMatch
+        #else
+        return app.descendants(matching: .any)["playerProfile"].firstMatch
+        #endif
+    }
+
+    /// `name`'s profile is up, polling up to `within` seconds. iOS: the sheet titled `name`
+    /// (`hasSheet`). macOS: a sheet titled `name` (before PR4b, and the chat lines' sheet), or a
+    /// popover whose `profile.name` reads `name` (PR4b: the online list, the leaderboard, a seat).
+    static func hasProfile(_ app: XCUIApplication, _ name: String, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        func named(_ s: XCUIElementSnapshot) -> Bool {
+            if s.identifier == "profile.name", s.label == name || (s.value as? String) == name || s.title == name { return true }
+            return s.children.contains(where: named)
+        }
+        let deadline = Date().addingTimeInterval(within)
+        repeat {
+            if sheetTitles(app).contains(name) { return true }
+            for p in app.popovers.allElementsBoundByIndex {
+                if let snap = try? p.snapshot(), named(snap) { return true }
+            }
+            if Date() < deadline { usleep(250_000) }
+        } while Date() < deadline
+        return false
+        #else
+        return hasSheet(app, name, within: within)
+        #endif
+    }
+
+    /// The frame `e` must be inside to be seen (a test's "on screen" check, and how far a reveal
+    /// drags). iOS: the window (`app.windows.firstMatch.frame`). macOS: the popover holding `e`
+    /// (PR4b: a profile, which can stand past the main window's edge), else the Settings, Admin
+    /// or Stats window holding it, else the main window; for an element with no identifier the
+    /// top-most popover, else the Settings window, else `auxWindow`, else the main window.
+    static func visibleFrame(_ app: XCUIApplication, holding e: XCUIElement) -> CGRect {
+        #if os(macOS)
+        func frame(_ w: XCUIElement) -> CGRect? {
+            guard let f = (try? w.snapshot())?.frame, !f.isEmpty else { return nil }
+            return f
+        }
+        let windows = [settingsWindow(app), app.windows["admin"], app.windows["stats"]]
+        if let id = (try? e.firstMatch.snapshot())?.identifier, !id.isEmpty {
+            if let f = app.popovers.containing(.any, identifier: id).allElementsBoundByIndex.lazy.compactMap(frame).last { return f }
+            for w in windows where w.exists && w.descendants(matching: .any).matching(identifier: id).firstMatch.exists {
+                if let f = frame(w) { return f }
+            }
+        } else {
+            if let f = app.popovers.allElementsBoundByIndex.compactMap(frame).last { return f }
+            for w in windows where w.exists { if let f = frame(w) { return f } }
+        }
+        return mainWindow(app).frame
+        #else
+        return app.windows.firstMatch.frame
         #endif
     }
 
@@ -185,7 +455,8 @@ enum Fixture {
     /// is at infinity and a click on it throws).
     static func screen(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
-        return app.windows.firstMatch
+        // the main window: with Settings, Stats or Admin up, windows.firstMatch can be one of them
+        return mainWindow(app)
         #else
         return app
         #endif
@@ -323,10 +594,13 @@ enum Fixture {
     }
 
     /// The alerts on screen. iOS: `app.alerts`. macOS: an alert (SwiftUI's `.alert` and
-    /// LeaveAlertPresenter's NSAlert alike) is a sheet labelled "alert", its title a StaticText.
+    /// LeaveAlertPresenter's NSAlert alike) is a sheet labelled "alert", its title a StaticText;
+    /// one from a popover's content (PR4b: a profile's Report / Block) may come as its own dialog
+    /// window instead (no window to hang a sheet on), so a dialog labelled "alert" counts too.
     static func alerts(_ app: XCUIApplication) -> XCUIElementQuery {
         #if os(macOS)
-        return app.sheets.matching(NSPredicate(format: "label == %@", "alert"))
+        return app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND label == %@",
+            [XCUIElement.ElementType.sheet, .dialog].map(\.rawValue), "alert"))
         #else
         return app.alerts
         #endif
@@ -421,21 +695,23 @@ enum Fixture {
                 .last { frame($0) != nil }
             if let holder { return holder }
         }
+        // a popover (PR4b: a profile) is above every sheet and window
+        let popovers = app.popovers.allElementsBoundByIndex.filter { frame($0) != nil }
         let sheets = app.sheets.allElementsBoundByIndex.filter { s in
             guard let snap = try? s.snapshot() else { return false }
             return snap.label != "alert" && !snap.frame.isEmpty
         }
-        let root = sheets.last ?? auxWindow(app) ?? app.windows.firstMatch
+        let root = popovers.last ?? sheets.last ?? auxWindow(app) ?? mainWindow(app)
         let views = root.scrollViews.allElementsBoundByIndex.compactMap { v in frame(v).map { (v, $0) } }
         return views.max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }?.0 ?? root
     }
 
-    /// The Stats or Admin window when one is open (Mac PR4: they are windows beside the main one,
-    /// which `app.windows.firstMatch` would pick), the Admin's first: a test that scrolls without
-    /// a target means the panel it is working in, never the main room behind it.
+    /// The Settings, Admin or Stats window when one is open (Mac PR4: windows beside the main
+    /// one, which `app.windows.firstMatch` would pick), in that order: a test that scrolls
+    /// without a target means the panel it is working in, never the main room behind it.
+    /// Settings first (PR4b: the gear opens it on Account), since it opens over the others.
     static func auxWindow(_ app: XCUIApplication) -> XCUIElement? {
-        for id in ["admin", "stats"] {
-            let w = app.windows[id]
+        for w in [settingsWindow(app), app.windows["admin"], app.windows["stats"]] {
             if w.exists, let f = (try? w.snapshot())?.frame, !f.isEmpty { return w }
         }
         return nil
@@ -588,10 +864,11 @@ extension XCUIElement {
     /// The element's frame in its window's points, as the app's DEBUG probes ("ui.pose",
     /// "splash.logo", ...) give theirs. iOS: `frame` (the window is the screen). macOS: XCUITest's
     /// frames are the screen's, so `frame` less the app window's origin (40, 70 for the plan's
-    /// launch, `Fixture.macLaunchArguments`).
+    /// launch, `Fixture.macLaunchArguments`), read from the main window (`Fixture.mainWindow`:
+    /// the probes are its, and `windows.firstMatch` can be the Settings, Stats or Admin window).
     var windowFrame: CGRect {
         #if os(macOS)
-        let origin = XCUIApplication().windows.firstMatch.frame.origin
+        let origin = Fixture.mainWindow(XCUIApplication()).frame.origin
         return frame.offsetBy(dx: -origin.x, dy: -origin.y)
         #else
         return frame
@@ -601,11 +878,21 @@ extension XCUIElement {
     /// Whether the element has a frame where it is laid out. iOS: a non-empty frame (a lazy
     /// list's row out of sight is not built at all). macOS: a List row scrolled out of sight
     /// stays in the tree with a stand-in frame pinned to the screen's bottom edge (`{{0, 1200},
-    /// {0, 0}}`, `{{-1, 1199}, {2, 2}}`), so also more than 2 pt each way and on the window.
+    /// {0, 0}}`, `{{-1, 1199}, {2, 2}}`), so also more than 2 pt each way and on a window of the
+    /// app: the first window, else the main window, a popover, or the Settings, Admin or Stats
+    /// window (PR4b: an element in a popover or in Settings can stand outside the main window).
     var hasLaidOutFrame: Bool {
         let f = frame
         #if os(macOS)
-        return !f.isEmpty && f.width > 2 && f.height > 2 && XCUIApplication().windows.firstMatch.frame.intersects(f)
+        guard !f.isEmpty, f.width > 2, f.height > 2 else { return false }
+        let app = XCUIApplication()
+        if app.windows.firstMatch.frame.intersects(f) { return true }
+        let others = [Fixture.mainWindow(app), Fixture.settingsWindow(app), app.windows["admin"], app.windows["stats"]]
+            + app.popovers.allElementsBoundByIndex
+        return others.contains { w in
+            guard let g = (try? w.snapshot())?.frame, !g.isEmpty else { return false }
+            return g.intersects(f)
+        }
         #else
         return !f.isEmpty
         #endif

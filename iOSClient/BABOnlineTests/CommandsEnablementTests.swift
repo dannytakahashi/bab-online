@@ -156,6 +156,24 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .gameLobby)).inspector, "no inspector published")
     }
 
+    /// Mac PR4b: the game lobby and the tournament lobby publish their chat inspector, so View >
+    /// Show / Hide Inspector (Opt-Cmd-I) works there, worded by whether the chat is open.
+    func testTheLobbiesChatInspector() {
+        for screen in [AppState.Screen.gameLobby, .tournamentLobby] {
+            var e = CommandsEnablement.of(inputs(screen: screen, lobby: lobby(), inspector: InspectorCommand(isOpen: true, toggle: {})))
+            XCTAssertTrue(e.inspector, "\(screen)")
+            XCTAssertEqual(e.inspectorTitle, "Hide Inspector", "\(screen)")
+            e = CommandsEnablement.of(inputs(screen: screen, lobby: lobby(), inspector: InspectorCommand(isOpen: false, toggle: {})))
+            XCTAssertTrue(e.inspector, "\(screen)")
+            XCTAssertEqual(e.inspectorTitle, "Show Inspector", "\(screen)")
+            // the lobby's own items are unchanged beside it
+            XCTAssertTrue(e.ready, "\(screen)")
+            // the session gate never holds the chat back (the toggle is local)
+            XCTAssertTrue(CommandsEnablement.of(inputs(screen: screen, canSend: false, lobby: lobby(),
+                                                       inspector: InspectorCommand(isOpen: true, toggle: {}))).inspector, "\(screen)")
+        }
+    }
+
     func testTheTableSizeItems() {
         var e = CommandsEnablement.of(inputs(screen: .game, table: table(zoom: 1.2)))
         XCTAssertFalse(e.actualSize, "automatic already")

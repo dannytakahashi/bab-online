@@ -5,7 +5,8 @@ import XCTest
 /// it), open the Account sheet (getProfile), choose a stock avatar (updateProfilePic), upload
 /// a photo (uploadProfilePic: the server's image pipeline takes the PNG this build makes), then
 /// open another player's profile from their chat line (getPlayerProfile) and block / unblock
-/// them. Run with a Debug build and `TEST_RUNNER_BAB_LIVE_SERVER=http://localhost:<port>`,
+/// them. Account is read through the Fixture helpers (the iOS sheet, or on the Mac that sheet or
+/// Settings > Account, PR4b), so the same steps run in the Mac VM. Run with a Debug build and `TEST_RUNNER_BAB_LIVE_SERVER=http://localhost:<port>`,
 /// `TEST_RUNNER_BAB_LIVE_USER=<new name>`, `TEST_RUNNER_BAB_LIVE_PASS=<random>` and
 /// `TEST_RUNNER_BAB_LIVE_PEER=<a signed-in player who keeps chatting in the main room>`
 /// (keep the password out of logs and the repo). `TEST_RUNNER_BAB_SHOTS=<folder>` saves PNGs.
@@ -67,7 +68,7 @@ final class LiveProfileTests: XCTestCase {
         name.tap(); name.typeText(user)
         app.secureTextFields["Password"].tap(); app.secureTextFields["Password"].typeText(pass + " ")
         app.secureTextFields["Confirm Password"].tap(); app.secureTextFields["Confirm Password"].typeText(pass + " ")
-        let newGame = app.buttons["New Game"]
+        let newGame = Fixture.newGameButton(app)
         for _ in 0..<3 where !newGame.exists {
             sleep(1)
             app.buttons.matching(NSPredicate(format: "label == %@", "Register")).firstMatch.tap()
@@ -75,69 +76,71 @@ final class LiveProfileTests: XCTestCase {
         }
         XCTAssertTrue(newGame.waitForExistence(timeout: 20), "not in the main room after registering")
 
-        // my own profile: the server's reply for a new account
-        app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
+        // my own profile: the server's reply for a new account (the Account sheet; on the Mac
+        // that sheet or Settings > Account, PR4b)
+        XCTAssertTrue(Fixture.openAccount(app), "Account")
         XCTAssertTrue(wait(10) { self.stat(app, "gamesPlayed") == "0" }, "getProfile answered: \(stat(app, "gamesPlayed"))")
         XCTAssertEqual(stat(app, "winRate"), "0%")
-        XCTAssertTrue(element(app, "profile.hero").label.contains(user))
+        XCTAssertTrue(element(app, "profile.hero").shownText.contains(user))
         sleep(2)  // the sign-up's random stock picture loads over HTTP
         shot("1-own-profile")
-        app.segmentedControls["profile.scope"].buttons["Bot games"].tap()
+        app.segmentedPickers["profile.scope"].segments["Bot games"].tap()
         XCTAssertTrue(element(app, "profile.botsEmpty").waitForExistence(timeout: 10), "getProfile {scope: bots} answered")
-        app.segmentedControls["profile.scope"].buttons["Human games"].tap()
+        app.segmentedPickers["profile.scope"].segments["Human games"].tap()
 
         // Choose Avatar
         element(app, "profile.chooseAvatar").tap()
         let pick = element(app, "avatarPicker.33")
-        XCTAssertTrue(app.navigationBars["Select Profile Picture"].waitForExistence(timeout: 5))
-        for _ in 0..<8 where !(pick.exists && pick.isHittable) { app.swipeUp(velocity: .slow) }
-        for _ in 0..<8 where !(pick.exists && pick.isHittable) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5))
+        for _ in 0..<8 where !(pick.exists && pick.isHittable) { Fixture.scroll(app, velocity: .slow, toward: pick, swiping: app) }
+        for _ in 0..<8 where !(pick.exists && pick.isHittable) { Fixture.scroll(app, up: false, velocity: .slow, toward: pick, swiping: app) }
         sleep(2)
         shot("2-avatar-picker")
         pick.tap()
         let notice = element(app, "profile.pictureNotice")
-        XCTAssertTrue(wait(10) { notice.exists && notice.label == "Profile picture updated!" }, "profilePicUpdateResponse")
+        XCTAssertTrue(wait(10) { notice.exists && notice.shownText == "Profile picture updated!" }, "profilePicUpdateResponse")
         sleep(2)
         shot("3-avatar-updated")
 
         // Upload Photo (the sample photo, through the same crop and encoding as a picked one)
         element(app, "profile.uploadPhoto").tap()
-        XCTAssertTrue(wait(15) { notice.exists && notice.label == "Profile picture uploaded!" },
-                      "profilePicUploadResponse: \(notice.exists ? notice.label : "-")")
+        XCTAssertTrue(wait(15) { notice.exists && notice.shownText == "Profile picture uploaded!" },
+                      "profilePicUploadResponse: \(notice.exists ? notice.shownText : "-")")
         shot("4-photo-uploaded")
-        app.buttons["account.close"].tap()
+        // closed before the main room's chat (the Mac's Settings window can cover it)
+        Fixture.accountClose(app).tap()
+        XCTAssertTrue(Fixture.accountPanel(app).waitForNonExistence(timeout: 5), "Account closed")
 
         // the peer's chat line -> View Profile
-        let line = app.staticTexts.matching(NSPredicate(format: "label == %@", peer)).firstMatch
+        let line = app.staticTexts.matching(Fixture.predicate("label == %@", peer)).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 30), "no chat line from \(peer)")
-        line.press(forDuration: 1.2)
-        let view = app.buttons["View Profile"].firstMatch
+        Fixture.openContextMenu(line)
+        let view = Fixture.menuItem(app, "View Profile")
         XCTAssertTrue(view.waitForExistence(timeout: 5))
         view.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5))
         XCTAssertTrue(wait(10) { self.stat(app, "gamesPlayed") == "0" }, "getPlayerProfile answered")
-        XCTAssertEqual(element(app, "profile.name").label, peer)
+        XCTAssertEqual(element(app, "profile.name").shownText, peer)
         sleep(2)
         shot("5-player-profile")
 
         // Block (confirmed), then Unblock: the server's block list drives the button
         let block = element(app, "profile.block")
         block.tap()
-        XCTAssertTrue(app.alerts["Block \(peer)?"].waitForExistence(timeout: 5))
-        app.alerts["Block \(peer)?"].buttons["Block"].tap()
-        XCTAssertTrue(app.alerts["Safety"].staticTexts["Block list updated."].waitForExistence(timeout: 10), "blockListUpdated")
-        app.alerts["Safety"].buttons["OK"].tap()
-        XCTAssertTrue(wait(5) { block.label == "Unblock" })
+        XCTAssertTrue(Fixture.alert(app, "Block \(peer)?").waitForExistence(timeout: 5))
+        Fixture.alert(app, "Block \(peer)?").buttons["Block"].tap()
+        XCTAssertTrue(Fixture.alert(app, "Safety").staticTexts["Block list updated."].waitForExistence(timeout: 10), "blockListUpdated")
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(wait(5) { block.shownText == "Unblock" })
         shot("6-blocked")
         block.tap()
-        XCTAssertTrue(app.alerts["Safety"].waitForExistence(timeout: 10))
-        app.alerts["Safety"].buttons["OK"].tap()
-        XCTAssertTrue(wait(5) { block.label == "Block" })
+        XCTAssertTrue(Fixture.alert(app, "Safety").waitForExistence(timeout: 10))
+        Fixture.alert(app, "Safety").buttons["OK"].tap()
+        XCTAssertTrue(wait(5) { block.shownText == "Block" })
         element(app, "profile.close").tap()
 
         // my new picture is the one the Stats and profile caches load next (a new version's URL)
-        app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch.tap()
+        XCTAssertTrue(Fixture.openAccount(app), "Account, reopened")
         XCTAssertTrue(wait(10) { self.stat(app, "gamesPlayed") == "0" })
         sleep(3)
         shot("7-own-profile-reopened")

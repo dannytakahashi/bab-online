@@ -35,7 +35,9 @@ final class LiveGameHistoryTests: XCTestCase {
     }
 
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<20 where !(e.exists && e.isHittable) { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<20 where !(e.exists && e.isHittable) {
+            Fixture.scroll(app, velocity: .slow, toward: e, swiping: app.windows.firstMatch)
+        }
     }
 
     func testGameHistoryWire() throws {
@@ -49,7 +51,7 @@ final class LiveGameHistoryTests: XCTestCase {
         if env["BAB_LIVE_AX5"] == "YES" { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
 
-        let newGame = app.buttons["New Game"]
+        let newGame = Fixture.newGameButton(app)
         let name = app.textFields["Username"]
         for _ in 0..<30 where !newGame.exists && !name.exists { sleep(1) }
         if !newGame.exists {
@@ -62,14 +64,14 @@ final class LiveGameHistoryTests: XCTestCase {
         }
         XCTAssertTrue(newGame.waitForExistence(timeout: 20), "signed in")
 
-        app.buttons.matching(NSPredicate(format: "label == %@", "Account settings")).firstMatch.tap()
+        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
+        XCTAssertTrue(Fixture.openAccount(app, within: 8), "Account")
         let row = any(app, "account.gameHistory")
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
         reveal(app, row)
         row.tap()
         let game = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'history.game.'")).firstMatch
         XCTAssertTrue(game.waitForExistence(timeout: 12), "getGameHistory answered")
-        XCTAssertNotNil(game.label.range(of: #"(Won|Lost|Tied) .* to .*, with .* against .* and .*"#, options: .regularExpression), game.label)
+        XCTAssertNotNil(game.shownText.range(of: #"(Won|Lost|Tied) .* to .*, with .* against .* and .*"#, options: .regularExpression), game.shownText)
         shot("1-list")
         game.tap()
         XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 12), "getGameDetail answered")
@@ -82,12 +84,12 @@ final class LiveGameHistoryTests: XCTestCase {
         shot("3-hand")
         let trick = any(app, "history.trick.1")
         XCTAssertTrue(trick.waitForExistence(timeout: 3))
-        XCTAssertTrue(trick.label.hasPrefix("Trick 1. "), trick.label)
-        if env["BAB_LIVE_BOT"] == "YES" { XCTAssertTrue(trick.label.contains("(a bot played it)"), trick.label) }
+        XCTAssertTrue(trick.shownText.hasPrefix("Trick 1. "), trick.shownText)
+        if env["BAB_LIVE_BOT"] == "YES" { XCTAssertTrue(trick.shownText.contains("(a bot played it)"), trick.shownText) }
         reveal(app, any(app, "history.trick.5"))
         shot("4-tricks")
         any(app, "history.next").tap()
-        XCTAssertTrue(app.navigationBars["Hand \((Int(handNo) ?? 3) + 1) of 13"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand \((Int(handNo) ?? 3) + 1) of 13", within: 5))
         app.terminate()
     }
 }

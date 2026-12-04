@@ -24,6 +24,10 @@ struct LobbySelection: Equatable {
 
     func isSelected(_ id: String) -> Bool { selectedId == id }
 
+    /// Selects row `id` without activating it (a context menu's View Players, as a Mac list
+    /// selects the row it acts on).
+    mutating func select(_ id: String) { selectedId = id }
+
     /// The list changed: a selected row that is gone is no longer selected.
     mutating func keep(_ ids: Set<String>) {
         if let id = selectedId, !ids.contains(id) { selectedId = nil }
@@ -87,5 +91,118 @@ enum LobbyRowAction: Equatable {
             TournamentRejoin.startFromMainRoom(tournamentState)
             TournamentEmitter.spectateTournament(tournamentId: id)
         }
+    }
+}
+
+/// What a main-room card's View Players shows (the Mac's context menu, Mac PR4b, plan §3.2):
+/// every member by name; a game in progress by partnership, each headed by the partners' names
+/// ("uma & wes", never a team number) with its score, or, Get Your Bid, each seat with its
+/// score. nil: no names to show. Tournament cards have none (`TournamentSummary` carries only a
+/// count), so they offer no View Players. Pure, so it is tested on both platforms.
+struct LobbyMembers: Equatable {
+    struct Member: Identifiable, Equatable {
+        let username: String
+        let isMe: Bool
+        /// Get Your Bid: the seat's score.
+        var score: Int? = nil
+        var id: String { username }
+
+        /// The main-room list carries no isBot: a bot is listed under the server's "🤖 …" name
+        /// (`Lobby.memberNames`), as `PlayerProfileView` reads one ("Bots don't have a profile.").
+        var isBot: Bool { username.hasPrefix("\u{1F916}") }
+        /// A row that opens a profile (a person's, mine included).
+        var hasProfile: Bool { !isBot }
+
+        /// The name VoiceOver reads: a bot's without the 🤖 ("Bot 2", "Mary"), a person's as is.
+        var spokenName: String {
+            guard isBot else { return username }
+            let name = username.replacingOccurrences(of: "\u{1F916}", with: "").trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? "Bot" : name
+        }
+
+        /// The name a row shows: a bot's without the 🤖, as the game lobby's row (the avatar draws
+        /// the robot, `showsBotTag` the BOT tag); a person's as is.
+        var shownName: String { isBot ? spokenName : username }
+        /// The game lobby's BOT tag beside a bot's name, unless the name already says it ("Bot",
+        /// "Bot 2": never "Bot BOT").
+        var showsBotTag: Bool { isBot && !spokenName.lowercased().hasPrefix("bot") }
+
+        /// VoiceOver: "kim, you", "ann, 26 points", "Bot 2", "Mary, bot" (no emoji read out).
+        var spokenLabel: String {
+            var parts: [String]
+            if isBot {
+                parts = [spokenName]
+                if !spokenName.lowercased().hasPrefix("bot") { parts.append("bot") }
+            } else {
+                parts = [username]
+                if isMe { parts.append("you") }
+            }
+            if let score { parts.append("\(score) points") }
+            return parts.joined(separator: ", ")
+        }
+
+        /// VoiceOver's hint on a person's row (the Players sheet's words, PlayerSearchState.Row).
+        var profileHint: String { isMe ? "Opens your profile" : "Opens their profile" }
+    }
+
+    struct Group: Identifiable, Equatable {
+        /// The colour of a partnership's heading (`Theme.teamA` / `Theme.teamB`, as the card's
+        /// score line); never shown as words.
+        enum Tint: Equatable { case first, second }
+
+        let id: Int
+        /// The partners' names, "uma & wes"; nil for a plain list of members.
+        let heading: String?
+        /// The partnership's score, when the list sent one.
+        let score: Int?
+        let tint: Tint?
+        let members: [Member]
+
+        /// VoiceOver for the heading: "uma and wes, 120" (the card's spoken words; a bot partner
+        /// by its spoken name, "Bot 2 and wes, 120").
+        var spokenHeading: String? {
+            guard heading != nil else { return nil }
+            let names = members.map(\.spokenName).joined(separator: " and ")
+            return score.map { "\(names), \($0)" } ?? names
+        }
+    }
+
+    /// The card's name.
+    let title: String
+    /// "3/8 players", or in progress "Hand 5 • 2 watching".
+    let subtitle: String
+    let groups: [Group]
+
+    /// Every name listed, in order.
+    var usernames: [String] { groups.flatMap { $0.members.map(\.username) } }
+
+    static func of(_ lobby: Lobby, inProgress: Bool, me: String?) -> LobbyMembers? {
+        let me = me.flatMap { $0.isEmpty ? nil : $0 }
+        func member(_ name: String, score: Int? = nil) -> Member { Member(username: name, isMe: name == me, score: score) }
+        let countLine = "\(lobby.countText) players"
+        var groups: [Group] = []
+        var subtitle = countLine
+        if inProgress {
+            let progress = lobby.progress
+            if let head = progress.map({ [$0.handText, $0.watchingText].compactMap { $0 } }), !head.isEmpty {
+                subtitle = head.joined(separator: " \u{2022} ")
+            }
+            if let solo = progress?.soloScores, !solo.isEmpty {
+                groups = [Group(id: 0, heading: nil, score: nil, tint: nil, members: solo.map { member($0.name, score: $0.score) })]
+            } else if let p = progress, !p.team1Names.isEmpty, !p.team2Names.isEmpty {
+                groups = [
+                    Group(id: 0, heading: p.team1Names.joined(separator: " & "), score: p.team1Score, tint: .first,
+                          members: p.team1Names.map { member($0) }),
+                    Group(id: 1, heading: p.team2Names.joined(separator: " & "), score: p.team2Score, tint: .second,
+                          members: p.team2Names.map { member($0) }),
+                ]
+            }
+        }
+        if groups.isEmpty {
+            let names = lobby.memberList
+            if !names.isEmpty { groups = [Group(id: 0, heading: nil, score: nil, tint: nil, members: names.map { member($0) })] }
+        }
+        guard groups.contains(where: { !$0.members.isEmpty }) else { return nil }
+        return LobbyMembers(title: lobby.name, subtitle: subtitle, groups: groups)
     }
 }

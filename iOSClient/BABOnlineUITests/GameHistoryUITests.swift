@@ -46,10 +46,73 @@ final class GameHistoryUITests: XCTestCase {
         return condition()
     }
 
-    /// Brings `e` on screen (the sheet's list or a page's scroll view).
+    /// Brings `e` on screen (the sheet's list or a page's scroll view). iOS: once `e` is laid out
+    /// it is dragged to the middle of the band its scroll view shows (below the navigation bar,
+    /// above the hand's steppers), up OR down, by the distance it is off (a slow swipe only went
+    /// down, and by a varying amount: on the open Duo at AX5 the hand page lists the dealt hands
+    /// me, partner, then the others (1, 3, 2, 4), so revealing seat 2 could carry seat 3 out of
+    /// sight above, never brought back, and 30 swipes did not always reach trick 10 3,500 pt
+    /// down; both flaked on main too, 2026-12-03). `isHittable` is asked only inside the band
+    /// (asked of an element whose activation point is under a bar it fails the test).
     private func reveal(_ app: XCUIApplication, _ e: XCUIElement, swipes: Int = 16) {
+        #if os(macOS)
         for _ in 0..<swipes where !(e.exists && e.isHittable) { Fixture.scroll(app, velocity: .slow, toward: e) }
+        #else
+        for _ in 0..<swipes {
+            guard let f = laidOutFrame(e), let (view, vf, band) = visibleBand(app, holding: e) else {
+                // not laid out, or in a List (a collection view, no band): as before
+                if e.exists && e.isHittable { return }
+                Fixture.scroll(app, velocity: .slow, toward: e)
+                continue
+            }
+            let inside = f.minY >= band.minY - 1 && f.maxY <= band.maxY + 1
+            let tallTopIn = f.height > band.height && f.minY >= band.minY - 1 && f.minY <= band.minY + 24
+            if (inside || tallTopIn) && e.isHittable { return }
+            // where its middle (or, taller than the band, its top) should go
+            let off = f.height > band.height ? f.minY - (band.minY + 8) : f.midY - band.midY
+            let reach = band.height * 0.8
+            let dy = max(-reach, min(reach, off))
+            guard abs(dy) > 2 else { Fixture.scroll(app, velocity: .slow, toward: e); continue }
+            // the content moves by -dy: a drag centred on the band's middle (both ends inside the
+            // band), held at the end so nothing flings on
+            let x = (band.midX - vf.minX) / vf.width
+            let fromY = band.midY + dy / 2
+            let start = view.coordinate(withNormalizedOffset: CGVector(dx: x, dy: (fromY - vf.minY) / vf.height))
+            let end = view.coordinate(withNormalizedOffset: CGVector(dx: x, dy: (fromY - dy - vf.minY) / vf.height))
+            Fixture.dragScroll(view, from: start, to: end, velocity: XCUIGestureVelocity(rawValue: 400), hold: 0.15)
+        }
+        #endif
     }
+
+    #if !os(macOS)
+    /// `e`'s frame from a snapshot (no failure when it left the tree), nil when not laid out
+    /// (a List row out of sight has a stand-in frame of 2 pt or less).
+    private func laidOutFrame(_ e: XCUIElement) -> CGRect? {
+        guard let f = (try? e.firstMatch.snapshot())?.frame,
+              f.width > 2, f.height > 2, f.minY.isFinite, f.maxY.isFinite else { return nil }
+        return f
+    }
+
+    /// The innermost vertical scroll view holding `e`, its frame, and the band of it in view: inside the
+    /// window, below a navigation bar over it, above the hand's steppers when they show.
+    private func visibleBand(_ app: XCUIApplication, holding e: XCUIElement) -> (XCUIElement, CGRect, CGRect)? {
+        guard let id = (try? e.firstMatch.snapshot())?.identifier, !id.isEmpty else { return nil }
+        let views = app.scrollViews.containing(.any, identifier: id).allElementsBoundByIndex
+            .compactMap { v in laidOutFrame(v).map { (v, $0) } }
+            .filter { $0.1.height > 120 }
+        guard let (view, frame) = views.min(by: { $0.1.width * $0.1.height < $1.1.width * $1.1.height }) else { return nil }
+        var band = frame.intersection(app.windows.firstMatch.frame)
+        for bar in app.navigationBars.allElementsBoundByIndex {
+            if let b = laidOutFrame(bar), b.intersects(band), b.minY <= band.minY + 4 {
+                band = CGRect(x: band.minX, y: b.maxY, width: band.width, height: max(0, band.maxY - b.maxY))
+            }
+        }
+        if let steps = laidOutFrame(any(app, "history.previous")), steps.minY > band.midY, steps.minY < band.maxY {
+            band.size.height = steps.minY - 4 - band.minY
+        }
+        return band.height > 60 ? (view, frame, band) : nil
+    }
+    #endif
 
     private func sent(_ app: XCUIApplication) -> [String] {
         Fixture.probe(app, "fixture.sent").components(separatedBy: "|").filter { $0.hasPrefix("getGame") }
@@ -64,9 +127,9 @@ final class GameHistoryUITests: XCTestCase {
         return app
     }
 
+    /// The gear: the Account sheet (on the Mac that sheet, or Settings > Account: PR4b).
     private func openAccount(_ app: XCUIApplication) {
-        app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 8), "the Account sheet")
+        XCTAssertTrue(Fixture.openAccount(app, within: 8), "the Account sheet")
     }
 
     /// The Account sheet's row, then the list's page.
@@ -78,7 +141,7 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertEqual(row.shownText, "Game History")
         shotAccount?(app)
         row.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Game History", within: 5), "the list's page")
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Game History", within: 5), "the list's page")
     }
     private var shotAccount: ((XCUIApplication) -> Void)?
 
@@ -99,7 +162,7 @@ final class GameHistoryUITests: XCTestCase {
     private func back(_ app: XCUIApplication, to title: String) {
         // the navigation bar's, or the closed Duo's vertical bar's
         app.buttons.matching(Fixture.predicate("identifier == 'BackButton' OR label == 'Back'")).firstMatch.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, title, within: 5), "back to \(title)")
+        XCTAssertTrue(Fixture.hasAccountPage(app, title, within: 5), "back to \(title)")
     }
 
     private static let teamWords = #"(?i)your team|my team|opponents?\b|team [12]\b|\bT[12]\b"#
@@ -108,9 +171,10 @@ final class GameHistoryUITests: XCTestCase {
         for l in labels { XCTAssertNil(l.range(of: Self.teamWords, options: .regularExpression), "\(tag): \(l)") }
     }
 
-    /// Nothing of `e` outside the window sideways.
+    /// Nothing of `e` outside the window sideways (on the Mac the window holding `e`: the
+    /// Settings window once Account is there, PR4b).
     private func checkInside(_ app: XCUIApplication, _ e: XCUIElement, _ tag: String) {
-        let w = app.windows.firstMatch.frame
+        let w = Fixture.visibleFrame(app, holding: e)
         XCTAssertGreaterThanOrEqual(e.frame.minX, w.minX - 1, "\(tag): \(e.frame)")
         XCTAssertLessThanOrEqual(e.frame.maxX, w.maxX + 1, "\(tag): \(e.frame)")
     }
@@ -146,7 +210,7 @@ final class GameHistoryUITests: XCTestCase {
 
         openHand(app, 3)
         XCTAssertEqual(any(app, "history.hand.header").shownText, "Hand of 8, trump 10 of clubs, dealer kim")
-        XCTAssertTrue(Fixture.hasSheet(app, "Hand 3 of 13"))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 3 of 13"))
         // the recorded hand as seat 1 sees it: my cards sorted (clubs are trump), then hal, kim, jon
         XCTAssertEqual(any(app, "history.dealt.1").value as? String, "0 1 9\u{2663} 3\u{2663} 2\u{2663} Q\u{2660} 9\u{2660} 9\u{2665} 7\u{2666} 5\u{2666}")
         XCTAssertEqual(any(app, "history.trick.1").value as? String, "9\u{2665}W 2\u{2665} 5\u{2665} 4\u{2665}L")
@@ -156,7 +220,7 @@ final class GameHistoryUITests: XCTestCase {
         // the bot's hand: its bid and cards marked, and said
         any(app, "history.next").tap()
         any(app, "history.next").tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Hand 5 of 13", within: 5))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 5 of 13", within: 5))
         XCTAssertTrue(any(app, "history.dealt.2").shownText.contains("bid 1 (a bot bid for them)"), any(app, "history.dealt.2").shownText)
         let bot = any(app, "history.trick.1")
         XCTAssertTrue(bot.shownText.contains("kim led the 6 of hearts (a bot played it)"), bot.shownText)
@@ -166,7 +230,7 @@ final class GameHistoryUITests: XCTestCase {
         shot("hand-bot")
         XCTAssertTrue(any(app, "history.previous").isEnabled)
         for _ in 0..<8 { any(app, "history.next").tap() }
-        XCTAssertTrue(Fixture.hasSheet(app, "Hand 13 of 13", within: 5))
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 13 of 13", within: 5))
         XCTAssertFalse(any(app, "history.next").isEnabled, "the last hand")
         shot("hand-13")
         let last = any(app, "history.trick.13")
@@ -333,8 +397,8 @@ final class GameHistoryUITests: XCTestCase {
         openHistory(app)
         XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
         back(app, to: "Account")
-        app.buttons["account.close"].tap()
-        XCTAssertTrue(wait { !Fixture.hasSheet(app, "Account") })
+        Fixture.accountClose(app).tap()
+        XCTAssertTrue(wait { !Fixture.hasAccount(app) })
         openHistory(app)
         XCTAssertTrue(any(app, "history.game.fx-1").waitForExistence(timeout: 8))
         XCTAssertEqual(sent(app).filter { $0 == "getGameHistory:-" }.count, 2, "\(sent(app))")

@@ -55,17 +55,22 @@ final class SoundToggleUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The gear, then the Sound settings: the Account sheet's Sound section (iOS, and the Mac
+    /// before PR4b), or Settings > Sound once the Mac's gear opens Settings (PR4b).
+    private func openSoundSettings(_ app: XCUIApplication) {
+        XCTAssertTrue(Fixture.openSoundSettings(app), "the Sound settings")
+    }
+
     /// The Sound section sits under the profile and its badges (iOS 1.2.2, 1.2.7): scroll the
     /// Account sheet to it.
     private func revealSound(_ app: XCUIApplication, _ toggle: XCUIElement) {
-        XCTAssertTrue(Fixture.hasSheet(app, "Account", within: 5))
         for _ in 0..<9 where !(toggle.exists && toggle.isHittable) { Fixture.scroll(app, velocity: .slow, toward: toggle) }
     }
 
     /// The volume row under the Sound switch while sound is on: the switch can come to rest at the
     /// bottom edge (the open Duo), and a List row below it is not in the tree yet.
     private func revealVolume(_ app: XCUIApplication, _ slider: XCUIElement) {
-        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let start = Fixture.mainWindow(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         for _ in 0..<3 where !(slider.exists && slider.isHittable) {
             Fixture.dragScroll(Fixture.scrollView(app, holding: slider), from: start, to: start.withOffset(CGVector(dx: 0, dy: -100)),
                                velocity: .slow, hold: 0.3)
@@ -77,7 +82,7 @@ final class SoundToggleUITests: XCTestCase {
     func testTheVolumeSliderGoesToZero() {
         func openSound(_ app: XCUIApplication) -> XCUIElement {
             XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
-            app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
+            openSoundSettings(app)
             let toggle = app.switches["settings.sound"]
             revealSound(app, toggle)
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -108,7 +113,7 @@ final class SoundToggleUITests: XCTestCase {
     func testAccountSheetSwitchIsTheSameSetting() {
         var app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
-        app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
+        openSoundSettings(app)
         var toggle = app.switches["settings.sound"]
         revealSound(app, toggle)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -137,7 +142,7 @@ final class SoundToggleUITests: XCTestCase {
 
         app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
-        app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
+        openSoundSettings(app)
         toggle = app.switches["settings.sound"]
         revealSound(app, toggle)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -151,7 +156,7 @@ final class SoundToggleUITests: XCTestCase {
         func open() -> (XCUIApplication, XCUIElement) {
             let app = Fixture.launch("main-room")
             XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
-            app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
+            openSoundSettings(app)
             let toggle = app.switches["settings.vibrateOnTurn"]
             revealSound(app, toggle)
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -161,7 +166,7 @@ final class SoundToggleUITests: XCTestCase {
             // no haptic engine on an iPad: no switch, and the footer does not promise one
             let app = Fixture.launch("main-room")
             XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
-            app.buttons.matching(Fixture.predicate("label == %@", "Account settings")).firstMatch.tap()
+            openSoundSettings(app)
             let sound = app.switches["settings.sound"]
             revealSound(app, sound)
             XCTAssertTrue(sound.waitForExistence(timeout: 5))
