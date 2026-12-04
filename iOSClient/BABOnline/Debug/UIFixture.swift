@@ -534,6 +534,9 @@ enum UIFixture {
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
         #if os(macOS)
+        case SocketEvents.Client.leaveLobby:
+            // the Mac's Game > Leave Lobby (Cmd-Delete; LobbyControlsTests)
+            message = "leaveLobby"
         case SocketEvents.Client.playerBid:
             // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
             message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"

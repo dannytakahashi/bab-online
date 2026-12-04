@@ -8,7 +8,8 @@ import SwiftUI
 ///   shrinks with it and TableLayout solves for the narrower pane.
 /// - It collapses by itself when it would leave the table pane under `minTablePane`
 ///   (900 x 600), and comes back when the room returns, unless the player closed it.
-/// - The player's toggle (the toolbar's log button, Cmd-L) always does what it says: closing
+/// - The player's toggle (the toolbar's chat toggle, View > Show Chat / Hide Chat, Opt-Cmd-I)
+///   always does what it says: closing
 ///   keeps it closed in any window size (`closedByPlayer`); opening where there is no room
 ///   docks it anyway (`openedWithoutRoom`), until the room returns, where the automatic rule
 ///   takes over again (so a later shrink collapses it as usual).
@@ -16,7 +17,7 @@ import SwiftUI
 /// Both choices are remembered (UserDefaults, `GameScreen`), so a new game opens the way the
 /// player left the last one.
 struct MacInspectorState: Equatable {
-    /// The player closed it (the toggle, or Cmd-L).
+    /// The player closed it (the toggle, or Opt-Cmd-I).
     var closedByPlayer = false
     /// The player opened it while the window had no room for it beside a full table pane.
     var openedWithoutRoom = false
@@ -71,24 +72,6 @@ struct MacInspectorState: Equatable {
     /// The toolbar log toggle's unread count: the inspector reads chat while it shows, so only a
     /// hidden one counts.
     static func badge(unread: Int, open: Bool) -> Int { open ? 0 : max(0, unread) }
-}
-
-/// Game > Show / Hide Game Log (Cmd-L) on the Mac (keyboard-only play, 2026-12-04). With the
-/// inspector one stream (owner 2026-12-04) the game log shows exactly while the inspector is
-/// open, so the item opens or closes it.
-enum MacGameLogCommand {
-    /// The game log is on screen.
-    static func isShown(inspectorOpen: Bool) -> Bool { inspectorOpen }
-
-    /// What the item does.
-    enum Step: Equatable {
-        /// The log shows: hide the inspector.
-        case hideInspector
-        /// Open the inspector (the log).
-        case showLog
-    }
-
-    static func step(inspectorOpen: Bool) -> Step { inspectorOpen ? .hideInspector : .showLog }
 }
 
 /// The Mac table's inspector (plan §3.3): the game log as one stream, as the iOS drawer and the

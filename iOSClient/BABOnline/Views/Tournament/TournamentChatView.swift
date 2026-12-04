@@ -68,6 +68,7 @@ struct TournamentChatView: View {
                     .textFieldStyle(BABTextFieldStyle())
                     .onSubmit(sendMessage)
                     .accessibilityIdentifier("tournamentChatField")
+                    .macChatField()  // the Mac: the cursor comes here when the player opens the chat
 
                 Button(action: sendMessage) {
                     Image(systemName: "arrow.up.circle.fill")

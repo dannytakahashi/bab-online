@@ -84,8 +84,8 @@ private struct MainRoomScreen: View {
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
         }
         .toolbar { macToolbar }
-        // View > Show / Hide Inspector (Opt-Cmd-I) toggles the chat here (BABCommands owns the key)
-        .macCommands(inspector: InspectorCommand(isOpen: !inspectorClosed, toggle: { inspectorClosed.toggle() }))
+        // View > Show Chat / Hide Chat (Opt-Cmd-I) toggles the chat here (BABCommands owns the key)
+        .macCommands(inspector: InspectorCommand(isOpen: !inspectorClosed, toggle: toggleChat))
         #endif
         .modifier(HingeTick(tick: $hingeTick))
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
@@ -230,16 +230,21 @@ private struct MainRoomScreen: View {
         Binding(get: { !inspectorClosed }, set: { inspectorClosed = !$0 })
     }
 
-    /// The toolbar's chat toggle. Its Opt-Cmd-I is View > Show / Hide Inspector's (BABCommands,
+    /// The toolbar's and the menu's chat toggle: opening it puts the cursor in the chat's field
+    /// (MacChatFocus); the remembered open at launch does not.
+    private func toggleChat() {
+        inspectorClosed.toggle()
+        MacChatFocus.shared.toggled(open: !inspectorClosed)
+    }
+
+    /// The toolbar's chat toggle. Its Opt-Cmd-I is View > Show Chat / Hide Chat's (BABCommands,
     /// through `.macCommands(inspector:)` above): one key, registered once.
     ///
     /// No unread badge here, deliberately (unlike the lobbies' toggles, `MacChatUnread`): the
     /// room-wide chat is the one players hide as noise, and a count would nag them back to it.
     private var inspectorToggle: some View {
-        Button {
-            inspectorClosed.toggle()
-        } label: {
-            Label(inspectorClosed ? "Show Chat" : "Hide Chat", systemImage: "sidebar.trailing")
+        Button(action: toggleChat) {
+            Label(MacChatInspectorPlace.label(open: !inspectorClosed), systemImage: "sidebar.trailing")
         }
         .accessibilityIdentifier("mainRoom.inspector")
         .help(inspectorClosed ? "Show the main room chat (\u{2325}\u{2318}I)" : "Hide the main room chat (\u{2325}\u{2318}I)")
