@@ -11,7 +11,9 @@ struct LobbySelection: Equatable {
     /// The selected row (a lobby, game or tournament id); nil when none is.
     private(set) var selectedId: String?
     /// An action (a double click's or a card button's) went out in this click run; a run's
-    /// first click (count 1) clears it.
+    /// first click (count 1) clears it. Set only when one really went out (`acted()`), so a
+    /// double click that sent nothing (a Full card, the session not ready) never stops a later
+    /// press.
     private(set) var actedInRun = false
 
     enum Outcome: Equatable {
@@ -24,6 +26,7 @@ struct LobbySelection: Equatable {
     /// A click on row `id` (its body, not its button); `count` is the click count (2 on a double
     /// click's second click). The run's second click activates unless an action already went
     /// out in this run (its first click was on the row's button, or a triple click's third).
+    /// The caller calls `acted()` once the activation's action went out.
     mutating func click(_ id: String, count: Int) -> Outcome {
         selectedId = id
         if count <= 1 {
@@ -31,9 +34,12 @@ struct LobbySelection: Equatable {
             return .selected(id)
         }
         guard !actedInRun else { return .selected(id) }
-        actedInRun = true
         return .activate(id)
     }
+
+    /// An activation's action went out (`click` said `.activate` and the row performed it): the
+    /// rest of this click run sends nothing more.
+    mutating func acted() { actedInRun = true }
 
     /// A click on row `id`'s own button (Join, Rejoin, Spectate; the Mac): selects the row and
     /// says whether the button sends. A run's first click always sends (a keyboard press counts

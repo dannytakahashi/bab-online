@@ -16,6 +16,7 @@ final class LobbySelectionTests: XCTestCase {
         // a double click is a click (selects at once) then its second click (activates)
         XCTAssertEqual(s.click("l2", count: 1), .selected("l2"))
         XCTAssertEqual(s.click("l2", count: 2), .activate("l2"))
+        s.acted()  // the row's action went out
         XCTAssertTrue(s.isSelected("l2"))
         XCTAssertFalse(s.isSelected("l1"), "one row at a time")
         // a triple click's third click activates no more (one action per click run)
@@ -51,7 +52,27 @@ final class LobbySelectionTests: XCTestCase {
         var u = LobbySelection()
         _ = u.click("l1", count: 1)
         XCTAssertEqual(u.click("l1", count: 2), .activate("l1"))
+        u.acted()
         XCTAssertFalse(u.buttonClick("l1", count: 3))
+    }
+
+    /// A double click that sent nothing (a Full card has no action; the session not ready
+    /// refuses it) ends no run: a later press still sends, even one read as a second click (a
+    /// VoiceOver press reading a stale count, review 2026-12-04). Before, `click` ended the run
+    /// itself and that press was dropped, and every later one until a single click on a card.
+    func testADoubleClickThatSentNothingNeverStopsTheNextPress() {
+        var s = LobbySelection()
+        _ = s.click("full", count: 1)
+        XCTAssertEqual(s.click("full", count: 2), .activate("full"))  // nothing to perform: no acted()
+        XCTAssertTrue(s.buttonClick("l1", count: 2), "Join on another card still sends")
+        XCTAssertFalse(s.buttonClick("l1", count: 3), "and that one ends the run")
+        // a triple click that sent nothing on its second click may still send on its third
+        var t = LobbySelection()
+        _ = t.click("l1", count: 1)
+        XCTAssertEqual(t.click("l1", count: 2), .activate("l1"))
+        XCTAssertEqual(t.click("l1", count: 3), .activate("l1"))
+        t.acted()
+        XCTAssertEqual(t.click("l1", count: 4), .selected("l1"), "once one went out, the run sends no more")
     }
 
     func testAKeyPressOnTheButtonAlwaysSends() {
@@ -59,6 +80,7 @@ final class LobbySelectionTests: XCTestCase {
         var s = LobbySelection()
         _ = s.click("l1", count: 1)
         XCTAssertEqual(s.click("l1", count: 2), .activate("l1"))
+        s.acted()
         XCTAssertTrue(s.buttonClick("l1", count: 1), "a press is its own run")
     }
 

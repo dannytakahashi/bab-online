@@ -2,6 +2,7 @@
 import XCTest
 import AppKit
 import SwiftUI
+import Carbon
 @testable import BAB_Online
 
 /// A main-room card's own button (Join, Rejoin, Spectate: `bareButtonStyle()`, no push-button
@@ -32,6 +33,8 @@ final class LobbyRowClicksMacTests: XCTestCase {
     private final class Counts: ObservableObject {
         var button = 0
         var performed = 0
+        /// The gate the card hands its button (`lobbyCardButtonClick`).
+        var gate: (() -> Bool)?
         @Published var selection = LobbySelection()
         /// Every join sent, from the button or the card's double click.
         var joins: Int { button + performed }
@@ -42,6 +45,8 @@ final class LobbyRowClicksMacTests: XCTestCase {
     private struct Card: View {
         @ObservedObject var counts: Counts
         let style: Style
+        /// The card's action goes out (false: as LobbyListView's while the session is not ready).
+        var sends = true
         var body: some View {
             HStack {
                 Text("Friday night").frame(maxWidth: .infinity, alignment: .leading)
@@ -50,7 +55,11 @@ final class LobbyRowClicksMacTests: XCTestCase {
             .padding()
             .frame(width: 400, height: 80)
             .lobbyRowClicks(id: "l1", action: .join(lobbyId: "l1"), selection: $counts.selection,
-                            perform: { _ in counts.performed += 1 })
+                            perform: { _ in
+                                guard sends else { return false }
+                                counts.performed += 1
+                                return true
+                            })
         }
 
         /// The card's button as LobbyRowView makes it: its action through `lobbyCardAction`.
@@ -66,10 +75,13 @@ final class LobbyRowClicksMacTests: XCTestCase {
                         .background(Color.green)
                         .cornerRadius(6)
                 }
-                switch style {
-                case .bare: button.bareButtonStyle()
-                case .systemDefault: button  // the bordered push button the cards had before
+                Group {
+                    switch style {
+                    case .bare: button.bareButtonStyle()
+                    case .systemDefault: button  // the bordered push button the cards had before
+                    }
                 }
+                .onAppear { counts.gate = buttonClick }
             }
         }
 
@@ -90,9 +102,9 @@ final class LobbyRowClicksMacTests: XCTestCase {
         }
     }
 
-    private func card(_ counts: Counts, style: Style = .bare) -> NSView {
+    private func card(_ counts: Counts, style: Style = .bare, sends: Bool = true) -> NSView {
         window = TestWindow(size: CGSize(width: 400, height: 80))
-        let host = window.host(Card(counts: counts, style: style))
+        let host = window.host(Card(counts: counts, style: style, sends: sends))
         window.show()
         window.layout()
         spin(0.2)
@@ -224,7 +236,9 @@ final class LobbyRowClicksMacTests: XCTestCase {
     func testTheClickCountIsTheMouseEventsAndOneOtherwise() throws {
         XCTAssertEqual(MacClickCount.of(nil), 1)
         for (type, n) in [(NSEvent.EventType.leftMouseUp, 2), (.leftMouseDown, 3), (.rightMouseUp, 1), (.leftMouseUp, 0)] {
-            let e = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+            // stamped now: the click being handled (`testAStaleMouseEventCountsAsOneClick`: older)
+            let e = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [],
+                                                     timestamp: ProcessInfo.processInfo.systemUptime,
                                                      windowNumber: 0, context: nil, eventNumber: 0, clickCount: n, pressure: 0))
             XCTAssertEqual(MacClickCount.of(e), max(1, n), "\(type.rawValue) x\(n)")
         }
@@ -233,6 +247,54 @@ final class LobbyRowClicksMacTests: XCTestCase {
                                                  context: nil, characters: " ", charactersIgnoringModifiers: " ",
                                                  isARepeat: false, keyCode: 49))
         XCTAssertEqual(MacClickCount.of(key), 1)
+    }
+
+    /// Only the mouse event being handled counts (review, 2026-12-04): a press with no event of
+    /// its own (VoiceOver, Voice Control) reads the last mouse-up AppKit dequeued, which may be
+    /// a past double click's second click. Older than `maxAge`: counted 1.
+    func testAStaleMouseEventCountsAsOneClick() throws {
+        func up(_ n: Int, at t: TimeInterval) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: t,
+                                             windowNumber: 0, context: nil, eventNumber: 0, clickCount: n, pressure: 0))
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        XCTAssertEqual(MacClickCount.of(try up(2, at: now - 0.01), now: now), 2, "a click being handled: its count")
+        XCTAssertEqual(MacClickCount.of(try up(2, at: now - MacClickCount.maxAge), now: now), 2, "at the limit, still counted")
+        XCTAssertEqual(MacClickCount.of(try up(2, at: now - MacClickCount.maxAge - 0.05), now: now), 1, "older: a stale event")
+        XCTAssertEqual(MacClickCount.of(try up(3, at: now - 30), now: now), 1)
+        XCTAssertEqual(MacClickCount.of(try up(2, at: now + 0.2), now: now), 2, "stamped after now: handled now")
+        // the clock: event times share ProcessInfo's (Carbon's event time is the same clock)
+        XCTAssertEqual(GetCurrentEventTime(), ProcessInfo.processInfo.systemUptime, accuracy: 0.5)
+        // the review's case: the card double clicked (its action went out), then a VoiceOver
+        // press on Join reading that double click's aged count-2 mouse-up still sends
+        var s = LobbySelection()
+        _ = s.click("l1", count: 1)
+        XCTAssertEqual(s.click("l1", count: 2), .activate("l1"))
+        s.acted()
+        let stale = try up(2, at: ProcessInfo.processInfo.systemUptime - 2)
+        XCTAssertTrue(s.buttonClick("l1", count: MacClickCount.of(stale)), "the press sends")
+    }
+
+    /// The same through the card itself: a double click on it, then a press on Join with no
+    /// event of its own, as VoiceOver's or Voice Control's (`NSApp.currentEvent` still that
+    /// double click's count-2 mouse-up). The press runs Join's action as the button does, through
+    /// the gate the card hands it (SwiftUI builds no accessibility tree in a unit test, so the
+    /// press itself cannot be sent here). Sends whether or not the card's action went out.
+    func testAPressWithNoEventAfterADoubleClickSends() throws {
+        for sends in [true, false] {
+            let counts = Counts()
+            let host = card(counts, sends: sends)
+            try clicks([nameX, nameX], host: host)
+            settle()
+            XCTAssertEqual(counts.performed, sends ? 1 : 0)
+            XCTAssertEqual(NSApp.currentEvent?.type, .leftMouseUp, "the press reads the double click's mouse-up")
+            XCTAssertEqual(NSApp.currentEvent?.clickCount, 2)
+            let gate = try XCTUnwrap(counts.gate, "the card hands Join its gate")
+            lobbyCardAction(gate) { counts.button += 1 }
+            XCTAssertEqual(counts.button, 1, "the press on Join sends (the card's action went out: \(sends))")
+            window.hide()
+            window = nil
+        }
     }
 
     /// Outside a card (no `lobbyRowClicks`) the gate is nil and the action runs; a gate that

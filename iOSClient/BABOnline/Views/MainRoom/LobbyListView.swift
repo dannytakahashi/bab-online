@@ -89,9 +89,12 @@ struct LobbyListView: View {
     }
 
     /// A double click or the context menu: the row's button, only while the main room may send.
-    private func activate(_ action: LobbyRowAction) {
-        guard socketService.canSendMainRoomActions else { return }
+    /// True when it went out (a double click that sent nothing ends no click run).
+    @discardableResult
+    private func activate(_ action: LobbyRowAction) -> Bool {
+        guard socketService.canSendMainRoomActions else { return false }
         action.perform(tournamentState: tournamentState)
+        return true
     }
 }
 

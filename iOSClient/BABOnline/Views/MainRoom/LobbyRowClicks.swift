@@ -14,7 +14,7 @@ extension View {
     /// card is not selectable and `members` is never called.
     @ViewBuilder
     func lobbyRowClicks(id: String, action: LobbyRowAction?, members: (() -> LobbyMembers?)? = nil,
-                        selection: Binding<LobbySelection>, perform: @escaping (LobbyRowAction) -> Void) -> some View {
+                        selection: Binding<LobbySelection>, perform: @escaping (LobbyRowAction) -> Bool) -> some View {
         #if os(macOS)
         modifier(LobbyRowClicks(id: id, action: action, members: members, selection: selection, perform: perform))
         #else
@@ -29,7 +29,8 @@ private struct LobbyRowClicks: ViewModifier {
     let action: LobbyRowAction?
     let members: (() -> LobbyMembers?)?
     @Binding var selection: LobbySelection
-    let perform: (LobbyRowAction) -> Void
+    /// Runs the row's action; true when it went out (false: the session is not ready).
+    let perform: (LobbyRowAction) -> Bool
     /// View Players' popover is up.
     @State private var showsPlayers = false
 
@@ -60,7 +61,7 @@ private struct LobbyRowClicks: ViewModifier {
             // the session (LobbyListView's `.disabled`), and so do the popover's rows.
             .contextMenu {
                 if let action {
-                    Button(action.title) { perform(action) }
+                    Button(action.title) { _ = perform(action) }
                 }
                 if members?() != nil {
                     Button(LobbyPlayersPopover.menuTitle) {
@@ -83,18 +84,34 @@ private struct LobbyRowClicks: ViewModifier {
     }
 
     private func click(_ count: Int) {
-        if case .activate = selection.click(id, count: count), let action { perform(action) }
+        // the run ends only if the action went out: a double click on a Full card (no action)
+        // or while the session is not ready leaves the next press free to send
+        if case .activate = selection.click(id, count: count), let action, perform(action) { selection.acted() }
     }
 }
 
 /// The click count of the click being handled: a mouse event's `clickCount` (1, 2 on a double
 /// click's second click, ...), else 1 (no event, or a key press: `clickCount` raises on a
 /// non-mouse event), so a click that cannot be counted selects and never double-sends.
+///
+/// Only a mouse event being handled now counts. A press with no event of its own (VoiceOver's
+/// VO-Space, Voice Control's "click Join": the accessibility press action) still sees
+/// `NSApp.currentEvent` as the last mouse-up AppKit dequeued, which may be an earlier double
+/// click's second click (count 2); read as 2, that press could be taken for a run's second
+/// click and dropped (review, 2026-12-04). A click being dispatched is milliseconds old, so a
+/// mouse event older than `maxAge` is such a stale one and counts as 1. NSEvent's timestamp is
+/// seconds since startup on the same clock as `ProcessInfo.systemUptime` (mach_absolute_time,
+/// as Carbon's GetCurrentEventTime); an event stamped after `now` counts as handled now.
 enum MacClickCount {
-    static func of(_ event: NSEvent?) -> Int {
+    /// Older than this, a mouse event is not the one being handled (a main thread busy this long
+    /// would also make a real second click count 1, so it is well above a dispatch's lag).
+    static let maxAge: TimeInterval = 0.5
+
+    static func of(_ event: NSEvent?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int {
         guard let event else { return 1 }
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp:
+            guard now - event.timestamp <= maxAge else { return 1 }
             return max(1, event.clickCount)
         default:
             return 1
