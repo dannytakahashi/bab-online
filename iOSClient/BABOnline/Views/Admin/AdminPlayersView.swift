@@ -61,8 +61,11 @@ struct AdminPlayersView: View {
         // menu, the status line): the List's table kept the keyboard focus and typing went
         // nowhere (`AdminPanelUITests.testDeleteNeedsTheExactNameAndARefusalStaysInTheSheet`,
         // every run in the tart guest, 2026-12-02; it passes with the filter here)
+        // (the system search field, its own clear button inside it: the hand-made glass and
+        // clear round a bezeled text field read as a field within a field, 2026-12-03)
         .safeAreaInset(edge: .top, spacing: 0) {
-            filterRow
+            MacSearchField(text: $admin.playerFilter, prompt: "Part of a name", identifier: "admin.players.filter")
+                .frame(height: 28)
                 .padding(.horizontal, Theme.Space.s4)
                 .padding(.vertical, Theme.Space.s2)
                 .background(Theme.background)

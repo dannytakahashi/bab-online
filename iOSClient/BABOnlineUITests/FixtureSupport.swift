@@ -151,12 +151,16 @@ enum Fixture {
     /// after Back), polling up to `within` seconds. iOS: `hasSheet`. macOS: a sheet so titled
     /// (`hasSheet`, the Mac before PR4b), or, in the Settings window (PR4b), the window's title,
     /// a static text in its toolbar (a NavigationStack's title there) or its top group's first
-    /// static text (the way `sheetTitles` reads a sheet).
+    /// static text (the way `sheetTitles` reads a sheet), or the Game History window titled so
+    /// (its pages, "Game History", "Game", "Hand 3 of 13").
     static func hasAccountPage(_ app: XCUIApplication, _ title: String, within: TimeInterval = 0) -> Bool {
         #if os(macOS)
         let deadline = Date().addingTimeInterval(within)
         repeat {
             if sheetTitles(app).contains(title) || settingsTitles(app).contains(title) { return true }
+            // Game History's own window (Settings > Account's Show Game History): its page's title
+            let history = app.windows["gameHistory"]
+            if history.exists, history.title == title { return true }
             if Date() < deadline { usleep(250_000) }
         } while Date() < deadline
         return false
@@ -211,7 +215,7 @@ enum Fixture {
     /// window that is none of the app's scenes (MacWindowID) titled by a Settings tab.
     static func settingsWindow(_ app: XCUIApplication) -> XCUIElement {
         app.windows.matching(NSPredicate(format: "identifier == %@ OR identifier CONTAINS[c] %@ OR (NOT (identifier IN %@) AND title IN %@)",
-                                         settingsWindowID, "settings", ["main", "stats", "admin"], settingsTabTitles)).firstMatch
+                                         settingsWindowID, "settings", ["main", "stats", "admin", "gameHistory"], settingsTabTitles)).firstMatch
     }
 
     /// Clicks the Settings window's tab `title` (a toolbar item) and waits up to `within` seconds
@@ -310,7 +314,7 @@ enum Fixture {
             guard let f = (try? w.snapshot())?.frame, !f.isEmpty else { return nil }
             return f
         }
-        let windows = [settingsWindow(app), app.windows["admin"], app.windows["stats"]]
+        let windows = [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"]]
         if let id = (try? e.firstMatch.snapshot())?.identifier, !id.isEmpty {
             if let f = app.popovers.containing(.any, identifier: id).allElementsBoundByIndex.lazy.compactMap(frame).last { return f }
             for w in windows where w.exists && w.descendants(matching: .any).matching(identifier: id).firstMatch.exists {
@@ -706,12 +710,13 @@ enum Fixture {
         return views.max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }?.0 ?? root
     }
 
-    /// The Settings, Admin or Stats window when one is open (Mac PR4: windows beside the main
-    /// one, which `app.windows.firstMatch` would pick), in that order: a test that scrolls
-    /// without a target means the panel it is working in, never the main room behind it.
-    /// Settings first (PR4b: the gear opens it on Account), since it opens over the others.
+    /// The Game History, Settings, Admin or Stats window when one is open (Mac PR4: windows
+    /// beside the main one, which `app.windows.firstMatch` would pick), in that order: a test
+    /// that scrolls without a target means the panel it is working in, never the main room
+    /// behind it. Game History first (it opens from Settings > Account, over it), then Settings
+    /// (PR4b: the gear opens it on Account), since it opens over the others.
     static func auxWindow(_ app: XCUIApplication) -> XCUIElement? {
-        for w in [settingsWindow(app), app.windows["admin"], app.windows["stats"]] {
+        for w in [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"]] {
             if w.exists, let f = (try? w.snapshot())?.frame, !f.isEmpty { return w }
         }
         return nil
@@ -887,7 +892,8 @@ extension XCUIElement {
         guard !f.isEmpty, f.width > 2, f.height > 2 else { return false }
         let app = XCUIApplication()
         if app.windows.firstMatch.frame.intersects(f) { return true }
-        let others = [Fixture.mainWindow(app), Fixture.settingsWindow(app), app.windows["admin"], app.windows["stats"]]
+        let others = [Fixture.mainWindow(app), Fixture.settingsWindow(app), app.windows["admin"], app.windows["stats"],
+                      app.windows["gameHistory"]]
             + app.popovers.allElementsBoundByIndex
         return others.contains { w in
             guard let g = (try? w.snapshot())?.frame, !g.isEmpty else { return false }

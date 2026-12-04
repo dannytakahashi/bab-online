@@ -87,6 +87,7 @@ struct WatchingPill: View {
                     .padding(.vertical, Theme.Space.s1)
                     .secondaryButtonStyle()
             }
+            .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             .layoutPriority(1)
             .accessibilityLabel(ShoulderRules.tableViewLabel)
             .accessibilityHint(ShoulderRules.tableViewHint)

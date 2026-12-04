@@ -76,6 +76,7 @@ struct TournamentChatView: View {
                 }
                 .disabled(message.isEmpty || rejoining)
                 .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
+                .borderlessOnMac()
             }
             .padding(Theme.Space.s2)
         }

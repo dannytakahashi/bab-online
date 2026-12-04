@@ -424,6 +424,17 @@ struct AuthField<Focus: Hashable>: View {
                 .themeFont(Theme.TypeScale.sm, weight: Theme.Weight.medium, relativeTo: .subheadline)
                 .foregroundStyle(Theme.Auth.fieldLabel)
                 .accessibilityHidden(true)
+            #if os(macOS)
+            // the system field alone: its bezel and focus ring are the only box and ring (owner
+            // 2026-12-03: the kit's fill and edge round it read as "a field within a field")
+            input
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.extraLarge)
+                .textContentType(contentType)
+                .focused(focus, equals: field)
+                .accessibilityLabel(Text(label))
+                .accessibilityIdentifier(label)
+            #else
             input
                 .themeFont(Theme.TypeScale.md, relativeTo: .body)
                 .foregroundStyle(Theme.textPrimary)
@@ -440,6 +451,7 @@ struct AuthField<Focus: Hashable>: View {
                 }
                 .accessibilityLabel(Text(label))
                 .accessibilityIdentifier(label)
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

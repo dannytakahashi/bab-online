@@ -125,6 +125,7 @@ struct GameEndView: View {
                         .foregroundColor(Theme.buttonForeground)
                         .cornerRadius(Theme.Radius.md)
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                 .padding(.horizontal, Theme.Space.s10)
             }
         }
@@ -256,6 +257,7 @@ struct CutScoreStrip: View {
                         .foregroundColor(Theme.warningForeground)
                         .cornerRadius(Theme.Radius.md)
                 }
+                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             }
         }
     }

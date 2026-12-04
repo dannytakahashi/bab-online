@@ -48,6 +48,13 @@ extension View {
         buttonStyle(.plain)
     }
 
+    /// An icon-only button beside a field (a composer's send arrow): the default push button
+    /// boxed the round arrow in a grey bezel beside the field's own (owner 2026-12-03, "a field
+    /// within a field"), so `.borderless`: the image alone, the system's pressed and disabled looks.
+    func borderlessOnMac() -> some View {
+        buttonStyle(.borderless)
+    }
+
     /// A sheet whose content has no size of its own (a List, a scroll view, a form): a Mac sheet
     /// sizes to its content's ideal size, and a List's is a few points, so the Players sheet, the
     /// admin rename and typed-confirm sheets and the reset link came up 470 x 80 to 113 pt with

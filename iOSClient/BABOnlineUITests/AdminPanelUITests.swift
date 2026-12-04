@@ -171,8 +171,17 @@ final class AdminPanelUITests: XCTestCase {
         Fixture.panelClose(app, "admin.close", window: "admin")
     }
 
+    /// A text field by identifier; on the Mac the Players filter is the system search field
+    /// (MacSearchField, an NSSearchField: a search field to XCUITest).
+    private static func field(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        #if os(macOS)
+        if id == "admin.players.filter" { return app.searchFields[id].firstMatch }
+        #endif
+        return app.textFields[id].firstMatch
+    }
+
     private func type(_ app: XCUIApplication, _ id: String, _ text: String, replacing: Bool = false) {
-        let field = app.textFields[id].firstMatch
+        let field = Self.field(app, id)
         // a long sheet builds its lower rows only once they are scrolled to, and a short one
         // (the closed Duo, with the keyboard up) may have scrolled a field above its top
         if !(field.waitForExistence(timeout: 3) && inView(app, field)) {
@@ -296,7 +305,7 @@ final class AdminPanelUITests: XCTestCase {
         // a long status once raised the window content's minimum height past the window, which
         // drew the sidebar and the list above its top (AdminStatusLine)
         let window = app.windows["admin"].frame
-        XCTAssertTrue(window.contains(app.textFields["admin.players.filter"].firstMatch.frame), "the filter stays in the window")
+        XCTAssertTrue(window.contains(Self.field(app, "admin.players.filter").frame), "the filter stays in the window")
         XCTAssertTrue(window.contains(app.staticTexts["admin.sidebar.players"].frame), "the sidebar stays in the window")
         #endif
 

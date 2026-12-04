@@ -1739,6 +1739,7 @@ private struct GameScreen: View {
                                 .padding(.vertical, Theme.Space.s1)
                                 .secondaryButtonStyle()
                         }
+                        .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                     }
                 }
                 .padding(.horizontal, Theme.Space.s4)

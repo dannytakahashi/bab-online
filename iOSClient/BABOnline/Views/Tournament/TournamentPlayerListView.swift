@@ -108,6 +108,7 @@ struct TournamentPlayerListView: View {
                 Button(action: myButton.action) {
                     readyMark(player.isReady)
                 }
+                .bareButtonStyle()  // my mark looks like the others' (no bezel on the Mac)
                 .disabled(!myButton.enabled)
                 .opacity(myButton.enabled ? 1 : 0.5)
                 .accessibilityLabel(myButton.mark.label)

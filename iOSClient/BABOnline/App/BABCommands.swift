@@ -14,7 +14,7 @@ import SwiftUI
 ///   has the keys, where Cmd-Delete deletes to the line's start).
 /// - Voice: Mute / Unmute Microphone (Shift-Cmd-M; bare M at the table), Voice Panel… (no
 ///   shortcut: Cmd-` cycles the windows; hold bare `` ` `` at the table).
-/// - View: Show Stats (Shift-Cmd-S), Show / Hide Inspector (Opt-Cmd-I), Actual Table Size /
+/// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show / Hide Inspector (Opt-Cmd-I), Actual Table Size /
 ///   Larger / Smaller (Cmd-0 / Cmd-+ / Cmd-−: TableZoomCeiling); Enter Full Screen is the system's.
 /// - Help: BAB Online Help (the support page's FAQ), Rules, Start Tutorial.
 struct BABCommands: Commands {
@@ -90,6 +90,9 @@ struct BABCommands: Commands {
             Button("Show Stats") { openWindow(id: Self.statsWindowID) }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(!e.showStats)
+            Button("Show Game History") { openWindow(id: MacWindowID.gameHistory) }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(!e.showGameHistory)
             Button(e.inspectorTitle) { inspector?.toggle() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
                 .disabled(!e.inspector)

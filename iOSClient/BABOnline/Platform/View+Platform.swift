@@ -45,6 +45,12 @@ extension View {
         self
     }
 
+    /// An icon-only button beside a field (a composer's send arrow): iOS's default style adds
+    /// nothing round the image (nothing to change).
+    func borderlessOnMac() -> some View {
+        self
+    }
+
     /// A sheet whose content has no size of its own (a List, a scroll view, a form; the macOS
     /// half gives it the Mac's form size): iOS's sheet takes the presentation's size and
     /// detents (nothing to change).

@@ -289,7 +289,7 @@ final class LobbySelectionTests: XCTestCase {
         // window) up to its `.defaultSize`
         let lines = aux.components(separatedBy: "\n")
         let starts = lines.indices.filter { lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("Window(\"") }
-        XCTAssertEqual(starts.count, 2, "the Stats and Admin windows")
+        XCTAssertEqual(starts.count, 3, "the Stats, Admin and Game History windows")
         for start in starts {
             let rest = lines[start...]
             let end = rest.firstIndex { $0.contains(".defaultSize") } ?? lines.endIndex

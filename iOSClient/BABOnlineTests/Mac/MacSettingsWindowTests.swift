@@ -250,6 +250,9 @@ final class MacSettingsWindowTests: XCTestCase {
         XCTAssertTrue(src.contains("if !inSettingsWindow { safetyState.feedbackMessage = nil }"))
         XCTAssertFalse(src.contains("\n            safetyState.feedbackMessage = nil\n            asTypedRetry.clear()"),
                        "onDisappear clears the feedback only outside the Settings window")
+        // the Mac's Account pane (AccountPane+macOS) neither shows nor clears it
+        let pane = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/AccountPane+macOS.swift"), encoding: .utf8)
+        XCTAssertFalse(pane.contains("feedbackMessage"))
     }
 
     // MARK: The main room's gear (Mac PR4b)
@@ -415,7 +418,8 @@ final class MacSettingsWindowTests: XCTestCase {
         XCTAssertTrue(src.contains("#if os(iOS)\n    @State private var openAdminAfterAccount = false\n    #endif"))
         // Settings > Account passes no openAdmin, so it has no Admin row
         let settings = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/MacSettingsView+macOS.swift"), encoding: .utf8)
-        XCTAssertTrue(settings.contains("AccountSettingsView(inSettingsWindow: true)"))
+        XCTAssertTrue(settings.contains("            AccountPane()"), "the Mac's own grouped Form (AccountPane+macOS)")
+        XCTAssertFalse(settings.contains("AccountSettingsView("), "the iOS sheet is never the Settings tab")
         XCTAssertFalse(settings.contains("openAdmin"), "no Admin row in Settings")
     }
 

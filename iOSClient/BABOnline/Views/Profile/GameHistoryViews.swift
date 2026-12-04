@@ -718,10 +718,10 @@ struct FlowLayout: Layout {
     }
 }
 
-/// A row that pushes `route`. iOS: a NavigationLink, as before. macOS (PR4b, Account in the
-/// Settings window): a button that appends to the stack's path, with the link's chevron. A
-/// List's NavigationLink there stayed selected after the page's Back (`SettingsWindowBack`, a
-/// path pop) and a second click on it pushed nothing (seen in the VM).
+/// A row that pushes `route`. iOS: a NavigationLink, as before. macOS (Game History's own
+/// window, GameHistoryWindow+macOS): a button that appends to the stack's path, with the link's
+/// chevron. A List's NavigationLink stayed selected after the page's Back (a path pop) and a
+/// second click on it pushed nothing (seen in the VM, PR4b).
 struct MacPushRow<Label: View>: View {
     let route: GameHistoryRoute
     let open: (GameHistoryRoute) -> Void

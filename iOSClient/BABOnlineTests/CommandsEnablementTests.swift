@@ -147,6 +147,11 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertTrue(CommandsEnablement.of(inputs()).showStats, "the trophy never waits for the session")
         XCTAssertTrue(CommandsEnablement.of(inputs(canSend: false)).showStats)
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .signIn, signedIn: false)).showStats)
+        // Game History's window (Mac): signed in, on any screen, with or without the session
+        XCTAssertTrue(CommandsEnablement.of(inputs()).showGameHistory)
+        XCTAssertTrue(CommandsEnablement.of(inputs(canSend: false)).showGameHistory)
+        XCTAssertTrue(CommandsEnablement.of(inputs(screen: .game)).showGameHistory)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .signIn, signedIn: false)).showGameHistory)
         var e = CommandsEnablement.of(inputs(screen: .game, inspector: InspectorCommand(isOpen: false, toggle: {})))
         XCTAssertTrue(e.inspector)
         XCTAssertEqual(e.inspectorTitle, "Show Inspector")

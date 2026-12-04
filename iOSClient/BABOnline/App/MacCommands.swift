@@ -174,6 +174,7 @@ struct CommandsEnablement: Equatable {
     var voicePanel = false
     // View
     var showStats = false
+    var showGameHistory = false
     var inspector = false
     var inspectorTitle = "Show Inspector"
     var actualSize = false
@@ -218,6 +219,8 @@ struct CommandsEnablement: Equatable {
         e.muteTitle = i.muted ? "Unmute Microphone" : "Mute Microphone"
         // the leaderboard and records need no session (the trophy never waits)
         e.showStats = signedIn
+        // my own games (the Account pane's Show Game History): signed in, no session wait
+        e.showGameHistory = signedIn
         if let inspector = i.inspector {
             e.inspector = inspector.enabled
             e.inspectorTitle = inspector.isOpen ? "Hide Inspector" : "Show Inspector"

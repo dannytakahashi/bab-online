@@ -2,6 +2,7 @@
 #if DEBUG
 import AppKit
 import SpriteKit
+import SwiftUI
 
 /// DEBUG probes for agents' checks on the Mac without the cursor or the screen (plan §2.20),
 /// read through UserDefaults' argument domain like the `-ui*` fixture flags:
@@ -15,7 +16,15 @@ import SpriteKit
 ///   when a table is showing, `scene.png`, `-uiSnapshotDelay <s>` seconds after the window
 ///   appears (default 3), then quits;
 /// - `-uiMenuDump <file>` writes the main menu (titles, shortcuts, enabled) after the same delay,
-///   then quits unless a snapshot is also asked for.
+///   then quits unless a snapshot is also asked for;
+/// - `-uiOpenSettings <pane>` (account, sound, voice, table, advanced) opens Settings on that pane
+///   and `-uiOpenWindow <id>` (gameHistory, stats, admin) that window, 1.5 s after the main window
+///   appears (`MacProbeWindows`); the snapshot then also writes each other window shown, as
+///   `<name>-window.png` / `<name>-frame.png` (`settings` for the Settings window, else the
+///   window's id), and a sheet on it as `<name>-sheet.png` (`-uiAccountSheet changePassword |
+///   blockedUsers | deleteAccount` opens one on Settings > Account, `-uiHistoryOpen <gameId>[:<hand>]`
+///   a game and hand in Game History;
+///   `-uiSettingsHeight <h>` makes every Settings pane that tall, so a snapshot shows a whole pane).
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
 @MainActor
 enum MacProbes {
@@ -171,6 +180,7 @@ enum MacProbes {
             (["Mute Microphone", "Unmute Microphone"], e.mute, e.muteTitle),
             (["Voice Panel\u{2026}"], e.voicePanel, ""),
             (["Show Stats"], e.showStats, ""),
+            (["Show Game History"], e.showGameHistory, ""),
             (["Show Inspector", "Hide Inspector"], e.inspector, e.inspectorTitle),
             (["Actual Table Size"], e.actualSize, ""),
             (["Larger Table"], e.larger, ""),
@@ -224,6 +234,29 @@ enum MacProbes {
             write(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                   to: dir.appendingPathComponent("scene.png"))
         }
+        // the other windows shown (`-uiOpenSettings`, `-uiOpenWindow`) and a sheet on each
+        for other in NSApp.windows where other !== window && other.isVisible && other.sheetParent == nil
+            && other.styleMask.contains(.titled) {
+            let name = auxName(other)
+            cache(other.contentView, to: dir.appendingPathComponent("\(name)-window.png"))
+            cache(other.contentView?.superview, to: dir.appendingPathComponent("\(name)-frame.png"))
+            if let sheet = other.attachedSheet { cache(sheet.contentView?.superview, to: dir.appendingPathComponent("\(name)-sheet.png")) }
+        }
+    }
+
+    /// A window's snapshot name: `settings` for the Settings window, else its scene id.
+    private static func auxName(_ window: NSWindow) -> String {
+        let id = window.identifier?.rawValue ?? ""
+        if id.localizedCaseInsensitiveContains("settings") || window.title == "Settings" { return "settings" }
+        let name = id.filter { $0.isLetter || $0.isNumber }
+        return name.isEmpty ? "window\(window.windowNumber)" : name
+    }
+
+    /// `view`'s cached display as a PNG (Metal content left out, as above).
+    private static func cache(_ view: NSView?, to url: URL) {
+        guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        write(rep.representation(using: .png, properties: [:]), to: url)
     }
 
     /// `cached` with each SKView's scene drawn under it at the view's frame. The cached display
@@ -297,6 +330,29 @@ enum MacProbes {
     private static func write(_ data: Data?, to url: URL) {
         guard let data else { return print("[MacProbes] could not encode \(url.lastPathComponent)") }
         do { try data.write(to: url, options: .atomic) } catch { print("[MacProbes] \(url.path): \(error)") }
+    }
+}
+
+/// `-uiOpenSettings <pane>` / `-uiOpenWindow <id>` (MacProbes): on the main window, which has the
+/// openSettings / openWindow actions, 1.5 s after it appears. Nothing without either flag.
+struct MacProbeWindows: ViewModifier {
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            let defaults = UserDefaults.standard
+            let pane = defaults.string(forKey: "uiOpenSettings").flatMap(MacSettingsView.Pane.init(rawValue:))
+            let window = defaults.string(forKey: "uiOpenWindow")
+            guard pane != nil || window != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let pane {
+                    MacSettingsView.select(pane)
+                    openSettings()
+                }
+                if let window { openWindow(id: window) }
+            }
+        }
     }
 }
 #endif
