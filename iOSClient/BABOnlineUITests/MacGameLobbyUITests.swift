@@ -63,7 +63,8 @@ final class MacGameLobbyUITests: XCTestCase {
         let last = rotate.frame
         XCTAssertGreaterThan(last.minY, seats.map(\.frame.maxY).max() ?? 0, "the options under the players")
         XCTAssertGreaterThan(ready.frame.minY, last.maxY, "Ready under the content")
-        XCTAssertLessThan(ready.frame.minY - last.maxY, 90, "Ready right under the content: \(ready.frame) \(last)")
+        XCTAssertTrue(rotate.isHittable, "the last row in view, not scrolled under the buttons: \(last)")
+        XCTAssertLessThan(ready.frame.minY - last.maxY, 48, "Ready right under the content: \(ready.frame) \(last)")
         XCTAssertGreaterThan(window.frame.maxY - ready.frame.maxY, 150, "Ready far from the window's bottom: \(ready.frame) in \(window.frame)")
         XCTAssertLessThan(ready.frame.width, 300, "a regular button, not a full-width slab: \(ready.frame)")
         // Add Bot beside it, leading

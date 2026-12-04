@@ -110,7 +110,7 @@ struct MacGameLobbyForm: View {
     private var mayRelease: Bool { lobbyState.canRelease(me) }
     private var readyButton: MacLobbyRules.ReadyButton { .of(isReady: isReady, watchesOnly: watchesOnly) }
 
-    /// The form's whole height (its content and insets), measured from its scroll view: the form
+    /// The form's whole height (its content and bottom inset), measured from its scroll view: the form
     /// is never taller, so the button row sits right under the last section, and in a window too
     /// short for it the form scrolls above the row, which stays in view (a dialog's buttons).
     @State private var formHeight: CGFloat = 0
@@ -125,7 +125,9 @@ struct MacGameLobbyForm: View {
             }
             .formStyle(.grouped)
             .onScrollGeometryChange(for: CGFloat.self) { g in
-                g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom
+                // the top inset is the toolbar's, which the form scrolls under outside its own
+                // frame (counting it left a toolbar's height of empty form above the buttons)
+                g.contentSize.height + g.contentInsets.bottom
             } action: { _, height in
                 if abs(height - formHeight) > 0.5 { formHeight = height }
             }
