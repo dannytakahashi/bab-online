@@ -38,13 +38,16 @@ enum UIFixture {
     /// The Mac: a fixture launch starts with every chat inspector open (the main room's and the
     /// lobbies', `MacChatInspectorPlace.defaultsKeys`), so a test or a person in the VM that closed
     /// one never hides a chat field from every later launch. Run before any view reads its
-    /// `@AppStorage` (AppGraph). Only the app's own domain is cleared: a launch argument such as
+    /// `@AppStorage` (AppGraph), and the table inspector's Chat | Log back on Chat. Only the app's own domain is cleared: a launch argument such as
     /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`. Outside
     /// fixture mode (`active` false: a developer's own DEBUG run) nothing is touched. iOS: nothing.
     static func resetMacInspectors(_ defaults: UserDefaults = .standard, active: Bool = isActive) {
         #if os(macOS)
         guard active else { return }
         for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
+        // the table inspector's segment starts on Chat (its default), so a run that left it on Log
+        // never decides what the next launch's Cmd-L or Opt-Cmd-I shows (review 2026-12-04)
+        defaults.removeObject(forKey: GameInspector.segmentDefaultsKey)
         #endif
     }
 
@@ -533,6 +536,13 @@ enum UIFixture {
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
         #if os(macOS)
+        case SocketEvents.Client.playerBid:
+            // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
+            message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"
+        case SocketEvents.Client.playCard:
+            // the card the hand sent ("Q_clubs", Card.id)
+            let card = data["card"] as? [String: Any]
+            message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
         case SocketEvents.Client.joinLobby where name == "main-room-cards",
              SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
             // the Mac: a row's Join / Rejoin / Spectate (its button, a double click, Return, the
@@ -976,6 +986,26 @@ final class TableDebugProbe: ObservableObject {
     @Published var chrome = TableChrome()
     @Published var layoutCheck = "-"
     @Published var tableState = "-"
+    #if os(macOS)
+    /// The Mac table's keys (MacKeyboardPlayUITests): "responder=<table|nowhere|elsewhere> focus=<card
+    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>",
+    /// read every 0.2 s while a table is up (a key press re-renders nothing, so `update(scene:)` alone
+    /// would not see it; `updateKeys`, Debug/TableKeysProbe+macOS.swift).
+    @Published var tableKeys = "-"
+    weak var keysScene: GameSKScene?
+    private var keysTimer: Timer?
+
+    private func watchKeys(_ scene: GameSKScene) {
+        keysScene = scene
+        guard keysTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
+            MainActor.assumeIsolated { TableDebugProbe.shared.updateKeys() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        keysTimer = timer
+    }
+
+    #endif
     /// 1.2.2: "fans=2:5,3:5,4:4 dealer=3" (card backs per seat, "-" where the table shows
     /// no fans; the dealer's seat, "me", or "-"). Its own probe: a rotation may gain or lose the fans.
     @Published var tableExtras = "-"
@@ -1167,6 +1197,9 @@ final class TableDebugProbe: ObservableObject {
 
     /// The scene after a render or relayout: are the stable nodes inside the safe rect?
     func update(scene: GameSKScene) {
+        #if os(macOS)
+        watchKeys(scene)
+        #endif
         let L = scene.layout
         let safe = L.safeRect.insetBy(dx: -1, dy: -1)
         var bad: [String] = []
@@ -1329,6 +1362,9 @@ struct FixtureProbes: View {
             dot("table.voice", probe.tableVoice)
             dot("table.spectatorsSpeaking", probe.spectatorsSpeaking)
             dot("mainRoom.gate", probe.gate)
+            #if os(macOS)
+            dot("table.keys", probe.tableKeys)
+            #endif
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

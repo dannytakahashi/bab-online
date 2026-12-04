@@ -108,6 +108,7 @@ final class TableKeyboard {
     /// One key event: nil when the table used it (it goes no further), else the event.
     func handle(_ event: NSEvent) -> NSEvent? {
         guard owner != nil else { return event }
+        if let used = routeHandKey(event) { return used ? nil : event }
         let key = Self.key(for: event)
         guard key != .other else { return event }
         let action: TableKeys.Action
@@ -123,6 +124,51 @@ final class TableKeyboard {
         }
         perform(action)
         return action == .pass ? event : nil
+    }
+
+    // MARK: - The hand's keys from nowhere
+
+    /// The hand's keys while nothing has the keys (keyboard-only play, 2026-12-04): a fixture or
+    /// a live table opens with the window itself as the first responder (seen in the VM:
+    /// `AppKitWindow`), and the scene reads its keys (HandKeyboard) only as the first responder,
+    /// so with no click on the felt the arrows went nowhere. A hand key (`routesToHand`) whose
+    /// window's keys are free and held by no control (`leavesKeysToTable`: the window, nothing,
+    /// or a view the table's SKView sits in, e.g. SwiftUI's hosting view) makes the SKView the
+    /// first responder and goes to the scene, as a click on the felt would have done first.
+    /// nil: not routed (the event goes on as before); true: the hand used it.
+    func routeHandKey(_ event: NSEvent) -> Bool? {
+        guard event.type == .keyDown, let scene, scene.isSetUp, let view = scene.view, let window = view.window,
+              window.firstResponder !== view,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return nil }
+        let key = GameSKScene.handKey(event.keyCode)
+        guard Self.routesToHand(key, handFocused: scene.handNode.keyboard.focusedId != nil,
+                                bidHighlighted: bidPanel?.current.selected != nil),
+              Self.leavesKeysToTable(window.firstResponder, window: window, view: view),
+              context(for: event).keysFree else { return nil }
+        window.makeFirstResponder(view)
+        return scene.handleTableKey(event)
+    }
+
+    /// The hand keys routed from nowhere: the arrows, Home and End always (the first one reaches
+    /// the hand's stop); Return and Space only while a card has the focus (else Return is the
+    /// bid panel's or nobody's, and Space a focused control's). Return never while my bid panel
+    /// has a bid highlighted: that Return submits the bid (TableKeys' order), even with a card
+    /// still focused from before (review 2026-12-04: it went to the card, a refusal toast).
+    static func routesToHand(_ key: HandKeyboard.Key, handFocused: Bool, bidHighlighted: Bool = false) -> Bool {
+        switch key {
+        case .left, .right, .up, .down, .home, .end: return true
+        case .enter: return handFocused && !bidHighlighted
+        case .space: return handFocused
+        case .tab, .other: return false
+        }
+    }
+
+    /// No control has the keys: the window, nothing, or a view that holds the table's `view`
+    /// (never a control, a text field, a list, the table's own SKView or another view).
+    static func leavesKeysToTable(_ responder: NSResponder?, window: NSWindow, view: NSView) -> Bool {
+        guard let responder, responder !== window else { return true }
+        guard let holder = responder as? NSView, holder !== view, !(holder is NSControl), !(holder is NSText) else { return false }
+        return view.isDescendant(of: holder)
     }
 
     /// Where the keys are and what the table shows, for this event.

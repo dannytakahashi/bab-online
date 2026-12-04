@@ -379,6 +379,33 @@ enum Fixture {
         #endif
     }
 
+    /// The Players list (the main room's "N online") is up, polling up to `within` seconds. iOS:
+    /// the sheet titled "Players". macOS: the Players window (2026-12-04, MacAuxWindows'
+    /// `Window("Players", id: "players")`), titled "Players".
+    static func hasPlayers(_ app: XCUIApplication, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        return hasWindow(app, "players", titled: "Players", within: within)
+        #else
+        return hasSheet(app, "Players", within: within)
+        #endif
+    }
+
+    /// Opens a player's profile from a Players row. iOS: a tap (the row is a button). macOS: a
+    /// double click (the window's List selects on a single click; the double click is the
+    /// context menu's primary action, as in Finder).
+    static func openPlayerRow(_ row: XCUIElement) {
+        #if os(macOS)
+        row.doubleTap()
+        #else
+        row.tap()
+        #endif
+    }
+
+    /// Closes the Players list: iOS the sheet's Done, macOS the window's close button.
+    static func closePlayers(_ app: XCUIApplication) {
+        panelClose(app, "players.done", window: "players").tap()
+    }
+
     /// The Admin panel is up, polling up to `within` seconds. iOS: the sheet titled "Admin".
     /// macOS: the Admin window (Mac PR4, identifier `admin`, titled by its section).
     static func hasAdmin(_ app: XCUIApplication, within: TimeInterval = 0) -> Bool {
@@ -390,10 +417,11 @@ enum Fixture {
     }
 
     /// One of the Stats panel's tabs (Leaderboard / Records): iOS the sheet's segment; macOS the
-    /// Stats window's sidebar row text (`stats.sidebar.<tab>`).
+    /// Stats window toolbar's segment (`stats.tabs`).
     static func statsTab(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         #if os(macOS)
-        return app.windows["stats"].staticTexts["stats.sidebar.\(title.lowercased())"]
+        // the window toolbar's segmented control (2026-12-04; a radio group to XCUITest)
+        return app.windows["stats"].radioGroups["stats.tabs"].radioButtons[title]
         #else
         return app.segmentedPickers.segments[title]
         #endif
