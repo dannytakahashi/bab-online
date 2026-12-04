@@ -348,11 +348,22 @@ final class VoiceSettingsRoutingTests: XCTestCase {
 
     /// The words this build shows; the switch's are gone (owner 2026-11-18).
     func testTheWords() {
+        #if os(macOS)
+        // the Mac's pointer and System Settings words (iOS keeps its own below)
+        XCTAssertEqual(VoiceCopy.lobbyHint, "The first 4 to click Ready play; everyone else watches and can talk")
+        XCTAssertEqual(VoiceCopy.noMicHint, "Click to try the microphone again. Allow it for BAB Online in System Settings > Privacy & Security > Microphone first.")
+        XCTAssertEqual(VoiceCopy.panelHint, "Press and hold for the voice panel")
+        XCTAssertEqual(VoiceCopy.mutedNote, "Muted \u{2014} nothing is sent, even if your Mac shows the microphone in use.")
+        XCTAssertEqual(VoiceCopy.deniedNote, "No mic access \u{2014} you can still listen. To talk, allow the microphone for BAB Online in System Settings > Privacy & Security > Microphone.")
+        #else
         XCTAssertEqual(VoiceCopy.lobbyHint, "The first 4 to tap Ready play; everyone else watches and can talk")
-        XCTAssertEqual(VoiceCopy.micDenied, "Microphone access denied. You can still listen.")
-        XCTAssertEqual(VoiceCopy.noMic, "Listening only (no mic access)")
         XCTAssertEqual(VoiceCopy.noMicHint, "Double-tap to try the microphone again. Allow it for BAB Online in Settings first.")
         XCTAssertEqual(VoiceCopy.panelHint, "Touch and hold for the voice panel")
+        XCTAssertEqual(VoiceCopy.mutedNote, "Muted \u{2014} nothing is sent, even if your iPhone shows the mic dot.")
+        XCTAssertEqual(VoiceCopy.deniedNote, "No mic access \u{2014} you can still listen. To talk, allow the microphone for BAB Online in Settings.")
+        #endif
+        XCTAssertEqual(VoiceCopy.micDenied, "Microphone access denied. You can still listen.")
+        XCTAssertEqual(VoiceCopy.noMic, "Listening only (no mic access)")
         XCTAssertEqual(VoiceCopy.voiceFull, "Voice is full (8 people)")
     }
 

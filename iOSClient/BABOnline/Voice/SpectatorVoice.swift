@@ -42,19 +42,41 @@ enum VoiceCopy {
     static let noMic = "Listening only (no mic access)"
     /// VoiceOver's hint on those buttons: a tap tries the microphone again (iOS shows its prompt
     /// only once; after a refusal the person allows it in Settings, then the tap unmutes).
+    #if os(macOS)
+    static let noMicHint = "Click to try the microphone again. Allow it for BAB Online in System Settings > Privacy & Security > Microphone first."
+    #else
     static let noMicHint = "Double-tap to try the microphone again. Allow it for BAB Online in Settings first."
+    #endif
     /// VoiceOver's hint on the mic button: the long press opens the voice panel.
+    #if os(macOS)
+    static let panelHint = "Press and hold for the voice panel"
+    #else
     static let panelHint = "Touch and hold for the voice panel"
+    #endif
     /// The toast of a refused microphone (the web's words).
     static let micDenied = "Microphone access denied. You can still listen."
     /// The voice panel's note while muted: WebRTC's one VoIP audio unit records and plays
     /// together, so once the microphone was allowed iOS may keep its mic indicator on.
+    #if os(macOS)
+    static let mutedNote = "Muted \u{2014} nothing is sent, even if your Mac shows the microphone in use."
+    #else
     static let mutedNote = "Muted \u{2014} nothing is sent, even if your iPhone shows the mic dot."
+    #endif
     /// The voice panel's note after a refusal (iOS asks only once; Settings can allow it).
+    #if os(macOS)
+    static let deniedNote = "No mic access \u{2014} you can still listen. To talk, allow the microphone for BAB Online in System Settings > Privacy & Security > Microphone."
+    #else
     static let deniedNote = "No mic access \u{2014} you can still listen. To talk, allow the microphone for BAB Online in Settings."
-    static let lobbyHint = "The first 4 to tap Ready play; everyone else watches and can talk"
-    /// A lobby whose table seats `seats` (3 for Get Your Bid).
-    static func lobbyHint(seats: Int) -> String { "The first \(seats) to tap Ready play; everyone else watches and can talk" }
+    #endif
+    static let lobbyHint = VoiceCopy.lobbyHint(seats: 4)
+    /// A lobby whose table seats `seats` (3 for Get Your Bid); click on the Mac, tap on iOS.
+    static func lobbyHint(seats: Int) -> String {
+        #if os(macOS)
+        "The first \(seats) to click Ready play; everyone else watches and can talk"
+        #else
+        "The first \(seats) to tap Ready play; everyone else watches and can talk"
+        #endif
+    }
     static let tableFull = "Table full \u{2014} you'll watch"
 }
 

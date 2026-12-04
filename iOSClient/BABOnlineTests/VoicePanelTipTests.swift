@@ -62,8 +62,13 @@ final class VoicePanelTipTests: XCTestCase {
     }
 
     func testTheTextNamesTheGlyphOnTheButton() {
+        #if os(macOS)
+        XCTAssertEqual(VoicePanelTipRule.text(listenOnly: false), "Tip: press and hold the mic for the voice panel")
+        XCTAssertEqual(VoicePanelTipRule.text(listenOnly: true), "Tip: press and hold the headphones for the voice panel")
+        #else
         XCTAssertEqual(VoicePanelTipRule.text(listenOnly: false), "Tip: touch and hold the mic for the voice panel")
         XCTAssertEqual(VoicePanelTipRule.text(listenOnly: true), "Tip: touch and hold the headphones for the voice panel")
+        #endif
     }
 
     // MARK: - The coordinator

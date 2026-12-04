@@ -10,6 +10,13 @@ import CoreGraphics
 /// handler.
 @MainActor
 final class CutForABuckTests: XCTestCase {
+    /// The deck's prompt: click on the Mac, tap on iOS.
+    #if os(macOS)
+    static let drawWords = "Click the deck to draw"
+    #else
+    static let drawWords = "Tap the deck to draw"
+    #endif
+
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     static func fixtureEvents() throws -> [[String: Any]] {
@@ -259,7 +266,7 @@ final class CutForABuckTests: XCTestCase {
         var s = CutState.reduce(nil, .start, ["candidates": names, "startsInMs": 12000, "deckCount": 54], now: now)
         XCTAssertEqual(CutCopy.status(s, me: "ivy", spectator: false, now: now).main, "Cut for a buck starts in 12")
         s = CutState.reduce(s, .round, ["round": 1, "participants": names, "alive": names, "deckCount": 54, "closesInMs": 7000], now: now)
-        XCTAssertEqual(CutCopy.status(s, me: "ivy", spectator: false, now: now), .init(main: "Tap the deck to draw", sub: "Auto-draw in 7"))
+        XCTAssertEqual(CutCopy.status(s, me: "ivy", spectator: false, now: now), .init(main: Self.drawWords, sub: "Auto-draw in 7"))
         XCTAssertEqual(CutCopy.status(s, me: "lou", spectator: true, now: now).main, "Watching cut for a buck")
         s = CutState.reduce(s, .drew, ["round": 1, "username": "ivy", "slot": 3, "auto": true])
         XCTAssertEqual(CutCopy.status(s, me: "ivy", spectator: false, now: now), .init(main: "Waiting for kim and bo", sub: CutCopy.drewForYou))

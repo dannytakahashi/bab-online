@@ -167,7 +167,7 @@ final class LiveCutForABuckTests: XCTestCase {
         while Date() < end && !winner.exists && !final.exists {
             let st = status.exists ? status.label : ""
             let round = any(app, "cut.round").exists ? any(app, "cut.round").label : ""
-            if st == "Tap the deck to draw", !tapped.contains(round), any(app, "cut.deck").exists {
+            if st == (Fixture.isMac ? "Click the deck to draw" : "Tap the deck to draw"), !tapped.contains(round), any(app, "cut.deck").exists {
                 any(app, "cut.deck").tap()
                 tapped.insert(round)
                 print("[live] drew in \(round)")

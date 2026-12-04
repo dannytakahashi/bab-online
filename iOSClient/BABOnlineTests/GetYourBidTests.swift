@@ -494,7 +494,11 @@ final class GetYourBidTests: XCTestCase {
         XCTAssertTrue(lobby.tableFull)
         XCTAssertTrue(lobby.tableFullWithout("kim"))
         XCTAssertEqual(LobbySeatStatus.of(lobby.players[3], in: lobby.players, seats: lobby.seats), .willWatch)
+        #if os(macOS)
+        XCTAssertEqual(VoiceCopy.lobbyHint(seats: 3), "The first 3 to click Ready play; everyone else watches and can talk")
+        #else
         XCTAssertEqual(VoiceCopy.lobbyHint(seats: 3), "The first 3 to tap Ready play; everyone else watches and can talk")
+        #endif
         // a base-game lobby next: the mode goes
         lobby.applyLobby(["lobbyId": "l2", "lobbyName": "Four", "players": []], isBlocked: { _ in false })
         XCTAssertEqual(lobby.mode, .classic)

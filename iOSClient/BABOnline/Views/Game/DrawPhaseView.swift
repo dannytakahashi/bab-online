@@ -11,6 +11,13 @@ import SwiftUI
 /// flips after i * 0.3 + 0.1 s for 0.4 s, the teams fade in 0.8 s after
 /// teamsAnnounced (0.5 s) and the overlay fades out at 3.8 s.
 struct DrawPhaseView: View {
+    /// The deck's prompt: click on the Mac, tap on iOS.
+    #if os(macOS)
+    static let drawPrompt = "Click to Draw"
+    #else
+    static let drawPrompt = "Tap to Draw"
+    #endif
+
     @EnvironmentObject var gameState: GameState
     @State private var tapped = false
     @State private var flippedSlots: Set<Int> = []
@@ -164,7 +171,7 @@ struct DrawPhaseView: View {
             .accessibilityLabel("Draw a card")
             .drawProbe("deck")
 
-            Text("Tap to Draw")
+            Text(DrawPhaseView.drawPrompt)
                 .themeFont(Theme.TypeScale.lg, weight: Theme.Weight.semibold, relativeTo: .title3)
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
