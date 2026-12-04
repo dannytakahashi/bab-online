@@ -136,7 +136,10 @@ private struct TournamentLobbyScreen: View {
         }
         // the Mac: the tournament chat in the window's inspector, outside the tap that resigns
         // the field (iOS: nothing; the chat is in the layouts above)
-        .macChatInspector(.tournament) { TournamentChatView(inspectorHeader: true) }
+        .macChatInspector(.tournament, room: tournamentState.tournamentId, messages: tournamentState.messages,
+                          me: authState.username) {
+            TournamentChatView(inspectorHeader: true)
+        }
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
             if bar.usesVerticalBar {
