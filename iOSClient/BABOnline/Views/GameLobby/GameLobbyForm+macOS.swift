@@ -73,9 +73,9 @@ enum MacLobbyRules {
     static let playersHeader = "Players"
     static let optionsHeader = "Options"
     static let emptySeat = "Waiting for player..."
-    /// The button row's side inset: the grouped form's section inset plus its rows' (measured in
-    /// the VM at 1180 x 820: Add Bot's leading edge on the "Players" header's, Ready's trailing
-    /// edge on the rows' trailing marks).
+    /// The button row's side inset from the form's column: inside the sections' cards, as a
+    /// dialog's buttons sit inside its content (measured in the VM at 1180 x 820: the cards start
+    /// 28 pt in, their text 38 pt in less the bordered button's own padding).
     static let buttonRowInset: CGFloat = 38
 
     /// How many empty seats the list shows: the table's seats while fewer are in, never over a
