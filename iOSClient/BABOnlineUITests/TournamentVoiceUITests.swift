@@ -45,7 +45,9 @@ final class TournamentVoiceUITests: XCTestCase {
                 XCTAssertEqual(mic.shownText, "Unmute microphone", "muted at the start")
                 let window = Fixture.isMac ? Fixture.mainWindow(app).frame : app.windows.firstMatch.frame
                 XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(mic.frame), "\(fixture) \(tag): \(mic.frame) in \(window)")
-                XCTAssertTrue(mic.isHittable, "\(fixture) \(tag)")
+                // a Mac toolbar pop-up reports isHittable false although a click on it works
+                // (testATapUnmutesAndALongPressOnlyOpensThePanel clicks it); there the toolbar check below
+                if !Fixture.isMac { XCTAssertTrue(mic.isHittable, "\(fixture) \(tag)") }
                 if Fixture.isMac {
                     // the Mac's native lobby (2026-12-04 review): the name once, as the window's
                     // title; the mic, Leave and End in the window's toolbar, apart
