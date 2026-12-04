@@ -12,7 +12,7 @@ final class MacChatInspectorPlaceTests: XCTestCase {
         XCTAssertEqual(MacChatInspectorPlace.lobby.defaultsKey, "macLobbyInspectorClosed")
         XCTAssertEqual(MacChatInspectorPlace.tournament.defaultsKey, "macLobbyInspectorClosed")
         XCTAssertEqual(Set(MacChatInspectorPlace.defaultsKeys), ["macMainRoomInspectorClosed", "macLobbyInspectorClosed"])
-        XCTAssertFalse(MacChatInspectorPlace.defaultsKeys.contains("macInspectorClosed"), "the table's Chat | Log keeps its own")
+        XCTAssertFalse(MacChatInspectorPlace.defaultsKeys.contains("macInspectorClosed"), "the table's game log keeps its own")
     }
 
     // MARK: - The hidden chat's unread lines (MacChatUnread)
@@ -185,7 +185,7 @@ final class MacChatInspectorPlaceTests: XCTestCase {
         UIFixture.resetMacInspectors(defaults, active: true)
         XCTAssertNil(defaults.object(forKey: "macLobbyInspectorClosed"))
         XCTAssertNil(defaults.object(forKey: "macMainRoomInspectorClosed"))
-        XCTAssertTrue(defaults.bool(forKey: "macInspectorClosed"), "never the table's Chat | Log")
+        XCTAssertTrue(defaults.bool(forKey: "macInspectorClosed"), "never the table's game log")
         // (a launch argument such as `-macLobbyInspectorClosed YES` lives in the argument domain,
         // which removeObject never touches: LobbyControlsTests.testLobbyChatRemembersClosed)
     }

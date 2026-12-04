@@ -131,6 +131,7 @@ enum UIFixture {
         if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
         // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
         seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
+        if appState.screen == .game { seedTableChatWhileClosed(store) }
         #endif
     }
 

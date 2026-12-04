@@ -118,7 +118,7 @@ private struct GameScreen: View {
     /// Inner landscape: the Log button hides / shows the docked panel.
     @State private var logCollapsed = false
     #if os(macOS)
-    /// The Mac inspector (Chat | Log, MacInspectorState): the player's choices, remembered
+    /// The Mac inspector (the game log, MacInspectorState): the player's choices, remembered
     /// across games, and the window's content below the toolbar, as last measured.
     @AppStorage("macInspectorClosed") private var inspectorClosed = false
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
@@ -352,7 +352,7 @@ private struct GameScreen: View {
                             .background(Theme.surface.ignoresSafeArea(edges: .vertical))
                     }
                     #if os(macOS)
-                    // the Mac's Chat | Log inspector, on the right as the docked log (the pane
+                    // the Mac's game log inspector (one stream, as the docked log), on the right (the pane
                     // shrinks with it; MacInspectorState collapses it where the pane would drop
                     // under 900 x 600)
                     if inspectorOpen {
@@ -486,7 +486,7 @@ private struct GameScreen: View {
     }
 
     #if os(macOS)
-    // MARK: - The Mac inspector (Chat | Log)
+    // MARK: - The Mac inspector (the game log)
 
     /// The window's width (the toolbar's): the content below the toolbar, the inspector included.
     private var macWindowWidth: CGFloat { windowContent.width > 0 ? windowContent.width : MacWindow.standardSize.width }
@@ -508,7 +508,7 @@ private struct GameScreen: View {
         var state = inspectorState
         state.toggle(in: windowContent)
         inspectorState = state
-        // no chatRead here: GameLogPanel marks chat read when it shows the Chat segment, never on Log
+        // no chatRead here: the inspector's GameLogPanel (.docked) marks chat read when it appears
     }
     #endif
 
@@ -985,7 +985,12 @@ private struct GameScreen: View {
     /// the item keeps its identity (a rebuild would drop VoiceOver focus on every
     /// chat line) and the count is spoken as the button's value instead.
     private var logBarButton: some View {
+        #if os(macOS)
+        // the inspector reads chat while it shows: only a hidden one counts (MacInspectorState.badge)
+        let unread = MacInspectorState.badge(unread: gameState.unreadChatCount, open: logIsOpen)
+        #else
         let unread = logIsOpen ? 0 : gameState.unreadChatCount
+        #endif
         return Button(action: toggleLog) {
             Label("Game log", systemImage: logSymbol)
         }
