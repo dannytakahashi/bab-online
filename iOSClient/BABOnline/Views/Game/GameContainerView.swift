@@ -122,6 +122,9 @@ private struct GameScreen: View {
     /// across games, and the window's content below the toolbar, as last measured.
     @AppStorage("macInspectorClosed") private var inspectorClosed = false
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
+    /// The inspector's segment (GameInspector's own `macInspectorSegment`): Game > Show Game Log
+    /// picks Log (MacGameLogCommand).
+    @AppStorage("macInspectorSegment") private var inspectorSegment: GameInspector.Segment = .chat
     @State private var windowContent: CGSize = .zero
     /// The player's table size (View > Larger / Smaller / Actual Table Size, TableZoomCeiling).
     @ObservedObject private var tableSize = TableZoomCeilingStore.shared
@@ -509,6 +512,17 @@ private struct GameScreen: View {
         state.toggle(in: windowContent)
         inspectorState = state
         // no chatRead here: GameLogPanel marks chat read when it shows the Chat segment, never on Log
+    }
+
+    /// Game > Show / Hide Game Log (Cmd-L): the Log segment, or the inspector away once it shows.
+    private func menuGameLog() {
+        switch MacGameLogCommand.step(inspectorOpen: inspectorOpen, segment: inspectorSegment) {
+        case .hideInspector:
+            toggleInspector()
+        case .showLog(let open):
+            inspectorSegment = .log
+            if open { toggleInspector() }
+        }
     }
     #endif
 
@@ -1171,7 +1185,14 @@ private struct GameScreen: View {
 
     /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
     private var tableCommands: TableCommands {
-        TableCommands(gameState: gameState, inGame: inGame, logOpen: logIsOpen,
+        #if os(macOS)
+        let logOpen = MacGameLogCommand.isShown(inspectorOpen: inspectorOpen, segment: inspectorSegment)
+        let toggleLog = menuGameLog
+        #else
+        let logOpen = logIsOpen
+        let toggleLog = self.toggleLog
+        #endif
+        return TableCommands(gameState: gameState, inGame: inGame, logOpen: logOpen,
                       zoom: scene.isSetUp ? scene.layout.zoom : nil,
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },

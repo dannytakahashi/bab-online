@@ -8,7 +8,8 @@ import AppKit
 ///
 /// Each presentation is its own NSAlert, and its completion answers for that alert only, so a
 /// closed or reopened alert never answers (the iOS half's `alert === current` guard). The
-/// confirm button is destructive and is never the Return key; the keep button is Escape.
+/// confirm button is destructive and is never the Return key (Cmd-D is its key); the keep
+/// button is Escape.
 @MainActor
 final class LeaveAlertPresenter {
     /// `confirm`: the destructive button; `keep`: the cancel button.
@@ -32,6 +33,8 @@ final class LeaveAlertPresenter {
     }
 
     nonisolated static let title = "Exit game?"
+    /// The destructive button's key with Command (Cmd-D).
+    nonisolated static let confirmKey = "d"
 
     /// The open alert (nil: none, or closing).
     private var alert: NSAlert?
@@ -79,7 +82,11 @@ final class LeaveAlertPresenter {
         let confirm = a.addButton(withTitle: words.confirm)
         let keep = a.addButton(withTitle: words.keep)
         confirm.hasDestructiveAction = true
-        confirm.keyEquivalent = ""          // a destructive choice is never the Return key
+        // a destructive choice is never the Return key, but the keyboard reaches it: Cmd-D, the
+        // Mac's key for the alert's destructive non-default button (Don't Save's), so a player
+        // with no mouse and Full Keyboard Access off can leave (keyboard-only play, 2026-12-04)
+        confirm.keyEquivalent = Self.confirmKey
+        confirm.keyEquivalentModifierMask = .command
         keep.keyEquivalent = "\u{1b}"       // Escape keeps
         if let id = words.confirmIdentifier { confirm.setAccessibilityIdentifier(id) }
         if let id = words.keepIdentifier { keep.setAccessibilityIdentifier(id) }

@@ -51,7 +51,8 @@ final class LeaveAlertPresenterMacTests: XCTestCase {
         XCTAssertEqual(alert.informativeText, "A bot takes your seat.")
         XCTAssertEqual(alert.buttons.map(\.title), ["Exit Game", "Cancel"])
         XCTAssertTrue(alert.buttons[0].hasDestructiveAction)
-        XCTAssertEqual(alert.buttons[0].keyEquivalent, "", "the destructive choice is never Return")
+        XCTAssertEqual(alert.buttons[0].keyEquivalent, "d", "the destructive choice is never Return: Cmd-D")
+        XCTAssertEqual(alert.buttons[0].keyEquivalentModifierMask, .command)
         XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}", "Escape keeps")
         XCTAssertIdentical(alert.window.sheetParent, window.window)
         XCTAssertFalse(p.present(message: "again") { answers.append($0) }, "one at a time")
@@ -124,6 +125,29 @@ final class LeaveAlertPresenterMacTests: XCTestCase {
         settle()
         XCTAssertNil(alert.window.sheetParent)
         XCTAssertEqual(answers, [])
+        XCTAssertFalse(p.isUp)
+    }
+
+    /// Keyboard-only play (2026-12-04): Return never exits; Cmd-D (the destructive button's key)
+    /// answers `.confirm` through the button itself, as a click does.
+    func testCmdDExitsAndReturnDoesNot() throws {
+        let p = presenter()
+        var answers: [LeaveAlertPresenter.Answer] = []
+        XCTAssertTrue(p.present(message: "A bot takes your seat.") { answers.append($0) })
+        settle()
+        let sheet = try XCTUnwrap(p.openAlert?.window)
+        func key(_ chars: String, code: UInt16, _ mods: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0,
+                                           windowNumber: sheet.windowNumber, context: nil, characters: chars,
+                                           charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
+        }
+        XCTAssertFalse(sheet.performKeyEquivalent(with: try key("\r", code: 36, [])), "Return is no one's")
+        XCTAssertFalse(sheet.performKeyEquivalent(with: try key("d", code: 2, [])), "a bare D is not the key")
+        settle()
+        XCTAssertTrue(p.isUp)
+        XCTAssertTrue(sheet.performKeyEquivalent(with: try key("d", code: 2, .command)), "Cmd-D is the Exit button's")
+        settle()
+        XCTAssertEqual(answers, [.confirm])
         XCTAssertFalse(p.isUp)
     }
 

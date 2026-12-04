@@ -69,6 +69,31 @@ struct MacInspectorState: Equatable {
     }
 }
 
+/// Game > Show / Hide Game Log (Cmd-L) on the Mac: the game log shows only with the inspector
+/// open on its Log segment (keyboard-only play, 2026-12-04: the item opened the inspector on
+/// whatever segment was last picked, Chat by default, so "Show Game Log" showed the chat and then
+/// read "Hide Game Log"). The toolbar's Log / Chat toggle and Opt-Cmd-I keep the inspector's
+/// own toggle (its remembered segment).
+enum MacGameLogCommand {
+    /// The game log is on screen.
+    static func isShown(inspectorOpen: Bool, segment: GameInspector.Segment) -> Bool {
+        inspectorOpen && segment == .log
+    }
+
+    /// What the item does.
+    enum Step: Equatable {
+        /// The log shows: hide the inspector.
+        case hideInspector
+        /// Show the Log segment, opening the inspector first when it is closed.
+        case showLog(openInspector: Bool)
+    }
+
+    static func step(inspectorOpen: Bool, segment: GameInspector.Segment) -> Step {
+        if isShown(inspectorOpen: inspectorOpen, segment: segment) { return .hideInspector }
+        return .showLog(openInspector: !inspectorOpen)
+    }
+}
+
 /// The Mac table's inspector (plan §3.3): segmented Chat | Log over the game log's data (the
 /// iOS drawer's and the Duo's docked panel's `GameLogPanel`): Chat is the players' and
 /// spectators' lines with the chat field and its slash commands, Log the game's own rows (bids,
