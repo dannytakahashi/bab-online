@@ -239,7 +239,24 @@ struct MacAuthTextField: NSViewRepresentable {
         /// window became key, left the cursor out of Password for good).
         func takeFocusIfWanted() {
             guard parent.focused, let field, let window = field.window, field.currentEditor() == nil else { return }
+            movingFocus = true
+            defer { movingFocus = false }
             window.makeFirstResponder(field)
+        }
+
+        /// `takeFocusIfWanted` is moving the cursor (its first-responder change is reported).
+        private var movingFocus = false
+
+        /// A first-responder change the person made: a click or a key (Tab, Shift-Tab). Others
+        /// (AppKit's own pick of the window's first key view when it becomes key, or one made in
+        /// code elsewhere) are not reported to the screen's focus, so they never overrule the
+        /// field the screen chose (review of the VM fix, 2026-12-04: AppKit's pick of Username,
+        /// reported after the sign-in's focus = .password, left the cursor in Username).
+        nonisolated static func isPersonsEvent(_ type: NSEvent.EventType?) -> Bool {
+            switch type {
+            case .leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown: true
+            default: false
+            }
         }
 
         /// The window that `takeFocusIfWanted` follows: its becoming key re-applies the focus.
@@ -252,17 +269,33 @@ struct MacAuthTextField: NSViewRepresentable {
                 keyObserver = nil
                 keyWindow = field.window
                 if let window = field.window {
+                    // no queue: run inside the post (AppKit posts it on the main thread), while
+                    // the event that made the window key is still `NSApp.currentEvent`
                     keyObserver = NotificationCenter.default.addObserver(
-                        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+                        forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil
                     ) { [weak self] _ in
-                        // after AppKit's own first-responder pick for the window
                         MainActor.assumeIsolated {
-                            DispatchQueue.main.async { self?.takeFocusIfWanted() }
+                            self?.windowBecameKey(during: NSApp.currentEvent?.type)
                         }
                     }
                 }
             }
             DispatchQueue.main.async { [weak self] in self?.takeFocusIfWanted() }
+        }
+
+        /// The field's window became key during an event of `type`. A click that made it key
+        /// also picks the field it lands on: the cursor is never pulled back from it (review,
+        /// 2026-12-04: a click on Username after another window was key went back to Password).
+        /// Otherwise the screen's focus is applied again after AppKit's own first-responder pick.
+        func windowBecameKey(during type: NSEvent.EventType?) {
+            guard !Self.isPersonsEvent(type) else { return }
+            DispatchQueue.main.async { [weak self] in self?.takeFocusIfWanted() }
+        }
+
+        /// Whether a first-responder change during an event of `type` goes to the screen's focus:
+        /// the person's own (`isPersonsEvent`) and `takeFocusIfWanted`'s.
+        func reportsFocus(during type: NSEvent.EventType?) -> Bool {
+            movingFocus || Self.isPersonsEvent(type)
         }
 
         func stopFollowingWindow() {
@@ -286,9 +319,12 @@ struct MacAuthTextField: NSViewRepresentable {
         func fieldBecameFirstResponder(_ field: NSTextField) {
             watchEditor(of: field)
             suppressCorrections(in: field)
+            // Only the person's own moves (a click, Tab) and this field's `takeFocusIfWanted`
+            // change the screen's focus (`isPersonsEvent`). Read now: the event is current only
+            // inside AppKit's responder change.
+            guard reportsFocus(during: NSApp.currentEvent?.type) else { return }
             // not inside AppKit's responder change: SwiftUI state is set after it, and only if
-            // this field still has the cursor then (a pick AppKit took back in the same turn,
-            // e.g. the first key view before `takeFocusIfWanted`, must not move the screen's focus)
+            // this field still has the cursor then
             DispatchQueue.main.async { [weak self, weak field] in
                 guard let self, let field, field.currentEditor() != nil else { return }
                 self.parent.onFocus()
