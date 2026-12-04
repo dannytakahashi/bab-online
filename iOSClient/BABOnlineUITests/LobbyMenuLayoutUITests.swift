@@ -857,6 +857,13 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             // leading, then trailing, each in order
             let x = controls.map { $0.0.frame.midX }
             XCTAssertEqual(x, x.sorted(), "left to right: \(controls.map(\.1)) at \(x)")
+            // New Game and the trophy on the window's left half, the rest on its right (without the
+            // title's gap the trailing group slid left beside New Game)
+            let mid = Fixture.mainWindow(app).frame.midX
+            for (e, name) in controls {
+                let leading = e == newGame || e == cup
+                XCTAssertEqual(e.frame.midX < mid, leading, "\(name) on the \(leading ? "left" : "right") half: \(e.frame) vs \(mid)")
+            }
             XCTAssertGreaterThan(newGame.frame.width, 80, "New Game shows its word: \(newGame.frame)")
             XCTAssertEqual(cup.shownText, "Leaderboard", "the trophy shows its word")
             XCTAssertEqual(online.shownText, "7 online")

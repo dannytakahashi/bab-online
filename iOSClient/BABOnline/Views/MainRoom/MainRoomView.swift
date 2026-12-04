@@ -171,6 +171,9 @@ private struct MainRoomScreen: View {
                     macToolbarControl(item)
                 }
             }
+            // the flexible gap the window's title used to be: with the title gone from the main
+            // room's toolbar (MacWindowSubtitle.showsTitle) the trailing group sat beside New Game
+            ToolbarSpacer(.flexible, placement: .primaryAction)
             ToolbarItemGroup(placement: .primaryAction) {
                 // the words only (a toolbar draws a Label's icon alone, which would hide the
                 // number); a Label, so the item has a name in the overflow menu

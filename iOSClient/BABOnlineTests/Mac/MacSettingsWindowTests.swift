@@ -338,7 +338,7 @@ final class MacSettingsWindowTests: XCTestCase {
             return window.toolbar?.items ?? []
         }
         func labels() -> [String] {
-            items().map { $0.itemIdentifier == .space ? "space" : $0.label }
+            items().map { $0.itemIdentifier == .space ? "space" : $0.itemIdentifier == .flexibleSpace ? "flexible" : $0.label }
         }
         let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
         func draw(_ name: String) throws {
@@ -355,16 +355,17 @@ final class MacSettingsWindowTests: XCTestCase {
         defer { UserDefaults.standard.set(wasClosed, forKey: closedKey) }
         UserDefaults.standard.set(false, forKey: closedKey)
 
-        XCTAssertEqual(labels(), ["New Game", "Leaderboard", "7 online", "Account settings", "space", "Hide Chat"])
-        XCTAssertEqual(items().map(\.isNavigational), [true, true, false, false, false, false],
+        // the flexible gap holds the trailing group right once the window's title is gone (MacAppCommands)
+        XCTAssertEqual(labels(), ["New Game", "Leaderboard", "flexible", "7 online", "Account settings", "space", "Hide Chat"])
+        XCTAssertEqual(items().map(\.isNavigational), [true, true, false, false, false, false, false],
                        "New Game and the trophy lead (the navigation placement)")
         try draw("toolbar")
         graph.authState.isAdmin = true
-        XCTAssertEqual(labels(), ["New Game", "Leaderboard", "7 online", "Admin", "Account settings", "space", "Hide Chat"],
+        XCTAssertEqual(labels(), ["New Game", "Leaderboard", "flexible", "7 online", "Admin", "Account settings", "space", "Hide Chat"],
                        "an admin's shield before the gear")
         try draw("toolbar-admin")
         graph.mainRoomState.onlineCount = 12
-        XCTAssertEqual(labels()[2], "12 online", "the count follows the room")
+        XCTAssertEqual(labels()[3], "12 online", "the count follows the room")
         UserDefaults.standard.set(true, forKey: closedKey)
         XCTAssertEqual(labels().last, "Show Chat")
         graph.appState.screen = .gameLobby
