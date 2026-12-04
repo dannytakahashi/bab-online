@@ -1,0 +1,245 @@
+#if os(macOS)
+import SwiftUI
+
+/// Players on the Mac (owner 2026-12-04, the iOS card list "doesn't seem native style?"): a
+/// native Table with the web's columns, each header sorting as the iOS Sort menu does
+/// (`AdminPlayerComparator` onto `AdminState.playerSort`, so `shownPlayers` keeps every rule),
+/// the system's alternating rows and selection. A row's actions are its context menu (the iOS
+/// More menu's words and order, `AdminPlayerMenu`), and a double click does the one harmless
+/// thing (a live account's profile; a merged or renamed name's account). Every confirmation,
+/// sheet and guard is the iOS view's. The filter is the window toolbar's search field and the
+/// count the window's subtitle (AdminWindow+macOS); the cap note is a bar under the table.
+struct AdminPlayersTable: View {
+    @ObservedObject var admin: AdminState
+    @Environment(\.viewPlayerProfile) private var viewProfile
+
+    @State private var selection: AdminPlayer.ID?
+    @State private var confirm: AdminPendingConfirm?
+    @State private var typed: TypedPrompt?
+    @State private var renaming: AdminPlayer?
+
+    /// A typed confirmation for one row.
+    private struct TypedPrompt: Identifiable {
+        let player: AdminPlayer
+        let spec: AdminTypedConfirm
+        var id: String { player.username }
+    }
+
+    private var sortOrder: Binding<[AdminPlayerComparator]> {
+        Binding(get: { AdminTableSort.comparators(for: admin.playerSort) },
+                set: { admin.playerSort = AdminTableSort.sort(from: $0, keeping: admin.playerSort) })
+    }
+
+    var body: some View {
+        Table(admin.shownPlayers, selection: $selection, sortOrder: sortOrder) {
+            TableColumn("Player", sortUsing: AdminPlayerComparator(.username)) { p in
+                nameCell(p)
+            }
+            .width(min: 120, ideal: 170)
+            TableColumn("Created", sortUsing: AdminPlayerComparator(.createdAt)) { p in
+                cell(p, AdminDates.day(p.createdAt))
+            }
+            .width(min: 70, ideal: 90)
+            TableColumn("Last Seen", sortUsing: AdminPlayerComparator(.lastSeenAt)) { p in
+                cell(p, AdminCopy.lastSeen(p), id: "lastSeen")
+            }
+            .width(min: 90, ideal: 165)
+            TableColumn("Games", sortUsing: AdminPlayerComparator(.gamesPlayed)) { p in
+                number(p, p.gamesPlayed, id: "games")
+            }
+            .width(min: 44, ideal: 56)
+            TableColumn("Bot Games", sortUsing: AdminPlayerComparator(.botGamesPlayed)) { p in
+                number(p, p.botGamesPlayed, id: "botGames")
+            }
+            .width(min: 72, ideal: 80)
+            TableColumn("Admin", sortUsing: AdminPlayerComparator(.isAdmin)) { p in
+                if p.isAdmin {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("admin")
+                        .accessibilityIdentifier("admin.player.\(p.username).admin")
+                }
+            }
+            .width(min: 40, ideal: 48)
+            TableColumn("Merged", sortUsing: AdminPlayerComparator(.mergedInto)) { p in
+                cell(p, note(p), id: "note")
+            }
+            .width(min: 100, ideal: 200)
+        }
+        .contextMenu(forSelectionType: AdminPlayer.ID.self) { ids in
+            if let p = player(ids) { menu(p) }
+        } primaryAction: { ids in
+            if let p = player(ids), let action = AdminPlayerMenu.primary(for: p),
+               AdminPlayerMenu.enabled(makingLink: admin.makingLink) {
+                perform(action, p)
+            }
+        }
+        .overlay { emptyState }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let roster = admin.roster, let cap = AdminCopy.capNote(roster) {
+                VStack(spacing: 0) {
+                    Divider()
+                    Label(cap, systemImage: "info.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(cap)
+                        .accessibilityIdentifier("admin.players.cap")
+                }
+                .background(.bar)
+            }
+        }
+        #if DEBUG
+        // the subtitle's words for the UI tests (a window's subtitle has no identifier)
+        .overlay(alignment: .topLeading) {
+            if UIFixture.isActive, let words = AdminWindowCopy.players(shown: admin.shownPlayers.count, roster: admin.roster,
+                                                                       query: admin.playerFilter) {
+                Text(words)
+                    .font(.system(size: 1))
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(words)
+                    .accessibilityIdentifier("admin.players.count")
+            }
+        }
+        // `-uiAdminConfirm <name>`: the snapshot probe's question (MacProbes)
+        .onReceive(NotificationCenter.default.publisher(for: MacAdminProbe.asked)) { _ in
+            guard let name = MacAdminProbe.confirmName,
+                  let p = admin.roster?.players.first(where: { $0.username == name }) else { return }
+            MacAdminProbe.confirmName = nil
+            perform(.signOutEverywhere, p)
+        }
+        #endif
+        .adminConfirm($confirm)
+        .sheet(item: $typed) { prompt in
+            AdminTypedConfirmSheet(spec: prompt.spec) { await admin.submitDelete(prompt.player, typed: $0) }
+        }
+        .sheet(item: $renaming, onDismiss: { Task { await admin.renameSheetClosed() } }) { player in
+            AdminRenameSheet(oldName: player.username) { newName, again in
+                await admin.submitRename(player, newName: newName, confirm: again)
+            }
+        }
+    }
+
+    // MARK: Cells
+
+    /// The name, with "(you)" for my own account and a green dot for an online one.
+    private func nameCell(_ p: AdminPlayer) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(p.online ? Color.green : Color.clear)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(!p.online)
+                .accessibilityLabel("online")
+                .accessibilityIdentifier(p.online ? "admin.player.\(p.username).online" : "")
+            Text(p.username + (admin.isSelf(p.username) ? " (you)" : ""))
+                .fontWeight(p.isTombstone ? .regular : .medium)
+                .foregroundStyle(p.isTombstone ? .secondary : .primary)
+                .lineLimit(1)
+                .accessibilityIdentifier("admin.player.\(p.username)")
+        }
+    }
+
+    private func cell(_ p: AdminPlayer, _ text: String, id: String? = nil) -> some View {
+        Text(text)
+            .foregroundStyle(p.isTombstone ? .secondary : .primary)
+            .lineLimit(1)
+            .help(text)
+            .accessibilityIdentifier(id.map { "admin.player.\(p.username).\($0)" } ?? "")
+    }
+
+    /// Games and bot games: a tombstone has none of its own ("—").
+    private func number(_ p: AdminPlayer, _ n: Int, id: String) -> some View {
+        Text(p.isTombstone ? "—" : "\(n)")
+            .monospacedDigit()
+            .foregroundStyle(p.isTombstone ? .secondary : .primary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityIdentifier("admin.player.\(p.username).\(id)")
+    }
+
+    /// The Merged column: what a tombstone is, or a live account's unfinished rename.
+    private func note(_ p: AdminPlayer) -> String {
+        if let note = AdminCopy.tombstoneNote(p) { return note }
+        if let from = p.renameUnfinished { return "rename unfinished (from \(from))" }
+        return ""
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if admin.roster == nil {
+            if admin.inFlight > 0 {
+                ProgressView()
+            } else {
+                ContentUnavailableView {
+                    Label("No List Yet", systemImage: "person.2")
+                } description: {
+                    Text(AdminCopy.noListYet)
+                }
+            }
+        } else if admin.shownPlayers.isEmpty {
+            let query = admin.playerFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+            ContentUnavailableView {
+                Label(query.isEmpty ? "No Accounts" : "No Matches", systemImage: query.isEmpty ? "person.2" : "magnifyingglass")
+            } description: {
+                Text(AdminCopy.emptyPlayers(query: admin.playerFilter))
+                    .accessibilityIdentifier("admin.players.empty")
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func player(_ ids: Set<AdminPlayer.ID>) -> AdminPlayer? {
+        guard ids.count == 1, let id = ids.first else { return nil }
+        return admin.shownPlayers.first { $0.id == id }
+    }
+
+    @ViewBuilder
+    private func menu(_ p: AdminPlayer) -> some View {
+        let enabled = AdminPlayerMenu.enabled(makingLink: admin.makingLink)
+        ForEach(Array(AdminPlayerMenu.actions(for: p).enumerated()), id: \.offset) { _, action in
+            if action == .divider {
+                Divider()
+            } else {
+                Button(action.title, role: action.isDestructive ? .destructive : nil) { perform(action, p) }
+                    .disabled(!enabled)
+            }
+        }
+    }
+
+    private func perform(_ action: AdminPlayerAction, _ p: AdminPlayer) {
+        // a reset link on its way: nothing else may take the place of its sheet
+        guard AdminPlayerMenu.enabled(makingLink: admin.makingLink) else { return }
+        switch action {
+        case .viewProfile: viewProfile?(p.username)
+        case .show(let kept): admin.showPlayer(kept)
+        case .deleteName, .deleteAccount:
+            if let spec = admin.deletePrompt(p) { typed = TypedPrompt(player: p, spec: spec) }
+        case .finishRename(let from):
+            confirm = AdminPendingConfirm(spec: AdminCopy.finishRenameConfirm(from: from, to: p.username)) {
+                await admin.finishRename(p)
+            }
+        case .resetLink: Task { await admin.createResetLink(p.username) }
+        case .rename: if admin.canRename(p) { renaming = p }
+        case .makeAdmin: askAdmin(p, make: true)
+        case .removeAdmin: askAdmin(p, make: false)
+        case .signOutEverywhere:
+            confirm = AdminPendingConfirm(spec: AdminCopy.signOutConfirm(p.username)) {
+                await admin.signOutEverywhere(p.username)
+            }
+        case .divider: break
+        }
+    }
+
+    private func askAdmin(_ p: AdminPlayer, make: Bool) {
+        confirm = AdminPendingConfirm(spec: AdminCopy.adminConfirm(p.username, make: make, isSelf: admin.isSelf(p.username))) {
+            await admin.setAdmin(p.username, make)
+        }
+    }
+}
+#endif

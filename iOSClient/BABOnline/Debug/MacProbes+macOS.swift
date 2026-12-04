@@ -25,7 +25,13 @@ import SwiftUI
 ///   window's id), and a sheet on it as `<name>-sheet.png` (`-uiAccountSheet changePassword |
 ///   blockedUsers | deleteAccount` opens one on Settings > Account, `-uiHistoryOpen <gameId>[:<hand>]`
 ///   a game and hand in Game History;
-///   `-uiSettingsHeight <h>` makes every Settings pane that tall, so a snapshot shows a whole pane).
+///   `-uiSettingsHeight <h>` makes every Settings pane that tall, so a snapshot shows a whole pane;
+///   for `admin` the panel is opened first, as the main room's shield does, and `-uiAdminTab
+///   <players|merge|reports|admins|audit>` picks the section, `-uiAdminFilter <text>` types into
+///   the Players filter, `-uiAdminMerge <keep>:<a,b>` previews that merge, `-uiAdminResetLink
+///   <name>` makes that player's reset link (its sheet), `-uiAdminConfirm <name>` asks the
+///   Players table's Sign out everywhere… question for that player (an alert sheet); with
+///   `-uiAdmin <mode>`'s fixture data).
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
 @MainActor
 enum MacProbes {
@@ -302,10 +308,48 @@ struct MacProbeWindows: ViewModifier {
                     MacSettingsView.select(pane)
                     openSettings()
                 }
-                if let window { openWindow(id: window) }
+                if let window {
+                    if window == MacWindowID.admin {
+                        openAdminWindow()
+                    } else {
+                        openWindow(id: window)
+                    }
+                }
             }
         }
     }
+
+    /// The Admin window as the main room opens it (`AdminState.open()`, then the window while the
+    /// panel is up), on the section and in the state the `-uiAdmin*` flags ask for.
+    private func openAdminWindow() {
+        let defaults = UserDefaults.standard
+        let admin = AdminState.shared
+        admin.open()
+        guard admin.isPresented else { return print("[MacProbes] the admin panel did not open (no admin flag)") }
+        if let tab = defaults.string(forKey: "uiAdminTab").flatMap(AdminTab.init(rawValue:)) { admin.tab = tab }
+        openWindow(id: MacWindowID.admin)
+        // after the section's first load (the fixture answers in 0.25 s)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            if let filter = defaults.string(forKey: "uiAdminFilter") { admin.playerFilter = filter }
+            if let merge = defaults.string(forKey: "uiAdminMerge"), let colon = merge.firstIndex(of: ":") {
+                admin.mergeKeep = String(merge[..<colon])
+                admin.mergeSources = String(merge[merge.index(after: colon)...])
+                Task { await admin.previewMerge() }
+            }
+            if let name = defaults.string(forKey: "uiAdminResetLink") { Task { await admin.createResetLink(name) } }
+            if let name = defaults.string(forKey: "uiAdminConfirm") { MacAdminProbe.confirmName = name }
+        }
+    }
+}
+
+/// `-uiAdminConfirm <name>` (MacProbeWindows): the Players table asks its Sign out everywhere…
+/// question for that player once, as its context menu would.
+@MainActor
+enum MacAdminProbe {
+    static var confirmName: String? {
+        didSet { if confirmName != nil { NotificationCenter.default.post(name: asked, object: nil) } }
+    }
+    static let asked = Notification.Name("MacAdminProbe.asked")
 }
 #endif
 #endif

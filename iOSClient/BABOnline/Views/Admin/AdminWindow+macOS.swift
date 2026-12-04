@@ -3,7 +3,11 @@ import SwiftUI
 import AppKit
 
 /// The Mac's Admin window (plan §3.1; admins only): the panel's five sections in a sidebar, each
-/// section's own view in the detail with the status line over it, and the iOS sheet's rules kept
+/// section in the detail with the status line over it (native tables and a grouped form since
+/// 2026-12-04: AdminPlayersTable, AdminMergeForm, AdminReportsTable, AdminAdminsTable,
+/// AdminAuditTable, on the window's own background; the section's count is the window's subtitle,
+/// the Players filter a search field and Reports' Open / All a segmented control in the toolbar),
+/// and the iOS sheet's rules kept
 /// (AdminPanelView): a section loads each time it is opened, the reset link's sheet comes up over
 /// whichever section shows, and the window cannot be closed while a change waits for its
 /// answer. The panel's life is `AdminState`'s: `open()` (the main room) then this window;
@@ -17,6 +21,19 @@ struct AdminWindowView: View {
         Binding(get: { admin.tab }, set: { if let t = $0 { admin.tab = t } })
     }
 
+    /// The section's row count under the title (AdminWindowCopy); none for Merge or before a load.
+    private var subtitle: String {
+        let words: String?
+        switch admin.tab {
+        case .players: words = AdminWindowCopy.players(shown: admin.shownPlayers.count, roster: admin.roster, query: admin.playerFilter)
+        case .reports: words = AdminWindowCopy.reports(admin.reports?.count, openOnly: admin.reportFilter == .open)
+        case .admins: words = AdminWindowCopy.admins(admin.admins?.count)
+        case .audit: words = AdminWindowCopy.audit(admin.audit?.count, hasMore: admin.auditHasMore)
+        case .merge: words = nil
+        }
+        return words ?? ""
+    }
+
     var body: some View {
         NavigationSplitView {
             List(AdminTab.allCases, selection: tab) { t in
@@ -28,23 +45,35 @@ struct AdminWindowView: View {
             .accessibilityIdentifier("admin.tabs")
         } detail: {
             VStack(spacing: 0) {
-                AdminStatusLine(status: admin.status)
-                    .padding(.top, admin.status == nil ? 0 : Theme.Space.s2)
-                Divider().background(Theme.divider)
+                if admin.status != nil {
+                    AdminStatusLine(status: admin.status)
+                        .padding(.top, Theme.Space.s2)
+                    Divider()
+                }
                 Group {
                     switch admin.tab {
-                    case .players: AdminPlayersView(admin: admin)
-                    case .merge: AdminMergeView(admin: admin)
-                    case .reports: AdminReportsView(admin: admin)
-                    case .admins: AdminAdminsView(admin: admin)
-                    case .audit: AdminAuditView(admin: admin)
+                    case .players: AdminPlayersTable(admin: admin)
+                    case .merge: AdminMergeForm(admin: admin)
+                    case .reports: AdminReportsTable(admin: admin)
+                    case .admins: AdminAdminsTable(admin: admin)
+                    case .audit: AdminAuditTable(admin: admin)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Theme.background.ignoresSafeArea())
             .navigationTitle(admin.tab.title)
+            .navigationSubtitle(subtitle)
             .toolbar {
+                if admin.tab == .reports {
+                    ToolbarItem(placement: .principal) {
+                        Picker("Show", selection: $admin.reportFilter) {
+                            ForEach(AdminState.ReportFilter.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("admin.reports.filter")
+                        .help("Open reports only, or every report")
+                    }
+                }
                 // the section's lists have no pull to refresh on the Mac (the Stats window's Refresh)
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -65,6 +94,17 @@ struct AdminWindowView: View {
                             .help("Waiting for the server")
                     }
                 }
+                if admin.tab == .players {
+                    // the system search field in the toolbar (an NSSearchField, MacSearchField: its
+                    // id and VoiceOver name kept for the tests and the round-1 label); never a field
+                    // in the table, whose focus would swallow its clicks (AdminForm)
+                    ToolbarItem(placement: .primaryAction) {
+                        MacSearchField(text: $admin.playerFilter, prompt: "Filter by name", identifier: "admin.players.filter",
+                                       accessibilityLabel: "Filter by name")
+                            .frame(width: 200)
+                            .help("Filter by name, or by the account a merged name points at")
+                    }
+                }
             }
         }
         // opening a section loads it (also the first one, when the window opens); only while the
@@ -73,6 +113,8 @@ struct AdminWindowView: View {
             guard admin.isPresented else { return }
             await admin.tabOpened(admin.tab)
         }
+        // a player's profile from the Players table (View Profile, a double click)
+        .playerProfileHost()
         // over any section: the link's answer can land after the section changed
         .sheet(item: $admin.resetLink) { AdminResetLinkSheet(link: $0, admin: admin) }
         // a change on its way is not closed away unseen (the sheet's interactiveDismissDisabled)
