@@ -202,10 +202,17 @@ struct GameEndView: View {
     }
 
     private func returnAction() {
+        Self.leaveResults(gameState: gameState, appState: appState, lobbyState: lobbyLink.state)
+    }
+
+    /// Return to Lobby / Return to Tournament: the results' way out (the card's button; on the
+    /// Mac also the toolbar's Exit and Game > Leave Game… under the results, GameEndPlacement.exitReturns).
+    @MainActor
+    static func leaveResults(gameState: GameState, appState: AppState, lobbyState: LobbyState?) {
         let savedTournamentId = gameState.tournamentId
         // play again (1.2.2 (12)): this game's end moved me back into its lobby, kept behind
         // these results until now (LobbyReturn); the server has me there already
-        if savedTournamentId == nil, let lobbyState = lobbyLink.state,
+        if savedTournamentId == nil, let lobbyState,
            LobbyReturn.enterOnReturn(lobbyState: lobbyState, appState: appState, gameState: gameState) {
             return
         }

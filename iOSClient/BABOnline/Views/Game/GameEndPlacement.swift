@@ -12,8 +12,9 @@ import Foundation
 ///   the toolbar."): over the table pane only, as DrawPhaseView, so the window's toolbar (Exit,
 ///   the chat and log toggle, my mic), its inspector and the menus' Show Game Log stay. What no
 ///   longer applies goes as it does at the table: Ask a bot and the tutorial's switch follow
-///   `GameState.showsAssistBarItem` (never at `.ended`), Exit waits (disabled) behind the
-///   results' own way out, and the score leaves the toolbar for the results.
+///   `GameState.showsAssistBarItem` (never at `.ended`), Exit and Game > Leave Game… become
+///   the results' own way out (`exitReturns`, `returnTitle`), and the score leaves the toolbar
+///   for the results.
 enum GameEndPlacement: Equatable {
     /// Over the whole window (iOS).
     case window
@@ -42,9 +43,19 @@ enum GameEndPlacement: Equatable {
         inGame || (resultsUp && placement == .tablePane)
     }
 
-    /// The toolbar's Exit is shown but waits: under the draw (as before), and under results laid
-    /// over the table pane, whose Return to Lobby (or the tournament's button) is the way out.
-    static func exitWaits(drawing: Bool, resultsUp: Bool, placement: GameEndPlacement = platform) -> Bool {
-        drawing || (resultsUp && placement == .tablePane)
+    /// The toolbar's Exit and Game > Leave Game… run the results' own primary action (Return to
+    /// Lobby, Return to Tournament) under results laid over the table pane, titled after it, so the
+    /// way out is reachable by mouse, keyboard and the menu bar under one name (the audit's review,
+    /// 2026-12-04). iOS shows no bar Exit under its full-window results.
+    static func exitReturns(resultsUp: Bool, placement: GameEndPlacement = platform) -> Bool {
+        resultsUp && placement == .tablePane
+    }
+
+    /// The results' primary action's name for the menu bar and Exit's tooltip: "Return to
+    /// Tournament" at a tournament table (the card's button reads "Join cut for a buck" while the
+    /// cut waits: the same returnToTournament), else "Return to Lobby" (play again's lobby, else
+    /// the main room, as the card's button).
+    static func returnTitle(inTournament: Bool) -> String {
+        inTournament ? "Return to Tournament" : "Return to Lobby"
     }
 }

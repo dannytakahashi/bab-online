@@ -7,9 +7,11 @@ import XCTest
 /// at the `game-end` / `game-end-spectator` fixtures the results card sits in the table pane, the
 /// inspector (the game's one stream) stays beside it with its log, its chat field closed with
 /// "Chat ended with the game" (the server retires a game at its gameEnd, so nothing typed there
-/// would reach anyone), the toolbar keeps Exit (waiting) and the log toggle, and Return, from
-/// nowhere and after a click on the closed field, is Return to Lobby: the lobby play again
-/// returned me to (`-uiLobbyReturn YES`, lobbyReturnSeen sent once), else the main room.
+/// would reach anyone), the toolbar keeps Exit and the log toggle, and Return, from nowhere and
+/// after a click on the closed field, is Return to Lobby: the lobby play again returned me to
+/// (`-uiLobbyReturn YES`, lobbyReturnSeen sent once), else the main room. The way out is one name
+/// by mouse, keyboard and the menu bar (the audit's review, 2026-12-04): the toolbar's Exit, Game >
+/// "Return to Lobby" (Leave Game…'s place, Cmd-Delete) and the card's button all run it.
 /// macOS only (the whole file): iOS's results are PlayAgainUITests' and GameEndStatsUITests'.
 final class MacGameEndUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -43,7 +45,8 @@ final class MacGameEndUITests: XCTestCase {
     }
 
     /// The window keeps its chrome round the results: the card left of the inspector, the
-    /// inspector's log and its closed field, Exit waiting in the toolbar, the log toggle working.
+    /// inspector's log and its closed field, Exit in the toolbar (the results' way out), the log
+    /// toggle working.
     private func assertWindowKept(_ app: XCUIApplication, _ inspector: XCUIElement) {
         let card = any(app, "gameEnd")
         XCTAssertTrue(card.exists, "the results")
@@ -57,10 +60,10 @@ final class MacGameEndUITests: XCTestCase {
         XCTAssertTrue(field.exists, "the chat field says why it is closed")
         XCTAssertFalse(field.isEnabled, "nothing typed there would reach anyone")
         XCTAssertFalse(inspector.textFields["Chat..."].exists)
-        // Exit stays in the toolbar and waits; Ask a bot and the tutorial's switch are gone
+        // Exit stays in the toolbar as the results' way out; Ask a bot and the tutorial's switch are gone
         let exit = app.buttons["leave"]
         XCTAssertTrue(exit.exists && Fixture.inWindowToolbar(app, exit), "Exit stays in the toolbar")
-        XCTAssertFalse(exit.isEnabled, "Return to Lobby is the way out")
+        XCTAssertTrue(exit.isEnabled, "Exit is the results' Return to Lobby")
         XCTAssertFalse(any(app, "assist.ask").exists)
         XCTAssertFalse(any(app, "tutorial.chip").exists)
         // the log toggle hides and shows the inspector under the results, as at the table
@@ -87,6 +90,44 @@ final class MacGameEndUITests: XCTestCase {
         XCTAssertEqual(Fixture.probe(app, "fixture.sent").components(separatedBy: "|").filter { $0 == "lobbyReturnSeen" }.count, 1,
                        "Return told the server the results were left, once")
         keep(app, "mac-game-end-return-lobby")
+        app.terminate()
+    }
+
+    /// Game > "Return to Lobby" in Leave Game…'s place, enabled; nothing else in the Game menu
+    /// leaves. The menu is closed again with Escape.
+    private func assertGameMenuOffersReturn(_ app: XCUIApplication) {
+        let game = app.menuBars.menuBarItems["Game"]
+        XCTAssertTrue(game.waitForExistence(timeout: 5), "the Game menu")
+        game.click()
+        let item = app.menuBars.menuItems["Return to Lobby"]
+        XCTAssertTrue(item.waitForExistence(timeout: 3), "Game > Return to Lobby under the results")
+        XCTAssertTrue(item.isEnabled)
+        XCTAssertFalse(app.menuBars.menuItems["Leave Game\u{2026}"].exists, "one name for the way out")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    func testTheToolbarsExitAndTheGameMenuAreReturnToLobby() {
+        let (app, _) = launch("game-end", ["-uiLobbyReturn", "YES"])
+        Thread.sleep(forTimeInterval: 1.5)  // lobbyReturn came at 0.5 s: the results stay
+        assertGameMenuOffersReturn(app)
+        XCTAssertTrue(any(app, "gameEnd").exists, "opening the menu leaves nothing")
+        let exit = app.buttons["leave"]
+        XCTAssertTrue(exit.isEnabled)
+        exit.click()
+        XCTAssertTrue(any(app, "screen.gameLobby").waitForExistence(timeout: 5), "Exit entered the lobby, as Return to Lobby")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "no \"Exit game?\" alert: the game is over")
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent").components(separatedBy: "|").filter { $0 == "lobbyReturnSeen" }.count, 1,
+                       "Exit told the server the results were left, once")
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("/leave"), "no Leave sent for a finished game")
+        app.terminate()
+    }
+
+    func testASpectatorsGameMenuReturnGoesToTheMainRoom() {
+        let (app, _) = launch("game-end-spectator")
+        assertGameMenuOffersReturn(app)
+        app.menuBars.menuBarItems["Game"].click()
+        app.menuBars.menuItems["Return to Lobby"].click()
+        XCTAssertTrue(any(app, "screen.mainRoom").waitForExistence(timeout: 5), "the menu's Return to Lobby: the main room")
         app.terminate()
     }
 

@@ -55,12 +55,14 @@ final class MacGameEndPlacementTests: XCTestCase {
         XCTAssertTrue(GameEndPlacement.keepsTableChrome(inGame: false, resultsUp: true), "the Mac's own placement")
     }
 
-    func testExitWaitsUnderTheDrawAndTheMacsResults() {
-        XCTAssertFalse(GameEndPlacement.exitWaits(drawing: false, resultsUp: false))
-        XCTAssertTrue(GameEndPlacement.exitWaits(drawing: true, resultsUp: false))
-        XCTAssertTrue(GameEndPlacement.exitWaits(drawing: false, resultsUp: true, placement: .tablePane))
-        XCTAssertFalse(GameEndPlacement.exitWaits(drawing: false, resultsUp: true, placement: .window),
-                       "iOS shows no bar Exit under its results anyway; the rule leaves it as before")
+    func testExitIsTheResultsWayOutOnTheMac() {
+        XCTAssertFalse(GameEndPlacement.exitReturns(resultsUp: false), "at the table Exit is the Leave flow")
+        XCTAssertTrue(GameEndPlacement.exitReturns(resultsUp: true, placement: .tablePane))
+        XCTAssertTrue(GameEndPlacement.exitReturns(resultsUp: true), "the Mac's own placement")
+        XCTAssertFalse(GameEndPlacement.exitReturns(resultsUp: true, placement: .window),
+                       "iOS shows no bar Exit under its results; its Leave flow is unchanged")
+        XCTAssertEqual(GameEndPlacement.returnTitle(inTournament: false), "Return to Lobby")
+        XCTAssertEqual(GameEndPlacement.returnTitle(inTournament: true), "Return to Tournament")
     }
 
     // MARK: - Return
@@ -73,31 +75,43 @@ final class MacGameEndPlacementTests: XCTestCase {
 
     func testTheChatFieldSaysWhyItIsClosed() {
         XCTAssertEqual(GameEndKeys.chatClosedPrompt, "Chat ended with the game")
-        XCTAssertEqual(GameEndKeys.exitHelp, "The game is over")
-        for words in [GameEndKeys.chatClosedPrompt, GameEndKeys.exitHelp] {
+        for words in [GameEndKeys.chatClosedPrompt, GameEndPlacement.returnTitle(inTournament: false),
+                      GameEndPlacement.returnTitle(inTournament: true)] {
             XCTAssertFalse(words.lowercased().contains("tap"), "Mac words never say tap")
         }
     }
 
     // MARK: - Menus and the window's subtitle
 
-    private func table(inGame: Bool, resultsKeepChrome: Bool) -> TableCommands {
-        TableCommands(inGame: inGame, drawing: false, resultsKeepChrome: resultsKeepChrome, showsAssistAsk: false,
+    private func table(inGame: Bool, resultsKeepChrome: Bool, returnTitle: String? = nil) -> TableCommands {
+        TableCommands(inGame: inGame, drawing: false, resultsKeepChrome: resultsKeepChrome,
+                      resultsReturnTitle: returnTitle ?? (resultsKeepChrome ? "Return to Lobby" : nil), showsAssistAsk: false,
                       showsAssistBarItem: false, tutorialShowsOn: false, tutorialWaits: false, tutorialNeedsConfirm: false,
                       logOpen: true, zoom: nil, ask: {}, toggleTutorial: {}, toggleLog: {}, leave: {}, voicePanel: {})
     }
 
-    private func enablement(_ t: TableCommands) -> CommandsEnablement {
+    private func enablement(_ t: TableCommands, editing: Bool = false) -> CommandsEnablement {
         CommandsEnablement.of(.init(app: AppCommandState(screen: .game, signedIn: true), canSendMainRoomActions: true,
                                     lobby: nil, table: t, inspector: nil, voiceActive: true, muted: false,
-                                    editingText: false, zoomCeiling: .automatic))
+                                    editingText: editing, zoomCeiling: .automatic))
     }
 
-    func testUnderTheResultsTheLogStaysOfferedAndLeaveDoesNot() {
+    func testUnderTheResultsTheLogStaysOfferedAndLeaveIsReturnToLobby() {
         let e = enablement(table(inGame: false, resultsKeepChrome: true))
         XCTAssertTrue(e.showGameLog, "Game > Hide Game Log (Cmd-L) still works under the results")
         XCTAssertEqual(e.gameLogTitle, "Hide Game Log")
-        XCTAssertFalse(e.leaveGame, "Return to Lobby is the way out, as the toolbar's Exit waits")
+        // the way out by the menu bar too, under the card's name (the audit's review, 2026-12-04)
+        XCTAssertTrue(e.leaveGame, "Game > Return to Lobby under the results")
+        XCTAssertEqual(e.leaveTitle, "Return to Lobby")
+        XCTAssertFalse(enablement(table(inGame: false, resultsKeepChrome: true), editing: true).leaveGame,
+                       "Cmd-Delete stays the chat field's while it has the keys")
+        let tournament = enablement(table(inGame: false, resultsKeepChrome: true, returnTitle: "Return to Tournament"))
+        XCTAssertTrue(tournament.leaveGame)
+        XCTAssertEqual(tournament.leaveTitle, "Return to Tournament")
+        // at the table it is still Leave Game… (its alert)
+        let seated = enablement(table(inGame: true, resultsKeepChrome: false))
+        XCTAssertTrue(seated.leaveGame)
+        XCTAssertEqual(seated.leaveTitle, "Leave Game\u{2026}")
         XCTAssertFalse(e.askBot)
         XCTAssertFalse(e.tutorial)
         XCTAssertTrue(e.mute, "the mic stays")
@@ -113,11 +127,17 @@ final class MacGameEndPlacementTests: XCTestCase {
         let atEnd = TableCommands(gameState: ended, inGame: false, logOpen: false, zoom: nil, ask: {}, toggleTutorial: {},
                                   toggleLog: {}, leave: {}, voicePanel: nil)
         XCTAssertTrue(atEnd.resultsKeepChrome)
+        XCTAssertEqual(atEnd.resultsReturnTitle, "Return to Lobby", "Game > Leave Game\u{2026} reads as the card's button")
+        let (tournamentEnd, _, _) = PreviewFixtures.make("game-end-tournament")
+        let atTournamentEnd = TableCommands(gameState: tournamentEnd, inGame: false, logOpen: false, zoom: nil, ask: {},
+                                            toggleTutorial: {}, toggleLog: {}, leave: {}, voicePanel: nil)
+        XCTAssertEqual(atTournamentEnd.resultsReturnTitle, "Return to Tournament")
         XCTAssertFalse(ended.showsAssistBarItem, "Ask a bot and the tutorial's switch leave the toolbar at the end")
         let (playing, _, _) = PreviewFixtures.make("trick-mid-lead3")
         let mid = TableCommands(gameState: playing, inGame: true, logOpen: false, zoom: nil, ask: {}, toggleTutorial: {},
                                 toggleLog: {}, leave: {}, voicePanel: nil)
         XCTAssertFalse(mid.resultsKeepChrome)
+        XCTAssertNil(mid.resultsReturnTitle, "at the table: Leave Game\u{2026}")
     }
 
     func testTheSubtitleSaysGameOverUnderTheResults() {

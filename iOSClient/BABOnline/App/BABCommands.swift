@@ -11,7 +11,8 @@ import SwiftUI
 ///   flow at a seat, SeatedLeave).
 /// - Game: Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), Tutorial (the switch,
 ///   with its question), Show Game Log (Cmd-L), Leave Game… (Cmd-Delete; off while a text field
-///   has the keys, where Cmd-Delete deletes to the line's start).
+///   has the keys, where Cmd-Delete deletes to the line's start; under the results it reads and
+///   runs their Return to Lobby / Return to Tournament).
 /// - Voice: Mute / Unmute Microphone (Shift-Cmd-M; bare M at the table), Voice Panel… (no
 ///   shortcut: Cmd-` cycles the windows; hold bare `` ` `` at the table).
 /// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show / Hide Inspector (Opt-Cmd-I), Actual Table Size /
@@ -75,7 +76,7 @@ struct BABCommands: Commands {
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(!e.showGameLog)
             Divider()
-            Button("Leave Game\u{2026}") { table?.leave() }
+            Button(e.leaveTitle) { table?.leave() }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(!e.leaveGame)
         }

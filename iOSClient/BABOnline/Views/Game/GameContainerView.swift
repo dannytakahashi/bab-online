@@ -989,7 +989,7 @@ private struct GameScreen: View {
     // MARK: - Leave / Log in the vertical bar (iOS 27.1)
 
     private var leaveBarButton: some View {
-        Button(action: handleLeaveTapped) {
+        Button(action: exitTapped) {
             Label {
                 Text("Exit")
             } icon: {
@@ -999,9 +999,7 @@ private struct GameScreen: View {
                     .accessibilityHidden(true)
             }
         }
-        // as the corner button under the draw overlay; on the Mac also under the results, whose
-        // Return to Lobby is the way out (GameEndPlacement.exitWaits)
-        .disabled(GameEndPlacement.exitWaits(drawing: gameState.phase == .draw, resultsUp: resultsUp))
+        .disabled(gameState.phase == .draw)  // as the corner button under the draw overlay
         .accessibilityIdentifier("leave")
         .accessibilityLabel(leaveLabel)
     }
@@ -1009,12 +1007,25 @@ private struct GameScreen: View {
     /// "Exit game" at a seat and for a pure spectator alike (owner, 2026-11-12: one word for both; the button shows Exit).
     private var leaveLabel: String { "Exit game" }
 
-    /// The Mac toolbar Exit's tooltip: "The game is over" while it waits under the results.
+    /// The Mac toolbar Exit's tooltip: under the results, the results' own way out ("Return to Lobby").
     private var leaveHelp: String {
         #if os(macOS)
-        if resultsUp { return GameEndKeys.exitHelp }
+        if GameEndPlacement.exitReturns(resultsUp: resultsUp) {
+            return GameEndPlacement.returnTitle(inTournament: gameState.tournamentId != nil)
+        }
         #endif
         return leaveLabel
+    }
+
+    /// The toolbar's Exit and Game > Leave Game…: the Leave flow, or on the Mac under the results
+    /// the results' Return to Lobby / Return to Tournament (GameEndPlacement.exitReturns).
+    private func exitTapped() {
+        #if os(macOS)
+        if GameEndPlacement.exitReturns(resultsUp: resultsUp) {
+            return GameEndView.leaveResults(gameState: gameState, appState: appState, lobbyState: lobbyLink.state)
+        }
+        #endif
+        handleLeaveTapped()
     }
 
     /// GameEndView shows in this place now (GameEndPlacement: the window on iOS, the table pane on the Mac).
@@ -1241,7 +1252,7 @@ private struct GameScreen: View {
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
                       toggleLog: toggleLog,
-                      leave: handleLeaveTapped,
+                      leave: exitTapped,
                       voicePanel: { showVoicePanel = true })
     }
 

@@ -20,9 +20,6 @@ enum GameEndKeys {
     /// `playAgain.settle`) while their results still show. The field is off with these words; the
     /// log above it stays readable, the mic stays on, and the lobby's chat is one Return away.
     static let chatClosedPrompt = "Chat ended with the game"
-
-    /// The toolbar's Exit while it waits under the results (`GameEndPlacement.exitWaits`).
-    static let exitHelp = "The game is over"
 }
 
 /// The results' primary button on the Mac: a large prominent push button (the system's default

@@ -39,8 +39,12 @@ struct TableCommands {
     /// The draw covers the table (Exit and the log button are disabled under it).
     var drawing: Bool
     /// The results are up over the table pane with the window's chrome kept (the Mac,
-    /// GameEndPlacement): the log is still offered, Leave is not (Return to Lobby is the way out).
+    /// GameEndPlacement): the log is still offered, and Leave is the results' way out.
     var resultsKeepChrome = false
+    /// Under those results, Game > Leave Game\u{2026} runs `leave` as the results' primary action
+    /// under its name ("Return to Lobby" / "Return to Tournament": GameEndPlacement.returnTitle); nil
+    /// at the table.
+    var resultsReturnTitle: String? = nil
     /// `GameState.showsAssistAsk`: my turn at my seat, no answer up or on its way.
     var showsAssistAsk: Bool
     /// `GameState.showsAssistBarItem`: the tutorial's switch (and /help's lightbulb) at my seat.
@@ -60,7 +64,8 @@ struct TableCommands {
     var toggleTutorial: @MainActor () -> Void
     /// The toolbar's log button (the inspector on the Mac).
     var toggleLog: @MainActor () -> Void
-    /// The Exit button's Leave (the "Exit game?" alert at a seat).
+    /// The Exit button's Leave (the "Exit game?" alert at a seat; under the Mac's results, the
+    /// results' Return to Lobby / Return to Tournament).
     var leave: @MainActor () -> Void
     var voicePanel: (@MainActor () -> Void)?
 }
@@ -73,9 +78,11 @@ extension TableCommands {
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
          toggleLog: @escaping @MainActor () -> Void, leave: @escaping @MainActor () -> Void,
          voicePanel: (@MainActor () -> Void)?) {
+        let resultsUp = GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)
         self.init(inGame: inGame, drawing: g.phase == .draw,
-                  resultsKeepChrome: GameEndPlacement.keepsTableChrome(
-                      inGame: false, resultsUp: GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)),
+                  resultsKeepChrome: GameEndPlacement.keepsTableChrome(inGame: false, resultsUp: resultsUp),
+                  resultsReturnTitle: GameEndPlacement.exitReturns(resultsUp: resultsUp)
+                      ? GameEndPlacement.returnTitle(inTournament: g.tournamentId != nil) : nil,
                   showsAssistAsk: g.showsAssistAsk,
                   showsAssistBarItem: g.showsAssistBarItem,
                   tutorialShowsOn: (g.tutorialOn || g.tutorialOnSent) && !g.tutorialOffSent,
@@ -178,6 +185,8 @@ struct CommandsEnablement: Equatable {
     var showGameLog = false
     var gameLogTitle = "Show Game Log"
     var leaveGame = false
+    /// "Leave Game\u{2026}" (its alert), or under the Mac's results the results' way out ("Return to Lobby").
+    var leaveTitle = "Leave Game\u{2026}"
     // Voice
     var mute = false
     var muteTitle = "Mute Microphone"
@@ -220,7 +229,9 @@ struct CommandsEnablement: Equatable {
             e.showGameLog = (t.inGame || t.resultsKeepChrome) && !t.drawing
             e.gameLogTitle = t.logOpen ? "Hide Game Log" : "Show Game Log"
             // Cmd-Delete deletes text in a text field: the item gives the key back there
-            e.leaveGame = t.inGame && !t.drawing && !i.editingText
+            // under the Mac's results it is their Return to Lobby / Return to Tournament, by that name
+            e.leaveGame = (t.inGame || t.resultsReturnTitle != nil) && !t.drawing && !i.editingText
+            if let title = t.resultsReturnTitle { e.leaveTitle = title }
             e.voicePanel = i.voiceActive && t.voicePanel != nil
         } else if let lobby = i.lobby, lobbyScreen {
             e.voicePanel = i.voiceActive && lobby.voicePanel != nil
