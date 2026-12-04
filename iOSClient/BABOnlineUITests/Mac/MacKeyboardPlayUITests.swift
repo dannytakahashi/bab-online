@@ -16,7 +16,7 @@ import XCTest
 ///   a bid of 10 to 13, B the bore, Return submits the highlighted bid, Esc clears it.
 /// - Bare M mutes, a held `` ` `` shows the voice panel (voice is off in fixtures: not here).
 /// - The menus (BABCommands): Cmd-/ Ask a Bot for Advice, Cmd-L Show / Hide Game Log, Opt-Cmd-I
-///   the inspector, Cmd-Delete Leave Game… (the "Exit game?" alert: Escape keeps, Cmd-D exits;
+///   the inspector, Cmd-Delete Leave Game… (the "Exit game?" alert: Escape keeps, Cmd-Delete exits;
 ///   Return is never the destructive choice).
 ///
 /// Each step is checked through the DEBUG probes: "table.keys" (the keys' owner, the hand's
@@ -243,7 +243,8 @@ final class MacKeyboardPlayUITests: XCTestCase {
     // MARK: - Leaving
 
     /// Cmd-Delete opens the "Exit game?" alert; Escape keeps the seat (nothing sent); Cmd-Delete
-    /// again, then Cmd-D (the destructive choice's key: never Return) sends /leave.
+    /// again, then Return (never the destructive choice) and Cmd-D (not its key) do nothing, and a
+    /// fresh Cmd-Delete (the HIG's key for the destructive button) sends /leave.
     func testCmdDeleteLeavesThroughTheExitAlert() {
         let app = launch("trick-mid-lead3")
         press(app, .delete, .command)
@@ -262,8 +263,12 @@ final class MacKeyboardPlayUITests: XCTestCase {
         XCTAssertTrue(alert.exists, "Return is never the destructive choice")
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("/leave"))
         press(app, "d", .command)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(alert.exists, "Cmd-D is not the destructive choice's key")
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("/leave"))
+        press(app, .delete, .command)
         let sent = waitProbe(app, "fixture.sent") { $0.contains("/leave") }
-        XCTAssertTrue(sent.contains("/leave"), "Cmd-D exits the game: \(sent)")
+        XCTAssertTrue(sent.contains("/leave"), "Cmd-Delete exits the game: \(sent)")
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3), "the alert is gone")
         app.terminate()
     }

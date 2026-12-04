@@ -51,7 +51,7 @@ final class LeaveAlertPresenterMacTests: XCTestCase {
         XCTAssertEqual(alert.informativeText, "A bot takes your seat.")
         XCTAssertEqual(alert.buttons.map(\.title), ["Exit Game", "Cancel"])
         XCTAssertTrue(alert.buttons[0].hasDestructiveAction)
-        XCTAssertEqual(alert.buttons[0].keyEquivalent, "d", "the destructive choice is never Return: Cmd-D")
+        XCTAssertEqual(alert.buttons[0].keyEquivalent, "\u{7f}", "the destructive choice is never Return: Cmd-Delete")
         XCTAssertEqual(alert.buttons[0].keyEquivalentModifierMask, .command)
         XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}", "Escape keeps")
         XCTAssertIdentical(alert.window.sheetParent, window.window)
@@ -128,13 +128,15 @@ final class LeaveAlertPresenterMacTests: XCTestCase {
         XCTAssertFalse(p.isUp)
     }
 
-    /// Keyboard-only play (2026-12-04): Return never exits; Cmd-D (the destructive button's key)
-    /// answers `.confirm` through the button itself, as a click does.
-    func testCmdDExitsAndReturnDoesNot() throws {
+    /// Keyboard-only play (2026-12-04): Return never exits; Cmd-Delete (the HIG's key for a
+    /// dialog's destructive button, owner 2026-12-04) answers `.confirm` through the button itself,
+    /// as a click does; Cmd-D no longer does anything.
+    func testCmdDeleteExitsAndReturnDoesNot() throws {
         let p = presenter()
         var answers: [LeaveAlertPresenter.Answer] = []
         XCTAssertTrue(p.present(message: "A bot takes your seat.") { answers.append($0) })
         settle()
+        XCTAssertTrue(p.guardsKeys, "the held-press guard is up with the alert")
         let sheet = try XCTUnwrap(p.openAlert?.window)
         func key(_ chars: String, code: UInt16, _ mods: NSEvent.ModifierFlags) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0,
@@ -142,13 +144,53 @@ final class LeaveAlertPresenterMacTests: XCTestCase {
                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
         }
         XCTAssertFalse(sheet.performKeyEquivalent(with: try key("\r", code: 36, [])), "Return is no one's")
-        XCTAssertFalse(sheet.performKeyEquivalent(with: try key("d", code: 2, [])), "a bare D is not the key")
+        XCTAssertFalse(sheet.performKeyEquivalent(with: try key("\u{7f}", code: 51, [])), "a bare Delete is not the key")
+        XCTAssertFalse(sheet.performKeyEquivalent(with: try key("d", code: 2, .command)), "Cmd-D is not the key any more")
         settle()
         XCTAssertTrue(p.isUp)
-        XCTAssertTrue(sheet.performKeyEquivalent(with: try key("d", code: 2, .command)), "Cmd-D is the Exit button's")
+        XCTAssertTrue(sheet.performKeyEquivalent(with: try key("\u{7f}", code: 51, .command)),
+                      "Cmd-Delete is the Exit button's")
         settle()
         XCTAssertEqual(answers, [.confirm])
         XCTAssertFalse(p.isUp)
+        XCTAssertFalse(p.guardsKeys, "the guard goes with the alert")
+    }
+
+    /// Cmd-Delete is also Leave Game…'s key: the alert holds back an auto-repeat of a held
+    /// Cmd-Delete and a second press within `armDelay` of opening, so one held or doubled press
+    /// never opens and confirms it. A fresh press after that goes through; other keys always do.
+    func testAHeldOrDoubledCmdDeleteNeverConfirms() throws {
+        let at: TimeInterval = 1000
+        func key(_ chars: String, code: UInt16, _ mods: NSEvent.ModifierFlags, after: TimeInterval,
+                 repeats: Bool = false, type: NSEvent.EventType = .keyDown) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: at + after,
+                                           windowNumber: 0, context: nil, characters: chars,
+                                           charactersIgnoringModifiers: chars, isARepeat: repeats, keyCode: code))
+        }
+        let held = LeaveAlertPresenter.holdsBack
+        XCTAssertTrue(held(try key("\u{7f}", code: 51, .command, after: 2, repeats: true), at), "an auto-repeat")
+        XCTAssertTrue(held(try key("\u{7f}", code: 51, .command, after: 0.1), at), "a doubled press")
+        XCTAssertTrue(held(try key("\u{7f}", code: 51, .command, after: -0.2), at), "the opening press itself")
+        XCTAssertFalse(held(try key("\u{7f}", code: 51, .command, after: LeaveAlertPresenter.armDelay), at),
+                       "a fresh press once armed")
+        XCTAssertFalse(held(try key("\u{1b}", code: 53, [], after: 0), at), "Escape always keeps")
+        XCTAssertFalse(held(try key("\u{7f}", code: 51, [], after: 0, repeats: true), at), "a bare Delete is not ours")
+        XCTAssertFalse(held(try key("\u{7f}", code: 51, .command, after: 0, type: .keyUp), at), "a key-up goes on")
+
+        // the guard follows the alert through close and discard too
+        let p = presenter()
+        XCTAssertTrue(p.present(message: "m") { _ in })
+        XCTAssertTrue(p.guardsKeys)
+        XCTAssertEqual(p.presentedAt, ProcessInfo.processInfo.systemUptime, accuracy: 5)
+        p.discard()
+        XCTAssertFalse(p.guardsKeys)
+        XCTAssertTrue(p.present(message: "m") { _ in })
+        settle()
+        var closed = false
+        p.close { closed = true }
+        XCTAssertFalse(p.guardsKeys)
+        settle()
+        XCTAssertTrue(closed)
     }
 
     /// No window to present on: nothing opens, and the caller is told.
