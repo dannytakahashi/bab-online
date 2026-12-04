@@ -31,6 +31,7 @@ final class MacAuthFieldTests: XCTestCase {
         @Published var confirm = ""
         @Published var tick = 0
         var returns: [String] = []
+        var fills = 0
     }
 
     private enum Field: Hashable { case username, password, confirm }
@@ -45,7 +46,9 @@ final class MacAuthFieldTests: XCTestCase {
             VStack(spacing: 12) {
                 Text("tick \(model.tick)")
                 AuthField(label: "Username", text: $model.username, contentType: .username, focus: $focus, field: .username,
-                          onReturn: { model.returns.append("username"); focus = .password })
+                          onReturn: { model.returns.append("username"); focus = .password },
+                          // as SignInView's afterUsernameFill
+                          onFilled: { model.fills += 1; if model.password.isEmpty { focus = .password } })
                 AuthField(label: "Password", text: $model.password, secure: true, contentType: register ? .newPassword : .password,
                           focus: $focus, field: .password,
                           onReturn: { model.returns.append("password"); if register { focus = .confirm } })
@@ -96,6 +99,39 @@ final class MacAuthFieldTests: XCTestCase {
     private func autoFillControl(_ field: NSTextField, _ value: String) {
         field.stringValue = value
         NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+        settle()
+    }
+
+    /// AppKit's own AutoFill group for `responder` (content type -> responder), as
+    /// `_showAutoFillPanelIfNecessaryForView:` works it out (AutoFillUI's
+    /// `AFUITargetDetectionController`, private: skipped where it is missing or changed).
+    private func autoFillGroup(for responder: NSResponder) throws -> [String: NSResponder] {
+        _ = dlopen("/System/Library/PrivateFrameworks/AutoFillUI.framework/Versions/A/AutoFillUI", RTLD_NOW)
+        let mode = NSSelectorFromString("autoFillModeForResponder:"), group = NSSelectorFromString("autoFillGroup")
+        guard let type = NSClassFromString("AFUITargetDetectionController") as? NSObject.Type,
+              type.instancesRespond(to: mode), type.instancesRespond(to: group) else {
+            throw XCTSkip("AutoFillUI's AFUITargetDetectionController is not here")
+        }
+        let detector = type.init()
+        _ = detector.perform(mode, with: responder)
+        let found = detector.perform(group)?.takeUnretainedValue() as? NSDictionary ?? [:]
+        var result: [String: NSResponder] = [:]
+        for (key, value) in found {
+            if let key = key as? String, let responder = value as? NSResponder { result[key] = responder }
+        }
+        return result
+    }
+
+    /// A login put into `group` the way AppKit writes it: a text field as a control
+    /// (`_setStringValueAndPostNotification:`), a field editor with `setString:`.
+    private func fill(_ group: [String: NSResponder], username: String, password: String) {
+        for (type, value) in [("username", username), ("password", password)] {
+            switch group[type] {
+            case let field as NSTextField: autoFillControl(field, value)
+            case let editor as NSTextView: editor.string = value
+            default: break
+            }
+        }
         settle()
     }
 
@@ -240,6 +276,109 @@ final class MacAuthFieldTests: XCTestCase {
         editor?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         settle()
         XCTAssertEqual(model.returns, ["username", "password", "confirm"])
+    }
+
+    /// AutoFill's group worked out from the first responder with USERNAME being edited (the
+    /// window becoming key again, e.g. after the password manager's own window). Expected on
+    /// macOS 27.2 (AppKit's, plain AppKit fields the same): the username's field editor alone,
+    /// so the fill writes no password. The username still reaches the binding, and the sign-in
+    /// moves on to the empty Password, whose group (from its field editor) holds both fields:
+    /// picking the login again fills it. Without `onFilled` the focus stayed on Username with
+    /// the password empty (Sign In off: the owner's "doesn't fill").
+    func testAUsernameFocusedFillMovesOnToPasswordWhereTheNextFillHasBoth() throws {
+        let model = show()
+        let username = try field("Username"), password = try field("Password")
+        focus(username)
+        let first = try autoFillGroup(for: try XCTUnwrap(window.window.firstResponder))
+        XCTAssertTrue(first["username"] === editor, "the username's field editor: \(first)")
+        fill(first, username: "ivy", password: "s3cret-pass")
+        XCTAssertEqual(model.username, "ivy")
+        XCTAssertEqual(username.stringValue, "ivy")
+        if first["password"] == nil {
+            // AppKit's limitation (macOS 27.2): no password in this group
+            XCTAssertEqual(model.password, "")
+            settle(0.3)
+            XCTAssertEqual(model.fills, 1)
+            XCTAssertNotNil(password.currentEditor(), "the fill moved the focus to the empty Password")
+            XCTAssertNil(username.currentEditor())
+            let second = try autoFillGroup(for: try XCTUnwrap(window.window.firstResponder))
+            XCTAssertTrue(second["username"] === username, "Username as a field: \(second)")
+            XCTAssertTrue(second["password"] === editor, "Password's field editor: \(second)")
+            fill(second, username: "ivy", password: "s3cret-pass")
+        }
+        XCTAssertEqual(model.username, "ivy")
+        XCTAssertEqual(model.password, "s3cret-pass")
+        XCTAssertEqual(password.stringValue, "s3cret-pass")
+    }
+
+    /// The group from the first responder with PASSWORD being edited holds both fields: one fill.
+    func testAPasswordFocusedFillWritesBoth() throws {
+        let model = show()
+        let password = try field("Password")
+        focus(password)
+        let group = try autoFillGroup(for: try XCTUnwrap(window.window.firstResponder))
+        XCTAssertTrue(group["username"] === (try field("Username")), "\(group)")
+        XCTAssertTrue(group["password"] === editor, "\(group)")
+        fill(group, username: "ivy", password: "s3cret-pass")
+        XCTAssertEqual(model.username, "ivy")
+        XCTAssertEqual(model.password, "s3cret-pass")
+        XCTAssertEqual(model.fills, 0)
+    }
+
+    /// Only a whole write with no typing moves on: typing, a paste over the whole text, the
+    /// field's own text going into the field editor, marked text, and a fill with a password
+    /// already there all leave the focus on Username.
+    func testOnlyAFillWithNoPasswordMovesTheFocus() throws {
+        let model = show(prefill: "kim")
+        let username = try field("Username"), password = try field("Password")
+        focus(username)
+        settle(0.3)
+        XCTAssertEqual(editor?.string, "kim")
+        let none = NSRange(location: NSNotFound, length: 0)
+        editor?.selectAll(nil)
+        editor?.insertText("ivy", replacementRange: none)
+        settle(0.3)
+        editor?.insertText("x", replacementRange: none)
+        settle(0.3)
+        editor?.selectAll(nil)
+        editor?.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        settle(0.3)
+        editor?.unmarkText()
+        settle(0.3)
+        XCTAssertEqual(model.fills, 0)
+        XCTAssertNotNil(username.currentEditor(), "still on Username")
+        model.password = "s3cret-pass"
+        settle()
+        editor?.string = "ivy"
+        settle(0.3)
+        XCTAssertEqual(model.fills, 1)
+        XCTAssertEqual(model.username, "ivy")
+        XCTAssertNotNil(username.currentEditor(), "a password already there: the focus stays")
+        XCTAssertNil(password.currentEditor())
+    }
+
+    /// The username is sent as typed (SwiftUI's `.autocorrectionDisabled()` did this on the
+    /// Mac): no automatic spelling correction or text replacement in Username; the window's
+    /// shared field editor gets its settings back when Username stops editing.
+    func testUsernameTurnsOffCorrectionsAndGivesThemBack() throws {
+        _ = show()
+        let shared = try XCTUnwrap(window.window.fieldEditor(true, for: nil) as? NSTextView)
+        shared.isAutomaticSpellingCorrectionEnabled = true
+        shared.isAutomaticTextReplacementEnabled = true
+        focus(try field("Username"))
+        let editing = try XCTUnwrap(editor)
+        XCTAssertTrue(editing === shared, "the window's field editor")
+        XCTAssertFalse(editing.isAutomaticSpellingCorrectionEnabled)
+        XCTAssertFalse(editing.isAutomaticTextReplacementEnabled)
+        focus(try field("Password"))
+        XCTAssertTrue(shared.isAutomaticSpellingCorrectionEnabled, "given back")
+        XCTAssertTrue(shared.isAutomaticTextReplacementEnabled)
+        focus(try field("Username"))
+        XCTAssertFalse(shared.isAutomaticSpellingCorrectionEnabled)
+        window.window.makeFirstResponder(nil)
+        settle()
+        XCTAssertTrue(shared.isAutomaticSpellingCorrectionEnabled)
+        XCTAssertTrue(shared.isAutomaticTextReplacementEnabled)
     }
 
     /// The shared field editor moves between fields: a write after it moved never reaches the

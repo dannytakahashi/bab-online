@@ -34,6 +34,24 @@ import SwiftUI
 /// runs `onReturn` (SwiftUI's `onSubmit` never reaches an AppKit view), the screen's focus
 /// moves it to this field (a rising `focused`), and becoming first responder reports `onFocus`.
 /// VoiceOver and the UI tests name it by `label` (its accessibility label and identifier).
+///
+/// What this does NOT fix (AppKit's own, measured on macOS 27.2 with
+/// `AFUITargetDetectionController.autoFillModeForResponder:`, plain AppKit fields the same):
+/// AutoFill's group worked out from the window's first responder (`_windowDidBecomeKey:`, e.g.
+/// after a password manager's own window gave key back) with USERNAME being edited holds only
+/// `username -> field editor`: `+[AFUIAdapter gatherRespondersFromResponder:]` collects the
+/// text fields (never the field editor inside one), the field editor is not among them
+/// (`textInputRespondersFromResponders:currentResponder:indexOfCurrent:` matches by identity),
+/// and with no index for the current field no password field is "after" it. Such a fill
+/// writes the username alone. So a write like that (the field editor's text replaced whole
+/// with no typing: `setString:`, no `textDidChange`) reports `onFilled`, and the sign-in moves
+/// the focus to Password when it is empty: Password becoming first responder shows the
+/// AutoFill list again, built from the field this time (both fields), so a second pick fills
+/// the login. With Password being edited the group holds both (the case fixed here).
+///
+/// The username field (not the password ones) turns the field editor's automatic spelling
+/// correction and text replacement off while it edits, as the SwiftUI field's
+/// `.autocorrectionDisabled()` did, and gives the shared field editor its settings back after.
 struct MacAuthTextField: NSViewRepresentable {
     let label: String
     @Binding var text: String
@@ -45,6 +63,8 @@ struct MacAuthTextField: NSViewRepresentable {
     var onFocus: () -> Void = {}
     /// Return in the field.
     var onReturn: (() -> Void)?
+    /// The field editor's text was replaced whole with no typing (AutoFill's `setString:`).
+    var onFilled: (() -> Void)?
 
     /// The width with no width proposed (the card always proposes its own).
     static let idealWidth: CGFloat = 240
@@ -83,6 +103,11 @@ struct MacAuthTextField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         context.coordinator.apply(self, to: field)
+    }
+
+    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) {
+        coordinator.stopWatching()
+        coordinator.restoreCorrections()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
@@ -156,6 +181,12 @@ struct MacAuthTextField: NSViewRepresentable {
         /// The field editor's text storage watched while this field is edited.
         private weak var watchedStorage: NSTextStorage?
         private var storageObserver: NSObjectProtocol?
+        /// A whole replacement of the field editor's text not (yet) followed by a text change:
+        /// AutoFill's `setString:` (typing, pasting and undo all end in `textDidChange`).
+        private var silentWrite = false
+        /// The field editor whose corrections the username field turned off, and their values.
+        private weak var correctedEditor: NSTextView?
+        private var savedCorrections: (spelling: Bool, replacement: Bool)?
 
         init(_ parent: MacAuthTextField) { self.parent = parent }
 
@@ -207,6 +238,7 @@ struct MacAuthTextField: NSViewRepresentable {
 
         func fieldBecameFirstResponder(_ field: NSTextField) {
             watchEditor(of: field)
+            suppressCorrections(in: field)
             let report = parent.onFocus
             // not inside AppKit's responder change: SwiftUI state is set after it
             DispatchQueue.main.async { report() }
@@ -214,7 +246,31 @@ struct MacAuthTextField: NSViewRepresentable {
 
         func fieldEndedEditing(_ field: NSTextField) {
             stopWatching()
+            restoreCorrections()
             push(field.stringValue)
+        }
+
+        /// The username field: no automatic spelling correction or text replacement (a username
+        /// is sent as typed), as SwiftUI's `.autocorrectionDisabled()` did on the Mac.
+        private func suppressCorrections(in field: NSTextField) {
+            guard !parent.secure, let editor = field.currentEditor() as? NSTextView else { return }
+            if correctedEditor !== editor {
+                restoreCorrections()
+                correctedEditor = editor
+                savedCorrections = (editor.isAutomaticSpellingCorrectionEnabled, editor.isAutomaticTextReplacementEnabled)
+            }
+            editor.isAutomaticSpellingCorrectionEnabled = false
+            editor.isAutomaticTextReplacementEnabled = false
+        }
+
+        /// The window's field editor is shared (chat, the other fields): its settings go back.
+        func restoreCorrections() {
+            if let editor = correctedEditor, let saved = savedCorrections {
+                editor.isAutomaticSpellingCorrectionEnabled = saved.spelling
+                editor.isAutomaticTextReplacementEnabled = saved.replacement
+            }
+            correctedEditor = nil
+            savedCorrections = nil
         }
 
         /// Every change to the field editor's text (typing, insertText, AutoFill's `setString:`).
@@ -228,16 +284,31 @@ struct MacAuthTextField: NSViewRepresentable {
             ) { [weak self, weak field] note in
                 guard let storage = note.object as? NSTextStorage,
                       storage.editedMask.contains(.editedCharacters) else { return }
+                let edited = storage.editedRange, length = storage.length
                 MainActor.assumeIsolated {
                     // the field editor is shared: only while it still edits this field
                     guard let self, let field, let editor = field.currentEditor() as? NSTextView,
                           editor.textStorage === storage else { return }
                     self.push(editor.string)
+                    if !self.applying, edited.location == 0, edited.length == length, length > 0, !editor.hasMarkedText() {
+                        self.noteWholeReplacement()
+                    }
                 }
             }
         }
 
-        private func stopWatching() {
+        /// The text was replaced whole: unless a text change follows in this turn (typing,
+        /// pasting over a selection, undo), it was a write like AutoFill's `setString:`.
+        private func noteWholeReplacement() {
+            silentWrite = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.silentWrite else { return }
+                self.silentWrite = false
+                self.parent.onFilled?()
+            }
+        }
+
+        func stopWatching() {
             if let storageObserver { NotificationCenter.default.removeObserver(storageObserver) }
             storageObserver = nil
             watchedStorage = nil
@@ -248,10 +319,12 @@ struct MacAuthTextField: NSViewRepresentable {
         func controlTextDidBeginEditing(_ note: Notification) {
             guard let field = note.object as? NSTextField else { return }
             watchEditor(of: field)
+            suppressCorrections(in: field)
         }
 
         func controlTextDidChange(_ note: Notification) {
             guard let field = note.object as? NSTextField else { return }
+            silentWrite = false
             push(Self.currentText(of: field))
         }
 

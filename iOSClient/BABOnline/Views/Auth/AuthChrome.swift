@@ -420,6 +420,9 @@ struct AuthField<Focus: Hashable>: View {
     /// macOS: Return in the field (SwiftUI's `onSubmit` never reaches an AppKit field). iOS
     /// ignores it: there the caller's `onSubmit` runs, as before.
     var onReturn: (() -> Void)?
+    /// macOS: AutoFill replaced the field's text with no typing (MacAuthTextField's `onFilled`;
+    /// the sign-in moves on to an empty Password). iOS ignores it.
+    var onFilled: (() -> Void)?
 
     private var isFocused: Bool { focus.wrappedValue == field }
 
@@ -436,7 +439,8 @@ struct AuthField<Focus: Hashable>: View {
             // itself (accessibility label and identifier `label`); `.focused` keeps the screen's
             // focus on it (Return moves on, as the iOS keyboard's Next)
             MacAuthTextField(label: label, text: $text, secure: secure, contentType: contentType,
-                             focused: isFocused, onFocus: { focus.wrappedValue = field }, onReturn: onReturn)
+                             focused: isFocused, onFocus: { focus.wrappedValue = field }, onReturn: onReturn,
+                             onFilled: onFilled)
                 .focused(focus, equals: field)
                 // SwiftUI sets a hosted control's size from the environment (regular otherwise)
                 .controlSize(.extraLarge)

@@ -38,7 +38,7 @@ struct SignInView: View {
                 }
 
                 AuthField(label: "Username", text: $username, contentType: .username, focus: $focus, field: .username,
-                          onReturn: toPassword)
+                          onReturn: toPassword, onFilled: afterUsernameFill)
                     .submitLabel(.next)
                     .onSubmit(toPassword)
 
@@ -96,6 +96,11 @@ struct SignInView: View {
 
     /// Return / Go in Password.
     private func submit() { if canSignIn { signIn() } }
+
+    /// macOS: AutoFill wrote the username alone (its group worked out from Username's field
+    /// editor holds no password: MacAuthTextField): on to an empty Password, where AutoFill's
+    /// list comes back with both fields, so picking the login again fills it.
+    private func afterUsernameFill() { if password.isEmpty { focus = .password } }
 
     private var canSignIn: Bool {
         !username.isEmpty && !PasswordEntry.sent(password).isEmpty && socketService.isConnected && !isLoading
