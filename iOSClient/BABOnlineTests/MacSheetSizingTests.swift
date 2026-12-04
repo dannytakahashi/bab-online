@@ -76,8 +76,8 @@ final class MacSheetSizingTests: XCTestCase {
         let spec = AdminTypedConfirm(title: "Delete hal?", lines: ["Their games stay."], expected: "hal", confirmLabel: "Delete account")
         assertSized(present(AdminTypedConfirmSheet(spec: spec) { _ in nil }), "typed confirm")
         assertSized(present(AdminRenameSheet(oldName: "hal") { _, _ in nil }), "rename")
-        let link = AdminResetLink(username: "hal", url: "https://example.invalid/reset#x", expiresAt: nil)
-        assertSized(present(AdminResetLinkSheet(link: link, admin: AdminState())), "reset link")
+        // the reset link's sheet is a plain Mac sheet sized to its content since 2026-12-04:
+        // Mac/MacAdminResetLinkTests measures it
     }
 
     /// A NavigationStack on the Mac, never the NavigationView's sidebar split.
