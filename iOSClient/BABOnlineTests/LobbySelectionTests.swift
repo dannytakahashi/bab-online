@@ -285,11 +285,16 @@ final class LobbySelectionTests: XCTestCase {
     func testEveryMacWindowIsDark() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let aux = try String(contentsOf: root.appendingPathComponent("BABOnline/App/MacAuxWindows.swift"), encoding: .utf8)
-        let windows = aux.components(separatedBy: "Window(\"").dropFirst()
-        XCTAssertEqual(windows.count, 2, "the Stats and Admin windows")
-        for w in windows {
-            let scene = w.components(separatedBy: ".defaultSize").first ?? w
-            XCTAssertTrue(scene.contains(".preferredColorScheme(.dark)"), "dark: \(w.prefix(20))")
+        // each scene from its `Window("` line (code, not the doc comment that names the main
+        // window) up to its `.defaultSize`
+        let lines = aux.components(separatedBy: "\n")
+        let starts = lines.indices.filter { lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("Window(\"") }
+        XCTAssertEqual(starts.count, 2, "the Stats and Admin windows")
+        for start in starts {
+            let rest = lines[start...]
+            let end = rest.firstIndex { $0.contains(".defaultSize") } ?? lines.endIndex
+            let scene = lines[start..<end].joined(separator: "\n")
+            XCTAssertTrue(scene.contains(".preferredColorScheme(.dark)"), "dark: \(lines[start])")
         }
         for file in ["BABOnline/ContentView.swift", "BABOnline/Views/Settings/MacSettingsView+macOS.swift"] {
             let text = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
