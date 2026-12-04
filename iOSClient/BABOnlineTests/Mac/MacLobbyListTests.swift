@@ -305,11 +305,40 @@ final class MacLobbyListTests: XCTestCase {
 
     // MARK: - The app's list
 
+    /// The brightest pixel (0...1 luma) in the right `width` points of `row` of the list: a row
+    /// button's title (white when enabled, dimmed when disabled). SwiftUI's bordered buttons in a
+    /// List are neither NSButtons nor in an offscreen window's accessibility tree, so the
+    /// enabled look is read off the picture.
+    private func brightestTitle(inRow row: Int, width: CGFloat, of table: NSTableView, _ image: CGImage) -> Double {
+        let root = window.rootView
+        var r = root.convert(table.rect(ofRow: row), from: table)
+        r = CGRect(x: r.maxX - width, y: r.minY, width: width, height: r.height)
+        if !root.isFlipped { r.origin.y = root.bounds.height - r.maxY }
+        let k = CGFloat(image.width) / root.bounds.width
+        guard let crop = image.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k)) else { return 0 }
+        let rep = NSBitmapImageRep(cgImage: crop)
+        var best = 0.0
+        for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
+            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            best = max(best, 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent)
+        } }
+        return best
+    }
+
     /// The main room's real list (`LobbyListView` with the `main-room-cards` rows and a
     /// tournament): an AppKit table with the rows' system buttons (Join, Rejoin, Spectate x2, the
     /// tournament's Join) and no Full button, a click selecting a row; its picture is written to
-    /// `BAB_ROOM_LIST_SHEET` (else the temporary folder) for a look.
+    /// `BAB_ROOM_LIST_SHEET` (else the temporary folder) for a look. The session gate is open
+    /// (`SocketService.canSendMainRoomActions`), so the picture shows the buttons as a signed-in
+    /// player sees them, enabled, the selected row's Join on the accent selection (review of
+    /// audit item 2: a test process has no session, and the first picture showed every button
+    /// dimmed); with the gate closed they are disabled.
     func testTheAppsListIsATableWithSystemButtons() throws {
+        let socket = SocketService.shared
+        let wasReady = socket.isSessionReady
+        socket.isSessionReady = true
+        defer { socket.isSessionReady = wasReady }
+        XCTAssertTrue(socket.canSendMainRoomActions, "the gate open for the picture")
         func player(_ u: String) -> LobbyPlayer { LobbyPlayer(id: "sid-\(u)", username: u, pic: nil, isReady: false, isBot: false) }
         let mainRoom = MainRoomState()
         mainRoom.lobbies = [
@@ -344,22 +373,61 @@ final class MacLobbyListTests: XCTestCase {
         func buttons(_ v: NSView) -> [NSButton] { ((v as? NSButton).map { [$0] } ?? []) + v.subviews.flatMap(buttons) }
         // SwiftUI's bordered buttons may or may not be NSButtons; the titles are read from what is there
         let titles = buttons(host).map(\.title).sorted()
+        print("room list buttons: \(titles)")
         if !titles.isEmpty {
             XCTAssertEqual(titles, ["Join", "Join", "Rejoin", "Spectate", "Spectate"], "the rows' system buttons; Full has none")
+            XCTAssertEqual(buttons(host).filter { !$0.isEnabled }.map(\.title), [], "the gate open: every row's button enabled")
         }
         try clicks(1, at: try point(0, x: nameX, in: host))
         settle()
         try giveTheListTheKeys(host)
         spin(0.2)
         let image = window.snapshot()
+        // content rows (`contentRows`, past the section headers): 0, the selected "Friday night"'s
+        // Join on the accent selection; 1, my held seat's Rejoin; 4, the second game's Spectate;
+        // 5, the tournament's Join
+        let inked = [0, 1, 4, 5].map { contentRows(table)[$0] }
+        let openInk = inked.map { brightestTitle(inRow: $0, width: 90, of: table, image) }
         let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         let env = ProcessInfo.processInfo.environment["BAB_ROOM_LIST_SHEET"]
         let url = URL(fileURLWithPath: env ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("mac-room-list.png"))
         try png.write(to: url)
         print("room list picture: \(url.path)")
+
+        // the gate closed (signing in, a foreground probe): the same buttons, disabled, their
+        // titles dimmed; the picture above, with the gate open, has them bright
+        socket.isSessionReady = false
+        spin(0.3)
+        if !titles.isEmpty {
+            XCTAssertEqual(buttons(host).filter(\.isEnabled).map(\.title), [], "the gate closed: every row's button disabled")
+        }
+        let closedInk = inked.map { brightestTitle(inRow: $0, width: 90, of: table, window.snapshot()) }
+        print("room list button ink: open \(openInk) closed \(closedInk)")
+        for (open, closed) in zip(openInk, closedInk) {
+            XCTAssertGreaterThan(open, 0.8, "the gate open: an enabled button's title, near white")
+            XCTAssertGreaterThan(open - closed, 0.15, "the gate open draws the buttons enabled, brighter than closed (\(open) vs \(closed))")
+        }
     }
 
     // MARK: - The click count (the button's one-send-per-run rule)
+
+    /// "fixture.sentClick" (the UI test's probe): a key or no event reads "count=- lag=-"; a
+    /// mouse-up reads its count, so a Game menu item whose action runs with the mouse-up that ended
+    /// the menu's tracking reads "count=1 lag=<n>", which the UI test's `assertMenuSend` accepts
+    /// beside "count=- lag=-" (review of audit item 2).
+    #if DEBUG
+    func testTheSentClickProbeReadsAMenusMouseUpAsOneClick() throws {
+        XCTAssertEqual(UIFixture.sentClick(nil), "count=- lag=-")
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                 context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                                 isARepeat: false, keyCode: 36))
+        XCTAssertEqual(UIFixture.sentClick(key), "count=- lag=-", "Return")
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        XCTAssertTrue(UIFixture.sentClick(up).hasPrefix("count=1 lag="), UIFixture.sentClick(up))
+    }
+    #endif
 
     func testTheClickCountIsTheMouseEventsAndOneOtherwise() throws {
         XCTAssertEqual(MacClickCount.of(nil), 1)

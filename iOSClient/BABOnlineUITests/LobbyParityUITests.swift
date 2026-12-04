@@ -259,11 +259,11 @@ final class LobbyParityUITests: XCTestCase {
             XCTAssertEqual(sent(), want, what)
         }
         /// "count=<n> lag=<ms>": the send's own click and how long after its event it went out;
-        /// nil: a key or a menu item ("count=- lag=-").
+        /// nil: a key ("count=- lag=-"); a menu item: `assertMenuSend`.
         func assertPrompt(count: Int?, _ what: String) {
             let click = sentClick()
             guard let count else {
-                XCTAssertEqual(click, "count=- lag=-", "\(what): sent by a key or a menu item")
+                XCTAssertEqual(click, "count=- lag=-", "\(what): sent by a key")
                 return
             }
             let parts = Dictionary(uniqueKeysWithValues: click.split(separator: " ").compactMap { pair -> (String, String)? in
@@ -273,6 +273,15 @@ final class LobbyParityUITests: XCTestCase {
             XCTAssertEqual(parts["count"], "\(count)", "\(what): sent on click \(count) itself (\(click))")
             let lag = Int(parts["lag"] ?? "") ?? .max
             XCTAssertLessThan(lag, 150, "\(what): sent \(lag) ms after its click (the old double-click wait was ~350)")
+        }
+        /// A Game menu item's send: never a click run's second click. While the item's action
+        /// runs, AppKit's current event may be the mouse-up that ended the menu's tracking
+        /// ("count=1 lag=<n>") or none of the mouse ("count=- lag=-"), so either passes; a count
+        /// of 2 or more would be a double click's (review of audit item 2). Return, a key, keeps
+        /// the strict "count=- lag=-".
+        func assertMenuSend(_ what: String) {
+            let click = sentClick()
+            XCTAssertTrue(click == "count=- lag=-" || click.hasPrefix("count=1 "), "\(what): sent by the menu item (\(click))")
         }
         /// Opens Game, checks Join's title and each item's state, and closes it.
         func assertGameMenu(join: String, joins: Bool, spectates: Bool, views: Bool, _ what: String) {
@@ -320,7 +329,7 @@ final class LobbyParityUITests: XCTestCase {
         assertGameMenu(join: "Join", joins: true, spectates: false, views: true, "the open lobby selected")
         chooseFromGameMenu("Join")
         expectSent("joinLobby:l1", "Game > Join joins the selected lobby")
-        assertPrompt(count: nil, "Game > Join")
+        assertMenuSend("Game > Join")
 
         // the arrow keys move the selection and Return runs the row's action
         app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
@@ -339,6 +348,7 @@ final class LobbyParityUITests: XCTestCase {
         expectSent("joinAsSpectator:g1", "Return spectates the selected game")
         chooseFromGameMenu("Spectate")
         expectSent("joinAsSpectator:g1", "Game > Spectate")
+        assertMenuSend("Game > Spectate")
 
         // Game > View Players: the selected row's players in a popover
         chooseFromGameMenu("View Players")
