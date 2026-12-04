@@ -73,9 +73,10 @@ final class MacGameEndPlacementTests: XCTestCase {
         XCTAssertEqual(GameEndPrimaryButton.help("Return to Lobby"), "Return to Lobby (\u{21A9})")
     }
 
-    func testTheChatFieldSaysWhyItIsClosed() {
-        XCTAssertEqual(GameEndKeys.chatClosedPrompt, "Chat ended with the game")
-        for words in [GameEndKeys.chatClosedPrompt, GameEndPlacement.returnTitle(inTournament: false),
+    func testTheClosedChatSaysTheGameEndedAndChatIsClosed() {
+        XCTAssertEqual(GameEndKeys.chatClosedNote, "The game has ended. Chat is closed.")
+        XCTAssertEqual(GameEndKeys.gameOverLine, "Game over")
+        for words in [GameEndKeys.chatClosedNote, GameEndKeys.gameOverLine, GameEndPlacement.returnTitle(inTournament: false),
                       GameEndPlacement.returnTitle(inTournament: true)] {
             XCTAssertFalse(words.lowercased().contains("tap"), "Mac words never say tap")
         }

@@ -371,7 +371,7 @@ private struct GameScreen: View {
                     if inspectorOpen {
                         Separator(vertical: true)
                             .ignoresSafeArea(edges: .vertical)
-                        GameInspector(chatClosed: resultsUp ? GameEndKeys.chatClosedPrompt : nil)
+                        GameInspector(chatClosed: resultsUp ? GameEndKeys.chatClosedNote : nil)
                     }
                     #endif
                 }

@@ -105,9 +105,9 @@ enum MacGameLogCommand {
 /// hidden and shows on the toolbar's log toggle (`MacInspectorState.badge`).
 ///
 /// Under the results (GameEndPlacement `.tablePane`) it stays as it was, the log readable, with the
-/// chat field off and saying why (`chatClosed`: `GameEndKeys.chatClosedPrompt`).
+/// chat read-only: no field, a note saying why (`chatClosed`: `GameEndKeys.chatClosedNote`) and a "Game over" line.
 struct GameInspector: View {
-    /// The chat field's closed words (the results), nil while it takes lines.
+    /// The note in place of the chat field (the results), nil while it takes lines.
     var chatClosed: String? = nil
 
     var body: some View {

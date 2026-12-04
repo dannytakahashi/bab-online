@@ -5,10 +5,11 @@ import XCTest
 /// "show the results over the table area only, the way the draw already does. Keep the chat, the
 /// mic and the toolbar. Make Return to Lobby a standard default button so Return triggers it."):
 /// at the `game-end` / `game-end-spectator` fixtures the results card sits in the table pane, the
-/// inspector (the game's one stream) stays beside it with its log, its chat field closed with
-/// "Chat ended with the game" (the server retires a game at its gameEnd, so nothing typed there
-/// would reach anyone), the toolbar keeps Exit and the log toggle, and Return, from nowhere and
-/// after a click on the closed field, is Return to Lobby: the lobby play again returned me to
+/// inspector (the game's one stream) stays beside it with its log, read-only: the log ends with
+/// "Game over" and the chat field is gone, "The game has ended. Chat is closed." in its place (the
+/// server retires a game at its gameEnd, so nothing typed there would reach anyone), the toolbar
+/// keeps Exit and the log toggle, and Return, from nowhere and after a click on the note, is
+/// Return to Lobby: the lobby play again returned me to
 /// (`-uiLobbyReturn YES`, lobbyReturnSeen sent once), else the main room. The way out is one name
 /// by mouse, keyboard and the menu bar (the audit's review, 2026-12-04): the toolbar's Exit, Game >
 /// "Return to Lobby" (Leave Game…'s place, Cmd-Delete) and the card's button all run it.
@@ -45,7 +46,7 @@ final class MacGameEndUITests: XCTestCase {
     }
 
     /// The window keeps its chrome round the results: the card left of the inspector, the
-    /// inspector's log and its closed field, Exit in the toolbar (the results' way out), the log
+    /// inspector's log read-only (no field, the note, "Game over" at its end), Exit in the toolbar (the results' way out), the log
     /// toggle working.
     private func assertWindowKept(_ app: XCUIApplication, _ inspector: XCUIElement) {
         let card = any(app, "gameEnd")
@@ -56,10 +57,15 @@ final class MacGameEndUITests: XCTestCase {
         XCTAssertTrue(inspector.staticTexts.matching(Fixture.predicate("label CONTAINS %@", "Game Log")).firstMatch.exists,
                       "the log's header")
         XCTAssertGreaterThan(inspector.staticTexts.count, 2, "the game's rows under the header")
-        let field = inspector.textFields["Chat ended with the game"]
-        XCTAssertTrue(field.exists, "the chat field says why it is closed")
-        XCTAssertFalse(field.isEnabled, "nothing typed there would reach anyone")
-        XCTAssertFalse(inspector.textFields["Chat..."].exists)
+        XCTAssertEqual(inspector.textFields.count, 0, "no chat field: nothing typed there would reach anyone")
+        XCTAssertFalse(inspector.buttons["Send"].exists, "no Send either")
+        let note = inspector.staticTexts["gameLog.chatClosed"]
+        XCTAssertTrue(note.exists, "the note in the field's place")
+        XCTAssertEqual(note.label, "The game has ended. Chat is closed.")
+        let gameOver = inspector.staticTexts["gameLog.gameOver"]
+        XCTAssertTrue(gameOver.exists && gameOver.isHittable, "the log ends with Game over, scrolled into view")
+        XCTAssertEqual(gameOver.label, "Game over")
+        XCTAssertLessThan(gameOver.frame.maxY, note.frame.minY + 1, "the log's last line sits above the note")
         // Exit stays in the toolbar as the results' way out; Ask a bot and the tutorial's switch are gone
         let exit = app.buttons["leave"]
         XCTAssertTrue(exit.exists && Fixture.inWindowToolbar(app, exit), "Exit stays in the toolbar")
@@ -82,8 +88,8 @@ final class MacGameEndUITests: XCTestCase {
         XCTAssertTrue(any(app, "gameEnd").exists, "lobbyReturn changes no screen")
         keep(app, "mac-game-end-window-kept")
 
-        // a click on the closed field takes no keys: Return is still the results' default button
-        inspector.textFields["Chat ended with the game"].click()
+        // a click on the note takes no keys: Return is still the results' default button
+        inspector.staticTexts["gameLog.chatClosed"].click()
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(any(app, "screen.gameLobby").waitForExistence(timeout: 5), "Return entered the lobby")
         XCTAssertFalse(any(app, "screen.mainRoom").exists)
