@@ -310,6 +310,31 @@ final class LobbyControlsTests: XCTestCase {
         #endif
     }
 
+    /// The Mac: a player who hid the lobby chat once arrives in every later lobby with it hidden
+    /// (`macLobbyInspectorClosed` persists). Arriving counts as seeing, so the lobby's history (four
+    /// lines from kim, hal and jon in the fixture) never badges: the toggle has no value on arrival,
+    /// and when the fixture's System, my own and hal's lines come (5 s after launch), it reads
+    /// "1 unread", not "5 unread". Nothing toggles the chat, so only the arrival marks the history seen.
+    func testALobbyChatHiddenOnArrivalCountsNoHistory() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's window inspector; iOS lays the chat out in the lobby")
+        #else
+        for (fixture, toggleId, fieldId) in [("game-lobby", "lobby.inspector", "lobbyChatField"),
+                                             ("tournament-lobby", "tournament.inspector", "tournamentChatField")] {
+            let app = Fixture.launch(fixture, extra: ["-macLobbyInspectorClosed", "YES", "-uiChatWhileClosed", "YES"])
+            XCTAssertTrue(Fixture.readyElement(app, fixture).waitForExistence(timeout: 20), fixture)
+            let toggle = app.buttons[toggleId]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5), "\(fixture): no \(toggleId)")
+            XCTAssertEqual(toggle.shownText, "Show Chat", "\(fixture): the chat starts hidden")
+            XCTAssertFalse(app.textFields[fieldId].exists, "\(fixture): the hidden chat's field shows")
+            XCTAssertEqual(unreadValue(toggle), "", "\(fixture): the lobby's history counts on arrival")
+            XCTAssertTrue(waitForUnread(toggle, "1 unread", timeout: 12),
+                          "\(fixture): after hal's line the hidden chat's value is \"\(unreadValue(toggle))\"")
+            app.terminate()
+        }
+        #endif
+    }
+
     #if os(macOS)
     private func unreadValue(_ e: XCUIElement) -> String { (e.value as? String) ?? "" }
 
