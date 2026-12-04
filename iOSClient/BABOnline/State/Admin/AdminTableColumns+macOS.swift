@@ -27,8 +27,9 @@ enum AdminTableColumns {
 
     /// The online dot (7 pt) and its gap (6 pt) before the name.
     static let playerLead: CGFloat = 13
-    /// The name in the medium weight after the dot ("AlexandraKowalczyk20" is 144 pt).
-    static let player = AdminColumnWidth(min: 110, ideal: 164)
+    /// The name in the medium weight after the dot, with " (you)" on the admin's own row, as the
+    /// Admins table's ("Guinevere Montgomery (you)" is 182 pt, "AlexandraKowalczyk20" alone 144).
+    static let player = AdminColumnWidth(min: 110, ideal: 196)
     /// "12/31/26".
     static let created = AdminColumnWidth(min: 60, ideal: 70)
     /// "11/30/26, 12:51 AM" (114 pt).
@@ -39,7 +40,8 @@ enum AdminTableColumns {
     static let botGames = AdminColumnWidth(min: 74, ideal: 78)
     static let admin = AdminColumnWidth(min: 50, ideal: 54)
     /// What is left: "merged into kim", "renamed to …" (truncated at the tail, a tooltip).
-    static let merged = AdminColumnWidth(min: 90, ideal: 172)
+    /// (Gave Player the 32 pt its " (you)" needs, so Players still fits the default pane.)
+    static let merged = AdminColumnWidth(min: 90, ideal: 140)
     static let players = [player, created, lastSeen, games, botGames, admin, merged]
 
     // MARK: Reports (Date, Reporter, Reported, Reason, Status)

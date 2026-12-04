@@ -70,12 +70,14 @@ final class MacAdminTableColumnsTests: XCTestCase {
     }
 
     /// The name columns at their ideals hold a 20-character name in the weight their cells draw
-    /// it in (Players and Reported medium, after the online dot for Players; Admins medium with
-    /// " (you)"; Reporter, Actor and Target regular). A name of 20 wide letters does not fit: that
+    /// it in (Players and Reported medium, Players after the online dot and, like Admins, with
+    /// " (you)" on the admin's own row; Reporter, Actor and Target regular). A name of 20 wide letters does not fit: that
     /// is the middle truncation and the tooltip's case.
     func testTwentyCharacterNamesFitTheirColumns() {
         for n in Self.names {
             XCTAssertLessThanOrEqual(AdminTableColumns.playerLead + width(n, .medium), AdminTableColumns.player.ideal, n)
+            XCTAssertLessThanOrEqual(AdminTableColumns.playerLead + width(n + " (you)", .medium),
+                                     AdminTableColumns.player.ideal, "\(n) (you): my own row in Players")
             XCTAssertLessThanOrEqual(width(n, .regular), AdminTableColumns.reporter.ideal, n)
             XCTAssertLessThanOrEqual(width(n, .medium), AdminTableColumns.reported.ideal, n)
             XCTAssertLessThanOrEqual(width(n + " (you)", .medium), AdminTableColumns.adminName.ideal, n)
