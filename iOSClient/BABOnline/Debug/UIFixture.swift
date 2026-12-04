@@ -532,6 +532,16 @@ enum UIFixture {
         case SocketEvents.Client.setSpectatorsCanTalk:
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
+        #if os(macOS)
+        case SocketEvents.Client.joinLobby where name == "main-room-cards",
+             SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
+            // the Mac: a card's Join / Rejoin / Spectate (its button, double click or menu;
+            // LobbyParityUITests): `joinLobby:<id>` / `joinAsSpectator:<id>`, and
+            // "fixture.sentClick" says which click sent it and how long after it
+            message = "\(event):\(data["lobbyId"] as? String ?? data["gameId"] as? String ?? "-")"
+            let click = currentSentClick()
+            DispatchQueue.main.async { TableDebugProbe.shared.sentClick = click }
+        #endif
         default:
             return
         }
@@ -1027,6 +1037,8 @@ final class TableDebugProbe: ObservableObject {
     @Published var verticalBar = "-"
     /// The chat messages sent, "|"-joined ("-": none; UIFixture.recordSent).
     @Published var sent = "-"
+    /// The Mac: the click the latest main-room card send went out on (UIFixture.sentClick).
+    @Published var sentClick = "-"
     /// The live deal (GameSKScene.dealIn): "deals=1 cards=52 mode=fly peak=52 decks=red hinges=ok
     /// flying=52 fading=0 deck=1 deckBack=red hinge=ok fold=kept" (deals shown; the latest one's cards and
     /// kind, fly or Reduce Motion's fade; over that deal's refreshes, the most cards in flight at
@@ -1301,6 +1313,9 @@ struct FixtureProbes: View {
             dot("table.seats", probe.tableSeats)
             dot("table.badges", probe.tableBadges)
             dot("fixture.sent", probe.sent)
+            #if os(macOS)
+            dot("fixture.sentClick", probe.sentClick)
+            #endif
             dot("table.zoom", probe.tableZoom)
             dot("table.seatRow", probe.tableSeatRow)
             dot("table.deal", probe.tableDeal)
