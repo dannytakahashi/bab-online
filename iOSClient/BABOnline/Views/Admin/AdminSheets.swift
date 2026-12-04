@@ -210,6 +210,15 @@ struct AdminResetLinkSheet: View {
     @State private var copied = false
 
     var body: some View {
+        #if os(macOS)
+        // a native Mac sheet, the same rules (AdminResetLinkSheet+macOS)
+        AdminResetLinkMacSheet(link: link, admin: admin)
+        #else
+        iosBody
+        #endif
+    }
+
+    private var iosBody: some View {
         NavigationStack {
             List {
                 Section {
