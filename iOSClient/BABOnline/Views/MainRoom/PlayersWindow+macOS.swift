@@ -236,10 +236,11 @@ enum PlayersWindowRules {
     static let noResultsTitle = "No Players Found"
     /// The avatar's side: a Mac list row's, smaller than iOS's 32 pt touch row.
     static let avatarSize: CGFloat = 28
-    /// The window's default and smallest sizes: room for the title and the toolbar's search field
-    /// side by side (a narrower toolbar folds the field into a button).
-    static let defaultSize = CGSize(width: 440, height: 600)
-    static let minSize = CGSize(width: 380, height: 360)
+    /// The window's default and smallest sizes: room for the title beside the toolbar's search
+    /// field while it is focused (it widens then; at 440 pt the VM showed "Pl..." and an overflow
+    /// chevron, 2026-12-04).
+    static let defaultSize = CGSize(width: 520, height: 600)
+    static let minSize = CGSize(width: 440, height: 360)
 
     /// The online list's section header (the iOS sheet's words).
     static func onlineHeader(_ count: Int) -> String { "Online now \u{00B7} \(count)" }
