@@ -85,7 +85,7 @@ final class MacSheetSizingTests: XCTestCase {
         assertSized(present(VoicePanelSheet()), "voice panel")
     }
 
-    // MARK: - The cut chat, the scorecard and the avatar picker
+    // MARK: - The cut chat and the avatar picker
 
     /// The cut chat as TournamentLobbyView presents it.
     private var cutChat: some View {
@@ -98,16 +98,10 @@ final class MacSheetSizingTests: XCTestCase {
             .sheetSizedOnMac()
     }
 
-    /// The scorecard sheet as ScoreBarView presents it.
-    private var scorecard: some View {
-        ScorecardSheet().environmentObject(GameState())
-            .sheetClosableOnMac(identifier: "scorecard.close")
-            .sheetSizedOnMac()
-    }
+    // (the scorecard is a popover on the Mac since 2026-12-04: MacScorecardPopoverTests)
 
-    func testTheCutChatTheScorecardAndTheAvatarPicker() {
+    func testTheCutChatAndTheAvatarPicker() {
         assertSized(present(cutChat), "cut chat")
-        assertSized(present(scorecard), "scorecard")
         assertSized(present(AvatarPickerView(current: 3).environmentObject(ProfileState()).sheetSizedOnMac()), "avatar picker")
     }
 
@@ -147,17 +141,14 @@ final class MacSheetSizingTests: XCTestCase {
         return w.window.attachedSheet == nil
     }
 
-    /// The control: the same sheets without `sheetClosableOnMac` stay up on Escape (so the checks
+    /// The control: the same sheet without `sheetClosableOnMac` stays up on Escape (so the check
     /// below can fail); with it, Escape presses the close button and the sheet goes.
-    func testTheCutChatAndTheScorecardCanBeClosed() {
+    func testTheCutChatCanBeClosed() {
         let bareChat = TournamentChatView(showsTitle: true)
             .environmentObject(TournamentState()).environmentObject(AuthState()).environmentObject(SafetyState())
             .sheetSizedOnMac()
         XCTAssertEqual(closesOnEscape(bareChat), false, "the cut chat without the close button (the bug)")
-        XCTAssertEqual(closesOnEscape(ScorecardSheet().environmentObject(GameState()).sheetSizedOnMac()), false,
-                       "the scorecard without the close button (the bug)")
         XCTAssertEqual(closesOnEscape(cutChat), true, "the cut chat closes")
-        XCTAssertEqual(closesOnEscape(scorecard), true, "the scorecard closes")
     }
 }
 #endif

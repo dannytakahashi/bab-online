@@ -44,6 +44,7 @@
         "LobbyParityUITests",
         "LobbyRemoveBotTests",
         "MacGameInspectorUITests",
+        "MacScorecardPopoverUITests",
         "PlayersSearchUITests",
         "ProfileUITests",
         "RotatePartnersUITests",
