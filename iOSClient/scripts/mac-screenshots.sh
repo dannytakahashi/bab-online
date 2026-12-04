@@ -1,10 +1,12 @@
 #!/bin/bash
 # Mac App Store screenshots from the UI fixtures, with no cursor, keyboard or Screen Recording:
-# each fixture launches the Debug Mac app in the background (`open -g -n`) at a 1440 x 900 window
-# (`-uiWindowSize`, placed at a fixed origin), the app writes its own window (`-uiSnapshotTo`:
-# frame.png, the toolbar included; Debug/MacProbes+macOS.swift) and quits, and the window is set
-# on a 2880 x 1800 canvas, one of the App Store's Mac sizes (1280x800, 1440x900, 2560x1600,
-# 2880x1800), in the table's dark green.
+# each fixture launches the Debug Mac app in the background (`open -g -n`) at a 1280 x 800 window
+# (`-uiWindowSize`, SIZE=<w>x<h> to change it; the window must fit the screen's visible frame with
+# its toolbar, or macOS keeps the last size: 1440 x 900 does not fit a 14-inch MacBook Pro with the
+# Dock showing), the app writes its own window (`-uiSnapshotTo`: frame.png, the toolbar and the
+# table's scene; Debug/MacProbes+macOS.swift) and quits, and the window is set on a 2880 x 1800
+# canvas, one of the App Store's Mac sizes (1280x800, 1440x900, 2560x1600, 2880x1800), in the
+# table's dark green. Each line prints the window's real pixel size: check it.
 #
 #   iOSClient/scripts/mac-screenshots.sh <Debug "BAB Online.app"> <outdir> [fixture...]
 #
@@ -29,7 +31,7 @@ for fx in "${fixtures[@]}"; do
   i=$((i + 1))
   dir=$(mktemp -d)
   # -W waits for the app to quit (the probe exits after its delay); -n a fresh instance each time
-  open -g -n -W "$app" --args -uiFixture "$fx" -uiWindowSize 1440x900 -uiSnapshotTo "$dir" \
+  open -g -n -W "$app" --args -uiFixture "$fx" -uiWindowSize "${SIZE:-1280x800}" -uiSnapshotTo "$dir" \
     -uiSnapshotDelay 4 -ApplePersistenceIgnoreState YES -serverURL http://localhost:38999 ${EXTRA:-}
   src="$dir/frame.png"
   [ -f "$src" ] || src="$dir/window.png"
@@ -44,7 +46,7 @@ for fx in "${fixtures[@]}"; do
     if [ $((w * maxh)) -gt $((h * maxw)) ]; then sips --resampleWidth "$maxw" "$f" >/dev/null
     else sips --resampleHeight "$maxh" "$f" >/dev/null; fi
   fi
-  sips -p "$canvas_h" "$canvas_w" --padColor "$pad" "$f" >/dev/null
+  sips -p "$canvas_h" "$canvas_w" --padColor "$pad" "$f" >/dev/null 2>&1
   echo "$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/ {printf "%s ", $2}') $f (window ${w}x${h})"
   rm -rf "$dir"
 done
