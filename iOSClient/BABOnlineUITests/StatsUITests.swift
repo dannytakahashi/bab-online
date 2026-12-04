@@ -8,9 +8,9 @@ import XCTest
 /// table and the cards side by side, phones and the closed Duo the list and one card at a time).
 final class StatsUITests: XCTestCase {
     override func setUpWithError() throws {
-        // the Mac has no Dynamic Type: the text-size tests cannot apply there; nor a pull to refresh
-        try MacUIGuard.require(self, [(.textSize, ["testLargeTypeUsesTheList", "testRecordsSuperlativesLargeType"]),
-                                      (.pullToRefresh, ["testFailedRefreshKeepsRows"])])
+        // the Mac has no Dynamic Type: the text-size tests cannot apply there (its refresh is the
+        // toolbar's Refresh, so the failed refresh runs there too)
+        try MacUIGuard.require(self, [(.textSize, ["testLargeTypeUsesTheList", "testRecordsSuperlativesLargeType"])])
     }
 
     override func setUp() {
@@ -37,11 +37,11 @@ final class StatsUITests: XCTestCase {
         return app
     }
 
-    /// The Stats tabs: iOS the sheet's segmented control; macOS the Stats window's sidebar (Mac
-    /// PR4: an outline, one row per tab, its text `stats.sidebar.<tab>`).
+    /// The Stats tabs: iOS the sheet's segmented control; macOS the Stats window's toolbar, a
+    /// segmented control in its centre (2026-12-04; a radio group to XCUITest, as the scope's).
     private func tabsControl(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
-        return app.outlines["stats.tabs"]
+        return app.radioGroups["stats.tabs"]
         #else
         return app.segmentedPickers["stats.tabs"]
         #endif
@@ -50,7 +50,7 @@ final class StatsUITests: XCTestCase {
     /// Shows `title`'s tab (Leaderboard / Records).
     private func selectTab(_ app: XCUIApplication, _ title: String) {
         #if os(macOS)
-        app.staticTexts["stats.sidebar.\(title.lowercased())"].click()
+        tabsControl(app).radioButtons[title].click()
         #else
         app.segmentedPickers["stats.tabs"].segments[title].tap()
         #endif
@@ -59,8 +59,7 @@ final class StatsUITests: XCTestCase {
     /// Whether `title`'s tab is the one shown.
     private func isPickedTab(_ app: XCUIApplication, _ title: String) -> Bool {
         #if os(macOS)
-        return tabsControl(app).outlineRows.containing(.staticText, identifier: "stats.sidebar.\(title.lowercased())")
-            .firstMatch.isSelected
+        return tabsControl(app).radioButtons[title].isPickedSegment
         #else
         return app.segmentedPickers["stats.tabs"].segments[title].isPickedSegment
         #endif
@@ -115,11 +114,46 @@ final class StatsUITests: XCTestCase {
     }
 
     private func isTable(_ app: XCUIApplication) -> Bool {
-        element(app, "leaderboard.sort.winRate").exists
+        Fixture.isMac || element(app, "leaderboard.sort.winRate").exists
     }
+
+    #if os(macOS)
+    /// The Mac's Leaderboard is a native Table (2026-12-04): a stat column's header, by its title.
+    /// Clicked at its middle (AppKit's hit test on the header view answers the header view, so
+    /// XCUITest calls the column's button not hittable though a click sorts: AdminPanelUITests).
+    private func clickHeader(_ app: XCUIApplication, _ title: String) {
+        let header = app.windows["stats"].buttons[title].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 3), "the \(title) column's header")
+        header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// A Records row (`records.<period>.<id>`) or header, scrolled into the table's view: a
+    /// Table makes only the rows in sight, so one further down (or up) exists once scrolled to.
+    @discardableResult
+    private func revealRecord(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        let e = element(app, id)
+        let list = element(app, "records.list")
+        for step in 0..<20 {
+            if e.exists, e.isHittable { break }
+            if e.exists {
+                Fixture.scroll(app, toward: e)
+            } else {
+                // down first, then back up past the top
+                Fixture.macScroll(list, by: step < 6 ? -220 : 220)
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        return e
+    }
+    #endif
 
     /// Sorts by `column` the way the layout offers it: a header tap, or the menu.
     private func sort(_ app: XCUIApplication, _ column: String, title: String) {
+        #if os(macOS)
+        clickHeader(app, title)
+        sleep(1)
+        return
+        #else
         if isTable(app) {
             element(app, "leaderboard.sort.\(column)").tap()
         } else {
@@ -129,10 +163,15 @@ final class StatsUITests: XCTestCase {
             item.tap()
         }
         sleep(1)
+        #endif
     }
 
-    private func flipOrder(_ app: XCUIApplication, _ column: String) {
+    private func flipOrder(_ app: XCUIApplication, _ column: String, title: String) {
+        #if os(macOS)
+        clickHeader(app, title)
+        #else
         if isTable(app) { element(app, "leaderboard.sort.\(column)").tap() } else { element(app, "leaderboard.sortOrder").tap() }
+        #endif
         sleep(1)
     }
 
@@ -163,6 +202,10 @@ final class StatsUITests: XCTestCase {
             let line = element(app, "records.total")
             return line.waitForExistence(timeout: 2) ? line.shownText : nil
         }
+        #if os(macOS)
+        // the period's header may be out of the table's view: scrolled to by its title
+        revealRecord(app, "records.period.\(period)")
+        #endif
         let line = element(app, "records.count.\(period)")
         return line.exists ? line.shownText : nil
     }
@@ -202,13 +245,18 @@ final class StatsUITests: XCTestCase {
         // Set % sorts ascending first (the web's defaultAscending), a second tap flips it
         sort(app, "setRate", title: "Set %")
         XCTAssertEqual(rowOrder(app).first, "pat", "set rate ascending: 0.0% first")
-        flipOrder(app, "setRate")
+        flipOrder(app, "setRate", title: "Set %")
         XCTAssertEqual(rowOrder(app).first, "jon", "set rate descending: 17.8% first")
         // Games sorts descending first
         sort(app, "gamesPlayed", title: "Games")
         XCTAssertEqual(rowOrder(app).first, "ivy", "games descending: 51 first")
 
-        if isTable(app) {
+        if Fixture.isMac {
+            // a native Table (2026-12-04): a cell per stat, each read with its column's name
+            XCTAssertEqual(element(app, "leaderboard.cell.kim.tricksPerBid").shownText, "Tricks per bid 1.05")
+            XCTAssertEqual(element(app, "leaderboard.cell.kim.winRate").shownText, "Win rate 64.3%")
+            XCTAssertEqual(element(app, "leaderboard.cell.population.gamesPlayed").shownText, "Games played 27")
+        } else if isTable(app) {
             XCTAssertTrue(element(app, "leaderboard.sort.gamesPlayed").isSelected, "the sorted header is selected")
             // each header sits over its column: the rows' cells end 24 pt in from the list's
             // edge (the card's 16 pt inset, the row's own 8 pt), and so must the last header;
@@ -233,6 +281,9 @@ final class StatsUITests: XCTestCase {
     }
 
     func testRecordsTab() {
+        #if os(macOS)
+        macRecordsTab()
+        #else
         let app = openStats()
         selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
@@ -314,7 +365,59 @@ final class StatsUITests: XCTestCase {
             XCTAssertEqual(element(app, "records.total").shownText, "0 games played", "with that period's count")
         }
         app.terminate()
+        #endif
     }
+
+    #if os(macOS)
+    /// The Mac's Records (2026-12-04): one native Table in grouped sections, a period's records
+    /// (its count in the header) then its superlatives; each row one label with the iOS card's
+    /// words, `records.<period>.<label>` / `records.<period>.superlative.<id>`.
+    private func macRecordsTab() {
+        let app = openStats()
+        selectTab(app, "Records")
+        XCTAssertTrue(waitForRecords(app))
+        XCTAssertTrue(isPickedTab(app, "Records"))
+        XCTAssertTrue(Fixture.hasStats(app, "Records", within: 2), "the title follows the tab")
+        XCTAssertFalse(Fixture.hasStats(app, "Leaderboard"))
+        XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count, in its header")
+        XCTAssertFalse(app.radioGroups["records.periods"].exists, "every period in one table: no period control")
+        XCTAssertEqual(element(app, "records.period.allTime").shownText, "All Time")
+        for (id, label) in [("Highest Score", "Highest Score, 610 pts, kim & ora"),
+                            ("Lowest Score", "Lowest Score, -240 pts, jon & pat"),
+                            ("Biggest Win", "Biggest Win, 705 pt margin, 610 - -95, winners kim & ora, losers pat & hal"),
+                            ("Least Bags", "Least Bags, 0 bags, jon & hal")] {
+            XCTAssertEqual(revealRecord(app, "records.allTime.\(id)").shownText, label)
+        }
+        keepScreenshot(app, "stats-records")
+        // superlatives (additive 2026-11-20): their own section after the period's records
+        XCTAssertEqual(revealRecord(app, "records.allTime.superlatives").shownText, "All Time Superlatives")
+        XCTAssertEqual(revealRecord(app, "records.allTime.superlative.bagBoy").shownText, "Bag Boy, kim, 2.4 bags a game")
+        XCTAssertEqual(revealRecord(app, "records.allTime.superlative.helpFromFriends").shownText,
+                       "A little help from my friends, ivy, 37 /help uses")
+        XCTAssertEqual(revealRecord(app, "records.allTime.superlative.luckyBuck").shownText, "Lucky Buck, kim, 3 wins in 7 cuts",
+                       "a title the app has no code for shows as the server sent it")
+        XCTAssertFalse(element(app, "records.allTime.superlative.botFriends").exists, "absent from the reply")
+        keepScreenshot(app, "stats-records-superlatives")
+        // owner 2026-11-14: each period says its own count
+        XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "317 games played")
+        XCTAssertEqual(revealRecord(app, "records.thisYear.Most Bags").shownText, "Most Bags, no games yet",
+                       "legacy games have no bag records")
+        XCTAssertEqual(revealRecord(app, "records.thisYear.superlative.bagBoy").shownText,
+                       "Bag Boy, hal, kim, ned, 2.1 bags a game (+2 more)", "a tie: names joined with commas")
+        XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "0 games played")
+        XCTAssertEqual(revealRecord(app, "records.thisMonth.none").shownText, "No games yet", "a period without games")
+        XCTAssertFalse(element(app, "records.thisMonth.superlatives").exists, "no games: no Superlatives section")
+        keepScreenshot(app, "stats-records-this-month")
+        XCTAssertEqual(countLabel(app, "allTime", title: "All Time"), "1,234 games played")
+        // the tab is kept for the session
+        closeStats(app)
+        XCTAssertTrue(Fixture.statsPanel(app).waitForNonExistence(timeout: 5))
+        Self.trophy(app).tap()
+        XCTAssertTrue(waitForRecords(app), "reopens on Records")
+        XCTAssertTrue(isPickedTab(app, "Records"))
+        app.terminate()
+    }
+    #endif
 
     /// Humans / Bots / All: one control for both tabs, Humans first, each scope's numbers
     /// (UIFixture+Stats), the choice kept across launches.
@@ -450,7 +553,9 @@ final class StatsUITests: XCTestCase {
         selectTab(app, "Leaderboard")
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5))
         XCTAssertEqual(rowOrder(app).first, "pat", "still sorted by set rate, ascending")
-        if table {
+        if Fixture.isMac {
+            // the Table's header shows the sort; the order above is the check
+        } else if table {
             XCTAssertTrue(element(app, "leaderboard.sort.setRate").isSelected)
         } else {
             XCTAssertEqual(element(app, "leaderboard.sortMenu").value as? String, "Set rate")
@@ -486,13 +591,19 @@ final class StatsUITests: XCTestCase {
         app.terminate()
     }
 
-    /// A failed refresh keeps the rows and says so above them; pull to refresh asks again.
+    /// A failed refresh keeps the rows and says so above them (the Mac: in a bar under them); pull
+    /// to refresh asks again (the Mac: the toolbar's Refresh).
     func testFailedRefreshKeepsRows() {
         let app = openStats(["-uiStats", "refreshFail"])
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5))
+        #if os(macOS)
+        // the Mac's refresh is the window toolbar's Refresh
+        app.windows["stats"].buttons["stats.refresh"].firstMatch.click()
+        #else
         // a quick pull (a slow drag of the same length does not reach the refresh threshold on the iPad)
         let start = element(app, "leaderboard.list").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
         start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 500)))
+        #endif
         XCTAssertTrue(element(app, "stats.refreshError").waitForExistence(timeout: 5), "the failed refresh is shown")
         XCTAssertTrue(element(app, "leaderboard.row.kim").exists, "the rows stay")
         keepScreenshot(app, "stats-refresh-failed")

@@ -2,21 +2,21 @@
 import SwiftUI
 import AppKit
 
-/// The Mac's Stats window (plan §3.1): Leaderboard and Records in a sidebar, the iOS sheet's
-/// own pages in the detail (LeaderboardView, RecordsView: their columns, sort and empty states
-/// unchanged), the games counted (Humans / Bots / All, `StatsScope`) in the toolbar. The tab and
-/// the scope stay on the states as on iOS, so the sheet's choices and the window's are one.
-/// Pull to refresh is the toolbar's Refresh here. It closes on sign-out and with the main window.
+/// The Mac's Stats window (plan §3.1; native since 2026-12-04, owner: "it'd also be nice to have
+/// standard macOS parts for leaderboard stats/records too"): the page fills the window on its own
+/// background (no felt, no sidebar), the Leaderboard a sortable Table (LeaderboardTable) and Records
+/// a grouped Table (RecordsTable). The toolbar holds the switches as the system's segmented
+/// controls: Leaderboard | Records in its centre (`stats.tabs`), the games counted (Humans / Bots /
+/// All, `StatsScope`, `stats.scope`) and Refresh (`stats.refresh`, the spinner while a request
+/// waits) at its trailing end. The window's title is the page's name, its subtitle the
+/// Leaderboard's player count or Records' All Time game count. The tab, the scope and the sort
+/// stay on the states as on iOS, so the sheet's choices and the window's are one. It closes on
+/// sign-out and with the main window.
 struct StatsWindowView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var leaderboardState: LeaderboardState
     @EnvironmentObject var recordsState: RecordsState
     @Environment(\.dismissWindow) private var dismissWindow
-
-    /// The sidebar's selection (a List's is optional; none selected keeps the tab).
-    private var tab: Binding<StatsTab?> {
-        Binding(get: { leaderboardState.tab }, set: { if let t = $0 { leaderboardState.tab = t } })
-    }
 
     /// The scope both pages show (each state keeps its own copy for its requests), as the sheet's.
     private var scope: Binding<StatsScope> {
@@ -26,51 +26,70 @@ struct StatsWindowView: View {
         })
     }
 
+    private var tab: StatsTab { leaderboardState.tab }
+
+    private var isLoading: Bool {
+        switch tab {
+        case .leaderboard: return leaderboardState.load.isLoading
+        case .records: return recordsState.load.isLoading
+        }
+    }
+
+    private var subtitle: String {
+        StatsWindowCopy.subtitle(tab: tab, entries: leaderboardState.load.value, records: recordsState.load.value)
+    }
+
     var body: some View {
-        NavigationSplitView {
-            List(StatsTab.allCases, selection: tab) { t in
-                Label(t.title, systemImage: MacAuxWindowRules.symbol(t))
-                    .tag(t)
-                    .accessibilityIdentifier("stats.sidebar.\(t.rawValue)")
-            }
-            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
-            .accessibilityIdentifier("stats.tabs")
-        } detail: {
-            Group {
-                switch leaderboardState.tab {
-                case .leaderboard: LeaderboardView()
-                case .records: RecordsView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.background.ignoresSafeArea())
-            #if DEBUG
-            .overlay(alignment: .topLeading) { LeaderboardAvatarProbe.Dot() }
-            #endif
-            .navigationTitle(leaderboardState.tab.title)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Games", selection: scope) {
-                        ForEach(StatsScope.allCases) { s in
-                            Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("stats.scope")
-                    .help("Which games count: against people, against bots, or all")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        Task { await refresh() }
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
-                    }
-                    .accessibilityIdentifier("stats.refresh")
-                    .help("Refresh \(leaderboardState.tab.title.lowercased())")
-                }
+        Group {
+            switch tab {
+            case .leaderboard: LeaderboardTable()
+            case .records: RecordsTable()
             }
         }
-        // a leaderboard row's avatar opens that player's profile (owner 2026-11-27)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(tab.title)
+        .navigationSubtitle(subtitle)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Show", selection: $leaderboardState.tab) {
+                    ForEach(StatsTab.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("stats.tabs")
+                .help("The leaderboard, or the records")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Picker("Games", selection: scope) {
+                    ForEach(StatsScope.allCases) { s in
+                        Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("stats.scope")
+                .help("Which games count: against people, against bots, or all")
+            }
+            // a gap of its own, as the Admin window's: two controls side by side share one glass capsule
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            // the pages have no pull to refresh on the Mac. While a request waits the button shows
+            // the spinner in place of its arrow (the Admin window's, Safari's reload)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await refresh() }
+                } label: {
+                    if isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Waiting for the server")
+                    } else {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                            .labelStyle(.iconOnly)
+                    }
+                }
+                .accessibilityIdentifier("stats.refresh")
+                .help(isLoading ? "Waiting for the server" : "Refresh \(tab.title.lowercased())")
+            }
+        }
+        // the Leaderboard's View Profile opens its own popover; this hosts anything else that asks
         .playerProfileHost()
         .onAppear { if !MacAuxWindowRules.statsStaysOpen(screen: appState.screen) { dismissWindow(id: MacWindowID.stats) } }
         .onChange(of: appState.screen) { _, screen in
@@ -85,7 +104,7 @@ struct StatsWindowView: View {
     }
 
     private func refresh() async {
-        switch leaderboardState.tab {
+        switch tab {
         case .leaderboard: await leaderboardState.refresh()
         case .records: await recordsState.refresh()
         }

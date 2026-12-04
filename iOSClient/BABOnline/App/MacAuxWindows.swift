@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The Mac's windows besides the main one (plan §3.1): Stats and Admin, each a single-instance
-/// `Window` with a sidebar (NavigationSplitView: the only places where navigation really is
-/// parallel), and Game History (a NavigationStack: list, game, hand). iOS keeps its sheets
+/// The Mac's windows besides the main one (plan §3.1): Stats (its two pages switched by a
+/// segmented control in its toolbar, 2026-12-04), Admin (a single-instance `Window` with a sidebar:
+/// NavigationSplitView, where navigation really is parallel), and Game History (a NavigationStack:
+/// list, game, hand). iOS keeps its sheets
 /// (MainRoomView, the Account sheet); the ids and the rules are shared so the main room and the
 /// tests read one source.
 enum MacWindowID {
@@ -39,7 +40,8 @@ enum MacAuxWindowRules {
     /// The Game History window's smallest size.
     static let gameHistoryMinSize = CGSize(width: 520, height: 480)
 
-    /// The sidebar's symbol of a Stats tab.
+    /// A Stats tab's symbol (the sidebar's until 2026-12-04; the window's switch is a segmented
+    /// control of words now).
     static func symbol(_ tab: StatsTab) -> String {
         switch tab {
         case .leaderboard: return "trophy"
@@ -78,7 +80,8 @@ struct MacAuxWindows: Scene {
                 // section header, a footer) was black on Theme.background and the chrome light
                 .preferredColorScheme(.dark)
         }
-        .defaultSize(width: 860, height: 680)
+        // every Leaderboard column at its ideal width, so no name is cut off at the default size
+        .defaultSize(LeaderboardTableMetrics.defaultWindow)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
