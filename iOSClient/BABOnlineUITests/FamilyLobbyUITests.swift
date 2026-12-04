@@ -60,7 +60,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertEqual(any(app, "lobby.status.🤖 Bot").shownText, "Sitting out")
         XCTAssertFalse(any(app, "lobby.status.jon").exists, "jon may still take a seat")
         XCTAssertEqual(app.staticTexts.matching(identifier: "lobby.host").count, 1, "one (host)")
-        XCTAssertFalse(app.staticTexts["Waiting for player..."].exists, "no empty seats with 7 members")
+        XCTAssertFalse(app.staticTexts[Fixture.emptySeatText].exists, "no empty seats with 7 members")
         XCTAssertFalse(app.buttons["Add Bot"].exists, "Add Bot stays below 4 members")
         keep("family-lobby-host")
 
@@ -157,10 +157,19 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertEqual(any(app, "lobby.status.ivy").shownText, "Will watch")
         XCTAssertEqual(any(app, "lobby.status.max").shownText, "Will watch")
         XCTAssertEqual(any(app, "lobby.status.ora").shownText, "Playing")
-        let ready = app.buttons["Table full \u{2014} you'll watch"]
-        reveal(app, ready)
-        XCTAssertTrue(ready.waitForExistence(timeout: 5))
-        XCTAssertFalse(ready.isEnabled, "Ready would be refused: the table is full")
+        if Fixture.isMac {
+            // the Mac: secondary words with a symbol where Ready goes, never a disabled button
+            // (2026-12-04 review)
+            let note = any(app, "lobby.tableFull")
+            XCTAssertTrue(note.waitForExistence(timeout: 5))
+            XCTAssertEqual(note.label, "Table full \u{2014} you'll watch")
+            XCTAssertFalse(app.buttons["Table full \u{2014} you'll watch"].exists, "not a button")
+        } else {
+            let ready = app.buttons["Table full \u{2014} you'll watch"]
+            reveal(app, ready)
+            XCTAssertTrue(ready.waitForExistence(timeout: 5))
+            XCTAssertFalse(ready.isEnabled, "Ready would be refused: the table is full")
+        }
         XCTAssertFalse(app.buttons["Ready"].exists)
         keep("family-lobby-table-full")
         app.terminate()

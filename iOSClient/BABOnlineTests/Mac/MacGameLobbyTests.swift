@@ -54,10 +54,23 @@ final class MacGameLobbyTests: XCTestCase {
     }
 
     func testABotSaysBotAndItsStatus() {
-        let n = notes(player("🤖 Bot", bot: true), status: .sittingOut)
+        // a bot whose name does not say so gets the "Bot" note
+        let n = notes(player("Mike", bot: true), status: .sittingOut)
         XCTAssertEqual(n.map(\.text), ["Bot", "Sitting out"])
-        XCTAssertEqual(n.last?.id, "lobby.status.🤖 Bot")
+        XCTAssertEqual(n.last?.id, "lobby.status.Mike")
         XCTAssertFalse(n.last?.positive ?? true)
+    }
+
+    /// 2026-12-04 review: "🤖 Bot" with a "Bot" note and the Remove Bot control said bot three
+    /// times; a name that starts with the robot has no note.
+    func testABotNamedWithTheRobotHasNoBotNote() {
+        let n = notes(player("🤖 Bot", bot: true), status: .sittingOut)
+        XCTAssertEqual(n.map(\.text), ["Sitting out"])
+        XCTAssertEqual(n.last?.id, "lobby.status.🤖 Bot")
+        XCTAssertTrue(notes(player("🤖 Mike", bot: true)).isEmpty)
+        XCTAssertTrue(MacLobbyRules.botNamed("🤖 Mike"))
+        XCTAssertFalse(MacLobbyRules.botNamed("Mike"))
+        XCTAssertFalse(MacLobbyRules.botNamed("Mike 🤖"))
     }
 
     func testPlayingIsTheGreenStatus() {
@@ -103,7 +116,8 @@ final class MacGameLobbyTests: XCTestCase {
         XCTAssertEqual(MacLobbyRules.emptySeats(players: 3, seats: 4, expected: 1), 0)
         XCTAssertEqual(MacLobbyRules.emptySeats(players: 7, seats: 4, expected: 0), 0)
         XCTAssertEqual(MacLobbyRules.emptySeats(players: 1, seats: 3, expected: 0), 2)
-        XCTAssertEqual(MacLobbyRules.emptySeat, "Waiting for player...")  // LiveLobbyRejoinTests counts these
+        // the Mac's ellipsis (2026-12-04 review); iOS keeps "Waiting for player..." (Fixture.emptySeatText)
+        XCTAssertEqual(MacLobbyRules.emptySeat, "Waiting for player\u{2026}")
     }
 
     func testTheCountIsTheIOSHeadersWords() {
@@ -111,11 +125,42 @@ final class MacGameLobbyTests: XCTestCase {
         XCTAssertEqual(LobbyCount(ready: 2, seats: 4).spoken, "2 of 4 ready")
     }
 
+    /// The probe measures the count's laid-out frame against its header row and the content column
+    /// (2026-12-04 review: comparing the count with its own ideal width could never fail).
     func testTheHeaderProbe() {
-        XCTAssertEqual(MacLobbyHeaderCheck.check(shown: 62, ideal: 62), "list ok")
-        XCTAssertEqual(MacLobbyHeaderCheck.check(shown: 62, ideal: 62.4), "list ok")
-        XCTAssertEqual(MacLobbyHeaderCheck.check(shown: 40, ideal: 62), "list: count cut off (40 of 62 pt)")
-        XCTAssertEqual(MacLobbyHeaderCheck.check(shown: 0, ideal: 62), "list: count not laid out")
+        let column = CGRect(x: 100, y: 0, width: 600, height: 800)
+        let row = CGRect(x: 120, y: 60, width: 560, height: 18)
+        XCTAssertEqual(MacLobbyHeaderCheck.check(count: CGRect(x: 610, y: 60, width: 62, height: 18), row: row, column: column), "list ok")
+        XCTAssertEqual(MacLobbyHeaderCheck.check(count: CGRect(x: 618.3, y: 60, width: 62, height: 18), row: row, column: column), "list ok",
+                       "within the half-point slack")
+        // pushed past the row's trailing edge (cut off by the form)
+        XCTAssertTrue(MacLobbyHeaderCheck.check(count: CGRect(x: 650, y: 60, width: 62, height: 18), row: row, column: column)
+            .hasPrefix("list: count outside the header"))
+        // a row wider than the column (the window too narrow for it)
+        let wideRow = CGRect(x: 80, y: 60, width: 700, height: 18)
+        XCTAssertTrue(MacLobbyHeaderCheck.check(count: CGRect(x: 710, y: 60, width: 62, height: 18), row: wideRow, column: column)
+            .hasPrefix("list: count outside the column"))
+        XCTAssertEqual(MacLobbyHeaderCheck.check(count: .zero, row: row, column: column), "list: count not laid out")
+    }
+
+    func testTheWaitNotesWords() {
+        XCTAssertEqual(MacLobbyRules.waitNote(rejoining: true), "Getting back into the lobby\u{2026}")
+        XCTAssertEqual(MacLobbyRules.waitNote(rejoining: false), "Reconnecting\u{2026}")
+        XCTAssertEqual(MacTournamentRules.waitNote(rejoining: true), "Getting back into the tournament\u{2026}")
+    }
+
+    /// The play-again line is a row of the Mac lobby's form, never a toast over its Players header
+    /// (2026-12-04 review): the notice still goes out (VoiceOver) but draws no toast.
+    func testTheBackInNoticeIsNoToastOnTheMac() {
+        let notice = LobbyReturn.backInNotice("Family night")
+        XCTAssertFalse(notice.drawsToast)
+        XCTAssertTrue(notice.urgent)
+        XCTAssertEqual(notice.message, "Back in \u{201C}Family night\u{201D}. Click Ready to play again.")
+        XCTAssertTrue(ServerErrorNotice(message: "Lobby is full").drawsToast, "every other notice is a toast")
+        let lobby = LobbyState()
+        lobby.backInNote = notice.message
+        lobby.reset()
+        XCTAssertNil(lobby.backInNote, "another lobby forgets it")
     }
 
     func testTheToolbarMicsTooltipIsTheTables() {
@@ -130,8 +175,20 @@ final class MacGameLobbyTests: XCTestCase {
         let form = try source("BABOnline/Views/GameLobby/GameLobbyForm+macOS.swift")
         XCTAssertTrue(form.hasPrefix("#if os(macOS)"), "a whole-file macOS view")
         XCTAssertTrue(form.contains(".formStyle(.grouped)"))
-        XCTAssertTrue(form.contains(".keyboardShortcut(.defaultAction)"), "Ready is the window's default button (Return)")
-        XCTAssertTrue(form.contains(".buttonStyle(.borderedProminent)"))
+        // ONE Ready button whose shortcut follows the state (2026-12-04 review: an if / else of two
+        // buttons lost the keyboard focus at every click); Ready is the default button (Return)
+        XCTAssertTrue(form.contains(".keyboardShortcut(readyButton.isDefault ? .defaultAction : nil)"))
+        XCTAssertFalse(form.contains("if readyButton.isDefault"))
+        XCTAssertEqual(form.components(separatedBy: ".accessibilityIdentifier(\"lobby.ready\")").count - 1, 1, "one Ready button")
+        // table full is words with a symbol, not a disabled button
+        XCTAssertTrue(form.contains("if readyButton == .tableFull {\n            Label(readyButton.title, systemImage: \"eye\")"))
+        // the notices are rows of the form, never toasts over it
+        XCTAssertTrue(form.contains("MacLobbyNoticeSection("))
+        XCTAssertFalse(form.contains("VoicePanelTipToast"))
+        // the button row and the cards share one margin
+        XCTAssertTrue(form.contains(".contentMargins(.horizontal, MacLobbyRules.formMargin, for: .scrollContent)"))
+        XCTAssertTrue(form.contains(".padding(.horizontal, MacLobbyRules.formMargin)"))
+        XCTAssertTrue(form.contains("ToolbarSpacer(.fixed, placement: .primaryAction)"), "the mic apart from the inspector toggle")
         XCTAssertTrue(form.contains(".toggleStyle(.switch)"), "Rotate partners is a Mac switch")
         XCTAssertTrue(form.contains("ToolbarItem(placement: .navigation)"), "Leave is the toolbar's navigation item")
         XCTAssertTrue(form.contains("VoiceBarButton(onPanel: openVoicePanel, identifier: \"lobby.mic\")"), "the table's toolbar mic")
@@ -142,7 +199,8 @@ final class MacGameLobbyTests: XCTestCase {
         // every id the UI tests read
         for id in ["lobby.players", "lobby.count", "lobby.headerCheck", "lobby.removeBot", "lobby.host", "lobby.returning",
                    "lobby.reconnecting", "lobby.onResults", "lobby.status.", "lobby.voiceHint", "lobby.rotatePartners",
-                   "lobby.rotate", "lobby.expected", "lobby.dontWait.", "lobby.mode", "lobby.mic"] {
+                   "lobby.rotate", "lobby.expected", "lobby.dontWait.", "lobby.mode", "lobby.mic", "lobby.tableFull",
+                   "lobby.backIn", "lobby.waitNote", "lobby.rotateWaiting", "voicePanelTip"] {
             XCTAssertTrue(form.contains("\"\(id)") || form.contains("id: \"\(id)"), id)
         }
 
@@ -155,6 +213,62 @@ final class MacGameLobbyTests: XCTestCase {
         XCTAssertTrue(lobby.contains("LobbyHeaderView(title:"), "iOS keeps its header")
         XCTAssertTrue(lobby.contains("MacGameLobbyToolbar(shows: appState.screen == .gameLobby"),
                       "the toolbar only while the lobby is the screen (ContentView crossfades)")
+    }
+
+    // MARK: - The tournament lobby
+
+    private func tPlayer(_ name: String, ready: Bool = false, creator: Bool = false, connected: Bool = true) -> TournamentPlayer {
+        TournamentPlayer(id: "sid-\(name)", username: name, pic: nil, isReady: ready, isCreator: creator, connected: connected)
+    }
+
+    func testATournamentRowsWords() {
+        typealias T = MacTournamentRules
+        XCTAssertEqual(T.notes(tPlayer("ivy", creator: true), isMe: true, sitsOut: false).map(\.text), ["You", "Host"])
+        XCTAssertEqual(T.notes(tPlayer("kim", connected: false), isMe: false, sitsOut: true).map(\.text), ["Reconnecting\u{2026}"],
+                       "a disconnected member never reads as sitting out")
+        let out = T.notes(tPlayer("kim"), isMe: false, sitsOut: true)
+        XCTAssertEqual(out.map(\.text), ["Sitting out"])
+        XCTAssertEqual(out.map(\.id), ["tournament.sittingOut"])
+        XCTAssertTrue(T.notes(tPlayer("hal", ready: true), isMe: false, sitsOut: false).isEmpty)
+        for note in [T.notes(tPlayer("ivy", creator: true), isMe: true, sitsOut: true), out].flatMap({ $0 }) {
+            XCTAssertFalse(note.text.contains("Team"), note.text)
+        }
+    }
+
+    func testTheSlotButtonsTitles() {
+        XCTAssertEqual(MacTournamentLobbyForm.title(.ready), TournamentLobbySlot.Copy.ready)
+        XCTAssertEqual(MacTournamentLobbyForm.title(.unready), TournamentLobbySlot.Copy.unready)
+        XCTAssertEqual(MacTournamentLobbyForm.title(.begin("Begin Tournament")), "Begin Tournament")
+    }
+
+    /// The Mac tournament lobby (2026-12-04 review: it was left with the felt, an in-content header
+    /// and a green slab): a grouped Form, one slot button under it with the fixed anchor, Leave /
+    /// End / the mic in the window's toolbar; iOS keeps its own layout.
+    func testTheMacTournamentLobbyIsANativeForm() throws {
+        let form = try source("BABOnline/Views/Tournament/TournamentLobbyForm+macOS.swift")
+        XCTAssertTrue(form.hasPrefix("#if os(macOS)"), "a whole-file macOS view")
+        XCTAssertTrue(form.contains(".formStyle(.grouped)"))
+        XCTAssertTrue(form.contains("TournamentRoundsPicker(enabled: canSend, inForm: true)"), "Rounds as a form row")
+        XCTAssertTrue(form.contains("TournamentLobbySlot.anchorLabels(phase:"), "the button keeps its fixed anchor")
+        XCTAssertTrue(form.contains(".keyboardShortcut(isDefault ? .defaultAction : nil)"), "one button, its shortcut by state")
+        XCTAssertTrue(form.contains("ToolbarItem(placement: .navigation)"), "Leave is the navigation item")
+        XCTAssertTrue(form.contains("VoiceBarButton(onPanel: openVoicePanel, identifier: \"tournament.mic\")"))
+        XCTAssertTrue(form.contains(".contentMargins(.horizontal, MacLobbyRules.formMargin, for: .scrollContent)"))
+        for banned in ["Theme.background", "Theme.surface", "bareButtonStyle", "Theme.buttonBackground", "Theme.warning"] {
+            XCTAssertFalse(form.contains(banned), banned)
+        }
+        for id in ["tournament.players", "tournament.count", "tournament.roundLine", "tournament.voiceFull",
+                   "tournament.slotCaption", "tournament.begin", "tournament.ready", "tournament.sittingOut",
+                   "tournament.waitNote", "tournament.mic"] {
+            XCTAssertTrue(form.contains("\"\(id)"), id)
+        }
+        let view = try source("BABOnline/Views/Tournament/TournamentLobbyView.swift")
+        XCTAssertTrue(view.contains("MacTournamentLobbyToolbar(shows: appState.screen == .tournamentLobby"))
+        XCTAssertTrue(view.contains("MacTournamentLobbyForm(slot: slot"))
+        // the in-content header is iOS only
+        XCTAssertTrue(view.contains("#if os(iOS)\n            headerBar"))
+        let picker = try source("BABOnline/Views/Tournament/TournamentRoundsPicker.swift")
+        XCTAssertTrue(picker.contains(".pickerStyle(.segmented)"))
     }
 }
 #endif

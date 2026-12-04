@@ -46,6 +46,20 @@ final class TournamentVoiceUITests: XCTestCase {
                 let window = app.windows.firstMatch.frame
                 XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(mic.frame), "\(fixture) \(tag): \(mic.frame) in \(window)")
                 XCTAssertTrue(mic.isHittable, "\(fixture) \(tag)")
+                if Fixture.isMac {
+                    // the Mac's native lobby (2026-12-04 review): the name once, as the window's
+                    // title; the mic, Leave and End in the window's toolbar, apart
+                    XCTAssertEqual(Fixture.mainWindow(app).title, "Sunday Cup", "\(fixture): the window's title")
+                    XCTAssertFalse(app.staticTexts["tournament.title"].exists, "\(fixture): no title in the content")
+                    XCTAssertTrue(Fixture.inWindowToolbar(app, mic), "\(fixture): the toolbar's mic")
+                    for other in [app.buttons["tournament.end"], app.buttons["tournament.leave"]] where other.exists {
+                        XCTAssertTrue(Fixture.inWindowToolbar(app, other), "\(fixture): \(other.identifier) in the toolbar")
+                        XCTAssertFalse(other.frame.intersects(mic.frame), "\(fixture): \(other.identifier) \(other.frame) on the mic \(mic.frame)")
+                    }
+                    keep("tournament-mic-\(fixture)-\(tag)")
+                    app.terminate()
+                    continue
+                }
                 // by its identifier: on the Mac the window is titled by the tournament too (Mac PR4),
                 // so the words alone match the window's title as well
                 let title = app.staticTexts["tournament.title"]

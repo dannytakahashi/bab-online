@@ -56,7 +56,7 @@ final class MacGameLobbyUITests: XCTestCase {
         XCTAssertTrue(ready.isEnabled)
         // with the content, not at the window's bottom edge: right under the last row (the
         // Options section's Rotate partners, under the players and their empty seats)
-        let seats = app.staticTexts.matching(identifier: "Waiting for player...").allElementsBoundByIndex
+        let seats = app.staticTexts.matching(NSPredicate(format: "label == %@", Fixture.emptySeatText)).allElementsBoundByIndex
         XCTAssertEqual(seats.count, 3, "three empty seats")
         let rotate = any(app, "lobby.rotatePartners")
         XCTAssertTrue(rotate.exists)
@@ -76,6 +76,22 @@ final class MacGameLobbyUITests: XCTestCase {
         let count = any(app, "lobby.count")
         XCTAssertEqual(count.shownText, "0 of 4 ready")
         XCTAssertLessThan(count.frame.maxY, ready.frame.minY)
+        // the header probe measures the count against its row and the column (2026-12-04 review)
+        XCTAssertEqual(headerCheck(app), "list ok")
+        // the button row on the cards' edges (2026-12-04 review: it sat inside them): Add Bot's
+        // leading edge at the card's (a few points left of the Players header's text, which the
+        // card insets), Ready's trailing edge at the card's (right of the count's text)
+        let header = app.staticTexts["Players"]
+        XCTAssertTrue(header.exists)
+        let frames = "addBot \(addBot.frame) ready \(ready.frame) header \(header.frame) count \(count.frame)"
+        let note = XCTAttachment(string: frames)
+        note.name = "mac-lobby-button-row-frames"
+        note.lifetime = .keepAlways
+        add(note)
+        XCTAssertLessThanOrEqual(addBot.frame.minX, header.frame.minX + 1, "Add Bot not inside the card: \(frames)")
+        XCTAssertGreaterThanOrEqual(addBot.frame.minX, header.frame.minX - 12, "Add Bot not outside the card: \(frames)")
+        XCTAssertGreaterThanOrEqual(ready.frame.maxX, count.frame.maxX - 1, "Ready not inside the card: \(frames)")
+        XCTAssertLessThanOrEqual(ready.frame.maxX, count.frame.maxX + 12, "Ready not outside the card: \(frames)")
         keep(app, "mac-lobby-host-alone")
 
         // Return is Ready (the window's default button), and Unready never is
@@ -90,6 +106,41 @@ final class MacGameLobbyUITests: XCTestCase {
         app.buttons["Unready"].click()
         XCTAssertTrue(app.buttons["Ready"].waitForExistence(timeout: 3))
         XCTAssertTrue(sent(app).contains("playerUnready"))
+        app.terminate()
+    }
+
+    private func headerCheck(_ app: XCUIApplication) -> String {
+        var value = Fixture.probe(app, "lobby.headerCheck")
+        let deadline = Date().addingTimeInterval(5)
+        while value != "list ok" && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.3)
+            value = Fixture.probe(app, "lobby.headerCheck")
+        }
+        return value
+    }
+
+    /// Back in the lobby after a game (2026-12-04 review: the play-again toast covered the Players
+    /// header and its count): the line is the form's first row, the count stays in view and
+    /// clickable beside it, and its close button removes it.
+    func testThePlayAgainLineIsARowAndLeavesTheCountInView() {
+        let app = Fixture.launch("game-end", extra: ["-uiLobbyReturn", "YES"])
+        let back = app.buttons["Return to Lobby"]
+        XCTAssertTrue(back.waitForExistence(timeout: 20))
+        back.click()
+        let line = any(app, "lobby.backIn")
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "the play-again line")
+        XCTAssertTrue(line.label.hasPrefix("Back in"), line.label)
+        XCTAssertFalse(any(app, "infoToast").exists, "no toast over the form")
+        let count = any(app, "lobby.count")
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertTrue(count.isHittable, "the count in view: \(count.frame), line \(line.frame)")
+        XCTAssertFalse(count.frame.intersects(line.frame), "the line clear of the count")
+        XCTAssertEqual(headerCheck(app), "list ok")
+        keep(app, "mac-lobby-back-in")
+        let close = app.buttons["lobby.backIn.close"]
+        XCTAssertTrue(close.exists)
+        close.click()
+        XCTAssertTrue(line.waitForNonExistence(timeout: 3), "closed")
         app.terminate()
     }
 
@@ -115,6 +166,10 @@ final class MacGameLobbyUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-bots").waitForExistence(timeout: 20))
         let removes = app.buttons.matching(identifier: "lobby.removeBot")
         XCTAssertEqual(removes.count, 2)
+        // a push button with a word, never a glyph beside the ready mark; and a bot's name already
+        // says bot, so its row has no "Bot" note (2026-12-04 review)
+        XCTAssertEqual(removes.firstMatch.label, "Remove Bot")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == 'Bot'")).firstMatch.exists, "no Bot note")
         keep(app, "mac-lobby-bots")
         app.staticTexts["🤖 Bot 2"].rightClick()
         let item = app.menuItems["Remove Bot 2"]
@@ -168,10 +223,14 @@ final class MacGameLobbyUITests: XCTestCase {
         sheet.buttons["Done"].click()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertEqual(any(app, "lobby.mic").label, "Unmute microphone", "the menu left the mute alone")
-        // the split control's click half carries the mic's words (VoiceOver), and a click there unmutes
+        // the split control's click half carries the mic's words (VoiceOver), never the symbol's
+        // name ("microphone with a slash"), and a click there unmutes. By label: a subscript also
+        // matches the pop-up's identifier or title (2026-12-04 review: that check could not fail)
         let toolbar = Fixture.mainWindow(app).toolbars.firstMatch
-        XCTAssertTrue(toolbar.buttons["Unmute microphone"].exists,
-                      "the click half's name: \(toolbar.buttons.allElementsBoundByIndex.map(\.label))")
+        let labels = toolbar.buttons.allElementsBoundByIndex.map(\.label)
+        let half = toolbar.buttons.matching(NSPredicate(format: "label == %@", "Unmute microphone")).firstMatch
+        XCTAssertTrue(half.exists, "the click half's name: \(labels)")
+        XCTAssertFalse(labels.contains { $0.localizedCaseInsensitiveContains("slash") }, "a symbol name: \(labels)")
         Fixture.clickMic(any(app, "lobby.mic"))
         let unmuted = Date().addingTimeInterval(3)
         while any(app, "lobby.mic").label != "Mute microphone" && Date() < unmuted { Thread.sleep(forTimeInterval: 0.2) }
@@ -179,17 +238,20 @@ final class MacGameLobbyUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The table filled without me: the disabled "Table full — you'll watch" in the same place.
-    func testTheTableFullButtonIsARegularDisabledButton() {
+    /// The table filled without me: secondary words with an eye where Ready goes, never a
+    /// disabled button (2026-12-04 review).
+    func testTableFullIsWordsWhereReadyGoes() {
         let app = Fixture.launch("game-lobby-family-full")
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family-full").waitForExistence(timeout: 20))
-        let full = app.buttons["Table full \u{2014} you'll watch"]
+        let full = any(app, "lobby.tableFull")
         XCTAssertTrue(full.waitForExistence(timeout: 5))
-        XCTAssertFalse(full.isEnabled)
-        XCTAssertLessThan(full.frame.width, 400, "\(full.frame)")
+        XCTAssertEqual(full.label, "Table full \u{2014} you'll watch")
+        XCTAssertNotEqual(full.elementType, .button)
+        XCTAssertFalse(app.buttons["Table full \u{2014} you'll watch"].exists)
+        XCTAssertFalse(app.buttons["Ready"].exists)
         let rotate = any(app, "lobby.rotatePartners")
         XCTAssertTrue(rotate.exists)
-        XCTAssertLessThan(rotate.frame.maxY, full.frame.minY, "Ready at the foot of the content, under the options")
+        XCTAssertLessThan(rotate.frame.maxY, full.frame.minY, "at the foot of the content, under the options")
         keep(app, "mac-lobby-family-full")
         app.terminate()
     }

@@ -26,10 +26,19 @@ final class MacLobbyScreenshotTests: XCTestCase {
         ("game-lobby-family-full", "game-lobby-family-full", []),
         ("game-lobby-reconnecting", "game-lobby-reconnecting", []),
         ("game-lobby-rejoin-wait", "game-lobby-bots", ["-uiLobbyRejoin", "YES"]),
+        ("game-lobby-gyb", "gyb-lobby", []),
+        ("game-lobby-voice-tip", "game-lobby", ["-uiVoice", "YES", "-uiVoiceTip", "YES", "-uiVoiceTipFresh", "YES"]),
         ("tournament-lobby", "tournament-lobby", []),
+        ("tournament-lobby-voice", "tournament-lobby", ["-uiVoice", "YES", "-uiVoiceFull", "20"]),
         ("tournament-rounds-host", "tournament-rounds", []),
+        ("tournament-host-canbegin", "tournament-rounds", ["-uiAllReady", "YES"]),
         ("tournament-between", "tournament-between", []),
+        ("tournament-between-host", "tournament-between", ["-uiHost", "ivy", "-uiAllReady", "YES"]),
         ("tournament-deadline", "tournament-deadline", []),
+        ("tournament-round", "tournament-round", ["-uiHost", "ivy"]),
+        ("tournament-spectator", "tournament-pairings", ["-uiSpectator", "YES"]),
+        ("tournament-cut", "tournament-cut", []),
+        ("tournament-results", "tournament-results", ["-uiPlainResults", "YES"]),
     ]
 
     private static let sizes = ["1180x820", "960x640"]
@@ -76,6 +85,54 @@ final class MacLobbyScreenshotTests: XCTestCase {
                 shoot(app, "\(name)-\(size)")
                 app.terminate()
             }
+        }
+    }
+
+    /// States that take a click: the host ready (Ready clicked), and Rotate partners waiting for
+    /// the server's answer (`-uiRotateHold YES`: the fixture never answers).
+    func testClickedStates() {
+        for size in Self.sizes {
+            var app = launch("game-lobby-family", ["-uiMembers", "1", "-uiVoice", "YES"], size: size)
+            if Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20) {
+                fit(app, size)
+                let ready = app.buttons["lobby.ready"]
+                XCTAssertTrue(ready.waitForExistence(timeout: 5))
+                ready.click()
+                XCTAssertTrue(app.buttons["Unready"].waitForExistence(timeout: 5), "the fixture echoes playerReady")
+                sleep(1)
+                shoot(app, "game-lobby-host-ready-\(size)")
+            } else { XCTFail("host-ready at \(size)") }
+            app.terminate()
+
+            app = launch("game-lobby-family", ["-uiRotateHold", "YES"], size: size)
+            if Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20) {
+                fit(app, size)
+                let toggle = app.descendants(matching: .any)["lobby.rotatePartners"].firstMatch
+                XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+                toggle.click()
+                XCTAssertTrue(app.descendants(matching: .any)["lobby.rotateWaiting"].waitForExistence(timeout: 3), "the switch waits")
+                shoot(app, "game-lobby-rotate-pending-\(size)")
+            } else { XCTFail("rotate-pending at \(size)") }
+            app.terminate()
+        }
+    }
+
+    /// Play again as a member (kim hosts): "Expected" without Don't wait, the play-again line.
+    func testPlayAgainAsAMember() {
+        for size in Self.sizes {
+            let app = launch("game-end", ["-uiLobbyReturn", "YES", "-uiHost", "kim"], size: size)
+            let back = app.buttons["Return to Lobby"]
+            guard back.waitForExistence(timeout: 20) else {
+                XCTFail("no Return to Lobby at \(size)")
+                app.terminate()
+                continue
+            }
+            fit(app, size)
+            back.click()
+            XCTAssertTrue(app.descendants(matching: .any)["lobby.expected"].waitForExistence(timeout: 5))
+            sleep(2)
+            shoot(app, "game-lobby-member-expected-\(size)")
+            app.terminate()
         }
     }
 

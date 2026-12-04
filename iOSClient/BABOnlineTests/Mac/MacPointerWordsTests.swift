@@ -34,8 +34,8 @@ final class MacPointerWordsTests: XCTestCase {
         XCTAssertEqual(DrawPhaseView.drawPrompt, "Click to Draw")
         XCTAssertEqual(CutCopy.tapToDraw, "Click the deck to draw")
         XCTAssertEqual(CutCopy.tapDrawButton, "Click Draw a card")
-        XCTAssertEqual(VoicePanelTipRule.micText, "Tip: press and hold the mic for the voice panel")
-        XCTAssertEqual(VoicePanelTipRule.headphonesText, "Tip: press and hold the headphones for the voice panel")
+        XCTAssertEqual(VoicePanelTipRule.micText, "Tip: click the arrow beside the mic for the voice panel")
+        XCTAssertEqual(VoicePanelTipRule.headphonesText, "Tip: click the arrow beside the headphones for the voice panel")
         XCTAssertTrue(TutorialRules.hiddenWelcomeText.hasSuffix("or click the graduation cap to stop them."))
         // the Mac's microphone switch lives in System Settings, not an app's own Settings page
         XCTAssertTrue(VoiceCopy.deniedNote.contains("System Settings > Privacy & Security > Microphone"))

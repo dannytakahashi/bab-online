@@ -82,13 +82,15 @@ struct VoiceBarButton: View {
             .tint(.primary)
         } label: {
             #if os(macOS)
-            // a Mac toolbar draws this as a split control and names its click half by the icon:
-            // the mic's words, never the symbol's ("Studio microphone with a slash, filled")
+            // a Mac toolbar draws this as a split control (an NSToolbarItem pop-up) whose click half
+            // is an image button, and AppKit names an image button by its NSImage's description: an
+            // SF Symbol's own is the symbol's name ("Studio microphone with a slash, filled"), and
+            // SwiftUI's `.accessibilityLabel` on the Image never reaches it (2026-12-04 review). So
+            // the image is an NSImage described by the mic's words (`MacMicImage`).
             Label {
                 Text(label)
             } icon: {
-                Image(systemName: symbol)
-                    .accessibilityLabel(label)
+                Image(nsImage: MacMicImage.image(symbol: symbol, description: label))
             }
             #else
             Label(label, systemImage: symbol)
@@ -98,7 +100,7 @@ struct VoiceBarButton: View {
         }
         .tint(tint)
         .accessibilityLabel(label)
-        .accessibilityHint(listenOnly ? "\(VoiceCopy.noMicHint) \(VoiceCopy.panelHint)" : VoiceCopy.panelHint)
+        .accessibilityHint(listenOnly ? "\(VoiceCopy.noMicHint) \(VoiceCopy.menuPanelHint)" : VoiceCopy.menuPanelHint)
         .accessibilityAction(named: "Voice panel") { openPanel() }
         .accessibilityIdentifier(identifier)
         .onAppear { reportToTip(visible: true) }
@@ -150,3 +152,19 @@ struct VoiceBarButton: View {
         voiceManager.toggleSelfMute()
     }
 }
+
+#if os(macOS)
+import AppKit
+
+/// The Mac toolbar mic's glyph: the SF Symbol as an NSImage whose accessibility description is the
+/// mic's words, so the split control's click half reads "Unmute microphone" to VoiceOver (a
+/// template image: the toolbar tints it as it tints the symbol).
+enum MacMicImage {
+    static func image(symbol: String, description: String) -> NSImage {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description) ?? NSImage()
+        image.isTemplate = true
+        image.accessibilityDescription = description
+        return image
+    }
+}
+#endif

@@ -88,7 +88,7 @@ final class LiveLobbyRejoinTests: XCTestCase {
     }
 
     private func emptySeats(_ app: XCUIApplication) -> Int {
-        app.staticTexts.matching(NSPredicate(format: "label == %@", "Waiting for player...")).count
+        app.staticTexts.matching(NSPredicate(format: "label == %@", Fixture.emptySeatText)).count
     }
 
     private func countLabel(_ app: XCUIApplication) -> String {

@@ -53,6 +53,13 @@ enum VoiceCopy {
     #else
     static let panelHint = "Touch and hold for the voice panel"
     #endif
+    /// The Mac's toolbar mic (VoiceBarButton, a split control): its menu, not a hold, opens the
+    /// voice panel (VoiceOver's "Voice panel" action does too). iOS's bar item keeps `panelHint`.
+    #if os(macOS)
+    static let menuPanelHint = "Its menu opens the voice panel"
+    #else
+    static let menuPanelHint = panelHint
+    #endif
     /// The toast of a refused microphone (the web's words).
     static let micDenied = "Microphone access denied. You can still listen."
     /// The voice panel's note while muted: WebRTC's one VoIP audio unit records and plays

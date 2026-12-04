@@ -68,7 +68,7 @@ final class GybUITests: XCTestCase {
         XCTAssertTrue(any(app, "screen.gameLobby").waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Ready 1/3"].waitForExistence(timeout: 5), "the count is out of 3")
         XCTAssertTrue(any(app, "lobby.mode").exists)
-        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "Waiting for player...")).count, 1, "one seat waits")
+        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", Fixture.emptySeatText)).count, 1, "one seat waits")
         XCTAssertTrue(app.buttons["Add Bot"].exists)
         // the voice line only with more people than seats (owner 2026-12-02, #522): two people
         // for three seats see none; its 3-seat words are GetYourBidTests' (VoiceCopy.lobbyHint)

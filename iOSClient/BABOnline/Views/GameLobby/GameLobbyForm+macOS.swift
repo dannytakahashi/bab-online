@@ -56,7 +56,9 @@ enum MacLobbyRules {
         var notes: [Note] = []
         if isCurrentUser { notes.append(Note(text: "You")) }
         if isHost { notes.append(Note(text: "Host", id: "lobby.host")) }
-        if player.isBot { notes.append(Note(text: "Bot")) }
+        // "Bot" only where the name does not say it already (the server's "🤖 Bot 2": the chip
+        // avatar and the robot in the name are enough; a persona bot such as "Mary" keeps it)
+        if player.isBot && !botNamed(player.username) { notes.append(Note(text: "Bot")) }
         if player.returning, !player.isBot {
             notes.append(Note(text: PlayAgainCopy.notBackYet, id: "lobby.returning"))
         } else if isReconnecting {
@@ -69,14 +71,26 @@ enum MacLobbyRules {
         return notes
     }
 
+    /// A bot whose name already says so: the server's own bots are named "🤖 Bot", "🤖 Bot 2".
+    static func botNamed(_ username: String) -> Bool { username.hasPrefix("\u{1F916}") }
+
     /// The Players section's header ("Players") and its trailing count ("Ready 2/4").
     static let playersHeader = "Players"
     static let optionsHeader = "Options"
-    static let emptySeat = "Waiting for player..."
-    /// The button row's side inset from the form's column: inside the sections' cards, as a
-    /// dialog's buttons sit inside its content (measured in the VM at 1180 x 820: the cards start
-    /// 28 pt in, their text 38 pt in less the bordered button's own padding).
-    static let buttonRowInset: CGFloat = 38
+    /// An open seat's row (the Mac's ellipsis; iOS keeps "Waiting for player..."; the UI tests
+    /// read `Fixture.emptySeatText`).
+    static let emptySeat = "Waiting for player\u{2026}"
+    /// The grouped form's side margin (its cards' edges) and the button row's: one value for both,
+    /// so Add Bot's leading edge is the cards' leading edge and Ready's trailing edge their
+    /// trailing edge at every width, as System Settings' buttons under a group (2026-12-04 review).
+    /// Set on the form with `.contentMargins` (20 is also the grouped form's own margin).
+    static let formMargin: CGFloat = 20
+
+    /// Under the players while the lobby's actions wait (the session gate, the re-entry after a
+    /// reconnect): why Ready, Add Bot and the remove buttons are dimmed.
+    static func waitNote(rejoining: Bool) -> String {
+        rejoining ? "Getting back into the lobby\u{2026}" : "Reconnecting\u{2026}"
+    }
 
     /// How many empty seats the list shows: the table's seats while fewer are in, never over a
     /// place saved for the last game's expected players (the iOS view's range).
@@ -114,16 +128,20 @@ struct MacGameLobbyForm: View {
     /// is never taller, so the button row sits right under the last section, and in a window too
     /// short for it the form scrolls above the row, which stays in view (a dialog's buttons).
     @State private var formHeight: CGFloat = 0
+    /// The form column's frame on screen (`lobby.headerCheck`: the count must stay inside it).
+    @State private var column: CGRect = .zero
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                MacLobbyNoticeSection(backIn: lobbyState.backInNote, closeBackIn: { lobbyState.backInNote = nil })
                 if lobbyState.mode == .gyb { gybSection }
                 playersSection
                 if !lobbyState.expected.isEmpty { expectedSection }
                 if lobbyState.offersRotatePartners { optionsSection }
             }
             .formStyle(.grouped)
+            .contentMargins(.horizontal, MacLobbyRules.formMargin, for: .scrollContent)
             .onScrollGeometryChange(for: CGFloat.self) { g in
                 // the top inset is the toolbar's, which the form scrolls under outside its own
                 // frame (counting it left a toolbar's height of empty form above the buttons)
@@ -134,32 +152,35 @@ struct MacGameLobbyForm: View {
             .frame(maxHeight: formHeight > 0 ? formHeight : .infinity)
             .accessibilityIdentifier("lobby.players")
             actionRow
-                .padding(.horizontal, MacLobbyRules.buttonRowInset)
+                .padding(.horizontal, MacLobbyRules.formMargin)
                 .padding(.bottom, Theme.Space.s5)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: MacChatInspectorPlace.contentColumnMaxWidth)
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { column = $0 }
         .frame(maxWidth: .infinity)
-        // the voice panel tip, once (VoicePanelTip): at the content's top, under the toolbar's mic
-        .overlay(alignment: .top) {
-            VoicePanelTipToast()
-                .padding(.top, Theme.Space.s2)
-        }
+        // the play-again line goes once I am ready, or with its lobby
+        .onChange(of: isReady) { _, ready in if ready { lobbyState.backInNote = nil } }
+        .onChange(of: lobbyState.lobbyId) { _, _ in lobbyState.backInNote = nil }
     }
 
     // MARK: - Sections
 
-    /// Get Your Bid: the mode above the seats (the web's lobbyMode line).
+    /// Get Your Bid: the mode above the seats (the web's lobbyMode line), its blurb the section's
+    /// footer under the mode's name, never a card of grey text on its own.
     private var gybSection: some View {
         Section {
+            LabeledContent("Game") {
+                Text(GybRules.name)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(GybRules.name). \(GybRules.blurb)")
+            .accessibilityIdentifier("lobby.mode")
+        } footer: {
             Text(GybRules.blurb)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(GybRules.name). \(GybRules.blurb)")
-                .accessibilityIdentifier("lobby.mode")
-        } header: {
-            Text(GybRules.name)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -181,13 +202,14 @@ struct MacGameLobbyForm: View {
                 emptySeat
             }
         } header: {
-            HStack(alignment: .firstTextBaseline) {
-                Text(MacLobbyRules.playersHeader)
-                Spacer(minLength: Theme.Space.s3)
-                MacLobbyCountText(count: LobbyCount(lobbyState))
-            }
+            MacLobbyPlayersHeader(count: LobbyCount(lobbyState), column: column)
         } footer: {
-            VStack(alignment: .leading, spacing: Theme.Space.s3) {
+            VStack(alignment: .leading, spacing: Theme.Space.s2) {
+                // why the controls are dimmed (the session gate, the re-entry after a reconnect)
+                if !canSend {
+                    MacLobbyWaitNote(text: MacLobbyRules.waitNote(rejoining: lobbyState.rejoiningLobbyId != nil),
+                                     identifier: "lobby.waitNote")
+                }
                 // family lobbies: who plays, while more are here than the table seats
                 if lobbyState.hasSettings && lobbyState.hasExtras {
                     Text(VoiceCopy.lobbyHint(seats: lobbyState.seats))
@@ -208,7 +230,7 @@ struct MacGameLobbyForm: View {
                 .frame(width: MacLobbyPlayerRow.avatarSize, height: MacLobbyPlayerRow.avatarSize)
                 .accessibilityHidden(true)
             Text(MacLobbyRules.emptySeat)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
             Spacer(minLength: 0)
         }
     }
@@ -245,15 +267,24 @@ struct MacGameLobbyForm: View {
     }
 
     /// Rotate partners (owner 2026-11-28): the host's switch, read-only for everyone else; the
-    /// label alone (owner 2026-12-02), the host-picks hint as its tooltip and VoiceOver hint.
+    /// label alone (owner 2026-12-02), the host-picks hint as its tooltip and VoiceOver hint. While
+    /// a send waits, a small spinner beside it says so.
     private var optionsSection: some View {
         Section {
-            Toggle(RotatePartnersCopy.label, isOn: Binding(get: { rotateOn }, set: { setRotate($0) }))
-                .toggleStyle(.switch)
-                .disabled(!isHost || !canSend || rotateWaiting)
-                .accessibilityHint(isHost ? "" : RotatePartnersCopy.readOnlyHint)
-                .accessibilityIdentifier("lobby.rotatePartners")
-                .macTooltip(isHost ? "" : RotatePartnersCopy.readOnlyHint)
+            HStack(spacing: Theme.Space.s2) {
+                Toggle(RotatePartnersCopy.label, isOn: Binding(get: { rotateOn }, set: { setRotate($0) }))
+                    .toggleStyle(.switch)
+                    .disabled(!isHost || !canSend || rotateWaiting)
+                    .accessibilityHint(isHost ? "" : RotatePartnersCopy.readOnlyHint)
+                    .accessibilityIdentifier("lobby.rotatePartners")
+                    .macTooltip(isHost ? "" : RotatePartnersCopy.readOnlyHint)
+                if rotateWaiting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Waiting for the server")
+                        .accessibilityIdentifier("lobby.rotateWaiting")
+                }
+            }
         } header: {
             Text(MacLobbyRules.optionsHeader)
                 .accessibilityIdentifier("lobby.rotate")
@@ -261,7 +292,8 @@ struct MacGameLobbyForm: View {
     }
 
     /// Add Bot and Ready at the foot of the content, as a Mac sheet's buttons: Add Bot leading
-    /// (only while a seat is open), Ready trailing, regular size, Ready the default button.
+    /// (only while a seat is open), Ready trailing, regular size, Ready the default button. The
+    /// row's edges are the cards' (`MacLobbyRules.formMargin`).
     private var actionRow: some View {
         HStack(spacing: Theme.Space.s3) {
             if lobbyState.canAddBot {
@@ -277,35 +309,131 @@ struct MacGameLobbyForm: View {
         }
     }
 
+    /// Ready / Unready: ONE button whose words and default-button role change with the state (a
+    /// Mac push button with `.defaultAction` is drawn as the accent-filled default button), so a
+    /// click or Space on it keeps the focus on the same control (2026-12-04 review: two views in an
+    /// if / else swapped the control under Full Keyboard Access and VoiceOver). The table filled
+    /// without me: the reason as secondary text in the same place, not a disabled button.
     @ViewBuilder
     private var readyControl: some View {
-        let button = Button(action: toggleReady) {
-            Text(readyButton.title)
-                .frame(minWidth: 88)
-        }
-        .controlSize(.large)
-        .disabled(!canSend || watchesOnly)
-        .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))
-        if readyButton.isDefault {
-            button
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+        if readyButton == .tableFull {
+            Label(readyButton.title, systemImage: "eye")
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(readyButton.title)
+                .accessibilityIdentifier("lobby.tableFull")
+                .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))
         } else {
-            button
+            Button(action: toggleReady) {
+                Text(readyButton.title)
+                    .frame(minWidth: 88)
+            }
+            .controlSize(.large)
+            .keyboardShortcut(readyButton.isDefault ? .defaultAction : nil)
+            .disabled(!canSend)
+            .accessibilityIdentifier("lobby.ready")
+            .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))
         }
     }
 }
 
-/// The Players header's count: "Ready 2/4" on one line at its full width, VoiceOver "2 of 4 ready",
-/// `lobby.count` (the iOS header's element, LobbyHeaderView). In fixture mode the DEBUG probe
-/// `lobby.headerCheck` says whether it shows whole ("list ok"), as the iOS header's does.
+/// The notices a Mac lobby shows as the first rows of its form, never as toasts over its headers
+/// (2026-12-04 review: the play-again toast hid the ready count): play again's "Back in “X”.
+/// Click Ready to play again." (`lobby.backIn`, with a close button) and the voice panel tip, once
+/// (VoicePanelTip: `voicePanelTip`, a click dismisses it). Nothing (no section) while neither shows.
+struct MacLobbyNoticeSection: View {
+    var backIn: String? = nil
+    var closeBackIn: () -> Void = {}
+    @ObservedObject private var tip = VoicePanelTip.shared
+
+    var body: some View {
+        if backIn != nil || tip.text != nil {
+            Section {
+                if let backIn {
+                    HStack(spacing: Theme.Space.s2) {
+                        Label(backIn, systemImage: "info.circle.fill")
+                            .symbolRenderingMode(.multicolor)
+                            .accessibilityIdentifier("lobby.backIn")
+                        Spacer(minLength: Theme.Space.s2)
+                        Button(action: closeBackIn) {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("lobby.backIn.close")
+                        .help("Close")
+                    }
+                }
+                if let text = tip.text {
+                    Label(text, systemImage: "lightbulb.fill")
+                        .contentShape(Rectangle())
+                        .onTapGesture { tip.dismiss() }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Dismisses the tip")
+                        .accessibilityIdentifier("voicePanelTip")
+                        .help("Click to dismiss")
+                }
+            }
+        }
+    }
+}
+
+/// Under the players while the lobby's actions wait: a small spinner and why.
+struct MacLobbyWaitNote: View {
+    let text: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: Theme.Space.s2) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text(text).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The Players section's header: "Players", and at its trailing edge the count ("Ready 2/4") as
+/// metadata (secondary, the regular weight), never truncated (`.fixedSize`). In fixture mode the
+/// DEBUG probe `lobby.headerCheck` says whether the count lies whole inside the header row and the
+/// form's column ("list ok"), as the iOS header's probe does.
+struct MacLobbyPlayersHeader: View {
+    let count: LobbyCount
+    /// The form column's frame on screen.
+    let column: CGRect
+    @State private var row: CGRect = .zero
+    @State private var shown: CGRect = .zero
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(MacLobbyRules.playersHeader)
+            Spacer(minLength: Theme.Space.s3)
+            MacLobbyCountText(count: count)
+                #if DEBUG
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { shown = $0 }
+                #endif
+        }
+        #if DEBUG
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { row = $0 }
+        .overlay(alignment: .topLeading) {
+            if UIFixture.isActive {
+                MacLobbyHeaderProbeView(check: MacLobbyHeaderCheck.check(count: shown, row: row, column: column))
+            }
+        }
+        #endif
+    }
+}
+
+/// The count: "Ready 2/4" on one line at its full width, VoiceOver "2 of 4 ready", `lobby.count`
+/// (the iOS header's element, LobbyHeaderView).
 struct MacLobbyCountText: View {
     let count: LobbyCount
-    @State private var shown: CGFloat = 0
-    @State private var ideal: CGFloat = 0
 
     var body: some View {
         Text(count.text)
+            .fontWeight(.regular)
+            .foregroundStyle(.secondary)
             .monospacedDigit()
             .lineLimit(1)
             .fixedSize()
@@ -313,29 +441,27 @@ struct MacLobbyCountText: View {
             .accessibilityLabel(count.spoken)
             .accessibilityIdentifier("lobby.count")
             .macCountShownWords(count.text)
-            #if DEBUG
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { shown = $0 }
-            .background {
-                if UIFixture.isActive {
-                    Text(count.text).monospacedDigit().lineLimit(1).fixedSize().hidden()
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { ideal = $0 }
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                if UIFixture.isActive {
-                    MacLobbyHeaderProbeView(check: MacLobbyHeaderCheck.check(shown: shown, ideal: ideal))
-                }
-            }
-            #endif
     }
 }
 
-/// The Mac's `lobby.headerCheck`: "list ok" while the count shows at its full width, else what is
-/// wrong. (The iOS header's three forms do not exist on the Mac: the title is the window's.)
+/// The Mac's `lobby.headerCheck`: "list ok" while the count lies whole inside its header row and
+/// the form's column (both on screen, global points), else what is wrong. (The iOS header's three
+/// forms do not exist on the Mac: the title is the window's.)
 enum MacLobbyHeaderCheck {
-    static func check(shown: CGFloat, ideal: CGFloat) -> String {
-        guard shown > 0, ideal > 0 else { return "list: count not laid out" }
-        return ideal > shown + 0.5 ? "list: count cut off (\(Int(shown)) of \(Int(ideal)) pt)" : "list ok"
+    static func check(count: CGRect, row: CGRect, column: CGRect) -> String {
+        guard count.width > 0, row.width > 0, column.width > 0 else { return "list: count not laid out" }
+        let slack: CGFloat = 0.5
+        if !row.insetBy(dx: -slack, dy: -slack).contains(count) {
+            return "list: count outside the header (\(describe(count)) in \(describe(row)))"
+        }
+        if !column.insetBy(dx: -slack, dy: -slack).contains(count) {
+            return "list: count outside the column (\(describe(count)) in \(describe(column)))"
+        }
+        return "list ok"
+    }
+
+    private static func describe(_ r: CGRect) -> String {
+        "\(Int(r.minX)) \(Int(r.minY)) \(Int(r.width)) \(Int(r.height))"
     }
 }
 
@@ -376,8 +502,9 @@ private struct MacLobbyHeaderProbeView: View {
 #endif
 
 /// A player's row in the Mac lobby: the picture (a bot's chip symbol), the name, a secondary line
-/// (You · Host · Playing ...), a bot's remove control, Don't wait on a held row, and the ready
-/// state as the system's checkmark. A bot's removal is also the row's context menu item.
+/// (You · Host · Playing ...), a bot's Remove (a small push button, VoiceOver "Remove Bot 2"),
+/// Don't wait on a held row, and the ready state as the system's checkmark. A bot's removal is
+/// also the row's context menu item.
 struct MacLobbyPlayerRow: View {
     let player: LobbyPlayer
     let isCurrentUser: Bool
@@ -410,13 +537,11 @@ struct MacLobbyPlayerRow: View {
             .opacity(dim)
             Spacer(minLength: Theme.Space.s2)
             if removable {
-                Button(action: onRemove) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .disabled(isRemoving)
+                // a small push button with its word, as Don't wait (2026-12-04 review: a grey
+                // xmark.circle.fill beside the ready circle read as a second status glyph)
+                Button("Remove", action: onRemove)
+                    .controlSize(.small)
+                    .disabled(isRemoving)
                 .accessibilityLabel(player.removeBotLabel)
                 .accessibilityIdentifier("lobby.removeBot")
                 .help(player.removeBotLabel)
@@ -528,6 +653,9 @@ struct MacGameLobbyToolbar: ToolbarContent {
                     VoiceBarButton(onPanel: openVoicePanel, identifier: "lobby.mic")
                         .help(micHelp)
                 }
+                // its own glass group, apart from the chat inspector's toggle (macOS 26 joins
+                // neighbouring items into one capsule; 2026-12-04 review)
+                ToolbarSpacer(.fixed, placement: .primaryAction)
             }
         }
     }

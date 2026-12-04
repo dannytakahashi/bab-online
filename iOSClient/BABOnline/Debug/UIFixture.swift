@@ -139,6 +139,11 @@ enum UIFixture {
     static func seed(fixture name: String, _ store: GameState, _ appState: AppState, mainRoom: MainRoomState, lobby: LobbyState,
                      tournament: TournamentState, auth: AuthState) {
         OpponentHandNode.avatarLoader = FixtureAvatarLoader()
+        #if os(macOS)
+        // the Mac's Ready echo (emulateLobby) answers on the app's lobby in every fixture
+        echoLobby = lobby
+        echoUser = { [weak auth] in auth?.username }
+        #endif
         // no socket in fixture mode: signed in, unless `-uiSessionPending YES` (the moment
         // between a reconnect and the restore's answer: main-room actions wait)
         SocketService.shared.isSessionReady = !UserDefaults.standard.bool(forKey: "uiSessionPending")
@@ -334,7 +339,9 @@ enum UIFixture {
             "lobbyId": "00000000-0000-4000-8000-0000000000aa", "name": "Family night",
             "players": Array(members.prefix(4)), "members": members,
             "messages": [["username": others.last ?? "kim", "message": "gg! again?", "timestamp": Date().timeIntervalSince1970 * 1000]],
-            "host": me, "settings": ["spectatorsCanTalk": true], "capacity": 8, "expected": ["grandpa"],
+            // `-uiHost <name>`: another member hosts (a member's view: Expected without Don't wait)
+            "host": UserDefaults.standard.string(forKey: "uiHost") ?? me,
+            "settings": ["spectatorsCanTalk": true], "capacity": 8, "expected": ["grandpa"],
             "lastGame": ["gameId": gameId, "score": ["team1": 312, "team2": 287], "playerStats": [String: Any](), "position": NSNull()],
         ]
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -550,6 +557,11 @@ enum UIFixture {
 
     /// `game-lobby-bots`' lobby (no server in fixture mode).
     private static weak var fixtureLobby: LobbyState?
+    #if os(macOS)
+    /// The app's lobby and my name, for the Mac's Ready echo (emulateLobby).
+    private static weak var echoLobby: LobbyState?
+    private static var echoUser: () -> String? = { nil }
+    #endif
     /// `game-lobby-family`'s last lobby payload (the Rotate partners answer re-sends it).
     private static var familyWire: [String: Any]?
 
@@ -557,6 +569,8 @@ enum UIFixture {
     /// (lobbyRotation.setRotatePartners): the lobby's list a moment later, with
     /// `rotatePartners: true` while on (absent: off).
     private static func emulateRotate(_ data: [String: Any]) {
+        // `-uiRotateHold YES`: no answer, so the switch shows its wait (the Mac lobby's screenshots)
+        guard !UserDefaults.standard.bool(forKey: "uiRotateHold") else { return }
         guard name == "game-lobby-family", var wire = familyWire, let lobby = fixtureLobby else { return }
         if data["on"] as? Bool == true { wire["rotatePartners"] = true } else { wire.removeValue(forKey: "rotatePartners") }
         familyWire = wire
@@ -568,6 +582,18 @@ enum UIFixture {
     /// bots (the humans keep their flags); addBotToLobby adds "🤖 Bot <n>" with the lowest free
     /// n, not ready, and leaves the flags alone.
     private static func emulateLobby(_ event: String, _ data: [String: Any]) {
+        #if os(macOS)
+        // the Mac: my Ready / Unready comes back in the server's list (playerReadyUpdate), so my row's
+        // mark and the count follow the button, as with a server (iOS's fixtures keep their lists)
+        if event == SocketEvents.Client.playerReady || event == SocketEvents.Client.playerUnready,
+           let lobby = echoLobby, let me = echoUser() {
+            let ready = event == SocketEvents.Client.playerReady
+            var players = lobby.players
+            for i in players.indices where players[i].username == me { players[i].isReady = ready }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { lobby.players = players }
+            return
+        }
+        #endif
         guard name == "game-lobby-bots", event == SocketEvents.Client.removeBot || event == SocketEvents.Client.addBot,
               let lobby = fixtureLobby else { return }
         var players = lobby.players

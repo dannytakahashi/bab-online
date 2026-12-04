@@ -28,7 +28,9 @@ final class TournamentListReachTests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
         // the capped scroll view (its frame is what shows above the chat)
-        let viewport = app.scrollViews.containing(.any, identifier: "tournament.players").firstMatch
+        // (the Mac's native lobby: the players' grouped Form is that scroll view itself)
+        let viewport = Fixture.isMac && list.elementType == .scrollView
+            ? list : app.scrollViews.containing(.any, identifier: "tournament.players").firstMatch
         XCTAssertTrue(viewport.exists)
         for name in ["kim", "ivy", "hal", "jon", "ora", "max", "pat", "ned"] {
             let row = list.staticTexts[name]

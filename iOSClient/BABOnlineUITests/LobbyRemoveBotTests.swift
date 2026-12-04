@@ -62,8 +62,9 @@ final class LobbyRemoveBotTests: XCTestCase {
         let controls = removeButtons(app)
         XCTAssertEqual(controls.count, 2, "\(pose): \(controls.map(\.shownText))")
         XCTAssertEqual(Set(controls.map(\.shownText)), ["Remove Bot", "Remove Bot 2"], "the VoiceOver labels")
-        // a touch target on iOS; on the Mac the native lobby's row button is a pointer's
-        // borderless xmark (about 15 pt, as the system's own row buttons), with the same in the
+        // a touch target on iOS; on the Mac the native lobby's row button is a small push
+        // button, "Remove" (a pointer's control, as the system's own row buttons; 2026-12-04
+        // review: an xmark beside the ready mark read as a status glyph), with the same in the
         // row's context menu (MacGameLobbyUITests)
         let side: CGFloat = Fixture.isMac ? 14 : 44
         for c in controls {

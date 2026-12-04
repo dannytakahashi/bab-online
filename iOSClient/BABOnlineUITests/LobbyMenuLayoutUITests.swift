@@ -150,8 +150,23 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         XCTAssertFalse(element(app, "tournament.readyToggle").exists, "\(what): no toggle", file: file, line: line)
         let caption = element(app, "tournament.slotCaption")
         if caption.exists {
-            XCTAssertLessThanOrEqual(caption.frame.maxY, button.minY + 0.5,
-                                     "\(what): the caption above the button, \(caption.frame) \(button)", file: file, line: line)
+            if Fixture.isMac {
+                // the Mac's native slot: the caption beside the button, on its leading side, in one row
+                XCTAssertLessThanOrEqual(caption.frame.maxX, button.minX + 0.5,
+                                         "\(what): the caption leading of the button, \(caption.frame) \(button)", file: file, line: line)
+                XCTAssertGreaterThan(caption.frame.maxY, button.minY, "\(what): one row, \(caption.frame) \(button)", file: file, line: line)
+                XCTAssertLessThan(caption.frame.minY, button.maxY, "\(what): one row, \(caption.frame) \(button)", file: file, line: line)
+            } else {
+                XCTAssertLessThanOrEqual(caption.frame.maxY, button.minY + 0.5,
+                                         "\(what): the caption above the button, \(caption.frame) \(button)", file: file, line: line)
+            }
+        }
+        if Fixture.isMac {
+            // nothing of the lobby's own under the slot: the Mac's form ends above it
+            let players = element(app, "tournament.players")
+            if players.exists {
+                XCTAssertLessThanOrEqual(players.frame.maxY, button.minY + 0.5, "\(what): the form above the slot", file: file, line: line)
+            }
         }
     }
 
@@ -176,8 +191,10 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             assertNothingBelow(app, anchor, "\(tag) host Begin")
             XCTAssertTrue(mine.waitForExistence(timeout: 5), "\(tag) host: my check")
             XCTAssertEqual(mine.shownText, "Ready", "\(tag) host: my check reads ready")
-            XCTAssertGreaterThanOrEqual(mine.frame.width, 43.5, "\(tag): a 44 pt target")
-            XCTAssertGreaterThanOrEqual(mine.frame.height, 43.5, "\(tag): a 44 pt target")
+            // iOS: a 44 pt target; the Mac's pointer: the 28 pt square of a list row's control
+            let target: CGFloat = Fixture.isMac ? 27.5 : 43.5
+            XCTAssertGreaterThanOrEqual(mine.frame.width, target, "\(tag): a \(target) pt target")
+            XCTAssertGreaterThanOrEqual(mine.frame.height, target, "\(tag): a \(target) pt target")
             mine.tap()
             waitFor("\(tag) host: Ready again after my check") { ready.exists && ready.shownText == "Ready" }
             XCTAssertEqual(sent(app), "tournamentReady|tournamentUnready")
@@ -286,6 +303,18 @@ final class LobbyMenuLayoutUITests: XCTestCase {
     private func assertHeaderOrder(_ app: XCUIApplication, back: XCUIElement, end: XCUIElement? = nil,
                                    file: StaticString = #filePath, line: UInt = #line) {
         guard !Fixture.usesVerticalBar(app) else { return }
+        if Fixture.isMac {
+            // the Mac's native lobby: the tournament's name is the window's title (no title in the
+            // content), Leave / Stop Watching the toolbar's navigation item, End a toolbar item
+            // after it (2026-12-04 review)
+            XCTAssertFalse(element(app, "tournament.title").exists, "no title in the content", file: file, line: line)
+            XCTAssertTrue(Fixture.inWindowToolbar(app, back), "the back control in the toolbar: \(back.frame)", file: file, line: line)
+            if let end {
+                XCTAssertTrue(Fixture.inWindowToolbar(app, end), "End in the toolbar: \(end.frame)", file: file, line: line)
+                XCTAssertLessThan(back.frame.maxX, end.frame.minX, "Leave leading, End trailing", file: file, line: line)
+            }
+            return
+        }
         let title = element(app, "tournament.title")
         XCTAssertTrue(title.waitForExistence(timeout: 5), "the title", file: file, line: line)
         let window = app.windows.firstMatch.frame

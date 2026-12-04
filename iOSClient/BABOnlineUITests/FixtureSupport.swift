@@ -70,6 +70,10 @@ enum Fixture {
         #endif
     }
 
+    /// An empty seat's words in the game lobby: iOS "Waiting for player...", the Mac's native lobby
+    /// the typographic ellipsis (MacLobbyRules.emptySeat).
+    static var emptySeatText: String { isMac ? "Waiting for player\u{2026}" : "Waiting for player..." }
+
     /// The game lobby's name on screen. iOS: the header's title. macOS (the native lobby,
     /// 2026-12-04): the name is shown once, as the main window's title.
     static func showsLobbyTitle(_ app: XCUIApplication, _ name: String) -> Bool {
@@ -804,25 +808,35 @@ enum Fixture {
     }
 
     static func holdForVoicePanel(_ app: XCUIApplication, _ mic: XCUIElement, duration: TimeInterval = 1.0) {
+        #if os(macOS)
+        // a toolbar mic (VoiceBarButton: the table's, the game lobby's, the tournament lobby's) is
+        // a split control with no press and hold (2026-12-04 review): its menu arrow opens the
+        // menu, whose "Voice panel…" opens the panel. Only a felt VoiceMuteButton is held.
+        let toolbarMic = app.popUpButtons.matching(NSPredicate(format: "identifier IN %@",
+                                                               ["lobby.mic", "voice.bar", "tournament.mic"])).firstMatch
+        if mic.elementType == .popUpButton || (toolbarMic.exists && toolbarMic.frame.insetBy(dx: -1, dy: -1).contains(mic.frame)) {
+            openToolbarMicMenu(app, toolbarMic.exists ? toolbarMic : mic)
+            return
+        }
+        #endif
         mic.press(forDuration: duration)
         let item = app.buttons["Voice panel\u{2026}"]
         if item.waitForExistence(timeout: 1.5) { item.tap(); return }
         #if os(macOS)
-        // a toolbar mic (the native game lobby's, VoiceBarButton): the hold opens its pull-down,
-        // whose row is a menu item; else its menu by the control's own menu indicator
         let menuItem = app.menuItems["Voice panel\u{2026}"].firstMatch
-        if menuItem.waitForExistence(timeout: 1.5) { menuItem.click(); return }
-        if hasSheet(app, "Voice Chat", within: 0.5) { return }
-        // the split control's menu indicator (its trailing chevron), on the whole control
-        let whole = mic.elementType == .popUpButton ? mic
-            : app.popUpButtons.matching(NSPredicate(format: "identifier IN %@", ["lobby.mic", "voice.bar"])).firstMatch
-        guard whole.exists else { return }
-        whole.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
-        if menuItem.waitForExistence(timeout: 1.5) { menuItem.click(); return }
-        mic.rightClick()
         if menuItem.waitForExistence(timeout: 1.5) { menuItem.click() }
         #endif
     }
+
+    #if os(macOS)
+    /// Opens a toolbar mic's menu by its arrow (the trailing tenth of the whole control) and picks
+    /// "Voice panel…".
+    static func openToolbarMicMenu(_ app: XCUIApplication, _ whole: XCUIElement) {
+        let menuItem = app.menuItems["Voice panel\u{2026}"].firstMatch
+        whole.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        if menuItem.waitForExistence(timeout: 2) { menuItem.click() }
+    }
+    #endif
 
     static func probe(_ app: XCUIApplication, _ id: String) -> String {
         let e = app.descendants(matching: .any)[id]
