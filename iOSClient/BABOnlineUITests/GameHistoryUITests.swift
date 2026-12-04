@@ -174,7 +174,23 @@ final class GameHistoryUITests: XCTestCase {
 
     private static let teamWords = #"(?i)your team|my team|opponents?\b|team [12]\b|\bT[12]\b"#
     private func checkNames(_ app: XCUIApplication, _ tag: String) {
-        let labels = app.descendants(matching: .any).allElementsBoundByIndex.filter { $0.identifier.hasPrefix("history") || $0.identifier.hasPrefix("scorecard") }.map(\.shownText)
+        // one snapshot of the whole tree, walked locally: resolving each element on its own costs
+        // ~0.4 s apiece, and the Mac's Table (cells, Score buttons) has hundreds, past the test's
+        // 5-minute allowance
+        guard let root = try? app.snapshot() else { return XCTFail("\(tag): no snapshot") }
+        var labels: [String] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            if s.identifier.hasPrefix("history") || s.identifier.hasPrefix("scorecard") {
+                #if os(macOS)
+                labels.append([s.label, s.title, s.value as? String ?? ""].first { !$0.isEmpty } ?? "")
+                #else
+                labels.append(s.label)
+                #endif
+            }
+            s.children.forEach(walk)
+        }
+        walk(root)
+        XCTAssertFalse(labels.isEmpty, "\(tag): no history or scorecard elements")
         for l in labels { XCTAssertNil(l.range(of: Self.teamWords, options: .regularExpression), "\(tag): \(l)") }
     }
 
