@@ -1184,14 +1184,16 @@ function scoreClassicHand(game, io) {
     }
 
     // Badges: the scores' lows and leads, the hand's points, a 4B made or
-    // set, a double rainbow (game/badges.js)
+    // set, a double rainbow, a seat carried by its partner (Life Raft;
+    // game/badges.js)
     badges.noteHandScored(game.badgeTrack, {
         score: game.score,
         delta: { team1: game.score.team1 - team1OldScore, team2: game.score.team2 - team2OldScore },
         playerBids: game.playerBids,
         bids: game.bids,
         tricks: game.tricks,
-        rainbows: game.rainbows
+        rainbows: game.rainbows,
+        handTricks: game.handTricks
     });
 
     gameLogger.debug('Score update', {

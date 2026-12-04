@@ -150,6 +150,30 @@ EMBLEMS.update({
   <path d="M48,27 L65,33 V47 C65,58 58,65 48,70 Z" fill="#e9eef0"/>
   <path d="M36,48 L45,57 L61,39" fill="none" stroke="#35b36a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>''',
 })
+# Life Raft (owner 2026-12-04): a life ring afloat on the waves, its grab line held by four straps
+RING_D, ROPE, WATER, WATER_D, WATER_L = '#8a0f0f', '#8a6a2a', '#4a82cf', '#173a6b', '#8fc3ea'
+def life_raft():
+    cx, cy, R, r, tilt = 48, 44, 20, 10, -15
+    pt = lambda rad, a: (cx + rad*math.cos(math.radians(a)), cy + rad*math.sin(math.radians(a)))
+    def band(a0, a1, fill):
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pt(R, a0), pt(R, a1), pt(r, a1), pt(r, a0)
+        return f'<path d="M{x0:.2f},{y0:.2f} A{R},{R} 0 0 1 {x1:.2f},{y1:.2f} L{x2:.2f},{y2:.2f} A{r},{r} 0 0 0 {x3:.2f},{y3:.2f} Z" fill="{fill}"/>'
+    straps = [tilt - 90 + 90*i for i in range(4)]  # the white bands' centres
+    rope = ' '.join('M{:.2f},{:.2f} Q{:.2f},{:.2f} {:.2f},{:.2f}'.format(*pt(R+1, a), *pt(R+12, a+45), *pt(R+1, a+90)) for a in straps)
+    (h0x, h0y), (h1x, h1y) = pt(15.5, tilt-160), pt(15.5, tilt-120)
+    # the water: a wave on top, the medal's inner ring at the bottom
+    top, rr, n = 63, 36.5, 7
+    x0 = 48 - math.sqrt(rr*rr - (top-48)**2); step = 2*(48 - x0) / n
+    waves = ''.join(f' q{step/2:.2f},{-4 if k % 2 == 0 else 4} {step:.2f},0' for k in range(n))
+    return (f'<path d="{rope}" fill="none" stroke="{ROPE}" stroke-width="2.2" stroke-linecap="round"/>'
+            + ''.join(band(tilt - 112.5 + 45*i, tilt - 67.5 + 45*i, PAPER if i % 2 == 0 else RED) for i in range(8))
+            + f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="{RING_D}" stroke-width="2.2"/><circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{RING_D}" stroke-width="2.2"/>'
+            + f'<path d="M{h0x:.2f},{h0y:.2f} A15.5,15.5 0 0 1 {h1x:.2f},{h1y:.2f}" fill="none" stroke="{PAPER}" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.7"/>'
+            + ''.join('<path d="M{:.2f},{:.2f} L{:.2f},{:.2f}" stroke="{}" stroke-width="3.2" stroke-linecap="round"/>'.format(*pt(R-2, a), *pt(R+2.5, a), ROPE) for a in straps)
+            + f'<path d="M{x0:.2f},{top}{waves} A{rr},{rr} 0 0 1 {x0:.2f},{top} Z" fill="{WATER}" stroke="{WATER_D}" stroke-width="2" stroke-linejoin="round"/>'
+            + f'<path d="M30,71 q4,-2.5 8,0 M52,74 q4,-2.5 8,0 M41,79 q3,-2 6,0" fill="none" stroke="{WATER_L}" stroke-width="2" stroke-linecap="round"/>')
+EMBLEMS['life-raft'] = life_raft()
+
 def svg(key, attrs=''):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" {attrs}>'
             f'<circle cx="48" cy="48" r="46" fill="{RIM}"/><circle cx="48" cy="48" r="42" fill="{GOLD}"/>'

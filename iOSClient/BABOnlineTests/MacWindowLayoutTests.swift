@@ -74,7 +74,7 @@ final class MacWindowLayoutTests: XCTestCase {
         ("toolbar, pill", TableLayoutTests.chrome(topBar: 75.5, corner: .zero, bottomBar: 56)),
     ]
 
-    /// The Chat | Log inspector open at 300 pt with its auto-collapse rule applied
+    /// The game log inspector open at 300 pt with its auto-collapse rule applied
     /// (MacInspectorState: open by itself only where the table pane keeps 900 x 600), with the
     /// iPad's corner buttons and with the Mac's toolbar chrome: never a degraded table, my seat's
     /// row fitting, every fan shown (but the known minimum-height pill case, where the inspector

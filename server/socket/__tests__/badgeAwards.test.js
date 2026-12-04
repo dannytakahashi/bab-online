@@ -506,6 +506,100 @@ describe('the backfill by the stats\' bucket', () => {
     });
 });
 
+describe('Life Raft (owner 2026-12-04)', () => {
+    const carried = (pos, n) => (t) => { t.byPos[pos].cr = n; };
+    const ids = (socket) => awardedTo(socket).flatMap((d) => d.badges.map((b) => b.id));
+
+    test('a human game with 3 carried hands awards it once, privately, to that player only', async () => {
+        const cat = online('Cat');
+        const ann = online('Ann');
+        await profile.recordGameStats(finishedGame({ track: carried(3, 3) }));
+        expect(badgeIds('Cat')).toEqual(['life-raft']);
+        expect(ids(cat)).toEqual(['life-raft']);
+        expect(badgeIds('Ann')).toEqual([]);
+        expect(ids(ann)).toEqual([]);
+        // a second game never awards it twice
+        await profile.recordGameStats(finishedGame({ track: carried(3, 4) }));
+        expect(badgeIds('Cat')).toEqual(['life-raft']);
+        expect(ids(cat)).toEqual(['life-raft']);
+    });
+
+    test('2 carried hands in a game are not enough, and games never add up', async () => {
+        await profile.recordGameStats(finishedGame({ track: carried(3, 2) }));
+        await profile.recordGameStats(finishedGame({ track: carried(3, 2) }));
+        expect(badgeIds('Cat')).toEqual([]);
+        expect(userDoc('Cat').badgeProgress || {}).toEqual({});
+    });
+
+    test('a bot game earns nothing; a seat /help moved to the bot stats earns nothing', async () => {
+        const r = profile.buildGameEndRecord(finishedGame({ bots: [2], track: carried(3, 5) }));
+        expect(r.statsDeltas.bucket).toBe('botStats');
+        expect(r.statsDeltas).not.toHaveProperty('badges');
+        const moved = profile.buildGameEndRecord(finishedGame({ help: { 3: 4 }, track: (t) => { t.byPos[3].cr = 3; t.byPos[2].cr = 3; } }));
+        expect(moved.statsDeltas.bucketByPosition).toEqual({ 3: 'botStats' });
+        expect(moved.statsDeltas.badges).toEqual({ 2: ['life-raft'] });
+        await profile.recordGameStats(finishedGame({ bots: [2], track: carried(3, 5) }));
+        expect(badgeIds('Cat')).toEqual([]);
+    });
+
+    describe('the backfill, from the scorecard and the play history (games since 2026-11-28)', () => {
+        const playHistory = require('../../game/playHistory');
+        const CARDS = { 1: { suit: 'spades', rank: 'A' }, 2: { suit: 'hearts', rank: '2' }, 3: { suit: 'diamonds', rank: '3' }, 4: { suit: 'clubs', rank: '4' } };
+        // a 4-card hand: Ann (1) bid 1 took 2, Cat (3) bid 2 took 1: team 1 made 3 of 3, Cat carried
+        const ROW = (handNo) => ({ handNo, handSize: 4, bids: ['1', '0', '2', '0'], took: [2, 1, 1, 0], points: [31, 1], scores: [0, 0], faults: [], set: [false, false] });
+        const WINNERS = [1, 1, 2, 3];
+        /** A stored record whose hands are ROW; `bot` marks a seat's bid ('b') or a card ('c') a bot made in hand `botHand`. */
+        function record(gameId, { hands = 3, bot = null, botHand = 1, sd = {} } = {}) {
+            const track = playHistory.newTrack();
+            const scorecard = [];
+            for (let n = 1; n <= hands; n++) {
+                for (const p of [1, 2, 3, 4]) playHistory.noteBid(track, p, !(bot?.kind === 'b' && bot.pos === p && n === botHand));
+                for (const [i, winner] of WINNERS.entries()) {
+                    for (const p of [1, 2, 3, 4]) playHistory.notePlay(track, p, !(bot?.kind === 'c' && bot.pos === p && n === botHand && i === 2));
+                    playHistory.noteTrick(track, { lead: 1, winner, cards: [1, 2, 3, 4].map((p) => CARDS[p]) });
+                }
+                playHistory.noteHand(track, n);
+                scorecard.push(ROW(n));
+            }
+            return {
+                gameId, completedAt: new Date('2026-12-01T00:00:00Z'), team1Players: ['Ann', 'Cat'], team1Score: 100, team2Players: ['Ben', 'Dan'], team2Score: 50,
+                scorecard, plays: { v: 1, hands: track.hands },
+                statsDeltas: { bucket: 'stats', byPosition: {}, names: { 1: 'Ann', 2: 'Ben', 3: 'Cat', 4: 'Dan' }, ...sd }
+            };
+        }
+        const plan = async () => (await backfill.plan({ users: users(), gameRecords: records() })).awards.filter((a) => a.id === 'life-raft');
+
+        test('3 carried hands in one recorded game: the carried player, dated by that game; read-only until applied, never twice', async () => {
+            expect(backfill.lifeRaftSeats(record('x'))).toEqual([3]);
+            await records().insertOne(record('p-1'));
+            const awards = await plan();
+            expect(awards).toEqual([{ username: 'Cat', id: 'life-raft', at: new Date('2026-12-01T00:00:00Z'), gameId: 'p-1' }]);
+            expect(badgeIds('Cat')).toEqual([]);
+            expect(await backfill.apply({ users: users() }, awards)).toEqual({ awarded: 1, already: 0 });
+            expect(badgeIds('Cat')).toEqual(['life-raft']);
+            expect(await plan()).toEqual([]);
+        });
+
+        test('2 hands, a bot\'s bid or card in one of the 3, a seat in the bot bucket, a bot game, a record without the history: none', async () => {
+            await records().insertOne(record('two', { hands: 2 }));
+            await records().insertOne(record('bid', { bot: { kind: 'b', pos: 3 }, botHand: 2 }));
+            await records().insertOne(record('card', { bot: { kind: 'c', pos: 3 }, botHand: 3 }));
+            await records().insertOne(record('moved', { sd: { bucketByPosition: { 3: 'botStats' } } }));
+            await records().insertOne(record('bots', { sd: { bucket: 'botStats' } }));
+            const bare = record('bare');
+            delete bare.plays;
+            await records().insertOne(bare);
+            const lost = record('lost');
+            lost.plays.hands = lost.plays.hands.slice(0, 2);
+            await records().insertOne(lost);
+            expect(await plan()).toEqual([]);
+            // a partner's bot card does not take it from the carried seat
+            await records().insertOne(record('partner', { bot: { kind: 'c', pos: 1 } }));
+            expect((await plan()).map((a) => `${a.username}:${a.gameId}`)).toEqual(['Cat:partner']);
+        });
+    });
+});
+
 describe('Teacher\'s Pet, Contrarian, Faultless: 5 in all (owner 2026-11-28)', () => {
     const ids = (socket) => awardedTo(socket).flatMap((d) => d.badges.map((b) => b.id));
     const help = (pet, contra = 0) => (t) => Object.assign(t.byPos[1], { pet, contra });
