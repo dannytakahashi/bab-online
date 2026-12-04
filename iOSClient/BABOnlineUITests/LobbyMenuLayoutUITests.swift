@@ -860,6 +860,11 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             XCTAssertGreaterThan(newGame.frame.width, 80, "New Game shows its word: \(newGame.frame)")
             XCTAssertEqual(cup.shownText, "Leaderboard", "the trophy shows its word")
             XCTAssertEqual(online.shownText, "7 online")
+            // no "BAB Online" title in the toolbar after the two controls; the window keeps it
+            XCTAssertEqual(Fixture.mainWindow(app).title, "BAB Online", "the window's title, for the Window menu")
+            let titles = Fixture.mainWindow(app).staticTexts.matching(Fixture.predicate("label == %@ OR value == %@", "BAB Online", "BAB Online"))
+            let shownTitles = titles.allElementsBoundByIndex.filter { $0.exists && Fixture.inWindowToolbar(app, $0) }
+            XCTAssertTrue(shownTitles.isEmpty, "no title text in the main room's toolbar: \(shownTitles.map(\.frame))")
             XCTAssertEqual(gear.label, "Account settings", "the gear keeps the label every test reads")
             // one of each, none in the content
             let types = [XCUIElement.ElementType.menuButton, .popUpButton, .button].map(\.rawValue)

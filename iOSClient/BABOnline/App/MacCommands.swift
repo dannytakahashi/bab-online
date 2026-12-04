@@ -252,6 +252,13 @@ enum MacWindowSubtitle {
         }
     }
 
+    /// Whether the toolbar shows the window's title. Not in the main room (owner 2026-12-03, on a
+    /// screenshot: "BAB Online" after New Game and the trophy "doesn't seem quite right"): there it
+    /// is only the app's name beside the room's two controls, so the toolbar drops it. The window
+    /// keeps the title for the Window menu, Mission Control and the Dock. A lobby, a tournament and
+    /// a table show their names; the sign-in screens have no toolbar items beside it.
+    static func showsTitle(screen: AppState.Screen) -> Bool { screen != .mainRoom }
+
     static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil) -> String {
         guard screen == .game else { return "" }
         var parts: [String] = []

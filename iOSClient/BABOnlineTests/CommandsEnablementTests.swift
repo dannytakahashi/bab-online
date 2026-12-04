@@ -238,6 +238,15 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertEqual(t(.game, lobby: "kim's Game", tournament: "Friday Cup", inTournament: true), "Friday Cup")
     }
 
+    /// The main room's toolbar shows no title (it would only be the app's name beside New Game and
+    /// the trophy); the window keeps "BAB Online" for its menus. Every other screen shows its title.
+    func testOnlyTheMainRoomsToolbarHidesTheTitle() {
+        XCTAssertFalse(MacWindowSubtitle.showsTitle(screen: .mainRoom))
+        for screen in [AppState.Screen.signIn, .register, .gameLobby, .tournamentLobby, .game] {
+            XCTAssertTrue(MacWindowSubtitle.showsTitle(screen: screen), "\(screen)")
+        }
+    }
+
     /// Plan §3.1: the table's subtitle is "Hand 5 · Trump ♠" once dealt (the draw has neither);
     /// no subtitle anywhere else.
     func testTheTableSubtitleSaysTheHandAndTrump() {
