@@ -277,4 +277,23 @@ final class LobbySelectionTests: XCTestCase {
             XCTAssertFalse(text.contains("Team 1") || text.contains("Team 2"), "names, never team numbers")
         }
     }
+
+    /// The app is dark only: every Mac window's root asks for the dark appearance (the main window
+    /// through ContentView, Settings, and the Stats and Admin windows). Without it, in a light Mac,
+    /// the Admin window's unstyled section headers were black on Theme.background. Read from the
+    /// checkout, since a scene's appearance cannot be read in a unit test.
+    func testEveryMacWindowIsDark() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let aux = try String(contentsOf: root.appendingPathComponent("BABOnline/App/MacAuxWindows.swift"), encoding: .utf8)
+        let windows = aux.components(separatedBy: "Window(\"").dropFirst()
+        XCTAssertEqual(windows.count, 2, "the Stats and Admin windows")
+        for w in windows {
+            let scene = w.components(separatedBy: ".defaultSize").first ?? w
+            XCTAssertTrue(scene.contains(".preferredColorScheme(.dark)"), "dark: \(w.prefix(20))")
+        }
+        for file in ["BABOnline/ContentView.swift", "BABOnline/Views/Settings/MacSettingsView+macOS.swift"] {
+            let text = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertTrue(text.contains(".preferredColorScheme(.dark)"), file)
+        }
+    }
 }
