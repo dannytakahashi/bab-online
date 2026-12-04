@@ -29,11 +29,18 @@ final class MacTableSizesTests: XCTestCase {
 
     // MARK: - The toolbar's score fits
 
-    /// The longest of each part: a 4-digit negative score, the top bore level, two-digit bids
-    /// and tricks, and names cut to their column.
+    /// The longest of each part: a 4-digit negative score, the top bore level and the bids it
+    /// comes with (the level is the bid's own word: "4B/13"), two-digit tricks, and names cut
+    /// to their column.
     static func worstSide(team: Int) -> ScoreToolbarModel.Side {
         ScoreToolbarModel.Side(names: ScoreBarView.SideNames(first: "Bartholomew_Higgins_the_Third", second: "Christopher_Columbus"),
-                               score: -1240, team: team, level: "4B", bids: "13/13", tricks: ScoreBarView.tricksText(13, of: 13))
+                               score: -1240, team: team, level: "4B", bids: "4B/13", tricks: ScoreBarView.tricksText(13, of: 13))
+    }
+
+    /// No bore, the longest bids.
+    static func worstPlainSide(team: Int) -> ScoreToolbarModel.Side {
+        ScoreToolbarModel.Side(names: ScoreBarView.SideNames(first: "Bartholomew_Higgins_the_Third", second: "Christopher_Columbus"),
+                               score: -1240, team: team, level: nil, bids: "13/13", tricks: ScoreBarView.tricksText(13, of: 13))
     }
 
     private func fitting<V: View>(_ view: V) -> CGSize {
@@ -42,38 +49,68 @@ final class MacTableSizesTests: XCTestCase {
     }
 
     func testTheToolbarScoreFitsEveryWindow() {
-        let measure = ScoreBarView.captionWidth(.large)
         for window in Self.windows + [CGSize(width: 1024, height: 700), CGSize(width: 1440, height: 900)] {
             let width = ScoreToolbarContent.width(windowWidth: window.width)
             let tag = "\(Int(window.width)) wide window"
             XCTAssertLessThanOrEqual(width + ScoreToolbarContent.othersWidth, max(window.width, ScoreToolbarContent.minWidth + ScoreToolbarContent.othersWidth), tag)
-            // a team game: each side's second line fits its column at the line's smallest scale
-            let column = ScoreToolbarContent.columnWidth(width, columns: 2)
-            for team in [1, 2] {
-                let line = fitting(ScoreToolbarContent.scoreLine(Self.worstSide(team: team), mine: team == 1)).width
-                XCTAssertLessThanOrEqual(line * ScoreToolbarContent.lineMinScale, column, "\(tag): the score line (\(line) pt) in a \(column) pt column")
-                // the names keep both names and the "/" in the column
-                let names = ScoreBarView.fittedNames(Self.worstSide(team: team).names!, width: column, measure: measure)
-                XCTAssertTrue(names.contains("/"), tag)
-                XCTAssertLessThanOrEqual(measure(names) * ScoreBarView.namesMinScale, column + 0.5, "\(tag): \(names)")
+            // a team game: each side's second line fits its lines whole, in the item's one type size
+            let model = ScoreToolbarModel(mine: Self.worstSide(team: 1), theirs: Self.worstPlainSide(team: 2), solo: nil,
+                                          trump: Card.from(["suit": "joker", "rank": "HI"]), hand: 13, hasScorecard: true)
+            let l = ScoreToolbarContent.teamLayout(model, width: width)
+            XCTAssertGreaterThan(l.slot, 40, "\(tag): a 4-digit score's slot")
+            XCTAssertGreaterThanOrEqual(l.scale.size, ScoreToolbarContent.minSize, tag)
+            for side in [model.mine, model.theirs] {
+                let line = ScoreToolbarContent.detailsWidth(side, form: l.form, scale: l.scale)
+                XCTAssertLessThanOrEqual(line, l.lines, "\(tag): the second line (\(line) pt, \(l.form), \(l.scale.size) pt) in \(l.lines) pt")
+            }
+            // the names keep both names and the "/" in the column, at the item's size
+            for names in [l.namesMine, l.namesTheirs] {
+                XCTAssertTrue(names.contains("/"), "\(tag): \(names)")
+                XCTAssertLessThanOrEqual(l.scale.measure(names), l.lines, "\(tag): \(names)")
             }
             // Get Your Bid: three players
-            let soloColumn = ScoreToolbarContent.columnWidth(width, columns: 3)
-            let solo = ScoreBarView.SoloColumn(position: 1, name: "Bartholomew", score: 128, bid: "13", won: 13, mine: true)
-            let soloLine = fitting(ScoreToolbarContent.soloLine(solo)).width
-            XCTAssertLessThanOrEqual(soloLine * ScoreToolbarContent.lineMinScale, soloColumn, "\(tag): Get Your Bid's line (\(soloLine) pt) in \(soloColumn) pt")
+            let solo = [1, 2, 3].map { ScoreBarView.SoloColumn(position: $0, name: "Bartholomew", score: -128, bid: "13", won: 13, mine: $0 == 1) }
+            let sl = ScoreToolbarContent.soloLayout(solo, trump: model.trump, width: width)
+            XCTAssertTrue(sl.linesFit, "\(tag): Get Your Bid's lines at \(sl.scale.size) pt in \(sl.lines) pt")
+            for c in solo {
+                XCTAssertLessThanOrEqual(ScoreToolbarContent.soloLineWidth(c, compact: sl.compact, icon: sl.icon, scale: sl.scale), sl.lines, tag)
+            }
+            for (c, name) in zip(solo, sl.names) {
+                XCTAssertLessThanOrEqual(sl.scale.measure(name, strong: c.mine), sl.lines, "\(tag): \(name)")
+            }
             // the whole item: its width, two lines in the toolbar's height
-            let model = ScoreToolbarModel(mine: Self.worstSide(team: 1), theirs: Self.worstSide(team: 2), solo: nil,
-                                          trump: Card.from(["suit": "joker", "rank": "HI"]), hand: 13, hasScorecard: true)
             let item = fitting(ScoreToolbarContent(model: model, width: width))
             XCTAssertEqual(item.width, width, accuracy: 0.5, tag)
             XCTAssertLessThanOrEqual(item.height, ScoreToolbarContent.maxHeight, tag)
-            let twoLines = fitting(VStack(spacing: 0) {
-                Text("ann/cat").font(.caption2)
-                ScoreToolbarContent.scoreLine(Self.worstSide(team: 1), mine: true)
+            let largest = ScoreToolbarContent.TypeScale(size: ScoreToolbarContent.sizes[0])
+            let twoLines = fitting(VStack(spacing: ScoreToolbarContent.lineGap) {
+                Text("ann/cat").font(Font(largest.text))
+                ScoreToolbarContent.details(Self.worstSide(team: 1), form: .full, mine: true, scale: largest)
             })
             XCTAssertLessThanOrEqual(twoLines.height, ScoreToolbarContent.maxHeight, "\(tag): the two lines are \(twoLines.height) pt")
-            print("[MacTable] \(tag): score item \(Int(width)) pt, columns \(Int(column)) / \(Int(soloColumn)) pt, two lines \(twoLines.height) pt")
+            print("[MacTable] \(tag): score item \(Int(width)) pt at \(l.scale.size) pt, lines \(Int(l.lines)) pt (\(l.form)), Get Your Bid \(Int(sl.lines)) pt at \(sl.scale.size) pt, two lines \(twoLines.height) pt")
+        }
+    }
+
+    /// `detailsWidth` (which picks the size and the line's form) is the drawn line's width.
+    func testTheMeasuredSecondLineIsTheDrawnOne() {
+        var sides = [Self.worstSide(team: 1), Self.worstPlainSide(team: 2), ScoreToolbarRenderTests.cases[0].model.mine,
+                     ScoreToolbarRenderTests.cases[1].model.theirs, ScoreToolbarRenderTests.cases[4].model.mine]
+        var separate = Self.worstPlainSide(team: 1)
+        separate.level = "B"
+        separate.bids = nil
+        sides.append(separate)
+        for side in sides {
+            for size in ScoreToolbarContent.sizes + [ScoreToolbarContent.minSize] {
+                let t = ScoreToolbarContent.TypeScale(size: size)
+                for form in [ScoreToolbarContent.DetailsForm.full, .compact] {
+                    for mine in [true, false] {
+                        let drawn = fitting(ScoreToolbarContent.details(side, form: form, mine: mine, scale: t)).width
+                        XCTAssertEqual(drawn, ScoreToolbarContent.detailsWidth(side, form: form, scale: t), accuracy: 2,
+                                       "\(side.bids ?? "-") \(side.tricks) \(form) at \(size) pt")
+                    }
+                }
+            }
         }
     }
 

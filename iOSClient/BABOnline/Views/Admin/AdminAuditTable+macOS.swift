@@ -12,42 +12,44 @@ struct AdminAuditTable: View {
     @State private var selection: AdminAuditEntry.ID?
 
     var body: some View {
+        // widths: AdminTableColumns (names in full at the default window's size, middle truncation
+        // and a tooltip where one is still cut short)
         Table(admin.audit ?? [], selection: $selection) {
             TableColumn("Time") { e in
                 Text(AdminDates.dateTime(e.at))
                     .monospacedDigit()
                     .lineLimit(1)
             }
-            .width(min: 110, ideal: 150)
+            .width(AdminTableColumns.auditTime)
             TableColumn("Action") { e in
                 Text(e.action)
                     .fontWeight(.medium)
                     .lineLimit(1)
                     .accessibilityIdentifier("admin.audit.row.\(e.id)")
             }
-            .width(min: 100, ideal: 150)
+            .width(AdminTableColumns.auditAction)
             TableColumn("Result") { e in
                 let result = AdminWindowCopy.auditResult(e.result)
                 Label(result.word, systemImage: result.symbol)
                     .foregroundStyle(e.result == "ok" ? .secondary : .primary)
                     .lineLimit(1)
             }
-            .width(min: 90, ideal: 110)
+            .width(AdminTableColumns.auditResult)
             TableColumn("Actor") { e in
-                Text(e.actor ?? "—").lineLimit(1)
+                nameCell(e.actor)
             }
-            .width(min: 60, ideal: 90)
+            .width(AdminTableColumns.auditActor)
             TableColumn("Target") { e in
-                Text(e.target ?? "—").lineLimit(1)
+                nameCell(e.target)
             }
-            .width(min: 60, ideal: 90)
+            .width(AdminTableColumns.auditTarget)
             TableColumn("Detail") { e in
                 Text(e.detail ?? "")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help(e.detail ?? "")
             }
-            .width(min: 80, ideal: 220)
+            .width(AdminTableColumns.auditDetail)
         }
         .contextMenu(forSelectionType: AdminAuditEntry.ID.self) { ids in
             if ids.count == 1, let e = admin.audit?.first(where: { $0.id == ids.first }) {
@@ -87,6 +89,19 @@ struct AdminAuditTable: View {
                 }
                 .background(.bar)
             }
+        }
+    }
+
+    /// An actor or a target: a name, kept whole as its tooltip; "—" when there is none.
+    @ViewBuilder
+    private func nameCell(_ name: String?) -> some View {
+        if let name, !name.isEmpty {
+            Text(name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(name)
+        } else {
+            Text("—").lineLimit(1)
         }
     }
 }
