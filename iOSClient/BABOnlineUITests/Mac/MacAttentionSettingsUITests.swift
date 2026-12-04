@@ -23,14 +23,22 @@ final class MacAttentionSettingsUITests: XCTestCase {
         let notify = window.descendants(matching: .any).matching(identifier: "settings.notifyOnTurn").firstMatch
         XCTAssertTrue(bounce.waitForExistence(timeout: 5))
         XCTAssertTrue(notify.exists)
-        let words = { (e: XCUIElement) in [e.label, e.title, e.value as? String ?? ""].joined(separator: " ") }
-        XCTAssertTrue(words(bounce).contains("Bounce the Dock icon when the game needs me"), words(bounce))
-        XCTAssertTrue(words(notify).contains("Notify me when the game needs me"), words(notify))
+        // a grouped Form draws a Toggle as its words beside a bare switch: the switch carries the
+        // id with an empty label, the words are a text of their own in the same row
+        let text = { (words: String) in
+            window.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", words, words)).firstMatch
+        }
+        let bounceWords = text("Bounce the Dock icon when the game needs me")
+        let notifyWords = text("Notify me when the game needs me")
+        XCTAssertTrue(bounceWords.exists, "the bounce switch's words")
+        XCTAssertTrue(notifyWords.exists, "the notify switch's words")
+        XCTAssertEqual(bounceWords.frame.midY, bounce.frame.midY, accuracy: 12, "the words sit in the bounce switch's row")
+        XCTAssertEqual(notifyWords.frame.midY, notify.frame.midY, accuracy: 12, "the words sit in the notify switch's row")
         let footer = window.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@",
                                                              "Your turn, your draw", "Your turn, your draw")).firstMatch
         XCTAssertTrue(footer.exists, "the footer names the moments")
         // the whole section shows in the pane, unscrolled
-        for e in [bounce, notify, footer] {
+        for e in [bounce, notify, bounceWords, notifyWords, footer] {
             XCTAssertTrue(window.frame.contains(e.frame), "\(e.identifier) inside the Settings window")
         }
         let shot = XCTAttachment(screenshot: window.screenshot())
