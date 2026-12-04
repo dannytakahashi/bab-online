@@ -152,6 +152,10 @@ struct CommandsEnablement: Equatable {
         /// A text field has the keys (Cmd-Delete edits text there).
         var editingText: Bool
         var zoomCeiling: TableZoomCeiling
+        /// `AuthState.isAuthenticated`, app-wide: the items that open a window of their own (Show
+        /// Stats, Show Game History) stay on while the Settings, Stats or Game History window is
+        /// key, where no main-window scene publishes `app`. nil: `app?.signedIn`.
+        var authenticated: Bool? = nil
     }
 
     // File
@@ -217,10 +221,13 @@ struct CommandsEnablement: Equatable {
         }
         e.mute = i.voiceActive && screen != nil && screen != .signIn && screen != .register
         e.muteTitle = i.muted ? "Unmute Microphone" : "Mute Microphone"
-        // the leaderboard and records need no session (the trophy never waits)
-        e.showStats = signedIn
+        // the leaderboard and records need no session (the trophy never waits); both open their
+        // own window, so they follow the sign-in from any key window (Settings > Account's Show
+        // Game History is beside them), not only the main one
+        let signedInAnywhere = i.authenticated ?? signedIn
+        e.showStats = signedInAnywhere
         // my own games (the Account pane's Show Game History): signed in, no session wait
-        e.showGameHistory = signedIn
+        e.showGameHistory = signedInAnywhere
         if let inspector = i.inspector {
             e.inspector = inspector.enabled
             e.inspectorTitle = inspector.isOpen ? "Hide Inspector" : "Show Inspector"

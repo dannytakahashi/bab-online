@@ -81,9 +81,15 @@ struct GameHistoryListView: View {
         .inlineNavigationTitle()
         .accessibilityIdentifier("history.list")
         .onAppear {
+            #if os(macOS)
+            // the Mac's own window (GameHistoryWindow+macOS) outlives this view's state across a
+            // close, which empties GameHistoryState: ask whenever the state is closed
+            if GameHistoryWindowRules.asks(isOpen: history.isOpen) { history.open() }
+            #else
             guard !opened else { return }
             opened = true
             history.open()
+            #endif
         }
     }
 
@@ -258,10 +264,17 @@ struct GameHistoryGameView: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("history.game.header")
 
+        #if os(macOS)
+        Text("Click a hand to see every trick.")
+            .font(.footnote)
+            .foregroundStyle(Theme.textDim)
+            .padding(.horizontal, Theme.Space.s4)
+        #else
         Text("Tap a hand to see every trick.")
             .font(.footnote)
             .foregroundStyle(Theme.textDim)
             .padding(.horizontal, Theme.Space.s4)
+        #endif
 
         ScorecardTable(model: sheet.model, redeals: sheet.redeals) { r in
             if let i = sheet.index[r.handNo] { openHand(i) }

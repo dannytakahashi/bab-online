@@ -64,7 +64,8 @@ struct AdminPlayersView: View {
         // (the system search field, its own clear button inside it: the hand-made glass and
         // clear round a bezeled text field read as a field within a field, 2026-12-03)
         .safeAreaInset(edge: .top, spacing: 0) {
-            MacSearchField(text: $admin.playerFilter, prompt: "Part of a name", identifier: "admin.players.filter")
+            MacSearchField(text: $admin.playerFilter, prompt: "Part of a name", identifier: "admin.players.filter",
+                           accessibilityLabel: "Filter by name")
                 .frame(height: 28)
                 .padding(.horizontal, Theme.Space.s4)
                 .padding(.vertical, Theme.Space.s2)

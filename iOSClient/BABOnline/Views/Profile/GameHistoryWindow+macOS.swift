@@ -23,10 +23,14 @@ struct GameHistoryWindowView: View {
                 }
         }
         .background(Theme.background.ignoresSafeArea())
-        #if DEBUG
-        // agents' snapshots: `-uiHistoryOpen <gameId>[:<hand>]` opens that game (and hand)
-        .onAppear { path = GameHistoryWindowRules.fixturePath() }
-        #endif
+        // every opening starts at a fresh list: the single-instance window keeps this view's
+        // state across a close, and the close emptied GameHistoryState (a reopened window sat
+        // on "Loading..." for good). The list's own onAppear asks too (GameHistoryListView,
+        // macOS: `GameHistoryWindowRules.asks`), so one of the two sends the request, never both.
+        .onAppear {
+            path = GameHistoryWindowRules.startPath()
+            if GameHistoryWindowRules.asks(isOpen: GameHistoryState.shared.isOpen) { GameHistoryState.shared.open() }
+        }
         .onAppear { if !MacAuxWindowRules.gameHistoryStaysOpen(screen: appState.screen) { close() } }
         .onChange(of: appState.screen) { _, screen in
             if !MacAuxWindowRules.gameHistoryStaysOpen(screen: screen) { close() }
@@ -50,9 +54,23 @@ struct GameHistoryWindowView: View {
     }
 }
 
-#if DEBUG
-/// The window's DEBUG launch path (agents' snapshots).
+/// The window's opening rules.
 enum GameHistoryWindowRules {
+    /// The list asks for its first page whenever GameHistoryState is closed: on the window's
+    /// first opening, and on every reopening after its close emptied the state; never on a
+    /// return from a game page (the state stays open, the list is kept).
+    static func asks(isOpen: Bool) -> Bool { !isOpen }
+
+    /// Each opening starts at the list (DEBUG: `-uiHistoryOpen`'s game and hand).
+    static func startPath() -> [GameHistoryRoute] {
+        #if DEBUG
+        fixturePath()
+        #else
+        []
+        #endif
+    }
+
+    #if DEBUG
     /// `-uiHistoryOpen fx-1` -> [.game("fx-1")]; `-uiHistoryOpen fx-1:3` -> [.game, .hand(3)].
     static func fixturePath(_ value: String? = UserDefaults.standard.string(forKey: "uiHistoryOpen")) -> [GameHistoryRoute] {
         guard let value, !value.isEmpty else { return [] }
@@ -61,6 +79,6 @@ enum GameHistoryWindowRules {
         if parts.count > 1, let hand = Int(parts[1]) { path.append(.hand(parts[0], hand)) }
         return path
     }
+    #endif
 }
-#endif
 #endif

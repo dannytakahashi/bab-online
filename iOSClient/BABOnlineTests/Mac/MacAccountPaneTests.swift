@@ -42,6 +42,30 @@ final class MacAccountPaneTests: XCTestCase {
         }
     }
 
+    /// The window's lifecycle on one GameHistoryState: the first opening asks once (the window's
+    /// and the list's onAppear both run the rule), a return from a game page asks nothing, and a
+    /// reopening after the close (which empties the state) asks again: the reopened window sat on
+    /// "Loading..." for good (GameHistoryUITests.testTheAccountSheetClosedAndOpenedAsksAgain in
+    /// the tart guest, 2026-12-03).
+    func testEveryOpeningOfTheWindowAsksAndNothingElseDoes() {
+        let state = GameHistoryState()
+        var lists = 0
+        state.sendList = { _ in lists += 1 }
+        state.isReady = { true }
+        state.schedule = { _, _ in {} }
+        func appear() { if GameHistoryWindowRules.asks(isOpen: state.isOpen) { state.open() } }
+
+        appear(); appear()  // the window's onAppear, then the list's
+        XCTAssertEqual(lists, 1, "one request for the first opening")
+        appear()  // back from a game page
+        XCTAssertEqual(lists, 1, "the list is kept")
+        state.close()  // the window closed (onDisappear)
+        XCTAssertEqual(state.phase, .loading)
+        appear(); appear()
+        XCTAssertEqual(lists, 2, "a reopening asks again, once")
+        XCTAssertEqual(GameHistoryWindowRules.startPath(), [], "each opening starts at the list")
+    }
+
     func testTheWindowsLaunchPath() {
         XCTAssertEqual(GameHistoryWindowRules.fixturePath(nil), [])
         XCTAssertEqual(GameHistoryWindowRules.fixturePath(""), [])
@@ -58,6 +82,11 @@ final class MacAccountPaneTests: XCTestCase {
         XCTAssertTrue(window.contains("if !MacAuxWindowRules.gameHistoryStaysOpen(screen: screen) { close() }"))
         XCTAssertTrue(window.contains("MacWindowCloseGuard.isMainWindow(window) { close() }"))
         XCTAssertTrue(window.contains("GameHistoryListView(open: { path.append($0) })"))
+        // every opening: back to the list, and the request if the close emptied the state
+        XCTAssertTrue(window.contains("path = GameHistoryWindowRules.startPath()"))
+        XCTAssertTrue(window.contains("if GameHistoryWindowRules.asks(isOpen: GameHistoryState.shared.isOpen) { GameHistoryState.shared.open() }"))
+        let list = try source("BABOnline/Views/Profile/GameHistoryViews.swift")
+        XCTAssertTrue(list.contains("if GameHistoryWindowRules.asks(isOpen: history.isOpen) { history.open() }"))
         let pane = try source("BABOnline/Views/Settings/AccountPane+macOS.swift")
         XCTAssertTrue(pane.contains("openWindow(id: MacWindowID.gameHistory)"))
         XCTAssertFalse(pane.contains("MacPushRow"), "no push inside the Settings window")
@@ -78,6 +107,11 @@ final class MacAccountPaneTests: XCTestCase {
         XCTAssertTrue(pane.contains("Button(\"Delete Account\\u{2026}\", role: .destructive)"))
         XCTAssertTrue(pane.contains("AuthEmitter.deleteAccount(password:"))
         XCTAssertTrue(pane.contains(".disabled(password.isEmpty"), "Delete waits for the password")
+        // a change or deletion on its way holds its sheet: only the sheet hears the answer
+        XCTAssertTrue(pane.contains(".interactiveDismissDisabled(isChanging)"))
+        XCTAssertTrue(pane.contains(".disabled(isChanging)"))
+        XCTAssertTrue(pane.contains(".interactiveDismissDisabled(isDeleting)"))
+        XCTAssertTrue(pane.contains(".disabled(isDeleting)"))
         // the Mac's fields and buttons are the system's: no iOS chrome round them
         XCTAssertFalse(pane.contains("BABTextFieldStyle"))
         XCTAssertFalse(pane.contains("primaryButtonStyle"))

@@ -24,6 +24,8 @@ struct BABCommands: Commands {
     static let helpURL = URL(string: "https://babonline.io/support")!
     static let rulesURL = URL(string: "https://github.com/dannytakahashi/bab-online/blob/main/docs/RULES.md")!
 
+    /// The sign-in, app-wide (Show Stats and Show Game History from any key window).
+    @ObservedObject var auth: AuthState
     @FocusedValue(\.babApp) private var app
     @FocusedValue(\.babLobby) private var lobby
     @FocusedValue(\.babTable) private var table
@@ -39,7 +41,7 @@ struct BABCommands: Commands {
         CommandsEnablement.of(.init(app: app, canSendMainRoomActions: socket.canSendMainRoomActions, lobby: lobby,
                                     table: table, inspector: inspector, voiceActive: voice.isActive,
                                     muted: voice.isSelfMuted, editingText: keyFocus.isEditingText,
-                                    zoomCeiling: tableSize.ceiling))
+                                    zoomCeiling: tableSize.ceiling, authenticated: auth.isAuthenticated))
     }
 
     var body: some Commands {

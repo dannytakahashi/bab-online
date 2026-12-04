@@ -88,11 +88,14 @@ struct AccountPane: View {
             HStack(spacing: Theme.Space.s4) {
                 hero
                 Spacer(minLength: Theme.Space.s2)
+                // one column of equal-width buttons (each fills the widest one's width)
                 VStack(alignment: .trailing, spacing: Theme.Space.s2) {
                     uploadButton
-                    Button("Choose Avatar\u{2026}") { showsAvatarPicker = true }
-                        .disabled(!canChangePicture)
-                        .accessibilityIdentifier("profile.chooseAvatar")
+                    Button { showsAvatarPicker = true } label: {
+                        Text("Choose Avatar\u{2026}").frame(maxWidth: .infinity)
+                    }
+                    .disabled(!canChangePicture)
+                    .accessibilityIdentifier("profile.chooseAvatar")
                 }
                 .fixedSize()
             }
@@ -143,7 +146,9 @@ struct AccountPane: View {
     private var uploadButton: some View {
         #if DEBUG
         if UIFixture.picksSamplePhoto {
-            Button("Upload Photo\u{2026}") { profileState.upload(imageData: UIFixture.samplePhotoData()) }
+            Button { profileState.upload(imageData: UIFixture.samplePhotoData()) } label: {
+                Text("Upload Photo\u{2026}").frame(maxWidth: .infinity)
+            }
                 .disabled(!canChangePicture)
                 .accessibilityIdentifier("profile.uploadPhoto")
         } else {
@@ -155,7 +160,9 @@ struct AccountPane: View {
     }
 
     private var panelButton: some View {
-        Button("Upload Photo\u{2026}") { importOwnPicture?.open() }
+        Button { importOwnPicture?.open() } label: {
+            Text("Upload Photo\u{2026}").frame(maxWidth: .infinity)
+        }
             .disabled(!canChangePicture)
             .help("Choose an image file, or drop one on your picture")
             .accessibilityIdentifier("profile.uploadPhoto")
@@ -588,8 +595,12 @@ struct ChangePasswordSheet: View {
             HStack {
                 if isChanging { ProgressView().controlSize(.small) }
                 Spacer()
+                // held while the change is on its way: only this sheet watches the answer, so
+                // closing it then hid "Password changed" and dropped the as-typed retry
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isChanging)
+                    .accessibilityIdentifier("account.changePasswordCancel")
                 Button("Change Password", action: change)
                     .keyboardShortcut(.defaultAction)
                     .disabled(isChanging || !socketService.isConnected
@@ -599,6 +610,7 @@ struct ChangePasswordSheet: View {
         }
         .padding(Theme.Space.s5)
         .frame(width: 440)
+        .interactiveDismissDisabled(isChanging)
         .onAppear { authState.changePasswordResult = nil }
         .onChange(of: authState.changePasswordResult) { _, result in
             guard let result else { return }
@@ -727,8 +739,10 @@ struct DeleteAccountSheet: View {
             HStack {
                 if isDeleting { ProgressView().controlSize(.small) }
                 Spacer()
+                // held while the deletion is on its way (its refusal shows only in this sheet)
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isDeleting)
                 Button("Delete Account", role: .destructive, action: delete)
                     .disabled(password.isEmpty || isDeleting)
                     .accessibilityIdentifier("account.deleteConfirm")
@@ -736,6 +750,7 @@ struct DeleteAccountSheet: View {
         }
         .padding(Theme.Space.s5)
         .frame(width: 440)
+        .interactiveDismissDisabled(isDeleting)
         .onAppear { authState.deleteAccountError = nil }
         .onChange(of: authState.deleteAccountError) { _, error in
             if error != nil { isDeleting = false }

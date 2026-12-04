@@ -70,7 +70,7 @@ struct BABOnlineApp: App {
                 .frame(minWidth: MacWindow.minSize.width, minHeight: MacWindow.minSize.height)
         }
         // the menus and their shortcuts (plan §3.4)
-        .commands { BABCommands() }
+        .commands { BABCommands(auth: graph.authState) }
         .defaultSize(MacWindow.defaultSize)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)

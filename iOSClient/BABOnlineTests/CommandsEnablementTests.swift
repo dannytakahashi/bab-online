@@ -152,6 +152,17 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertTrue(CommandsEnablement.of(inputs(canSend: false)).showGameHistory)
         XCTAssertTrue(CommandsEnablement.of(inputs(screen: .game)).showGameHistory)
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .signIn, signedIn: false)).showGameHistory)
+        // the Settings, Stats or Game History window key: no main-window scene publishes `app`,
+        // so both follow the app-wide sign-in (Settings > Account's Show Game History beside them)
+        var other = inputs(screen: nil)
+        other.authenticated = true
+        XCTAssertTrue(CommandsEnablement.of(other).showStats, "Show Stats from the Settings window")
+        XCTAssertTrue(CommandsEnablement.of(other).showGameHistory, "Cmd-Y from the Settings window")
+        XCTAssertFalse(CommandsEnablement.of(other).newGame, "the main window's own items still need it")
+        other.authenticated = false
+        XCTAssertFalse(CommandsEnablement.of(other).showStats)
+        XCTAssertFalse(CommandsEnablement.of(other).showGameHistory)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: nil)).showGameHistory, "nil: the main window's sign-in")
         var e = CommandsEnablement.of(inputs(screen: .game, inspector: InspectorCommand(isOpen: false, toggle: {})))
         XCTAssertTrue(e.inspector)
         XCTAssertEqual(e.inspectorTitle, "Show Inspector")

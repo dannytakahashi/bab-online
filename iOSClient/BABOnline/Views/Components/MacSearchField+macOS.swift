@@ -16,6 +16,9 @@ struct MacSearchField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
     var identifier: String?
+    /// VoiceOver's name for the field when the placeholder is not one ("Filter by name": the
+    /// placeholder goes once text is typed); nil leaves the system's.
+    var accessibilityLabel: String?
     /// Return in the field (iOS: `onSubmit(of: .search)`).
     var onSubmit: () -> Void = {}
 
@@ -26,6 +29,7 @@ struct MacSearchField: NSViewRepresentable {
         field.placeholderString = prompt
         field.setAccessibilityPlaceholderValue(prompt)
         if let identifier { field.setAccessibilityIdentifier(identifier) }
+        if let accessibilityLabel { field.setAccessibilityLabel(accessibilityLabel) }
         field.delegate = context.coordinator
         // the action also keeps Return here: a text field with no action hands Return to the
         // sheet's default button, the Players sheet's Done (`.sheetDone`, `.confirmationAction`),

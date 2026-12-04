@@ -340,6 +340,7 @@ struct CutDrawButton: View {
                 .foregroundColor(enabled ? Theme.warningForeground : Theme.buttonDisabledForeground)
                 .cornerRadius(Theme.Radius.md)
         }
+        .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
         .disabled(!enabled)
         .accessibilityIdentifier("cut.listDraw")
     }
