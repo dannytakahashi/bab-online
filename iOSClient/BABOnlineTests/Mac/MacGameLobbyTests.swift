@@ -263,6 +263,10 @@ final class MacGameLobbyTests: XCTestCase {
                    "tournament.waitNote", "tournament.mic"] {
             XCTAssertTrue(form.contains("\"\(id)"), id)
         }
+        // the slot's button keeps its anchor width; a narrow column puts the caption above it
+        XCTAssertTrue(form.contains(".controlSize(.large)\n        .fixedSize()"), "the slot button is never cut short")
+        XCTAssertTrue(form.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(form.contains("idealWidth: MacLobbyRules.slotCaptionMinWidth"), "the form choice reads the width only")
         let view = try source("BABOnline/Views/Tournament/TournamentLobbyView.swift")
         XCTAssertTrue(view.contains("MacTournamentLobbyToolbar(shows: appState.screen == .tournamentLobby"))
         XCTAssertTrue(view.contains("MacTournamentLobbyForm(slot: slot"))

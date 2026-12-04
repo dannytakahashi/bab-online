@@ -96,6 +96,31 @@ final class MacLobbyScreenshotTests: XCTestCase {
         }
     }
 
+    /// The tournament slot's button is never cut short: Begin Tournament has one width at the
+    /// default window and the smallest one, where the scoreboard narrows the players' column (before
+    /// the fix it read "Begin Tournam…" at 960 x 640, 111 pt against 135 pt).
+    func testTheSlotButtonKeepsItsWidthInTheSmallestWindow() {
+        var widths: [CGFloat] = []
+        for size in Self.sizes {
+            let app = launch("tournament-rounds", ["-uiAllReady", "YES"], size: size)
+            defer { app.terminate() }
+            guard Fixture.readyElement(app, "tournament-rounds").waitForExistence(timeout: 20) else {
+                XCTFail("tournament-rounds at \(size) never came up"); return
+            }
+            fit(app, size)
+            let begin = app.buttons["tournament.begin"]
+            XCTAssertTrue(begin.waitForExistence(timeout: 5), "Begin at \(size)")
+            sleep(1)
+            let list = app.descendants(matching: .any)["tournament.players"].firstMatch
+            XCTAssertLessThanOrEqual(begin.frame.maxX, list.frame.maxX + 1, "Begin inside the column at \(size)")
+            widths.append(begin.frame.width)
+        }
+        XCTAssertEqual(widths.count, 2)
+        if widths.count == 2 {
+            XCTAssertEqual(widths[0], widths[1], accuracy: 1, "Begin's width at 1180 x 820 and 960 x 640: \(widths)")
+        }
+    }
+
     /// States that take a click: the host ready (Ready clicked), and Rotate partners waiting for
     /// the server's answer (`-uiRotateHold YES`: the fixture never answers).
     func testClickedStates() {

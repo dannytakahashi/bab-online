@@ -145,19 +145,39 @@ struct MacTournamentLobbyForm: View {
     /// The slot's caption leading, its one button trailing, in a row of one height: the button is a
     /// fixed anchor (owner 2026-11-28): Ready, Unready, Begin Tournament, Begin Next Round and Start
     /// with ready players all draw it in the same frame (its width the widest of the phase's labels,
-    /// `TournamentLobbySlot.anchorLabels`), and a caption that comes or goes never moves it.
+    /// `TournamentLobbySlot.anchorLabels`, never cut short), and a caption that comes or goes never
+    /// moves it. Where the column leaves the caption under `slotCaptionMinWidth` beside the button
+    /// (the 960 x 640 window with the scoreboard: "Begin Tournam…" before), the caption goes above it
+    /// with two lines kept for it whether or not one shows. The choice reads only the width (the
+    /// caption's ideal width is fixed), so a caption never switches the form.
     private func slotRow(_ slot: TournamentLobbySlot) -> some View {
-        HStack(spacing: Theme.Space.s3) {
-            Text(slot.caption ?? "")
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHidden(slot.caption == nil)
-                .accessibilityIdentifier(slot.caption == nil ? "" : "tournament.slotCaption")
-            slotButton(slot.primary)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Space.s3) {
+                slotCaption(slot)
+                    .frame(minWidth: MacLobbyRules.slotCaptionMinWidth,
+                           idealWidth: MacLobbyRules.slotCaptionMinWidth,
+                           maxWidth: .infinity, alignment: .leading)
+                slotButton(slot.primary)
+            }
+            .frame(height: 44)
+            VStack(alignment: .trailing, spacing: Theme.Space.s2) {
+                ZStack(alignment: .bottomTrailing) {
+                    Text("\n").hidden().accessibilityHidden(true)
+                    slotCaption(slot).multilineTextAlignment(.trailing)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                slotButton(slot.primary).frame(height: 44)
+            }
         }
-        .frame(height: 44)
+    }
+
+    private func slotCaption(_ slot: TournamentLobbySlot) -> some View {
+        Text(slot.caption ?? "")
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
+            .accessibilityHidden(slot.caption == nil)
+            .accessibilityIdentifier(slot.caption == nil ? "" : "tournament.slotCaption")
     }
 
     /// ONE button for every state of the slot (its identity kept, so the focus stays on it under Full
@@ -181,6 +201,7 @@ struct MacTournamentLobbyForm: View {
             .frame(minWidth: 88)
         }
         .controlSize(.large)
+        .fixedSize()
         .keyboardShortcut(isDefault ? .defaultAction : nil)
         .disabled(!canSend)
         .accessibilityLabel(Text(title))

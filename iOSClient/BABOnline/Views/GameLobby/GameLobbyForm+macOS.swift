@@ -91,6 +91,9 @@ enum MacLobbyRules {
     /// (2026-12-04 review). `MacGameLobbyUITests` checks the edges against the header and count.
     static let groupedCardInset: CGFloat = 20
     static let buttonRowInset: CGFloat = formMargin + groupedCardInset
+    /// The narrowest the tournament slot's caption may be beside its button before it goes above it
+    /// (`MacTournamentLobbyForm.slotRow`): two lines of "Waiting for 2 players to ready up" at most.
+    static let slotCaptionMinWidth: CGFloat = 160
 
     /// Under the players while the lobby's actions wait (the session gate, the re-entry after a
     /// reconnect): why Ready, Add Bot and the remove buttons are dimmed.
