@@ -32,6 +32,8 @@ import SwiftUI
 ///   <name>` makes that player's reset link (its sheet), `-uiAdminConfirm <name>` asks the
 ///   Players table's Sign out everywhere… question for that player (an alert sheet); with
 ///   `-uiAdmin <mode>`'s fixture data).
+/// - `-uiAutoFill <username>:<password>` (`-uiAutoFillDelay <s>`, default 2) fills the sign-in as
+///   AppKit's AutoFill writes a login (MacAutoFillProbe).
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
 @MainActor
 enum MacProbes {
@@ -69,6 +71,8 @@ enum MacProbes {
                 }
             }
         }
+        // `-uiAutoFill <username>:<password>`: a login filled as AppKit's AutoFill writes it
+        MacAutoFillProbe.start()
         if let dir = defaults.string(forKey: "uiSnapshotTo") {
             let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {

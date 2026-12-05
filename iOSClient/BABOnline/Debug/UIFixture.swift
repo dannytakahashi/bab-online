@@ -534,6 +534,10 @@ enum UIFixture {
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
         #if os(macOS)
+        case SocketEvents.Client.signIn, SocketEvents.Client.signUp:
+            // the Mac's Return and default buttons (AuthKeys+macOS): which request went, and
+            // for whom (never the password)
+            message = "\(event):\(data["username"] as? String ?? "-")"
         case SocketEvents.Client.playerBid:
             // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
             message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"
