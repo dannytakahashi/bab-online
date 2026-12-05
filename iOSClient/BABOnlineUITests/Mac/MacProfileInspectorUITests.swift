@@ -91,19 +91,11 @@ final class MacProfileInspectorUITests: XCTestCase {
                                                   XCUIElement.ElementType.staticText.rawValue, title, title)).firstMatch
     }
 
-    /// Brings the window titled `title` forward through the Window menu (a click on a covered
-    /// element is refused as not hittable).
-    private func raise(_ app: XCUIApplication, _ title: String) {
-        let menu = app.menuBars.menuBarItems["Window"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 3), "the Window menu")
-        menu.click()
-        let item = app.menuBars.menuItems.matching(Fixture.predicate("title == %@", title)).firstMatch
-        if item.waitForExistence(timeout: 3) {
-            item.click()
-        } else {
-            app.typeKey(.escape, modifierFlags: [])
-            XCTFail("no \(title) in the Window menu")
-        }
+    /// Brings `window` forward with a click at `spot` (a part no other window covers: the
+    /// Window menu lists neither window, the Players window's `.commandsRemoved()`); a click on a
+    /// covered element is refused as not hittable.
+    private func raise(_ window: XCUIElement, at spot: CGVector) {
+        window.coordinate(withNormalizedOffset: spot).click()
         Thread.sleep(forTimeInterval: 0.5)
     }
 
@@ -237,7 +229,9 @@ final class MacProfileInspectorUITests: XCTestCase {
         let players = app.windows["players"], main = Fixture.mainWindow(app)
 
         // a chat line's Report in the main window (brought forward: the Players window covers it)
-        raise(app, "BAB Online")
+        // the main window's toolbar strip left of the Players window (the main window is
+        // larger and opens first, the Players window centred over it)
+        raise(main, at: CGVector(dx: 0.3, dy: 0.02))
         let line = main.staticTexts["rematch?"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 5), "kim's chat line in the main window")
         XCTAssertTrue(line.isHittable, "the main window in front")
@@ -256,7 +250,8 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertTrue(chatAnswer.waitForNonExistence(timeout: 3))
 
         // the inspector's Report…
-        raise(app, "Players")
+        // the inspector's trailing edge, past the main window's
+        raise(players, at: CGVector(dx: 0.97, dy: 0.6))
         XCTAssertTrue(any(players, "profile.report").isHittable, "the Players window in front")
         any(players, "profile.report").click()
         let report = alert(in: players, "Report kim")
