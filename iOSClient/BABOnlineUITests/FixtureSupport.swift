@@ -70,6 +70,20 @@ enum Fixture {
         #endif
     }
 
+    /// An empty seat's words in the game lobby: iOS "Waiting for player...", the Mac's native lobby
+    /// the typographic ellipsis (MacLobbyRules.emptySeat).
+    static var emptySeatText: String { isMac ? "Waiting for player\u{2026}" : "Waiting for player..." }
+
+    /// The game lobby's name on screen. iOS: the header's title. macOS (the native lobby,
+    /// 2026-12-04): the name is shown once, as the main window's title.
+    static func showsLobbyTitle(_ app: XCUIApplication, _ name: String) -> Bool {
+        #if os(macOS)
+        return mainWindow(app).title == name || app.staticTexts[name].exists
+        #else
+        return app.staticTexts[name].exists
+        #endif
+    }
+
     /// The app's main window. iOS: `app.windows.firstMatch`. macOS: the window identified
     /// `main` (BABOnlineApp's `Window(..., id: MacWindowID.main)`), else the first window: with
     /// the Settings, Stats or Admin window up, `windows.firstMatch` can be one of those.
@@ -80,6 +94,44 @@ enum Fixture {
         #else
         return app.windows.firstMatch
         #endif
+    }
+
+    /// Drags the main window's bottom-right corner so the window's frame is `size` (its content
+    /// keeps `MacWindow.minSize` as its floor, so the smallest frame is 960 x 692 with the toolbar). `-uiWindowSize` sets only a new window's size, and a
+    /// window SwiftUI restores keeps its own, so a test that needs the smallest window drags it.
+    /// Returns the window's size afterwards (on iOS, where nothing resizes, the window's size).
+    @discardableResult
+    static func resizeMainWindow(_ app: XCUIApplication, to size: CGSize) -> CGSize {
+        let window = mainWindow(app)
+        let f = window.frame
+        #if os(macOS)
+        guard abs(f.width - size.width) > 1 || abs(f.height - size.height) > 1 else { return f.size }
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        let target = corner.withOffset(CGVector(dx: size.width - f.width, dy: size.height - f.height))
+        corner.press(forDuration: 0.3, thenDragTo: target)
+        Thread.sleep(forTimeInterval: 0.8)
+        // a drag lands within a few points (the VM's run of 2026-12-04 was 7 pt short after two):
+        // up to 3 more from where the corner is now, stopping once it holds still or is within 1 pt
+        var last = f.size
+        for _ in 0..<3 {
+            let g = window.frame
+            guard abs(g.width - size.width) > 1 || abs(g.height - size.height) > 1 else { break }
+            if attemptStalled(g.size, last) { break }
+            last = g.size
+            let again = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+            again.press(forDuration: 0.3, thenDragTo: again.withOffset(CGVector(dx: size.width - g.width, dy: size.height - g.height)))
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        return window.frame.size
+        #else
+        return f.size
+        #endif
+    }
+
+    /// Whether a corrective drag left the frame where the previous one did (a minimum or a maximum
+    /// size holds it there; another drag would not move it).
+    private static func attemptStalled(_ now: CGSize, _ before: CGSize) -> Bool {
+        abs(now.width - before.width) < 0.5 && abs(now.height - before.height) < 0.5
     }
 
     /// Whether `e` sits in the main window's toolbar (Mac PR4b: the main room's controls).
@@ -780,25 +832,34 @@ enum Fixture {
         return pose.contains(" vbar ") && !pose.hasSuffix("vbar -")
     }
 
+    /// A click on a mic button: on a Mac toolbar's split mic (VoiceBarButton, a pop-up whose
+    /// leading half is the mute toggle and trailing half its menu's chevron) the leading half;
+    /// else a tap.
+    static func clickMic(_ mic: XCUIElement) {
+        #if os(macOS)
+        if mic.elementType == .popUpButton || mic.elementType == .menuButton {
+            mic.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).click()
+            return
+        }
+        #endif
+        mic.tap()
+    }
+
     /// Touch and hold my mic for the voice panel: on the felt the hold opens it, in the vertical
-    /// bar it opens the mic's menu, whose "Voice panel…" opens it (VoiceBarButton). macOS: the
-    /// window toolbar's mic is a pull-down (a click on its chevron, no hold) whose item reads
-    /// "Voice Panel…" (a menu item, the Voice menu's name); a lobby header's mic opens the
-    /// panel's popover on the hold itself.
+    /// bar it opens the mic's menu, whose "Voice panel…" opens it (VoiceBarButton). macOS: every
+    /// window toolbar mic (VoiceBarButton: the table's `voice.bar`, the native game lobby's
+    /// `lobby.mic`, the tournament lobby's `tournament.mic`) is a pull-down with no hold: a click
+    /// on its chevron, then its "Voice Panel…" item (the Voice menu's name), opens the panel's
+    /// popover (`openToolbarMicMenu`); a felt mic (my seat's row) opens it on the hold itself.
     static func holdForVoicePanel(_ app: XCUIApplication, _ mic: XCUIElement, duration: TimeInterval = 1.0) {
         #if os(macOS)
-        if mic.elementType == .popUpButton {
-            // The table's toolbar mic (VoiceBarButton: a Menu with a primary action, a split
-            // button of the mic and a chevron): its menu is the chevron's, opened by a click, as
-            // a person opens it. A held press is no way in: the element's centre is the seam of
-            // the two segments, and on the chevron the menu opens at the mouse-down and closes at
-            // the mouse-up with nothing picked (the VM run vpop3's recording, 2026-12-04).
-            mic.menuButtons.firstMatch.click()
-        } else {
-            // the felt's mic (the lobby header's, my seat's row): its hold opens the popover
-            mic.press(forDuration: duration)
-            if hasVoicePanel(app) { return }
+        if let bar = toolbarMic(app, holding: mic) {
+            openToolbarMicMenu(app, bar)
+            return
         }
+        // the felt's mic: its hold opens the popover
+        mic.press(forDuration: duration)
+        if hasVoicePanel(app) { return }
         // the pull-down's item, in the window: never the menu bar's Voice > Voice Panel… (disabled
         // without a voice session, so a click on it opens nothing)
         let item = menuItem(app, "Voice Panel\u{2026}")
@@ -809,6 +870,29 @@ enum Fixture {
         if item.waitForExistence(timeout: 1.5) { item.tap() }
         #endif
     }
+
+    #if os(macOS)
+    /// The window toolbar's split mic that `mic` is or sits in (a query by the mic's words can
+    /// match the split control's click half, an image button inside it), else nil (a felt mic).
+    static func toolbarMic(_ app: XCUIApplication, holding mic: XCUIElement) -> XCUIElement? {
+        if mic.elementType == .popUpButton { return mic }
+        let bar = app.popUpButtons.matching(NSPredicate(format: "identifier IN %@",
+                                                        ["lobby.mic", "voice.bar", "tournament.mic"])).firstMatch
+        return bar.exists && bar.frame.insetBy(dx: -1, dy: -1).contains(mic.frame) ? bar : nil
+    }
+
+    /// Opens a toolbar mic's pull-down and picks "Voice Panel…". The menu is the chevron's (its own
+    /// element on every toolbar mic: the table's, the game lobby's, the tournament lobby's), opened
+    /// by a click, as a person opens it. A held press is no way in: the element's centre is the
+    /// seam of the two segments, and on the chevron the menu opens at the mouse-down and closes at
+    /// the mouse-up with nothing picked (the VM run vpop3's recording, 2026-12-04). The item is
+    /// the window's (`menuItem`), never the menu bar's Voice > Voice Panel….
+    static func openToolbarMicMenu(_ app: XCUIApplication, _ bar: XCUIElement) {
+        bar.menuButtons.firstMatch.click()
+        let item = menuItem(app, "Voice Panel\u{2026}")
+        if item.waitForExistence(timeout: 2) { item.click() }
+    }
+    #endif
 
     // MARK: The voice panel: the iOS sheet, the Mac's popover (audit 2026-12-04, item 3)
 

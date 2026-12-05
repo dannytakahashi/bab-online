@@ -6,9 +6,14 @@ import XCTest
 /// long press lifts; a plain tap still mutes and unmutes. Voice starts muted (build 16).
 final class VoiceLongPressUITests: XCTestCase {
     override func setUpWithError() throws {
-        // the lobby header's mic runs on the Mac; my seat's and a spectator's pill are at the table
+        // my seat's and a spectator's pill are at the table
         try MacUIGuard.require(self, .table, for: ["testAtMySeatALongPressNeverTogglesTheMic",
                                                    "testOnASpectatorsPillALongPressNeverTogglesTheMic"])
+        // the Mac lobby's mic is the toolbar's split control: no press and hold at all (its
+        // chevron's "Voice Panel…" opens the panel's popover, and that leaving the mute alone is
+        // MacGameLobbyUITests.testTheToolbarMicsMenuOpensTheVoicePanel; 2026-12-04 review)
+        try XCTSkipIf(Fixture.isMac && name.contains("testInTheLobbyHeaderALongPressNeverTogglesTheMic"),
+                      "macOS: the lobby's toolbar mic has no press and hold; its menu is MacGameLobbyUITests")
     }
 
     override func setUp() {
@@ -51,13 +56,13 @@ final class VoiceLongPressUITests: XCTestCase {
     /// The game lobby's header mic: the same button, the same rule.
     func testInTheLobbyHeaderALongPressNeverTogglesTheMic() {
         let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"])
-        let mic = app.buttons["Unmute microphone"]
+        let mic = app.buttons["Unmute microphone"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 20), "muted at the start")
         Fixture.holdForVoicePanel(app, mic)
         closePanel(app)
         XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "still muted after the long press")
         XCTAssertFalse(app.buttons["Mute microphone"].exists)
-        app.buttons["Unmute microphone"].tap()
+        Fixture.clickMic(app.buttons["Unmute microphone"].firstMatch)
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         app.terminate()
     }

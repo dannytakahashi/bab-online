@@ -21,6 +21,10 @@ struct ServerErrorNotice: Equatable {
     /// screen, as the play-again line does (LobbyReturn.announceDelay), so the screen's own
     /// speech does not cut it off.
     var announceDelay: TimeInterval = 0
+    /// Drawn as a toast (ServerErrorToast). False: VoiceOver still hears it, but the screen shows
+    /// it itself (the Mac lobby's play-again line is a row of its form, never a toast over its
+    /// Players header: LobbyReturn.backInNotice).
+    var drawsToast = true
     /// The wait for a notice posted with a screen change (ContentView animates it over 0.3 s).
     static let screenChangeDelay: TimeInterval = 0.6
     /// When it was posted: a toast layer mounted just after (the sign-in's, after forceLogout)

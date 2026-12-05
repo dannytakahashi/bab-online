@@ -46,7 +46,14 @@ enum LobbyReturn {
     /// Return to Lobby the person activated is gone, so focus moves into the lobby) would
     /// otherwise cut a default one off.
     static func backInNotice(_ name: String, tableFull: Bool = false) -> ServerErrorNotice {
-        ServerErrorNotice(message: backInText(name, tableFull: tableFull), kind: .info, urgent: true)
+        var notice = ServerErrorNotice(message: backInText(name, tableFull: tableFull), kind: .info, urgent: true)
+        #if os(macOS)
+        // the Mac lobby shows it as the first row of its form (`LobbyState.backInNote`), never as a
+        // toast over the Players header and its ready count (2026-12-04 review); VoiceOver still
+        // hears it through the same post
+        notice.drawsToast = false
+        #endif
+        return notice
     }
 
     /// The toast waits for the screen change (ContentView animates it over 0.3 s); posted in
@@ -137,7 +144,11 @@ enum LobbyReturn {
         let me = SocketService.shared.authState?.username ?? gameState.username
         announceLater(announceDelay) { [weak appState, weak lobbyState] in
             guard appState?.screen == .gameLobby, let lobbyState, lobbyState.lobbyId == lobbyId else { return }
-            post(backInNotice(name, tableFull: lobbyState.tableFullWithout(me)))
+            let notice = backInNotice(name, tableFull: lobbyState.tableFullWithout(me))
+            #if os(macOS)
+            lobbyState.backInNote = notice.message
+            #endif
+            post(notice)
         }
         print("[Lobby] Entered lobby \(lobbyId) after the game")
     }

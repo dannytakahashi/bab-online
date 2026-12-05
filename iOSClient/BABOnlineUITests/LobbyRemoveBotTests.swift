@@ -6,7 +6,7 @@ import XCTest
 /// (emulated in the `game-lobby-bots` fixture: UIFixture.emulateLobby) drops the row and
 /// keeps the humans' ready flags (server PR #248), so my button still reads Unready; a bot
 /// added afterwards takes the lowest free name. Human rows never show
-/// one. Each control is a 44 pt target inside the window and, on the Duo, clear of the
+/// one. Each control is a 44 pt target (on the Mac the native lobby's row button) inside the window and, on the Duo, clear of the
 /// vertical bar.
 final class LobbyRemoveBotTests: XCTestCase {
     override func setUpWithError() throws {
@@ -62,11 +62,16 @@ final class LobbyRemoveBotTests: XCTestCase {
         let controls = removeButtons(app)
         XCTAssertEqual(controls.count, 2, "\(pose): \(controls.map(\.shownText))")
         XCTAssertEqual(Set(controls.map(\.shownText)), ["Remove Bot", "Remove Bot 2"], "the VoiceOver labels")
+        // a touch target on iOS; on the Mac the native lobby's row button is a small push
+        // button, "Remove" (a pointer's control, as the system's own row buttons; 2026-12-04
+        // review: an xmark beside the ready mark read as a status glyph), with the same in the
+        // row's context menu (MacGameLobbyUITests)
+        let side: CGFloat = Fixture.isMac ? 14 : 44
         for c in controls {
             let f = c.windowFrame
             XCTAssertTrue(c.isHittable, "\(c.shownText) is not hittable at \(f)")
-            XCTAssertGreaterThanOrEqual(f.width, 44 - 0.5, "\(c.shownText): \(f) is under 44 pt wide")
-            XCTAssertGreaterThanOrEqual(f.height, 44 - 0.5, "\(c.shownText): \(f) is under 44 pt tall")
+            XCTAssertGreaterThanOrEqual(f.width, side - 0.5, "\(c.shownText): \(f) is under \(side) pt wide")
+            XCTAssertGreaterThanOrEqual(f.height, side - 0.5, "\(c.shownText): \(f) is under \(side) pt tall")
             if let size {
                 XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains(f), "\(c.shownText): \(f) leaves the window \(size)")
             }

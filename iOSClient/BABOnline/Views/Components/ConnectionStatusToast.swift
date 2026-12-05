@@ -158,13 +158,13 @@ struct ServerErrorToast: View {
             BadgeAwards.shared.cover(.notice, false)
         }
         .onChange(of: socketService.serverError) { _, newNotice in
-            guard let newNotice else { return }
+            guard let newNotice, newNotice.drawsToast else { return }
             show(newNotice)
         }
         // mounted just after a notice was posted (the sign-in's layer after forceLogout replaces
         // the signed-in one in the same update): it still shows
         .onAppear {
-            if notice == nil, let n = socketService.serverError, Self.fresh(n) { show(n) }
+            if notice == nil, let n = socketService.serverError, n.drawsToast, Self.fresh(n) { show(n) }
         }
     }
 

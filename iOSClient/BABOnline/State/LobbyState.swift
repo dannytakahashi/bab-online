@@ -11,6 +11,11 @@ final class LobbyState: ObservableObject {
     /// the additive `reconnecting` list on playerReadyUpdate / lobbyCreated (absent: none, or
     /// an older server). Their rows show "Reconnecting…" (web GameLobby.js).
     @Published var reconnecting: Set<String> = []
+    #if os(macOS)
+    /// The play-again line ("Back in “X”. Click Ready to play again."), shown by the Mac lobby as
+    /// the first row of its form until Ready, its close button or another lobby (LobbyReturn).
+    @Published var backInNote: String?
+    #endif
     /// The unsent chat line (survives a recreated view; not @Published).
     var chatDraft = ""
     /// The joinLobby a restore sent to take this lobby's seat back (`RestoreRoute.lobby`),
@@ -87,6 +92,9 @@ final class LobbyState: ObservableObject {
     var hasExtras: Bool { players.count > seats }
 
     func reset() {
+        #if os(macOS)
+        backInNote = nil
+        #endif
         lobbyId = ""
         lobbyName = ""
         mode = .classic
