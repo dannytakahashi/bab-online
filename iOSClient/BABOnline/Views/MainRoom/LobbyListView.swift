@@ -85,8 +85,8 @@ struct LobbyListView: View {
     private var macEmptyState: some View {
         ContentUnavailableView {
             Label {
-                // a size up from ContentUnavailableView's own (.title3 / .body on the Mac): the
-                // room's window is large, and the owner asked for the words "a lot" bigger
+                // larger than ContentUnavailableView's own title (about 15 pt bold, grey, on the
+                // Mac): the room's window is large, and the owner asked for the words "a lot" bigger
                 Text(MainRoomEmptyState.title)
                     .font(.title.weight(.semibold))
                     .foregroundStyle(.primary)
