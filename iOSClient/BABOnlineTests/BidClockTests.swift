@@ -10,7 +10,7 @@ import XCTest
 /// the countdown model, the contract fixture, and the recorded game events-bidclock-s16.
 @MainActor
 final class BidClockTests: XCTestCase {
-    static let gid = "g1"
+    nonisolated static let gid = "g1"
 
     private func running(_ pos: Int, inMs: Int = 30000, durationMs: Int = 30000, gameId: String = BidClockTests.gid) -> TableEvent {
         T.ev("bidClock", ["gameId": gameId, "position": pos, "running": true, "inMs": inMs, "durationMs": durationMs])

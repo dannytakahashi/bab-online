@@ -101,7 +101,7 @@ extension UIFixture {
                 } else if let pos = Int(mode), (1...4).contains(pos) {
                     // after the default's answer, as a person's tap would come
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        MainActor.assumeIsolated { store.apply(.local(.watchSeat(pos))) }
+                        MainActor.assumeIsolated { _ = store.apply(.local(.watchSeat(pos))) }
                     }
                 }
             }
