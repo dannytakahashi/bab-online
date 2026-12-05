@@ -10,16 +10,21 @@ import Combine
 /// its controls (ProfileState's own fields, untouched by `viewed`). A name with no account (a
 /// bot's) says so.
 ///
-/// On the Mac (PR4b) the Players sheet's rows, the leaderboard's avatars and a seat at the table
-/// show it in a popover (`inPopover`, `profilePopover`): no navigation stack (nothing in it
-/// navigates; a popover has no title bar), the hero's name is the title and a close button
-/// (`profile.close`, Escape) sits in its top trailing corner. Chat lines keep the sheet.
+/// On the Mac (2026-12-04, owner: the profile "seems wrong, feels like it should slide in from
+/// the right maybe and be styled like the native design you used elsewhere") the page is the
+/// Mac's own grouped Form (`MacPlayerProfileForm`, PlayerProfileForm+macOS.swift: Settings >
+/// Account's rows), with this view's state, requests and alerts unchanged, in one of three
+/// presentations (`MacProfilePresentation`): the inspector of a window that lists players (the
+/// Players window, the Admin window's Players, the leaderboard), a popover where there is no list
+/// (a seat, the watching pill, a lobby card's players), a sheet from a chat line.
 struct PlayerProfileView: View {
     /// The name asked for.
     let username: String
     #if os(macOS)
-    /// Shown in a popover (`profilePopover`), not a sheet.
-    var inPopover = false
+    /// How the Mac shows it (`MacProfileEntry.presentation`).
+    var presentation: MacProfilePresentation = .sheet
+    /// A back button over the popover's leading corner (the lobby card's "‹ Players").
+    var back: MacProfileBack?
     #endif
 
     @EnvironmentObject var profileState: ProfileState
@@ -56,12 +61,17 @@ struct PlayerProfileView: View {
         viewed?.username == nil && load.failure?.message == ProfileState.playerNotFound
     }
 
+    /// Report and Block: another account only, never my own name or a name with no account.
+    private var offersSafety: Bool {
+        ProfileSafetyRule.offersSafety(account: viewed?.username, shown: name, me: authState.username)
+    }
+
     var body: some View {
         #if os(macOS)
-        if inPopover {
-            hosted(popoverBody)
-        } else {
-            hosted(sheetBody)
+        switch presentation {
+        case .sheet: hosted(macSheetBody)
+        case .popover: hosted(macPopoverBody)
+        case .inspector: hosted(macForm)
         }
         #else
         hosted(sheetBody)
@@ -79,7 +89,7 @@ struct PlayerProfileView: View {
                                      message: username.hasPrefix("🤖") ? "Bots don't have a profile." : "This player has no profile.",
                                      identifier: "profile.notFound")
                 } else {
-                    if viewed?.username != nil && name != authState.username { safetyRow }
+                    if offersSafety { safetyRow }
                     ProfileStatsSection(load: load, scope: scope) { profileState.requestViewed(scope: leaderboardState.scope) }
                         .padding(Theme.Space.s4)
                         .background(Theme.surface)
@@ -122,33 +132,43 @@ struct PlayerProfileView: View {
     }
 
     #if os(macOS)
-    /// The popover (Mac PR4b): the page at a fixed size with the close button over its top
-    /// trailing corner (Escape presses it, as does NSPopover's own cancel). It stays up while
-    /// one of its alerts is (the report prompt, the block confirmation, the Safety answer, each
-    /// a sheet on the popover's window), so a click in an alert never takes the profile away.
-    private var popoverBody: some View {
-        scroll
-            .overlay(alignment: .topTrailing) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
+    /// The Mac's page: the grouped Form with this view's numbers and actions.
+    private var macForm: some View {
+        MacPlayerProfileForm(username: username, name: name, viewed: viewed, load: load, scope: scope,
+                             selectedScope: leaderboardState.scope, notFound: notFound,
+                             offersSafety: offersSafety, blocked: safetyState.isBlocked(name),
+                             retry: { profileState.requestViewed(scope: leaderboardState.scope) },
+                             report: { reportTarget = name },
+                             blockOrUnblock: {
+                                 if safetyState.isBlocked(name) { SafetyEmitter.unblockUser(username: name) } else { confirmsBlock = true }
+                             })
+    }
+
+    /// A chat line's sheet on the Mac: the Form in a navigation stack, for the title the sheet
+    /// shows and its close button (Escape), at a fixed size inside the smallest window.
+    private var macSheetBody: some View {
+        NavigationStack {
+            macForm
+                .navigationTitle(name)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "profile.close") { dismiss() } }
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("profile.close")
-                .help("Close")
-                .padding(Theme.Space.s2)
-            }
-            .frame(width: MacProfilePopover.size.width, height: MacProfilePopover.size.height)
-            // one container for `hosted`'s identifier ("playerProfile"): without it that
-            // identifier lands on the overlay's button too, replacing `profile.close` (VM, PR4b)
-            .accessibilityElement(children: .contain)
-            .interactiveDismissDisabled(reportTarget != nil || confirmsBlock || safetyState.feedbackMessage != nil)
+        }
+        .frame(width: MacProfileLayout.sheetSize.width, height: MacProfileLayout.sheetSize.height)
+    }
+
+    /// The popover (a seat, the watching pill, a lobby card's players): the Form at a compact
+    /// fixed size, scrolling inside it, under a strip with the close button (`profile.close`,
+    /// Escape) and the lobby card's back button. It stays up while one of its alerts is (the
+    /// report prompt, the block confirmation, the Safety answer, each a sheet on the popover's
+    /// window), so a click in an alert never takes the profile away.
+    private var macPopoverBody: some View {
+        VStack(spacing: 0) {
+            MacProfilePopoverBar(back: back) { dismiss() }
+            macForm
+        }
+        .frame(width: MacProfilePopover.size.width, height: MacProfilePopover.size.height)
+        .interactiveDismissDisabled(reportTarget != nil || confirmsBlock || safetyState.feedbackMessage != nil)
     }
     #endif
 
@@ -156,6 +176,12 @@ struct PlayerProfileView: View {
     /// the safety alerts, in this order.
     private func hosted<V: View>(_ page: V) -> some View {
         page
+            #if os(macOS)
+            // the popover and the inspector: one container for the identifier, without which it
+            // lands on the elements inside (the close button lost `profile.close` that way, VM,
+            // PR4b); the sheet as before (its title is the sheet's first group's first text)
+            .modifier(MacProfileContainer(enabled: presentation != .sheet))
+            #endif
             .accessibilityIdentifier("playerProfile")
             .onAppear {
                 ProfileSheets.shared.opened(sheetId)
@@ -236,6 +262,15 @@ struct PlayerProfileView: View {
 
 // MARK: - Opening a profile
 
+/// Who gets Report and Block on a profile (both platforms): another account, once a reply named
+/// it (a name with no account has nothing to report), never my own name (owner 2026-11-28: my
+/// profile as others see it, with no Report or Block).
+enum ProfileSafetyRule {
+    static func offersSafety(account: String?, shown: String, me: String) -> Bool {
+        account != nil && shown != me
+    }
+}
+
 /// A player whose profile sheet is up.
 struct ProfileTarget: Identifiable, Equatable {
     let username: String
@@ -292,22 +327,27 @@ struct PlayerProfileHost: ViewModifier {
                 if seatTaps, target == nil, !name.isEmpty { target = ProfileTarget(username: name) }
             }
             .sheet(item: $target) { t in
+                #if os(macOS)
+                // the chat lines' View Profile and anything else that asks (MacProfileEntry.chatLine)
+                PlayerProfileView(username: t.username, presentation: MacProfileEntry.chatLine.presentation)
+                #else
                 PlayerProfileView(username: t.username)
                     .pageSheetSizing()
+                #endif
             }
     }
 }
 
 #if os(macOS)
 extension View {
-    /// Another player's profile in a popover from this view (Mac PR4b): the Players sheet's
-    /// rows and the leaderboard's avatars keep their own `item` (local state, so nothing falls
-    /// back to the host's sheet), the table its seat's. `arrowEdge` is the side of the anchor the
+    /// Another player's profile in a popover from this view (Mac PR4b; the native Form since
+    /// 2026-12-04): a seat at the table and the watching pill (`MacProfileEntry.seat` /
+    /// `.watchingPill`), each with its own `item`. `arrowEdge` is the side of the anchor the
     /// popover opens on (`.trailing`: to its right; `.bottom`: below it).
     func profilePopover(item: Binding<ProfileTarget?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
                         arrowEdge: Edge) -> some View {
         popover(item: item, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge) { t in
-            PlayerProfileView(username: t.username, inPopover: true)
+            PlayerProfileView(username: t.username, presentation: .popover)
         }
     }
 }

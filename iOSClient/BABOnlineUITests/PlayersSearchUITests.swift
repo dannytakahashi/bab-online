@@ -43,25 +43,30 @@ final class PlayersSearchUITests: XCTestCase {
         }
     }
 
-    /// On the Mac (PR4b) the profile a Players row or a leaderboard avatar opens is a popover
-    /// (never a sheet: no sheet titled `name`), with its close button, beside `anchor` (the row,
-    /// the avatar's target; screen points). iOS: nothing (the sheet's checks are the test's own).
-    private func assertProfilePopoverOnMac(_ app: XCUIApplication, _ name: String, rightOf anchor: CGRect? = nil,
-                                           file: StaticString = #filePath, line: UInt = #line) {
+    /// On the Mac (2026-12-04) the profile a Players row or a leaderboard row opens is the
+    /// window's inspector on the trailing side of its list (never a popover or a sheet), the
+    /// native Form (a statistic is a row as wide as most of the inspector, not a tile), with no
+    /// close button. iOS: nothing (the sheet's checks are the test's own).
+    private func assertProfileInspectorOnMac(_ app: XCUIApplication, _ name: String, window: String = "players",
+                                             list: String = "players.list",
+                                             file: StaticString = #filePath, line: UInt = #line) {
         guard Fixture.isMac else { return }
-        let popover = app.popovers.containing(.any, identifier: "profile.name").firstMatch
-        XCTAssertTrue(popover.waitForExistence(timeout: 5), "\(name)'s profile is a popover", file: file, line: line)
-        XCTAssertTrue(Fixture.hasProfile(app, name, within: 2), "the popover shows \(name)", file: file, line: line)
+        let panel = app.windows[window].descendants(matching: .any)["playerProfile"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(name)'s profile is the \(window) window's inspector", file: file, line: line)
+        XCTAssertTrue(Fixture.hasProfile(app, name, within: 3), "the inspector shows \(name)", file: file, line: line)
+        XCTAssertFalse(app.popovers.containing(.any, identifier: "profile.name").firstMatch.exists, "no popover", file: file, line: line)
         XCTAssertFalse(Fixture.hasSheet(app, name), "not a sheet titled \(name)", file: file, line: line)
-        XCTAssertTrue(popover.descendants(matching: .any)["profile.close"].exists, "the popover's close button", file: file, line: line)
-        if let anchor {
-            // its edge at the anchor's trailing side (`arrowEdge: .trailing`), or at its leading
-            // side where AppKit flips a popover the screen has no room for; level with it
-            let f = popover.frame
-            XCTAssertTrue(abs(f.minX - anchor.maxX) < 40 || abs(f.maxX - anchor.minX) < 40,
-                          "it opens beside \(anchor): \(f)", file: file, line: line)
-            XCTAssertTrue(f.minY <= anchor.maxY && f.maxY >= anchor.minY, "level with it: \(f) by \(anchor)", file: file, line: line)
+        let listFrame = app.windows[window].descendants(matching: .any)[list].firstMatch.frame
+        XCTAssertGreaterThanOrEqual(panel.frame.minX, listFrame.maxX - 1, "trailing the list: \(panel.frame) by \(listFrame)", file: file, line: line)
+        XCTAssertFalse(panel.descendants(matching: .any)["profile.close"].exists, "no close button in an inspector", file: file, line: line)
+        let games = panel.descendants(matching: .any)["profile.stat.gamesPlayed"].firstMatch
+        if games.waitForExistence(timeout: 6) {
+            XCTAssertGreaterThan(games.frame.width, panel.frame.width * 0.6, "a Form row, not a tile: \(games.frame) in \(panel.frame)",
+                                 file: file, line: line)
+        } else {
+            XCTFail("\(name)'s statistics rows", file: file, line: line)
         }
+        XCTAssertFalse(app.descendants(matching: .any)["profile.stats"].exists, "no iOS tile grid", file: file, line: line)
     }
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -148,7 +153,7 @@ final class PlayersSearchUITests: XCTestCase {
         Fixture.openPlayerRow(pat)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "an online row opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "pat")
-        assertProfilePopoverOnMac(app, "pat", rightOf: pat.frame)
+        assertProfileInspectorOnMac(app, "pat")
         app.terminate()
     }
 
@@ -257,8 +262,8 @@ final class PlayersSearchUITests: XCTestCase {
         Fixture.openPlayerRow(kim)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "a result opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
-        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
-        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
+        assertProfileInspectorOnMac(app, "kim")
+        XCTAssertTrue(Fixture.profileStats(app).waitForExistence(timeout: 5))
         shot("players-profile")
         app.terminate()
     }
@@ -303,8 +308,8 @@ final class PlayersSearchUITests: XCTestCase {
         Fixture.openPlayerRow(me)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my result opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
-        assertProfilePopoverOnMac(app, "ivy", rightOf: me.frame)
-        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
+        assertProfileInspectorOnMac(app, "ivy")
+        XCTAssertTrue(Fixture.profileStats(app).waitForExistence(timeout: 5), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         shot("players-own-result-profile")
@@ -320,43 +325,50 @@ final class PlayersSearchUITests: XCTestCase {
         Fixture.openPlayerRow(me)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
-        assertProfilePopoverOnMac(app, "ivy", rightOf: me.frame)
-        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5), "my stats load")
+        assertProfileInspectorOnMac(app, "ivy")
+        XCTAssertTrue(Fixture.profileStats(app).waitForExistence(timeout: 5), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         shot("players-own-row-profile")
         app.terminate()
     }
 
-    /// The Mac (PR4b): a row's profile popover closes on Escape and on its close button, leaving
-    /// the Players sheet up, and another row then opens its own.
-    func testTheMacProfilePopoverClosesAndTheSheetStays() throws {
-        try XCTSkipUnless(Fixture.isMac, "the Mac's popover (iOS: the profile sheet, the tests above)")
+    /// The Mac (2026-12-04): a row's profile is the window's inspector, which follows the
+    /// selection while open (a click on another row shows that player), closes and opens again by
+    /// the toolbar's Hide / Show Profile, and leaves the Players window up.
+    func testTheMacProfileInspectorFollowsTheSelectionAndItsToggle() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's inspector (iOS: the profile sheet, the tests above)")
+        #if os(macOS)
         let app = openPlayers()
         let kim = element(app, "online.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 5))
         Fixture.openPlayerRow(kim)
-        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
-        shot("players-mac-profile-popover")
-        #if os(macOS)
-        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
-        #endif
-        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "Escape closes the popover")
-        XCTAssertTrue(Fixture.hasPlayers(app, within: 2), "the Players sheet stays")
+        assertProfileInspectorOnMac(app, "kim")
+        shot("players-mac-profile-inspector")
+        // a click on another row: the inspector follows the selection
         let ora = element(app, "online.ora")
         reveal(app, ora)
-        Fixture.openPlayerRow(ora)
-        assertProfilePopoverOnMac(app, "ora", rightOf: ora.frame)
+        ora.click()
+        XCTAssertTrue(Fixture.hasProfile(app, "ora", within: 3), "the inspector follows the selection to ora")
         XCTAssertEqual(element(app, "profile.name").shownText, "ora")
-        element(app, "profile.close").tap()
-        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "the close button closes it")
-        XCTAssertTrue(Fixture.hasPlayers(app, within: 2), "the Players sheet stays")
+        assertProfileInspectorOnMac(app, "ora")
+        // the toolbar's toggle hides it, and shows the selected player again
+        let toggle = app.windows["players"].descendants(matching: .any)["profile.inspectorToggle"].firstMatch
+        XCTAssertTrue(toggle.exists, "the toolbar's inspector toggle")
+        XCTAssertEqual(toggle.label, "Hide Profile")
+        toggle.click()
+        XCTAssertTrue(element(app, "playerProfile").waitForNonExistence(timeout: 3), "Hide Profile closes the inspector")
+        XCTAssertTrue(Fixture.hasPlayers(app, within: 2), "the Players window stays")
+        XCTAssertEqual(toggle.label, "Show Profile")
+        toggle.click()
+        assertProfileInspectorOnMac(app, "ora")
         app.terminate()
+        #endif
     }
 
     /// The Mac's Players window (owner 2026-12-04, "doesn't feel like native macOS design
     /// language"): a system List, so a click selects a row and opens nothing; a double click,
-    /// Return on the selection and the context menu's View Profile open the profile popover; the
+    /// Return on the selection and the context menu's View Profile open the profile inspector; the
     /// window closes by its close button and the main room stays usable meanwhile (no sheet).
     func testTheMacListSelectsOnAClickAndOpensOnADoubleClickReturnOrItsMenu() throws {
         try XCTSkipUnless(Fixture.isMac, "the Mac's window (iOS: a row is a button, the tests above)")
@@ -370,19 +382,17 @@ final class PlayersSearchUITests: XCTestCase {
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 1.5), "a click selects, it opens nothing")
         shot("players-mac-selected")
         app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
-        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
-        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
-        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "Escape closes it")
+        assertProfileInspectorOnMac(app, "kim")
+        Fixture.closeProfile(app)
+        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "Hide Profile closes it")
         let hal = element(app, "online.hal")
         hal.rightClick()
         let view = app.menuItems["View Profile"].firstMatch
         XCTAssertTrue(view.waitForExistence(timeout: 3), "the row's context menu")
         shot("players-mac-context-menu")
         view.click()
-        assertProfilePopoverOnMac(app, "hal", rightOf: hal.frame)
+        assertProfileInspectorOnMac(app, "hal")
         XCTAssertEqual(element(app, "profile.name").shownText, "hal")
-        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
-        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
         Fixture.closePlayers(app)
         XCTAssertFalse(Fixture.hasPlayers(app, within: 0), "the close button closes the window")
         XCTAssertTrue(app.windows["players"].waitForNonExistence(timeout: 3))
@@ -481,8 +491,6 @@ final class PlayersSearchUITests: XCTestCase {
         tap(row, at: CGPoint(x: kim.midX, y: kim.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the avatar opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
-        // on the Mac a popover pointing at the avatar (the target in screen points)
-        assertProfilePopoverOnMac(app, "kim", rightOf: kim.offsetBy(dx: rowFrame.minX, dy: rowFrame.minY))
         XCTAssertFalse(element(app, "leaderboard.details.kim").exists, "the avatar tap did not expand the row")
         shot("leaderboard-avatar-profile")
         element(app, "profile.close").tap()
@@ -507,7 +515,6 @@ final class PlayersSearchUITests: XCTestCase {
         tap(me, at: CGPoint(x: mine.midX, y: mine.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my own avatar opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
-        assertProfilePopoverOnMac(app, "ivy")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         XCTAssertFalse(element(app, "leaderboard.details.ivy").exists, "the avatar tap did not expand my row")
@@ -517,17 +524,18 @@ final class PlayersSearchUITests: XCTestCase {
 
     #if os(macOS)
     /// The Mac's Leaderboard is a native Table (2026-12-04): no avatar target. A row's double
-    /// click, Return and its context menu's View Profile open the profile in a popover at the
-    /// player cell; my own row too (no Report or Block); never the population row.
+    /// click, Return and its context menu's View Profile open the profile in the Stats window's
+    /// inspector, which follows the selection; my own row too (no Report or Block); the
+    /// population row is no player.
     private func macLeaderboardProfiles(_ app: XCUIApplication) {
         XCTAssertFalse(element(app, "leaderboard.avatarTargets").exists, "no avatar targets on the Mac's table")
         let kim = element(app, "leaderboard.row.kim")
         kim.doubleClick()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "a double click opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
-        assertProfilePopoverOnMac(app, "kim", rightOf: kim.frame)
+        assertProfileInspectorOnMac(app, "kim", window: "stats", list: "leaderboard.list")
         shot("leaderboard-doubleclick-profile")
-        element(app, "profile.close").tap()
+        Fixture.closeProfile(app)
         XCTAssertTrue(element(app, "profile.name").waitForNonExistence(timeout: 3))
 
         // my own row from its context menu, with no Report or Block
@@ -537,25 +545,33 @@ final class PlayersSearchUITests: XCTestCase {
         XCTAssertTrue(item.waitForExistence(timeout: 3), "the row's context menu offers View Profile")
         item.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my own row opens my profile")
-        XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
-        assertProfilePopoverOnMac(app, "ivy", rightOf: me.frame)
+        XCTAssertTrue(Fixture.hasProfile(app, "ivy", within: 3))
+        assertProfileInspectorOnMac(app, "ivy", window: "stats", list: "leaderboard.list")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
-        element(app, "profile.close").tap()
-        XCTAssertTrue(element(app, "profile.name").waitForNonExistence(timeout: 3))
+
+        // while open it follows the selection: a click on kim's row
+        kim.click()
+        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 3), "the inspector follows the selection")
+        // the population row: no player
+        let population = element(app, "leaderboard.row.population")
+        population.click()
+        XCTAssertTrue(element(app, "profile.notFound").waitForExistence(timeout: 3), "the population row is no player")
+        Fixture.closeProfile(app)
+        XCTAssertFalse(element(app, "profile.notFound").waitForExistence(timeout: 1))
 
         // Return on the selected row
         kim.click()
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "Return opens the selected row's profile")
-        XCTAssertEqual(element(app, "profile.name").shownText, "kim")
-        element(app, "profile.close").tap()
+        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 3))
+        Fixture.closeProfile(app)
         XCTAssertTrue(element(app, "profile.name").waitForNonExistence(timeout: 3))
 
-        // the population row: nothing
-        let population = element(app, "leaderboard.row.population")
+        // the population row opens nothing and offers nothing
         population.doubleClick()
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "the population row opens no profile")
+        XCTAssertFalse(element(app, "playerProfile").exists)
         Fixture.openContextMenu(population)
         XCTAssertFalse(Fixture.menuItem(app, "View Profile").waitForExistence(timeout: 1), "nor offers one")
         app.typeKey(.escape, modifierFlags: [])
@@ -588,7 +604,6 @@ final class PlayersSearchUITests: XCTestCase {
         tap(row, at: CGPoint(x: target.midX, y: target.midY))
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "the avatar opens the profile")
         XCTAssertEqual(element(app, "profile.name").shownText, name)
-        assertProfilePopoverOnMac(app, name)
         app.terminate()
     }
 

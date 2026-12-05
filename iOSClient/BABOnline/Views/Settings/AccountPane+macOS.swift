@@ -200,53 +200,8 @@ struct AccountPane: View {
     }
 
     private var statistics: some View {
-        Section {
-            Picker("Games", selection: scope) {
-                ForEach(StatsScope.allCases) { s in
-                    Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("profile.scope")
-            .help("Which games count: against people, against bots, or all")
-
-            let load = load
-            if let stats = load.stats {
-                if let failure = load.failure, !load.isLoading {
-                    AccountPaneRefreshFailure(failure: failure) { requestStats(leaderboardState.scope) }
-                }
-                if leaderboardState.scope == .bots && stats.gamesPlayed <= 0 {
-                    Text(StatsScope.botStatsEmptyNote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("profile.botsEmpty")
-                }
-                ForEach(stats.cells) { cell in
-                    AccountPaneStatRow(label: cell.label, value: cell.value, spoken: cell.spokenLabel,
-                                       identifier: "profile.stat.\(cell.id)")
-                        .opacity(load.isLoading ? 0.6 : 1)
-                }
-            } else if let failure = load.failure, !load.isLoading {
-                LabeledContent {
-                    Button("Try Again") { requestStats(leaderboardState.scope) }
-                } label: {
-                    Text(failure.isRateLimited ? "Too many requests. Please wait a moment, then try again."
-                         : "Couldn't load statistics: \(failure.message)")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("profile.statsError")
-            } else {
-                HStack(spacing: Theme.Space.s2) {
-                    ProgressView().controlSize(.small)
-                    Text("Loading statistics…")
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("profile.loading")
-            }
-        } header: {
-            Text("Statistics")
+        AccountPaneStatistics(load: load, scope: scope, selectedScope: leaderboardState.scope) {
+            requestStats(leaderboardState.scope)
         }
     }
 
@@ -386,6 +341,69 @@ struct AccountPaneStatRow: View {
     }
 }
 
+/// The Statistics section, shared by Settings > Account and another player's profile on the Mac
+/// (MacPlayerProfileForm): the system segmented picker (Humans / Bots / All, the Stats window's
+/// one choice) and one row per statistic, the label left and the number right; the bots note,
+/// a refresh failure over the last numbers, a first failure with Try Again, or the spinner. The
+/// numbers and their requests are the caller's (each profile's own load).
+struct AccountPaneStatistics: View {
+    let load: ProfileStatsLoad
+    let scope: Binding<StatsScope>
+    /// The scope shown (the bots note reads it).
+    let selectedScope: StatsScope
+    let retry: () -> Void
+
+    var body: some View {
+        Section {
+            Picker("Games", selection: scope) {
+                ForEach(StatsScope.allCases) { s in
+                    Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("profile.scope")
+            .help("Which games count: against people, against bots, or all")
+
+            if let stats = load.stats {
+                if let failure = load.failure, !load.isLoading {
+                    AccountPaneRefreshFailure(failure: failure, retry: retry)
+                }
+                if selectedScope == .bots && stats.gamesPlayed <= 0 {
+                    Text(StatsScope.botStatsEmptyNote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("profile.botsEmpty")
+                }
+                ForEach(stats.cells) { cell in
+                    AccountPaneStatRow(label: cell.label, value: cell.value, spoken: cell.spokenLabel,
+                                       identifier: "profile.stat.\(cell.id)")
+                        .opacity(load.isLoading ? 0.6 : 1)
+                }
+            } else if let failure = load.failure, !load.isLoading {
+                LabeledContent {
+                    Button("Try Again", action: retry)
+                } label: {
+                    Text(failure.isRateLimited ? "Too many requests. Please wait a moment, then try again."
+                         : "Couldn't load statistics: \(failure.message)")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("profile.statsError")
+            } else {
+                HStack(spacing: Theme.Space.s2) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading statistics…")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("profile.loading")
+            }
+        } header: {
+            Text("Statistics")
+        }
+    }
+}
+
 /// The refresh failed while the last numbers stay up.
 private struct AccountPaneRefreshFailure: View {
     let failure: StatsFailure
@@ -412,9 +430,10 @@ private struct AccountPaneLinkGlyph: View {
     }
 }
 
-/// My tournaments (ProfileTournamentsSection's numbers and words, as Form rows): played, won,
-/// Cut for a buck (once a cut was played), then the recent results.
-private struct AccountPaneTournaments: View {
+/// A player's tournaments (ProfileTournamentsSection's numbers and words, as Form rows): played,
+/// won, Cut for a buck (once a cut was played), then the recent results. Settings > Account (mine)
+/// and another player's profile on the Mac (MacPlayerProfileForm) give it their history.
+struct AccountPaneTournaments: View {
     let history: TournamentHistory
     let username: String
 
@@ -464,8 +483,9 @@ private struct AccountPaneTournaments: View {
     }
 }
 
-/// My badges, one row each: the picture beside the name and description.
-private struct AccountPaneBadges: View {
+/// A player's earned badges, one row each: the picture beside the name and description (mine in
+/// Settings > Account, another player's in MacPlayerProfileForm).
+struct AccountPaneBadges: View {
     let badges: [EarnedBadge]
 
     var body: some View {

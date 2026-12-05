@@ -29,6 +29,27 @@ final class MacAdminWindowTests: XCTestCase {
         return AdminPlayer(d)!
     }
 
+    // MARK: The profile inspector
+
+    /// Players' profile inspector (2026-12-04): a live account's profile (mine too); a merged,
+    /// renamed or held name has none of its own; nothing selected, No Selection. The double click
+    /// and View Profile open it on that row.
+    func testTheInspectorShowsALiveAccountsProfile() throws {
+        XCTAssertEqual(AdminPlayerMenu.inspected(player("kim", games: 4)), .player("kim"))
+        XCTAssertEqual(AdminPlayerMenu.inspected(player("ivy", admin: true)), .player("ivy"))
+        XCTAssertEqual(AdminPlayerMenu.inspected(player("kim2", mergedInto: "kim")), .noProfile(AdminPlayerMenu.tombstoneNoProfile))
+        XCTAssertEqual(AdminPlayerMenu.inspected(player("ghost", mergedInto: "[deleted]", heldUntil: 20)),
+                       .noProfile(AdminPlayerMenu.tombstoneNoProfile))
+        XCTAssertEqual(AdminPlayerMenu.inspected(nil), .noSelection)
+        let table = try source("BABOnline/Views/Admin/AdminPlayersTable+macOS.swift")
+        XCTAssertTrue(table.contains(".inspector(isPresented: $showsProfile)"))
+        XCTAssertTrue(table.contains("MacProfileInspector(subject: AdminPlayerMenu.inspected("))
+        XCTAssertFalse(table.contains("viewPlayerProfile"), "no sheet from the host any more")
+        let window = try source("BABOnline/Views/Admin/AdminWindow+macOS.swift")
+        XCTAssertTrue(window.contains("MacProfileInspectorToggle(isPresented: $showsProfile)"))
+        XCTAssertFalse(window.contains(".playerProfileHost()"), "the profile is the inspector, never the host's sheet")
+    }
+
     // MARK: Sort
 
     func testEachHeaderStartsInItsColumnsFirstDirection() {
@@ -197,9 +218,10 @@ final class MacAdminWindowTests: XCTestCase {
 
     func testTheWindowUsesTheTablesAndKeepsTheIOSViewsAsTheyWere() throws {
         let window = try source("BABOnline/Views/Admin/AdminWindow+macOS.swift")
-        for view in ["AdminPlayersTable", "AdminMergeForm", "AdminReportsTable", "AdminAdminsTable", "AdminAuditTable"] {
+        for view in ["AdminMergeForm", "AdminReportsTable", "AdminAdminsTable", "AdminAuditTable"] {
             XCTAssertTrue(window.contains("\(view)(admin: admin)"), view)
         }
+        XCTAssertTrue(window.contains("AdminPlayersTable(admin: admin, showsProfile: $showsProfile)"), "Players, with its inspector")
         XCTAssertFalse(window.contains("Theme.background"), "the window's own background, not the felt")
         XCTAssertTrue(window.contains(".navigationSubtitle("))
         XCTAssertTrue(window.contains("identifier: \"admin.players.filter\""), "the toolbar's filter keeps its id")

@@ -266,11 +266,12 @@ enum Fixture {
     }
     #endif
 
-    // MARK: Another player's profile: a sheet, or a popover on the Mac (PR4b)
+    // MARK: Another player's profile: a sheet; on the Mac an inspector, a popover or a sheet
 
     /// Another player's profile as a container. iOS: the `playerProfile` element (the sheet's
-    /// root). macOS: the popover holding `profile.name` when one is up (PR4b), else that element
-    /// (the sheet, before PR4b, and the chat lines' sheet).
+    /// root). macOS: the popover holding `profile.name` when one is up (a seat, a lobby card's
+    /// players), else the `playerProfile` element (a window's inspector, 2026-12-04, or the chat
+    /// lines' sheet).
     static func profilePanel(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
         let popover = app.popovers.containing(.any, identifier: "profile.name").firstMatch
@@ -281,8 +282,9 @@ enum Fixture {
     }
 
     /// `name`'s profile is up, polling up to `within` seconds. iOS: the sheet titled `name`
-    /// (`hasSheet`). macOS: a sheet titled `name` (before PR4b, and the chat lines' sheet), or a
-    /// popover whose `profile.name` reads `name` (PR4b: the online list, the leaderboard, a seat).
+    /// (`hasSheet`). macOS: a sheet titled `name` (the chat lines'), a popover whose `profile.name`
+    /// reads `name` (a seat, a lobby card's players), or the Players, Admin or Stats window's
+    /// inspector showing it (2026-12-04).
     static func hasProfile(_ app: XCUIApplication, _ name: String, within: TimeInterval = 0) -> Bool {
         #if os(macOS)
         func named(_ s: XCUIElementSnapshot) -> Bool {
@@ -295,12 +297,35 @@ enum Fixture {
             for p in app.popovers.allElementsBoundByIndex {
                 if let snap = try? p.snapshot(), named(snap) { return true }
             }
+            for id in ["players", "admin", "stats"] {
+                let panel = app.windows[id].descendants(matching: .any)["playerProfile"].firstMatch
+                if panel.exists, let snap = try? panel.snapshot(), named(snap) { return true }
+            }
             if Date() < deadline { usleep(250_000) }
         } while Date() < deadline
         return false
         #else
         return hasSheet(app, name, within: within)
         #endif
+    }
+
+    /// Closes the profile: its close button (iOS's sheet; the Mac's popover and sheet), or on the
+    /// Mac a window's inspector by the toolbar's Hide Profile (it has no close button).
+    static func closeProfile(_ app: XCUIApplication) {
+        let close = app.descendants(matching: .any)["profile.close"].firstMatch
+        #if os(macOS)
+        if !close.exists {
+            app.descendants(matching: .any)["profile.inspectorToggle"].firstMatch.tap()
+            return
+        }
+        #endif
+        close.tap()
+    }
+
+    /// The profile's statistics as one element to wait for: iOS the tiles' container
+    /// (`profile.stats`); the Mac's Form has rows, the first one (`profile.stat.gamesPlayed`).
+    static func profileStats(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[isMac ? "profile.stat.gamesPlayed" : "profile.stats"].firstMatch
     }
 
     /// The frame `e` must be inside to be seen (a test's "on screen" check, and how far a reveal
@@ -314,7 +339,7 @@ enum Fixture {
             guard let f = (try? w.snapshot())?.frame, !f.isEmpty else { return nil }
             return f
         }
-        let windows = [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"]]
+        let windows = [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"], app.windows["players"]]
         if let id = (try? e.firstMatch.snapshot())?.identifier, !id.isEmpty {
             if let f = app.popovers.containing(.any, identifier: id).allElementsBoundByIndex.lazy.compactMap(frame).last { return f }
             for w in windows where w.exists && w.descendants(matching: .any).matching(identifier: id).firstMatch.exists {
@@ -744,7 +769,7 @@ enum Fixture {
     /// behind it. Game History first (it opens from Settings > Account, over it), then Settings
     /// (PR4b: the gear opens it on Account), since it opens over the others.
     static func auxWindow(_ app: XCUIApplication) -> XCUIElement? {
-        for w in [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"]] {
+        for w in [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"], app.windows["players"]] {
             if w.exists, let f = (try? w.snapshot())?.frame, !f.isEmpty { return w }
         }
         return nil

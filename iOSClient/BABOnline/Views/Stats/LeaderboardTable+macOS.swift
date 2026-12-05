@@ -7,16 +7,18 @@ import SwiftUI
 /// onto `LeaderboardState.sort`, so `LeaderboardSort` stays the only sorter and the sort is kept
 /// for the session), resizable columns and the system's alternating rows and selection. The
 /// population row sorts by its averages and is never ranked, as on iOS. A row's profile (any
-/// player's, mine included, never the population's) opens in a popover at the player cell from
-/// the row's context menu (View Profile), a double click or Return, as the avatar tap does on iOS.
+/// player's, mine included, never the population's) opens in the window's profile inspector on the
+/// trailing side (MacProfileInspector, 2026-12-04) from the row's context menu (View Profile), a
+/// double click or Return, as the avatar tap does on iOS; while open it follows the selection.
 /// Loading, failure and empty states are native (`StatsPageState`); a failed refresh keeps the
 /// rows with a bar under them.
 struct LeaderboardTable: View {
     @EnvironmentObject var state: LeaderboardState
     @EnvironmentObject var authState: AuthState
+    /// The profile inspector (the Stats window's toolbar toggle shares it).
+    @Binding var showsProfile: Bool
 
     @State private var selection: LeaderboardEntry.ID?
-    @State private var profile: ProfileTarget?
 
     private typealias M = LeaderboardTableMetrics
 
@@ -27,8 +29,18 @@ struct LeaderboardTable: View {
 
     var body: some View {
         content
+            .inspector(isPresented: $showsProfile) {
+                MacProfileInspector(subject: LeaderboardRowMenu.inspected(
+                    LeaderboardRowMenu.row(selection.map { [$0] } ?? [], in: LeaderboardTableRows.rows(state.entries, sort: state.sort))))
+            }
             .onAppear { state.request() }
             .onChange(of: state.scope) { state.request() }
+    }
+
+    /// A double click, Return or View Profile: that row selected, the inspector open on it.
+    private func open(_ id: LeaderboardEntry.ID) {
+        selection = id
+        showsProfile = true
     }
 
     @ViewBuilder
@@ -73,12 +85,12 @@ struct LeaderboardTable: View {
             }
         }
         .contextMenu(forSelectionType: LeaderboardEntry.ID.self) { ids in
-            if let name = LeaderboardRowMenu.profile(for: LeaderboardRowMenu.row(ids, in: rows)) {
-                Button(LeaderboardRowMenu.viewProfile) { profile = ProfileTarget(username: name) }
+            if let row = LeaderboardRowMenu.row(ids, in: rows), LeaderboardRowMenu.profile(for: row) != nil {
+                Button(LeaderboardRowMenu.viewProfile) { open(row.id) }
             }
         } primaryAction: { ids in
-            if let name = LeaderboardRowMenu.profile(for: LeaderboardRowMenu.row(ids, in: rows)) {
-                profile = ProfileTarget(username: name)
+            if let row = LeaderboardRowMenu.row(ids, in: rows), LeaderboardRowMenu.profile(for: row) != nil {
+                open(row.id)
             }
         }
         .accessibilityIdentifier("leaderboard.list")
@@ -101,8 +113,7 @@ struct LeaderboardTable: View {
     }
 
     /// The avatar and the name (" (you)" on mine); the population row a group symbol and
-    /// "Population". One VoiceOver element with the iOS row's words and a "View Profile" action;
-    /// the profile's popover hangs here, pointing at the player.
+    /// "Population". One VoiceOver element with the iOS row's words and a "View Profile" action.
     private func playerCell(_ row: LeaderboardTableRow) -> some View {
         let e = row.entry
         let me = authState.username
@@ -125,12 +136,11 @@ struct LeaderboardTable: View {
         }
         // a name the column cuts off can still be read
         .help(e.isPopulation ? "Population average" : e.username)
-        .profilePopover(item: profileBinding(e), arrowEdge: .trailing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(LeaderboardTableRows.spokenName(row, me: me))
         .accessibilityActions {
             if e.offersProfile {
-                Button(LeaderboardRowMenu.viewProfile) { profile = ProfileTarget(username: e.username) }
+                Button(LeaderboardRowMenu.viewProfile) { open(row.id) }
             }
         }
         .accessibilityIdentifier("leaderboard.row.\(e.isPopulation ? "population" : e.username)")
@@ -144,18 +154,6 @@ struct LeaderboardTable: View {
             .lineLimit(1)
             .accessibilityLabel("\(column.spokenTitle) \(column.format(e))")
             .accessibilityIdentifier("leaderboard.cell.\(e.isPopulation ? "population" : e.username).\(column.rawValue)")
-    }
-
-    /// The popover's item for one row's player cell: only the row whose profile is open shows it.
-    private func profileBinding(_ e: LeaderboardEntry) -> Binding<ProfileTarget?> {
-        Binding(get: { profile?.username == e.username && e.offersProfile ? profile : nil },
-                set: { target in
-                    if let target {
-                        profile = target
-                    } else if profile?.username == e.username {
-                        profile = nil
-                    }
-                })
     }
 }
 

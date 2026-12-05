@@ -109,6 +109,16 @@ enum LeaderboardRowMenu {
         return e.username
     }
 
+    /// The profile inspector's subject for the selected row: the player's profile, "No Profile"
+    /// for the population row, "No Selection" for none.
+    static func inspected(_ row: LeaderboardTableRow?) -> MacProfileSubject {
+        guard let row else { return .noSelection }
+        if let name = profile(for: row) { return .player(name) }
+        return .noProfile(populationNoProfile)
+    }
+
+    static let populationNoProfile = "The population row is everyone's average, not a player."
+
     /// The row a selection names (one row only).
     static func row(_ ids: Set<String>, in rows: [LeaderboardTableRow]) -> LeaderboardTableRow? {
         guard ids.count == 1, let id = ids.first else { return nil }

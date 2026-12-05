@@ -6,7 +6,7 @@ import SwiftUI
 /// 8 of a family lobby, which the card cuts at two lines); a game in progress its partnerships,
 /// each headed by the partners' names with the score, or Get Your Bid's seats with theirs. A
 /// person's row opens their profile in this same popover (the popover form of
-/// PlayerProfileView, `MacProfilePopover.size`), with Players to come back (Cmd-[) and the
+/// PlayerProfileView, the native Form at `MacProfilePopover.size`), with Players to come back (Cmd-[) and the
 /// profile's close button (Escape) to close it all; a bot's row is plain. Names only, never a
 /// team number. Watchers come as a count, so they are in the subtitle only.
 struct LobbyPlayersPopover: View {
@@ -82,28 +82,12 @@ struct LobbyPlayersPopover: View {
 
     // MARK: - A profile
 
-    /// The profile's popover page at its own size, Players over its top leading corner (the
-    /// close button holds the trailing one).
+    /// The profile's popover page at its own size (the native Form, MacProfileEntry.lobbyPlayers),
+    /// Players in its top strip's leading corner (the close button holds the trailing one).
     private func profilePage(_ name: String) -> some View {
-        PlayerProfileView(username: name, inPopover: true)
-            .overlay(alignment: .topLeading) {
-                Button { profile = nil } label: {
-                    Label("Players", systemImage: "chevron.left")
-                        .font(.callout.weight(.semibold))
-                        .padding(.horizontal, Theme.Space.s3)
-                        .frame(minHeight: 30)
-                        .background(Theme.surface, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.textSecondary)
-                .keyboardShortcut("[", modifiers: .command)
-                .accessibilityLabel("Players")
-                .accessibilityHint("Back to the players")
-                .accessibilityIdentifier("lobbyPlayers.back")
-                .help("Back to the players")
-                .padding(Theme.Space.s2)
-            }
+        PlayerProfileView(username: name, presentation: MacProfileEntry.lobbyPlayers.presentation,
+                          back: MacProfileBack(title: "Players", hint: "Back to the players",
+                                               identifier: "lobbyPlayers.back") { profile = nil })
     }
 }
 
