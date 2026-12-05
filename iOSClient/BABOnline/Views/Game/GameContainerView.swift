@@ -1208,7 +1208,14 @@ private struct GameScreen: View {
     /// elsewhere the round corner button under the log's (`showsCornerTutorial`).
     /// The vertical bar's switch is there all game at my own seat, on or off (owner 2026-11-21:
     /// "I shouldn't have to run /tutorial, I should see the icon"), as the lightbulb.
-    private var tutorialInBar: Bool { showsBarControls && gameState.showsAssistBarItem }
+    private var tutorialInBar: Bool {
+        #if os(macOS)
+        // from the draw on, so the toolbar's items never move at the deal (showsAssistBarItemFromDraw)
+        return showsBarControls && gameState.showsAssistBarItemFromDraw
+        #else
+        return showsBarControls && gameState.showsAssistBarItem
+        #endif
+    }
     /// Elsewhere (an iPhone, an iPad, the Duo without its bar) the same switch is a round button
     /// in the top trailing corner under the log's (owner 2026-11-21), for the whole game.
     private var showsCornerTutorial: Bool { inGame && !controlsInBar && gameState.showsAssistBarItem }
@@ -1238,7 +1245,14 @@ private struct GameScreen: View {
     /// the whole game, so the bar does not rebuild every turn, and enabled only on my turn with no
     /// answer up or on its way (`showsAssistAsk`, the felt's lightbulb rule); the felt and the bid
     /// panel then show none.
-    private var askInBar: Bool { showsBarControls && gameState.showsAssistBarItem }
+    private var askInBar: Bool {
+        #if os(macOS)
+        // from the draw on, so the toolbar's items never move at the deal (showsAssistBarItemFromDraw)
+        return showsBarControls && gameState.showsAssistBarItemFromDraw
+        #else
+        return showsBarControls && gameState.showsAssistBarItem
+        #endif
+    }
 
     private var askBarButton: some View {
         Button(action: askHelp) {

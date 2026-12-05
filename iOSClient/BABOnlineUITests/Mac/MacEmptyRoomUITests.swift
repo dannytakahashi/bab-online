@@ -148,9 +148,11 @@ final class MacEmptyRoomUITests: XCTestCase {
 
     /// Window screenshots as fast as they come until 1.5 s after the room's title is in the tree,
     /// then in each the box of the diamond's periwinkle (card.blueOnDark 0x8ea2ff) in the list's
-    /// area. Every shot that shows the diamond at about its size or smaller shows it where it
-    /// ends: never smaller, never nearer the window's top-left corner. A box twice the diamond's
-    /// size or more is another screen's ink (the sign-in's, the splash's), not the suit.
+    /// area. A suit growing from the top-left corner is drawn up and left of where it ends, so
+    /// every box must lie inside the last one (3 pt slack); a box inside it is the suit partly
+    /// faded or covered (the splash's plaque fading over it). Not the suit: the screen before's
+    /// own ink, unchanged from the first shot until it goes (the sign-in's, the splash's joker),
+    /// and a box twice the diamond's size or more (that ink and the suit in one crossfade shot).
     private func watchTheSuits(_ app: XCUIApplication, _ path: String) {
         let title = element(app, "mainRoom.emptyTitle")
         let window = Fixture.mainWindow(app)
@@ -183,10 +185,14 @@ final class MacEmptyRoomUITests: XCTestCase {
         guard let last = boxes.last?.box else { return XCTFail("the diamond is not drawn at the end: \(text)") }
         XCTAssertGreaterThan(last.width, 20, "the diamond is the empty room's large suit (\(last))")
         var suitShots = 0
-        for (t, box) in boxes {
+        // the screen before's ink: the first shot's box, for as long as it stays the same
+        let before = boxes.first?.box
+        let leading = before.map { b in boxes.prefix { $0.box.map { Self.same($0, b) } ?? false }.count } ?? 0
+        let slack = last.insetBy(dx: -3, dy: -3)
+        for (t, box) in boxes.dropFirst(leading) {
             guard let box, box.width < last.width * 2, box.height < last.height * 2 else { continue }
             suitShots += 1
-            let off = abs(box.minX - last.minX) > 3 || abs(box.minY - last.minY) > 3 || abs(box.width - last.width) > 3
+            let off = !slack.contains(box)
             if off, let shot = shots.first(where: { $0.t == t })?.shot {
                 let keep = XCTAttachment(screenshot: shot)
                 keep.name = String(format: "suits-moving-%.2fs", t)
@@ -195,9 +201,13 @@ final class MacEmptyRoomUITests: XCTestCase {
             }
             XCTAssertFalse(off, String(format: "\(path): at %.2f s the diamond was drawn at ", t) + "\(box), it ends at \(last)")
         }
-        print("[empty-room] \(path): \(suitShots) shots show the suit")
+        print("[empty-room] \(path): \(suitShots) shots show the suit (\(leading) of the screen before skipped)")
         assertCentred(app, "after \(path)")
         app.terminate()
+    }
+
+    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 && abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1
     }
 
     /// The box (window points, top-left origin) of the diamond's periwinkle in a window

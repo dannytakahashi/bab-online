@@ -389,6 +389,14 @@ final class GameState: ObservableObject {
         // Get Your Bid has no /help and no tutorial
         table.viewer.role == .seat && table.phase.kind != .ended && table.phase.kind != .none && !table.isGyb
     }
+    /// The Mac's toolbar has the lightbulb and the tutorial's switch from the draw on, disabled
+    /// there (owner 2026-12-05: "the pill with the chat, help, and tutorial ... Ideally they're
+    /// in the correct position at the start and don't move"): during the draw I am an entrant,
+    /// seated at the deal, and the two items arriving then pushed the chat ~80 pt left.
+    /// MacGameToolbarUITests
+    var showsAssistBarItemFromDraw: Bool {
+        showsAssistBarItem || (table.viewer.role == .entrant && table.phase.kind == .draw && !table.isGyb)
+    }
     /// The switch sent /tutorial off and waits for the server.
     var tutorialOffSent: Bool { table.tutorialOffSent }
     /// The rule tip shown over the table (my seat only), nil when none (one at a time; the
