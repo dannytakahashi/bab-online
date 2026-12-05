@@ -141,8 +141,36 @@ enum UIFixture {
         // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
         seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
         if appState.screen == .game { seedTableChatWhileClosed(store) }
+        // `-uiRoomLater <s>` on any fixture: `s` seconds after launch the app goes to an empty
+        // main room as leaving a table, a lobby or the score screen does (the handlers' plain
+        // `screen = .mainRoom` under ContentView's screen animation); with `-uiRoomStale YES`
+        // the room first lists the game just left and mainRoomJoined's empty lists come 0.4 s
+        // later (MacEmptyRoomUITests: the suits never grow from a corner)
+        if let delay = roomLater {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if roomStale {
+                    mainRoom.inProgressGames = [Lobby(id: "g-left", name: "Friday night", players: [], playerCount: 4,
+                                                      isInProgress: true)]
+                }
+                appState.screen = .mainRoom
+                guard roomStale else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    mainRoom.lobbies = []
+                    mainRoom.inProgressGames = []
+                    mainRoom.tournaments = []
+                }
+            }
+        }
         #endif
     }
+
+    /// `-uiRoomLater <s>`: the empty main room `s` seconds after launch, from any fixture's screen.
+    static let roomLater: Double? = {
+        guard isActive, let v = UserDefaults.standard.string(forKey: "uiRoomLater"), let s = Double(v), s > 0 else { return nil }
+        return s
+    }()
+    /// `-uiRoomStale YES` with `-uiRoomLater`: the room lists the game just left until its lists come.
+    static let roomStale: Bool = isActive && UserDefaults.standard.bool(forKey: "uiRoomStale")
 
     /// Seeds the stores from the fixture `name` (also used by the #Preview blocks).
     @MainActor
@@ -673,6 +701,12 @@ enum UIFixture {
     static let gameEndStates = ["game-end": "hand-resolving", "game-end-spectator": "spectator-mid-hand",
                                 "game-end-tournament": "tournament-game"]
 
+    /// `-uiRoomAfter <s>` on `main-room-empty`: the room comes up `s` seconds after launch, through
+    /// the screen change's animation (MacEmptyRoomUITests: the suits never grow from a corner).
+    static let roomAfter: Double? = {
+        guard isActive, let v = UserDefaults.standard.string(forKey: "uiRoomAfter"), let s = Double(v), s > 0 else { return nil }
+        return s
+    }()
     static let drawStates: Set<String> = ["draw-start", "draw-all", "draw-teams", "draw-long", "draw-spectator", "draw-deal"]
     /// `-uiDrawTeams YES` on a draw state (and `draw-in-progress`): a tournament table's planned
     /// teams (snapshot draw.teams), so the draw is for first deal with the teams under the title:
@@ -790,7 +824,18 @@ enum UIFixture {
             mainRoom.messages = chat
             mainRoom.onlineCount = 1
             mainRoom.onlineUsers = ["ivy"]
-            appState.screen = .mainRoom
+            if let delay = roomAfter {
+                // `-uiRoomAfter <s>`: the sign-in first, then the room as a plain assignment
+                // `delay` seconds later, under ContentView's 0.3 s screen animation (as a sign-in,
+                // a restore or leaving a game reaches it)
+                appState.screen = .signIn
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    auth.isAuthenticated = true
+                    appState.screen = .mainRoom
+                }
+            } else {
+                appState.screen = .mainRoom
+            }
         case "game-lobby":
             lobby.lobbyId = "l1"
             lobby.lobbyName = "Friday night"

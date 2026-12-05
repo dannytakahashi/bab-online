@@ -408,7 +408,10 @@ final class MacSettingsWindowTests: XCTestCase {
         }
         // the content: the lobby list alone, no header row
         XCTAssertTrue(src.contains("#if os(macOS)\n            // the lobby list fills the window under its toolbar"))
-        XCTAssertTrue(src.contains("            LobbyListView()\n            #else"))
+        XCTAssertTrue(src.contains("            LobbyListView()\n"), "the Mac's room is the lobby list alone")
+        // laid out in place, never animated (the screen change's 0.3 s grew the empty room's suits
+        // out of the window's corner, owner 2026-12-05), then iOS's branch
+        XCTAssertTrue(src.contains("                .transaction { $0.animation = nil }\n            #else"))
         // the gears
         XCTAssertEqual(count("Button(action: openAccount)"), 3, "the header's, the Duo bar's and the toolbar's")
         XCTAssertEqual(count("showAccountSettings = true"), 1, "only openAccount's iOS half")
