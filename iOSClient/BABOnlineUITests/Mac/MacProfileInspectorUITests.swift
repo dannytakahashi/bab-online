@@ -343,7 +343,7 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertTrue(any(app.windows["admin"], "playerProfile").waitForNonExistence(timeout: 3), "Hide Profile closes it")
         XCTAssertTrue(Fixture.hasAdmin(app, within: 1), "the Admin window stays")
 
-        // Return on the selected row opens it again (the Table's primary action)
+        // a click on the row opens it again (since 2026-12-05; Return then lands on an open inspector)
         kim.click()
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 3), "Return opens kim's profile")

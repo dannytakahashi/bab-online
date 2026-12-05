@@ -559,7 +559,7 @@ final class PlayersSearchUITests: XCTestCase {
         Fixture.closeProfile(app)
         XCTAssertFalse(element(app, "profile.notFound").waitForExistence(timeout: 1))
 
-        // Return on the selected row
+        // a click on the row opens it again (since 2026-12-05; Return then lands on an open inspector)
         kim.click()
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "Return opens the selected row's profile")

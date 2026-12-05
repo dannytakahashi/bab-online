@@ -197,6 +197,9 @@ final class MacPlayerProfileFormTests: XCTestCase {
                        MacProfileInspectorRules.followDelay, "another row: once the selection settles")
         XCTAssertEqual(MacProfileInspectorRules.follow(shown: .player("kim"), subject: .noSelection), MacProfileInspectorRules.followDelay)
         XCTAssertEqual(MacProfileInspectorRules.follow(shown: .noSelection, subject: .noProfile("x")), MacProfileInspectorRules.followDelay)
+        // Show after Hide: the inspector appears on "No Selection", then the set-aside row comes
+        // back; that player shows at once, never after the follow delay
+        XCTAssertEqual(MacProfileInspectorRules.follow(shown: .noSelection, subject: .player("kim")), .zero)
         XCTAssertLessThanOrEqual(MacProfileInspectorRules.followDelay, .milliseconds(300), "it still feels immediate")
     }
 

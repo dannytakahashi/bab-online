@@ -106,7 +106,9 @@ struct AdminPlayersTable: View {
         .onChange(of: showsProfile) { _, open in
             let next = MacProfileInspectorRules.selection(selection, aside: selectionAside, isOpen: open)
             selectionAside = next.aside
-            selection = next.selection
+            // a set-aside row the filter now hides is not brought back (it would be an invisible
+            // selection, and clearing the filter would jump the open inspector to it)
+            selection = next.selection.flatMap { id in admin.shownPlayers.contains { $0.id == id } ? id : nil }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let roster = admin.roster, let cap = AdminCopy.capNote(roster) {
