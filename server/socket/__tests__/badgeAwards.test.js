@@ -468,13 +468,13 @@ describe('the backfill (admin/badgeBackfill.js)', () => {
         // a read-only plan writes nothing
         expect(badgeIds('Ben')).toEqual([]);
 
-        expect(await backfill.apply({ users: users() }, p.awards)).toEqual({ awarded: 7, already: 0 });
+        expect(await backfill.apply({ users: users() }, p.awards)).toEqual({ awarded: 7, already: 0, counted: 0 });
         expect(badgeIds('Ann')).toEqual(['four-hundred', 'five-hundred']);
         expect(userDoc('Ann').badges[0].at).toEqual(new Date('2026-01-01T00:00:00Z'));
         expect(badgeIds('Dan').sort()).toEqual(['century', 'felted']);
         // again: nothing left to plan, and applying the old plan gives nothing twice
         expect((await backfill.plan({ users: users(), gameRecords: records() })).awards).toEqual([]);
-        expect(await backfill.apply({ users: users() }, p.awards)).toEqual({ awarded: 0, already: 7 });
+        expect(await backfill.apply({ users: users() }, p.awards)).toEqual({ awarded: 0, already: 7, counted: 0 });
     });
 
     test('Chemistry from 20 recorded human games with the same partner', async () => {
@@ -575,7 +575,7 @@ describe('Life Raft (owner 2026-12-04)', () => {
             const awards = await plan();
             expect(awards).toEqual([{ username: 'Cat', id: 'life-raft', at: new Date('2026-12-01T00:00:00Z'), gameId: 'p-1' }]);
             expect(badgeIds('Cat')).toEqual([]);
-            expect(await backfill.apply({ users: users() }, awards)).toEqual({ awarded: 1, already: 0 });
+            expect(await backfill.apply({ users: users() }, awards)).toEqual({ awarded: 1, already: 0, counted: 0 });
             expect(badgeIds('Cat')).toEqual(['life-raft']);
             expect(await plan()).toEqual([]);
         });
@@ -768,5 +768,159 @@ describe('an account merge', () => {
         expect(userDoc('Ann').badgeProgress.helpTaken).toBe(5);
         await profile.recordGameStats(finishedGame());
         expect(badgeIds('Ann')).toEqual(['felted', 'exact-tie', 'teachers-pet']);
+    });
+});
+
+describe('Table for One (owner 2026-12-05): 100 solo games with three bots', () => {
+    /** Ann alone with three native bots (a solo table or lobby Add Bot). */
+    const soloGame = (opts = {}) => finishedGame({ bots: [2, 3, 4], ...opts });
+
+    test('the record: the solo player\'s count in the bot bucket; never a game with another human', () => {
+        const r = profile.buildGameEndRecord(soloGame({ score: { team1: 520, team2: -40 }, track: (t) => { t.byPos[1].ot = 9; } }));
+        expect(r.statsDeltas.bucket).toBe('botStats');
+        expect(r.statsDeltas.soloGames).toEqual({ 1: 1 });
+        // still a bot game for everything else
+        expect(r.statsDeltas).not.toHaveProperty('badges');
+        expect(r.statsDeltas).not.toHaveProperty('overtrumped');
+        expect(r).toMatchObject({ withBots: true, team1Players: ['Ann'], team2Players: [], team1Bots: ['🤖 Bot3'], team2Bots: ['🤖 Bot2', '🤖 Bot4'] });
+        expect(badges.soloRecordName(r)).toBe('Ann');
+        // two humans and two bots, four humans
+        expect(profile.buildGameEndRecord(finishedGame({ bots: [2, 4] })).statsDeltas).not.toHaveProperty('soloGames');
+        expect(profile.buildGameEndRecord(finishedGame()).statsDeltas).not.toHaveProperty('soloGames');
+        // a second human whose seat a resign bot finished (or a draw-phase leaver)
+        const resigned = soloGame({ bots: [2, 4] });
+        resigned.seat(3).controller = 'resignBot';
+        expect(profile.buildGameEndRecord(resigned).statsDeltas).not.toHaveProperty('soloGames');
+        // the player's own seat lazy at the end: still their solo game
+        const lazy = soloGame();
+        lazy.seat(1).controller = 'lazyBot';
+        expect(profile.buildGameEndRecord(lazy).statsDeltas.soloGames).toEqual({ 1: 1 });
+    });
+
+    test('a solo tutorial game counts it and earns Graduate', () => {
+        const g = soloGame({ track: (t) => badges.noteBid(t, 1, true, { key: 'k', tutorial: true, bid: '1' }) });
+        Object.assign(g.assist[1], { user: 'Ann', tutorial: true, tutorialEver: true });
+        const r = profile.buildGameEndRecord(g);
+        expect(r.statsDeltas.badges).toEqual({ 1: ['graduate'] });
+        expect(r.statsDeltas.soloGames).toEqual({ 1: 1 });
+    });
+
+    test('the whole chain: counted once per game, the 100th awards it once with its toast', async () => {
+        const ann = online('Ann');
+        const first = soloGame();
+        await profile.recordGameStats(first);
+        expect(userDoc('Ann').badgeProgress).toEqual({ soloGames: 1 });
+        expect(userDoc('Ann').botStats.gamesPlayed).toBe(1);
+        // a replay of the same record counts nothing (the stats guard)
+        await profile.recordGameStats(first);
+        expect(userDoc('Ann').badgeProgress).toEqual({ soloGames: 1 });
+        // a game with another human does not count
+        await profile.recordGameStats(finishedGame({ bots: [2, 4] }));
+        expect(userDoc('Ann').badgeProgress).toEqual({ soloGames: 1 });
+
+        await users().updateOne({ username: 'Ann' }, { $set: { 'badgeProgress.soloGames': 98 } });
+        await profile.recordGameStats(soloGame());
+        expect(badgeIds('Ann')).toEqual([]);
+        expect(awardedTo(ann)).toEqual([]);
+        const hundredth = soloGame();
+        await profile.recordGameStats(hundredth);
+        expect(userDoc('Ann').badgeProgress.soloGames).toBe(100);
+        expect(badgeIds('Ann')).toEqual(['table-for-one']);
+        expect(userDoc('Ann').badges[0].gameId).toBe(hundredth.gameId);
+        expect(awardedTo(ann)).toEqual([{ gameId: hundredth.gameId, badges: [{ id: 'table-for-one', name: 'Table for One', description: 'Played 100 solo games against three bots.' }] }]);
+        expect(records().docs.find((d) => d.gameId === hundredth.gameId).statsPending).toBeUndefined();
+        // the 101st awards nothing again
+        await profile.recordGameStats(soloGame());
+        expect(badgeIds('Ann')).toEqual(['table-for-one']);
+        expect(awardedTo(ann)).toHaveLength(1);
+        // nobody else was counted or awarded
+        for (const name of ['Ben', 'Cat', 'Dan']) expect(userDoc(name).badgeProgress?.soloGames).toBeUndefined();
+    });
+
+    test('a total reached elsewhere (a merge, the backfill) is awarded at the next game, human or solo', async () => {
+        await users().updateOne({ username: 'Ann' }, { $set: { badgeProgress: { soloGames: 140 } } });
+        await profile.recordGameStats(finishedGame());
+        expect(badgeIds('Ann')).toEqual(['table-for-one']);
+        await users().updateOne({ username: 'Ben' }, { $set: { badgeProgress: { soloGames: 100 } } });
+        await profile.recordGameStats(finishedGame({ bots: [1, 3, 4] }));
+        expect(badgeIds('Ben')).toEqual(['table-for-one']);
+        // a bot game with two humans gives the bot bucket nothing else
+        await users().updateOne({ username: 'Cat' }, { $set: { badgeProgress: { soloGames: 100 } } });
+        await profile.recordGameStats(finishedGame({ bots: [2, 4] }));
+        expect(badgeIds('Cat')).toEqual([]);
+    });
+
+    test('an account merge adds the source\'s solo games', async () => {
+        const db = mockDb.current;
+        await users().updateOne({ username: 'Ann' }, { $set: { botStats: { gamesPlayed: 60 }, badgeProgress: { soloGames: 60 } } });
+        await users().updateOne({ username: 'Ben' }, { $set: { botStats: { gamesPlayed: 39 }, badgeProgress: { soloGames: 39 } } });
+        const plan = await planMerge(db, { target: 'Ann', sources: ['Ben'] });
+        expect(plan.errors).toEqual([]);
+        await applyMerge(db, plan);
+        expect(userDoc('Ann').badgeProgress).toEqual({ soloGames: 99 });
+        await profile.recordGameStats(soloGame());
+        expect(badgeIds('Ann')).toEqual(['table-for-one']);
+    });
+
+    describe('the backfill, from the bot-game records (since 2026-11-13)', () => {
+        let n = 0;
+        const soloRec = (name, at, extra = {}) => ({
+            gameId: `s-${++n}`, completedAt: new Date(at), withBots: true, team1Score: 100, team2Score: 50,
+            team1Players: [name], team2Players: [], team1Bots: ['🤖 Mary'], team2Bots: ['🤖 Mike', '🤖 Zach'], ...extra
+        });
+        const day = (i) => new Date(Date.UTC(2026, 10, 13) + i * 3600 * 1000).toISOString();
+        const db = () => ({ users: users(), gameRecords: records() });
+
+        test('counts each player\'s solo games, raises the count, awards the 100th; nothing twice', async () => {
+            for (let i = 0; i < 101; i++) await records().insertOne(soloRec('Ann', day(i)));
+            for (let i = 0; i < 7; i++) await records().insertOne(soloRec('Ben', day(i)));
+            // not solo: two humans, a deleted player, a human game
+            await records().insertOne({ ...soloRec('Cat', day(1)), team2Players: ['Dan'], team2Bots: ['🤖 Zach'] });
+            await records().insertOne(soloRec('[deleted]', day(2)));
+            await records().insertOne({ gameId: 'h', completedAt: new Date(day(3)), team1Players: ['Cat', 'Ann'], team2Players: ['Ben', 'Dan'], team1Score: 1, team2Score: 0 });
+            // Ben's count already passed by the live path; Dan has none
+            await users().updateOne({ username: 'Ben' }, { $set: { badgeProgress: { soloGames: 9 } } });
+
+            const p = await backfill.plan(db());
+            expect(p.soloRecords).toBe(108);
+            expect(p.progress).toEqual([{ username: 'Ann', soloGames: 101, before: 0 }]);
+            expect(p.awards.map((a) => `${a.username}:${a.id}`)).toEqual(['Ann:table-for-one']);
+            const hundredth = records().docs.filter((d) => d.team1Players[0] === 'Ann' && d.withBots)[99];
+            expect(p.awards[0]).toMatchObject({ gameId: hundredth.gameId, at: hundredth.completedAt });
+            // read-only
+            expect(userDoc('Ann').badgeProgress).toBeUndefined();
+
+            expect(await backfill.apply({ users: users() }, p.awards, p.progress)).toEqual({ awarded: 1, already: 0, counted: 1 });
+            expect(userDoc('Ann').badgeProgress).toEqual({ soloGames: 101 });
+            expect(userDoc('Ann').badges).toEqual([{ id: 'table-for-one', at: hundredth.completedAt, gameId: hundredth.gameId, backfilled: true }]);
+            expect(userDoc('Ben').badgeProgress).toEqual({ soloGames: 9 });
+            // again: nothing to plan; the old plan writes nothing and never lowers a count
+            const again = await backfill.plan(db());
+            expect(again.progress).toEqual([]);
+            expect(again.awards).toEqual([]);
+            await users().updateOne({ username: 'Ann' }, { $inc: { 'badgeProgress.soloGames': 3 } });
+            expect(await backfill.apply({ users: users() }, p.awards, p.progress)).toEqual({ awarded: 0, already: 1, counted: 0 });
+            expect(userDoc('Ann').badgeProgress.soloGames).toBe(104);
+            // the next live solo game neither counts the backfilled games twice nor awards again
+            await profile.recordGameStats(soloGame());
+            expect(userDoc('Ann').badgeProgress.soloGames).toBe(105);
+            expect(badgeIds('Ann')).toEqual(['table-for-one']);
+        });
+
+        test('a record still pending for its player that carries its count is left to the live path', async () => {
+            await records().insertOne(soloRec('Ann', day(0)));
+            await records().insertOne(soloRec('Ann', day(1), { statsDeltas: { soloGames: { 1: 1 } }, statsPending: [{ position: 1, username: 'Ann' }] }));
+            // the release before's pending record (no count of its own) is counted here
+            await records().insertOne(soloRec('Ann', day(2), { statsPending: [{ position: 1, username: 'Ann' }] }));
+            const p = await backfill.plan(db());
+            expect(p.progress).toEqual([{ username: 'Ann', soloGames: 2, before: 0 }]);
+        });
+
+        test('a name with no account now is listed as skipped', async () => {
+            await records().insertOne(soloRec('Zed', day(0)));
+            const p = await backfill.plan(db());
+            expect(p.progress).toEqual([]);
+            expect(p.skipped).toEqual(['Zed']);
+        });
     });
 });

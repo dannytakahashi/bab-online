@@ -5,7 +5,7 @@ import XCTest
 /// wrong, feels like it should slide in from the right maybe and be styled like the native design
 /// you used elsewhere?"; then "same when double clicking a name in the admin panel"). The Players
 /// window, the Admin window's Players and the Stats window's Leaderboard show it as the window's
-/// trailing inspector: a double click opens it, it follows the selection while open, the
+/// trailing inspector: a click opens it (a double click until 2026-12-05), it follows the selection while open, the
 /// toolbar's Hide / Show Profile closes and opens it, no close button, Form rows and no iOS tiles.
 /// A seat's profile stays a popover (`-uiSeatProfile <name>`, as a click on its avatar), with the
 /// same Form. Kept screenshots of each window at its default size. macOS only (the whole file):
@@ -343,7 +343,7 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertTrue(any(app.windows["admin"], "playerProfile").waitForNonExistence(timeout: 3), "Hide Profile closes it")
         XCTAssertTrue(Fixture.hasAdmin(app, within: 1), "the Admin window stays")
 
-        // Return on the selected row opens it again (the Table's primary action)
+        // a click on the row opens it again (since 2026-12-05; Return then lands on an open inspector)
         kim.click()
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 3), "Return opens kim's profile")
@@ -413,6 +413,80 @@ final class MacProfileInspectorUITests: XCTestCase {
         keep(stats, "mac-profile-leaderboard-bots")
         StatsUITests.segments(scope)["Human games"].click()
         XCTAssertTrue(waitForStat(stats, "gamesPlayed", humanGames), "back to hal's human games")
+        app.terminate()
+    }
+
+    // MARK: A single click (owner 2026-12-05: "single click is more appropriate")
+
+    /// One click on a row opens the window's inspector; Hide Profile then a click on the same row
+    /// opens it again; Show Profile after Hide shows the same player; a row with no profile of its
+    /// own opens nothing. The Players window here, the Leaderboard and the Admin window's Players
+    /// below.
+    func testASingleClickOpensThePlayersWindowsInspector() {
+        let app = mainRoom()
+        openPlayers(app)
+        let kim = any(app, "online.kim")
+        XCTAssertTrue(kim.waitForExistence(timeout: 5))
+        kim.click()
+        assertInspector(app, "kim", window: "players", list: "players.list")
+        let players = toggle(app, window: "players")
+        players.click()
+        XCTAssertTrue(any(app.windows["players"], "playerProfile").waitForNonExistence(timeout: 3), "Hide Profile closes it")
+        kim.click()
+        assertInspector(app, "kim", window: "players", list: "players.list")
+        players.click()
+        XCTAssertTrue(any(app.windows["players"], "playerProfile").waitForNonExistence(timeout: 3))
+        players.click()
+        assertInspector(app, "kim", window: "players", list: "players.list")
+        keep(app.windows["players"], "mac-profile-players-single-click")
+        app.terminate()
+    }
+
+    func testASingleClickOpensTheLeaderboardsInspector() {
+        let app = mainRoom()
+        let trophy = StatsUITests.trophy(app)
+        XCTAssertTrue(trophy.waitForExistence(timeout: 5))
+        trophy.tap()
+        let stats = app.windows["stats"]
+        let population = any(app, "leaderboard.row.population")
+        XCTAssertTrue(population.waitForExistence(timeout: 8), "the leaderboard's rows")
+        population.click()
+        XCTAssertFalse(any(stats, "playerProfile").waitForExistence(timeout: 1.5), "the population row opens nothing")
+        let hal = any(app, "leaderboard.row.hal")
+        hal.click()
+        assertInspector(app, "hal", window: "stats", list: "leaderboard.list", scopePicker: false)
+        let statsToggle = toggle(app, window: "stats")
+        statsToggle.click()
+        XCTAssertTrue(any(stats, "playerProfile").waitForNonExistence(timeout: 3))
+        hal.click()
+        assertInspector(app, "hal", window: "stats", list: "leaderboard.list", scopePicker: false)
+        keep(stats, "mac-profile-leaderboard-single-click")
+        app.terminate()
+    }
+
+    func testASingleClickOpensTheAdminWindowsInspector() {
+        let app = mainRoom(["-uiAdmin", "ok"])
+        let entry = app.buttons["mainRoom.admin"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "an admin has the Admin entry")
+        entry.tap()
+        XCTAssertTrue(Fixture.hasAdmin(app, within: 8), "the Admin window")
+        let filter = app.windows["admin"].searchFields["admin.players.filter"].firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 8), "the Players filter")
+        filter.tap()
+        filter.typeText("kim")
+        let kim2 = any(app, "admin.player.kim2")
+        XCTAssertTrue(kim2.waitForExistence(timeout: 5), "the tombstone kim2")
+        kim2.click()
+        XCTAssertFalse(any(app.windows["admin"], "playerProfile").waitForExistence(timeout: 1.5), "a tombstone opens nothing")
+        let adminKim = any(app, "admin.player.kim")
+        adminKim.click()
+        assertInspector(app, "kim", window: "admin", list: "admin.players.list")
+        let adminToggle = toggle(app, window: "admin")
+        adminToggle.click()
+        XCTAssertTrue(any(app.windows["admin"], "playerProfile").waitForNonExistence(timeout: 3))
+        adminKim.click()
+        assertInspector(app, "kim", window: "admin", list: "admin.players.list")
+        XCTAssertEqual(app.popovers.count, 0, "never a popover")
         app.terminate()
     }
 
