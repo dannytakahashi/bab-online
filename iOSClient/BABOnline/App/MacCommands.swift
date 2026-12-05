@@ -77,6 +77,10 @@ struct TableCommands {
     /// results' Return to Lobby / Return to Tournament).
     var leave: @MainActor () -> Void
     var voicePanel: (@MainActor () -> Void)?
+    /// The trick review has a trick I may look at (TrickReview.reviewable): Game > Review Won
+    /// Tricks (Cmd-T) opens it on the latest, or closes the one it opened.
+    var canReviewTricks = false
+    var reviewTricks: @MainActor () -> Void = {}
 }
 
 extension TableCommands {
@@ -85,7 +89,8 @@ extension TableCommands {
     @MainActor
     init(gameState g: GameState, inGame: Bool, zoom: CGFloat?,
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
-         leave: @escaping @MainActor () -> Void, voicePanel: (@MainActor () -> Void)?) {
+         leave: @escaping @MainActor () -> Void, voicePanel: (@MainActor () -> Void)?,
+         reviewTricks: @escaping @MainActor () -> Void = {}) {
         let resultsUp = GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)
         self.init(inGame: inGame, drawing: g.phase == .draw,
                   resultsReturnTitle: GameEndPlacement.exitReturns(resultsUp: resultsUp)
@@ -95,7 +100,8 @@ extension TableCommands {
                   tutorialShowsOn: (g.tutorialOn || g.tutorialOnSent) && !g.tutorialOffSent,
                   tutorialWaits: g.tutorialOffSent || g.tutorialOnSent,
                   tutorialNeedsConfirm: TutorialRules.needsConfirm(g.state), zoom: zoom,
-                  ask: ask, toggleTutorial: toggleTutorial, leave: leave, voicePanel: voicePanel)
+                  ask: ask, toggleTutorial: toggleTutorial, leave: leave, voicePanel: voicePanel,
+                  canReviewTricks: !TrickReview.reviewable(g.state).isEmpty, reviewTricks: reviewTricks)
     }
 }
 
@@ -199,6 +205,9 @@ struct CommandsEnablement: Equatable {
     var askBot = false
     var tutorial = false
     var tutorialOn = false
+    /// Review Won Tricks (Cmd-T): a won trick I may look at, at the table (never under the draw
+    /// or the results).
+    var reviewTricks = false
     var tutorialTitle = "Tutorial"
     /// Exit Game… at the table, Leave Lobby / Leave Tournament… / Stop Watching… in a lobby: one
     /// item, the screen's own words (`leaveTitle`), Cmd-Delete.
@@ -226,6 +235,8 @@ struct CommandsEnablement: Equatable {
     /// The leave item's source.
     enum LeaveSource: Equatable { case none, table, lobby }
 
+    /// Game > Review Won Tricks (Cmd-T).
+    static let reviewTricksTitle = "Review Won Tricks"
     /// The table's Exit (its button "Exit", its alert "Exit game?" / "Exit Game").
     static let exitGameTitle = "Exit Game\u{2026}"
     /// The game lobby's Leave (its button "Leave", its tooltip "Leave this lobby"; it asks nothing).
@@ -278,6 +289,7 @@ struct CommandsEnablement: Equatable {
             e.leave = (t.inGame || t.resultsReturnTitle != nil) && !t.drawing && !i.editingText
             e.leaveFrom = .table
             if let title = t.resultsReturnTitle { e.leaveTitle = title }
+            e.reviewTricks = t.canReviewTricks && !t.drawing && t.resultsReturnTitle == nil
             e.voicePanel = i.voiceActive && t.voicePanel != nil
         } else if let lobby = i.lobby, lobbyScreen {
             e.voicePanel = i.voiceActive && lobby.voicePanel != nil

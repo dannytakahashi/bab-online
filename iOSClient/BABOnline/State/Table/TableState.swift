@@ -116,6 +116,14 @@ struct ScoreSlice: Equatable {
     var tricksByPosition: [Int?] = [0, 0, 0, 0]
     var score = TeamPair()
     var rainbows = TeamPair()
+    /// This deal's won tricks in the order they were won, each with its cards in play order
+    /// (State/Table/TrickReview.swift: the Mac's trick review): trickComplete adds the trick in
+    /// play, a snapshot brings its trickHistory (a Get Your Bid carrier's gyb.trickHistory); a new
+    /// deal, a new game and leaving start it empty.
+    var wonTricks: [WonTrick] = []
+    /// The latest snapshot's history did not add up to its counts (an older or partial one): the
+    /// deal's tricks are not shown until the next deal (the counts still are).
+    var wonTricksUnknown = false
 }
 
 struct PlayersSlice: Equatable {

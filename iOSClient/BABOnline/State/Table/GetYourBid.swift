@@ -366,5 +366,12 @@ extension TableReducer {
         if s.scores.tricksByPosition.prefix(GybRules.seats).contains(where: { $0 == nil }) {
             for pos in 1...GybRules.seats { s.scores.tricksByPosition[pos - 1] = g.trickHistory.filter { $0.winner == pos }.count }
         }
+        // the trick review: the carrier's three-card tricks, each seat's pile its own count
+        var expected: [Int: Int] = [:]
+        for pos in 1...GybRules.seats { expected[pos] = s.scores.tricksByPosition[pos - 1] ?? 0 }
+        let won = wonTricks(history: g.trickHistory.map { (winner: $0.winner, lead: $0.lead, cards: $0.cards) },
+                            seats: GybRules.seats, expected: expected, pile: { $0 })
+        s.scores.wonTricks = won.tricks
+        s.scores.wonTricksUnknown = won.unknown
     }
 }

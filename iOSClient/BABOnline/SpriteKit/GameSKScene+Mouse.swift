@@ -77,6 +77,7 @@ extension GameSKScene {
         // the area does not retain its owner: it goes with the scene
         removePointerTracking(from: view)
         if isSetUp { handle(.hover(nil)) }
+        trickReview.close()
     }
 
     // MARK: - Clicks

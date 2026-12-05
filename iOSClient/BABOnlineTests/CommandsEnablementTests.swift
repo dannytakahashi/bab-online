@@ -78,6 +78,23 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .mainRoom, table: table(ask: true))).askBot)
     }
 
+    /// Game > Review Won Tricks (Cmd-T): a trick I may look at, at the table, never under the
+    /// draw or the Mac's results.
+    func testReviewWonTricksFollowsWhatIMayLookAt() {
+        func reviewable(_ can: Bool, drawing: Bool = false, results: String? = nil) -> TableCommands {
+            var t = table(drawing: drawing)
+            t.canReviewTricks = can
+            t.resultsReturnTitle = results
+            return t
+        }
+        XCTAssertTrue(CommandsEnablement.of(inputs(screen: .game, table: reviewable(true))).reviewTricks)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, table: reviewable(false))).reviewTricks)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, table: reviewable(true, drawing: true))).reviewTricks)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, table: reviewable(true, results: "Return to Lobby"))).reviewTricks)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .mainRoom, table: reviewable(true))).reviewTricks)
+        XCTAssertEqual(CommandsEnablement.reviewTricksTitle, "Review Won Tricks")
+    }
+
     func testTheTutorialFollowsTheSwitch() {
         // showsAssistBarItem: the switch is there all game at my own seat
         var e = CommandsEnablement.of(inputs(screen: .game, table: table()))

@@ -114,6 +114,10 @@ final class TableKeyboard {
     /// One key event: nil when the table used it (it goes no further), else the event.
     func handle(_ event: NSEvent) -> NSEvent? {
         guard owner != nil else { return event }
+        // the trick review opened by the keys (Game > Review Won Tricks): Left / Right step, Esc
+        // closes, ahead of the hand's keys (while no text field, sheet or popover has the keys)
+        if event.type == .keyDown, let scene, scene.isSetUp, scene.trickReview.open?.source == .keys,
+           context(for: event).keysFree, scene.handleTrickReviewKey(event) { return nil }
         if let used = routeHandKey(event) { return used ? nil : event }
         let key = Self.key(for: event)
         guard key != .other else { return event }
