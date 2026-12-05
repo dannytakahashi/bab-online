@@ -54,6 +54,11 @@ private struct MainRoomScreen: View {
             // the lobby list fills the window under its toolbar, which holds the header's
             // controls (`macToolbar`); the chat is the inspector's (below)
             LobbyListView()
+                // laid out in place, never animated: the room arrives inside ContentView's 0.3 s
+                // screen animation, and in it the empty room's suits and title grew out of the
+                // window's top-left corner to the middle (owner 2026-12-05). The screen's own
+                // crossfade is ContentView's and stays. MacEmptyRoomUITests
+                .transaction { $0.animation = nil }
             #else
             // Regular width (iPad, the open Duo): side by side; compact: stacked.
             // One AnyLayout keeps the children's identity (and the chat field's

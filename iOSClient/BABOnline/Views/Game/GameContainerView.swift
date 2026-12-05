@@ -237,6 +237,15 @@ private struct GameScreen: View {
     /// (plan §3.3), where the corner buttons are never drawn.
     private var controlsInBar: Bool { usesVerticalBar || Self.macToolbar }
 
+    /// The score in the Mac window toolbar's principal slot (MacScoreBar): at the table only.
+    private var scoreInToolbar: Bool {
+        #if os(macOS)
+        return MacScoreBar.inToolbar && showsTable
+        #else
+        return false
+        #endif
+    }
+
     /// The Mac window's toolbar holds the table's controls (always on macOS).
     static var macToolbar: Bool {
         #if os(macOS)
@@ -264,6 +273,16 @@ private struct GameScreen: View {
             .toolbar {
                 if showsBarControls {
                     ToolbarItem(placement: .barLeading) { leaveBarButton.macHelp(leaveHelp) }
+                    #if os(macOS)
+                    // macOS puts `.primaryAction` items (barTrailing) on the toolbar's LEADING side,
+                    // beside Exit, until something takes the middle: at the table the score's
+                    // principal item does, so during the draw (and the results) the chat, /help and
+                    // the tutorial sat at the top left and jumped to the top right at the deal (owner
+                    // 2026-12-05). A flexible spacer holds them at the trailing edge whenever the
+                    // score is not there; with the score there the toolbar is as before.
+                    // MacGameToolbarUITests
+                    if !scoreInToolbar { ToolbarSpacer(.flexible, placement: .barTrailing) }
+                    #endif
                     // the bar's first trailing item: it folds its items into the overflow menu
                     // from the last one up, and the mic asks for the high visibility priority too
                     if micInBar && !Self.barMicLast { micBarItem }
@@ -292,7 +311,7 @@ private struct GameScreen: View {
                 // table pane's centre (MacScorePlacement); its own glass, not the toolbar's, which
                 // would wrap the room after it too. One item: the room as a second principal item
                 // froze the score item's width at its first (macOS UI tests, 2026-12-04)
-                if MacScoreBar.inToolbar && showsTable {
+                if scoreInToolbar {
                     ToolbarItem(placement: .principal) { ScoreToolbarItem(placement: scorePlacement) }
                         .sharedBackgroundVisibility(.hidden)
                 }
