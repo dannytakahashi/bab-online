@@ -14,6 +14,9 @@ struct TournamentRoundsPicker: View {
     @EnvironmentObject var tournamentState: TournamentState
     @Environment(\.dynamicTypeSize) private var typeSize
     let enabled: Bool
+    /// The Mac's native tournament lobby: a row of its grouped Form ("Rounds" and the segmented
+    /// control, laid out by the form). iOS never sets it.
+    var inForm = false
 
     private var selection: Binding<Int> {
         Binding(get: { tournamentState.totalRounds }, set: { pick($0) })
@@ -28,7 +31,18 @@ struct TournamentRoundsPicker: View {
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize {
+            if inForm {
+                Picker("Rounds", selection: selection) {
+                    ForEach(TournamentRounds.counts, id: \.self) { n in
+                        Text("\(n)")
+                            .accessibilityLabel(TournamentRounds.label(n))
+                            .tag(n)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityLabel("Rounds")
+                .accessibilityIdentifier("tournament.rounds")
+            } else if typeSize.isAccessibilitySize {
                 Menu {
                     Picker("Rounds", selection: selection) {
                         ForEach(TournamentRounds.counts, id: \.self) { n in
@@ -73,7 +87,7 @@ struct TournamentRoundsPicker: View {
             }
         }
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
+        .opacity(enabled || inForm ? 1 : 0.5)  // a system control dims itself when disabled
         .macTooltip(enabled ? "Choose how many rounds the tournament plays" : "How many rounds the tournament plays")
     }
 }

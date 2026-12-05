@@ -65,7 +65,8 @@ struct VoiceMuteButton: View {
                 }
         )
         #if os(macOS)
-        // the Mac's voice panel is a popover with its arrow on this mic (a lobby header's, the felt's)
+        // the Mac's voice panel is a popover with its arrow on this mic (the felt's; the Mac lobbies'
+        // mic is the toolbar's VoiceBarButton)
         .voicePanelAnchor(.content)
         #endif
         .onAppear { reportToTip(visible: true) }

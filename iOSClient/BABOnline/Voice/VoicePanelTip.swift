@@ -22,9 +22,11 @@ enum VoicePanelTipRule {
     }
 
     #if os(macOS)
-    /// The Mac's words: the mic's tooltip and hint say "Press and hold" too.
-    static let micText = "Tip: press and hold the mic for the voice panel"
-    static let headphonesText = "Tip: press and hold the headphones for the voice panel"
+    /// The Mac's words: every Mac mic is a toolbar split control (VoiceBarButton: the table's, the
+    /// game lobby's and the tournament lobby's), whose arrow opens its menu ("Voice Panel…"); it
+    /// has no press and hold (2026-12-04 review: the hold opened nothing).
+    static let micText = "Tip: click the arrow beside the mic for the voice panel"
+    static let headphonesText = "Tip: click the arrow beside the headphones for the voice panel"
     #else
     static let micText = "Tip: touch and hold the mic for the voice panel"
     static let headphonesText = "Tip: touch and hold the headphones for the voice panel"

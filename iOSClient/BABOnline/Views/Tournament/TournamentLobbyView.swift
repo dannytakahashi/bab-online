@@ -82,7 +82,13 @@ private struct TournamentLobbyScreen: View {
 
     var body: some View {
         ZStack {
+            #if os(macOS)
+            // the Mac's lobby is a grouped Form on the window's own background; the cut and the
+            // results keep their felt
+            if showsCut || showsFinal { Theme.background.ignoresSafeArea() }
+            #else
             Theme.background.ignoresSafeArea()
+            #endif
 
             // measures the room above the keyboard for the compact layout (draws
             // nothing; compact only: in the wide layout this extra layer changed
@@ -131,9 +137,11 @@ private struct TournamentLobbyScreen: View {
             .modifier(HingeTick(tick: $hingeTick))
             .ignoresSafeArea(.keyboard, edges: hSizeClass == .regular ? [] : .bottom)
         }
+        #if os(iOS)
         .onTapGesture {
             Keyboard.dismiss()
         }
+        #endif
         // the Mac: the tournament chat in the window's inspector, outside the tap that resigns
         // the field (iOS: nothing; the chat is in the layouts above)
         .macChatInspector(.tournament, room: tournamentState.tournamentId, messages: tournamentState.messages,
@@ -162,6 +170,17 @@ private struct TournamentLobbyScreen: View {
                 }
             }
         }
+        #if os(macOS)
+        // the Mac: Leave / Stop Watching (Main Room on the results), the mic and the host's End
+        // Tournament in the window's toolbar (the tournament's name is the window's title)
+        .toolbar {
+            MacTournamentLobbyToolbar(shows: appState.screen == .tournamentLobby,
+                                      back: macBack, end: TournamentLobbyMenu.items(menuEntry, on: .trailing).first,
+                                      endEnabled: canSendTournamentActions, showsMic: showsMic,
+                                      micHelp: MacLobbyRules.micHelp(listenOnly: voiceManager.isListenOnly, muted: voiceManager.isSelfMuted),
+                                      ask: ask, mainRoom: returnToMainRoom, openVoicePanel: { showVoicePanel = true })
+        }
+        #endif
         // Tournament-room voice (iOS 1.2.6, TournamentVoice): a member wants it here (lobby,
         // between rounds, a round I sit out or whose table finished, the results); it runs,
         // muted at the start, while another member is in the room
@@ -186,7 +205,7 @@ private struct TournamentLobbyScreen: View {
         }
         #endif
         #if os(macOS)
-        // the Mac: a popover from the header's mic, not a sheet (VoicePanelPopover+macOS.swift)
+        // the Mac: a popover from the toolbar's mic, not a sheet (VoicePanelPopover+macOS.swift)
         .voicePanelPopoverHost(isPresented: $showVoicePanel)
         #else
         .sheet(isPresented: $showVoicePanel) {
@@ -229,8 +248,10 @@ private struct TournamentLobbyScreen: View {
     /// list takes the height between them and scrolls when it is longer.
     private var leftPanel: some View {
         VStack(spacing: 0) {
+            #if os(iOS)
             headerBar
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
             if showsCut {
                 CutForABuckView(model: cutModel)
                     .frame(maxHeight: .infinity)
@@ -287,7 +308,15 @@ private struct TournamentLobbyScreen: View {
     /// players alone are a centred column of at most 640 pt; the cut and the results take the width.
     private func macColumns(width: CGFloat) -> some View {
         HStack(spacing: 0) {
-            leftPanel
+            Group {
+                if showsCut || showsFinal {
+                    leftPanel
+                } else {
+                    MacTournamentLobbyForm(slot: slot, myMark: myMark, canSend: canSendTournamentActions,
+                                           showsRoundsPicker: showsRoundsPicker, roundLine: roundIndicator,
+                                           toggleReady: toggleReady, begin: beginRound)
+                }
+            }
                 .frame(maxWidth: hasStandings || showsCut || showsFinal ? .infinity : MacChatInspectorPlace.contentColumnMaxWidth)
                 .frame(maxWidth: .infinity)
             if hasStandings {
@@ -304,6 +333,13 @@ private struct TournamentLobbyScreen: View {
                 .frame(width: TournamentLobbyView.macStandingsWidth(width))
             }
         }
+    }
+
+    /// The toolbar's back item: Main Room on the results, else Leave / Stop Watching.
+    private var macBack: MacTournamentLobbyToolbar.Back {
+        if showsFinal { return .mainRoom }
+        if let item = TournamentLobbyMenu.items(menuEntry, on: .leading).first { return .item(item) }
+        return .none
     }
     #endif
 
@@ -447,6 +483,24 @@ private struct TournamentLobbyScreen: View {
     }
 
     private var finalButtons: some View {
+        #if os(macOS)
+        // the Mac: a system push button, the window's default (Return)
+        HStack(spacing: Theme.Space.s3) {
+            Text(CutCopy.lobbyOpenNote)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: returnToMainRoom) {
+                Text("Return to Main Room").frame(minWidth: 88)
+            }
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("results.return")
+            .help("Back to the main room")
+        }
+        .padding(.horizontal, MacLobbyRules.buttonRowInset)
+        .padding(.vertical, Theme.Space.s3)
+        #else
         VStack(spacing: Theme.Space.s1) {
             Button(action: returnToMainRoom) {
                 Text("Return to Main Room")
@@ -467,6 +521,7 @@ private struct TournamentLobbyScreen: View {
         }
         .padding(.horizontal, Theme.Space.s3)
         .padding(.vertical, Theme.Space.s2)
+        #endif
     }
 
     private func configureCut() {

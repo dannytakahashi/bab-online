@@ -14,9 +14,9 @@ import SwiftUI
 ///   the tournament lobby), which ask for it with their `showVoicePanel` (the mic's menu or
 ///   press and hold, the Voice menu's Voice Panel…, a held `` ` `` at the table), and draw it
 ///   from their content's top trailing corner when no mic can (the fallback);
-/// - every mic that can carry it (`voicePanelAnchor`: the window toolbar's mic at the table,
-///   VoiceBarButton; the lobby headers' and the felt's VoiceMuteButton), which draws it with
-///   its arrow on the mic.
+/// - every mic that can carry it (`voicePanelAnchor`: the window toolbar's mic, VoiceBarButton,
+///   at the table and in the native game and tournament lobbies, `voice.bar` / `lobby.mic` /
+///   `tournament.mic`; the felt's VoiceMuteButton), which draws it with its arrow on the mic.
 ///
 /// Where the panel goes is decided when it opens (`VoicePanelPlacement.place`): the mic that is
 /// on screen (the toolbar's first), else the screen's own corner just under the toolbar's
@@ -235,9 +235,11 @@ final class VoicePanelPresenter: ObservableObject {
 enum VoicePanelPlacement {
     /// A mic that can carry the panel.
     enum Kind: Equatable {
-        /// The window toolbar's mic at the table (VoiceBarButton).
+        /// The window toolbar's mic (VoiceBarButton): the table's, and the native game and
+        /// tournament lobbies' (GameLobbyForm+macOS, TournamentLobbyForm+macOS).
         case toolbar
-        /// A mic in the window's content: a lobby header's, the felt's (VoiceMuteButton).
+        /// A mic in the window's content: the felt's (VoiceMuteButton; the Mac lobbies have no
+        /// header mic, their mic is the toolbar's).
         case content
     }
 
