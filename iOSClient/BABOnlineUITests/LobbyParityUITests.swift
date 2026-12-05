@@ -641,18 +641,30 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertEqual(app.sliders.count, 2, "none for my own row")
         keep("voice-panel-volume")
         // all the way down, then all the way up: 0% to 200%, in the web's range
-        // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider, and
-        // two on the Mac popover's small 104 pt slider, 2.5 pt a step: 10% in the VM runs
-        // lobbymerge1 / lobbymerge2, 2026-12-04; the exact ends of the range are LobbyParityTests',
-        // and a drag past the end reads 0% on the Mac too, testAVoiceVolumeDraggedToTheEndIsZero)
-        let slack = Fixture.isMac ? 10 : 5
+        // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider;
+        // the exact ends of the range are LobbyParityTests')
         func percent() -> Int { Int((kim.probeValue ?? "").dropLast()) ?? -1 }
         reachSlider(app, kim)
         XCTAssertTrue(kim.isHittable, "kim's slider can be reached")
-        kim.adjust(toNormalizedSliderPosition: 0)
-        XCTAssertTrue((0...slack).contains(percent()), "\(percent())%")
-        kim.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertTrue(((200 - slack)...200).contains(percent()), "\(percent())%")
+        if Fixture.isMac {
+            // the Mac popover's slider is small (104 pt, 2.5 pt a 5% step: PR 561), and
+            // `adjust(toNormalizedSliderPosition:)` stops 2 or 3 steps from an end there (10% and
+            // 185% in the VM runs lobbymerge1-3, 2026-12-04), so the thumb is dragged past each
+            // end, as a person does (testAVoiceVolumeDraggedToTheEndIsZero): exactly 0% and 200%
+            func dragThumb(to dx: CGFloat) {
+                let thumb = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
+                thumb.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)))
+            }
+            dragThumb(to: -0.3)
+            XCTAssertEqual(percent(), 0, "\(percent())%")
+            dragThumb(to: 1.3)
+            XCTAssertEqual(percent(), 200, "\(percent())%")
+        } else {
+            kim.adjust(toNormalizedSliderPosition: 0)
+            XCTAssertTrue((0...5).contains(percent()), "\(percent())%")
+            kim.adjust(toNormalizedSliderPosition: 1)
+            XCTAssertTrue((195...200).contains(percent()), "\(percent())%")
+        }
         XCTAssertEqual(hal.probeValue, "150%", "one player's slider leaves the other's alone")
         // mute is separate and still there
         XCTAssertTrue(app.buttons["Mute kim"].exists)
