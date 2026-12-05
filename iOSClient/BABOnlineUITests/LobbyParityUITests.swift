@@ -652,10 +652,10 @@ final class LobbyParityUITests: XCTestCase {
         // the exact ends of the range are LobbyParityTests')
         func percent() -> Int { Int((kim.probeValue ?? "").dropLast()) ?? -1 }
         // the Mac's voice panel popover (PR 561) draws a short `.small` slider, where the adjust
-        // lands two steps from an end (10%, the VM, 2026-12-04); reaching 0% itself is the
-        // drag-past-the-end test below and LobbyParityTests'
+        // lands a few steps from an end (10% and 185%, the VM, 2026-12-04); reaching 0% itself is
+        // the drag-past-the-end test below, the exact ends LobbyParityTests'
         #if os(macOS)
-        let slack = 10
+        let slack = 20
         #else
         let slack = 5
         #endif
