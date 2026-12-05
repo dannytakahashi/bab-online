@@ -105,23 +105,41 @@ final class MacEmptyRoomUITests: XCTestCase {
     /// zoom into the center from the top left"): `-uiRoomAfter` shows the sign-in, then the room
     /// as a plain assignment under ContentView's 0.3 s screen animation, as a sign-in, a restore
     /// or leaving a game does. Accessibility frames are the final layout from the first read, so
-    /// the test reads the drawn pixels: window screenshots as fast as they come, and in each the
-    /// box of the diamond's periwinkle (card.blueOnDark 0x8ea2ff, which nothing else in the list
-    /// area or the sign-in uses) left of the chat. Every shot that shows the diamond shows it
-    /// where it ends: never smaller, never nearer the window's top-left corner.
+    /// the test reads the drawn pixels (`watchTheSuits`).
     func testTheSuitsAppearInPlaceThroughTheScreenChange() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiFixture", "main-room-empty", "-uiRoomAfter", "3",
                                "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", "1180x820"]
         app.launch()
-        let title = element(app, "mainRoom.emptyTitle")
         XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 15), "the sign-in first")
-        XCTAssertFalse(title.exists, "the room came before the test could watch it")
+        XCTAssertFalse(element(app, "mainRoom.emptyTitle").exists, "the room came before the test could watch it")
+        watchTheSuits(app, "the screen change")
+    }
+
+    /// The owner's own path: a saved session's launch, where the room is not drawn under the
+    /// splash but comes in at its hand-off (ContentView: `withAnimation` on `showSplash`), so the
+    /// whole screen is inserted inside that animation. `-uiSplash YES` runs the real splash.
+    func testTheSuitsAppearInPlaceAtTheSplashHandOff() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiFixture", "main-room-empty", "-uiSplash", "YES",
+                               "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", "1180x820"]
+        app.launch()
+        XCTAssertTrue(Fixture.mainWindow(app).waitForExistence(timeout: 15), "the window")
+        watchTheSuits(app, "the splash hand-off")
+    }
+
+    /// Window screenshots as fast as they come until 1.5 s after the room's title is in the tree,
+    /// then in each the box of the diamond's periwinkle (card.blueOnDark 0x8ea2ff) in the list's
+    /// area. Every shot that shows the diamond at about its size or smaller shows it where it
+    /// ends: never smaller, never nearer the window's top-left corner. A box twice the diamond's
+    /// size or more is another screen's ink (the sign-in's, the splash's), not the suit.
+    private func watchTheSuits(_ app: XCUIApplication, _ path: String) {
+        let title = element(app, "mainRoom.emptyTitle")
         let window = Fixture.mainWindow(app)
         var shots: [(t: TimeInterval, shot: XCUIScreenshot)] = []
         let t0 = Date()
         var seenAt: Date?
-        while Date().timeIntervalSince(t0) < 12 {
+        while Date().timeIntervalSince(t0) < 15 {
             shots.append((Date().timeIntervalSince(t0), window.screenshot()))
             if seenAt == nil, title.exists { seenAt = Date() }
             if let s = seenAt, Date().timeIntervalSince(s) > 1.5 { break }
@@ -136,7 +154,6 @@ final class MacEmptyRoomUITests: XCTestCase {
         for (t, shot) in shots {
             boxes.append((t, Self.diamondInk(shot, windowWidth: frame.width, top: toolbarBottom, right: listRight)))
         }
-        let drawn = boxes.compactMap { b in b.box.map { (b.t, $0) } }
         let text = boxes.map { b in
             String(format: "%.2fs ", b.t) + (b.box.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "-")
         }.joined(separator: "; ")
@@ -144,10 +161,13 @@ final class MacEmptyRoomUITests: XCTestCase {
         a.name = "diamond-boxes"
         a.lifetime = .keepAlways
         add(a)
-        print("[empty-room] the diamond through the screen change (window points): \(text)")
-        guard let last = drawn.last?.1 else { return XCTFail("the diamond was never drawn: \(text)") }
+        print("[empty-room] the diamond through \(path) (window points): \(text)")
+        guard let last = boxes.last?.box else { return XCTFail("the diamond is not drawn at the end: \(text)") }
         XCTAssertGreaterThan(last.width, 20, "the diamond is the empty room's large suit (\(last))")
-        for (t, box) in drawn {
+        var suitShots = 0
+        for (t, box) in boxes {
+            guard let box, box.width < last.width * 2, box.height < last.height * 2 else { continue }
+            suitShots += 1
             let off = abs(box.minX - last.minX) > 3 || abs(box.minY - last.minY) > 3 || abs(box.width - last.width) > 3
             if off, let shot = shots.first(where: { $0.t == t })?.shot {
                 let keep = XCTAttachment(screenshot: shot)
@@ -155,9 +175,10 @@ final class MacEmptyRoomUITests: XCTestCase {
                 keep.lifetime = .keepAlways
                 add(keep)
             }
-            XCTAssertFalse(off, String(format: "at %.2f s the diamond was drawn at ", t) + "\(box), it ends at \(last)")
+            XCTAssertFalse(off, String(format: "\(path): at %.2f s the diamond was drawn at ", t) + "\(box), it ends at \(last)")
         }
-        assertCentred(app, "after the screen change")
+        print("[empty-room] \(path): \(suitShots) shots show the suit")
+        assertCentred(app, "after \(path)")
         app.terminate()
     }
 
