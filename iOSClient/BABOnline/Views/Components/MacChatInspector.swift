@@ -49,7 +49,7 @@ enum MacChatInspectorPlace: CaseIterable {
     /// The toggle's words (the main room's too): what a click does.
     static func label(open: Bool) -> String { open ? "Hide Chat" : "Show Chat" }
 
-    /// The toggle's tooltip, with the menu's key (View > Show / Hide Inspector, Opt-Cmd-I), and the
+    /// The toggle's tooltip, with the menu's key (View > Show Chat / Hide Chat, Opt-Cmd-I), and the
     /// hidden chat's unread lines ("Show the lobby chat: 3 unread (⌥⌘I)"; none while open).
     func help(open: Bool, unread: Int = 0) -> String {
         let room = switch self {
@@ -122,8 +122,9 @@ struct MacChatUnread: Equatable {
 
 extension View {
     /// The Mac: `chat` in the window's inspector (260 / 300 / 380 pt, as the main room's), its
-    /// toolbar toggle (only while `place`'s screen is the app's), and View > Show / Hide Inspector
-    /// (Opt-Cmd-I, BABCommands owns the key). iOS: nothing (`chat` is never built).
+    /// toolbar toggle (only while `place`'s screen is the app's), and View > Show Chat / Hide Chat
+    /// (Opt-Cmd-I, BABCommands owns the key; the toggle's own words). Opening it either way puts the
+    /// cursor in the chat's field (`macChatField`, MacChatFocus). iOS: nothing (`chat` is never built).
     ///
     /// While the chat is hidden the toggle carries a badge with its unread lines (`MacChatUnread`:
     /// `messages` from people other than `me` since the chat was last seen; "9+" past nine) and
@@ -164,6 +165,12 @@ private struct MacChatInspectorModifier<Chat: View>: ViewModifier {
         _closed = AppStorage(wrappedValue: false, place.defaultsKey)
     }
 
+    /// The toolbar's and the menu's toggle: opening asks for the field's cursor (MacChatFocus).
+    private func toggle() {
+        closed.toggle()
+        MacChatFocus.shared.toggled(open: !closed)
+    }
+
     /// The hidden chat's unread lines; 0 while it shows.
     private var unreadCount: Int { closed ? unread.count(messages, me: me) : 0 }
 
@@ -175,9 +182,7 @@ private struct MacChatInspectorModifier<Chat: View>: ViewModifier {
             .toolbar {
                 if place.showsToggle(on: appState.screen) {
                     ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            closed.toggle()
-                        } label: {
+                        Button(action: toggle) {
                             Label(MacChatInspectorPlace.label(open: !closed), systemImage: "sidebar.trailing")
                         }
                         .badge(MacChatUnread.badge(unreadCount))
@@ -187,7 +192,7 @@ private struct MacChatInspectorModifier<Chat: View>: ViewModifier {
                     }
                 }
             }
-            .macCommands(inspector: InspectorCommand(isOpen: !closed, toggle: { closed.toggle() }))
+            .macCommands(inspector: InspectorCommand(isOpen: !closed, toggle: toggle))
             // seen: the chat on arriving (its history never badges), in another room, on opening
             // or closing it (it was on screen until then), and each line while it is open
             .onAppear { unread.markSeen(messages) }

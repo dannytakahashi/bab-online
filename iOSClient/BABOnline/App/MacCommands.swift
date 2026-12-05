@@ -15,7 +15,15 @@ struct AppCommandState {
     var startNewGame: @MainActor (NewGameChoice) -> Void = { _ in }
 }
 
-/// The game lobby's or the tournament lobby's Ready, Add Bot and voice panel.
+/// A screen's own button as a menu item (Mac): its words, whether it is enabled now, and its
+/// action (through the screen's own confirmation, if it has one).
+struct ScreenCommand {
+    var title: String
+    var enabled: Bool
+    var perform: @MainActor () -> Void
+}
+
+/// The game lobby's or the tournament lobby's Ready, Add Bot and voice panel, and its Leave.
 struct LobbyCommands {
     /// "Ready" / "Unready" (the button's own words).
     var readyTitle: String
@@ -30,18 +38,23 @@ struct LobbyCommands {
     var addBot: @MainActor () -> Void
     /// Opens the voice panel (nil where the screen has none).
     var voicePanel: (@MainActor () -> Void)?
+    /// The lobby's way out, Game > Exit Game…'s place (Cmd-Delete): the game lobby's Leave
+    /// ("Leave Lobby", no question, as its button), the tournament lobby's Leave or Stop Watching
+    /// ("Leave Tournament…" / "Stop Watching…", through its alert). nil: none.
+    var leave: ScreenCommand? = nil
+    /// The tournament host's End Tournament (Game > End Tournament…, through its alert). nil: not
+    /// the host, or no End now (the cut, the results).
+    var end: ScreenCommand? = nil
 }
 
 /// The table's Game, Voice and View items.
 struct TableCommands {
-    /// At the table or its draw (`inGame`): Leave and the log are offered.
+    /// At the table or its draw (`inGame`): Exit is offered.
     var inGame: Bool
-    /// The draw covers the table (Exit and the log button are disabled under it).
+    /// The draw covers the table (Exit is disabled under it).
     var drawing: Bool
-    /// The results are up over the table pane with the window's chrome kept (the Mac,
-    /// GameEndPlacement): the log is still offered, and Leave is the results' way out.
-    var resultsKeepChrome = false
-    /// Under those results, Game > Leave Game\u{2026} runs `leave` as the results' primary action
+    /// Under the Mac's results (GameEndPlacement: over the table pane, the window's chrome kept),
+    /// Game > Exit Game\u{2026} runs `leave` as the results' primary action
     /// under its name ("Return to Lobby" / "Return to Tournament": GameEndPlacement.returnTitle); nil
     /// at the table.
     var resultsReturnTitle: String? = nil
@@ -55,15 +68,11 @@ struct TableCommands {
     var tutorialWaits: Bool
     /// `TutorialRules.needsConfirm`: turning it on asks first.
     var tutorialNeedsConfirm: Bool
-    /// The log (the Mac's game log inspector) shows.
-    var logOpen: Bool
     /// The table's zoom (TableLayout.zoom), for Smaller.
     var zoom: CGFloat?
     var ask: @MainActor () -> Void
     /// The switch, through the same confirmation as the toolbar's.
     var toggleTutorial: @MainActor () -> Void
-    /// The toolbar's log button (the inspector on the Mac).
-    var toggleLog: @MainActor () -> Void
     /// The Exit button's Leave (the "Exit game?" alert at a seat; under the Mac's results, the
     /// results' Return to Lobby / Return to Tournament).
     var leave: @MainActor () -> Void
@@ -72,28 +81,27 @@ struct TableCommands {
 
 extension TableCommands {
     /// The toolbar's own predicates, read from the table's store (GameContainerView: the Exit
-    /// button, the log button, the lightbulb and the tutorial's switch).
+    /// button, the lightbulb and the tutorial's switch).
     @MainActor
-    init(gameState g: GameState, inGame: Bool, logOpen: Bool, zoom: CGFloat?,
+    init(gameState g: GameState, inGame: Bool, zoom: CGFloat?,
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
-         toggleLog: @escaping @MainActor () -> Void, leave: @escaping @MainActor () -> Void,
-         voicePanel: (@MainActor () -> Void)?) {
+         leave: @escaping @MainActor () -> Void, voicePanel: (@MainActor () -> Void)?) {
         let resultsUp = GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)
         self.init(inGame: inGame, drawing: g.phase == .draw,
-                  resultsKeepChrome: GameEndPlacement.keepsTableChrome(inGame: false, resultsUp: resultsUp),
                   resultsReturnTitle: GameEndPlacement.exitReturns(resultsUp: resultsUp)
                       ? GameEndPlacement.returnTitle(inTournament: g.tournamentId != nil) : nil,
                   showsAssistAsk: g.showsAssistAsk,
                   showsAssistBarItem: g.showsAssistBarItem,
                   tutorialShowsOn: (g.tutorialOn || g.tutorialOnSent) && !g.tutorialOffSent,
                   tutorialWaits: g.tutorialOffSent || g.tutorialOnSent,
-                  tutorialNeedsConfirm: TutorialRules.needsConfirm(g.state), logOpen: logOpen, zoom: zoom,
-                  ask: ask, toggleTutorial: toggleTutorial, toggleLog: toggleLog, leave: leave, voicePanel: voicePanel)
+                  tutorialNeedsConfirm: TutorialRules.needsConfirm(g.state), zoom: zoom,
+                  ask: ask, toggleTutorial: toggleTutorial, leave: leave, voicePanel: voicePanel)
     }
 }
 
-/// A screen's inspector (the table's game log; the main room's chat and players, Mac PR4; the game
-/// lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`).
+/// A screen's inspector (the table's one chat and log stream; the main room's chat, Mac PR4; the
+/// game lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`): View > Show Chat /
+/// Hide Chat (Opt-Cmd-I), the toolbar toggle's own words on every screen.
 struct InspectorCommand {
     var isOpen: Bool
     /// The inspector can be shown or hidden now.
@@ -188,11 +196,14 @@ struct CommandsEnablement: Equatable {
     var tutorial = false
     var tutorialOn = false
     var tutorialTitle = "Tutorial"
-    var showGameLog = false
-    var gameLogTitle = "Show Game Log"
-    var leaveGame = false
-    /// "Leave Game\u{2026}" (its alert), or under the Mac's results the results' way out ("Return to Lobby").
-    var leaveTitle = "Leave Game\u{2026}"
+    /// Exit Game… at the table, Leave Lobby / Leave Tournament… / Stop Watching… in a lobby: one
+    /// item, the screen's own words (`leaveTitle`), Cmd-Delete.
+    var leave = false
+    var leaveTitle = CommandsEnablement.exitGameTitle
+    /// Where the leave item goes: the table's Exit or the lobby's Leave.
+    var leaveFrom = LeaveSource.none
+    /// The tournament host's End Tournament….
+    var endTournament = false
     // Voice
     var mute = false
     var muteTitle = "Mute Microphone"
@@ -201,12 +212,22 @@ struct CommandsEnablement: Equatable {
     var showStats = false
     var showGameHistory = false
     var inspector = false
-    var inspectorTitle = "Show Inspector"
+    var inspectorTitle = MacChatInspectorPlace.label(open: false)
     var actualSize = false
     var larger = false
     var smaller = false
     // Help
     var startTutorial = false
+
+    /// The leave item's source.
+    enum LeaveSource: Equatable { case none, table, lobby }
+
+    /// The table's Exit (its button "Exit", its alert "Exit game?" / "Exit Game").
+    static let exitGameTitle = "Exit Game\u{2026}"
+    /// The game lobby's Leave (its button "Leave", its tooltip "Leave this lobby"; it asks nothing).
+    static let leaveLobbyTitle = "Leave Lobby"
+    /// The tournament host's End Tournament (the button's words, and its alert).
+    static let endTournamentTitle = TournamentLobbyMenu.menuTitle(.end)
 
     static func of(_ i: Inputs) -> CommandsEnablement {
         var e = CommandsEnablement()
@@ -230,6 +251,13 @@ struct CommandsEnablement: Equatable {
             e.ready = lobby.canReady
             e.readyTitle = lobby.readyTitle
             e.addBot = lobby.offersAddBot && lobby.canAddBot
+            if let leave = lobby.leave {
+                e.leaveTitle = leave.title
+                // Cmd-Delete deletes text in the lobby's chat field: the item gives the key back there
+                e.leave = leave.enabled && !i.editingText
+                e.leaveFrom = .lobby
+            }
+            if let end = lobby.end { e.endTournament = end.enabled }
         }
         if let t = i.table, screen == .game {
             // the toolbar's lightbulb: enabled while showsAssistAsk, never under the draw
@@ -240,12 +268,11 @@ struct CommandsEnablement: Equatable {
             e.tutorialOn = t.showsAssistBarItem && t.tutorialShowsOn
             e.tutorialTitle = !e.tutorialOn && t.tutorialNeedsConfirm ? "Tutorial\u{2026}" : "Tutorial"
             e.startTutorial = e.tutorial && !e.tutorialOn
-            // the log button and Exit: at the table, never under the draw
-            e.showGameLog = (t.inGame || t.resultsKeepChrome) && !t.drawing
-            e.gameLogTitle = t.logOpen ? "Hide Game Log" : "Show Game Log"
-            // Cmd-Delete deletes text in a text field: the item gives the key back there
-            // under the Mac's results it is their Return to Lobby / Return to Tournament, by that name
-            e.leaveGame = (t.inGame || t.resultsReturnTitle != nil) && !t.drawing && !i.editingText
+            // Exit: at the table, never under the draw; under the Mac's results it is their Return
+            // to Lobby / Return to Tournament, by that name. Cmd-Delete deletes text in a text field
+            // (the chat's), so the item gives the key back there
+            e.leave = (t.inGame || t.resultsReturnTitle != nil) && !t.drawing && !i.editingText
+            e.leaveFrom = .table
             if let title = t.resultsReturnTitle { e.leaveTitle = title }
             e.voicePanel = i.voiceActive && t.voicePanel != nil
         } else if let lobby = i.lobby, lobbyScreen {
@@ -262,7 +289,7 @@ struct CommandsEnablement: Equatable {
         e.showGameHistory = signedInAnywhere
         if let inspector = i.inspector {
             e.inspector = inspector.enabled
-            e.inspectorTitle = inspector.isOpen ? "Hide Inspector" : "Show Inspector"
+            e.inspectorTitle = MacChatInspectorPlace.label(open: inspector.isOpen)
         }
         // the table size is a preference: it steps from the size the table shows now
         e.actualSize = i.zoomCeiling.canReset

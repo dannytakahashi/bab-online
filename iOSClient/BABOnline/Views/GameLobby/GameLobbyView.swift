@@ -220,12 +220,15 @@ private struct GameLobbyScreen: View {
                                 leave: leaveLobby, openVoicePanel: { showVoicePanel = true })
         }
         #endif
-        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel… (BABCommands)
+        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel…, Leave Lobby (Cmd-Delete;
+        // Leave never waits, as the button) (BABCommands)
         .macCommands(lobby: LobbyCommands(readyTitle: isReady ? "Unready" : "Ready",
                                           canReady: canSendLobbyActions && !watchesOnly,
                                           offersAddBot: lobbyState.canAddBot, canAddBot: canSendLobbyActions,
                                           ready: toggleReady, addBot: addRandomBot,
-                                          voicePanel: { showVoicePanel = true }))
+                                          voicePanel: { showVoicePanel = true },
+                                          leave: ScreenCommand(title: CommandsEnablement.leaveLobbyTitle, enabled: true,
+                                                               perform: leaveLobby)))
         .onAppear {
             startVoice()
             syncReady()

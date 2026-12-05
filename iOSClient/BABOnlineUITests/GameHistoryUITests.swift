@@ -159,10 +159,12 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 8), "the game's scorecard")
     }
 
+    /// Opens a game's hand. iOS: a tap on its scorecard row. macOS: a double click (the game page
+    /// is a native Table there: a click only selects the row, 2026-12-04).
     private func openHand(_ app: XCUIApplication, _ handNo: Int) {
         let row = any(app, "scorecard.row.\(handNo)")
         reveal(app, row)
-        row.tap()
+        if Fixture.isMac { row.doubleTap() } else { row.tap() }
         XCTAssertTrue(any(app, "history.hand.header").waitForExistence(timeout: 5), "the hand's page")
     }
 
@@ -221,13 +223,16 @@ final class GameHistoryUITests: XCTestCase {
         XCTAssertTrue(any(app, "history.game.header").shownText.contains("Lost 167 to 232"))
         let card = any(app, "scorecard")
         XCTAssertTrue((card.probeValue ?? "").contains("redeals=3:0,0,0,0"), card.probeValue ?? "-")
-        XCTAssertTrue((card.probeValue ?? "").hasPrefix("fits "), card.probeValue ?? "-")
+        // the Mac's game page is a native Table (2026-12-04): its probe is the table's, not the grid's
+        XCTAssertTrue((card.probeValue ?? "").hasPrefix(Fixture.isMac ? "table hands=13" : "fits "), card.probeValue ?? "-")
         let third = any(app, "scorecard.row.3"), fifth = any(app, "scorecard.row.5")
         XCTAssertTrue(third.shownText.hasSuffix("Redealt once first."), third.shownText)
         XCTAssertTrue(any(app, "scorecard.row.11").exists && any(app, "scorecard.row.13").exists)
         // no bot label on the iOS scorecard (owner), though a bot bid and played that hand for kim
         XCTAssertFalse(fifth.shownText.contains("bot"), fifth.shownText)
-        XCTAssertGreaterThanOrEqual(third.frame.height, 43.5, "a row is a touch target")
+        if !Fixture.isMac {
+            XCTAssertGreaterThanOrEqual(third.frame.height, 43.5, "a row is a touch target")
+        }
         checkNames(app, "game")
         shot("game")
 
@@ -279,6 +284,24 @@ final class GameHistoryUITests: XCTestCase {
         openHistory(app)
         openGame(app)
         openHand(app, 1)
+        if Fixture.isMac {
+            // the Mac: the window's title says which hand (no page title collapses there, so no
+            // place between the buttons; Previous / Next are the toolbar's, 2026-12-04)
+            let header = any(app, "history.hand.header")
+            XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 1 of 13", within: 3))
+            XCTAssertFalse(any(app, "history.previous").isEnabled, "the first hand")
+            for n in 2...8 {
+                any(app, "history.next").tap()
+                XCTAssertTrue(Fixture.hasAccountPage(app, "Hand \(n) of 13", within: 3), "hand \(n)")
+                XCTAssertTrue(wait(3) { header.isHittable }, "hand \(n) from its top")
+                XCTAssertTrue(any(app, "history.trick.1").isHittable, "hand \(n)'s first trick in sight")
+                if n == 2 || n == 7 { shot("hand-\(n)-mac") }
+            }
+            any(app, "history.previous").tap()
+            XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 7 of 13", within: 3), "back to hand 7")
+            app.terminate()
+            return
+        }
         let place = any(app, "history.place"), header = any(app, "history.hand.header")
         XCTAssertTrue(place.waitForExistence(timeout: 3) && place.isHittable, "the first hand's place")
         for n in 2...8 {
@@ -442,9 +465,9 @@ final class GameHistoryUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The Mac's list is a native Table (2026-12-04): a click selects a row and opens nothing,
-    /// Return opens the selected game, a double click opens a game, and the hand page's Command-Right
-    /// steps to the next hand.
+    /// The Mac's list and a game's hands are native Tables (2026-12-04): a click selects a row and
+    /// opens nothing, Return opens the selected game or hand, a double click opens a game, and the
+    /// hand page's Command-Right / Command-Left step to the next and previous hand.
     func testTheMacTableSelectsOnAClickAndOpensOnReturnOrADoubleClick() throws {
         try XCTSkipUnless(Fixture.isMac, "the Mac's table (iOS rows open on a tap)")
         let app = launch()
@@ -463,7 +486,14 @@ final class GameHistoryUITests: XCTestCase {
         back(app, to: "Game History")
         openGame(app, "fx-1")
         XCTAssertTrue(any(app, "history.game.header").shownText.contains("Lost 167 to 232"))
-        openHand(app, 3)
+        // the game's hands are a Table too: a click selects, Return opens the hand once
+        let third = any(app, "scorecard.row.3")
+        XCTAssertTrue(third.waitForExistence(timeout: 5))
+        third.tap()
+        XCTAssertFalse(any(app, "history.hand.header").waitForExistence(timeout: 2), "a click only selects a hand")
+        shot("mac-game-selected")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(any(app, "history.hand.header").waitForExistence(timeout: 5), "Return opens the selected hand")
         XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 3 of 13"))
         app.typeKey(.rightArrow, modifierFlags: .command)
         XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 4 of 13", within: 5), "Command-Right: the next hand")
@@ -538,6 +568,16 @@ final class GameHistoryUITests: XCTestCase {
         reveal(app, row)
         openGame(app, "fx-6")
         let card = any(app, "scorecard")
+        if Fixture.isMac {
+            // the Mac's game page is a native Table (2026-12-04): a column per player and per pair,
+            // named in full (a header too narrow ends in "…", and the window resizes)
+            XCTAssertTrue(wait { (card.probeValue ?? "").hasPrefix("table hands=13") }, card.probeValue ?? "-")
+            XCTAssertTrue(any(app, "history.game.header").shownText.contains("with Maximilian against Christopher and Bartholomew"),
+                          any(app, "history.game.header").shownText)
+            shot("game-longer-names")
+            app.terminate()
+            return
+        }
         XCTAssertTrue(wait { (card.probeValue ?? "").hasPrefix("fits ") }, card.probeValue ?? "-")
         if card.frame.width > 600 {
             // the iPad's page sheet (and a Mac sheet) has room for one line

@@ -10,12 +10,15 @@ import SwiftUI
 ///   (Opt-Cmd-N): the main room's spade menu. Close Window (Cmd-W) is the system's (the leave
 ///   flow at a seat, SeatedLeave).
 /// - Game: Join (Rejoin) / Spectate / View Players for the main room's selected row, Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), Tutorial (the switch,
-///   with its question), Show Game Log (Cmd-L), Leave Game… (Cmd-Delete; off while a text field
-///   has the keys, where Cmd-Delete deletes to the line's start; under the results it reads and
-///   runs their Return to Lobby / Return to Tournament).
+///   with its question), Exit Game… (Cmd-Delete; the screen's own words: Leave Lobby in the game
+///   lobby, Leave Tournament… / Stop Watching… in the tournament lobby, Return to Main Room on its
+///   results; under a table's results it reads and runs their Return to Lobby / Return to
+///   Tournament; off while a text field has the keys, where Cmd-Delete deletes to the line's start),
+///   End Tournament… (the host's).
 /// - Voice: Mute / Unmute Microphone (Shift-Cmd-M; bare M at the table), Voice Panel… (no
 ///   shortcut: Cmd-` cycles the windows; hold bare `` ` `` at the table).
-/// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show / Hide Inspector (Opt-Cmd-I), Actual Table Size /
+/// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show Chat / Hide Chat (Opt-Cmd-I: the
+///   toolbar toggle's words; the table's one chat and log stream too), Actual Table Size /
 ///   Larger / Smaller (Cmd-0 / Cmd-+ / Cmd-−: TableZoomCeiling); Enter Full Screen is the system's.
 /// - Help: BAB Online Help (the support page's FAQ), Rules, Start Tutorial.
 struct BABCommands: Commands {
@@ -83,13 +86,11 @@ struct BABCommands: Commands {
             Toggle(e.tutorialTitle, isOn: Binding(get: { e.tutorialOn }, set: { _ in table?.toggleTutorial() }))
                 .disabled(!e.tutorial)
             Divider()
-            Button(e.gameLogTitle) { table?.toggleLog() }
-                .keyboardShortcut("l", modifiers: .command)
-                .disabled(!e.showGameLog)
-            Divider()
-            Button(e.leaveTitle) { table?.leave() }
+            Button(e.leaveTitle) { leave(e.leaveFrom) }
                 .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(!e.leaveGame)
+                .disabled(!e.leave)
+            Button(CommandsEnablement.endTournamentTitle) { lobby?.end?.perform() }
+                .disabled(!e.endTournament)
         }
 
         CommandMenu("Voice") {
@@ -129,6 +130,19 @@ struct BABCommands: Commands {
             Divider()
             Button("Start Tutorial") { table?.toggleTutorial() }
                 .disabled(!e.startTutorial)
+        }
+    }
+}
+
+extension BABCommands {
+    /// Exit Game… / Leave Lobby / Leave Tournament… / Stop Watching… / Return to Main Room: the
+    /// screen's own way out.
+    @MainActor
+    private func leave(_ from: CommandsEnablement.LeaveSource) {
+        switch from {
+        case .table: table?.leave()
+        case .lobby: lobby?.leave?.perform()
+        case .none: break
         }
     }
 }

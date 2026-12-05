@@ -457,7 +457,7 @@ struct SoundVolumeRows: View {
 /// Sign Out and Delete Account in the Mac's Settings window (Cmd-, opens it on any screen): only
 /// from the main room, as the iOS Account sheet (which opens only there). In a lobby or at a
 /// seated table they would drop the player without the Leave flow and its question (the table's
-/// Exit, Game > Leave Game…, Cmd-W / Cmd-Q all ask first), so they are off with the reason.
+/// Exit, Game > Exit Game…, Cmd-W / Cmd-Q all ask first), so they are off with the reason.
 enum AccountActionsRule {
     static func blockedReason(inSettingsWindow: Bool, screen: AppState.Screen) -> String? {
         guard inSettingsWindow else { return nil }

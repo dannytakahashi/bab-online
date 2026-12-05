@@ -230,7 +230,8 @@ enum MacWindow {
     static let minSize = CGSize(width: 960, height: 640)
 
     /// The size a new window opens at. DEBUG: `-uiWindowSize <w>x<h>` (with
-    /// `-ApplePersistenceIgnoreState YES`, so no saved frame wins), never below `minSize`.
+    /// `-ApplePersistenceIgnoreState YES`, and MacProbes forgets AppKit's saved frame, so no
+    /// earlier launch's frame wins), never below `minSize`.
     static var defaultSize: CGSize {
         #if DEBUG
         if let size = UserDefaults.standard.string(forKey: "uiWindowSize").flatMap(parse) { return size }
