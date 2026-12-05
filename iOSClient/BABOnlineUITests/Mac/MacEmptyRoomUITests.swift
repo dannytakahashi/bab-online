@@ -1,5 +1,6 @@
 #if os(macOS)
 import XCTest
+import AppKit
 
 /// The Mac's empty main room (owner 2026-12-04, on the big empty window: "I think we could
 /// probably increase the size of the suits and message here a lot?"): a ContentUnavailableView
@@ -103,8 +104,11 @@ final class MacEmptyRoomUITests: XCTestCase {
     /// The room arriving through the screen change (owner 2026-12-05: "the suits ... seem to
     /// zoom into the center from the top left"): `-uiRoomAfter` shows the sign-in, then the room
     /// as a plain assignment under ContentView's 0.3 s screen animation, as a sign-in, a restore
-    /// or leaving a game does. From the first frame XCUITest reads, the suits and title are
-    /// where they end: never smaller, never nearer the window's top-left corner.
+    /// or leaving a game does. Accessibility frames are the final layout from the first read, so
+    /// the test reads the drawn pixels: window screenshots as fast as they come, and in each the
+    /// box of the diamond's periwinkle (card.blueOnDark 0x8ea2ff, which nothing else in the list
+    /// area or the sign-in uses) left of the chat. Every shot that shows the diamond shows it
+    /// where it ends: never smaller, never nearer the window's top-left corner.
     func testTheSuitsAppearInPlaceThroughTheScreenChange() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiFixture", "main-room-empty", "-uiRoomAfter", "3",
@@ -113,33 +117,84 @@ final class MacEmptyRoomUITests: XCTestCase {
         let title = element(app, "mainRoom.emptyTitle")
         XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 15), "the sign-in first")
         XCTAssertFalse(title.exists, "the room came before the test could watch it")
-        var samples: [(t: TimeInterval, frame: CGRect)] = []
+        let window = Fixture.mainWindow(app)
+        var shots: [(t: TimeInterval, shot: XCUIScreenshot)] = []
         let t0 = Date()
-        var firstSeen: Date?
+        var seenAt: Date?
         while Date().timeIntervalSince(t0) < 12 {
-            if title.exists {
-                let f = title.frame
-                if firstSeen == nil { firstSeen = Date() }
-                samples.append((Date().timeIntervalSince(t0), f))
-                if let s = firstSeen, Date().timeIntervalSince(s) > 1.5 { break }
-            }
+            shots.append((Date().timeIntervalSince(t0), window.screenshot()))
+            if seenAt == nil, title.exists { seenAt = Date() }
+            if let s = seenAt, Date().timeIntervalSince(s) > 1.5 { break }
         }
-        XCTAssertNotNil(firstSeen, "the room never came")
-        guard let last = samples.last?.frame else { return }
-        let text = samples.map { String(format: "%.2fs %.0f,%.0f %.0fx%.0f", $0.t, $0.frame.minX, $0.frame.minY, $0.frame.width, $0.frame.height) }
-            .joined(separator: "; ")
+        XCTAssertNotNil(seenAt, "the room never came")
+        let frame = window.frame
+        let chat = app.textFields["mainRoomChatField"]
+        // the list's area in the window's points: under the toolbar, left of the chat
+        let toolbarBottom = window.toolbars.firstMatch.frame.maxY - frame.minY
+        let listRight = (chat.exists ? chat.frame.minX : frame.maxX) - frame.minX
+        var boxes: [(t: TimeInterval, box: CGRect?)] = []
+        for (t, shot) in shots {
+            boxes.append((t, Self.diamondInk(shot, windowWidth: frame.width, top: toolbarBottom, right: listRight)))
+        }
+        let drawn = boxes.compactMap { b in b.box.map { (b.t, $0) } }
+        let text = boxes.map { b in
+            String(format: "%.2fs ", b.t) + (b.box.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "-")
+        }.joined(separator: "; ")
         let a = XCTAttachment(string: text)
-        a.name = "suits-frames"
+        a.name = "diamond-boxes"
         a.lifetime = .keepAlways
         add(a)
-        print("[empty-room] suits through the screen change: \(text)")
-        for s in samples where !s.frame.isEmpty {
-            XCTAssertEqual(s.frame.minX, last.minX, accuracy: 1, "at \(s.t) s the suits were at \(s.frame), they end at \(last)")
-            XCTAssertEqual(s.frame.minY, last.minY, accuracy: 1, "at \(s.t) s the suits were at \(s.frame), they end at \(last)")
-            XCTAssertEqual(s.frame.width, last.width, accuracy: 1, "at \(s.t) s the suits were \(s.frame.size), they end \(last.size)")
+        print("[empty-room] the diamond through the screen change (window points): \(text)")
+        guard let last = drawn.last?.1 else { return XCTFail("the diamond was never drawn: \(text)") }
+        XCTAssertGreaterThan(last.width, 20, "the diamond is the empty room's large suit (\(last))")
+        for (t, box) in drawn {
+            let off = abs(box.minX - last.minX) > 3 || abs(box.minY - last.minY) > 3 || abs(box.width - last.width) > 3
+            if off, let shot = shots.first(where: { $0.t == t })?.shot {
+                let keep = XCTAttachment(screenshot: shot)
+                keep.name = String(format: "suits-moving-%.2fs", t)
+                keep.lifetime = .keepAlways
+                add(keep)
+            }
+            XCTAssertFalse(off, String(format: "at %.2f s the diamond was drawn at ", t) + "\(box), it ends at \(last)")
         }
         assertCentred(app, "after the screen change")
         app.terminate()
+    }
+
+    /// The box (window points, top-left origin) of the diamond's periwinkle in a window
+    /// screenshot, within the list's area (below `top`, left of `right`). Faded copies count (the
+    /// screen's crossfade): blue well above red and green at any opacity.
+    static func diamondInk(_ shot: XCUIScreenshot, windowWidth: CGFloat, top: CGFloat, right: CGFloat) -> CGRect? {
+        guard let cg = shot.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let w = cg.width, h = cg.height
+        let scale = CGFloat(w) / windowWidth
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = buf.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        let y0 = max(0, Int(top * scale)), x1 = min(w, Int(right * scale))
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        buf.withUnsafeBufferPointer { p in
+            for y in y0..<h {
+                let row = y * w * 4
+                for x in 0..<x1 {
+                    let i = row + x * 4
+                    let r = Int(p[i]), g = Int(p[i + 1]), b = Int(p[i + 2])
+                    // 0x8ea2ff: b/r 1.8, b/g 1.57; dimmed by the fade the ratios hold
+                    if b > 50 && b * 10 > r * 15 && b * 10 > g * 13 {
+                        minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                    }
+                }
+            }
+        }
+        guard maxX >= 0 else { return nil }
+        return CGRect(x: CGFloat(minX) / scale, y: CGFloat(minY) / scale,
+                      width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
     }
 
     /// The chat closed (`macMainRoomInspectorClosed`, the View > Hide Chat state): centred
