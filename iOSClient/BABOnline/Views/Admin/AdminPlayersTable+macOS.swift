@@ -89,7 +89,7 @@ struct AdminPlayersTable: View {
         .accessibilityIdentifier("admin.players.list")
         .overlay { emptyState }
         .inspector(isPresented: $showsProfile) {
-            MacProfileInspector(subject: AdminPlayerMenu.inspected(player(selection.map { [$0] } ?? [])))
+            MacProfileInspector(subject: AdminPlayerMenu.inspected(player(selection.map { [$0] } ?? [])), entry: .adminPlayers)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let roster = admin.roster, let cap = AdminCopy.capNote(roster) {
@@ -223,6 +223,7 @@ struct AdminPlayersTable: View {
         switch action {
         case .viewProfile:
             selection = p.id
+            MacProfileInspectorRules.announceOpening(p.username, wasOpen: showsProfile)
             showsProfile = true
         case .show(let kept): admin.showPlayer(kept)
         case .deleteName, .deleteAccount:

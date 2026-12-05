@@ -42,12 +42,134 @@ final class MacPlayerProfileFormTests: XCTestCase {
             XCTAssertFalse(view.contains(".profilePopover("), "\(path): the inspector, no popover")
         }
         let profile = try source("BABOnline/Views/Profile/PlayerProfileView.swift")
-        XCTAssertTrue(profile.contains("PlayerProfileView(username: t.username, presentation: .popover)"), "the seat's and the pill's popover")
+        XCTAssertTrue(profile.contains("PlayerProfileView(username: t.username, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker)"),
+                      "the seat's and the pill's popover, by their entry")
         XCTAssertTrue(profile.contains("presentation: MacProfileEntry.chatLine.presentation"), "the host's sheet")
         XCTAssertTrue(try source("BABOnline/Views/MainRoom/LobbyPlayersPopover+macOS.swift")
             .contains("presentation: MacProfileEntry.lobbyPlayers.presentation"))
+        XCTAssertTrue(try source("BABOnline/Views/Game/SeatProfilePopover+macOS.swift").contains("entry: spot.entry"), "a seat")
+        XCTAssertTrue(try source("BABOnline/Views/Game/GameContainerView.swift").contains("entry: .watchingPill"), "the watching pill")
+        XCTAssertEqual(SeatProfileSpot.watchingPill.entry, .watchingPill)
+        XCTAssertEqual(SeatProfileSpot.seat(.left).entry, .seat)
+        XCTAssertEqual(SeatProfileSpot.pane.entry, .seat)
         let form = try source("BABOnline/Views/Profile/PlayerProfileForm+macOS.swift")
-        XCTAssertTrue(form.contains("PlayerProfileView(username: name, presentation: .inspector)"))
+        XCTAssertTrue(form.contains("PlayerProfileView(username: name, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker)"))
+        // the iOS sheets the Mac never shows open no Mac popover of their own any more
+        for path in ["BABOnline/Views/MainRoom/PlayersSheet.swift", "BABOnline/Views/MainRoom/LeaderboardView.swift"] {
+            XCTAssertFalse(try source(path).contains(".profilePopover("), path)
+        }
+    }
+
+    /// One scope picker per window: the Stats window's toolbar has it, so its inspector's
+    /// Statistics section names the scope instead; everywhere else the section has its own.
+    func testTheLeaderboardsInspectorLeavesTheScopeToTheToolbar() throws {
+        for entry in MacProfileEntry.allCases {
+            XCTAssertEqual(entry.showsScopePicker, entry != .leaderboard, "\(entry)")
+        }
+        XCTAssertEqual(AccountPaneStatistics.header(scope: .bots), "Statistics \u{00B7} Bot games")
+        let pane = try source("BABOnline/Views/Settings/AccountPane+macOS.swift")
+        XCTAssertTrue(pane.contains("if showsPicker {"))
+        XCTAssertTrue(pane.contains("\"profile.scopeHeader\""))
+    }
+
+    // MARK: Who shows a report / block answer
+
+    /// Only a sheet covers its window and is counted (an inspector sits beside its list, a
+    /// popover is its own small window), and an answer goes only where the action started: a
+    /// profile that asked shows it alone; with nobody asking, a covering sheet shows it as on iOS
+    /// and the surfaces wait while one is up; an inspector or a popover never shows another
+    /// surface's answer.
+    func testTheAnswerShowsWhereTheActionStarted() {
+        let inspector = UUID(), popover = UUID(), sheet = UUID(), other = UUID()
+        // nobody asked (a chat line's Block, the table's seat menu)
+        XCTAssertFalse(ProfileSheets.profileShowsFeedback(viewer: inspector, modal: false, owner: nil), "not in an inspector")
+        XCTAssertFalse(ProfileSheets.profileShowsFeedback(viewer: popover, modal: false, owner: nil), "not in a popover")
+        XCTAssertTrue(ProfileSheets.profileShowsFeedback(viewer: sheet, modal: true, owner: nil), "a covering sheet, as on iOS")
+        XCTAssertTrue(ProfileSheets.surfaceShowsFeedback(isUp: false, owner: nil), "the surface itself")
+        XCTAssertFalse(ProfileSheets.surfaceShowsFeedback(isUp: true, owner: nil), "a covering profile is up: it waits")
+        // the inspector asked
+        XCTAssertTrue(ProfileSheets.profileShowsFeedback(viewer: inspector, modal: false, owner: inspector))
+        XCTAssertFalse(ProfileSheets.profileShowsFeedback(viewer: sheet, modal: true, owner: inspector), "one answer, one alert")
+        XCTAssertTrue(ProfileSheets.profileShowsFeedback(viewer: popover, modal: false, owner: popover), "a popover's own action")
+        XCTAssertFalse(ProfileSheets.profileShowsFeedback(viewer: other, modal: false, owner: inspector), "a second inspector: no")
+        XCTAssertFalse(ProfileSheets.surfaceShowsFeedback(isUp: false, owner: inspector), "another window's chat: no")
+
+        let sheets = ProfileSheets()
+        sheets.opened(sheet)
+        sheets.claimFeedback(inspector)
+        XCTAssertEqual(sheets.feedbackOwner, inspector)
+        sheets.screenChanged()
+        XCTAssertEqual(sheets.feedbackOwner, inspector, "an inspector's window did not change with the screen")
+        XCTAssertFalse(sheets.isUp)
+        sheets.releaseFeedback(other)
+        XCTAssertEqual(sheets.feedbackOwner, inspector, "only the owner releases")
+        sheets.releaseFeedback(inspector)
+        XCTAssertNil(sheets.feedbackOwner)
+        sheets.opened(sheet)
+        sheets.claimFeedback(sheet)
+        sheets.screenChanged()
+        XCTAssertNil(sheets.feedbackOwner, "a covering sheet of the old screen asks for nothing any more")
+        sheets.opened(sheet)
+        sheets.claimFeedback(sheet)
+        sheets.closed(sheet)
+        XCTAssertNil(sheets.feedbackOwner, "a profile that closed asks for nothing")
+        // every emit is its own action: an old claim whose answer never came stops holding the next
+        sheets.claimFeedback(inspector)
+        sheets.actionSent()
+        XCTAssertNil(sheets.feedbackOwner, "a chat line's report after it is the chat's")
+        XCTAssertTrue(ProfileSheets.surfaceShowsFeedback(isUp: sheets.isUp, owner: sheets.feedbackOwner))
+    }
+
+    /// SafetyEmitter clears the claim on every emit (Mac only), and a profile claims right after
+    /// its own emit.
+    func testEveryEmitClearsTheClaimAndTheProfileClaimsAfterIt() throws {
+        let sheets = ProfileSheets.shared
+        let id = UUID()
+        sheets.claimFeedback(id)
+        SafetyEmitter.blockUser(username: "nobody-\(id.uuidString.prefix(4))")
+        XCTAssertNil(sheets.feedbackOwner, "a block from anywhere ends the old claim")
+        sheets.claimFeedback(id)
+        SafetyEmitter.reportUser(username: "nobody", reason: "test")
+        XCTAssertNil(sheets.feedbackOwner)
+        sheets.claimFeedback(id)
+        SafetyEmitter.unblockUser(username: "nobody")
+        XCTAssertNil(sheets.feedbackOwner)
+        let emitter = try source("BABOnline/Networking/Emitters/SafetyEmitter.swift")
+        XCTAssertTrue(emitter.contains("ProfileSheets.shared.actionSent()"))
+    }
+
+    /// The views apply it: the inspector is not counted, each profile claims its own answer.
+    func testTheProfileClaimsItsAnswerAndAnInspectorIsNotCounted() throws {
+        let profile = try source("BABOnline/Views/Profile/PlayerProfileView.swift")
+        for piece in ["if coversSurface { ProfileSheets.shared.opened(sheetId) }", "presentation == .sheet",
+                      "ProfileSheets.profileShowsFeedback(viewer: sheetId, modal: coversSurface,", "onReportSent: claimFeedback",
+                      "SafetyEmitter.blockUser(username: name)\n                    claimFeedback()",
+                      "SafetyEmitter.unblockUser(username: name)\n                                     claimFeedback()",
+                      "ProfileSheets.shared.releaseFeedback(sheetId)", ".onChange(of: leaderboardState.scope) { _, s in"] {
+            XCTAssertTrue(profile.contains(piece), piece)
+        }
+        let menus = try source("BABOnline/Views/Components/SafetyMenus.swift")
+        XCTAssertTrue(menus.contains("ProfileSheets.surfaceShowsFeedback(isUp: profileSheets.isUp, owner: profileSheets.feedbackOwner)"))
+        XCTAssertTrue(menus.contains("onReportSent?()"))
+    }
+
+    // MARK: The windows' menu command and VoiceOver
+
+    func testEachInspectorAnswersViewShowInspectorAndSaysWhatOpened() throws {
+        for path in ["BABOnline/Views/MainRoom/PlayersWindow+macOS.swift", "BABOnline/Views/Stats/StatsWindow+macOS.swift",
+                     "BABOnline/Views/Admin/AdminWindow+macOS.swift"] {
+            XCTAssertTrue(try source(path).contains(".macCommands(inspector: InspectorCommand(isOpen: showsProfile"), path)
+        }
+        for path in ["BABOnline/Views/MainRoom/PlayersWindow+macOS.swift", "BABOnline/Views/Stats/LeaderboardTable+macOS.swift",
+                     "BABOnline/Views/Admin/AdminPlayersTable+macOS.swift"] {
+            XCTAssertTrue(try source(path).contains("MacProfileInspectorRules.announceOpening("), path)
+        }
+        XCTAssertEqual(MacProfileInspectorRules.openingAnnouncement("kim"), "kim's profile")
+        // the Players window's toggle is the toolbar's last item, after the search field
+        let players = try source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")
+        let search = try XCTUnwrap(players.range(of: "DefaultToolbarItem(kind: .search, placement: .primaryAction)"))
+        let toggle = try XCTUnwrap(players.range(of: "MacProfileInspectorToggle(isPresented: $showsProfile)"))
+        XCTAssertLessThan(search.lowerBound, toggle.lowerBound)
     }
 
     // MARK: Following the selection
@@ -116,8 +238,10 @@ final class MacPlayerProfileFormTests: XCTestCase {
     /// requests, the stale guard and the alerts stay there. iOS's page is untouched.
     func testThePageKeepsPlayerProfileViewsRules() throws {
         let profile = try source("BABOnline/Views/Profile/PlayerProfileView.swift")
-        for kept in ["profileState.viewed.flatMap { $0.requested == username ? $0 : nil }", "profileState.view(username, scope: leaderboardState.scope)",
-                     "profileState.closeViewed(username)", "profileState.requestViewed(scope: s)", "SafetyAlertsModifier(reportTarget: $reportTarget",
+        for kept in ["profileState.viewed(by: sheetId).flatMap { $0.requested == username ? $0 : nil }",
+                     "profileState.view(username, scope: leaderboardState.scope, viewer: sheetId)",
+                     "profileState.closeViewed(username, viewer: sheetId)", "profileState.requestViewed(scope: s, viewer: sheetId)",
+                     "SafetyAlertsModifier(reportTarget: $reportTarget",
                      ".alert(\"Block \\(name)?\"", "MacPlayerProfileForm(username: username", "ProfileSafetyRule.offersSafety("] {
             XCTAssertTrue(profile.contains(kept), kept)
         }

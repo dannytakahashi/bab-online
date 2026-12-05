@@ -94,6 +94,9 @@ struct StatsWindowView: View {
         }
         // the Leaderboard's View Profile opens its inspector; this hosts anything else that asks
         .playerProfileHost()
+        // View > Show / Hide Inspector (Option-Command-I) while this window is key, on the leaderboard
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile && tab == .leaderboard, enabled: tab == .leaderboard,
+                                                 toggle: { showsProfile.toggle() }))
         .onAppear { if !MacAuxWindowRules.statsStaysOpen(screen: appState.screen) { dismissWindow(id: MacWindowID.stats) } }
         .onChange(of: appState.screen) { _, screen in
             if !MacAuxWindowRules.statsStaysOpen(screen: screen) { dismissWindow(id: MacWindowID.stats) }

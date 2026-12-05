@@ -44,6 +44,11 @@ enum MacProfileEntry: CaseIterable {
         case .chatLine: return .sheet
         }
     }
+
+    /// Whether the Statistics section has its own scope picker: not in the Stats window, whose
+    /// toolbar has the same picker for the same setting a few points away (the HIG: one control
+    /// per setting in a window); the section's header names the scope there instead.
+    var showsScopePicker: Bool { self != .leaderboard }
 }
 
 /// A back button over a popover's leading corner (the lobby card's "‹ Players").
@@ -93,6 +98,18 @@ enum MacProfileInspectorRules {
         isPresented ? "Hide the profile" : "Show the selected player's profile"
     }
 
+    /// VoiceOver's word when a double click, Return or View Profile opens the inspector (the
+    /// keyboard focus stays on the list, so arrowing still moves the selection): "kim's profile".
+    static func openingAnnouncement(_ name: String) -> String { "\(name)'s profile" }
+
+    /// Says `openingAnnouncement` when the inspector was closed (an open one only follows the
+    /// selection, which VoiceOver already reads).
+    @MainActor
+    static func announceOpening(_ name: String, wasOpen: Bool) {
+        guard !wasOpen else { return }
+        AccessibilityNotification.Announcement(openingAnnouncement(name)).post()
+    }
+
     /// Whether the inspector moves to `subject` at once (nothing shown yet: it just opened) or
     /// after `followDelay` (the selection changed under an open inspector); nil: nothing to do.
     static func follow(shown: MacProfileSubject?, subject: MacProfileSubject) -> Duration? {
@@ -115,6 +132,7 @@ struct MacProfilePopoverBar: View {
                 }
                 .buttonStyle(.borderless)
                 .keyboardShortcut("[", modifiers: .command)
+                .focusEffectDisabled()
                 .accessibilityLabel(back.title)
                 .accessibilityHint(back.hint)
                 .accessibilityIdentifier(back.identifier)
@@ -129,6 +147,9 @@ struct MacProfilePopoverBar: View {
             }
             .buttonStyle(.borderless)
             .keyboardShortcut(.cancelAction)
+            // the popover makes its first control the key view as it opens: no ring drawn around
+            // the close button on every open (review, 2026-12-04); Escape and Tab still reach it
+            .focusEffectDisabled()
             .accessibilityLabel("Close")
             .accessibilityIdentifier("profile.close")
             .help("Close")
@@ -165,6 +186,7 @@ struct MacPlayerProfileForm: View {
     let load: ProfileStatsLoad
     let scope: Binding<StatsScope>
     let selectedScope: StatsScope
+    var showsScopePicker = true
     let notFound: Bool
     let offersSafety: Bool
     let blocked: Bool
@@ -184,7 +206,7 @@ struct MacPlayerProfileForm: View {
         } else {
             Form {
                 header
-                AccountPaneStatistics(load: load, scope: scope, selectedScope: selectedScope, retry: retry)
+                AccountPaneStatistics(load: load, scope: scope, selectedScope: selectedScope, showsPicker: showsScopePicker, retry: retry)
                 // their tournament history, between the statistics and the badges as on the web
                 if let history = viewed?.tournaments, !history.isEmpty {
                     AccountPaneTournaments(history: history, username: viewed?.username ?? username)
@@ -274,6 +296,8 @@ struct MacPlayerProfileForm: View {
 /// `followDelay` once something shows, so arrowing down a list asks for the player it stops on.
 struct MacProfileInspector: View {
     let subject: MacProfileSubject
+    /// The window it belongs to (`MacProfileEntry.playersWindow`, `.adminPlayers`, `.leaderboard`).
+    let entry: MacProfileEntry
     /// What shows: nil until the inspector's first frame, then `subject` once it settled.
     @State private var shown: MacProfileSubject?
 
@@ -313,7 +337,7 @@ struct MacProfileInspector: View {
         case .player(let name):
             // a new view per player: its onAppear asks for that profile, its onDisappear closes
             // the one before (`closeViewed` is guarded by the name, so the order never matters)
-            PlayerProfileView(username: name, presentation: .inspector)
+            PlayerProfileView(username: name, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker)
                 .id(name)
         }
     }

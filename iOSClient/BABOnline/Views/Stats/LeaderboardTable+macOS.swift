@@ -30,8 +30,7 @@ struct LeaderboardTable: View {
     var body: some View {
         content
             .inspector(isPresented: $showsProfile) {
-                MacProfileInspector(subject: LeaderboardRowMenu.inspected(
-                    LeaderboardRowMenu.row(selection.map { [$0] } ?? [], in: LeaderboardTableRows.rows(state.entries, sort: state.sort))))
+                MacProfileInspector(subject: LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard)
             }
             .onAppear { state.request() }
             .onChange(of: state.scope) { state.request() }
@@ -40,6 +39,9 @@ struct LeaderboardTable: View {
     /// A double click, Return or View Profile: that row selected, the inspector open on it.
     private func open(_ id: LeaderboardEntry.ID) {
         selection = id
+        if case .player(let name) = LeaderboardRowMenu.inspected(selection: id) {
+            MacProfileInspectorRules.announceOpening(name, wasOpen: showsProfile)
+        }
         showsProfile = true
     }
 

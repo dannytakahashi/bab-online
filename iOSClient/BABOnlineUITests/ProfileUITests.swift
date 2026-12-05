@@ -61,6 +61,13 @@ final class ProfileUITests: XCTestCase {
             XCTAssertFalse(panel.descendants(matching: .any)["profile.close"].exists, "no close button in an inspector", file: file, line: line)
         case .sheet:
             XCTAssertTrue(Fixture.hasSheet(app, name, within: 5), "\(name)'s profile is a sheet", file: file, line: line)
+            // the native Form, not the iOS page: a statistic is a row across the sheet, no tiles
+            let games = element(app, "profile.stat.gamesPlayed")
+            XCTAssertTrue(games.waitForExistence(timeout: 6), "\(name)'s statistics rows", file: file, line: line)
+            let sheet = app.sheets.firstMatch.frame
+            XCTAssertGreaterThan(games.frame.width, sheet.width * 0.6, "a Form row, not a tile: \(games.frame) in \(sheet)",
+                                 file: file, line: line)
+            XCTAssertFalse(element(app, "profile.stats").exists, "no iOS tile grid", file: file, line: line)
         }
     }
 

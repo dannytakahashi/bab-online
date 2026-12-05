@@ -148,6 +148,13 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertEqual(app.popovers.count, 1, "in the same popover, nothing stacked")
         XCTAssertTrue(app.popovers.containing(.any, identifier: "profile.close").firstMatch.exists, "with its close button")
         XCTAssertEqual(app.sheets.count, 0, "never a sheet")
+        // the native Form (2026-12-04): a statistic is a row across the popover, no iOS tiles
+        let profilePopover = app.popovers.containing(.any, identifier: "profile.name").firstMatch
+        let games = profilePopover.descendants(matching: .any)["profile.stat.gamesPlayed"].firstMatch
+        XCTAssertTrue(games.waitForExistence(timeout: 6), "kim's statistics rows")
+        XCTAssertGreaterThan(games.frame.width, profilePopover.frame.width * 0.6,
+                             "a Form row, not a tile: \(games.frame) in \(profilePopover.frame)")
+        XCTAssertFalse(any(app, "profile.stats").exists, "no iOS tile grid")
         let back = any(app, "lobbyPlayers.back")
         XCTAssertTrue(back.exists)
         keep("main-room-view-players-profile")

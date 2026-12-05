@@ -184,7 +184,7 @@ final class MacPlayersWindowTests: XCTestCase {
         let window = (try? source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")) ?? ""
         XCTAssertTrue(window.contains(".onChange(of: content) { _, now in"))
         XCTAssertTrue(window.contains("PlayersWindowRules.keptSelection(selection, in: now)"))
-        XCTAssertTrue(window.contains("MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content))"))
+        XCTAssertTrue(window.contains("MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)"))
     }
 
     // MARK: The window

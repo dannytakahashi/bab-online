@@ -25,6 +25,9 @@ struct PlayerProfileView: View {
     var presentation: MacProfilePresentation = .sheet
     /// A back button over the popover's leading corner (the lobby card's "‹ Players").
     var back: MacProfileBack?
+    /// The Statistics section's own scope picker (`MacProfileEntry.showsScopePicker`: not in the
+    /// Stats window, whose toolbar has the same picker).
+    var showsScopePicker = true
     #endif
 
     @EnvironmentObject var profileState: ProfileState
@@ -37,10 +40,32 @@ struct PlayerProfileView: View {
     @State private var reportTarget: String?
     @State private var confirmsBlock = false
     @State private var sheetId = UUID()
+    @ObservedObject private var profileSheets = ProfileSheets.shared
 
-    /// The open profile, once this sheet asked for it.
+    /// The open profile, once this view asked for it (its own slot: `sheetId`).
     private var viewed: ProfileState.Viewed? {
-        profileState.viewed.flatMap { $0.requested == username ? $0 : nil }
+        profileState.viewed(by: sheetId).flatMap { $0.requested == username ? $0 : nil }
+    }
+
+    /// Whether this profile covers its surface and is counted in ProfileSheets (the alerts under
+    /// it wait): every iOS sheet; on the Mac only a sheet (a chat line's), the one presentation
+    /// that covers its window (an inspector sits beside its window's list, a popover is its own
+    /// small window that a click elsewhere closes; review of the native profile, 2026-12-04).
+    private var coversSurface: Bool {
+        #if os(macOS)
+        presentation == .sheet
+        #else
+        true
+        #endif
+    }
+
+    /// This profile sent a report, a block or an unblock: its answer shows here (the Mac, where
+    /// several profiles and surfaces can be up at once; iOS has one). Called right after the
+    /// emit, which clears any earlier claim (SafetyEmitter: a surface's own action claims none).
+    private func claimFeedback() {
+        #if os(macOS)
+        profileSheets.claimFeedback(sheetId)
+        #endif
     }
 
     private var name: String { viewed?.displayName ?? username }
@@ -50,7 +75,7 @@ struct PlayerProfileView: View {
         Binding(get: { leaderboardState.scope }, set: { s in
             leaderboardState.select(s)
             recordsState.select(s)
-            profileState.requestViewed(scope: s)
+            profileState.requestViewed(scope: s, viewer: sheetId)
         })
     }
 
@@ -90,7 +115,7 @@ struct PlayerProfileView: View {
                                      identifier: "profile.notFound")
                 } else {
                     if offersSafety { safetyRow }
-                    ProfileStatsSection(load: load, scope: scope) { profileState.requestViewed(scope: leaderboardState.scope) }
+                    ProfileStatsSection(load: load, scope: scope) { profileState.requestViewed(scope: leaderboardState.scope, viewer: sheetId) }
                         .padding(Theme.Space.s4)
                         .background(Theme.surface)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
@@ -135,12 +160,17 @@ struct PlayerProfileView: View {
     /// The Mac's page: the grouped Form with this view's numbers and actions.
     private var macForm: some View {
         MacPlayerProfileForm(username: username, name: name, viewed: viewed, load: load, scope: scope,
-                             selectedScope: leaderboardState.scope, notFound: notFound,
+                             selectedScope: leaderboardState.scope, showsScopePicker: showsScopePicker, notFound: notFound,
                              offersSafety: offersSafety, blocked: safetyState.isBlocked(name),
-                             retry: { profileState.requestViewed(scope: leaderboardState.scope) },
+                             retry: { profileState.requestViewed(scope: leaderboardState.scope, viewer: sheetId) },
                              report: { reportTarget = name },
                              blockOrUnblock: {
-                                 if safetyState.isBlocked(name) { SafetyEmitter.unblockUser(username: name) } else { confirmsBlock = true }
+                                 if safetyState.isBlocked(name) {
+                                     SafetyEmitter.unblockUser(username: name)
+                                     claimFeedback()
+                                 } else {
+                                     confirmsBlock = true
+                                 }
                              })
     }
 
@@ -168,6 +198,9 @@ struct PlayerProfileView: View {
             macForm
         }
         .frame(width: MacProfilePopover.size.width, height: MacProfilePopover.size.height)
+        // the window's own opaque ground, as Settings > Account's Form has: the popover's glass
+        // let the felt and the cards show through the rows at the table (review, 2026-12-04)
+        .background(.windowBackground)
         .interactiveDismissDisabled(reportTarget != nil || confirmsBlock || safetyState.feedbackMessage != nil)
     }
     #endif
@@ -184,20 +217,40 @@ struct PlayerProfileView: View {
             #endif
             .accessibilityIdentifier("playerProfile")
             .onAppear {
-                ProfileSheets.shared.opened(sheetId)
-                profileState.view(username, scope: leaderboardState.scope)
+                if coversSurface { ProfileSheets.shared.opened(sheetId) }
+                profileState.view(username, scope: leaderboardState.scope, viewer: sheetId)
             }
             .onDisappear {
                 ProfileSheets.shared.closed(sheetId)
-                profileState.closeViewed(username)
+                ProfileSheets.shared.releaseFeedback(sheetId)
+                profileState.closeViewed(username, viewer: sheetId)
             }
+            #if os(macOS)
+            // the scope changed elsewhere while this stays up (an inspector beside the Stats
+            // window's toolbar picker or Settings > Account's): this profile asks for that scope
+            // too, as its own picker does (a request already waiting is not sent twice)
+            .onChange(of: leaderboardState.scope) { _, s in
+                if viewed?.loads[s] == nil { profileState.requestViewed(scope: s, viewer: sheetId) }
+            }
+            // the answer this profile asked for was seen: nothing waits for it any more
+            .onChange(of: safetyState.feedbackMessage) { _, message in
+                if message == nil { profileSheets.releaseFeedback(sheetId) }
+            }
+            #endif
             // the report prompt and the report / block feedback, presented from this sheet (the
             // surface under it cannot present while the sheet is up); on the Mac from the
-            // popover, as sheets on its window
-            .modifier(SafetyAlertsModifier(reportTarget: $reportTarget, reportContext: "player profile", insideProfile: true))
+            // popover or the inspector, as sheets on its window, and the answer only where the
+            // action started (ProfileSheets.feedbackOwner)
+            .modifier(SafetyAlertsModifier(reportTarget: $reportTarget, reportContext: "player profile", insideProfile: true,
+                                           feedbackHere: ProfileSheets.profileShowsFeedback(viewer: sheetId, modal: coversSurface,
+                                                                                            owner: profileSheets.feedbackOwner),
+                                           onReportSent: claimFeedback))
             .alert("Block \(name)?", isPresented: $confirmsBlock) {
                 Button("Cancel", role: .cancel) {}
-                Button("Block", role: .destructive) { SafetyEmitter.blockUser(username: name) }
+                Button("Block", role: .destructive) {
+                    SafetyEmitter.blockUser(username: name)
+                    claimFeedback()
+                }
             } message: {
                 Text(SeatSafety.blockMessage)
             }
@@ -293,15 +346,50 @@ extension EnvironmentValues {
 /// Each sheet is counted by its own id, and a change of screen (the game ends, a sign-out, a
 /// forced logout: the sheet's presenter goes away, perhaps without its onDisappear) forgets
 /// them all, so a sheet that never said it closed cannot hold the alerts back for good.
+///
+/// On the Mac only a sheet (a chat line's) covers its window and is counted; an inspector stays
+/// up beside its window's list and a popover is its own small window, so neither holds another
+/// surface's alerts back. The report / block answer of an action a profile started goes to that
+/// profile alone (`feedbackOwner`), never to another window's surface or a second profile; a
+/// surface's own action claims none (SafetyEmitter clears the claim on every emit). Review of the
+/// native profile, 2026-12-04. iOS never sets an owner, so it behaves as before.
 final class ProfileSheets: ObservableObject {
     static let shared = ProfileSheets()
     @Published private(set) var open: Set<UUID> = []
+    /// The profile whose Report / Block / Unblock waits for its answer, which only it shows.
+    @Published private(set) var feedbackOwner: UUID?
     var isUp: Bool { !open.isEmpty }
 
     func opened(_ id: UUID) { open.insert(id) }
-    func closed(_ id: UUID) { open.remove(id) }
-    /// The screen changed: no sheet of the old screen is up any more.
-    func screenChanged() { if !open.isEmpty { open = [] } }
+    func closed(_ id: UUID) {
+        open.remove(id)
+        if feedbackOwner == id { feedbackOwner = nil }
+    }
+    /// The screen changed: no sheet of the old screen is up any more (an inspector's claim stays:
+    /// its window did not change).
+    func screenChanged() {
+        if let owner = feedbackOwner, open.contains(owner) { feedbackOwner = nil }
+        if !open.isEmpty { open = [] }
+    }
+
+    /// `id`'s profile sent a report, a block or an unblock: its answer is shown there.
+    func claimFeedback(_ id: UUID) { feedbackOwner = id }
+    /// A report, block or unblock went out (SafetyEmitter): the answer it gets is that action's,
+    /// so an earlier claim (a profile whose answer never came) stops holding it; the profile
+    /// that sent this one claims it right after.
+    func actionSent() { if feedbackOwner != nil { feedbackOwner = nil } }
+    /// The answer was seen (its alert closed), or `id`'s profile went: nothing waits.
+    func releaseFeedback(_ id: UUID) { if feedbackOwner == id { feedbackOwner = nil } }
+
+    /// Whether a profile's own copy of the Safety alert shows an answer: the profile that asked
+    /// for it; with no profile asking, a profile that covers its surface (`modal`: every iOS
+    /// sheet, the Mac's chat-line sheet, under which the surface cannot present), as on iOS.
+    static func profileShowsFeedback(viewer: UUID, modal: Bool, owner: UUID?) -> Bool {
+        owner == viewer || (modal && owner == nil)
+    }
+
+    /// Whether a surface's copy (a chat, the table) shows it: no profile up over it, none asking.
+    static func surfaceShowsFeedback(isUp: Bool, owner: UUID?) -> Bool { !isUp && owner == nil }
 }
 
 /// A tap on a seat's avatar at the table (GameSKScene+SeatTap), for the table's profile host:
@@ -341,13 +429,13 @@ struct PlayerProfileHost: ViewModifier {
 #if os(macOS)
 extension View {
     /// Another player's profile in a popover from this view (Mac PR4b; the native Form since
-    /// 2026-12-04): a seat at the table and the watching pill (`MacProfileEntry.seat` /
+    /// 2026-12-04): a seat at the table and the watching pill (`entry`: `MacProfileEntry.seat` /
     /// `.watchingPill`), each with its own `item`. `arrowEdge` is the side of the anchor the
     /// popover opens on (`.trailing`: to its right; `.bottom`: below it).
-    func profilePopover(item: Binding<ProfileTarget?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
-                        arrowEdge: Edge) -> some View {
+    func profilePopover(item: Binding<ProfileTarget?>, entry: MacProfileEntry,
+                        attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge) -> some View {
         popover(item: item, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge) { t in
-            PlayerProfileView(username: t.username, presentation: .popover)
+            PlayerProfileView(username: t.username, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker)
         }
     }
 }

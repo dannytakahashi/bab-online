@@ -22,6 +22,10 @@ struct LeaderboardEntry: Identifiable, Equatable {
     /// The server's population-average row (profileHandlers getLeaderboard): shown, never ranked.
     let isPopulation: Bool
 
+    /// The population row's id (a player's row's id is their username, which can never start
+    /// with a NUL).
+    static let populationId = "\u{0}population"
+
     /// Whether a tap on this row's avatar opens the player's profile (owner 2026-11-27): any
     /// player's row, my own included (owner 2026-11-28: the profile others see of me, without
     /// Report or Block), and never the population row.
@@ -48,7 +52,7 @@ struct LeaderboardEntry: Identifiable, Equatable {
         func d(_ key: String) -> Double { StatsWire.number(dict[key]) ?? 0 }
         return LeaderboardEntry(
             // A player may be called "Population": keep the ids distinct
-            id: isPopulation ? "\u{0}population" : username,
+            id: isPopulation ? populationId : username,
             username: username,
             profilePic: pic,
             pictureKey: isPopulation ? nil : avatarPath ?? String(pic),

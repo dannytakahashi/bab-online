@@ -1799,7 +1799,7 @@ private struct GameScreen: View {
                         watchingPill(w)
                             #if os(macOS)
                             // the watched player's profile (Mac PR4b): above the pill
-                            .profilePopover(item: seatPopoverItem(onFelt: false), arrowEdge: SeatProfileSpot.watchingPill.arrowEdge)
+                            .profilePopover(item: seatPopoverItem(onFelt: false), entry: .watchingPill, arrowEdge: SeatProfileSpot.watchingPill.arrowEdge)
                             #endif
                     } else {
                         // the web's spectating indicator: team.a on the panel surface

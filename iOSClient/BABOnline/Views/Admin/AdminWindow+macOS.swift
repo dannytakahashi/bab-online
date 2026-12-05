@@ -140,6 +140,9 @@ struct AdminWindowView: View {
         // a change on its way is not closed away unseen (the sheet's interactiveDismissDisabled)
         .windowDismissBehavior(admin.changing > 0 ? .disabled : .automatic)
         .accessibilityIdentifier("admin.window")
+        // View > Show / Hide Inspector (Option-Command-I) while this window is key, under Players
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile && admin.tab == .players, enabled: admin.tab == .players,
+                                                 toggle: { showsProfile.toggle() }))
         .onAppear { if !MacAuxWindowRules.adminStaysOpen(isPresented: admin.isPresented) { dismissWindow(id: MacWindowID.admin) } }
         .onChange(of: admin.isPresented) { _, presented in
             guard !MacAuxWindowRules.adminStaysOpen(isPresented: presented) else { return }

@@ -351,18 +351,23 @@ struct AccountPaneStatistics: View {
     let scope: Binding<StatsScope>
     /// The scope shown (the bots note reads it).
     let selectedScope: StatsScope
+    /// The segmented picker; false where the window's toolbar has the same one (the Stats
+    /// window's profile inspector), and the header names the scope instead.
+    var showsPicker = true
     let retry: () -> Void
 
     var body: some View {
         Section {
-            Picker("Games", selection: scope) {
-                ForEach(StatsScope.allCases) { s in
-                    Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
+            if showsPicker {
+                Picker("Games", selection: scope) {
+                    ForEach(StatsScope.allCases) { s in
+                        Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("profile.scope")
+                .help("Which games count: against people, against bots, or all")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("profile.scope")
-            .help("Which games count: against people, against bots, or all")
 
             if let stats = load.stats {
                 if let failure = load.failure, !load.isLoading {
@@ -399,9 +404,18 @@ struct AccountPaneStatistics: View {
                 .accessibilityIdentifier("profile.loading")
             }
         } header: {
-            Text("Statistics")
+            if showsPicker {
+                Text("Statistics")
+            } else {
+                Text(AccountPaneStatistics.header(scope: selectedScope))
+                    .accessibilityIdentifier("profile.scopeHeader")
+            }
         }
     }
+
+    /// The header without the picker: the scope the toolbar's picker chose ("Statistics ·
+    /// Human games").
+    static func header(scope: StatsScope) -> String { "Statistics \u{00B7} \(scope.spokenTitle)" }
 }
 
 /// The refresh failed while the last numbers stay up.

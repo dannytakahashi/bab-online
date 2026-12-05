@@ -493,22 +493,14 @@ enum LeaderboardAvatarTarget {
 /// the avatar's column (LeaderboardAvatarTarget: the row's full height, or the name's line when
 /// the row stacks), at least 44 x 44 pt, above the row (whose own tap still expands it), with
 /// no visual change. VoiceOver keeps the row one element and gets the custom action "View
-/// profile" instead (the target itself is hidden from it). On the Mac (PR4b) both open the
-/// profile in a popover at the avatar (the row's own state; `open` still says whether there is a
-/// profile to open).
+/// profile" instead (the target itself is hidden from it). (The Mac never shows this sheet: its
+/// Stats window's leaderboard is a Table whose rows open the window's profile inspector.)
 private struct AvatarProfileTarget: ViewModifier {
     let username: String
     let open: (() -> Void)?
-    #if os(macOS)
-    @State private var popover: ProfileTarget?
-    #endif
 
     private func openProfile(_ open: () -> Void) {
-        #if os(macOS)
-        popover = ProfileTarget(username: username)
-        #else
         open()
-        #endif
     }
 
     func body(content: Content) -> some View {
@@ -527,10 +519,6 @@ private struct AvatarProfileTarget: ViewModifier {
                             }
                             .buttonStyle(.plain)
                             .frame(width: target.width, height: target.height)
-                            #if os(macOS)
-                            // at the target's own frame (before `.position`), so it points at the avatar
-                            .profilePopover(item: $popover, arrowEdge: .trailing)
-                            #endif
                             #if DEBUG
                             .background {
                                 LeaderboardAvatarProbe.Reporter(username: username, frame: target)

@@ -47,13 +47,19 @@ struct PlayersWindowView: View {
                 .autocorrectionDisabled()
                 .onSubmit(of: .search) { search.submit() }
                 .inspector(isPresented: $showsProfile) {
-                    MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content))
+                    MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)
                 }
                 .toolbar {
+                    // the search field first, so the inspector's toggle is the toolbar's last item
+                    // (the trailing edge, where Finder, Mail and Xcode keep theirs)
+                    DefaultToolbarItem(kind: .search, placement: .primaryAction)
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
                     ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
                 }
         }
         .accessibilityIdentifier("players.window")
+        // View > Show / Hide Inspector (Option-Command-I) while this window is key
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile, toggle: { showsProfile.toggle() }))
         // the online list's pictures: every listed card on open, a joiner's after the pause
         .onAppear {
             selection = nil
@@ -172,6 +178,7 @@ struct PlayersWindowView: View {
     /// inspector open on it.
     private func open(_ target: ProfileTarget) {
         selection = target.username
+        MacProfileInspectorRules.announceOpening(target.username, wasOpen: showsProfile)
         showsProfile = true
     }
 

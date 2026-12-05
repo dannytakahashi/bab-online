@@ -166,7 +166,7 @@ final class MacProfilePopoverTests: XCTestCase {
         @ObservedObject var box: Box
         var body: some View {
             Color.clear.frame(width: 200, height: 44)
-                .profilePopover(item: $box.target, arrowEdge: .trailing)
+                .profilePopover(item: $box.target, entry: .seat, arrowEdge: .trailing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }

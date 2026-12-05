@@ -109,12 +109,16 @@ enum LeaderboardRowMenu {
         return e.username
     }
 
-    /// The profile inspector's subject for the selected row: the player's profile, "No Profile"
-    /// for the population row, "No Selection" for none.
-    static func inspected(_ row: LeaderboardTableRow?) -> MacProfileSubject {
-        guard let row else { return .noSelection }
-        if let name = profile(for: row) { return .player(name) }
-        return .noProfile(populationNoProfile)
+    /// The profile inspector's subject for the selected row (its id: a player's row is their
+    /// username, `LeaderboardEntry.populationId` the population's): the player's profile, "No
+    /// Profile" for the population row, "No Selection" for none. Read from the selection alone,
+    /// never from the rows: a scope change empties the rows while the next scope loads, and the
+    /// selected player may not be on that scope's board at all, yet their profile still shows
+    /// (review, 2026-12-04: the rows' lookup closed the profile on every scope change).
+    static func inspected(selection id: LeaderboardEntry.ID?) -> MacProfileSubject {
+        guard let id, !id.isEmpty else { return .noSelection }
+        if id == LeaderboardEntry.populationId { return .noProfile(populationNoProfile) }
+        return .player(id)
     }
 
     static let populationNoProfile = "The population row is everyone's average, not a player."
@@ -167,8 +171,12 @@ enum LeaderboardTableMetrics {
         return columns.reduce(0, +) + CGFloat(columns.count) * columnSpacing + 2 * tableInset + scroller
     }
 
-    /// The Stats window's default size (MacAuxWindows).
-    static var defaultWindow: CGSize { CGSize(width: max(900, idealTableWidth.rounded(.up)), height: 680) }
+    /// The Stats window's default size (MacAuxWindows): every column at its ideal beside the
+    /// leaderboard's profile inspector at its ideal width (review of the native profile,
+    /// 2026-12-04: at the table's width alone the inspector pushed the last columns off).
+    static var defaultWindow: CGSize {
+        CGSize(width: max(900, idealTableWidth.rounded(.up)) + MacProfileLayout.inspectorIdeal, height: 680)
+    }
 }
 
 // MARK: - Records
