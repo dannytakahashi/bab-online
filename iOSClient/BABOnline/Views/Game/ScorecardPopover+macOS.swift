@@ -73,11 +73,14 @@ private struct AnchorWindowReader: NSViewRepresentable {
     }
 }
 
-/// The popover's content: the scorecard at the popover's width, Escape closing it.
+/// The popover's content: the scorecard at the popover's width, Escape closing it: the hidden
+/// cancel action while the popover is key, and `EscapeMonitor` while it is not (the chat field
+/// keeps the cursor when the score is clicked after Opt-Cmd-I, and its window took the Escape).
 struct ScorecardPopoverContent: View {
     @ObservedObject var gameState: GameState
     let maxHeight: CGFloat
     @Environment(\.dismiss) private var dismiss
+    @State private var escape = EscapeMonitor()
 
     var body: some View {
         ScorecardSheet()
@@ -94,6 +97,33 @@ struct ScorecardPopoverContent: View {
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true)
             }
+            .onAppear { escape.start { dismiss() } }
+            .onDisappear { escape.stop() }
+    }
+}
+
+/// Escape closes the popover whichever window is key: a local monitor of the app's key-downs
+/// while it is up (a bare Escape is consumed, any other key passes on).
+@MainActor
+final class EscapeMonitor {
+    private var monitor: Any?
+
+    func start(_ close: @escaping @MainActor () -> Void) {
+        stop()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard Self.isBareEscape(event) else { return event }
+            MainActor.assumeIsolated { close() }
+            return nil
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    nonisolated static func isBareEscape(_ event: NSEvent) -> Bool {
+        event.keyCode == 53 && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
     }
 }
 

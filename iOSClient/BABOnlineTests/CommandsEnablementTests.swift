@@ -308,10 +308,12 @@ final class CommandsEnablementTests: XCTestCase {
     }
 
     /// The main room's toolbar shows no title (it would only be the app's name beside New Game and
-    /// the trophy); the window keeps "BAB Online" for its menus. Every other screen shows its title.
-    func testOnlyTheMainRoomsToolbarHidesTheTitle() {
+    /// the trophy), nor the table's (its room is the score's; 2026-12-05); the window keeps the
+    /// title for its menus. The lobbies and the sign-in screens show theirs.
+    func testTheMainRoomAndTheTableHideTheToolbarsTitle() {
         XCTAssertFalse(MacWindowSubtitle.showsTitle(screen: .mainRoom))
-        for screen in [AppState.Screen.signIn, .register, .gameLobby, .tournamentLobby, .game] {
+        XCTAssertFalse(MacWindowSubtitle.showsTitle(screen: .game))
+        for screen in [AppState.Screen.signIn, .register, .gameLobby, .tournamentLobby] {
             XCTAssertTrue(MacWindowSubtitle.showsTitle(screen: screen), "\(screen)")
         }
     }
