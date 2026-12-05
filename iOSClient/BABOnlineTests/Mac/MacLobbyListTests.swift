@@ -442,7 +442,7 @@ final class MacLobbyListTests: XCTestCase {
         let heart = try XCTUnwrap(Self.box(in: image, scale: window.scale) { r, g, b in r > 0.85 && g < 0.62 && b < 0.6 && r - g > 0.3 },
                                   "the red heart is drawn")
         print("empty room heart: \(heart)")
-        XCTAssertGreaterThanOrEqual(heart.height, 40, "the suits big (48 pt boxes), not iOS's .title row (\(heart))")
+        XCTAssertGreaterThanOrEqual(heart.height, 46, "the suits big (56 pt boxes), not iOS's .title row (\(heart))")
         XCTAssertTrue((size.width * 0.35...size.width * 0.5).contains(heart.midX),
                       "the suits centred across the list, the heart second of four (\(heart))")
         XCTAssertGreaterThan(heart.minY, size.height * 0.25, "not stuck at the top (\(heart))")

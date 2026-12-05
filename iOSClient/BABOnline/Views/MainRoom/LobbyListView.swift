@@ -88,7 +88,7 @@ struct LobbyListView: View {
                 // larger than ContentUnavailableView's own title (about 15 pt bold, grey, on the
                 // Mac): the room's window is large, and the owner asked for the words "a lot" bigger
                 Text(MainRoomEmptyState.title)
-                    .font(.title.weight(.semibold))
+                    .font(.largeTitle.weight(.semibold))
                     .foregroundStyle(.primary)
             } icon: {
                 HStack(spacing: MainRoomEmptyState.suitSpacing) {
@@ -109,8 +109,9 @@ struct LobbyListView: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("mainRoom.emptyTitle")
         } description: {
+            // no font here: ContentUnavailableView sets its description's size itself (about
+            // 15 pt on the Mac) and a font on this Text is not read
             Text(MainRoomEmptyState.description)
-                .font(.title3)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         } actions: {
@@ -135,6 +136,7 @@ struct LobbyListView: View {
     private static let suits: [(Suit, String)] = [(.spades, "spade"), (.hearts, "heart"), (.diamonds, "diamond"), (.clubs, "club")]
     #endif
 
+    #if !os(macOS)
     /// No games yet: the four suits and the invitation (iOS; the Mac's is `macEmptyState`).
     private var emptyState: some View {
         VStack(spacing: Theme.Space.s3) {
@@ -158,6 +160,7 @@ struct LobbyListView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
     }
+    #endif
 
     #if os(macOS)
     /// A row of the Mac list: the same card content as iOS's.

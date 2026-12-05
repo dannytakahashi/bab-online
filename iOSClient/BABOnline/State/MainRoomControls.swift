@@ -139,9 +139,9 @@ enum MainRoomEmptyState {
     static let action = "New Game\u{2026}"
     /// What VoiceOver reads for the title and the line, as one element (the suits hidden).
     static var spoken: String { "\(title), \(description)" }
-    /// Each suit's box (points): above ContentUnavailableView's own image size (its symbols draw
-    /// about 32 pt tall), in step with the larger title.
-    static let suitSize: CGFloat = 48
-    static let suitSpacing: CGFloat = 16
+    /// Each suit's box (points): well above ContentUnavailableView's own image size (its symbols
+    /// draw about 32 pt tall), in step with the large title (the owner asked for "a lot" bigger).
+    static let suitSize: CGFloat = 56
+    static let suitSpacing: CGFloat = 18
 }
 #endif
