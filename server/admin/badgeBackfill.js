@@ -20,6 +20,17 @@
  *       every card of those hands the human's earns it, dated by that
  *       game. A hand missing from the history, or a record without one,
  *       counts nothing (it under-awards, never wrongly).
+ *   table-for-one   (owner 2026-12-05) the bot-game records (withBots,
+ *       since 2026-11-13) with exactly one human in teamNPlayers and three
+ *       bot personas in teamNBots (badges.soloRecordName, the live rule
+ *       badges.soloBotSeat on a record) are the player's solo games: the
+ *       plan raises users.badgeProgress.soloGames to that count where it is
+ *       lower ($max: never down, so running it twice, or after games the
+ *       live path already counted, counts nothing twice; a game ending
+ *       while it runs can at worst be missed by one), and a player with 100
+ *       of them earns the badge, dated by the 100th. A record still pending
+ *       for the player that carries its own count (statsDeltas.soloGames)
+ *       is left to the live path, which adds it when it applies.
  *
  * Nothing else can be backfilled: the other badges need what happened
  * inside a game, which no record holds. A seat counts by the stats'
@@ -36,13 +47,17 @@
 
 'use strict';
 
-const { LIMITS, isBadgeId, recordSeatCounts, carriedSeats } = require('../game/badges');
+const { LIMITS, isBadgeId, recordSeatCounts, carriedSeats, soloRecordName } = require('../game/badges');
 const { decodePlays } = require('../game/playHistory');
 const { DELETED_NAME } = require('./nameHold');
 
 const RECORD_PROJECTION = {
     _id: 0, gameId: 1, completedAt: 1, withBots: 1, team1Score: 1, team2Score: 1, team1Players: 1, team2Players: 1,
     'statsDeltas.bucket': 1, 'statsDeltas.bucketByPosition': 1, 'statsDeltas.names': 1, scorecard: 1, plays: 1
+};
+const SOLO_PROJECTION = {
+    _id: 0, gameId: 1, completedAt: 1, withBots: 1, team1Players: 1, team2Players: 1, team1Bots: 1, team2Bots: 1,
+    'statsDeltas.soloGames': 1, statsPending: 1
 };
 const TEAM_SEATS = Object.freeze({ 1: [1, 3], 2: [2, 4] });
 const isName = (v) => typeof v === 'string' && v.length > 0 && v !== DELETED_NAME;
@@ -91,10 +106,35 @@ function lifeRaftSeats(record) {
 }
 
 /**
+ * Each player's solo games in the records (Table for One), oldest first.
+ * A record still pending for the player that carries its own count is left
+ * to the live path (applyPendingStats adds it).
+ * @returns {Promise<{records: number, byName: Map<string, Array<{at: Date|null, gameId: string}>>}>}
+ */
+async function soloGames(gameRecords) {
+    const records = await gameRecords.find({ withBots: true }, { projection: SOLO_PROJECTION }).toArray();
+    records.sort((a, b) => timeOf(a) - timeOf(b));
+    const byName = new Map();
+    let solo = 0;
+    for (const record of records) {
+        const username = soloRecordName(record);
+        if (!isName(username)) continue;
+        solo++;
+        const pending = Array.isArray(record.statsPending) && record.statsPending.some((e) => e?.username === username);
+        if (pending && record.statsDeltas?.soloGames) continue;
+        if (!byName.has(username)) byName.set(username, []);
+        byName.get(username).push({ at: record.completedAt instanceof Date ? record.completedAt : null, gameId: record.gameId });
+    }
+    return { records: solo, byName };
+}
+
+/**
  * What the backfill would award. Reads only.
  * @param {{users: Collection, gameRecords: Collection}} db
  * @param {{now?: Date}} [opts]
- * @returns {Promise<{records: number, players: number, awards: Array<{username, id, at, gameId?}>, skipped: string[]}>}
+ * @returns {Promise<{records: number, soloRecords: number, players: number,
+ *   awards: Array<{username, id, at, gameId?}>, progress: Array<{username, soloGames, before}>, skipped: string[]}>}
+ *   progress: the players whose users.badgeProgress.soloGames goes up
  */
 async function plan(db, { now = new Date() } = {}) {
     // A whole bot game never counts (both filters are what recordSeatCounts
@@ -107,6 +147,7 @@ async function plan(db, { now = new Date() } = {}) {
 
     // username -> badge id -> {at, gameId}: the first game that earned it
     const earned = new Map();
+    const skipped = [];
     const note = (username, id, record) => {
         if (!earned.has(username)) earned.set(username, new Map());
         const mine = earned.get(username);
@@ -136,17 +177,33 @@ async function plan(db, { now = new Date() } = {}) {
         }
     }
 
+    // Table for One: each player's solo games, the 100th dates the badge
+    const solo = await soloGames(db.gameRecords);
+    for (const [username, games] of solo.byName) {
+        if (games.length >= LIMITS.soloGames) {
+            const hundredth = games[LIMITS.soloGames - 1];
+            note(username, 'table-for-one', { completedAt: hundredth.at || now, gameId: hundredth.gameId });
+        }
+    }
+
     const users = await db.users.find(
         { mergedInto: { $exists: false } },
-        { projection: { username: 1, badges: 1, 'stats.gamesPlayed': 1 } }
+        { projection: { username: 1, badges: 1, 'stats.gamesPlayed': 1, 'badgeProgress.soloGames': 1 } }
     ).toArray();
     const byName = new Map(users.filter((u) => isName(u.username)).map((u) => [u.username, u]));
     for (const u of byName.values()) {
         if ((u.stats?.gamesPlayed || 0) >= LIMITS.centuryGames) note(u.username, 'century', { completedAt: now });
     }
+    const progress = [];
+    for (const [username, games] of solo.byName) {
+        const user = byName.get(username);
+        const before = Number.isSafeInteger(user?.badgeProgress?.soloGames) ? user.badgeProgress.soloGames : 0;
+        if (user && games.length > before) progress.push({ username, soloGames: games.length, before });
+        else if (!user && !earned.has(username)) skipped.push(username);
+    }
+    progress.sort((a, b) => a.username.localeCompare(b.username));
 
     const awards = [];
-    const skipped = [];
     for (const [username, mine] of earned) {
         const user = byName.get(username);
         if (!user) {
@@ -162,15 +219,23 @@ async function plan(db, { now = new Date() } = {}) {
         }
     }
     awards.sort((a, b) => a.username.localeCompare(b.username) || a.id.localeCompare(b.id));
-    return { records: records.length, players: byName.size, awards, skipped: skipped.sort() };
+    return { records: records.length, soloRecords: solo.records, players: byName.size, awards, progress, skipped: [...new Set(skipped)].sort() };
 }
 
 /**
- * Write a plan's awards.
- * @returns {Promise<{awarded: number, already: number}>}
+ * Write a plan's awards and its solo-game counts (each a $max, so a count
+ * the live path has meanwhile passed is left as it is).
+ * @returns {Promise<{awarded: number, already: number, counted: number}>}
  */
-async function apply(db, awards) {
-    const out = { awarded: 0, already: 0 };
+async function apply(db, awards, progress = []) {
+    const out = { awarded: 0, already: 0, counted: 0 };
+    for (const { username, soloGames: n } of progress) {
+        const res = await db.users.updateOne(
+            { username, mergedInto: { $exists: false } },
+            { $max: { 'badgeProgress.soloGames': n } }
+        );
+        if (res?.modifiedCount > 0) out.counted++;
+    }
     for (const { username, id, at, gameId } of awards) {
         const entry = { id, at, backfilled: true };
         if (gameId) entry.gameId = gameId;
@@ -184,4 +249,4 @@ async function apply(db, awards) {
     return out;
 }
 
-module.exports = { plan, apply, scoreBadges, lifeRaftSeats };
+module.exports = { plan, apply, scoreBadges, lifeRaftSeats, soloGames };

@@ -125,6 +125,7 @@ function applyUpdate(doc, update, { inserting = false } = {}) {
                 case '$setOnInsert': parent[key] = clone(arg); break;
                 case '$unset': if (parent) delete parent[key]; break;
                 case '$inc': parent[key] = (parent[key] || 0) + arg; break;
+                case '$max': if (parent[key] === undefined || ord(arg) > ord(parent[key])) parent[key] = clone(arg); break;
                 case '$push': {
                     const arr = Array.isArray(parent[key]) ? parent[key] : [];
                     if (isPlainObject(arg) && '$each' in arg) {

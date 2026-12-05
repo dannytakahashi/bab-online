@@ -265,11 +265,13 @@ final class BadgesTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let ids = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("client/assets/badges").path)
             .filter { $0.hasSuffix(".svg") }.map { String($0.dropLast(4)) }
-        XCTAssertEqual(ids.count, 25)
+        XCTAssertEqual(ids.count, 26)
         // the four of 2026-11-28 (the tutorial, /help and Faultless)
         for id in ["graduate", "teachers-pet", "contrarian", "faultless"] { XCTAssertTrue(ids.contains(id), id) }
         // Life Raft (2026-12-04)
         XCTAssertTrue(ids.contains("life-raft"))
+        // Table for One (2026-12-05)
+        XCTAssertTrue(ids.contains("table-for-one"))
         for id in ids {
             XCTAssertTrue(Badges.isId(id), id)
             XCTAssertTrue(BadgeArt.exists(id), id)

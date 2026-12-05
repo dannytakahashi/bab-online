@@ -83,7 +83,10 @@ const BADGES = Object.freeze([
     { id: 'faultless', name: 'Faultless', description: 'Finished 5 games without a single fault.' },
     // Owner 2026-12-04: short of your own bid, but your partner's extra
     // tricks kept the team from being set (the fault lines' opposite case)
-    { id: 'life-raft', name: 'Life Raft', description: 'Fell short of your bid 3 times in a game, but your partner kept the team afloat.' }
+    { id: 'life-raft', name: 'Life Raft', description: 'Fell short of your bid 3 times in a game, but your partner kept the team afloat.' },
+    // Owner 2026-12-05: 100 solo games, the player and three native bots
+    // (soloBotSeat; a lifetime count in any stats bucket, LIFETIME_COUNTS)
+    { id: 'table-for-one', name: 'Table for One', description: 'Played 100 solo games against three bots.' }
 ].map(Object.freeze));
 
 const BY_ID = new Map(BADGES.map((b) => [b.id, b]));
@@ -119,6 +122,7 @@ const LIMITS = Object.freeze({
     helpIgnored: 5,        // Contrarian
     faultlessGames: 5,     // Faultless
     carriedHands: 3,       // Life Raft: hands in one game
+    soloGames: 100,        // Table for One: solo games with three bots
     helpPerGame: 104       // a cap on one game's `pet` / `contra`: a seat's 13 bids and 91 cards
 });
 
@@ -129,24 +133,31 @@ const LIMITS = Object.freeze({
  * `humanGame` (owner 2026-11-29, the two /help badges): counted in every
  * human game (statsDeltas.bucket not 'botStats', so no native bot seat),
  * also for a seat /help or the tutorial moved to the bot stats.
+ * `anyBucket` (owner 2026-12-05, Table for One): counted in whatever bucket
+ * the game's stats go to, since a solo game is a bot game by definition
+ * (the badge is the second exception to "bot games never count", after
+ * Graduate, ANY_BUCKET_BADGES); lifetimeCounts only ever gives it to the
+ * one human of a solo game (soloBotSeat).
  */
 const LIFETIME_COUNTS = Object.freeze([
     { key: 'overtrumped', badge: 'child-labor', need: LIMITS.overTrumped },
     { key: 'helpTaken', badge: 'teachers-pet', need: LIMITS.helpTaken, humanGame: true },
     { key: 'helpIgnored', badge: 'contrarian', need: LIMITS.helpIgnored, humanGame: true },
-    { key: 'faultless', badge: 'faultless', need: LIMITS.faultlessGames }
+    { key: 'faultless', badge: 'faultless', need: LIMITS.faultlessGames },
+    { key: 'soloGames', badge: 'table-for-one', need: LIMITS.soloGames, anyBucket: true }
 ].map(Object.freeze));
 
 /**
  * The LIFETIME_COUNTS a seat of a game adds to: all of them for a seat in
  * the human bucket; for one moved to the bot stats only the `humanGame`
- * ones, and none in a bot game.
+ * ones, and in a bot game none; the `anyBucket` ones (Table for One) in
+ * every case.
  * @param {string} gameBucket - the game's bucket (statsDeltas.bucket)
  * @param {boolean} humanSeat - this seat's stats go to the human bucket
  */
 function seatLifetimeCounts(gameBucket, humanSeat) {
-    if (gameBucket === 'botStats') return [];
-    return humanSeat ? LIFETIME_COUNTS : LIFETIME_COUNTS.filter((c) => c.humanGame === true);
+    return LIFETIME_COUNTS.filter((c) => c.anyBucket === true
+        || (gameBucket !== 'botStats' && (humanSeat || c.humanGame === true)));
 }
 
 const POSITIONS = Object.freeze([1, 2, 3, 4]);
@@ -567,6 +578,9 @@ function noFaults(game, pos) {
  */
 function lifetimeCounts(game) {
     const out = Object.fromEntries(LIFETIME_COUNTS.map(({ key }) => [key, {}]));
+    // Table for One: needs no tracker, only the seats at the end
+    const solo = soloBotSeat(game);
+    if (solo !== null) out.soloGames[solo] = 1;
     const track = normalizeTrack(game?.badgeTrack);
     if (!track || game?.mode === 'gyb') return out;
     for (const pos of POSITIONS) {
@@ -576,6 +590,51 @@ function lifetimeCounts(game) {
         for (const { key } of LIFETIME_COUNTS) if (counts[key] > 0) out[key][pos] = counts[key];
     }
     return out;
+}
+
+/**
+ * Table for One (owner 2026-12-05): a solo bot game is a finished base game
+ * (never Get Your Bid; an aborted game records nothing, so never reaches
+ * this) where exactly one seat has a human owner and the other three are
+ * native bots (controller 'bot', no owner: a solo table, lobby Add Bot or a
+ * tournament's filler bots). A lazy, AFK or idle-replaced bot at the
+ * player's own seat keeps it solo (the player's game still, as Century
+ * counts it); a second human's seat, even one a resign bot finished or one
+ * left in the draw (a resignBot with that owner), makes it not solo. The
+ * same rule as the Records page's botFriends and soloRecordName below (1
+ * name in teamNPlayers, 3 in teamNBots).
+ * @returns {number|null} the human's position, or null when not solo
+ */
+function soloBotSeat(game) {
+    if (!game || game.mode === 'gyb' || typeof game.seat !== 'function') return null;
+    let human = null;
+    for (const pos of POSITIONS) {
+        const seat = game.seat(pos);
+        if (!seat) return null;
+        if (seat.ownerUsername) {
+            if (human !== null) return null;
+            human = pos;
+        } else if (seat.controller !== 'bot') {
+            return null;
+        }
+    }
+    return human;
+}
+
+/**
+ * A stored game record's solo player (Table for One's backfill): the one
+ * name of a bot-game record (withBots) with exactly one human in its
+ * teamNPlayers and three bot personas in its teamNBots, else null. Bot-game
+ * records exist since 2026-11-13 (docs/claude/server-infra.md, Stats
+ * scopes); '[deleted]' is returned as is (the caller skips it).
+ */
+function soloRecordName(record) {
+    if (record?.withBots !== true) return null;
+    const list = (k) => (Array.isArray(record[k]) ? record[k] : []);
+    const humans = [...list('team1Players'), ...list('team2Players')];
+    const bots = [...list('team1Bots'), ...list('team2Bots')];
+    if (humans.length !== 1 || bots.length !== 3 || typeof humans[0] !== 'string') return null;
+    return humans[0];
 }
 
 /**
@@ -647,6 +706,8 @@ module.exports = {
     noteTutorialOff,
     gameBadges,
     lifetimeCounts,
+    soloBotSeat,
+    soloRecordName,
     recordSeatCounts,
     publicBadge,
     publicBadges
