@@ -158,26 +158,33 @@ final class MacPlayersWindowTests: XCTestCase {
         XCTAssertEqual(PlayersWindowRules.viewProfile, "View Profile")
     }
 
-    /// Review of the window: the one popover belongs to the window, so when its row leaves the
-    /// list (the player signs out, the search moves on) it is dropped, or it would pop up again
-    /// unasked when that name came back.
-    func testTheProfileGoesWhenItsRowLeavesTheList() {
-        let kim = ProfileTarget(username: "kim")
-        XCTAssertEqual(PlayersWindowRules.keptProfile(kim, in: content(.idle)), kim, "still listed")
-        XCTAssertNil(PlayersWindowRules.keptProfile(kim, in: content(.idle, online: ["ivy", "hal"])), "kim signed out")
-        XCTAssertNil(PlayersWindowRules.keptProfile(kim, in: content(.idle, online: [])), "nobody listed")
+    /// The profile is the window's inspector (2026-12-04): it shows the selected row's player
+    /// while that row is listed; when the row leaves the list (the player signs out, the search
+    /// moves on) the selection goes, so the inspector says No Selection and never brings that
+    /// player back unasked when the name returns.
+    func testTheInspectorFollowsTheSelectionWhileItsRowIsListed() {
+        XCTAssertEqual(PlayersWindowRules.keptSelection("kim", in: content(.idle)), "kim", "still listed")
+        XCTAssertEqual(PlayersWindowRules.inspected("kim", in: content(.idle)), .player("kim"))
+        XCTAssertEqual(PlayersWindowRules.inspected("hal", in: content(.idle)), .player("hal"), "another selection, another player")
+        XCTAssertEqual(PlayersWindowRules.inspected("ivy", in: content(.idle)), .player("ivy"), "my own row too")
+        XCTAssertNil(PlayersWindowRules.keptSelection("kim", in: content(.idle, online: ["ivy", "hal"])), "kim signed out")
+        XCTAssertEqual(PlayersWindowRules.inspected("kim", in: content(.idle, online: ["ivy", "hal"])), .noSelection)
+        XCTAssertNil(PlayersWindowRules.keptSelection("kim", in: content(.idle, online: [])), "nobody listed")
         let results = content(.results([PlayerSearchResult(username: "kim", pictureKey: "5")]), answered: "ki")
-        XCTAssertEqual(PlayersWindowRules.keptProfile(kim, in: results), kim, "kim among the results")
-        XCTAssertNil(PlayersWindowRules.keptProfile(ProfileTarget(username: "hal"), in: results), "hal is not")
+        XCTAssertEqual(PlayersWindowRules.keptSelection("kim", in: results), "kim", "kim among the results")
+        XCTAssertNil(PlayersWindowRules.keptSelection("hal", in: results), "hal is not")
         for rowless in [content(.searching), content(.searching, progress: true), content(.results([]), answered: "zz"),
                         content(.unavailable(PlayerSearchState.offlineLine))] {
-            XCTAssertNil(PlayersWindowRules.keptProfile(kim, in: rowless), "\(rowless)")
+            XCTAssertNil(PlayersWindowRules.keptSelection("kim", in: rowless), "\(rowless)")
+            XCTAssertEqual(PlayersWindowRules.inspected("kim", in: rowless), .noSelection, "\(rowless)")
         }
-        XCTAssertNil(PlayersWindowRules.keptProfile(nil, in: content(.idle)))
-        // and the window applies it whenever what it lists changes
+        XCTAssertNil(PlayersWindowRules.keptSelection(nil, in: content(.idle)))
+        XCTAssertEqual(PlayersWindowRules.inspected(nil, in: content(.idle)), .noSelection, "nothing selected: No Selection")
+        // and the window applies it whenever what it lists changes, and shows the selection
         let window = (try? source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")) ?? ""
         XCTAssertTrue(window.contains(".onChange(of: content) { _, now in"))
-        XCTAssertTrue(window.contains("PlayersWindowRules.keptProfile(profile, in: now)"))
+        XCTAssertTrue(window.contains("PlayersWindowRules.keptSelection(selection, in: now)"))
+        XCTAssertTrue(window.contains("MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)"))
     }
 
     // MARK: The window
@@ -199,14 +206,16 @@ final class MacPlayersWindowTests: XCTestCase {
         let window = try source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")
         for piece in [".searchable(text: text, placement: .toolbar, prompt: PlayersSheet.prompt)", "List(selection: $selection)",
                       ".listStyle(.inset)", ".contextMenu(forSelectionType: String.self)", "primaryAction:", ".onKeyPress(.return)",
-                      "ContentUnavailableView", ".profilePopover(item: mine, arrowEdge: .trailing)",
+                      "ContentUnavailableView", ".inspector(isPresented: $showsProfile)",
+                      "MacProfileInspectorToggle(isPresented: $showsProfile)",
                       "search.sheetOpened(online:", "search.onlineChanged(online)", "search.sessionRestored()", "search.reset()",
                       "search.submit()", "\"players.onlineHeader\"", "\"online.\\(row.username)\"", "\"players.result.\\(row.username)\"",
                       "\"players.searching\"", "\"players.noResults\"", "\"players.unavailable\"", "PlayerCardsProbe.Dots"] {
             XCTAssertTrue(window.contains(piece), piece)
         }
         // no felt or iOS chrome: no Theme colours, no Done button, no chevron, no custom row ground
-        for chrome in ["Theme.", "\"Done\"", "chevron.right", "listRowBackground", "scrollContentBackground", "MacSearchField"] {
+        for chrome in ["Theme.", "\"Done\"", "chevron.right", "listRowBackground", "scrollContentBackground", "MacSearchField",
+                       ".profilePopover("] {
             XCTAssertFalse(window.contains(chrome), chrome)
         }
         let scenes = try source("BABOnline/App/MacAuxWindows.swift")

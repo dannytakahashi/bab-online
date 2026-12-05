@@ -100,12 +100,16 @@ extension TableCommands {
 }
 
 /// A screen's inspector (the table's one chat and log stream; the main room's chat, Mac PR4; the
-/// game lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`): View > Show Chat /
-/// Hide Chat (Opt-Cmd-I), the toolbar toggle's own words on every screen.
+/// game lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`; the Players, Admin
+/// and Stats windows' profile inspector, 2026-12-04): View > Show Chat / Hide Chat (Opt-Cmd-I),
+/// the toolbar toggle's own words on every screen ("Show Profile" / "Hide Profile" where the
+/// inspector is a profile: `titles`).
 struct InspectorCommand {
     var isOpen: Bool
     /// The inspector can be shown or hidden now.
     var enabled: Bool = true
+    /// The item's words while open / closed; nil: the chat's (MacChatInspectorPlace.label).
+    var titles: (open: String, closed: String)? = nil
     var toggle: @MainActor () -> Void
 }
 
@@ -289,7 +293,8 @@ struct CommandsEnablement: Equatable {
         e.showGameHistory = signedInAnywhere
         if let inspector = i.inspector {
             e.inspector = inspector.enabled
-            e.inspectorTitle = MacChatInspectorPlace.label(open: inspector.isOpen)
+            e.inspectorTitle = inspector.titles.map { inspector.isOpen ? $0.open : $0.closed }
+                ?? MacChatInspectorPlace.label(open: inspector.isOpen)
         }
         // the table size is a preference: it steps from the size the table shows now
         e.actualSize = i.zoomCeiling.canReset

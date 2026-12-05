@@ -77,9 +77,12 @@ struct SafetyAlertsModifier: ViewModifier {
     /// surface on screen already does (the table's seat menu host while the Mac inspector's chat,
     /// with its own copy, is open), so one answer is never two alerts.
     var feedbackHere = true
+    /// A report submitted from this prompt (the profile claims its answer, ProfileSheets).
+    var onReportSent: (() -> Void)?
 
     private var showsFeedback: Bool {
-        feedbackHere && safetyState.feedbackMessage != nil && (insideProfile || !profileSheets.isUp)
+        feedbackHere && safetyState.feedbackMessage != nil
+            && (insideProfile || ProfileSheets.surfaceShowsFeedback(isUp: profileSheets.isUp, owner: profileSheets.feedbackOwner))
     }
 
     // Copied from the binding when the alert opens so the username survives
@@ -110,6 +113,7 @@ struct SafetyAlertsModifier: ViewModifier {
                             : reportReason,
                         context: reportContext
                     )
+                    onReportSent?()
                     reportTarget = nil
                 }
             } message: {

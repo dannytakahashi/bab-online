@@ -587,9 +587,10 @@ final class PlayerSearchTests: XCTestCase {
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let src = try String(contentsOf: ios.appendingPathComponent("BABOnline/Views/MainRoom/LeaderboardView.swift"), encoding: .utf8)
         let squashed = src.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        // the action goes through openProfile (iOS: `open`; the Mac: the row's popover, PR4b)
+        // the action goes through openProfile, which is the row's opener (the Mac never shows this
+        // sheet since its Stats window's Table, so its PR4b popover branch is gone)
         XCTAssertTrue(squashed.contains(".accessibilityActions { Button(\"View profile\") { openProfile(open) } }"), "the custom action")
-        XCTAssertTrue(squashed.contains("#else open() #endif"), "on iOS the action is the row's opener, as before")
+        XCTAssertTrue(squashed.contains("private func openProfile(_ open: () -> Void) { open() }"), "on iOS the action is the row's opener, as before")
         XCTAssertTrue(squashed.contains(".accessibilityHint(open ? \"Hides the other stats\" : \"Shows all stats\")"), "the expand hint")
         // on both row kinds, after the row's own label (one element)
         XCTAssertEqual(src.components(separatedBy: ".modifier(AvatarProfileTarget(username: e.username, open: profileOpener(e)))").count - 1, 2)

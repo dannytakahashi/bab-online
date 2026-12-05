@@ -494,6 +494,16 @@ private struct GameScreen: View {
             guard !name.isEmpty else { return }
             seatProfile = ProfileTarget(username: name)
         }
+        #if DEBUG
+        // `-uiSeatProfile <name>` (fixtures): that seat's profile popover 1.5 s after the table
+        // shows, as a click on its avatar opens it (the macOS UI tests' seat popover, whose felt
+        // clicks MacUIGuard still skips)
+        .task {
+            guard UIFixture.isActive, let name = UserDefaults.standard.string(forKey: "uiSeatProfile"), !name.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            SeatTaps.subject.send(name)
+        }
+        #endif
         #else
         .playerProfileHost(seatTaps: true)
         #endif
@@ -1802,7 +1812,7 @@ private struct GameScreen: View {
                         watchingPill(w)
                             #if os(macOS)
                             // the watched player's profile (Mac PR4b): above the pill
-                            .profilePopover(item: seatPopoverItem(onFelt: false), arrowEdge: SeatProfileSpot.watchingPill.arrowEdge)
+                            .profilePopover(item: seatPopoverItem(onFelt: false), entry: .watchingPill, arrowEdge: SeatProfileSpot.watchingPill.arrowEdge)
                             #endif
                     } else {
                         // the web's spectating indicator: team.a on the panel surface
