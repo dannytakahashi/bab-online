@@ -367,10 +367,11 @@ final class PlayersSearchUITests: XCTestCase {
     }
 
     /// The Mac's Players window (owner 2026-12-04, "doesn't feel like native macOS design
-    /// language"): a system List, so a click selects a row and opens nothing; a double click,
-    /// Return on the selection and the context menu's View Profile open the profile inspector; the
-    /// window closes by its close button and the main room stays usable meanwhile (no sheet).
-    func testTheMacListSelectsOnAClickAndOpensOnADoubleClickReturnOrItsMenu() throws {
+    /// language"): a system List. A click on a row selects it and opens the profile inspector on
+    /// it (owner 2026-12-05, "single click is more appropriate"; a double click until then); the
+    /// context menu's View Profile opens it too; the window closes by its close button and the
+    /// main room stays usable meanwhile (no sheet).
+    func testTheMacListOpensTheProfileOnAClickOrItsMenu() throws {
         try XCTSkipUnless(Fixture.isMac, "the Mac's window (iOS: a row is a button, the tests above)")
         #if os(macOS)
         let app = openPlayers()
@@ -379,10 +380,8 @@ final class PlayersSearchUITests: XCTestCase {
         let kim = element(app, "online.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 5))
         kim.click()
-        XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 1.5), "a click selects, it opens nothing")
-        shot("players-mac-selected")
-        app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
         assertProfileInspectorOnMac(app, "kim")
+        shot("players-mac-selected")
         Fixture.closeProfile(app)
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2), "Hide Profile closes it")
         let hal = element(app, "online.hal")
