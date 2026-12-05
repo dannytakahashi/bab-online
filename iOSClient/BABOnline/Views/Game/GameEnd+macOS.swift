@@ -43,9 +43,6 @@ struct ChatClosedNote: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Theme.Space.s3)
             .padding(.vertical, Theme.Space.s3)
-            // named, not only valued: a plain Text on macOS gives the accessibility tree its words
-            // as the value with an empty label (VM run gameend3)
-            .accessibilityLabel(text)
             .accessibilityIdentifier("gameLog.chatClosed")
     }
 }
@@ -61,7 +58,6 @@ struct GameOverLogLine: View {
             .padding(.top, Theme.Space.s2)
             .padding(.bottom, Theme.Space.s1)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityLabel(GameEndKeys.gameOverLine)
             .accessibilityIdentifier(GameEndKeys.gameOverLineId)
     }
 }

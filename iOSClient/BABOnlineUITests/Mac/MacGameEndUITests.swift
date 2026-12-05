@@ -61,10 +61,10 @@ final class MacGameEndUITests: XCTestCase {
         XCTAssertFalse(inspector.buttons["Send"].exists, "no Send either")
         let note = inspector.staticTexts["gameLog.chatClosed"]
         XCTAssertTrue(note.exists, "the note in the field's place")
-        XCTAssertEqual(note.label, "The game has ended. Chat is closed.")
+        XCTAssertEqual(Self.words(note), "The game has ended. Chat is closed.")
         let gameOver = inspector.staticTexts["gameLog.gameOver"]
         XCTAssertTrue(gameOver.exists && gameOver.isHittable, "the log ends with Game over, scrolled into view")
-        XCTAssertEqual(gameOver.label, "Game over")
+        XCTAssertEqual(Self.words(gameOver), "Game over")
         XCTAssertLessThan(gameOver.frame.maxY, note.frame.minY + 1, "the log's last line sits above the note")
         // Exit stays in the toolbar as the results' way out; Ask a bot and the tutorial's switch are gone
         let exit = app.buttons["leave"]
@@ -145,6 +145,13 @@ final class MacGameEndUITests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(any(app, "screen.mainRoom").waitForExistence(timeout: 5), "no lobby to return to: the main room")
         app.terminate()
+    }
+
+    /// A static text's words: on macOS a SwiftUI Text gives them to the accessibility tree as its
+    /// value, with an empty label (VM runs gameend3 and gameend5, also with an explicit
+    /// accessibilityLabel), so read the label where there is one, else the value.
+    static func words(_ e: XCUIElement) -> String {
+        e.label.isEmpty ? (e.value as? String ?? "") : e.label
     }
 }
 #endif
