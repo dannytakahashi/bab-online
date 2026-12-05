@@ -50,10 +50,10 @@ struct PlayersWindowView: View {
                     MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)
                 }
                 .toolbar {
-                    // the search field first, so the inspector's toggle is the toolbar's last item
-                    // (the trailing edge, where Finder, Mail and Xcode keep theirs)
-                    DefaultToolbarItem(kind: .search, placement: .primaryAction)
-                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    // directly before the system search field, which macOS keeps as the toolbar's
+                    // last item (Finder, Mail, Notes): `DefaultToolbarItem(kind: .search)` ahead
+                    // of the toggle did not move it (the VM, 2026-12-04: the toggle at 1003 pt,
+                    // the field from 1046 pt)
                     ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
                 }
         }
@@ -260,9 +260,11 @@ enum PlayersWindowRules {
     /// The window's default and smallest sizes: room for the title beside the toolbar's search
     /// field while it is focused (it widens then; at 440 pt the VM showed "Pl..." and an overflow
     /// chevron, 2026-12-04, so the window never gets narrower than the 520 pt seen to fit). The
-    /// default leaves that list beside the profile inspector at its ideal width.
+    /// default leaves that list beside the profile inspector at its ideal width. The smallest
+    /// is 600 pt since the inspector (review, 2026-12-04): it keeps its 320 pt ideal there, and
+    /// at 520 pt the list kept 202 pt (the VM); now about 280 pt, a row's picture and name.
     static let defaultSize = CGSize(width: 520 + MacProfileLayout.inspectorIdeal, height: 600)
-    static let minSize = CGSize(width: 520, height: 360)
+    static let minSize = CGSize(width: 600, height: 360)
 
     /// The online list's section header (the iOS sheet's words).
     static func onlineHeader(_ count: Int) -> String { "Online now \u{00B7} \(count)" }

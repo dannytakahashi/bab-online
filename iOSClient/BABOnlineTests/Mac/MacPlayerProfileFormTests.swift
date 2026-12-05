@@ -177,11 +177,13 @@ final class MacPlayerProfileFormTests: XCTestCase {
                      "BABOnline/Views/Admin/AdminWindow+macOS.swift"] {
             XCTAssertTrue(try source(path).contains("titles: MacProfileInspectorRules.menuTitles"), path)
         }
-        // the Players window's toggle is the toolbar's last item, after the search field
+        // the Players window's toggle sits directly before the system search field (macOS keeps
+        // that field last; the UI test measures it), and its list keeps room beside the inspector
         let players = try source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")
-        let search = try XCTUnwrap(players.range(of: "DefaultToolbarItem(kind: .search, placement: .primaryAction)"))
-        let toggle = try XCTUnwrap(players.range(of: "MacProfileInspectorToggle(isPresented: $showsProfile)"))
-        XCTAssertLessThan(search.lowerBound, toggle.lowerBound)
+        XCTAssertTrue(players.contains("ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }"))
+        XCTAssertTrue(players.contains(".searchable(text: text, placement: .toolbar"))
+        XCTAssertGreaterThanOrEqual(PlayersWindowRules.minSize.width - MacProfileLayout.inspectorIdeal, 260,
+                                    "the smallest window's list beside the inspector at its ideal")
     }
 
     // MARK: Following the selection

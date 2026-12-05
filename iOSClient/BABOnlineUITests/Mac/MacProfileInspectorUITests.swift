@@ -91,6 +91,22 @@ final class MacProfileInspectorUITests: XCTestCase {
                                                   XCUIElement.ElementType.staticText.rawValue, title, title)).firstMatch
     }
 
+    /// Brings the window titled `title` forward through the Window menu (a click on a covered
+    /// element is refused as not hittable).
+    private func raise(_ app: XCUIApplication, _ title: String) {
+        let menu = app.menuBars.menuBarItems["Window"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3), "the Window menu")
+        menu.click()
+        let item = app.menuBars.menuItems.matching(Fixture.predicate("title == %@", title)).firstMatch
+        if item.waitForExistence(timeout: 3) {
+            item.click()
+        } else {
+            app.typeKey(.escape, modifierFlags: [])
+            XCTFail("no \(title) in the Window menu")
+        }
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
     private func openPlayers(_ app: XCUIApplication) {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
@@ -137,10 +153,12 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertEqual(t.label, "Show Profile")
         t.click()
         assertInspector(app, "hal", window: "players", list: "players.list")
-        // the toggle is the toolbar's last item, trailing the search field (the HIG's place)
+        // the toggle sits directly before the system search field, which macOS keeps last
         let field = app.windows["players"].searchFields.firstMatch
         XCTAssertTrue(field.exists, "the toolbar's search field")
-        XCTAssertGreaterThanOrEqual(t.frame.minX, field.frame.maxX - 1, "the toggle trails the search field: \(t.frame) by \(field.frame)")
+        XCTAssertLessThanOrEqual(t.frame.maxX, field.frame.minX + 1, "the toggle before the search field: \(t.frame) by \(field.frame)")
+        XCTAssertLessThan(field.frame.minX - t.frame.maxX, 40, "next to it, on the trailing side: \(t.frame) by \(field.frame)")
+        XCTAssertGreaterThan(t.frame.minX, app.windows["players"].frame.midX, "on the window's trailing half")
         app.terminate()
     }
 
@@ -160,7 +178,7 @@ final class MacProfileInspectorUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         let list = any(window, "players.list").frame, panel = any(window, "playerProfile").frame
         XCTAssertLessThan(window.frame.width, 700, "the window shrank: \(window.frame)")
-        XCTAssertGreaterThanOrEqual(list.width, 220, "the list stays usable beside the inspector: \(list) by \(panel)")
+        XCTAssertGreaterThanOrEqual(list.width, 260, "the list stays usable beside the inspector: \(list) by \(panel)")
         XCTAssertGreaterThanOrEqual(panel.minX, list.maxX - 1, "still trailing")
         let t = toggle(app, window: "players")
         XCTAssertTrue(t.isHittable, "the toolbar keeps its toggle at the minimum width")
@@ -218,9 +236,11 @@ final class MacProfileInspectorUITests: XCTestCase {
         assertInspector(app, "kim", window: "players", list: "players.list")
         let players = app.windows["players"], main = Fixture.mainWindow(app)
 
-        // a chat line's Report in the main window
+        // a chat line's Report in the main window (brought forward: the Players window covers it)
+        raise(app, "BAB Online")
         let line = main.staticTexts["rematch?"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 5), "kim's chat line in the main window")
+        XCTAssertTrue(line.isHittable, "the main window in front")
         Fixture.openContextMenu(line)
         let reportUser = Fixture.menuItem(app, "Report User")
         XCTAssertTrue(reportUser.waitForExistence(timeout: 5))
@@ -236,6 +256,8 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertTrue(chatAnswer.waitForNonExistence(timeout: 3))
 
         // the inspector's Report…
+        raise(app, "Players")
+        XCTAssertTrue(any(players, "profile.report").isHittable, "the Players window in front")
         any(players, "profile.report").click()
         let report = alert(in: players, "Report kim")
         XCTAssertTrue(report.waitForExistence(timeout: 5), "the inspector's report prompt on the Players window")
