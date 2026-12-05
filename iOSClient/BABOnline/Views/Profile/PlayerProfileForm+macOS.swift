@@ -99,7 +99,7 @@ enum MacProfileInspectorRules {
     /// The toolbar toggle's words for the inspector's state.
     static func toggleTitle(isPresented: Bool) -> String { isPresented ? hideProfile : showProfile }
     static func toggleHelp(isPresented: Bool) -> String {
-        isPresented ? "Hide the profile" : "Show the profile again"
+        isPresented ? "Hide the profile" : "Show the profile"
     }
 
     /// VoiceOver's word when selecting a row or View Profile opens the inspector (the

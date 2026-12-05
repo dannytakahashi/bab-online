@@ -256,7 +256,7 @@ final class MacPlayerProfileFormTests: XCTestCase {
     func testTheToggleWords() {
         XCTAssertEqual(MacProfileInspectorRules.toggleTitle(isPresented: false), "Show Profile")
         XCTAssertEqual(MacProfileInspectorRules.toggleTitle(isPresented: true), "Hide Profile")
-        XCTAssertEqual(MacProfileInspectorRules.toggleHelp(isPresented: false), "Show the selected player's profile")
+        XCTAssertEqual(MacProfileInspectorRules.toggleHelp(isPresented: false), "Show the profile")
         XCTAssertEqual(MacProfileInspectorRules.toggleHelp(isPresented: true), "Hide the profile")
         let form = (try? source("BABOnline/Views/Profile/PlayerProfileForm+macOS.swift")) ?? ""
         XCTAssertTrue(form.contains("systemImage: \"sidebar.trailing\""), "the standard trailing inspector symbol")
