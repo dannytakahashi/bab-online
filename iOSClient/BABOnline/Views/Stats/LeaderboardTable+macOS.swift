@@ -8,8 +8,9 @@ import SwiftUI
 /// for the session), resizable columns and the system's alternating rows and selection. The
 /// population row sorts by its averages and is never ranked, as on iOS. A row's profile (any
 /// player's, mine included, never the population's) opens in the window's profile inspector on the
-/// trailing side (MacProfileInspector, 2026-12-04) from the row's context menu (View Profile), a
-/// double click or Return, as the avatar tap does on iOS; while open it follows the selection.
+/// trailing side (MacProfileInspector, 2026-12-04) from a click on the row (owner 2026-12-05; a
+/// double click before), the row's context menu (View Profile), a double click or Return, as the
+/// avatar tap does on iOS; while open it follows the selection.
 /// Loading, failure and empty states are native (`StatsPageState`); a failed refresh keeps the
 /// rows with a bar under them.
 struct LeaderboardTable: View {
@@ -19,6 +20,8 @@ struct LeaderboardTable: View {
     @Binding var showsProfile: Bool
 
     @State private var selection: LeaderboardEntry.ID?
+    /// The selection while the inspector is hidden (`MacProfileInspectorRules.selection`).
+    @State private var selectionAside: LeaderboardEntry.ID?
 
     private typealias M = LeaderboardTableMetrics
 
@@ -34,6 +37,19 @@ struct LeaderboardTable: View {
             }
             .onAppear { state.request() }
             .onChange(of: state.scope) { state.request() }
+            // a click on a row opens the profile (MacProfileInspectorRules.opensOnSelect); closing
+            // it (the toolbar's toggle, View > Hide Profile) sets the selection aside
+            .onChange(of: selection) { _, now in
+                let subject = LeaderboardRowMenu.inspected(selection: now)
+                guard let name = MacProfileInspectorRules.opensOnSelect(subject, isOpen: showsProfile) else { return }
+                MacProfileInspectorRules.announceOpening(name, wasOpen: false)
+                showsProfile = true
+            }
+            .onChange(of: showsProfile) { _, open in
+                let next = MacProfileInspectorRules.selection(selection, aside: selectionAside, isOpen: open)
+                selectionAside = next.aside
+                selection = next.selection
+            }
     }
 
     /// A double click, Return or View Profile: that row selected, the inspector open on it.

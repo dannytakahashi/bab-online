@@ -200,6 +200,56 @@ final class MacPlayerProfileFormTests: XCTestCase {
         XCTAssertLessThanOrEqual(MacProfileInspectorRules.followDelay, .milliseconds(300), "it still feels immediate")
     }
 
+    // MARK: A single click opens it (owner 2026-12-05)
+
+    func testASingleClickOpensAClosedInspectorOnAPlayersRow() {
+        XCTAssertEqual(MacProfileInspectorRules.opensOnSelect(.player("kim"), isOpen: false), "kim", "a click on a player's row opens it")
+        XCTAssertNil(MacProfileInspectorRules.opensOnSelect(.player("kim"), isOpen: true), "an open inspector only follows")
+        XCTAssertNil(MacProfileInspectorRules.opensOnSelect(.noSelection, isOpen: false), "no row: nothing opens")
+        XCTAssertNil(MacProfileInspectorRules.opensOnSelect(.noProfile(LeaderboardRowMenu.populationNoProfile), isOpen: false),
+                     "the population row opens nothing")
+        XCTAssertNil(MacProfileInspectorRules.opensOnSelect(.noProfile(AdminPlayerMenu.tombstoneNoProfile), isOpen: false),
+                     "a merged or held name opens nothing")
+        // what each window's selection gives
+        XCTAssertEqual(MacProfileInspectorRules.opensOnSelect(LeaderboardRowMenu.inspected(selection: "kim"), isOpen: false), "kim")
+        XCTAssertNil(MacProfileInspectorRules.opensOnSelect(LeaderboardRowMenu.inspected(selection: LeaderboardEntry.populationId), isOpen: false))
+        XCTAssertNil(MacProfileInspectorRules.opensOnSelect(LeaderboardRowMenu.inspected(selection: nil), isOpen: false))
+    }
+
+    /// Hide sets the selection aside, so a click on the same row opens it again; Show with nothing
+    /// selected brings the set-aside row back.
+    func testClosingSetsTheSelectionAsideAndShowBringsItBack() {
+        var s: (selection: String?, aside: String?) = ("kim", nil)
+        s = MacProfileInspectorRules.selection(s.selection, aside: s.aside, isOpen: false)
+        XCTAssertNil(s.selection, "Hide clears the selection, so a click on kim changes it again")
+        XCTAssertEqual(s.aside, "kim")
+        // Show Profile (the toggle, View > Show Profile) with nothing selected: kim again
+        let shown = MacProfileInspectorRules.selection(s.selection, aside: s.aside, isOpen: true)
+        XCTAssertEqual(shown.selection, "kim")
+        XCTAssertNil(shown.aside)
+        // a click on hal while hidden opens hal, never the set-aside kim
+        let clicked = MacProfileInspectorRules.selection("hal", aside: s.aside, isOpen: true)
+        XCTAssertEqual(clicked.selection, "hal")
+        XCTAssertNil(clicked.aside)
+        // hiding with nothing selected keeps what was set aside
+        XCTAssertEqual(MacProfileInspectorRules.selection(String?.none, aside: "kim", isOpen: false).aside, "kim")
+        XCTAssertNil(MacProfileInspectorRules.selection(String?.none, aside: nil, isOpen: true).selection)
+    }
+
+    /// The three windows with a profile inspector open it on a click and set the selection aside
+    /// when it closes.
+    func testEveryInspectorWindowOpensOnAClick() throws {
+        for path in ["BABOnline/Views/MainRoom/PlayersWindow+macOS.swift", "BABOnline/Views/Stats/LeaderboardTable+macOS.swift",
+                     "BABOnline/Views/Admin/AdminPlayersTable+macOS.swift"] {
+            let file = try source(path)
+            XCTAssertTrue(file.contains(".onChange(of: selection)"), "\(path) watches the selection")
+            XCTAssertTrue(file.contains("MacProfileInspectorRules.opensOnSelect("), "\(path) opens on a click")
+            XCTAssertTrue(file.contains("MacProfileInspectorRules.selection(selection, aside: selectionAside, isOpen: open)"),
+                          "\(path) sets the selection aside on Hide")
+            XCTAssertTrue(file.contains("primaryAction:"), "\(path) keeps the double click and Return")
+        }
+    }
+
     func testTheToggleWords() {
         XCTAssertEqual(MacProfileInspectorRules.toggleTitle(isPresented: false), "Show Profile")
         XCTAssertEqual(MacProfileInspectorRules.toggleTitle(isPresented: true), "Hide Profile")

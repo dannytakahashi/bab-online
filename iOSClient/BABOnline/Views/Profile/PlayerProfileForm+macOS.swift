@@ -114,6 +114,27 @@ enum MacProfileInspectorRules {
         AccessibilityNotification.Announcement(openingAnnouncement(name)).post()
     }
 
+    /// A single click opens the inspector (owner 2026-12-05, playtesting: "where we have to double
+    /// click to open the side view (online players, leaderboard) I think single click is more
+    /// appropriate"). When the selection moves to a row whose profile is `subject`: the player whose
+    /// profile a closed inspector opens on, or nil when the inspector is already open (it only
+    /// follows the selection) or the row has no profile of its own (the leaderboard's population
+    /// row, a merged, renamed or held name in the Admin window, no row). A double click, Return and
+    /// View Profile still open it too.
+    static func opensOnSelect(_ subject: MacProfileSubject, isOpen: Bool) -> String? {
+        guard !isOpen, case .player(let name) = subject else { return nil }
+        return name
+    }
+
+    /// The selection, and the one kept aside, when the inspector is shown or hidden. Closing it
+    /// sets the selection aside, so a click on any row, the one that was selected included, opens
+    /// it again (`opensOnSelect`: a click on the row already selected changes nothing). Opening it
+    /// with nothing selected (the toolbar's toggle, View > Show Profile) brings the set-aside row
+    /// back, so Hide then Show shows the same player as before.
+    static func selection<ID>(_ selection: ID?, aside: ID?, isOpen: Bool) -> (selection: ID?, aside: ID?) {
+        isOpen ? (selection ?? aside, nil) : (nil, selection ?? aside)
+    }
+
     /// Whether the inspector moves to `subject` at once (nothing shown yet: it just opened) or
     /// after `followDelay` (the selection changed under an open inspector); nil: nothing to do.
     static func follow(shown: MacProfileSubject?, subject: MacProfileSubject) -> Duration? {
