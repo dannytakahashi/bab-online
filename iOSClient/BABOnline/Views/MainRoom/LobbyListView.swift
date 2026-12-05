@@ -5,40 +5,34 @@ struct LobbyListView: View {
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var tournamentState: TournamentState
     @ObservedObject private var socketService = SocketService.shared
-    /// The Mac's selected card (a click selects, a double click joins: `lobbyRowClicks`).
-    @State private var selection = LobbySelection()
+    #if os(macOS)
+    /// The Mac list's selected row (`MacLobbyList`, audit item 2).
+    @State private var selection: MainRoomRowID?
+    #endif
 
     var body: some View {
+        #if os(macOS)
+        if isEmpty {
+            emptyState
+        } else {
+            // a system List: selection, arrow keys, Return / double click, the row menu and Game >
+            // Join / Spectate / View Players (MacLobbyList)
+            MacLobbyList(rows: MainRoomRow.of(lobbies: mainRoomState.lobbies, games: mainRoomState.inProgressGames,
+                                              tournaments: mainRoomState.tournaments, me: authState.username),
+                         canSend: socketService.canSendMainRoomActions, selection: $selection,
+                         perform: { $0.perform(tournamentState: tournamentState) }) { row in
+                rowView(row)
+            }
+        }
+        #else
         ScrollView {
             LazyVStack(spacing: 1) {
-                if mainRoomState.lobbies.isEmpty && mainRoomState.inProgressGames.isEmpty && mainRoomState.tournaments.isEmpty {
-                    VStack(spacing: Theme.Space.s3) {
-                        // the four suits, as on the app icon (owner: something card
-                        // related, not a game controller)
-                        HStack(spacing: Theme.Space.s2) {
-                            ForEach([(Suit.spades, "spade"), (.hearts, "heart"), (.diamonds, "diamond"), (.clubs, "club")], id: \.1) { suit, symbol in
-                                Image(systemName: "suit.\(symbol).fill")
-                                    .foregroundColor(Theme.suitOnDark(suit))
-                            }
-                        }
-                        .font(.title)
-                        .opacity(0.8)
-                        .accessibilityHidden(true)
-                        Text("No games available")
-                            .foregroundColor(Theme.textDim)
-                        Text("Create one to get started!")
-                            .font(.caption)
-                            .foregroundColor(Theme.textDim)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 60)
+                if isEmpty {
+                    emptyState
                 } else {
                     // Waiting lobbies
                     ForEach(mainRoomState.lobbies) { lobby in
                         LobbyRowView(lobby: lobby, isInProgress: false)
-                            .lobbyRowClicks(id: lobby.id, action: LobbyRowAction.of(lobby, inProgress: false, username: authState.username),
-                                            members: { LobbyMembers.of(lobby, inProgress: false, me: authState.username) },
-                                            selection: $selection, perform: activate)
                     }
 
                     // In-progress games
@@ -52,9 +46,6 @@ struct LobbyListView: View {
 
                         ForEach(mainRoomState.inProgressGames) { game in
                             LobbyRowView(lobby: game, isInProgress: true)
-                                .lobbyRowClicks(id: game.id, action: LobbyRowAction.of(game, inProgress: true, username: authState.username),
-                                                members: { LobbyMembers.of(game, inProgress: true, me: authState.username) },
-                                                selection: $selection, perform: activate)
                         }
                     }
 
@@ -67,11 +58,8 @@ struct LobbyListView: View {
                             .padding(.horizontal)
                             .padding(.top, Theme.Space.s3)
 
-                        // no View Players: the list names no tournament's members
                         ForEach(mainRoomState.tournaments) { tournament in
                             TournamentRowView(tournament: tournament)
-                                .lobbyRowClicks(id: tournament.id, action: LobbyRowAction.of(tournament),
-                                                selection: $selection, perform: activate)
                         }
                     }
                 }
@@ -79,23 +67,60 @@ struct LobbyListView: View {
             // Join / Spectate wait for the session and a foreground probe (SocketService.canSendMainRoomActions); the list still scrolls
             .disabled(!socketService.canSendMainRoomActions)
         }
-        // a card that left the list is no longer selected
-        .onChange(of: rowIds) { _, ids in selection.keep(ids) }
+        #endif
     }
 
-    /// Every card's id (the selection's keep-list).
-    private var rowIds: Set<String> {
-        Set(mainRoomState.lobbies.map(\.id) + mainRoomState.inProgressGames.map(\.id) + mainRoomState.tournaments.map(\.id))
+    private var isEmpty: Bool {
+        mainRoomState.lobbies.isEmpty && mainRoomState.inProgressGames.isEmpty && mainRoomState.tournaments.isEmpty
     }
 
-    /// A double click or the context menu: the row's button, only while the main room may send.
-    /// True when it went out (a double click that sent nothing ends no click run).
-    @discardableResult
-    private func activate(_ action: LobbyRowAction) -> Bool {
-        guard socketService.canSendMainRoomActions else { return false }
-        action.perform(tournamentState: tournamentState)
-        return true
+    /// No games yet: the four suits and the invitation.
+    private var emptyState: some View {
+        VStack(spacing: Theme.Space.s3) {
+            // the four suits, as on the app icon (owner: something card
+            // related, not a game controller)
+            HStack(spacing: Theme.Space.s2) {
+                ForEach([(Suit.spades, "spade"), (.hearts, "heart"), (.diamonds, "diamond"), (.clubs, "club")], id: \.1) { suit, symbol in
+                    Image(systemName: "suit.\(symbol).fill")
+                        .foregroundColor(Theme.suitOnDark(suit))
+                }
+            }
+            .font(.title)
+            .opacity(0.8)
+            .accessibilityHidden(true)
+            Text("No games available")
+                .foregroundColor(Theme.textDim)
+            Text("Create one to get started!")
+                .font(.caption)
+                .foregroundColor(Theme.textDim)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+        #if os(macOS)
+        .frame(maxHeight: .infinity, alignment: .top)
+        #endif
     }
+
+    #if os(macOS)
+    /// A row of the Mac list: the same card content as iOS's.
+    @ViewBuilder
+    private func rowView(_ row: MainRoomRow) -> some View {
+        switch row.id {
+        case let .lobby(id):
+            if let lobby = mainRoomState.lobbies.first(where: { $0.id == id }) {
+                LobbyRowView(lobby: lobby, isInProgress: false)
+            }
+        case let .game(id):
+            if let game = mainRoomState.inProgressGames.first(where: { $0.id == id }) {
+                LobbyRowView(lobby: game, isInProgress: true)
+            }
+        case let .tournament(id):
+            if let tournament = mainRoomState.tournaments.first(where: { $0.id == id }) {
+                TournamentRowView(tournament: tournament)
+            }
+        }
+    }
+    #endif
 }
 
 /// A main-room card: a waiting lobby (name, n/4 or n/8, the members' names, Join / Rejoin / Full) or
@@ -106,11 +131,12 @@ struct LobbyRowView: View {
     let isInProgress: Bool
     @EnvironmentObject var authState: AuthState
     #if os(macOS)
-    /// The card's clicks (`lobbyRowClicks`): asked before the button sends, so a double click on
-    /// it sends once.
-    @Environment(\.lobbyCardButtonClick) private var buttonClick
+    /// A selected row of the Mac's list (the accent fill while the list has the keys): its words
+    /// go white, as a system list's (`RowInk`).
+    @Environment(\.backgroundProminence) private var prominence
+    private var ink: RowInk { RowInk(emphasized: prominence == .increased) }
     #else
-    private var buttonClick: (() -> Bool)? { nil }
+    private var ink: RowInk { RowInk(emphasized: false) }
     #endif
 
     var body: some View {
@@ -118,7 +144,7 @@ struct LobbyRowView: View {
             VStack(alignment: .leading, spacing: Theme.Space.s1) {
                 Text(lobby.name)
                     .font(.body.bold())
-                    .foregroundColor(Theme.textPrimary)
+                    .foregroundColor(ink(Theme.textPrimary))
 
                 // Get Your Bid: the gold chip (the web's card chip)
                 if lobby.mode == .gyb { GybChip() }
@@ -129,12 +155,12 @@ struct LobbyRowView: View {
                     // "n/8" for a family lobby (memberCount / capacity, 1.2.2 (12)), else "n/4"
                     Text("\(lobby.countText) players")
                         .font(.caption)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(ink.secondary(Theme.textSecondary))
 
                     if !isInProgress, !lobby.players.isEmpty {
                         Text(lobby.memberNames)
                             .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(ink.secondary(Theme.textSecondary))
                             .lineLimit(2)
                     }
                 }
@@ -146,8 +172,11 @@ struct LobbyRowView: View {
             Spacer()
 
             if isInProgress {
+                #if os(macOS)
+                MacLobbyRowButton(title: "Spectate") { LobbyEmitter.joinAsSpectator(gameId: lobby.id) }
+                #else
                 Button(action: {
-                    lobbyCardAction(buttonClick) { LobbyEmitter.joinAsSpectator(gameId: lobby.id) }
+                    LobbyEmitter.joinAsSpectator(gameId: lobby.id)
                 }) {
                     Text("Spectate")
                         .font(.callout.bold())
@@ -156,9 +185,15 @@ struct LobbyRowView: View {
                         .secondaryButtonStyle()
                 }
                 .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
+                #endif
             } else {
                 switch lobby.action(for: authState.username) {
                 case .full:
+                    #if os(macOS)
+                    // a state, not a control: plain secondary words beside the rows' push buttons
+                    Text("Full")
+                        .foregroundColor(ink.secondary(Theme.textSecondary))
+                    #else
                     Text("Full")
                         .font(.callout.bold())
                         .foregroundColor(Theme.buttonDisabledForeground)
@@ -166,12 +201,18 @@ struct LobbyRowView: View {
                         .padding(.vertical, Theme.Space.s2)
                         .background(Theme.buttonDisabled)
                         .cornerRadius(Theme.Radius.sm)
+                    #endif
                 case .join, .rejoin:
                     // Rejoin: a full lobby that still holds my seat; joinLobby moves the
                     // seat to this socket (the server answers lobbyCreated)
                     let rejoin = lobby.action(for: authState.username) == .rejoin
+                    #if os(macOS)
+                    MacLobbyRowButton(title: rejoin ? "Rejoin" : "Join", identifier: rejoin ? "lobby.rejoin" : "lobby.join") {
+                        LobbyEmitter.joinLobby(lobbyId: lobby.id)
+                    }
+                    #else
                     Button(action: {
-                        lobbyCardAction(buttonClick) { LobbyEmitter.joinLobby(lobbyId: lobby.id) }
+                        LobbyEmitter.joinLobby(lobbyId: lobby.id)
                     }) {
                         Text(rejoin ? "Rejoin" : "Join")
                             .font(.callout.bold())
@@ -183,12 +224,11 @@ struct LobbyRowView: View {
                     }
                     .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                     .accessibilityIdentifier(rejoin ? "lobby.rejoin" : "lobby.join")
+                    #endif
                 }
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, Theme.Space.s3)
-        .background(Theme.surface, ignoresSafeAreaEdges: .vertical)
+        .lobbyRowChrome()
     }
 
     /// VoiceOver for an in-progress card: the names, then the hand, scores and watchers in
@@ -208,17 +248,17 @@ struct LobbyRowView: View {
         if !head.isEmpty {
             Text(head.joined(separator: " \u{2022} "))
                 .font(.caption)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(ink.secondary(Theme.textSecondary))
         }
         if let solo = progress.soloText {
             Text(solo)
                 .font(.caption)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(ink.secondary(Theme.textSecondary))
                 .lineLimit(2)
         } else if let team1 = progress.teamText(1), let team2 = progress.teamText(2) {
-            Text("\(Text(team1).foregroundColor(Theme.teamA)) | \(Text(team2).foregroundColor(Theme.teamB))")
+            Text("\(Text(team1).foregroundColor(ink(Theme.teamA))) | \(Text(team2).foregroundColor(ink(Theme.teamB)))")
                 .font(.caption)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(ink.secondary(Theme.textSecondary))
                 .lineLimit(2)
         }
     }
@@ -228,11 +268,12 @@ struct TournamentRowView: View {
     let tournament: TournamentSummary
     @EnvironmentObject var tournamentState: TournamentState
     #if os(macOS)
-    /// The card's clicks (`lobbyRowClicks`): asked before the button sends, so a double click on
-    /// it sends once.
-    @Environment(\.lobbyCardButtonClick) private var buttonClick
+    /// A selected row of the Mac's list (the accent fill while the list has the keys): its words
+    /// go white, as a system list's (`RowInk`).
+    @Environment(\.backgroundProminence) private var prominence
+    private var ink: RowInk { RowInk(emphasized: prominence == .increased) }
     #else
-    private var buttonClick: (() -> Bool)? { nil }
+    private var ink: RowInk { RowInk(emphasized: false) }
     #endif
 
     private var phaseDescription: String {
@@ -263,26 +304,27 @@ struct TournamentRowView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "trophy.fill")
                         .font(.caption)
-                        .foregroundColor(Theme.warning)
+                        .foregroundColor(ink(Theme.warning))
                         .accessibilityHidden(true)
                     Text(tournament.name)
                         .font(.body.bold())
-                        .foregroundColor(Theme.warning)
+                        .foregroundColor(ink(Theme.warning))
                 }
 
                 Text("\(tournament.playerCount) players \u{2022} \(phaseDescription)")
                     .font(.caption)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(ink.secondary(Theme.textSecondary))
             }
 
             Spacer()
 
             if canJoin {
+                #if os(macOS)
+                MacLobbyRowButton(title: "Join") { LobbyRowAction.joinTournament(id: tournament.id).perform(tournamentState: tournamentState) }
+                #else
                 Button(action: {
-                    lobbyCardAction(buttonClick) {
-                        TournamentRejoin.startFromMainRoom(tournamentState)
-                        TournamentEmitter.joinTournament(tournamentId: tournament.id)
-                    }
+                    TournamentRejoin.startFromMainRoom(tournamentState)
+                    TournamentEmitter.joinTournament(tournamentId: tournament.id)
                 }) {
                     Text("Join")
                         .font(.callout.bold())
@@ -293,12 +335,14 @@ struct TournamentRowView: View {
                         .cornerRadius(Theme.Radius.sm)
                 }
                 .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
+                #endif
             } else if canSpectate {
+                #if os(macOS)
+                MacLobbyRowButton(title: "Spectate") { LobbyRowAction.spectateTournament(id: tournament.id).perform(tournamentState: tournamentState) }
+                #else
                 Button(action: {
-                    lobbyCardAction(buttonClick) {
-                        TournamentRejoin.startFromMainRoom(tournamentState)
-                        TournamentEmitter.spectateTournament(tournamentId: tournament.id)
-                    }
+                    TournamentRejoin.startFromMainRoom(tournamentState)
+                    TournamentEmitter.spectateTournament(tournamentId: tournament.id)
                 }) {
                     Text("Spectate")
                         .font(.callout.bold())
@@ -307,11 +351,36 @@ struct TournamentRowView: View {
                         .secondaryButtonStyle()
                 }
                 .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
+                #endif
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, Theme.Space.s3)
-        .background(Theme.surface, ignoresSafeAreaEdges: .vertical)
+        .lobbyRowChrome()
+    }
+}
+
+/// A main-room row's text colours: as designed, or, in a selected row of the Mac's list while it
+/// has the keys (`backgroundProminence == .increased`, the accent fill), white as a system
+/// list's selected text. iOS is never emphasized.
+struct RowInk {
+    let emphasized: Bool
+
+    func callAsFunction(_ color: Color) -> Color { emphasized ? .white : color }
+    /// A secondary line's colour.
+    func secondary(_ color: Color) -> Color { emphasized ? Color.white.opacity(0.85) : color }
+}
+
+private extension View {
+    /// A row's padding and ground: iOS's card (the surface fill, the list's 1 pt gaps between
+    /// cards); in the Mac's List the system's row (its own insets, clear, so the selection shows).
+    @ViewBuilder
+    func lobbyRowChrome() -> some View {
+        #if os(macOS)
+        self.padding(.vertical, Theme.Space.s1)
+        #else
+        self.padding(.horizontal)
+            .padding(.vertical, Theme.Space.s3)
+            .background(Theme.surface, ignoresSafeAreaEdges: .vertical)
+        #endif
     }
 }
 

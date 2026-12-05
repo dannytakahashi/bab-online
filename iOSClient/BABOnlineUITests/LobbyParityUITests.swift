@@ -3,7 +3,8 @@ import XCTest
 /// iOS 1.2.2 lobby parity with the web, on screen (fixtures: `main-room-cards`,
 /// `game-lobby-reconnecting`, `tournament-deadline`, `tournament-results`, `-uiInfoToast`,
 /// `-uiVoicePanel`; the rules themselves are LobbyParityTests). On the Mac also the card menu's
-/// View Players (`testTheMacCardMenuViewsPlayers`, macOS only).
+/// View Players (`testTheMacCardMenuViewsPlayers`, macOS only) and the list's selection, keys and
+/// Game menu (`testTheMacListSelectsAndJoinsByMouseKeyboardAndMenu`).
 final class LobbyParityUITests: XCTestCase {
     override func setUpWithError() throws {
         // the Duo's book fold is an iOS device pose (`-uiFold book`); a Mac window has none
@@ -208,8 +209,9 @@ final class LobbyParityUITests: XCTestCase {
     }
 
     /// View Players only informs, so it stays on while Join / Spectate wait for the session
-    /// (`-uiSessionPending YES`, the list's `.disabled`). If AppKit's menu keeps the item greyed
-    /// anyway, that is accepted (PR4b critic (c)5) and the test says so with a skip.
+    /// (`-uiSessionPending YES`), and the row's Join is in the menu greyed. If AppKit's menu
+    /// keeps View Players greyed anyway, that is accepted (PR4b critic (c)5) and the test says so
+    /// with a skip.
     func testTheMacCardMenuViewsPlayersWhileTheSessionWaits() throws {
         try XCTSkipUnless(Fixture.isMac, "the Mac's card context menu")
         let app = Fixture.launch("main-room-cards", extra: ["-uiSessionPending", "YES"])
@@ -219,6 +221,9 @@ final class LobbyParityUITests: XCTestCase {
         Fixture.openContextMenu(open)
         let view = viewPlayersItem(app)
         XCTAssertTrue(view.waitForExistence(timeout: 5))
+        let joinItem = Fixture.menuItem(app, "Join")
+        XCTAssertTrue(joinItem.exists, "the row's Join stays in its menu")
+        XCTAssertFalse(joinItem.isEnabled, "greyed while the session waits")
         guard view.isEnabled else {
             pressEscape(app)
             throw XCTSkip("View Players is greyed while the session waits: the context menu keeps the list's .disabled (accepted)")
@@ -232,24 +237,35 @@ final class LobbyParityUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The Mac's card clicks (2026-12-04: Join waited ~0.35 s for the card's double-click
-    /// recognizer): a click on a card's Join / Rejoin / Spectate sends on that click at once
-    /// ("fixture.sentClick": the send's event is the click, count 1, well under the old wait), a
-    /// double click on Join sends one join, and a double click on the card body runs its action
-    /// once, on the second click. The rules: LobbySelectionTests, LobbyRowClicksMacTests.
-    func testTheMacCardsButtonsActOnOneClickAndOnce() throws {
-        try XCTSkipUnless(Fixture.isMac, "the Mac's card clicks (iOS cards act through their buttons' taps)")
+    /// The Mac's main-room list (audit item 2, 2026-12-04: a system List): a click on a row's
+    /// Join / Rejoin / Spectate sends on that click at once ("fixture.sentClick": the send's
+    /// event is the click, count 1, well under the old ~350 ms double-click wait), a double click
+    /// on Join sends one join, a double click on a row runs its action once, on the second click;
+    /// the arrow keys move the selection and Return runs the selected row's action (a Full lobby:
+    /// nothing); Game > Join (Rejoin) / Spectate / View Players follow the selection, greyed
+    /// with none. The rules: LobbySelectionTests, RoomListCommandsTests, MacLobbyListTests.
+    func testTheMacListSelectsAndJoinsByMouseKeyboardAndMenu() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's list (iOS cards act through their buttons' taps)")
+        #if os(macOS)
         let app = launch("main-room-cards")
         func sent() -> String { Fixture.probe(app, "fixture.sent") }
         func sentClick() -> String { Fixture.probe(app, "fixture.sentClick") }
-        func waitForSent(_ expected: String, _ what: String) {
+        var expected: [String] = []
+        func expectSent(_ next: String?, _ what: String) {
+            if let next { expected.append(next) }
+            let want = expected.isEmpty ? "-" : expected.joined(separator: "|")
             let deadline = Date().addingTimeInterval(5)
-            while sent() != expected, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
-            XCTAssertEqual(sent(), expected, what)
+            while sent() != want, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertEqual(sent(), want, what)
         }
-        /// "count=<n> lag=<ms>": the send's own click and how long after its event it went out.
-        func assertPrompt(count: Int, _ what: String) {
+        /// "count=<n> lag=<ms>": the send's own click and how long after its event it went out;
+        /// nil: a key ("count=- lag=-"); a menu item: `assertMenuSend`.
+        func assertPrompt(count: Int?, _ what: String) {
             let click = sentClick()
+            guard let count else {
+                XCTAssertEqual(click, "count=- lag=-", "\(what): sent by a key")
+                return
+            }
             let parts = Dictionary(uniqueKeysWithValues: click.split(separator: " ").compactMap { pair -> (String, String)? in
                 let kv = pair.split(separator: "=", maxSplits: 1)
                 return kv.count == 2 ? (String(kv[0]), String(kv[1])) : nil
@@ -258,42 +274,106 @@ final class LobbyParityUITests: XCTestCase {
             let lag = Int(parts["lag"] ?? "") ?? .max
             XCTAssertLessThan(lag, 150, "\(what): sent \(lag) ms after its click (the old double-click wait was ~350)")
         }
+        /// A Game menu item's send: never a click run's second click. While the item's action
+        /// runs, AppKit's current event may be the mouse-up that ended the menu's tracking
+        /// ("count=1 lag=<n>") or none of the mouse ("count=- lag=-"), so either passes; a count
+        /// of 2 or more would be a double click's (review of audit item 2). Return, a key, keeps
+        /// the strict "count=- lag=-".
+        func assertMenuSend(_ what: String) {
+            let click = sentClick()
+            XCTAssertTrue(click == "count=- lag=-" || click.hasPrefix("count=1 "), "\(what): sent by the menu item (\(click))")
+        }
+        /// Opens Game, checks Join's title and each item's state, and closes it.
+        func assertGameMenu(join: String, joins: Bool, spectates: Bool, views: Bool, _ what: String) {
+            let game = app.menuBars.menuBarItems["Game"]
+            XCTAssertTrue(game.waitForExistence(timeout: 5))
+            game.click()
+            let joinItem = game.menuItems[join]
+            XCTAssertTrue(joinItem.waitForExistence(timeout: 3), "\(what): Game > \(join)")
+            XCTAssertEqual(joinItem.isEnabled, joins, "\(what): \(join)")
+            XCTAssertEqual(game.menuItems["Spectate"].isEnabled, spectates, "\(what): Spectate")
+            XCTAssertEqual(game.menuItems["View Players"].isEnabled, views, "\(what): View Players")
+            app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        }
+        func chooseFromGameMenu(_ title: String) {
+            let game = app.menuBars.menuBarItems["Game"]
+            game.click()
+            let item = game.menuItems[title]
+            XCTAssertTrue(item.waitForExistence(timeout: 3), title)
+            item.click()
+        }
 
         let join = app.buttons["lobby.join"]
         XCTAssertTrue(join.waitForExistence(timeout: 5))
-        XCTAssertEqual(sent(), "-")
+        expectSent(nil, "nothing sent yet")
+        assertGameMenu(join: "Join", joins: false, spectates: false, views: false, "nothing selected: greyed, never hidden")
 
         // one click on Join: joinLobby at once
         join.tap()
-        waitForSent("joinLobby:l1", "one click on Join sends one joinLobby")
+        expectSent("joinLobby:l1", "one click on Join sends one joinLobby")
         assertPrompt(count: 1, "Join")
 
         // a double click on Join: one more join, never two
         join.doubleTap()
-        waitForSent("joinLobby:l1|joinLobby:l1", "a double click on Join sends one joinLobby")
+        expectSent("joinLobby:l1", "a double click on Join sends one joinLobby")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(sent(), "joinLobby:l1|joinLobby:l1", "and nothing more after the double-click interval")
+        expectSent(nil, "and nothing more after the double-click interval")
         assertPrompt(count: 1, "a double click's Join")
 
-        // a double click on the card body: its action once, on the second click
+        // a double click on a row: its action once, on the second click, at once
         any(app, "lobbyCard.l1").doubleTap()
-        waitForSent("joinLobby:l1|joinLobby:l1|joinLobby:l1", "a double click on the card joins once")
+        expectSent("joinLobby:l1", "a double click on the row joins once")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(sent(), "joinLobby:l1|joinLobby:l1|joinLobby:l1")
-        assertPrompt(count: 2, "the card's double click")
+        expectSent(nil, "once")
+        assertPrompt(count: 2, "the row's double click")
+        assertGameMenu(join: "Join", joins: true, spectates: false, views: true, "the open lobby selected")
+        chooseFromGameMenu("Join")
+        expectSent("joinLobby:l1", "Game > Join joins the selected lobby")
+        assertMenuSend("Game > Join")
 
-        // Rejoin and Spectate act on one click too
+        // the arrow keys move the selection and Return runs the row's action
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        assertGameMenu(join: "Rejoin", joins: true, spectates: false, views: true, "my held seat: Rejoin")
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
+        expectSent("joinLobby:l2", "Return rejoins the selected lobby")
+        assertPrompt(count: nil, "Return")
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        assertGameMenu(join: "Join", joins: false, spectates: false, views: true, "a Full lobby: View Players only")
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 1)
+        expectSent(nil, "Return on a Full lobby sends nothing")
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        assertGameMenu(join: "Join", joins: false, spectates: true, views: true, "a game in progress: Spectate")
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
+        expectSent("joinAsSpectator:g1", "Return spectates the selected game")
+        chooseFromGameMenu("Spectate")
+        expectSent("joinAsSpectator:g1", "Game > Spectate")
+        assertMenuSend("Game > Spectate")
+
+        // Game > View Players: the selected row's players in a popover
+        chooseFromGameMenu("View Players")
+        let list = any(app, "lobbyPlayers")
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "View Players opens the list")
+        XCTAssertTrue(app.popovers.containing(.any, identifier: "lobbyPlayers").firstMatch.exists, "in a popover")
+        XCTAssertEqual(any(app, "lobbyPlayers.heading.0").shownText, "uma and wes, 120")
+        keep("main-room-list-view-players")
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3))
+
+        // Rejoin and Spectate buttons act on one click too
         let rejoin = app.buttons["lobby.rejoin"]
         XCTAssertTrue(rejoin.exists)
         rejoin.tap()
-        waitForSent("joinLobby:l1|joinLobby:l1|joinLobby:l1|joinLobby:l2", "Rejoin")
+        expectSent("joinLobby:l2", "Rejoin")
         assertPrompt(count: 1, "Rejoin")
         let spectate = app.buttons.matching(Fixture.predicate("label == 'Spectate'")).firstMatch
         XCTAssertTrue(spectate.exists)
         spectate.tap()
-        waitForSent("joinLobby:l1|joinLobby:l1|joinLobby:l1|joinLobby:l2|joinAsSpectator:g1", "Spectate")
+        expectSent("joinAsSpectator:g1", "Spectate")
         assertPrompt(count: 1, "Spectate")
+        keep("main-room-list")
         app.terminate()
+        #endif
     }
 
     // MARK: - Game lobby: the header
