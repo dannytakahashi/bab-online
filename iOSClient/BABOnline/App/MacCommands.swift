@@ -38,6 +38,13 @@ struct TableCommands {
     var inGame: Bool
     /// The draw covers the table (Exit and the log button are disabled under it).
     var drawing: Bool
+    /// The results are up over the table pane with the window's chrome kept (the Mac,
+    /// GameEndPlacement): the log is still offered, and Leave is the results' way out.
+    var resultsKeepChrome = false
+    /// Under those results, Game > Leave Game\u{2026} runs `leave` as the results' primary action
+    /// under its name ("Return to Lobby" / "Return to Tournament": GameEndPlacement.returnTitle); nil
+    /// at the table.
+    var resultsReturnTitle: String? = nil
     /// `GameState.showsAssistAsk`: my turn at my seat, no answer up or on its way.
     var showsAssistAsk: Bool
     /// `GameState.showsAssistBarItem`: the tutorial's switch (and /help's lightbulb) at my seat.
@@ -48,7 +55,7 @@ struct TableCommands {
     var tutorialWaits: Bool
     /// `TutorialRules.needsConfirm`: turning it on asks first.
     var tutorialNeedsConfirm: Bool
-    /// The log (the Mac's Chat | Log inspector) shows.
+    /// The log (the Mac's game log inspector) shows.
     var logOpen: Bool
     /// The table's zoom (TableLayout.zoom), for Smaller.
     var zoom: CGFloat?
@@ -57,7 +64,8 @@ struct TableCommands {
     var toggleTutorial: @MainActor () -> Void
     /// The toolbar's log button (the inspector on the Mac).
     var toggleLog: @MainActor () -> Void
-    /// The Exit button's Leave (the "Exit game?" alert at a seat).
+    /// The Exit button's Leave (the "Exit game?" alert at a seat; under the Mac's results, the
+    /// results' Return to Lobby / Return to Tournament).
     var leave: @MainActor () -> Void
     var voicePanel: (@MainActor () -> Void)?
 }
@@ -70,7 +78,12 @@ extension TableCommands {
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
          toggleLog: @escaping @MainActor () -> Void, leave: @escaping @MainActor () -> Void,
          voicePanel: (@MainActor () -> Void)?) {
-        self.init(inGame: inGame, drawing: g.phase == .draw, showsAssistAsk: g.showsAssistAsk,
+        let resultsUp = GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)
+        self.init(inGame: inGame, drawing: g.phase == .draw,
+                  resultsKeepChrome: GameEndPlacement.keepsTableChrome(inGame: false, resultsUp: resultsUp),
+                  resultsReturnTitle: GameEndPlacement.exitReturns(resultsUp: resultsUp)
+                      ? GameEndPlacement.returnTitle(inTournament: g.tournamentId != nil) : nil,
+                  showsAssistAsk: g.showsAssistAsk,
                   showsAssistBarItem: g.showsAssistBarItem,
                   tutorialShowsOn: (g.tutorialOn || g.tutorialOnSent) && !g.tutorialOffSent,
                   tutorialWaits: g.tutorialOffSent || g.tutorialOnSent,
@@ -79,7 +92,7 @@ extension TableCommands {
     }
 }
 
-/// A screen's inspector (the table's Chat | Log; the main room's chat and players, Mac PR4; the game
+/// A screen's inspector (the table's game log; the main room's chat and players, Mac PR4; the game
 /// lobby's and the tournament lobby's chat, Mac PR4b: `macChatInspector`).
 struct InspectorCommand {
     var isOpen: Bool
@@ -156,12 +169,18 @@ struct CommandsEnablement: Equatable {
         /// Stats, Show Game History) stay on while the Settings, Stats or Game History window is
         /// key, where no main-window scene publishes `app`. nil: `app?.signedIn`.
         var authenticated: Bool? = nil
+        /// The main room's list and its selected row (App/RoomListCommands.swift).
+        var roomList: RoomListCommands? = nil
     }
 
     // File
     var newGame = false
     var newTournament = false
-    // Game
+    // Game: the main room's selected row (LobbySelection's rules), then the lobby's and table's
+    var joinGame = false
+    var joinTitle = "Join"
+    var spectateGame = false
+    var viewPlayers = false
     var ready = false
     var readyTitle = "Ready"
     var addBot = false
@@ -172,6 +191,8 @@ struct CommandsEnablement: Equatable {
     var showGameLog = false
     var gameLogTitle = "Show Game Log"
     var leaveGame = false
+    /// "Leave Game\u{2026}" (its alert), or under the Mac's results the results' way out ("Return to Lobby").
+    var leaveTitle = "Leave Game\u{2026}"
     // Voice
     var mute = false
     var muteTitle = "Mute Microphone"
@@ -194,6 +215,15 @@ struct CommandsEnablement: Equatable {
         // New Game's choices wait for the session, as the main room's spade menu (MainRoomControls)
         e.newGame = screen == .mainRoom && signedIn && i.canSendMainRoomActions
         e.newTournament = e.newGame
+        // the main room's selected row: its Join (Rejoin) or Spectate under the session gate;
+        // View Players only informs and never waits
+        if let list = i.roomList, screen == .mainRoom {
+            let join = LobbySelection.join(list.selected, canSend: i.canSendMainRoomActions)
+            e.joinGame = join != nil
+            e.joinTitle = (join ?? list.selected?.action.flatMap { $0.joins ? $0 : nil })?.title ?? "Join"
+            e.spectateGame = LobbySelection.spectate(list.selected, canSend: i.canSendMainRoomActions) != nil
+            e.viewPlayers = LobbySelection.viewPlayers(list.selected)
+        }
         // the lobby's own buttons (only while a lobby is the screen)
         let lobbyScreen = screen == .gameLobby || screen == .tournamentLobby
         if let lobby = i.lobby, lobbyScreen {
@@ -211,10 +241,12 @@ struct CommandsEnablement: Equatable {
             e.tutorialTitle = !e.tutorialOn && t.tutorialNeedsConfirm ? "Tutorial\u{2026}" : "Tutorial"
             e.startTutorial = e.tutorial && !e.tutorialOn
             // the log button and Exit: at the table, never under the draw
-            e.showGameLog = t.inGame && !t.drawing
+            e.showGameLog = (t.inGame || t.resultsKeepChrome) && !t.drawing
             e.gameLogTitle = t.logOpen ? "Hide Game Log" : "Show Game Log"
             // Cmd-Delete deletes text in a text field: the item gives the key back there
-            e.leaveGame = t.inGame && !t.drawing && !i.editingText
+            // under the Mac's results it is their Return to Lobby / Return to Tournament, by that name
+            e.leaveGame = (t.inGame || t.resultsReturnTitle != nil) && !t.drawing && !i.editingText
+            if let title = t.resultsReturnTitle { e.leaveTitle = title }
             e.voicePanel = i.voiceActive && t.voicePanel != nil
         } else if let lobby = i.lobby, lobbyScreen {
             e.voicePanel = i.voiceActive && lobby.voicePanel != nil
@@ -246,6 +278,8 @@ struct CommandsEnablement: Equatable {
 /// ("Hand 5 · Trump ♠"), else empty. Pure.
 enum MacWindowSubtitle {
     static let appName = "BAB Online"
+    /// The subtitle under the results.
+    static let gameOverText = "Game over"
 
     private static func name(_ s: String, else fallback: String) -> String {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -269,8 +303,11 @@ enum MacWindowSubtitle {
     /// a table show their names; the sign-in screens have no toolbar items beside it.
     static func showsTitle(screen: AppState.Screen) -> Bool { screen != .mainRoom }
 
-    static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil) -> String {
+    /// `gameOver`: the results are up (the Mac keeps the window round them): "Game over" in
+    /// place of the last hand's.
+    static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil, gameOver: Bool = false) -> String {
         guard screen == .game else { return "" }
+        if gameOver { return gameOverText }
         var parts: [String] = []
         if hand > 0 { parts.append("Hand \(hand)") }
         if let trump { parts.append("Trump \(ScoreBarView.trumpText(trump))") }

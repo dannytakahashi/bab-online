@@ -38,7 +38,7 @@ private struct MainRoomScreen: View {
     @State private var openAdminAfterAccount = false
     #endif
     #if os(macOS)
-    /// Stats and Admin are windows of their own on the Mac (App/MacAuxWindows.swift).
+    /// Stats, Admin and Players are windows of their own on the Mac (App/MacAuxWindows.swift).
     @Environment(\.openWindow) private var openWindow
     /// The gear opens the Settings window on its Account tab (Mac PR4b; `openAccount`).
     @Environment(\.openSettings) private var openSettings
@@ -92,9 +92,15 @@ private struct MainRoomScreen: View {
         .toolbar {
             if bar.usesVerticalBar { barControls }
         }
+        #if os(iOS)
+        // a tap beside the chat field puts the keyboard away. Not on the Mac (audit item 2): a
+        // click on the room's background would take the keys from the game list (its arrow keys
+        // and Return) and the chat field alike, and a gesture over the whole room sat on top of
+        // the list's own clicks
         .onTapGesture {
             Keyboard.dismiss()
         }
+        #endif
         .onAppear {
             LobbyEmitter.joinMainRoom()
         }
@@ -177,7 +183,8 @@ private struct MainRoomScreen: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 // the words only (a toolbar draws a Label's icon alone, which would hide the
                 // number); a Label, so the item has a name in the overflow menu
-                Button { showOnlineUsers = true } label: {
+                // the Players window (iOS: the Players sheet)
+                Button { openWindow(id: MacWindowID.players) } label: {
                     Label("\(mainRoomState.onlineCount) online", systemImage: "person.2.fill")
                         .labelStyle(.titleOnly)
                         .monospacedDigit()

@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The Mac's View Players (Mac PR4b, plan §3.2): a main-room card's players in a popover from
-/// the card's context menu (`lobbyRowClicks(members:)`). A waiting lobby lists every member (all
+/// the row's context menu or Game > View Players (`MacLobbyList`). A waiting lobby lists every member (all
 /// 8 of a family lobby, which the card cuts at two lines); a game in progress its partnerships,
 /// each headed by the partners' names with the score, or Get Your Bid's seats with theirs. A
 /// person's row opens their profile in this same popover (the popover form of

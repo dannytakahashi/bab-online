@@ -2,9 +2,10 @@
 import XCTest
 @testable import BAB_Online
 
-/// The Mac table's Chat | Log inspector (plan §3.3, MacInspectorState): it collapses by itself
-/// where it would leave the table pane under 900 x 600, comes back when the room returns unless
-/// the player closed it, and the player's toggle always does what it says.
+/// The Mac table's game log inspector (plan §3.3, MacInspectorState): one stream as on iOS (owner
+/// 2026-12-04); it collapses by itself where it would leave the table pane under 900 x 600, comes
+/// back when the room returns unless the player closed it, and the player's toggle always does
+/// what it says; its unread count shows on the toolbar toggle only while it is hidden.
 final class MacInspectorTests: XCTestCase {
     /// The window's content below the unified toolbar (MacWindowLayoutTests.toolbar).
     private func content(_ w: CGFloat, _ h: CGFloat) -> CGSize {
@@ -117,17 +118,18 @@ final class MacInspectorTests: XCTestCase {
         XCTAssertGreaterThan(opened, 0)
     }
 
-    /// The inspector hosted (GameInspector over GameLogPanel): open on Log, unread chat stays
-    /// unread (Chat's segment shows the count); on Chat it is marked read. The toolbar's toggle
-    /// (Cmd-L) leaves the marking to this panel, so opening on Log never clears the count.
+    /// One stream (owner 2026-12-04): the inspector reads chat while it shows, so the toolbar's log
+    /// toggle counts unread lines only while it is hidden.
+    func testTheToolbarBadgeCountsOnlyWhileTheInspectorIsHidden() {
+        XCTAssertEqual(MacInspectorState.badge(unread: 3, open: false), 3)
+        XCTAssertEqual(MacInspectorState.badge(unread: 3, open: true), 0, "the open inspector shows them")
+        XCTAssertEqual(MacInspectorState.badge(unread: 0, open: false), 0)
+        XCTAssertEqual(MacInspectorState.badge(unread: -1, open: false), 0)
+    }
+
+    /// A table with one spectator's line unread (the inspector hidden, so nothing has read it).
     @MainActor
-    func testTheLogSegmentLeavesChatUnreadAndTheChatSegmentReadsIt() throws {
-        let key = "macInspectorSegment"
-        let saved = UserDefaults.standard.object(forKey: key)
-        defer {
-            if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        UserDefaults.standard.set(GameInspector.Segment.log.rawValue, forKey: key)
+    private func tableWithUnreadChat() -> GameState {
         let store = GameState()
         store.apply(.local(.identity(username: "me", playerId: "sid-me")))
         store.apply(.local(.enterGameContext(gameId: "g1", tournamentId: nil)))
@@ -139,17 +141,55 @@ final class MacInspectorTests: XCTestCase {
                                        "score1": 0, "score2": 0, "dealer": 4, "position": 1, "currentHand": 1, "seq": 2]))
         store.apply(T.ev("chatMessage", ["username": "fan", "message": "hi", "position": NSNull(),
                                          "isSpectator": true, "type": "player", "seq": 3]))
+        return store
+    }
+
+    @MainActor
+    private func waitUntil(_ timeout: TimeInterval = 3, _ done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+
+    /// Hidden, the line counts on the toolbar toggle; shown (GameInspector hosted, one stream over
+    /// `GameLogPanel(style: .docked)` as the Duo's panel), it is read at once, and a line that
+    /// comes while it shows is read too, so the toggle never counts what is on screen.
+    @MainActor
+    func testTheInspectorReadsChatWhenShownAndWhileItShows() throws {
+        let store = tableWithUnreadChat()
         XCTAssertEqual(store.unreadChatCount, 1)
+        XCTAssertEqual(MacInspectorState.badge(unread: store.unreadChatCount, open: false), 1, "hidden: the toggle counts it")
         let window = TestWindow(size: CGSize(width: MacInspectorState.width, height: 600))
         window.host(GameInspector().environmentObject(store).environmentObject(SafetyState()))
         window.show()
         defer { window.hide() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(store.unreadChatCount, 1, "the Log segment marks nothing read")
-        UserDefaults.standard.set(GameInspector.Segment.chat.rawValue, forKey: key)
-        let deadline = Date().addingTimeInterval(3)
-        while store.unreadChatCount != 0, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-        XCTAssertEqual(store.unreadChatCount, 0, "the Chat segment reads it")
+        waitUntil { store.unreadChatCount == 0 }
+        XCTAssertEqual(store.unreadChatCount, 0, "shown: read")
+        store.apply(T.ev("chatMessage", ["username": "fan", "message": "still here", "position": NSNull(),
+                                         "isSpectator": true, "type": "player", "seq": 4]))
+        XCTAssertEqual(store.unreadChatCount, 1, "the reducer counts it")
+        waitUntil { store.unreadChatCount == 0 }
+        XCTAssertEqual(store.unreadChatCount, 0, "a line that comes while it shows is read")
+    }
+
+    /// The segmented Chat | Log switch is gone: the inspector neither reads nor writes its old
+    /// `macInspectorSegment` setting, and a value left by an earlier build changes nothing (the
+    /// line is read whatever it says).
+    @MainActor
+    func testAnOldSegmentSettingChangesNothing() throws {
+        let key = "macInspectorSegment"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        UserDefaults.standard.set("log", forKey: key)
+        let store = tableWithUnreadChat()
+        let window = TestWindow(size: CGSize(width: MacInspectorState.width, height: 600))
+        window.host(GameInspector().environmentObject(store).environmentObject(SafetyState()))
+        window.show()
+        defer { window.hide() }
+        waitUntil { store.unreadChatCount == 0 }
+        XCTAssertEqual(store.unreadChatCount, 0, "the old Log segment no longer hides the chat")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "log", "nothing writes it")
     }
 }
 #endif

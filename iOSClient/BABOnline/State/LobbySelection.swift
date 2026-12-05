@@ -1,36 +1,84 @@
 import Foundation
 
-/// The main room's list on the Mac (plan §3.2): a click selects a row, a double click activates
-/// it (what the row's own button does: Join, Rejoin, Spectate, a tournament's Join or Spectate).
-/// The row's buttons still act on one click. iOS rows take taps on their buttons only and never
-/// select.
-struct LobbySelection: Equatable {
-    /// The selected row (a lobby, game or tournament id); nil when none is.
-    private(set) var selectedId: String?
+/// A row of the Mac's main-room list (audit item 2, 2026-12-04): a waiting lobby, a game in
+/// progress or a tournament. Their ids come from three server collections, so the kind is part
+/// of the row's identity (a list selection tag).
+enum MainRoomRowID: Hashable {
+    case lobby(String)
+    case game(String)
+    case tournament(String)
 
-    enum Outcome: Equatable {
-        /// The row is selected (a single click).
-        case selected(String)
-        /// The row's action runs (a double click: its second click; the first already selected it).
-        case activate(String)
+    /// The server's id (`lobbyCard.<id>` and the emitters' ids).
+    var raw: String {
+        switch self {
+        case let .lobby(id), let .game(id), let .tournament(id): return id
+        }
+    }
+}
+
+/// One row of the main-room list as the Mac's list and menus see it: what Return, a double click,
+/// the row's button and Game > Join / Spectate do (`action`), and who View Players lists
+/// (`members`; nil: no names, a tournament).
+struct MainRoomRow: Identifiable, Equatable {
+    let id: MainRoomRowID
+    let action: LobbyRowAction?
+    let members: LobbyMembers?
+
+    /// The rows in the list's order (waiting lobbies, games in progress, tournaments), so the
+    /// arrow keys walk them as they show.
+    static func of(lobbies: [Lobby], games: [Lobby], tournaments: [TournamentSummary], me: String?) -> [MainRoomRow] {
+        lobbies.map { MainRoomRow(id: .lobby($0.id), action: LobbyRowAction.of($0, inProgress: false, username: me),
+                                  members: LobbyMembers.of($0, inProgress: false, me: me)) }
+            + games.map { MainRoomRow(id: .game($0.id), action: LobbyRowAction.of($0, inProgress: true, username: me),
+                                      members: LobbyMembers.of($0, inProgress: true, me: me)) }
+            + tournaments.map { MainRoomRow(id: .tournament($0.id), action: LobbyRowAction.of($0), members: nil) }
+    }
+}
+
+/// The Mac's main-room list (audit item 2, 2026-12-04): a system `List(selection:)`, so a click
+/// selects a row with the accent colour, the arrow keys move the selection, and Return or a
+/// double click runs the row's primary action (the native `contextMenu(forSelectionType:
+/// menu:primaryAction:)`); Game > Join / Spectate / View Players act on the selected row. These
+/// are the rules every one of those reads (pure, tested on both platforms); iOS rows take taps
+/// on their buttons only and never select.
+enum LobbySelection {
+    /// Return or a double click on `row`: its button's action (Join, Rejoin or Spectate, a
+    /// tournament's Join or Spectate); nil for a Full lobby (nothing to do: a waiting lobby can
+    /// only be joined, and a full one holds no seat of mine) or while the main room may not send
+    /// (`SocketService.canSendMainRoomActions`, the session gate).
+    static func primaryAction(_ row: MainRoomRow?, canSend: Bool) -> LobbyRowAction? {
+        guard canSend else { return nil }
+        return row?.action
     }
 
-    /// A click on row `id`; `count` is the click count (2 on a double click's second click; a
-    /// third click of a triple counts as a double click's, once more).
-    mutating func click(_ id: String, count: Int) -> Outcome {
-        selectedId = id
-        return count >= 2 ? .activate(id) : .selected(id)
+    /// Game > Join (titled Rejoin for my held seat): the selected row's Join / Rejoin / a
+    /// tournament's Join, under the session gate.
+    static func join(_ row: MainRoomRow?, canSend: Bool) -> LobbyRowAction? {
+        guard let action = primaryAction(row, canSend: canSend), action.joins else { return nil }
+        return action
     }
 
-    func isSelected(_ id: String) -> Bool { selectedId == id }
+    /// Game > Spectate: the selected game in progress, or a tournament between or in its rounds,
+    /// under the session gate.
+    static func spectate(_ row: MainRoomRow?, canSend: Bool) -> LobbyRowAction? {
+        guard let action = primaryAction(row, canSend: canSend), !action.joins else { return nil }
+        return action
+    }
 
-    /// Selects row `id` without activating it (a context menu's View Players, as a Mac list
-    /// selects the row it acts on).
-    mutating func select(_ id: String) { selectedId = id }
+    /// Game > View Players and the row menu's: a row with names to list. It only informs, so it
+    /// never waits for the session.
+    static func viewPlayers(_ row: MainRoomRow?) -> Bool { row?.members != nil }
 
-    /// The list changed: a selected row that is gone is no longer selected.
-    mutating func keep(_ ids: Set<String>) {
-        if let id = selectedId, !ids.contains(id) { selectedId = nil }
+    /// The list changed: the selection while its row is still listed, else none.
+    static func kept(_ selection: MainRoomRowID?, in rows: [MainRoomRow]) -> MainRoomRowID? {
+        guard let selection, rows.contains(where: { $0.id == selection }) else { return nil }
+        return selection
+    }
+
+    /// The row `selection` names, if it is listed.
+    static func row(_ selection: MainRoomRowID?, in rows: [MainRoomRow]) -> MainRoomRow? {
+        guard let selection else { return nil }
+        return rows.first { $0.id == selection }
     }
 }
 
@@ -65,6 +113,14 @@ enum LobbyRowAction: Equatable {
 
     static func canSpectate(_ tournament: TournamentSummary) -> Bool {
         tournament.phase == "round_active" || tournament.phase == "between_rounds"
+    }
+
+    /// Join, Rejoin or a tournament's Join (Game > Join); else a Spectate (Game > Spectate).
+    var joins: Bool {
+        switch self {
+        case .join, .rejoin, .joinTournament: return true
+        case .spectate, .spectateTournament: return false
+        }
     }
 
     /// The menu item's (and the tooltip's) word.

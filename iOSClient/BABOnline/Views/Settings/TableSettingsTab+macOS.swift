@@ -2,9 +2,10 @@
 import SwiftUI
 
 /// Table: how a click plays a card (HandNode's stored activation policy: "Click to play" or
-/// "Click to lift, click again to play"), the hover's raise, and what my turn does while BAB
-/// Online is not in front (TurnAttentionPolicy: the Dock bounce, and the opt-in notification,
-/// which asks for the system's permission when turned on).
+/// "Click to lift, click again to play"), the hover's raise, and what the game does when it
+/// needs me while BAB Online is not in front (TurnAttentionPolicy: the Dock bounce, and the
+/// opt-in notification, which asks for the system's permission when turned on; my turn, my draw
+/// at a game's start, my tournament table, my Cut for a buck draw, a bot taking my seat).
 struct TableSettingsTab: View {
     @ObservedObject private var settings = MacSettings.shared
     /// The notification permission was refused (the switch went back off).
@@ -28,9 +29,9 @@ struct TableSettingsTab: View {
                 Text("Return or Space plays the card in focus either way.")
             }
             Section {
-                Toggle("Bounce the Dock icon on my turn", isOn: $settings.bouncesOnTurn)
+                Toggle(TableSettingsCopy.bounce, isOn: $settings.bouncesOnTurn)
                     .accessibilityIdentifier("settings.bounceOnTurn")
-                Toggle("Notify me when it's my turn", isOn: notifyBinding)
+                Toggle(TableSettingsCopy.notify, isOn: notifyBinding)
                     .disabled(asking)
                     .accessibilityIdentifier("settings.notifyOnTurn")
                 if notificationsDenied {
@@ -45,7 +46,7 @@ struct TableSettingsTab: View {
             } header: {
                 Text("When BAB Online isn't in front")
             } footer: {
-                Text("The Dock icon shows ! until you come back.")
+                Text(TableSettingsCopy.attentionFooter)
             }
         }
         .formStyle(.grouped)
@@ -76,6 +77,11 @@ struct TableSettingsTab: View {
 }
 
 enum TableSettingsCopy {
+    /// The attention section's words (audit item 4, 2026-12-04: not only my turn any more).
+    static let bounce = "Bounce the Dock icon when the game needs me"
+    static let notify = "Notify me when the game needs me"
+    static let attentionFooter = "Your turn, your draw, your tournament table, or a bot taking your seat. The Dock icon shows ! until you come back."
+
     static func title(_ policy: HandNode.ActivationPolicy) -> String {
         switch policy {
         case .clickPlays: return "Click to play"

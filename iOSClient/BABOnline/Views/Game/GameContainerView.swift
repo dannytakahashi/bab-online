@@ -118,7 +118,7 @@ private struct GameScreen: View {
     /// Inner landscape: the Log button hides / shows the docked panel.
     @State private var logCollapsed = false
     #if os(macOS)
-    /// The Mac inspector (Chat | Log, MacInspectorState): the player's choices, remembered
+    /// The Mac inspector (the game log, MacInspectorState): the player's choices, remembered
     /// across games, and the window's content below the toolbar, as last measured.
     @AppStorage("macInspectorClosed") private var inspectorClosed = false
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
@@ -214,6 +214,11 @@ private struct GameScreen: View {
 
     private var showsTable: Bool { gameState.table.phase.showsTable }
     private var inGame: Bool { gameState.phase == .draw || showsTable }
+    /// The game's results are up (GameEndView).
+    private var resultsUp: Bool { GameEndPlacement.resultsUp(phase: gameState.phase, hasResults: gameState.gameEndData != nil) }
+    /// The table's chrome (toolbar controls, the Mac's inspector) is up: `inGame`, and on the Mac
+    /// also under the results, which cover the table pane only (GameEndPlacement).
+    private var tableChromeUp: Bool { GameEndPlacement.keepsTableChrome(inGame: inGame, resultsUp: resultsUp) }
     /// The table is under the draw, game-end or unreadable overlay, or the log drawer covers the
     /// tip's spot: the voice panel tip waits (VoicePanelTip.cover).
     private var tipCovered: Bool {
@@ -225,7 +230,7 @@ private struct GameScreen: View {
     private var pillShowsExit: Bool { !inGame && gameState.gameEndData == nil }
 
     /// Leave / Log as toolbar items in the vertical bar instead of the corner buttons.
-    private var showsBarControls: Bool { controlsInBar && inGame }
+    private var showsBarControls: Bool { controlsInBar && tableChromeUp }
 
     /// The table's controls (Exit, Log, /help, the tutorial switch, my mic) are toolbar items
     /// instead of the felt's corner buttons: the Duo's vertical bar, or the Mac window's toolbar
@@ -258,7 +263,7 @@ private struct GameScreen: View {
                                showsBarControls: showsBarControls)
             .toolbar {
                 if showsBarControls {
-                    ToolbarItem(placement: .barLeading) { leaveBarButton.macHelp(leaveLabel) }
+                    ToolbarItem(placement: .barLeading) { leaveBarButton.macHelp(leaveHelp) }
                     // the bar's first trailing item: it folds its items into the overflow menu
                     // from the last one up, and the mic asks for the high visibility priority too
                     if micInBar && !Self.barMicLast { micBarItem }
@@ -291,7 +296,7 @@ private struct GameScreen: View {
             }
             // the Mac's menus (BABCommands: Game, Voice, View) and the table's bare keys
             // (TableKeyboard: M, hold `, the bid panel's keys, Esc); nothing on iOS
-            .macCommands(table: tableCommands, inspector: InspectorCommand(isOpen: logIsOpen, enabled: inGame && gameState.phase != .draw,
+            .macCommands(table: tableCommands, inspector: InspectorCommand(isOpen: logIsOpen, enabled: tableChromeUp && gameState.phase != .draw,
                                                                            toggle: toggleLog))
             .tableKeys(scene: scene, voiceOn: voiceManager.isActive, voiceOverlay: $showVoicePanel)
             #if DEBUG
@@ -333,6 +338,14 @@ private struct GameScreen: View {
                                 DrawPhaseView()
                                     .transition(.opacity)
                             }
+                            // the Mac's results, as the draw: over the table pane only, the
+                            // toolbar, the mic and the inspector kept (GameEndPlacement); first
+                            // for VoiceOver, before the felt under them and the inspector
+                            if showsResults(in: .tablePane) {
+                                GameEndView()
+                                    .accessibilitySortPriority(1)
+                                    .transition(.opacity)
+                            }
                         }
                         .frame(width: tablePaneWidth(mode))
                     if showsDocked(mode) {
@@ -352,13 +365,13 @@ private struct GameScreen: View {
                             .background(Theme.surface.ignoresSafeArea(edges: .vertical))
                     }
                     #if os(macOS)
-                    // the Mac's Chat | Log inspector, on the right as the docked log (the pane
+                    // the Mac's game log inspector (one stream, as the docked log), on the right (the pane
                     // shrinks with it; MacInspectorState collapses it where the pane would drop
                     // under 900 x 600)
                     if inspectorOpen {
                         Separator(vertical: true)
                             .ignoresSafeArea(edges: .vertical)
-                        GameInspector()
+                        GameInspector(chatClosed: resultsUp ? GameEndKeys.chatClosedNote : nil)
                     }
                     #endif
                 }
@@ -385,8 +398,8 @@ private struct GameScreen: View {
             // the felt behind everything: what the vertical bar shows beside the docked log
             .background(feltBackground)
 
-            // Game end modal
-            if gameState.phase == .ended, gameState.gameEndData != nil {
+            // Game end modal (iOS: over the whole window; the Mac's is over the table pane above)
+            if showsResults(in: .window) {
                 GameEndView()
                     .transition(.opacity)
             }
@@ -402,6 +415,13 @@ private struct GameScreen: View {
         // the voice panel tip waits while an overlay covers the table (the spectator pill's
         // headphones are mounted under the draw and game-end scrims) or the log drawer its spot
         .onChange(of: tipCovered, initial: true) { _, covered in VoicePanelTip.shared.cover(.table, covered) }
+        #if os(macOS)
+        // the results cover the hand on the Mac: no card keeps the keyboard's focus under them, so
+        // Return is the results' default button (TableKeyboard routes Return to a focused card)
+        .onChange(of: resultsUp) { _, up in
+            if up && scene.isSetUp { scene.handNode.clearKeyboardFocus() }
+        }
+        #endif
         // a refused bid or play: why, in the app's toast (non-blocking; SocketService.serverError
         // announces every new toast to VoiceOver)
         .onChange(of: gameState.notice) { _, notice in
@@ -486,7 +506,7 @@ private struct GameScreen: View {
     }
 
     #if os(macOS)
-    // MARK: - The Mac inspector (Chat | Log)
+    // MARK: - The Mac inspector (the game log)
 
     /// The window's width (the toolbar's): the content below the toolbar, the inspector included.
     private var macWindowWidth: CGFloat { windowContent.width > 0 ? windowContent.width : MacWindow.standardSize.width }
@@ -500,15 +520,23 @@ private struct GameScreen: View {
         }
     }
 
-    /// The inspector shows: at the table (the draw included), as the player and the room allow.
-    private var inspectorOpen: Bool { inGame && inspectorState.isOpen(in: windowContent) }
+    /// The inspector shows: at the table (the draw and the results included), as the player and
+    /// the room allow.
+    private var inspectorOpen: Bool { tableChromeUp && inspectorState.isOpen(in: windowContent) }
 
     /// The toolbar's log button and Cmd-L.
     private func toggleInspector() {
         var state = inspectorState
         state.toggle(in: windowContent)
         inspectorState = state
-        // no chatRead here: GameLogPanel marks chat read when it shows the Chat segment, never on Log
+        // no chatRead here: the inspector's GameLogPanel (.docked) marks chat read when it appears
+    }
+
+    /// Game > Show / Hide Game Log (Cmd-L): the inspector (the one stream) open or closed.
+    private func menuGameLog() {
+        switch MacGameLogCommand.step(inspectorOpen: inspectorOpen) {
+        case .hideInspector, .showLog: toggleInspector()
+        }
     }
     #endif
 
@@ -961,7 +989,7 @@ private struct GameScreen: View {
     // MARK: - Leave / Log in the vertical bar (iOS 27.1)
 
     private var leaveBarButton: some View {
-        Button(action: handleLeaveTapped) {
+        Button(action: exitTapped) {
             Label {
                 Text("Exit")
             } icon: {
@@ -979,13 +1007,44 @@ private struct GameScreen: View {
     /// "Exit game" at a seat and for a pure spectator alike (owner, 2026-11-12: one word for both; the button shows Exit).
     private var leaveLabel: String { "Exit game" }
 
+    /// The Mac toolbar Exit's tooltip: under the results, the results' own way out ("Return to Lobby").
+    private var leaveHelp: String {
+        #if os(macOS)
+        if GameEndPlacement.exitReturns(resultsUp: resultsUp) {
+            return GameEndPlacement.returnTitle(inTournament: gameState.tournamentId != nil)
+        }
+        #endif
+        return leaveLabel
+    }
+
+    /// The toolbar's Exit and Game > Leave Game…: the Leave flow, or on the Mac under the results
+    /// the results' Return to Lobby / Return to Tournament (GameEndPlacement.exitReturns).
+    private func exitTapped() {
+        #if os(macOS)
+        if GameEndPlacement.exitReturns(resultsUp: resultsUp) {
+            return GameEndView.leaveResults(gameState: gameState, appState: appState, lobbyState: lobbyLink.state)
+        }
+        #endif
+        handleLeaveTapped()
+    }
+
+    /// GameEndView shows in this place now (GameEndPlacement: the window on iOS, the table pane on the Mac).
+    private func showsResults(in place: GameEndPlacement) -> Bool {
+        resultsUp && GameEndPlacement.platform == place
+    }
+
     /// The unread count is the standard toolbar badge. The vertical bar (seen with
     /// the iOS 27.2 SDK) draws a badge only when it builds the item, not when the
     /// count changes, so the item's identity follows the count. With VoiceOver on
     /// the item keeps its identity (a rebuild would drop VoiceOver focus on every
     /// chat line) and the count is spoken as the button's value instead.
     private var logBarButton: some View {
+        #if os(macOS)
+        // the inspector reads chat while it shows: only a hidden one counts (MacInspectorState.badge)
+        let unread = MacInspectorState.badge(unread: gameState.unreadChatCount, open: logIsOpen)
+        #else
         let unread = logIsOpen ? 0 : gameState.unreadChatCount
+        #endif
         return Button(action: toggleLog) {
             Label("Game log", systemImage: logSymbol)
         }
@@ -994,6 +1053,11 @@ private struct GameScreen: View {
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
         .badge(unread)
+        #if os(macOS)
+        // again after the badge, whose count would otherwise be the window toolbar item's value
+        // ("1", seen in the VM): VoiceOver says "1 unread", as the lobbies' chat toggle
+        .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
+        #endif
         .id(voiceOverOn ? 0 : unread)
     }
 
@@ -1008,7 +1072,12 @@ private struct GameScreen: View {
     }
 
     // The Mac toolbar's tooltips (`.help`; nothing on iOS).
-    private var logHelp: String { logIsOpen ? "Hide chat and game log (\u{2318}L)" : "Show chat and game log (\u{2318}L)" }
+    private var logHelp: String {
+        if logIsOpen { return "Hide chat and game log (\u{2318}L)" }
+        // the hidden inspector's unread lines, as the lobbies' toggle says them (MacChatInspectorPlace.help)
+        let unread = gameState.unreadChatCount
+        return unread > 0 ? "Show chat and game log: \(unread) unread (\u{2318}L)" : "Show chat and game log (\u{2318}L)"
+    }
     private var askHelpText: String {
         gameState.showsAssistAsk ? "\(AssistRules.askLabel): what our strongest bot would play" : "\(AssistRules.askLabel) (on your turn)"
     }
@@ -1171,12 +1240,19 @@ private struct GameScreen: View {
 
     /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
     private var tableCommands: TableCommands {
-        TableCommands(gameState: gameState, inGame: inGame, logOpen: logIsOpen,
+        #if os(macOS)
+        let logOpen = MacGameLogCommand.isShown(inspectorOpen: inspectorOpen)
+        let toggleLog = menuGameLog
+        #else
+        let logOpen = logIsOpen
+        let toggleLog = self.toggleLog
+        #endif
+        return TableCommands(gameState: gameState, inGame: inGame, logOpen: logOpen,
                       zoom: scene.isSetUp ? scene.layout.zoom : nil,
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
                       toggleLog: toggleLog,
-                      leave: handleLeaveTapped,
+                      leave: exitTapped,
                       voicePanel: { showVoicePanel = true })
     }
 

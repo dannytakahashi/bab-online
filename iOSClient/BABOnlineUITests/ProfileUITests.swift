@@ -454,10 +454,10 @@ final class ProfileUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
+        XCTAssertTrue(Fixture.hasPlayers(app, within: 5))
         let row = element(app, "online.ora")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
-        row.tap()
+        Fixture.openPlayerRow(row)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5))
         XCTAssertEqual(element(app, "profile.name").shownText, "ora")
         // a sheet titled ora; on the Mac that sheet, or a popover (PR4b)
@@ -478,10 +478,10 @@ final class ProfileUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
+        XCTAssertTrue(Fixture.hasPlayers(app, within: 5))
         let row = element(app, "online.kim")
         XCTAssertTrue(row.waitForExistence(timeout: 3))
-        row.tap()
+        Fixture.openPlayerRow(row)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "kim's profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's profile")
@@ -537,7 +537,7 @@ final class ProfileUITests: XCTestCase {
 
         element(app, "profile.close").tap()
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
-        XCTAssertTrue(Fixture.hasSheet(app, "Players"), "the Players sheet stays")
+        XCTAssertTrue(Fixture.hasPlayers(app), "the Players sheet stays")
         app.terminate()
     }
 
@@ -550,10 +550,10 @@ final class ProfileUITests: XCTestCase {
         let online = app.buttons.matching(Fixture.predicate("label == %@", "7 online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 5))
         online.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Players", within: 5))
+        XCTAssertTrue(Fixture.hasPlayers(app, within: 5))
         let me = element(app, "online.ivy")
         XCTAssertTrue(me.waitForExistence(timeout: 3), "my own row is a button")
-        me.tap()
+        Fixture.openPlayerRow(me)
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(Fixture.hasProfile(app, "ivy", within: 5), "my profile")
@@ -564,8 +564,8 @@ final class ProfileUITests: XCTestCase {
         shot("own-player-profile")
         element(app, "profile.close").tap()
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
-        app.buttons["players.done"].tap()
-        XCTAssertFalse(Fixture.hasSheet(app, "Players", within: 2))
+        Fixture.closePlayers(app)
+        XCTAssertFalse(Fixture.hasPlayers(app, within: 2))
 
         // the Account sheet: still my own profile, my own numbers and controls
         XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")

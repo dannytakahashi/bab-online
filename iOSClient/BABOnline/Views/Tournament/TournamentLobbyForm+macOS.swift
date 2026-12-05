@@ -275,10 +275,11 @@ struct MacTournamentPlayerRow: View {
             if let myMark {
                 Button(action: myMark.action) {
                     mark(player.isReady)
-                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                // plain, not borderless: no inset, so my mark lines up with the others' (a
+                // borderless button sat my check ~10 pt left of theirs)
+                .buttonStyle(.plain)
                 .disabled(!myMark.enabled)
                 .accessibilityLabel(myMark.mark.label)
                 .accessibilityHint(myMark.mark.hint)
@@ -293,11 +294,16 @@ struct MacTournamentPlayerRow: View {
         .opacity(player.connected ? 1 : 0.6)
     }
 
+    /// Every row's mark in the same 28 pt square (my own is the button's whole target), so the
+    /// marks share one column.
     private func mark(_ ready: Bool) -> some View {
         Image(systemName: ready ? "checkmark.circle.fill" : "circle")
             .font(.title3)
             .foregroundStyle(ready ? AnyShapeStyle(Color.green) : AnyShapeStyle(.tertiary))
+            .frame(width: Self.markSide, height: Self.markSide)
     }
+
+    static let markSide: CGFloat = 28
 }
 
 /// The tournament lobby's window toolbar on the Mac, only while it is the screen (ContentView

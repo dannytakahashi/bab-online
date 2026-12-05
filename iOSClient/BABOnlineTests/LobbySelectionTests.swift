@@ -1,43 +1,88 @@
 import XCTest
 @testable import BAB_Online
 
-/// The Mac's main-room list (Mac PR4, plan §3.2): a click selects a card, a double click runs
-/// its button (State/LobbySelection.swift); the Stats and Admin windows' rules
+/// The Mac's main-room list (audit item 2, 2026-12-04: a system List whose Return / double click
+/// and Game menu items run a row's button, State/LobbySelection.swift); the Stats and Admin windows' rules
 /// (App/MacAuxWindows.swift); the lobbies' tooltips' words; a card's View Players
 /// (`LobbyMembers`, player names only). Pure, so they run on both platforms.
 final class LobbySelectionTests: XCTestCase {
-    // MARK: - Click and double click
+    // MARK: - The Mac's list: rows, Return / double click, Game > Join / Spectate / View Players
 
-    func testAClickSelectsAndADoubleClickActivates() {
-        var s = LobbySelection()
-        XCTAssertNil(s.selectedId)
-        XCTAssertEqual(s.click("l1", count: 1), .selected("l1"))
-        XCTAssertTrue(s.isSelected("l1"))
-        // a double click is a click (selects at once) then its second click (activates)
-        XCTAssertEqual(s.click("l2", count: 1), .selected("l2"))
-        XCTAssertEqual(s.click("l2", count: 2), .activate("l2"))
-        XCTAssertTrue(s.isSelected("l2"))
-        XCTAssertFalse(s.isSelected("l1"), "one row at a time")
-        // a triple click's third click counts as a double click's
-        XCTAssertEqual(s.click("l2", count: 3), .activate("l2"))
+    private func rows() throws -> [MainRoomRow] {
+        let open = try lobby(["id": "l1", "name": "Open", "playerCount": 2, "players": [["username": "ann"], ["username": "bob"]]])
+        let mine = try lobby(["id": "l2", "name": "Mine", "playerCount": 4, "players": [],
+                              "memberUsernames": ["ann", "bob", "cat", "dan"]])
+        let full = try lobby(["id": "l3", "name": "Full", "playerCount": 4, "players": [],
+                              "memberUsernames": ["eve", "fay", "gus", "hal"]])
+        let game = try lobby(["gameId": "g1", "inProgress": true, "players": [["position": 1, "username": "ann"]]])
+        func t(_ id: String, _ phase: String) throws -> TournamentSummary {
+            try XCTUnwrap(TournamentSummary.from(["id": id, "name": "Cup", "playerCount": 4, "phase": phase]))
+        }
+        return MainRoomRow.of(lobbies: [open, mine, full], games: [game],
+                              tournaments: [try t("t1", "lobby"), try t("t2", "round_active"), try t("t3", "complete")], me: "cat")
     }
 
-    func testADoubleClickOnAnotherRowSelectsAndActivatesIt() {
-        var s = LobbySelection()
-        _ = s.click("l1", count: 1)
-        XCTAssertEqual(s.click("t1", count: 2), .activate("t1"))
-        XCTAssertEqual(s.selectedId, "t1")
+    private func row(_ id: MainRoomRowID) throws -> MainRoomRow {
+        try XCTUnwrap(try rows().first { $0.id == id })
     }
 
-    func testARowThatLeftTheListIsNoLongerSelected() {
-        var s = LobbySelection()
-        _ = s.click("l1", count: 1)
-        s.keep(["l1", "l2"])
-        XCTAssertEqual(s.selectedId, "l1")
-        s.keep(["l2"])
-        XCTAssertNil(s.selectedId)
-        s.keep([])
-        XCTAssertNil(s.selectedId)
+    func testTheRowsAreInTheListsOrderEachWithItsKind() throws {
+        XCTAssertEqual(try rows().map(\.id), [.lobby("l1"), .lobby("l2"), .lobby("l3"), .game("g1"),
+                                              .tournament("t1"), .tournament("t2"), .tournament("t3")],
+                       "waiting lobbies, then games, then tournaments: the arrow keys walk them as shown")
+        XCTAssertEqual(MainRoomRowID.game("g1").raw, "g1")
+        XCTAssertNotEqual(MainRoomRowID.lobby("x"), MainRoomRowID.game("x"), "the kind is part of the identity")
+        XCTAssertEqual(try row(.lobby("l1")).members?.usernames, ["ann", "bob"])
+        XCTAssertNil(try row(.tournament("t1")).members, "a tournament lists no names")
+    }
+
+    func testReturnOrADoubleClickRunsTheRowsButton() throws {
+        XCTAssertEqual(LobbySelection.primaryAction(try row(.lobby("l1")), canSend: true), .join(lobbyId: "l1"))
+        XCTAssertEqual(LobbySelection.primaryAction(try row(.lobby("l2")), canSend: true), .rejoin(lobbyId: "l2"), "my held seat")
+        XCTAssertNil(LobbySelection.primaryAction(try row(.lobby("l3")), canSend: true), "a Full lobby: nothing")
+        XCTAssertEqual(LobbySelection.primaryAction(try row(.game("g1")), canSend: true), .spectate(gameId: "g1"))
+        XCTAssertEqual(LobbySelection.primaryAction(try row(.tournament("t1")), canSend: true), .joinTournament(id: "t1"))
+        XCTAssertEqual(LobbySelection.primaryAction(try row(.tournament("t2")), canSend: true), .spectateTournament(id: "t2"))
+        XCTAssertNil(LobbySelection.primaryAction(try row(.tournament("t3")), canSend: true))
+        XCTAssertNil(LobbySelection.primaryAction(nil, canSend: true), "no selection")
+        for item in try rows() {
+            XCTAssertNil(LobbySelection.primaryAction(item, canSend: false), "the session gate: \(item.id)")
+        }
+    }
+
+    func testTheMenusJoinAndSpectateSplitTheRowsAction() throws {
+        XCTAssertEqual(LobbySelection.join(try row(.lobby("l1")), canSend: true), .join(lobbyId: "l1"))
+        XCTAssertEqual(LobbySelection.join(try row(.lobby("l2")), canSend: true)?.title, "Rejoin")
+        XCTAssertEqual(LobbySelection.join(try row(.tournament("t1")), canSend: true), .joinTournament(id: "t1"))
+        XCTAssertNil(LobbySelection.join(try row(.game("g1")), canSend: true), "a game is spectated, not joined")
+        XCTAssertNil(LobbySelection.join(try row(.lobby("l3")), canSend: true))
+        XCTAssertEqual(LobbySelection.spectate(try row(.game("g1")), canSend: true), .spectate(gameId: "g1"))
+        XCTAssertEqual(LobbySelection.spectate(try row(.tournament("t2")), canSend: true), .spectateTournament(id: "t2"))
+        XCTAssertNil(LobbySelection.spectate(try row(.lobby("l1")), canSend: true), "a waiting lobby cannot be watched")
+        XCTAssertNil(LobbySelection.spectate(try row(.lobby("l3")), canSend: true))
+        XCTAssertNil(LobbySelection.join(try row(.lobby("l1")), canSend: false))
+        XCTAssertNil(LobbySelection.spectate(try row(.game("g1")), canSend: false))
+        XCTAssertEqual([LobbyRowAction.join(lobbyId: "x"), .rejoin(lobbyId: "x"), .joinTournament(id: "x"),
+                        .spectate(gameId: "x"), .spectateTournament(id: "x")].map(\.joins), [true, true, true, false, false])
+    }
+
+    func testViewPlayersNeedsNamesAndNeverTheSession() throws {
+        XCTAssertTrue(LobbySelection.viewPlayers(try row(.lobby("l1"))))
+        XCTAssertTrue(LobbySelection.viewPlayers(try row(.lobby("l3"))), "a Full lobby still lists its players")
+        XCTAssertTrue(LobbySelection.viewPlayers(try row(.game("g1"))))
+        XCTAssertFalse(LobbySelection.viewPlayers(try row(.tournament("t1"))))
+        XCTAssertFalse(LobbySelection.viewPlayers(nil))
+    }
+
+    func testARowThatLeftTheListIsNoLongerSelected() throws {
+        let all = try rows()
+        XCTAssertEqual(LobbySelection.kept(.lobby("l1"), in: all), .lobby("l1"))
+        XCTAssertNil(LobbySelection.kept(.lobby("gone"), in: all))
+        XCTAssertNil(LobbySelection.kept(.game("l1"), in: all), "the same id as another kind is another row")
+        XCTAssertNil(LobbySelection.kept(nil, in: all))
+        XCTAssertNil(LobbySelection.kept(.lobby("l1"), in: []))
+        XCTAssertEqual(LobbySelection.row(.game("g1"), in: all)?.action, .spectate(gameId: "g1"))
+        XCTAssertNil(LobbySelection.row(nil, in: all))
     }
 
     // MARK: - What a row's activation does
@@ -67,15 +112,6 @@ final class LobbySelectionTests: XCTestCase {
         XCTAssertNil(LobbyRowAction.of(try t("complete")))
         XCTAssertEqual(LobbyRowAction.joinTournament(id: "t1").title, "Join")
         XCTAssertEqual(LobbyRowAction.spectateTournament(id: "t1").title, "Spectate")
-    }
-
-    func testSelectingFromTheMenuSelectsWithoutActivating() {
-        var s = LobbySelection()
-        s.select("g1")
-        XCTAssertTrue(s.isSelected("g1"))
-        XCTAssertEqual(s.click("g1", count: 1), .selected("g1"), "a later click is a click, not a double click")
-        s.keep(["l1"])
-        XCTAssertNil(s.selectedId)
     }
 
     // MARK: - View Players (the Mac card menu's popover)

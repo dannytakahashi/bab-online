@@ -9,9 +9,10 @@ import SwiftUI
 /// - File (in place of New Window): New Game (Cmd-N), New Get Your Bid Game, New Tournament
 ///   (Opt-Cmd-N): the main room's spade menu. Close Window (Cmd-W) is the system's (the leave
 ///   flow at a seat, SeatedLeave).
-/// - Game: Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), Tutorial (the switch,
+/// - Game: Join (Rejoin) / Spectate / View Players for the main room's selected row, Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), Tutorial (the switch,
 ///   with its question), Show Game Log (Cmd-L), Leave Game… (Cmd-Delete; off while a text field
-///   has the keys, where Cmd-Delete deletes to the line's start).
+///   has the keys, where Cmd-Delete deletes to the line's start; under the results it reads and
+///   runs their Return to Lobby / Return to Tournament).
 /// - Voice: Mute / Unmute Microphone (Shift-Cmd-M; bare M at the table), Voice Panel… (no
 ///   shortcut: Cmd-` cycles the windows; hold bare `` ` `` at the table).
 /// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show / Hide Inspector (Opt-Cmd-I), Actual Table Size /
@@ -30,6 +31,7 @@ struct BABCommands: Commands {
     @FocusedValue(\.babLobby) private var lobby
     @FocusedValue(\.babTable) private var table
     @FocusedValue(\.babInspector) private var inspector
+    @FocusedValue(\.babRoomList) private var roomList
     @ObservedObject private var socket = SocketService.shared
     @ObservedObject private var voice = VoiceChatManager.shared
     @ObservedObject private var keyFocus = MacKeyFocus.shared
@@ -41,7 +43,8 @@ struct BABCommands: Commands {
         CommandsEnablement.of(.init(app: app, canSendMainRoomActions: socket.canSendMainRoomActions, lobby: lobby,
                                     table: table, inspector: inspector, voiceActive: voice.isActive,
                                     muted: voice.isSelfMuted, editingText: keyFocus.isEditingText,
-                                    zoomCeiling: tableSize.ceiling, authenticated: auth.isAuthenticated))
+                                    zoomCeiling: tableSize.ceiling, authenticated: auth.isAuthenticated,
+                                    roomList: roomList))
     }
 
     var body: some Commands {
@@ -58,6 +61,15 @@ struct BABCommands: Commands {
         }
 
         CommandMenu("Game") {
+            // the main room's selected row (App/RoomListCommands.swift; Return or a double click
+            // on the row does its Join / Spectate too)
+            Button(e.joinTitle) { roomList?.selected?.action.map { roomList?.perform($0) } }
+                .disabled(!e.joinGame)
+            Button("Spectate") { roomList?.selected?.action.map { roomList?.perform($0) } }
+                .disabled(!e.spectateGame)
+            Button(LobbyPlayersPopover.menuTitle) { roomList?.viewPlayers() }
+                .disabled(!e.viewPlayers)
+            Divider()
             Button(e.readyTitle) { lobby?.ready() }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(!e.ready)
@@ -75,7 +87,7 @@ struct BABCommands: Commands {
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(!e.showGameLog)
             Divider()
-            Button("Leave Game\u{2026}") { table?.leave() }
+            Button(e.leaveTitle) { table?.leave() }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(!e.leaveGame)
         }
@@ -142,7 +154,8 @@ struct MacAppCommands: ViewModifier {
             .navigationTitle(MacWindowSubtitle.title(screen: appState.screen, lobbyName: lobbyState.lobbyName,
                                                      tournamentName: tournamentState.name,
                                                      inTournament: gameState.tournamentId != nil))
-            .navigationSubtitle(MacWindowSubtitle.text(screen: appState.screen, hand: gameState.currentHand, trump: gameState.trump))
+            .navigationSubtitle(MacWindowSubtitle.text(screen: appState.screen, hand: gameState.currentHand, trump: gameState.trump,
+                                                       gameOver: GameEndPlacement.resultsUp(phase: gameState.phase, hasResults: gameState.gameEndData != nil)))
             .toolbar(removing: MacWindowSubtitle.showsTitle(screen: appState.screen) ? nil : .title)
     }
 }

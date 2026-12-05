@@ -121,6 +121,27 @@ final class MacLobbyScreenshotTests: XCTestCase {
         }
     }
 
+    /// Every row's ready mark sits in one column: my own (the button for my flag,
+    /// `tournament.myReady`) and the others' status marks (the native lobby's first run had mine
+    /// about 10 pt left of theirs: a borderless button's inset around a wider frame).
+    func testMyReadyMarkLinesUpWithTheOthers() {
+        let app = launch("tournament-rounds", [], size: Self.sizes[0])
+        defer { app.terminate() }
+        guard Fixture.readyElement(app, "tournament-rounds").waitForExistence(timeout: 20) else {
+            XCTFail("tournament-rounds never came up"); return
+        }
+        let list = app.descendants(matching: .any)["tournament.players"].firstMatch
+        let mine = app.descendants(matching: .any)["tournament.myReady"].firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 5), "my own mark is a button")
+        let others = list.images.matching(NSPredicate(format: "label IN %@", ["Ready", "Not ready"])).allElementsBoundByIndex
+            .filter { $0.frame.midY < mine.frame.minY || $0.frame.midY > mine.frame.maxY }
+        XCTAssertFalse(others.isEmpty, "the other members' marks")
+        for other in others {
+            XCTAssertEqual(other.frame.midX, mine.frame.midX, accuracy: 1,
+                           "a mark at \(other.frame) beside mine at \(mine.frame)")
+        }
+    }
+
     /// States that take a click: the host ready (Ready clicked), and Rotate partners waiting for
     /// the server's answer (`-uiRotateHold YES`: the fixture never answers).
     func testClickedStates() {

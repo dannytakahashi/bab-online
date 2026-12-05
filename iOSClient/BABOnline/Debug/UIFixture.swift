@@ -38,7 +38,7 @@ enum UIFixture {
     /// The Mac: a fixture launch starts with every chat inspector open (the main room's and the
     /// lobbies', `MacChatInspectorPlace.defaultsKeys`), so a test or a person in the VM that closed
     /// one never hides a chat field from every later launch. Run before any view reads its
-    /// `@AppStorage` (AppGraph). Only the app's own domain is cleared: a launch argument such as
+    /// `@AppStorage` (AppGraph), and the table inspector's Chat | Log back on Chat. Only the app's own domain is cleared: a launch argument such as
     /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`. Outside
     /// fixture mode (`active` false: a developer's own DEBUG run) nothing is touched. iOS: nothing.
     static func resetMacInspectors(_ defaults: UserDefaults = .standard, active: Bool = isActive) {
@@ -131,6 +131,7 @@ enum UIFixture {
         if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
         // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
         seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
+        if appState.screen == .game { seedTableChatWhileClosed(store) }
         #endif
     }
 
@@ -545,6 +546,28 @@ enum UIFixture {
         case SocketEvents.Client.lobbyChat:
             // a line sent from the game lobby's chat (a Return there sends it, never Ready)
             message = "lobbyChat:\(data["message"] as? String ?? "-")"
+        #if os(macOS)
+        case SocketEvents.Client.signIn, SocketEvents.Client.signUp:
+            // the Mac's Return and default buttons (AuthKeys+macOS): which request went, and
+            // for whom (never the password)
+            message = "\(event):\(data["username"] as? String ?? "-")"
+        case SocketEvents.Client.playerBid:
+            // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
+            message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"
+        case SocketEvents.Client.playCard:
+            // the card the hand sent ("Q_clubs", Card.id)
+            let card = data["card"] as? [String: Any]
+            message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
+        case SocketEvents.Client.joinLobby where name == "main-room-cards",
+             SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
+            // the Mac: a row's Join / Rejoin / Spectate (its button, a double click, Return, the
+            // row menu or Game > Join / Spectate; LobbyParityUITests): `joinLobby:<id>` /
+            // `joinAsSpectator:<id>`, and "fixture.sentClick" says which click sent it and how
+            // long after it ("count=- lag=-" for a key or a menu item)
+            message = "\(event):\(data["lobbyId"] as? String ?? data["gameId"] as? String ?? "-")"
+            let click = currentSentClick()
+            DispatchQueue.main.async { TableDebugProbe.shared.sentClick = click }
+        #endif
         default:
             return
         }
@@ -997,6 +1020,26 @@ final class TableDebugProbe: ObservableObject {
     @Published var chrome = TableChrome()
     @Published var layoutCheck = "-"
     @Published var tableState = "-"
+    #if os(macOS)
+    /// The Mac table's keys (MacKeyboardPlayUITests): "responder=<table|nowhere|elsewhere> focus=<card
+    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>",
+    /// read every 0.2 s while a table is up (a key press re-renders nothing, so `update(scene:)` alone
+    /// would not see it; `updateKeys`, Debug/TableKeysProbe+macOS.swift).
+    @Published var tableKeys = "-"
+    weak var keysScene: GameSKScene?
+    private var keysTimer: Timer?
+
+    private func watchKeys(_ scene: GameSKScene) {
+        keysScene = scene
+        guard keysTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
+            MainActor.assumeIsolated { TableDebugProbe.shared.updateKeys() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        keysTimer = timer
+    }
+
+    #endif
     /// 1.2.2: "fans=2:5,3:5,4:4 dealer=3" (card backs per seat, "-" where the table shows
     /// no fans; the dealer's seat, "me", or "-"). Its own probe: a rotation may gain or lose the fans.
     @Published var tableExtras = "-"
@@ -1059,6 +1102,8 @@ final class TableDebugProbe: ObservableObject {
     @Published var verticalBar = "-"
     /// The chat messages sent, "|"-joined ("-": none; UIFixture.recordSent).
     @Published var sent = "-"
+    /// The Mac: the click the latest main-room card send went out on (UIFixture.sentClick).
+    @Published var sentClick = "-"
     /// The live deal (GameSKScene.dealIn): "deals=1 cards=52 mode=fly peak=52 decks=red hinges=ok
     /// flying=52 fading=0 deck=1 deckBack=red hinge=ok fold=kept" (deals shown; the latest one's cards and
     /// kind, fly or Reduce Motion's fade; over that deal's refreshes, the most cards in flight at
@@ -1186,6 +1231,9 @@ final class TableDebugProbe: ObservableObject {
 
     /// The scene after a render or relayout: are the stable nodes inside the safe rect?
     func update(scene: GameSKScene) {
+        #if os(macOS)
+        watchKeys(scene)
+        #endif
         let L = scene.layout
         let safe = L.safeRect.insetBy(dx: -1, dy: -1)
         var bad: [String] = []
@@ -1333,6 +1381,9 @@ struct FixtureProbes: View {
             dot("table.seats", probe.tableSeats)
             dot("table.badges", probe.tableBadges)
             dot("fixture.sent", probe.sent)
+            #if os(macOS)
+            dot("fixture.sentClick", probe.sentClick)
+            #endif
             dot("table.zoom", probe.tableZoom)
             dot("table.seatRow", probe.tableSeatRow)
             dot("table.deal", probe.tableDeal)
@@ -1345,6 +1396,9 @@ struct FixtureProbes: View {
             dot("table.voice", probe.tableVoice)
             dot("table.spectatorsSpeaking", probe.spectatorsSpeaking)
             dot("mainRoom.gate", probe.gate)
+            #if os(macOS)
+            dot("table.keys", probe.tableKeys)
+            #endif
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
