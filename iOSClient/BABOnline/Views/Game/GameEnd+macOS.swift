@@ -61,6 +61,7 @@ struct GameOverLogLine: View {
             .padding(.top, Theme.Space.s2)
             .padding(.bottom, Theme.Space.s1)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityLabel(GameEndKeys.gameOverLine)
             .accessibilityIdentifier(GameEndKeys.gameOverLineId)
     }
 }
