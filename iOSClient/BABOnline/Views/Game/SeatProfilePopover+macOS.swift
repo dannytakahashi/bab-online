@@ -25,6 +25,9 @@ enum SeatProfileSpot: Equatable {
         return .pane
     }
 
+    /// The place it opens from (`MacProfileEntry`: both a popover).
+    var entry: MacProfileEntry { self == .watchingPill ? .watchingPill : .seat }
+
     /// The side of the anchor the popover opens on: toward the table's middle (the top seat's
     /// below it, a side seat's beside it), above the bottom seat, the pill and the pane's centre.
     var arrowEdge: Edge {
@@ -62,7 +65,7 @@ struct SeatProfileAnchor: ViewModifier {
 
     func body(content: Content) -> some View {
         let rect = spot.rect(in: layout, full: full) ?? SeatProfileSpot.pane.rect(in: layout, full: full)!
-        content.profilePopover(item: item, attachmentAnchor: .rect(.rect(rect)), arrowEdge: spot.arrowEdge)
+        content.profilePopover(item: item, entry: spot.entry, attachmentAnchor: .rect(.rect(rect)), arrowEdge: spot.arrowEdge)
     }
 }
 #endif
