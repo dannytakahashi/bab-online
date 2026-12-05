@@ -83,6 +83,11 @@ final class AppGraph: ObservableObject {
                                 inTournament: !tournament.tournamentId.isEmpty || store.tournamentId != nil,
                                 tournamentComplete: tournament.phase == "complete")
         }
+        #if os(macOS)
+        // the Dock and notifications when the game starts, the cut needs my draw, or a turn
+        // passes without me (TurnAttention), while the app is not in front
+        GameAttentionWatcher.start(game: gameState, tournament: tournamentState, auth: authState)
+        #endif
         // the admin panel's requests (only an admin's Account sheet shows its entry)
         AdminState.shared.attach(socket: socketService, auth: authState)
         socketService.connect()

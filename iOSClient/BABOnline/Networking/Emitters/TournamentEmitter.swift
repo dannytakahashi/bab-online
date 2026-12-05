@@ -57,6 +57,10 @@ enum TournamentEmitter {
     /// (VoiceOver's "Draw a card", the list's button, a tap after the server drew for me).
     static func cutForABuckDraw(round: Int, slot: Int?) {
         socket.emit(SocketEvents.Client.cutForABuckDraw, ["round": round, "slot": slot.map { $0 as Any } ?? NSNull()])
+        #if os(macOS)
+        // any draw of mine ends the server's away strikes: the Mac's attention asks again
+        GameAttentionWatcher.cutDrawSent()
+        #endif
     }
 
     static func cancelTournament() {
