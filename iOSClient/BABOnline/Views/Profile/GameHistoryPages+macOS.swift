@@ -93,15 +93,15 @@ private struct GameHistorySheetMac: View {
                     .lineLimit(1)
                     .accessibilityHidden(true)
             }
-            .width(min: 50, ideal: 90)
+            .width(min: 50, ideal: 80)
             TableColumnForEach(Array(model.players.indices), id: \.self) { i in
                 TableColumn(model.players[i].name) { (l: GameHistoryMacPages.SheetLine) in playerCell(l, i) }
-                    .width(min: 44, ideal: 76)
+                    .width(min: 44, ideal: 62)
                     .alignment(.center)
             }
             TableColumnForEach(Array(model.scoreColumns.indices), id: \.self) { i in
                 TableColumn(model.scoreColumns[i].label) { (l: GameHistoryMacPages.SheetLine) in scoreCell(l, i) }
-                    .width(min: 60, ideal: 150)
+                    .width(min: 60, ideal: 116)
                     .alignment(.numeric)
             }
         }
@@ -242,10 +242,9 @@ struct GameHistoryHandMacPage: View {
                 .accessibilityLabel(f)
                 .accessibilityIdentifier("history.fault")
             }
-            GroupBox {
-                dealt(m)
-            } label: {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Dealt").font(.headline)
+                GroupBox { dealt(m) }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tricks").font(.headline)
@@ -330,6 +329,8 @@ struct GameHistoryHandMacPage: View {
                     HStack(spacing: 7) {
                         ForEach(Array(p.dealt.enumerated()), id: \.offset) { _, f in CardText(face: f) }
                     }
+                    // the cards take the row's slack, so a short hand's columns stay together
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityHidden(true)
                 }
             }
