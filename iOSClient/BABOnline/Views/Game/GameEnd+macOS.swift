@@ -43,6 +43,9 @@ struct ChatClosedNote: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Theme.Space.s3)
             .padding(.vertical, Theme.Space.s3)
+            // named, not only valued: a plain Text on macOS gives the accessibility tree its words
+            // as the value with an empty label (VM run gameend3)
+            .accessibilityLabel(text)
             .accessibilityIdentifier("gameLog.chatClosed")
     }
 }
