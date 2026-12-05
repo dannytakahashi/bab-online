@@ -199,12 +199,15 @@ private struct TournamentLobbyScreen: View {
                 .sheetSizedOnMac()
                 .presentationBackground(Theme.background)
         }
-        // the Mac's Game menu: the slot's Ready / Unready (Cmd-R), Voice Panel… (BABCommands)
+        // the Mac's Game menu: the slot's Ready / Unready (Cmd-R), Voice Panel…, Leave Tournament… /
+        // Stop Watching… (Cmd-Delete; Return to Main Room on the results) and the host's End
+        // Tournament…, each through its alert (BABCommands)
         .macCommands(lobby: LobbyCommands(readyTitle: slot?.primary == .unready ? TournamentLobbySlot.Copy.unready : TournamentLobbySlot.Copy.ready,
                                           canReady: canSendTournamentActions && (slot?.primary == .ready || slot?.primary == .unready),
                                           offersAddBot: false, canAddBot: false,
                                           ready: toggleReady, addBot: {},
-                                          voicePanel: { showVoicePanel = true }))
+                                          voicePanel: { showVoicePanel = true },
+                                          leave: menuCommand(side: .leading), end: menuCommand(side: .trailing)))
         // Cut for a buck: the screen's own state follows the cut's (verdicts, sounds, the intro)
         .onAppear(perform: attachCut)
         .onChange(of: tournamentState.cut) { old, new in cutModel.update(old: old, new: new) }
@@ -752,6 +755,21 @@ private struct TournamentLobbyScreen: View {
         .accessibilityHint(TournamentLobbyMenu.fallbackHint)
         .accessibilityIdentifier(TournamentLobbyMenu.fallbackIdentifier)
         .macTooltip(TournamentLobbyMenu.fallbackHint)
+    }
+
+    /// The Mac's Game menu items for the lobby's buttons (BABCommands): Leave / Stop Watching (the
+    /// leading side, "Leave Tournament…" / "Stop Watching…"; on the results the screen's "Return to
+    /// Main Room") and the host's End Tournament (the trailing side), the fallback menu's words,
+    /// each asking in its own alert (`ask`): `TournamentLobbyMenu.leaveCommand` / `endCommand`.
+    private func menuCommand(side: TournamentLobbyMenu.Side) -> ScreenCommand? {
+        switch side {
+        case .leading:
+            return TournamentLobbyMenu.leaveCommand(menuEntry, phase: tournamentState.phase,
+                                                    canSend: canSendTournamentActions,
+                                                    ask: { ask($0) }, returnToMainRoom: { returnToMainRoom() })
+        case .trailing:
+            return TournamentLobbyMenu.endCommand(menuEntry, canSend: canSendTournamentActions, ask: { ask($0) })
+        }
     }
 
     /// What the open confirmation depends on.

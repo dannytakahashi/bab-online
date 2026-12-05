@@ -12,7 +12,7 @@ import XCTest
 /// Return to Lobby: the lobby play again returned me to
 /// (`-uiLobbyReturn YES`, lobbyReturnSeen sent once), else the main room. The way out is one name
 /// by mouse, keyboard and the menu bar (the audit's review, 2026-12-04): the toolbar's Exit, Game >
-/// "Return to Lobby" (Leave Game…'s place, Cmd-Delete) and the card's button all run it.
+/// "Return to Lobby" (Exit Game…'s place, Cmd-Delete) and the card's button all run it.
 /// macOS only (the whole file): iOS's results are PlayAgainUITests' and GameEndStatsUITests'.
 final class MacGameEndUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -77,8 +77,8 @@ final class MacGameEndUITests: XCTestCase {
         toggle.tap()
         XCTAssertTrue(inspector.waitForNonExistence(timeout: 5), "the toggle hides it")
         XCTAssertTrue(any(app, "gameEnd").exists, "the results stay")
-        app.typeKey("l", modifierFlags: .command)
-        XCTAssertTrue(inspector.waitForExistence(timeout: 5), "Cmd-L shows it again under the results")
+        app.typeKey("i", modifierFlags: [.command, .option])
+        XCTAssertTrue(inspector.waitForExistence(timeout: 5), "View > Show Chat (Opt-Cmd-I) shows it again under the results")
     }
 
     func testTheWindowStaysAndReturnEntersTheLobby() {
@@ -99,7 +99,7 @@ final class MacGameEndUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Game > "Return to Lobby" in Leave Game…'s place, enabled; nothing else in the Game menu
+    /// Game > "Return to Lobby" in Exit Game…'s place, enabled; nothing else in the Game menu
     /// leaves. The menu is closed again with Escape.
     private func assertGameMenuOffersReturn(_ app: XCUIApplication) {
         let game = app.menuBars.menuBarItems["Game"]
@@ -108,7 +108,7 @@ final class MacGameEndUITests: XCTestCase {
         let item = app.menuBars.menuItems["Return to Lobby"]
         XCTAssertTrue(item.waitForExistence(timeout: 3), "Game > Return to Lobby under the results")
         XCTAssertTrue(item.isEnabled)
-        XCTAssertFalse(app.menuBars.menuItems["Leave Game\u{2026}"].exists, "one name for the way out")
+        XCTAssertFalse(app.menuBars.menuItems["Exit Game\u{2026}"].exists, "one name for the way out")
         app.typeKey(.escape, modifierFlags: [])
     }
 

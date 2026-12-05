@@ -156,7 +156,7 @@ final class LeaveAlertPresenterMacTests: XCTestCase {
         XCTAssertFalse(p.guardsKeys, "the guard goes with the alert")
     }
 
-    /// Cmd-Delete is also Leave Game…'s key: the alert holds back an auto-repeat of a held
+    /// Cmd-Delete is also Exit Game…'s key: the alert holds back an auto-repeat of a held
     /// Cmd-Delete and a second press within `armDelay` of opening, so one held or doubled press
     /// never opens and confirms it. A fresh press after that goes through; other keys always do.
     func testAHeldOrDoubledCmdDeleteNeverConfirms() throws {

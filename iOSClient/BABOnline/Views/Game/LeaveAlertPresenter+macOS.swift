@@ -39,7 +39,7 @@ final class LeaveAlertPresenter {
     nonisolated static let confirmKey = "\u{7f}"
     /// The Delete key's virtual key code.
     nonisolated static let deleteKeyCode: UInt16 = 51
-    /// Cmd-Delete is also Leave Game…'s key, so the alert takes a Cmd-Delete only as its own,
+    /// Cmd-Delete is also Exit Game…'s key, so the alert takes a Cmd-Delete only as its own,
     /// fresh press: never an auto-repeat of a held key, and never one within this long of the
     /// alert opening (a doubled press). `holdsBack`.
     nonisolated static let armDelay: TimeInterval = 0.35
