@@ -27,7 +27,7 @@ final class VoicePanelPopoverTests: XCTestCase {
         let toolbar = P.Anchor(id: id(5), kind: .toolbar, showing: true)
         let felt = P.Anchor(id: id(1), kind: .content, showing: true)
         XCTAssertEqual(P.place(anchors: [felt, toolbar], host: host, cornerReady: true), .anchor(id(5)), "the toolbar's mic first")
-        XCTAssertEqual(P.place(anchors: [felt], host: host, cornerReady: true), .anchor(id(1)), "a lobby header's mic")
+        XCTAssertEqual(P.place(anchors: [felt], host: host, cornerReady: true), .anchor(id(1)), "the felt's mic")
         let folded = P.Anchor(id: id(5), kind: .toolbar, showing: false)
         XCTAssertEqual(P.place(anchors: [folded], host: host, cornerReady: true), .corner(host),
                        "the mic folded into the toolbar's overflow: the screen's corner under the toolbar")

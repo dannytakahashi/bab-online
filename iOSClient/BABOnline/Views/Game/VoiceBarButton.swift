@@ -60,8 +60,8 @@ struct VoiceBarButton: View {
     let onPanel: () -> Void
     /// UI fixtures: draw the refused-mic (listen-only) state without a voice session.
     var forceListenOnly = false
-    /// The accessibility identifier: the table's `voice.bar`; the Mac game lobby's toolbar mic
-    /// keeps the header mic's `lobby.mic`.
+    /// The accessibility identifier: the table's `voice.bar`; the Mac lobbies' toolbar mics keep
+    /// their header mics' ids, the game lobby's `lobby.mic` and the tournament lobby's `tournament.mic`.
     var identifier = "voice.bar"
 
     /// This button on screen for the voice panel tip (VoicePanelTip).

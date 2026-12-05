@@ -98,8 +98,9 @@ final class TournamentVoiceUITests: XCTestCase {
         let panel = Fixture.voicePanel(app)
         XCTAssertTrue(Fixture.sheetTitles(app).isEmpty, "never a sheet: \(Fixture.sheetTitles(app))")
         XCTAssertGreaterThanOrEqual(panel.frame.minY, bar.frame.midY, "the popover \(panel.frame) under the mic \(bar.frame)")
-        XCTAssertTrue(panel.frame.minX <= bar.frame.midX && bar.frame.midX <= panel.frame.maxX,
-                      "the popover \(panel.frame) across the mic \(bar.frame)")
+        // centred on the mic, not on the corner fallback some 70 pt to its right
+        XCTAssertLessThanOrEqual(abs(panel.frame.midX - bar.frame.midX), 30,
+                                 "the popover \(panel.frame) centred on the mic \(bar.frame)")
         #endif
         XCTAssertTrue(Fixture.closeVoicePanel(app))
         XCTAssertTrue(app.buttons["Unmute microphone"].firstMatch.waitForExistence(timeout: 3), "still muted after the long press")

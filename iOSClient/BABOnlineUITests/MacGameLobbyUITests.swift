@@ -224,10 +224,11 @@ final class MacGameLobbyUITests: XCTestCase {
         #if os(macOS)
         XCTAssertTrue(Fixture.sheetTitles(app).isEmpty, "a popover, never a sheet: \(Fixture.sheetTitles(app))")
         #endif
-        // its arrow on the toolbar's mic: under the mic, across its centre
+        // its arrow on the toolbar's mic: under the mic, centred on it (the corner fallback, 24 pt
+        // from the toolbar's trailing end, centres some 70 pt to its right)
         let panel = Fixture.voicePanel(app).frame, at = mic.frame
         XCTAssertGreaterThanOrEqual(panel.minY, at.midY, "the popover \(panel) under the mic \(at)")
-        XCTAssertTrue(panel.minX <= at.midX && at.midX <= panel.maxX, "the popover \(panel) across the mic \(at)")
+        XCTAssertLessThanOrEqual(abs(panel.midX - at.midX), 30, "the popover \(panel) centred on the mic \(at)")
         XCTAssertTrue(Fixture.closeVoicePanel(app), "Esc closes it")
         XCTAssertEqual(any(app, "lobby.mic").label, "Unmute microphone", "the menu left the mute alone")
         // the split control's click half carries the mic's words (VoiceOver), never the symbol's
