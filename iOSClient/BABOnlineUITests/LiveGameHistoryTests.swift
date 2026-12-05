@@ -73,7 +73,8 @@ final class LiveGameHistoryTests: XCTestCase {
         XCTAssertTrue(game.waitForExistence(timeout: 12), "getGameHistory answered")
         XCTAssertNotNil(game.shownText.range(of: #"(Won|Lost|Tied) .* to .*, with .* against .* and .*"#, options: .regularExpression), game.shownText)
         shot("1-list")
-        game.tap()
+        // the Mac's list is a native Table: a click only selects, a double click opens (2026-12-04)
+        if Fixture.isMac { game.doubleTap() } else { game.tap() }
         XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 12), "getGameDetail answered")
         shot("2-game")
         for n in 1...13 { XCTAssertTrue(any(app, "scorecard.row.\(n)").exists, "hand \(n)") }
