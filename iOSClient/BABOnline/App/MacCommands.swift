@@ -169,12 +169,18 @@ struct CommandsEnablement: Equatable {
         /// Stats, Show Game History) stay on while the Settings, Stats or Game History window is
         /// key, where no main-window scene publishes `app`. nil: `app?.signedIn`.
         var authenticated: Bool? = nil
+        /// The main room's list and its selected row (App/RoomListCommands.swift).
+        var roomList: RoomListCommands? = nil
     }
 
     // File
     var newGame = false
     var newTournament = false
-    // Game
+    // Game: the main room's selected row (LobbySelection's rules), then the lobby's and table's
+    var joinGame = false
+    var joinTitle = "Join"
+    var spectateGame = false
+    var viewPlayers = false
     var ready = false
     var readyTitle = "Ready"
     var addBot = false
@@ -209,6 +215,15 @@ struct CommandsEnablement: Equatable {
         // New Game's choices wait for the session, as the main room's spade menu (MainRoomControls)
         e.newGame = screen == .mainRoom && signedIn && i.canSendMainRoomActions
         e.newTournament = e.newGame
+        // the main room's selected row: its Join (Rejoin) or Spectate under the session gate;
+        // View Players only informs and never waits
+        if let list = i.roomList, screen == .mainRoom {
+            let join = LobbySelection.join(list.selected, canSend: i.canSendMainRoomActions)
+            e.joinGame = join != nil
+            e.joinTitle = (join ?? list.selected?.action.flatMap { $0.joins ? $0 : nil })?.title ?? "Join"
+            e.spectateGame = LobbySelection.spectate(list.selected, canSend: i.canSendMainRoomActions) != nil
+            e.viewPlayers = LobbySelection.viewPlayers(list.selected)
+        }
         // the lobby's own buttons (only while a lobby is the screen)
         let lobbyScreen = screen == .gameLobby || screen == .tournamentLobby
         if let lobby = i.lobby, lobbyScreen {
