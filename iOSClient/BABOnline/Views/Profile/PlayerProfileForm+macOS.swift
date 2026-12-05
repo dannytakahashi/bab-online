@@ -304,6 +304,10 @@ struct MacProfileInspector: View {
     let entry: MacProfileEntry
     /// What shows: nil until the inspector's first frame, then `subject` once it settled.
     @State private var shown: MacProfileSubject?
+    /// The id every profile it shows claims its report / block answer under: a Report… still
+    /// waiting for its answer when the selection moves on (a new view per player) answers here,
+    /// not in another window (review, 2026-12-04). Released when the inspector goes.
+    @State private var feedbackId = UUID()
 
     var body: some View {
         content(shown ?? subject)
@@ -317,6 +321,7 @@ struct MacProfileInspector: View {
                 }
                 shown = subject
             }
+            .onDisappear { ProfileSheets.shared.releaseFeedback(feedbackId) }
     }
 
     @ViewBuilder
@@ -341,7 +346,8 @@ struct MacProfileInspector: View {
         case .player(let name):
             // a new view per player: its onAppear asks for that profile, its onDisappear closes
             // the one before (`closeViewed` is guarded by the name, so the order never matters)
-            PlayerProfileView(username: name, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker)
+            PlayerProfileView(username: name, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker,
+                              feedbackId: feedbackId)
                 .id(name)
         }
     }

@@ -181,9 +181,10 @@ final class MacProfileInspectorUITests: XCTestCase {
 
     // MARK: Several profiles at once
 
-    /// A second profile in another window (the leaderboard's inspector), and a seat-style popover
-    /// opening and closing elsewhere, leave the first inspector's statistics in place (review,
-    /// 2026-12-04: one shared slot left it on "Loading statistics…" for good).
+    /// A second profile in another window (the leaderboard's inspector), opening and then closing,
+    /// leaves the first inspector's statistics in place (review, 2026-12-04: one shared slot left
+    /// it on "Loading statistics…" for good; a popover's profile closing is ProfileTests'
+    /// testEachViewerKeepsItsOwnProfile).
     func testTwoInspectorsInTwoWindowsKeepTheirOwnProfiles() {
         let app = mainRoom()
         openPlayers(app)
@@ -275,6 +276,37 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertFalse(alert(in: main, "Safety").exists, "never on the main window")
         blocked.buttons["OK"].tap()
         XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("blockUser:kim"))
+        app.terminate()
+    }
+
+    /// A Report… whose answer is still on its way when the selection moves to the next player
+    /// (a new profile view per player) answers in the Players window all the same, never in the
+    /// main window behind it (review, 2026-12-04: the claim went with kim's view). The fixture
+    /// answers 3 s after the emit (`-uiSafetyDelay`).
+    func testAnInspectorsReportAnswersInItsWindowAfterTheSelectionMoves() {
+        let app = mainRoom(["-uiSafetyDelay", "3"])
+        openPlayers(app)
+        let kim = any(app, "online.kim")
+        XCTAssertTrue(kim.waitForExistence(timeout: 5))
+        kim.doubleClick()
+        assertInspector(app, "kim", window: "players", list: "players.list")
+        let players = app.windows["players"], main = Fixture.mainWindow(app)
+        any(players, "profile.report").click()
+        let report = alert(in: players, "Report kim")
+        XCTAssertTrue(report.waitForExistence(timeout: 5), "the inspector's report prompt")
+        report.buttons["Submit Report"].tap()
+        XCTAssertTrue(report.waitForNonExistence(timeout: 2))
+        // before the answer: the selection moves to hal, and the inspector with it
+        any(app, "online.hal").click()
+        XCTAssertTrue(Fixture.hasProfile(app, "hal", within: 1.5), "the inspector shows hal before kim's answer came")
+        XCTAssertFalse(alert(in: players, "Safety").exists, "no answer yet")
+        let answer = alert(in: players, "Safety")
+        XCTAssertTrue(answer.waitForExistence(timeout: 5), "kim's report answers in the Players window")
+        XCTAssertEqual(Fixture.alerts(app).count, 1, "one answer, one alert")
+        XCTAssertFalse(alert(in: main, "Safety").exists, "never on the main window")
+        answer.buttons["OK"].tap()
+        XCTAssertTrue(answer.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("reportUser:kim"))
         app.terminate()
     }
 

@@ -318,6 +318,27 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(s.viewed?.loads[.human]?.stats?.gamesPlayed, 42)
     }
 
+    /// A success naming no waiting request's player (a merged account's old name) falls back to
+    /// the one request of its scope only when one waits: with two, it could be either's, and the
+    /// wrong profile would show another player's name and numbers (review, 2026-12-04).
+    func testAnOldNamesAnswerIsShownOnlyWhenOneRequestOfItsScopeWaits() {
+        let (s, _) = state()
+        let a = UUID(), b = UUID()
+        s.view("old-ora", scope: .bots, viewer: a)
+        s.view("kim", scope: .bots, viewer: b)
+        s.applyPlayer(response: reply("ora", games: 3, scope: "bots"))
+        XCTAssertNil(s.viewed(by: a)?.username, "not guessed among two")
+        XCTAssertNil(s.viewed(by: b)?.username, "never kim's")
+        XCTAssertEqual(s.viewed(by: b)?.loads[.bots]?.isLoading, true)
+        s.applyPlayer(response: reply("kim", games: 4, scope: "bots"))
+        XCTAssertEqual(s.viewed(by: b)?.username, "kim")
+        // one request left in that scope: the old name's answer is its
+        s.applyPlayer(response: reply("ora", games: 3, scope: "bots"))
+        XCTAssertEqual(s.viewed(by: a)?.displayName, "ora")
+        XCTAssertEqual(s.viewed(by: a)?.loads[.bots]?.stats?.gamesPlayed, 3)
+        XCTAssertEqual(s.viewed(by: b)?.loads[.bots]?.stats?.gamesPlayed, 4, "kim's stays kim's")
+    }
+
     func testPlayerNotFound() {
         let (s, _) = state()
         s.view("🤖 Mary", scope: .all)

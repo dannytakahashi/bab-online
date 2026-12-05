@@ -28,6 +28,10 @@ struct PlayerProfileView: View {
     /// The Statistics section's own scope picker (`MacProfileEntry.showsScopePicker`: not in the
     /// Stats window, whose toolbar has the same picker).
     var showsScopePicker = true
+    /// Whose report / block answer this profile's actions claim (ProfileSheets.feedbackOwner):
+    /// the inspector's own id, which outlives the profile it shows, so an answer still on its way
+    /// when the selection moves to the next player shows in the same window; nil, this view's.
+    var feedbackId: UUID?
     #endif
 
     @EnvironmentObject var profileState: ProfileState
@@ -59,12 +63,21 @@ struct PlayerProfileView: View {
         #endif
     }
 
+    /// The id this profile's answers are claimed under (`feedbackId`; iOS: its own).
+    private var answerId: UUID {
+        #if os(macOS)
+        feedbackId ?? sheetId
+        #else
+        sheetId
+        #endif
+    }
+
     /// This profile sent a report, a block or an unblock: its answer shows here (the Mac, where
     /// several profiles and surfaces can be up at once; iOS has one). Called right after the
     /// emit, which clears any earlier claim (SafetyEmitter: a surface's own action claims none).
     private func claimFeedback() {
         #if os(macOS)
-        profileSheets.claimFeedback(sheetId)
+        profileSheets.claimFeedback(answerId)
         #endif
     }
 
@@ -221,6 +234,7 @@ struct PlayerProfileView: View {
                 profileState.view(username, scope: leaderboardState.scope, viewer: sheetId)
             }
             .onDisappear {
+                // (an inspector's claim is its own, under `feedbackId`: released when it goes)
                 ProfileSheets.shared.closed(sheetId)
                 ProfileSheets.shared.releaseFeedback(sheetId)
                 profileState.closeViewed(username, viewer: sheetId)
@@ -228,13 +242,14 @@ struct PlayerProfileView: View {
             #if os(macOS)
             // the scope changed elsewhere while this stays up (an inspector beside the Stats
             // window's toolbar picker or Settings > Account's): this profile asks for that scope
-            // too, as its own picker does (a request already waiting is not sent twice)
+            // too, as its own picker does (a request already waiting is not sent twice; one that
+            // failed is asked again, as the picker would)
             .onChange(of: leaderboardState.scope) { _, s in
-                if viewed?.loads[s] == nil { profileState.requestViewed(scope: s, viewer: sheetId) }
+                if viewed?.loads[s]?.stats == nil { profileState.requestViewed(scope: s, viewer: sheetId) }
             }
             // the answer this profile asked for was seen: nothing waits for it any more
             .onChange(of: safetyState.feedbackMessage) { _, message in
-                if message == nil { profileSheets.releaseFeedback(sheetId) }
+                if message == nil { profileSheets.releaseFeedback(answerId) }
             }
             #endif
             // the report prompt and the report / block feedback, presented from this sheet (the
@@ -242,7 +257,7 @@ struct PlayerProfileView: View {
             // popover or the inspector, as sheets on its window, and the answer only where the
             // action started (ProfileSheets.feedbackOwner)
             .modifier(SafetyAlertsModifier(reportTarget: $reportTarget, reportContext: "player profile", insideProfile: true,
-                                           feedbackHere: ProfileSheets.profileShowsFeedback(viewer: sheetId, modal: coversSurface,
+                                           feedbackHere: ProfileSheets.profileShowsFeedback(viewer: answerId, modal: coversSurface,
                                                                                             owner: profileSheets.feedbackOwner),
                                            onReportSent: claimFeedback))
             .alert("Block \(name)?", isPresented: $confirmsBlock) {

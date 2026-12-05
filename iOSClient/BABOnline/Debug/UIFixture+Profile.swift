@@ -9,7 +9,8 @@ import SwiftUI
 /// Another player's: numbers made from the name; a name starting with the bot mark, "Mary"
 /// (the game lobby's bot) and "ghost" answer "Player not found"; kim has a custom picture.
 /// Block / unblock / report are answered as the server does (blockListUpdated,
-/// reportUserResponse) and, like the picture changes, show in "fixture.sent".
+/// reportUserResponse) and, like the picture changes, show in "fixture.sent"; 0.3 s later, or
+/// `-uiSafetyDelay <seconds>` (an answer still on its way while the test moves on).
 /// `-uiPickPhoto YES`: Upload Photo skips the system picker and sends a generated photo
 /// through the same crop and encoding. `UI_FIXTURE_AVATARS=<client/assets>` (environment):
 /// stock avatars load from that folder (screenshots; otherwise every avatar is its initial).
@@ -17,6 +18,8 @@ extension UIFixture {
     static let profileMode: String = UserDefaults.standard.string(forKey: "uiProfile") ?? "ok"
     static let picksSamplePhoto: Bool = UserDefaults.standard.bool(forKey: "uiPickPhoto")
     static let avatarFolder: String? = ProcessInfo.processInfo.environment["UI_FIXTURE_AVATARS"]
+    static let safetyDelay: Double = UserDefaults.standard.object(forKey: "uiSafetyDelay") == nil
+        ? 0.3 : UserDefaults.standard.double(forKey: "uiSafetyDelay")
 
     private static weak var fixtureSafety: SafetyState?
 
@@ -60,7 +63,7 @@ extension UIFixture {
     /// recordSent: the safety emits, answered as the server answers them; the probe's entry.
     static func profileSent(_ event: String, _ data: [String: Any]) -> String {
         let name = data["username"] as? String ?? "-"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + safetyDelay) {
             guard let safety = fixtureSafety else { return }
             switch event {
             case SocketEvents.Client.blockUser:

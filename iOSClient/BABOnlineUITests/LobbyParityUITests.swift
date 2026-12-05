@@ -665,6 +665,13 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue((0...slack).contains(percent()), "\(percent())%")
         kim.adjust(toNormalizedSliderPosition: 1)
         XCTAssertTrue(((200 - slack)...200).contains(percent()), "\(percent())%")
+        #if os(macOS)
+        // the slack is the adjust's alone: the thumb dragged past the right end reads 200%, as
+        // the left end's drag reads 0% (below), so a slider that stopped short of 200% still fails
+        let thumb = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
+        thumb.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: 1.3, dy: 0.5)))
+        XCTAssertEqual(kim.probeValue, "200%", "all the way up is 200%")
+        #endif
         XCTAssertEqual(hal.probeValue, "150%", "one player's slider leaves the other's alone")
         // mute is separate and still there
         XCTAssertTrue(app.buttons["Mute kim"].exists)

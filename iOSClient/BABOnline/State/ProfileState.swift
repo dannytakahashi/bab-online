@@ -291,14 +291,18 @@ final class ProfileState: ObservableObject {
     }
 
     /// playerProfileResponse. A success names its player and scope: it answers the oldest
-    /// request for that name and scope, else (a merged account's old name) the oldest of that
-    /// scope. A failure names nothing: it answers the oldest request.
+    /// request for that name and scope, else (a merged account's old name) the one request of
+    /// that scope when only one waits; with several waiting it could be any of them (a reply
+    /// lost or overtaken would put one player's numbers under another's name, review of the
+    /// native profile, 2026-12-04), so it is dropped and they time out. A failure names nothing:
+    /// it answers the oldest request.
     func applyPlayer(response dict: [String: Any]) {
         if let profile = PlayerProfile.from(response: dict) {
             guard let scope = StatsScope.echo(of: dict) ?? .some(.human) else { return }
             let tokens: [Int]
-            if let i = playerWaiting.firstIndex(where: { $0.scope == scope && $0.username == profile.username })
-                ?? playerWaiting.firstIndex(where: { $0.scope == scope }) {
+            let ofScope = playerWaiting.indices.filter { playerWaiting[$0].scope == scope }
+            if let i = ofScope.first(where: { playerWaiting[$0].username == profile.username })
+                ?? (ofScope.count == 1 ? ofScope.first : nil) {
                 tokens = [playerWaiting.remove(at: i).token]
             } else {
                 // no request waits (it timed out, or an earlier request's late failure took its
