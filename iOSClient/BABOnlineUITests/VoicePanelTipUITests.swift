@@ -68,8 +68,9 @@ final class VoicePanelTipUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 15))
         let t = tip(app)
         XCTAssertTrue(t.waitForExistence(timeout: 6), "the tip")
-        // the Mac's words are its mic's own tooltip: press and hold, never touch
-        let words = Fixture.isMac ? "press and hold the mic for the voice panel" : "touch and hold the mic for the voice panel"
+        // the Mac's words name its toolbar mic's own control: the menu arrow beside it (a click on
+        // the mic itself mutes), never touch or hold
+        let words = Fixture.isMac ? "click the arrow beside the mic for the voice panel" : "touch and hold the mic for the voice panel"
         XCTAssertTrue(t.shownText.contains(words), t.shownText)
         let mic = app.descendants(matching: .any)["lobby.mic"]
         XCTAssertTrue(mic.exists)

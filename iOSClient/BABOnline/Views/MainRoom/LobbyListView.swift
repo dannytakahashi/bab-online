@@ -13,7 +13,7 @@ struct LobbyListView: View {
     var body: some View {
         #if os(macOS)
         if isEmpty {
-            emptyState
+            macEmptyState
         } else {
             // a system List: selection, arrow keys, Return / double click, the row menu and Game >
             // Join / Spectate / View Players (MacLobbyList)
@@ -74,7 +74,70 @@ struct LobbyListView: View {
         mainRoomState.lobbies.isEmpty && mainRoomState.inProgressGames.isEmpty && mainRoomState.tournaments.isEmpty
     }
 
-    /// No games yet: the four suits and the invitation.
+    #if os(macOS)
+    /// No games yet, the Mac's way (owner 2026-12-04: "increase the size of the suits and message
+    /// here a lot"): a ContentUnavailableView centred in the list's area, as the Players window's
+    /// and the Admin tables' empty states. Its image is the four suits in their colours (the
+    /// app icon's), its title "No Games" and its line `MainRoomEmptyState.description`; its one
+    /// action, New Game, opens the toolbar's New Game choices (`NewGameChoices`: the same menu,
+    /// the same session gate). VoiceOver reads the title and the line as one element (the suits
+    /// hidden), then New Game. Gone as soon as a lobby, a game or a tournament arrives (`isEmpty`).
+    private var macEmptyState: some View {
+        ContentUnavailableView {
+            Label {
+                // larger than ContentUnavailableView's own title (about 15 pt bold, grey, on the
+                // Mac): the room's window is large, and the owner asked for the words "a lot" bigger
+                Text(MainRoomEmptyState.title)
+                    .font(.largeTitle.weight(.semibold))
+                    .foregroundStyle(.primary)
+            } icon: {
+                HStack(spacing: MainRoomEmptyState.suitSpacing) {
+                    ForEach(Self.suits, id: \.1) { suit, symbol in
+                        // sized by frame: ContentUnavailableView sets its image slot's symbol
+                        // size itself (a font here is not read), about 32 pt tall
+                        Image(systemName: "suit.\(symbol).fill")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: MainRoomEmptyState.suitSize, height: MainRoomEmptyState.suitSize)
+                            .foregroundStyle(Theme.suitOnDark(suit))
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(MainRoomEmptyState.spoken)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("mainRoom.emptyTitle")
+        } description: {
+            // no font here: ContentUnavailableView sets its description's size itself (about
+            // 15 pt on the Mac) and a font on this Text is not read
+            Text(MainRoomEmptyState.description)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        } actions: {
+            Menu { NewGameChoices(tournamentState: tournamentState) } label: {
+                Text(MainRoomEmptyState.action)
+            }
+            .menuIndicator(.hidden)
+            .controlSize(.large)
+            .fixedSize()
+            .accessibilityHint(MainRoomControls.hint(.newGame))
+            .accessibilityIdentifier("mainRoom.emptyNewGame")
+            // New Game sends, so it waits for the session (MainRoomControls.waitsForSession), as
+            // the toolbar's does
+            .disabled(!socketService.canSendMainRoomActions)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mainRoom.empty")
+    }
+
+    /// The four suits in the icon's order, with their SF Symbol names.
+    private static let suits: [(Suit, String)] = [(.spades, "spade"), (.hearts, "heart"), (.diamonds, "diamond"), (.clubs, "club")]
+    #endif
+
+    #if !os(macOS)
+    /// No games yet: the four suits and the invitation (iOS; the Mac's is `macEmptyState`).
     private var emptyState: some View {
         VStack(spacing: Theme.Space.s3) {
             // the four suits, as on the app icon (owner: something card
@@ -96,10 +159,8 @@ struct LobbyListView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
-        #if os(macOS)
-        .frame(maxHeight: .infinity, alignment: .top)
-        #endif
     }
+    #endif
 
     #if os(macOS)
     /// A row of the Mac list: the same card content as iOS's.

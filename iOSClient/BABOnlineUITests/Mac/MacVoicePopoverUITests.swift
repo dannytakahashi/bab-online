@@ -26,22 +26,24 @@ final class MacVoicePopoverUITests: XCTestCase {
         add(shot)
     }
 
-    /// The popover hangs under `mic` (its arrow on it): below the mic's middle, across its centre.
+    /// The popover hangs under `mic` (its arrow on it): below the mic's middle, centred on it. The
+    /// centre tells the mic from the corner fallback (VoicePanelPlacement's `.corner`, 24 pt from
+    /// the toolbar's trailing end, some 70 pt right of the mic), which a wide popover also spans.
     private func assertHangsFrom(_ panel: XCUIElement, _ mic: XCUIElement, _ what: String) {
         let p = panel.frame, m = mic.frame
         XCTAssertGreaterThanOrEqual(p.minY, m.midY, "\(what): the popover \(p) under the mic \(m)")
-        XCTAssertTrue(p.minX <= m.midX && m.midX <= p.maxX, "\(what): the popover \(p) across the mic \(m)")
+        XCTAssertLessThanOrEqual(abs(p.midX - m.midX), 30, "\(what): the popover \(p) centred on the mic \(m)")
     }
 
-    /// The game lobby's header mic: holding it opens the popover at the mic (no sheet), Esc
-    /// closes it, the mic stays muted.
+    /// The game lobby's mic (the native lobby's toolbar mic, `lobby.mic`): its pull-down's "Voice
+    /// Panel…" opens the popover at the mic (no sheet), Esc closes it, the mic stays muted.
     func testTheLobbyMicOpensAPopoverThatEscCloses() {
         let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"])
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
         let mic = any(app, "lobby.mic")
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         Fixture.holdForVoicePanel(app, mic)
-        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the hold opens the popover: \(app.debugDescription)")
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the mic's pull-down opens the popover: \(app.debugDescription)")
         XCTAssertTrue(Fixture.sheetTitles(app).isEmpty, "never a sheet: \(Fixture.sheetTitles(app))")
         let panel = Fixture.voicePanel(app)
         assertHangsFrom(panel, mic, "the lobby's mic")

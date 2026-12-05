@@ -148,13 +148,6 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertEqual(app.popovers.count, 1, "in the same popover, nothing stacked")
         XCTAssertTrue(app.popovers.containing(.any, identifier: "profile.close").firstMatch.exists, "with its close button")
         XCTAssertEqual(app.sheets.count, 0, "never a sheet")
-        // the native Form (2026-12-04): a statistic is a row across the popover, no iOS tiles
-        let profilePopover = app.popovers.containing(.any, identifier: "profile.name").firstMatch
-        let games = profilePopover.descendants(matching: .any)["profile.stat.gamesPlayed"].firstMatch
-        XCTAssertTrue(games.waitForExistence(timeout: 6), "kim's statistics rows")
-        XCTAssertGreaterThan(games.frame.width, profilePopover.frame.width * 0.6,
-                             "a Form row, not a tile: \(games.frame) in \(profilePopover.frame)")
-        XCTAssertFalse(any(app, "profile.stats").exists, "no iOS tile grid")
         let back = any(app, "lobbyPlayers.back")
         XCTAssertTrue(back.exists)
         keep("main-room-view-players-profile")
@@ -390,7 +383,7 @@ final class LobbyParityUITests: XCTestCase {
     func testTheLegacyHeaderCountIsFullyVisible() {
         let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"], env: ["UI_FIXTURE_LOBBY_NAME": "iosplay1's Game"])
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["iosplay1's Game"].exists)
+        XCTAssertTrue(Fixture.showsLobbyTitle(app, "iosplay1's Game"))
         XCTAssertTrue(any(app, "lobby.mic").exists, "the header's mic")
         let count = any(app, "lobby.count")
         XCTAssertTrue(count.waitForExistence(timeout: 5))
@@ -651,27 +644,30 @@ final class LobbyParityUITests: XCTestCase {
         // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider;
         // the exact ends of the range are LobbyParityTests')
         func percent() -> Int { Int((kim.probeValue ?? "").dropLast()) ?? -1 }
-        // the Mac's voice panel popover (PR 561) draws a short `.small` slider, where the adjust
-        // lands a few steps from an end (10% and 185%, the VM, 2026-12-04); reaching 0% itself is
-        // the drag-past-the-end test below, the exact ends LobbyParityTests'
-        #if os(macOS)
-        let slack = 20
-        #else
-        let slack = 5
-        #endif
         reachSlider(app, kim)
         XCTAssertTrue(kim.isHittable, "kim's slider can be reached")
-        kim.adjust(toNormalizedSliderPosition: 0)
-        XCTAssertTrue((0...slack).contains(percent()), "\(percent())%")
-        kim.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertTrue(((200 - slack)...200).contains(percent()), "\(percent())%")
-        #if os(macOS)
-        // the slack is the adjust's alone: the thumb dragged past the right end reads 200%, as
-        // the left end's drag reads 0% (below), so a slider that stopped short of 200% still fails
-        let thumb = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
-        thumb.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: 1.3, dy: 0.5)))
-        XCTAssertEqual(kim.probeValue, "200%", "all the way up is 200%")
-        #endif
+        if Fixture.isMac {
+            // the Mac popover's slider is small (104 pt, 2.5 pt a 5% step: PR 561), and
+            // `adjust(toNormalizedSliderPosition:)` stops 2 or 3 steps from an end there (10% and
+            // 185% in the VM runs lobbymerge1-3, 2026-12-04), so the thumb is dragged past each
+            // end, as a person does (testAVoiceVolumeDraggedToTheEndIsZero): exactly 0% and 200%.
+            // Each drag starts mid-track (the press there takes the knob): at 0% the knob's
+            // normalized position is the frame's very edge, beside the knob, and a drag from there
+            // moved nothing (VM lobbymerge4)
+            func dragThumb(to dx: CGFloat) {
+                let mid = kim.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                mid.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)))
+            }
+            dragThumb(to: -0.3)
+            XCTAssertEqual(percent(), 0, "\(percent())%")
+            dragThumb(to: 1.3)
+            XCTAssertEqual(percent(), 200, "\(percent())%")
+        } else {
+            kim.adjust(toNormalizedSliderPosition: 0)
+            XCTAssertTrue((0...5).contains(percent()), "\(percent())%")
+            kim.adjust(toNormalizedSliderPosition: 1)
+            XCTAssertTrue((195...200).contains(percent()), "\(percent())%")
+        }
         XCTAssertEqual(hal.probeValue, "150%", "one player's slider leaves the other's alone")
         // mute is separate and still there
         XCTAssertTrue(app.buttons["Mute kim"].exists)

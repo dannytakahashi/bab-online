@@ -60,6 +60,9 @@ struct VoiceBarButton: View {
     let onPanel: () -> Void
     /// UI fixtures: draw the refused-mic (listen-only) state without a voice session.
     var forceListenOnly = false
+    /// The accessibility identifier: the table's `voice.bar`; the Mac lobbies' toolbar mics keep
+    /// their header mics' ids, the game lobby's `lobby.mic` and the tournament lobby's `tournament.mic`.
+    var identifier = "voice.bar"
 
     /// This button on screen for the voice panel tip (VoicePanelTip).
     @State private var tipID = UUID()
@@ -86,17 +89,31 @@ struct VoiceBarButton: View {
             // the Menu's tint (muted red, talking green) is the bar glyph's only, never the item's
             .tint(.primary)
         } label: {
+            #if os(macOS)
+            // a Mac toolbar draws this as a split control (an NSToolbarItem pop-up) whose click half
+            // is an image button, and AppKit names an image button by its NSImage's description: an
+            // SF Symbol's own is the symbol's name ("Studio microphone with a slash, filled"), and
+            // SwiftUI's `.accessibilityLabel` on the Image never reaches it (2026-12-04 review). So
+            // the image is an NSImage described by the mic's words (`MacMicImage`).
+            Label {
+                Text(label)
+            } icon: {
+                Image(nsImage: MacMicImage.image(symbol: symbol, description: label))
+            }
+            #else
             Label(label, systemImage: symbol)
+            #endif
         } primaryAction: {
             tapped()
         }
         .tint(tint)
         .accessibilityLabel(label)
-        .accessibilityHint(listenOnly ? "\(VoiceCopy.noMicHint) \(VoiceCopy.panelHint)" : VoiceCopy.panelHint)
+        .accessibilityHint(listenOnly ? "\(VoiceCopy.noMicHint) \(VoiceCopy.menuPanelHint)" : VoiceCopy.menuPanelHint)
         .accessibilityAction(named: Self.panelAction) { openPanel() }
-        .accessibilityIdentifier("voice.bar")
+        .accessibilityIdentifier(identifier)
         #if os(macOS)
-        // the Mac's voice panel is a popover with its arrow on this toolbar mic
+        // the Mac's voice panel is a popover with its arrow on this toolbar mic (the table's, the
+        // game lobby's and the tournament lobby's)
         .voicePanelAnchor(.toolbar)
         #endif
         .onAppear { reportToTip(visible: true) }

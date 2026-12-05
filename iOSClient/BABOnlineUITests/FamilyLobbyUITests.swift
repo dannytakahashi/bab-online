@@ -60,7 +60,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertEqual(any(app, "lobby.status.🤖 Bot").shownText, "Sitting out")
         XCTAssertFalse(any(app, "lobby.status.jon").exists, "jon may still take a seat")
         XCTAssertEqual(app.staticTexts.matching(identifier: "lobby.host").count, 1, "one (host)")
-        XCTAssertFalse(app.staticTexts["Waiting for player..."].exists, "no empty seats with 7 members")
+        XCTAssertFalse(app.staticTexts[Fixture.emptySeatText].exists, "no empty seats with 7 members")
         XCTAssertFalse(app.buttons["Add Bot"].exists, "Add Bot stays below 4 members")
         keep("family-lobby-host")
 
@@ -90,7 +90,7 @@ final class FamilyLobbyUITests: XCTestCase {
             var extra = ["-uiVoice", "YES"]
             if let size { extra += ["-UIPreferredContentSizeCategoryName", size] }
             let app = launch("game-lobby-family", extra: extra, env: ["UI_FIXTURE_LOBBY_NAME": "iosplay1's Game"])
-            XCTAssertTrue(app.staticTexts["iosplay1's Game"].exists, "\(tag): the title")
+            XCTAssertTrue(Fixture.showsLobbyTitle(app, "iosplay1's Game"), "\(tag): the title")
             let check = headerCheck(app)
             let pose = Fixture.probe(app, "ui.pose")
             XCTAssertTrue(check.hasSuffix(" ok"), "\(tag): \(check) (\(pose))")
@@ -157,10 +157,19 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertEqual(any(app, "lobby.status.ivy").shownText, "Will watch")
         XCTAssertEqual(any(app, "lobby.status.max").shownText, "Will watch")
         XCTAssertEqual(any(app, "lobby.status.ora").shownText, "Playing")
-        let ready = app.buttons["Table full \u{2014} you'll watch"]
-        reveal(app, ready)
-        XCTAssertTrue(ready.waitForExistence(timeout: 5))
-        XCTAssertFalse(ready.isEnabled, "Ready would be refused: the table is full")
+        if Fixture.isMac {
+            // the Mac: secondary words with a symbol where Ready goes, never a disabled button
+            // (2026-12-04 review)
+            let note = any(app, "lobby.tableFull")
+            XCTAssertTrue(note.waitForExistence(timeout: 5))
+            XCTAssertEqual(note.shownText, "Table full \u{2014} you'll watch")
+            XCTAssertFalse(app.buttons["Table full \u{2014} you'll watch"].exists, "not a button")
+        } else {
+            let ready = app.buttons["Table full \u{2014} you'll watch"]
+            reveal(app, ready)
+            XCTAssertTrue(ready.waitForExistence(timeout: 5))
+            XCTAssertFalse(ready.isEnabled, "Ready would be refused: the table is full")
+        }
         XCTAssertFalse(app.buttons["Ready"].exists)
         keep("family-lobby-table-full")
         app.terminate()
@@ -198,7 +207,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isHittable)
         keep("spectator-voice-muted")
         Fixture.holdForVoicePanel(app, mic)
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the panel")
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the long press opens the panel")
         XCTAssertFalse(any(app, "voice.panel.listenOnly").exists)
         XCTAssertTrue(any(app, "voice.panel.note").shownText.hasPrefix("Muted"), any(app, "voice.panel.note").shownText)
         XCTAssertTrue(app.staticTexts["Watching"].exists || app.staticTexts["WATCHING"].exists, "the watchers' section")
@@ -219,8 +228,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["lou"].exists)
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists, "no in-game switch")
         keep("spectator-voice-panel")
-        Fixture.sheet(app, "Voice Chat").buttons["Done"].tap()
-        XCTAssertTrue(Fixture.sheet(app, "Voice Chat").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.closeVoicePanel(app))
         app.buttons["Unmute microphone"].tap()
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         app.terminate()
@@ -292,7 +300,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(mic.isEnabled)
         keep("spectator-voice-denied")
         Fixture.holdForVoicePanel(app, mic)
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the hold opens the panel")
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the hold opens the panel")
         XCTAssertEqual(any(app, "voice.panel.listenOnly").shownText, "listening only (no mic access)")
         XCTAssertTrue(any(app, "voice.panel.note").shownText.contains("allow the microphone"), any(app, "voice.panel.note").shownText)
         app.terminate()
@@ -338,11 +346,17 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5))
         XCTAssertFalse(app.switches["voice.spectatorsCanTalk"].exists)
         XCTAssertFalse(app.switches.matching(Fixture.predicate("label CONTAINS 'Spectators can talk'")).firstMatch.exists)
-        let me = app.buttons["Unmute microphone"]
+        // the panel's own row (on the Mac the toolbar's mic carries the same words: the popover's)
+        #if os(macOS)
+        let panel: XCUIElement = Fixture.voicePanel(app)
+        #else
+        let panel: XCUIElement = app
+        #endif
+        let me = panel.buttons["Unmute microphone"]
         XCTAssertTrue(me.waitForExistence(timeout: 5), "my row starts muted")
         XCTAssertTrue(any(app, "voice.panel.note").shownText.hasPrefix("Muted"))
         me.tap()
-        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
+        XCTAssertTrue(panel.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")
         XCTAssertFalse(any(app, "voice.panel.note").exists, "no muted note once unmuted")
         keep("voice-panel-muted")
         app.terminate()
