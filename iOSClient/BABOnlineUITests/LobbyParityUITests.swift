@@ -641,15 +641,18 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertEqual(app.sliders.count, 2, "none for my own row")
         keep("voice-panel-volume")
         // all the way down, then all the way up: 0% to 200%, in the web's range
-        // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider;
-        // the exact ends of the range are LobbyParityTests')
+        // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider, and
+        // two on the Mac popover's small 104 pt slider, 2.5 pt a step: 10% in the VM runs
+        // lobbymerge1 / lobbymerge2, 2026-12-04; the exact ends of the range are LobbyParityTests',
+        // and a drag past the end reads 0% on the Mac too, testAVoiceVolumeDraggedToTheEndIsZero)
+        let slack = Fixture.isMac ? 10 : 5
         func percent() -> Int { Int((kim.probeValue ?? "").dropLast()) ?? -1 }
         reachSlider(app, kim)
         XCTAssertTrue(kim.isHittable, "kim's slider can be reached")
         kim.adjust(toNormalizedSliderPosition: 0)
-        XCTAssertTrue((0...5).contains(percent()), "\(percent())%")
+        XCTAssertTrue((0...slack).contains(percent()), "\(percent())%")
         kim.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertTrue((195...200).contains(percent()), "\(percent())%")
+        XCTAssertTrue(((200 - slack)...200).contains(percent()), "\(percent())%")
         XCTAssertEqual(hal.probeValue, "150%", "one player's slider leaves the other's alone")
         // mute is separate and still there
         XCTAssertTrue(app.buttons["Mute kim"].exists)
