@@ -373,6 +373,36 @@ final class TutorialTests: XCTestCase {
         XCTAssertEqual(ChatCommand.resolve("/l on", commands: cmds), .unknown("/l"), "only /tutorial takes a word")
     }
 
+    /// The Mac's toolbar has the lightbulb and the tutorial's switch from the draw on (owner
+    /// 2026-12-05: the chat, help and tutorial pill should not move at the deal): an entrant at
+    /// the draw of a base game gets them, never a spectator or a Get Your Bid table.
+    @MainActor
+    func testTheMacToolbarHasTheLightbulbAndTheSwitchFromTheDraw() throws {
+        let store = GameState()
+        store.apply(.local(.identity(username: "me", playerId: "sid-me")))
+        store.apply(.local(.enterGameContext(gameId: "g", tournamentId: nil)))
+        _ = store.apply(serverEvent: "allPlayersReady", payload: [["gameId": "g"]])
+        _ = store.apply(serverEvent: "startDraw", payload: [["start": true]])
+        XCTAssertEqual(store.table.phase.kind, .draw)
+        XCTAssertFalse(store.showsAssistBarItem, "an entrant at the draw is not seated yet")
+        XCTAssertTrue(store.showsAssistBarItemFromDraw, "the Mac's toolbar keeps them from the draw")
+        store.apply(.snapshot(try T.snapshot("draw-in-progress"), .rejoin, hints: nil))
+        XCTAssertTrue(store.showsAssistBarItemFromDraw, "a rejoin into the draw too")
+        store.apply(.snapshot(try T.snapshot("bidding-mid"), .rejoin, hints: nil))
+        XCTAssertTrue(store.showsAssistBarItem)
+        XCTAssertTrue(store.showsAssistBarItemFromDraw, "and at my seat, as before")
+        store.apply(.snapshot(try T.snapshot("spectator-mid-hand"), .rejoin, hints: nil))
+        XCTAssertFalse(store.showsAssistBarItemFromDraw, "a spectator has neither")
+
+        let gyb = GameState()
+        gyb.apply(.local(.identity(username: "me", playerId: "sid-me")))
+        gyb.apply(.local(.enterGameContext(gameId: "y", tournamentId: nil)))
+        _ = gyb.apply(serverEvent: "allPlayersReady", payload: [["gameId": "y", "mode": "gyb"]])
+        _ = gyb.apply(serverEvent: "startDraw", payload: [["start": true]])
+        XCTAssertTrue(gyb.isGyb)
+        XCTAssertFalse(gyb.showsAssistBarItemFromDraw, "Get Your Bid has no /help and no tutorial")
+    }
+
     /// The iPhone Duo's vertical bar (owner 2026-11-21): its switch turns the tutorial on with
     /// /tutorial on, and a welcome there is no card: its row in the log once a game, the rule tip
     /// behind it up and heard, nothing sent.
