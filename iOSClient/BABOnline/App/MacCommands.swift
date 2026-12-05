@@ -53,6 +53,11 @@ struct TableCommands {
     var inGame: Bool
     /// The draw covers the table (Exit is disabled under it).
     var drawing: Bool
+    /// Under the Mac's results (GameEndPlacement: over the table pane, the window's chrome kept),
+    /// Game > Exit Game\u{2026} runs `leave` as the results' primary action
+    /// under its name ("Return to Lobby" / "Return to Tournament": GameEndPlacement.returnTitle); nil
+    /// at the table.
+    var resultsReturnTitle: String? = nil
     /// `GameState.showsAssistAsk`: my turn at my seat, no answer up or on its way.
     var showsAssistAsk: Bool
     /// `GameState.showsAssistBarItem`: the tutorial's switch (and /help's lightbulb) at my seat.
@@ -68,7 +73,8 @@ struct TableCommands {
     var ask: @MainActor () -> Void
     /// The switch, through the same confirmation as the toolbar's.
     var toggleTutorial: @MainActor () -> Void
-    /// The Exit button's Leave (the "Exit game?" alert at a seat).
+    /// The Exit button's Leave (the "Exit game?" alert at a seat; under the Mac's results, the
+    /// results' Return to Lobby / Return to Tournament).
     var leave: @MainActor () -> Void
     var voicePanel: (@MainActor () -> Void)?
 }
@@ -80,7 +86,11 @@ extension TableCommands {
     init(gameState g: GameState, inGame: Bool, zoom: CGFloat?,
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
          leave: @escaping @MainActor () -> Void, voicePanel: (@MainActor () -> Void)?) {
-        self.init(inGame: inGame, drawing: g.phase == .draw, showsAssistAsk: g.showsAssistAsk,
+        let resultsUp = GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)
+        self.init(inGame: inGame, drawing: g.phase == .draw,
+                  resultsReturnTitle: GameEndPlacement.exitReturns(resultsUp: resultsUp)
+                      ? GameEndPlacement.returnTitle(inTournament: g.tournamentId != nil) : nil,
+                  showsAssistAsk: g.showsAssistAsk,
                   showsAssistBarItem: g.showsAssistBarItem,
                   tutorialShowsOn: (g.tutorialOn || g.tutorialOnSent) && !g.tutorialOffSent,
                   tutorialWaits: g.tutorialOffSent || g.tutorialOnSent,
@@ -258,10 +268,12 @@ struct CommandsEnablement: Equatable {
             e.tutorialOn = t.showsAssistBarItem && t.tutorialShowsOn
             e.tutorialTitle = !e.tutorialOn && t.tutorialNeedsConfirm ? "Tutorial\u{2026}" : "Tutorial"
             e.startTutorial = e.tutorial && !e.tutorialOn
-            // Exit: at the table, never under the draw; Cmd-Delete deletes text in a text field
+            // Exit: at the table, never under the draw; under the Mac's results it is their Return
+            // to Lobby / Return to Tournament, by that name. Cmd-Delete deletes text in a text field
             // (the chat's), so the item gives the key back there
-            e.leave = t.inGame && !t.drawing && !i.editingText
+            e.leave = (t.inGame || t.resultsReturnTitle != nil) && !t.drawing && !i.editingText
             e.leaveFrom = .table
+            if let title = t.resultsReturnTitle { e.leaveTitle = title }
             e.voicePanel = i.voiceActive && t.voicePanel != nil
         } else if let lobby = i.lobby, lobbyScreen {
             e.voicePanel = i.voiceActive && lobby.voicePanel != nil
@@ -293,6 +305,8 @@ struct CommandsEnablement: Equatable {
 /// ("Hand 5 · Trump ♠"), else empty. Pure.
 enum MacWindowSubtitle {
     static let appName = "BAB Online"
+    /// The subtitle under the results.
+    static let gameOverText = "Game over"
 
     private static func name(_ s: String, else fallback: String) -> String {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -316,8 +330,11 @@ enum MacWindowSubtitle {
     /// a table show their names; the sign-in screens have no toolbar items beside it.
     static func showsTitle(screen: AppState.Screen) -> Bool { screen != .mainRoom }
 
-    static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil) -> String {
+    /// `gameOver`: the results are up (the Mac keeps the window round them): "Game over" in
+    /// place of the last hand's.
+    static func text(screen: AppState.Screen, hand: Int = 0, trump: Card? = nil, gameOver: Bool = false) -> String {
         guard screen == .game else { return "" }
+        if gameOver { return gameOverText }
         var parts: [String] = []
         if hand > 0 { parts.append("Hand \(hand)") }
         if let trump { parts.append("Trump \(ScoreBarView.trumpText(trump))") }

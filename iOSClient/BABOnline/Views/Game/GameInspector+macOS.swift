@@ -86,9 +86,15 @@ struct MacInspectorState: Equatable {
 /// Unread chat: the panel marks it read while it is on screen (`.docked`: on appear and as lines
 /// come), and it is in the window only while open, so the count builds only while the inspector is
 /// hidden and shows on the toolbar's log toggle (`MacInspectorState.badge`).
+///
+/// Under the results (GameEndPlacement `.tablePane`) it stays as it was, the log readable, with the
+/// chat read-only: no field, a note saying why (`chatClosed`: `GameEndKeys.chatClosedNote`) and a "Game over" line.
 struct GameInspector: View {
+    /// The note in place of the chat field (the results), nil while it takes lines.
+    var chatClosed: String? = nil
+
     var body: some View {
-        GameLogPanel(style: .docked)
+        GameLogPanel(style: .docked, chatClosed: chatClosed)
             .frame(width: MacInspectorState.width)
             .frame(maxHeight: .infinity)
             // up under the toolbar and down to the window's edge, as a Mac inspector
