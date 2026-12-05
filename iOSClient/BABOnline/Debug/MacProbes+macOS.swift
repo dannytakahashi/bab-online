@@ -6,8 +6,11 @@ import SwiftUI
 
 /// DEBUG probes for agents' checks on the Mac without the cursor or the screen (plan §2.20),
 /// read through UserDefaults' argument domain like the `-ui*` fixture flags:
-/// - `-uiWindowSize <w>x<h>` (MacWindow.defaultSize) also places the window at a fixed origin,
-///   40 pt in from the top left of the main screen's visible frame;
+/// - `-uiWindowSize <w>x<h>` (MacWindow.defaultSize) opens the main window at that size, 40 pt
+///   in from the top left of the main screen's visible frame, whatever frame an earlier launch
+///   left (`forgetSavedMainFrame`, `placeWindow`);
+/// - `-uiWindowCycle <s>` narrows the main window `s` seconds after it appears and grows it back
+///   2.5 s later (`cycleWindow`: the table's inspector collapses and comes back by itself);
 /// - `-uiProbeDump <file>` writes the app's screen, its connection, MacPresence and
 ///   TableDebugProbe's values as JSON every second (atomically, so a reader never sees half);
 /// - `-uiSnapshotTo <dir>` writes `window.png` (the content view's cached display, each SKView's
@@ -49,6 +52,9 @@ enum MacProbes {
         let defaults = UserDefaults.standard
         if defaults.string(forKey: "uiWindowSize") != nil {
             DispatchQueue.main.async { placeWindow() }
+        }
+        if defaults.object(forKey: "uiWindowCycle") != nil {
+            cycleWindow(after: max(0.5, defaults.double(forKey: "uiWindowCycle")))
         }
         if let file = defaults.string(forKey: "uiProbeDump") {
             let url = URL(fileURLWithPath: file)
@@ -96,11 +102,53 @@ enum MacProbes {
     }
 
     /// The window's top left at a fixed point, so window-relative checks repeat.
+    /// `-uiWindowCycle <s>`: `s` seconds after the window appears, the main window narrows to
+    /// `cycleNarrowWidth` (no room for the table's inspector: it collapses by itself), and
+    /// `cycleHold` seconds later grows back to its frame (the inspector shows again by itself), as
+    /// a person's resize does; the top left corner stays put. MacGameInspectorUITests: a chat
+    /// shown again by a resize never takes the cursor.
+    static let cycleNarrowWidth: CGFloat = 1100
+    static let cycleHold: TimeInterval = 2.5
+
+    private static func cycleWindow(after seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            guard let window = mainWindow else { return }
+            let frame = window.frame
+            var narrow = frame
+            narrow.size.width = min(frame.width, cycleNarrowWidth)
+            print("MacProbes: window cycle narrows \(frame.size) -> \(narrow.size)")
+            window.setFrame(narrow, display: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + cycleHold) {
+                print("MacProbes: window cycle grows back to \(frame.size)")
+                window.setFrame(frame, display: true)
+            }
+        }
+    }
+
+    /// `-uiWindowSize`: the size asked for at the fixed top left, also over a frame AppKit put
+    /// back (`forgetSavedMainFrame`).
     private static func placeWindow() {
         guard let window = mainWindow, let screen = window.screen ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
-        window.setFrameTopLeftPoint(NSPoint(x: visible.minX + 40, y: visible.maxY - 40))
+        let size = MacWindow.defaultSize
+        window.setFrame(NSRect(x: visible.minX + 40, y: visible.maxY - 40 - size.height, width: size.width, height: size.height),
+                        display: true)
     }
+
+    /// AppKit's saved frame for the main window (its frame autosave, "NSWindow Frame main", in
+    /// the app's defaults), which wins over SwiftUI's `defaultSize` at the next launch and which
+    /// `-ApplePersistenceIgnoreState YES` does not cover: once any launch left the window
+    /// narrowed (a resize, MacWindowLayoutTests), every later `-uiWindowSize 1180x820` launch
+    /// opened 960 x 692 (the VM from 2026-12-04, run chatcmd3: MacGameInspectorUITests' 1300 pt
+    /// window had no room for the inspector). With `-uiWindowSize`, forgotten before the window
+    /// opens (AppGraph); never otherwise.
+    static func forgetSavedMainFrame(_ defaults: UserDefaults = .standard) {
+        guard defaults.string(forKey: "uiWindowSize") != nil else { return }
+        defaults.removeObject(forKey: savedMainFrameKey)
+    }
+
+    /// AppKit's key for the main window's (`Window(id: "main")`) saved frame.
+    static let savedMainFrameKey = "NSWindow Frame main"
 
     // MARK: - Probe dump
 
@@ -191,14 +239,15 @@ enum MacProbes {
             (["Add Bot"], e.addBot, ""),
             (["Ask a Bot for Advice"], e.askBot, ""),
             (["Tutorial", "Tutorial\u{2026}"], e.tutorial, e.tutorialTitle + (e.tutorialOn ? ", on" : ", off")),
-            (["Show Game Log", "Hide Game Log"], e.showGameLog, e.gameLogTitle),
-            (["Leave Game\u{2026}", "Return to Lobby", "Return to Tournament"], e.leaveGame,
-             e.leaveTitle == "Leave Game\u{2026}" ? "" : e.leaveTitle),
+            ([CommandsEnablement.exitGameTitle, CommandsEnablement.leaveLobbyTitle, TournamentLobbyMenu.menuTitle(.leave),
+              TournamentLobbyMenu.menuTitle(.stopWatching), "Return to Lobby", "Return to Tournament",
+              e.leaveTitle], e.leave, e.leaveTitle),
+            ([CommandsEnablement.endTournamentTitle], e.endTournament, ""),
             (["Mute Microphone", "Unmute Microphone"], e.mute, e.muteTitle),
             (["Voice Panel\u{2026}"], e.voicePanel, ""),
             (["Show Stats"], e.showStats, ""),
             (["Show Game History"], e.showGameHistory, ""),
-            (["Show Inspector", "Hide Inspector"], e.inspector, e.inspectorTitle),
+            ([MacChatInspectorPlace.label(open: false), MacChatInspectorPlace.label(open: true)], e.inspector, e.inspectorTitle),
             (["Actual Table Size"], e.actualSize, ""),
             (["Larger Table"], e.larger, ""),
             (["Smaller Table"], e.smaller, ""),

@@ -530,19 +530,14 @@ private struct GameScreen: View {
     /// the room allow.
     private var inspectorOpen: Bool { tableChromeUp && inspectorState.isOpen(in: windowContent) }
 
-    /// The toolbar's log button and Cmd-L.
+    /// The toolbar's chat toggle and View > Show Chat / Hide Chat (Opt-Cmd-I). Opening puts the
+    /// cursor in the chat field (MacChatFocus), so typed keys go to the chat, not the table.
     private func toggleInspector() {
         var state = inspectorState
         state.toggle(in: windowContent)
         inspectorState = state
+        MacChatFocus.shared.toggled(open: state.isOpen(in: windowContent))
         // no chatRead here: the inspector's GameLogPanel (.docked) marks chat read when it appears
-    }
-
-    /// Game > Show / Hide Game Log (Cmd-L): the inspector (the one stream) open or closed.
-    private func menuGameLog() {
-        switch MacGameLogCommand.step(inspectorOpen: inspectorOpen) {
-        case .hideInspector, .showLog: toggleInspector()
-        }
     }
     #endif
 
@@ -1052,9 +1047,9 @@ private struct GameScreen: View {
         let unread = logIsOpen ? 0 : gameState.unreadChatCount
         #endif
         return Button(action: toggleLog) {
-            Label("Game log", systemImage: logSymbol)
+            Label(logLabel, systemImage: logSymbol)
         }
-        // Cmd-L is the menu's (BABCommands: Game > Show Game Log; View > Show / Hide Inspector, Opt-Cmd-I)
+        // the Mac: Opt-Cmd-I is the menu's (BABCommands: View > Show Chat / Hide Chat)
         .disabled(gameState.phase == .draw)
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
@@ -1065,6 +1060,16 @@ private struct GameScreen: View {
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
         #endif
         .id(voiceOverOn ? 0 : unread)
+    }
+
+    /// The log button's words: "Game log" (iOS); on the Mac the inspector toggle's, as the main
+    /// room's and the lobbies' ("Show Chat" / "Hide Chat", View's item with them).
+    private var logLabel: String {
+        #if os(macOS)
+        return MacChatInspectorPlace.label(open: logIsOpen)
+        #else
+        return "Game log"
+        #endif
     }
 
     /// The log button's symbol: the bar's close glyph while the log is open (iOS); on the Mac the
@@ -1079,10 +1084,10 @@ private struct GameScreen: View {
 
     // The Mac toolbar's tooltips (`.help`; nothing on iOS).
     private var logHelp: String {
-        if logIsOpen { return "Hide chat and game log (\u{2318}L)" }
+        if logIsOpen { return "Hide chat and game log (\u{2325}\u{2318}I)" }
         // the hidden inspector's unread lines, as the lobbies' toggle says them (MacChatInspectorPlace.help)
         let unread = gameState.unreadChatCount
-        return unread > 0 ? "Show chat and game log: \(unread) unread (\u{2318}L)" : "Show chat and game log (\u{2318}L)"
+        return unread > 0 ? "Show chat and game log: \(unread) unread (\u{2325}\u{2318}I)" : "Show chat and game log (\u{2325}\u{2318}I)"
     }
     private var askHelpText: String {
         gameState.showsAssistAsk ? "\(AssistRules.askLabel): what our strongest bot would play" : "\(AssistRules.askLabel) (on your turn)"
@@ -1246,18 +1251,10 @@ private struct GameScreen: View {
 
     /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
     private var tableCommands: TableCommands {
-        #if os(macOS)
-        let logOpen = MacGameLogCommand.isShown(inspectorOpen: inspectorOpen)
-        let toggleLog = menuGameLog
-        #else
-        let logOpen = logIsOpen
-        let toggleLog = self.toggleLog
-        #endif
-        return TableCommands(gameState: gameState, inGame: inGame, logOpen: logOpen,
+        TableCommands(gameState: gameState, inGame: inGame,
                       zoom: scene.isSetUp ? scene.layout.zoom : nil,
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
-                      toggleLog: toggleLog,
                       leave: exitTapped,
                       voicePanel: { showVoicePanel = true })
     }

@@ -228,6 +228,8 @@ struct GameLogPanel: View {
                 }
                 .onAppear { if chatMessage.isEmpty { chatMessage = gameState.chatDraft } }
                 .onSubmit(sendChat)
+                // the Mac: the cursor comes here when the player opens the inspector
+                .macChatField()
 
             Button(action: sendChat) {
                 Image(systemName: "arrow.up.circle.fill")

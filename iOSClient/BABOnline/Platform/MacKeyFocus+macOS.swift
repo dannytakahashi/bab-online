@@ -3,7 +3,7 @@ import AppKit
 import Combine
 
 /// Where the keys are on the Mac (plan §3.4): whether a text field has them, for the menus
-/// (Leave Game… gives Cmd-Delete back to a text field, where it deletes to the line's start) and
+/// (Exit Game… and the lobbies' Leave give Cmd-Delete back to a text field, where it deletes to the line's start) and
 /// the table's bare keys (never while a text field, a sheet or a popover has the keys).
 ///
 /// `isEditingText` follows the key window's first responder (NSWindow's `firstResponder` is

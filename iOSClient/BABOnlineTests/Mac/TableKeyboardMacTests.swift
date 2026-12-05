@@ -185,7 +185,7 @@ final class TableKeyboardMacTests: XCTestCase {
         focus.observe(window.window)
         XCTAssertFalse(focus.isEditingText)
         XCTAssertTrue(window.window.makeFirstResponder(text))
-        XCTAssertTrue(focus.isEditingText, "a text view has the keys: Leave Game… gives Cmd-Delete back")
+        XCTAssertTrue(focus.isEditingText, "a text view has the keys: Exit Game… gives Cmd-Delete back")
         XCTAssertTrue(window.window.makeFirstResponder(nil), "the window itself: nowhere")
         XCTAssertFalse(focus.isEditingText)
         focus.observe(nil)
