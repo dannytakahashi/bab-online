@@ -8,18 +8,74 @@ import AppKit
 /// closable by clicking outside of it"; it was a sheet only Escape closed). A click on the score
 /// while the popover is up closes it (the click's mouse-down closes the transient popover, and
 /// `MacScorecardPopover.mayOpen` keeps its mouse-up from opening it again).
+///
+/// Where it sits follows the table pane (`MacScorePlacement`): AppKit centres the principal
+/// item in the window, so the item is the score plus clear room after it (`trailingPad`), and
+/// the score's centre lands over the felt's while the inspector is open. The toolbar's shared
+/// glass would wrap that room too, so the item hides it and the score draws the same capsule
+/// of glass round itself.
 struct ScoreToolbarItem: View {
     @EnvironmentObject var gameState: GameState
-    /// The window's width (the item's room is what the toolbar's other items leave).
-    let windowWidth: CGFloat
+    /// The score's width and its place (from the window's and the table pane's widths).
+    let placement: MacScorePlacement
     @State private var showsScorecard = false
 
     var body: some View {
-        ScoreToolbarContent(model: .from(gameState), width: ScoreToolbarContent.width(windowWidth: windowWidth),
+        ScoreToolbarContent(model: .from(gameState), width: placement.width,
                             openScorecard: { if MacScorecardPopover.mayOpen() { showsScorecard = true } })
+            .glassEffect(.regular, in: .capsule)
+            // anchored on the score itself, not the room after it: the arrow stays on the score
             .scorecardPopover(isPresented: $showsScorecard, gameState: gameState)
             // the game's end has its own Scorecard tab: the popover goes with the table
             .onChange(of: gameState.phase) { _, phase in if phase == .ended || phase == .none { showsScorecard = false } }
+            .padding(.trailing, placement.trailingPad)
+    }
+}
+
+/// The toolbar score's width and place (owner 2026-12-04, the chat / log inspector open: "the
+/// table and players shift left to center (correct), but the top score bar does not - I think it
+/// probably should?"). Pure, over the window's width and the table pane's (the window left of
+/// the inspector and its separator; the whole window while it is closed).
+///
+/// - Its centre is the table pane's, as far as the toolbar's leading items allow: the score
+///   keeps `leadingRoom` from the window's leading edge (the window controls, Exit, the title
+///   and subtitle), so where the pane's centre is nearer than that it stops there; never right
+///   of the window's centre. Closed, the pane is the window: centred in the window, as before.
+/// - Its width is the room either side of that centre, in ScoreToolbarContent's 400 to 560 pt
+///   (`ScoreToolbarContent.width(room:)`): with the inspector closed exactly the window rule of
+///   before (`windowWidth - othersWidth`); open, the trailing items sit over the inspector, so
+///   the pane's centre has the leading side's limit on both sides.
+/// - The trailing items never meet it: AppKit centres the item (score + `trailingPad`) in the
+///   window, so the room after the score reaches only as far into the trailing side as the score
+///   starts from the leading edge (at least `leadingRoom`, more than the trailing items take).
+struct MacScorePlacement: Equatable {
+    /// The score's width (its forms: ScoreToolbarContent's type sizes and cuts).
+    var width: CGFloat
+    /// How far left of the window's centre the score's centre is (0 with the inspector closed).
+    var shift: CGFloat
+
+    /// The clear room after the score in the principal item.
+    var trailingPad: CGFloat { 2 * shift }
+
+    /// Where the score may start, from the window's leading edge: what AppKit gives the leading
+    /// items (296 pt measured by the macOS UI tests: the window controls, Exit, and the title and
+    /// subtitle's least, 160 pt) and the item's own 2 pt inset. A longer lobby name than that is
+    /// AppKit's to fit: it moves the item right, which the room after the score allows (as
+    /// far into the trailing side as the score starts from the leading edge, past what the
+    /// trailing items take).
+    static let leadingRoom: CGFloat = ScoreToolbarContent.othersWidth / 2
+
+    static func of(windowWidth: CGFloat, tablePaneWidth: CGFloat) -> MacScorePlacement {
+        let window = max(0, windowWidth)
+        let pane = min(max(0, tablePaneWidth), window)
+        let width = ScoreToolbarContent.width(room: 2 * (pane / 2 - leadingRoom))
+        let centre = min(window / 2, max(pane / 2, leadingRoom + width / 2))
+        return MacScorePlacement(width: width, shift: max(0, window / 2 - centre))
+    }
+
+    /// With the inspector open or not, in a window whose content (below the toolbar) is `content`.
+    static func of(content: CGSize, inspectorOpen: Bool) -> MacScorePlacement {
+        of(windowWidth: content.width, tablePaneWidth: MacInspectorState.tablePane(content: content, open: inspectorOpen).width)
     }
 }
 
@@ -101,17 +157,28 @@ struct ScoreToolbarContent: View {
     static let partGap: CGFloat = 5
     /// Between the two lines.
     static let lineGap: CGFloat = 0
-    /// What the rest of the toolbar takes (points): the window controls, Exit, the window's
-    /// title and subtitle, the trailing items (mic, Log / Chat, Ask, the tutorial).
-    static let othersWidth: CGFloat = 560
-    /// The item's narrowest is what the smallest window (`MacWindow.minSize`, 960 pt) leaves.
+    /// What the rest of the toolbar takes (points), as much on each side so the score stays
+    /// centred: the leading side's (`MacScorePlacement.leadingRoom`, 300: the window controls,
+    /// Exit, the window's title and subtitle), which is more than the trailing items take (the
+    /// mic, Chat, Ask, the tutorial: about 140). It was 560 until 2026-12-04, when the macOS UI
+    /// tests measured AppKit giving the leading items 296 pt (the title kept at least 160 pt:
+    /// at 960 pt it pushed the centred score 18 pt right of the window's centre).
+    static let othersWidth: CGFloat = 600
+    /// The item's narrowest (the worst names and scores still fit, MacTableSizesTests) and widest.
+    /// Below 1000 pt (or with the inspector open below 1301 pt) the narrowest has no room to be
+    /// centred: it keeps `leadingRoom` and sits right of the centre (MacScorePlacement).
     static let minWidth: CGFloat = 400, maxWidth: CGFloat = 560
     /// The item's tallest (points): two lines inside the toolbar's controls.
     static let maxHeight: CGFloat = 36
 
-    /// The item's room in a window `windowWidth` wide.
+    /// The item's room in a window `windowWidth` wide (the inspector closed).
     static func width(windowWidth: CGFloat) -> CGFloat {
-        min(maxWidth, max(minWidth, windowWidth - othersWidth))
+        width(room: windowWidth - othersWidth)
+    }
+
+    /// The item's width where the toolbar leaves it `room` (MacScorePlacement).
+    static func width(room: CGFloat) -> CGFloat {
+        min(maxWidth, max(minWidth, room))
     }
 
     /// `string`'s width in `font` (points).

@@ -288,9 +288,12 @@ private struct GameScreen: View {
                     if micInBar && Self.barMicLast { micBarItem }
                 }
                 #if os(macOS)
-                // the score in the window toolbar's principal slot (Mac PR4, MacScoreBar)
+                // the score in the window toolbar's principal slot (Mac PR4, MacScoreBar), over the
+                // table pane's centre (MacScorePlacement); its own glass, not the toolbar's, which
+                // would wrap the room after it too
                 if MacScoreBar.inToolbar && showsTable {
-                    ToolbarItem(placement: .principal) { ScoreToolbarItem(windowWidth: macWindowWidth) }
+                    ToolbarItem(placement: .principal) { ScoreToolbarItem(placement: scorePlacement) }
+                        .sharedBackgroundVisibility(.hidden)
                 }
                 #endif
             }
@@ -514,8 +517,14 @@ private struct GameScreen: View {
     #if os(macOS)
     // MARK: - The Mac inspector (the game log)
 
-    /// The window's width (the toolbar's): the content below the toolbar, the inspector included.
-    private var macWindowWidth: CGFloat { windowContent.width > 0 ? windowContent.width : MacWindow.standardSize.width }
+    /// The window's content below the toolbar (the toolbar's width), the inspector included.
+    private var macWindowContent: CGSize { windowContent.width > 0 ? windowContent : MacWindow.standardSize }
+
+    /// The toolbar score's width and place: over the table pane's centre (MacScorePlacement),
+    /// moving with the inspector and the window's size in the same update as the pane.
+    private var scorePlacement: MacScorePlacement {
+        MacScorePlacement.of(content: macWindowContent, inspectorOpen: inspectorOpen)
+    }
 
     /// The player's choices (remembered across games).
     private var inspectorState: MacInspectorState {

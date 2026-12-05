@@ -193,6 +193,8 @@ final class MacTableSizesTests: XCTestCase {
     private struct ToolbarDrawing: View {
         let width: CGFloat
         let model: ScoreToolbarModel
+        /// The score's width and place (over the table pane's centre with the inspector open).
+        let placement: MacScorePlacement
 
         var body: some View {
             ZStack {
@@ -221,7 +223,8 @@ final class MacTableSizesTests: XCTestCase {
                 .padding(.horizontal, 14)
                 .foregroundStyle(.white)
                 if MacScoreBar.inToolbar {
-                    ScoreToolbarContent(model: model, width: ScoreToolbarContent.width(windowWidth: width))
+                    ScoreToolbarContent(model: model, width: placement.width)
+                        .padding(.trailing, placement.trailingPad)
                 }
             }
             .frame(width: width, height: MacWindowLayoutTests.toolbar)
@@ -280,7 +283,8 @@ final class MacTableSizesTests: XCTestCase {
                 let capped = layout.tablePane != pane ? ", table capped at \(Int(layout.tablePane.width)) x \(Int(layout.tablePane.height))" : ""
                 let title = "\(Int(window.width)) x \(Int(window.height)) window, \(how): pane \(Int(pane.width)) x \(Int(pane.height)), zoom \(String(format: "%.2f", layout.zoom)), hand card \(Int(145 * layout.handScale * layout.zoom)) pt\(capped)"
                 row.append(Tile(window: window, open: open, pane: pane, table: table, layout: layout,
-                                toolbar: try image(ToolbarDrawing(width: window.width, model: model)),
+                                toolbar: try image(ToolbarDrawing(width: window.width, model: model,
+                                                                   placement: .of(windowWidth: window.width, tablePaneWidth: pane.width))),
                                 inspector: open ? try image(InspectorDrawing(height: content.height)) : nil, title: title))
                 print("[MacTable] \(title)")
             }
