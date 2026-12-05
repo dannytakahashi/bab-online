@@ -128,6 +128,24 @@ final class MacEmptyRoomUITests: XCTestCase {
         watchTheSuits(app, "the splash hand-off")
     }
 
+    /// Leaving to the main room (`-uiRoomLater`): from a table, the game lobby and the score
+    /// screen, and from a table with the room first listing the game just left (`-uiRoomStale`,
+    /// the swap from the list to the empty view when mainRoomJoined's lists come).
+    func testTheSuitsAppearInPlaceAfterLeavingATable() { leave(from: "bidding-mid") }
+    func testTheSuitsAppearInPlaceAfterLeavingTheGameLobby() { leave(from: "game-lobby") }
+    func testTheSuitsAppearInPlaceAfterTheScoreScreen() { leave(from: "game-end") }
+    func testTheSuitsAppearInPlaceWhenTheLeftGameGoesFromTheList() { leave(from: "bidding-mid", stale: true) }
+
+    private func leave(from fixture: String, stale: Bool = false) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiFixture", fixture, "-uiRoomLater", "4", "-uiRoomStale", stale ? "YES" : "NO",
+                               "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", "1180x820"]
+        app.launch()
+        XCTAssertTrue(Fixture.mainWindow(app).waitForExistence(timeout: 15), "the window")
+        XCTAssertFalse(element(app, "mainRoom.emptyTitle").exists, "the room came before the test could watch it")
+        watchTheSuits(app, "leaving \(fixture)\(stale ? " (stale list)" : "")")
+    }
+
     /// Window screenshots as fast as they come until 1.5 s after the room's title is in the tree,
     /// then in each the box of the diamond's periwinkle (card.blueOnDark 0x8ea2ff) in the list's
     /// area. Every shot that shows the diamond at about its size or smaller shows it where it

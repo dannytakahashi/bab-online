@@ -141,8 +141,36 @@ enum UIFixture {
         // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
         seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
         if appState.screen == .game { seedTableChatWhileClosed(store) }
+        // `-uiRoomLater <s>` on any fixture: `s` seconds after launch the app goes to an empty
+        // main room as leaving a table, a lobby or the score screen does (the handlers' plain
+        // `screen = .mainRoom` under ContentView's screen animation); with `-uiRoomStale YES`
+        // the room first lists the game just left and mainRoomJoined's empty lists come 0.4 s
+        // later (MacEmptyRoomUITests: the suits never grow from a corner)
+        if let delay = roomLater {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if roomStale {
+                    mainRoom.inProgressGames = [Lobby(id: "g-left", name: "Friday night", players: [], playerCount: 4,
+                                                      isInProgress: true)]
+                }
+                appState.screen = .mainRoom
+                guard roomStale else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    mainRoom.lobbies = []
+                    mainRoom.inProgressGames = []
+                    mainRoom.tournaments = []
+                }
+            }
+        }
         #endif
     }
+
+    /// `-uiRoomLater <s>`: the empty main room `s` seconds after launch, from any fixture's screen.
+    static let roomLater: Double? = {
+        guard isActive, let v = UserDefaults.standard.string(forKey: "uiRoomLater"), let s = Double(v), s > 0 else { return nil }
+        return s
+    }()
+    /// `-uiRoomStale YES` with `-uiRoomLater`: the room lists the game just left until its lists come.
+    static let roomStale: Bool = isActive && UserDefaults.standard.bool(forKey: "uiRoomStale")
 
     /// Seeds the stores from the fixture `name` (also used by the #Preview blocks).
     @MainActor
