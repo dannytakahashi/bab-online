@@ -559,9 +559,10 @@ enum UIFixture {
             message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
         case SocketEvents.Client.joinLobby where name == "main-room-cards",
              SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
-            // the Mac: a card's Join / Rejoin / Spectate (its button, double click or menu;
-            // LobbyParityUITests): `joinLobby:<id>` / `joinAsSpectator:<id>`, and
-            // "fixture.sentClick" says which click sent it and how long after it
+            // the Mac: a row's Join / Rejoin / Spectate (its button, a double click, Return, the
+            // row menu or Game > Join / Spectate; LobbyParityUITests): `joinLobby:<id>` /
+            // `joinAsSpectator:<id>`, and "fixture.sentClick" says which click sent it and how
+            // long after it ("count=- lag=-" for a key or a menu item)
             message = "\(event):\(data["lobbyId"] as? String ?? data["gameId"] as? String ?? "-")"
             let click = currentSentClick()
             DispatchQueue.main.async { TableDebugProbe.shared.sentClick = click }
