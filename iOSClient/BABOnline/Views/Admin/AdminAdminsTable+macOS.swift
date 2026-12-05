@@ -18,14 +18,16 @@ struct AdminAdminsTable: View {
                 Text(a.username + (admin.isSelf(a.username) ? " (you)" : ""))
                     .fontWeight(.medium)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(a.username)
                     .accessibilityIdentifier("admin.admins.row.\(a.username)")
             }
-            .width(min: 140, ideal: 240)
+            .width(AdminTableColumns.adminName)
             TableColumn("Since", value: \.sortSince) { a in
                 Text(AdminDates.day(a.adminSince))
                     .lineLimit(1)
             }
-            .width(min: 90, ideal: 140)
+            .width(AdminTableColumns.adminSince)
         }
         .contextMenu(forSelectionType: AdminRoleEntry.ID.self) { ids in
             if ids.count == 1, let name = ids.first {

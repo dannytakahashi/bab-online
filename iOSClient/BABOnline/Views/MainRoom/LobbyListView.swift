@@ -89,9 +89,12 @@ struct LobbyListView: View {
     }
 
     /// A double click or the context menu: the row's button, only while the main room may send.
-    private func activate(_ action: LobbyRowAction) {
-        guard socketService.canSendMainRoomActions else { return }
+    /// True when it went out (a double click that sent nothing ends no click run).
+    @discardableResult
+    private func activate(_ action: LobbyRowAction) -> Bool {
+        guard socketService.canSendMainRoomActions else { return false }
         action.perform(tournamentState: tournamentState)
+        return true
     }
 }
 
@@ -102,6 +105,13 @@ struct LobbyRowView: View {
     let lobby: Lobby
     let isInProgress: Bool
     @EnvironmentObject var authState: AuthState
+    #if os(macOS)
+    /// The card's clicks (`lobbyRowClicks`): asked before the button sends, so a double click on
+    /// it sends once.
+    @Environment(\.lobbyCardButtonClick) private var buttonClick
+    #else
+    private var buttonClick: (() -> Bool)? { nil }
+    #endif
 
     var body: some View {
         HStack {
@@ -137,7 +147,7 @@ struct LobbyRowView: View {
 
             if isInProgress {
                 Button(action: {
-                    LobbyEmitter.joinAsSpectator(gameId: lobby.id)
+                    lobbyCardAction(buttonClick) { LobbyEmitter.joinAsSpectator(gameId: lobby.id) }
                 }) {
                     Text("Spectate")
                         .font(.callout.bold())
@@ -161,7 +171,7 @@ struct LobbyRowView: View {
                     // seat to this socket (the server answers lobbyCreated)
                     let rejoin = lobby.action(for: authState.username) == .rejoin
                     Button(action: {
-                        LobbyEmitter.joinLobby(lobbyId: lobby.id)
+                        lobbyCardAction(buttonClick) { LobbyEmitter.joinLobby(lobbyId: lobby.id) }
                     }) {
                         Text(rejoin ? "Rejoin" : "Join")
                             .font(.callout.bold())
@@ -217,6 +227,13 @@ struct LobbyRowView: View {
 struct TournamentRowView: View {
     let tournament: TournamentSummary
     @EnvironmentObject var tournamentState: TournamentState
+    #if os(macOS)
+    /// The card's clicks (`lobbyRowClicks`): asked before the button sends, so a double click on
+    /// it sends once.
+    @Environment(\.lobbyCardButtonClick) private var buttonClick
+    #else
+    private var buttonClick: (() -> Bool)? { nil }
+    #endif
 
     private var phaseDescription: String {
         // Cut for a buck (additive `cut: true`; the phase reads round_active for everyone)
@@ -262,8 +279,10 @@ struct TournamentRowView: View {
 
             if canJoin {
                 Button(action: {
-                    TournamentRejoin.startFromMainRoom(tournamentState)
-                    TournamentEmitter.joinTournament(tournamentId: tournament.id)
+                    lobbyCardAction(buttonClick) {
+                        TournamentRejoin.startFromMainRoom(tournamentState)
+                        TournamentEmitter.joinTournament(tournamentId: tournament.id)
+                    }
                 }) {
                     Text("Join")
                         .font(.callout.bold())
@@ -276,8 +295,10 @@ struct TournamentRowView: View {
                 .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
             } else if canSpectate {
                 Button(action: {
-                    TournamentRejoin.startFromMainRoom(tournamentState)
-                    TournamentEmitter.spectateTournament(tournamentId: tournament.id)
+                    lobbyCardAction(buttonClick) {
+                        TournamentRejoin.startFromMainRoom(tournamentState)
+                        TournamentEmitter.spectateTournament(tournamentId: tournament.id)
+                    }
                 }) {
                     Text("Spectate")
                         .font(.callout.bold())

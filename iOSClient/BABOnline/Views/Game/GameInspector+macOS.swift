@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Whether the Mac table's inspector (Chat | Log, plan §3.3) is open: a pure rule over the
+/// Whether the Mac table's inspector (the game log, plan §3.3) is open: a pure rule over the
 /// window's content size (below the toolbar) and what the player chose.
 ///
 /// - The inspector is `width` wide, beside the table pane with a 1 pt separator; the table pane
@@ -67,56 +67,51 @@ struct MacInspectorState: Equatable {
     mutating func sized(_ content: CGSize) {
         if openedWithoutRoom && Self.hasRoom(content) { openedWithoutRoom = false }
     }
+
+    /// The toolbar log toggle's unread count: the inspector reads chat while it shows, so only a
+    /// hidden one counts.
+    static func badge(unread: Int, open: Bool) -> Int { open ? 0 : max(0, unread) }
 }
 
-/// The Mac table's inspector (plan §3.3): segmented Chat | Log over the game log's data (the
-/// iOS drawer's and the Duo's docked panel's `GameLogPanel`): Chat is the players' and
-/// spectators' lines with the chat field and its slash commands, Log the game's own rows (bids,
-/// tricks, faults, /help and the tutorial's lines, my private rows). It replaces the log drawer
-/// and the felt's corner buttons on the Mac (their Exit, Log, /help and tutorial switch are
-/// window toolbar items).
+/// Game > Show / Hide Game Log (Cmd-L) on the Mac (keyboard-only play, 2026-12-04). With the
+/// inspector one stream (owner 2026-12-04) the game log shows exactly while the inspector is
+/// open, so the item opens or closes it.
+enum MacGameLogCommand {
+    /// The game log is on screen.
+    static func isShown(inspectorOpen: Bool) -> Bool { inspectorOpen }
+
+    /// What the item does.
+    enum Step: Equatable {
+        /// The log shows: hide the inspector.
+        case hideInspector
+        /// Open the inspector (the log).
+        case showLog
+    }
+
+    static func step(inspectorOpen: Bool) -> Step { inspectorOpen ? .hideInspector : .showLog }
+}
+
+/// The Mac table's inspector (plan §3.3): the game log as one stream, as the iOS drawer and the
+/// Duo's docked panel show it (owner 2026-12-04: "we can have them together in one stream like we
+/// do in ios and on the web? then we can remove the toggle at the top?"): `GameLogPanel(style:
+/// .docked)`, so the same "Game Log" header with the sound toggle, the same rows in the same order
+/// and colours (the players' and spectators' lines with bids, tricks, faults, /help, the tutorial's
+/// lines and my private rows), and the chat field with its slash commands at the bottom. It replaces
+/// the log drawer and the felt's corner buttons on the Mac (their Exit, Log, /help and tutorial
+/// switch are window toolbar items).
+///
+/// Unread chat: the panel marks it read while it is on screen (`.docked`: on appear and as lines
+/// come), and it is in the window only while open, so the count builds only while the inspector is
+/// hidden and shows on the toolbar's log toggle (`MacInspectorState.badge`).
 struct GameInspector: View {
-    @EnvironmentObject var gameState: GameState
-
-    enum Segment: String, CaseIterable {
-        case chat, log
-    }
-
-    /// The segment on screen, remembered across games.
-    @AppStorage("macInspectorSegment") private var segment: Segment = .chat
-
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: Theme.Space.s2) {
-                Picker("Show", selection: $segment) {
-                    Text(chatTitle).tag(Segment.chat)
-                    Text("Log").tag(Segment.log)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityIdentifier("inspector.segment")
-                .help("Chat with the table, or read the game log")
-                Spacer(minLength: 0)
-                SoundToggleButton()
-            }
-            .padding(Theme.Space.s3)
-
-            Divider().background(Theme.inputBorder)
-
-            GameLogPanel(style: .inspector, rows: segment == .chat ? .chat : .log)
-        }
-        .frame(width: MacInspectorState.width)
-        .frame(maxHeight: .infinity)
-        // up under the toolbar and down to the window's edge, as a Mac inspector
-        .background(Theme.surface.ignoresSafeArea(edges: .vertical))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("inspector")
-    }
-
-    /// "Chat", with the unread count while the Log shows (the Chat segment marks it read).
-    private var chatTitle: String {
-        let unread = segment == .log ? gameState.unreadChatCount : 0
-        return unread > 0 ? "Chat (\(unread))" : "Chat"
+        GameLogPanel(style: .docked)
+            .frame(width: MacInspectorState.width)
+            .frame(maxHeight: .infinity)
+            // up under the toolbar and down to the window's edge, as a Mac inspector
+            .background(Theme.surface.ignoresSafeArea(edges: .vertical))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("inspector")
     }
 }
 #endif

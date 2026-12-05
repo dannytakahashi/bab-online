@@ -118,7 +118,7 @@ private struct GameScreen: View {
     /// Inner landscape: the Log button hides / shows the docked panel.
     @State private var logCollapsed = false
     #if os(macOS)
-    /// The Mac inspector (Chat | Log, MacInspectorState): the player's choices, remembered
+    /// The Mac inspector (the game log, MacInspectorState): the player's choices, remembered
     /// across games, and the window's content below the toolbar, as last measured.
     @AppStorage("macInspectorClosed") private var inspectorClosed = false
     @AppStorage("macInspectorOpenedWithoutRoom") private var inspectorOpenedWithoutRoom = false
@@ -352,7 +352,7 @@ private struct GameScreen: View {
                             .background(Theme.surface.ignoresSafeArea(edges: .vertical))
                     }
                     #if os(macOS)
-                    // the Mac's Chat | Log inspector, on the right as the docked log (the pane
+                    // the Mac's game log inspector (one stream, as the docked log), on the right (the pane
                     // shrinks with it; MacInspectorState collapses it where the pane would drop
                     // under 900 x 600)
                     if inspectorOpen {
@@ -486,7 +486,7 @@ private struct GameScreen: View {
     }
 
     #if os(macOS)
-    // MARK: - The Mac inspector (Chat | Log)
+    // MARK: - The Mac inspector (the game log)
 
     /// The window's width (the toolbar's): the content below the toolbar, the inspector included.
     private var macWindowWidth: CGFloat { windowContent.width > 0 ? windowContent.width : MacWindow.standardSize.width }
@@ -508,7 +508,14 @@ private struct GameScreen: View {
         var state = inspectorState
         state.toggle(in: windowContent)
         inspectorState = state
-        // no chatRead here: GameLogPanel marks chat read when it shows the Chat segment, never on Log
+        // no chatRead here: the inspector's GameLogPanel (.docked) marks chat read when it appears
+    }
+
+    /// Game > Show / Hide Game Log (Cmd-L): the inspector (the one stream) open or closed.
+    private func menuGameLog() {
+        switch MacGameLogCommand.step(inspectorOpen: inspectorOpen) {
+        case .hideInspector, .showLog: toggleInspector()
+        }
     }
     #endif
 
@@ -985,7 +992,12 @@ private struct GameScreen: View {
     /// the item keeps its identity (a rebuild would drop VoiceOver focus on every
     /// chat line) and the count is spoken as the button's value instead.
     private var logBarButton: some View {
+        #if os(macOS)
+        // the inspector reads chat while it shows: only a hidden one counts (MacInspectorState.badge)
+        let unread = MacInspectorState.badge(unread: gameState.unreadChatCount, open: logIsOpen)
+        #else
         let unread = logIsOpen ? 0 : gameState.unreadChatCount
+        #endif
         return Button(action: toggleLog) {
             Label("Game log", systemImage: logSymbol)
         }
@@ -994,6 +1006,11 @@ private struct GameScreen: View {
         .accessibilityIdentifier("log")
         .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
         .badge(unread)
+        #if os(macOS)
+        // again after the badge, whose count would otherwise be the window toolbar item's value
+        // ("1", seen in the VM): VoiceOver says "1 unread", as the lobbies' chat toggle
+        .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
+        #endif
         .id(voiceOverOn ? 0 : unread)
     }
 
@@ -1008,7 +1025,12 @@ private struct GameScreen: View {
     }
 
     // The Mac toolbar's tooltips (`.help`; nothing on iOS).
-    private var logHelp: String { logIsOpen ? "Hide chat and game log (\u{2318}L)" : "Show chat and game log (\u{2318}L)" }
+    private var logHelp: String {
+        if logIsOpen { return "Hide chat and game log (\u{2318}L)" }
+        // the hidden inspector's unread lines, as the lobbies' toggle says them (MacChatInspectorPlace.help)
+        let unread = gameState.unreadChatCount
+        return unread > 0 ? "Show chat and game log: \(unread) unread (\u{2318}L)" : "Show chat and game log (\u{2318}L)"
+    }
     private var askHelpText: String {
         gameState.showsAssistAsk ? "\(AssistRules.askLabel): what our strongest bot would play" : "\(AssistRules.askLabel) (on your turn)"
     }
@@ -1171,7 +1193,14 @@ private struct GameScreen: View {
 
     /// The table's Game, Voice and View menu items (BABCommands), from the toolbar's own predicates.
     private var tableCommands: TableCommands {
-        TableCommands(gameState: gameState, inGame: inGame, logOpen: logIsOpen,
+        #if os(macOS)
+        let logOpen = MacGameLogCommand.isShown(inspectorOpen: inspectorOpen)
+        let toggleLog = menuGameLog
+        #else
+        let logOpen = logIsOpen
+        let toggleLog = self.toggleLog
+        #endif
+        return TableCommands(gameState: gameState, inGame: inGame, logOpen: logOpen,
                       zoom: scene.isSetUp ? scene.layout.zoom : nil,
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },

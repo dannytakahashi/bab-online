@@ -81,7 +81,7 @@ final class MacAccountPaneTests: XCTestCase {
         XCTAssertTrue(window.contains(".onDisappear { GameHistoryState.shared.close() }"))
         XCTAssertTrue(window.contains("if !MacAuxWindowRules.gameHistoryStaysOpen(screen: screen) { close() }"))
         XCTAssertTrue(window.contains("MacWindowCloseGuard.isMainWindow(window) { close() }"))
-        XCTAssertTrue(window.contains("GameHistoryListView(open: { path.append($0) })"))
+        XCTAssertTrue(window.contains("GameHistoryListView(open: { GameHistoryWindowRules.push($0, onto: &path) })"))
         // every opening: back to the list, and the request if the close emptied the state
         XCTAssertTrue(window.contains("path = GameHistoryWindowRules.startPath()"))
         XCTAssertTrue(window.contains("if GameHistoryWindowRules.asks(isOpen: GameHistoryState.shared.isOpen) { GameHistoryState.shared.open() }"))

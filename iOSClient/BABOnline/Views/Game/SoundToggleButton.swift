@@ -18,6 +18,10 @@ struct SoundToggleButton: View {
         .accessibilityLabel("Sound")
         .accessibilityValue(sounds.isEnabled ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
+        #if os(macOS)
+        // the inspector header's speaker says what a click does, as the toolbar's items do
+        .help(sounds.isEnabled ? "Turn sound off" : "Turn sound on")
+        #endif
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityShowsLargeContentViewer()
     }
