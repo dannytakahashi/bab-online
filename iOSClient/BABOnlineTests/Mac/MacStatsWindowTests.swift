@@ -155,8 +155,10 @@ final class MacStatsWindowTests: XCTestCase {
         try assertEveryColumnFits(inspector: false)
     }
 
-    /// The same with the profile inspector open (review of the native profile, 2026-12-04: the
-    /// inspector pushed the last columns off a window sized for the table alone).
+    /// The same in the width the profile inspector leaves it at its ideal (review of the native
+    /// profile, 2026-12-04: the inspector pushed the last columns off a window sized for the
+    /// table alone). An off-screen test window draws no `.inspector` column (measured: the table
+    /// kept the whole width), so the table is hosted in the width left beside it.
     func testEveryColumnFitsTheDefaultWindowBesideTheInspector() throws {
         try assertEveryColumnFits(inspector: true)
     }
@@ -166,8 +168,9 @@ final class MacStatsWindowTests: XCTestCase {
         let state = LeaderboardState(send: { _ in })
         state.request()
         state.apply(response: UIFixture.leaderboardFixture)
-        let window = TestWindow(size: CGSize(width: M.defaultWindow.width, height: 600))
-        window.host(LeaderboardTable(showsProfile: .constant(inspector)).environmentObject(state).environmentObject(AuthState()))
+        let width = M.defaultWindow.width - (inspector ? MacProfileLayout.inspectorIdeal : 0)
+        let window = TestWindow(size: CGSize(width: width, height: 600))
+        window.host(LeaderboardTable(showsProfile: .constant(false)).environmentObject(state).environmentObject(AuthState()))
         window.show()
         defer { window.hide() }
         var table: NSTableView?
@@ -188,11 +191,7 @@ final class MacStatsWindowTests: XCTestCase {
             let c = t.tableColumns[i]
             XCTAssertGreaterThanOrEqual(c.width + 0.5, i == 1 ? M.player.ideal : c.minWidth, "column \(i) at least its ideal width")
         }
-        if inspector {
-            XCTAssertLessThanOrEqual(visible.width, M.defaultWindow.width - MacProfileLayout.inspectorMin + 1,
-                                     "the inspector is open beside the table: \(visible.width) of \(M.defaultWindow.width)")
-        }
-        print("[MacStats] inspector \(inspector), default \(M.defaultWindow.width) pt: last column ends \(last.maxX) of \(visible.width), spacing \(t.intercellSpacing.width), widths \(t.tableColumns.map { Int($0.width) })")
+        print("[MacStats] inspector \(inspector), \(width) of default \(M.defaultWindow.width) pt: last column ends \(last.maxX) of \(visible.width), spacing \(t.intercellSpacing.width), widths \(t.tableColumns.map { Int($0.width) })")
     }
 
     private static func tableView(in view: NSView) -> NSTableView? {
