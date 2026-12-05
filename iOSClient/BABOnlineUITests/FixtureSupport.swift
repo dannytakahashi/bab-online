@@ -110,9 +110,14 @@ enum Fixture {
         let target = corner.withOffset(CGVector(dx: size.width - f.width, dy: size.height - f.height))
         corner.press(forDuration: 0.3, thenDragTo: target)
         Thread.sleep(forTimeInterval: 0.8)
-        // a drag lands within a few points: one more from where the corner is now
-        let g = window.frame
-        if abs(g.width - size.width) > 1 || abs(g.height - size.height) > 1 {
+        // a drag lands within a few points (the VM's run of 2026-12-04 was 7 pt short after two):
+        // up to 3 more from where the corner is now, stopping once it holds still or is within 1 pt
+        var last = f.size
+        for _ in 0..<3 {
+            let g = window.frame
+            guard abs(g.width - size.width) > 1 || abs(g.height - size.height) > 1 else { break }
+            if attemptStalled(g.size, last) { break }
+            last = g.size
             let again = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
             again.press(forDuration: 0.3, thenDragTo: again.withOffset(CGVector(dx: size.width - g.width, dy: size.height - g.height)))
             Thread.sleep(forTimeInterval: 0.8)
@@ -121,6 +126,12 @@ enum Fixture {
         #else
         return f.size
         #endif
+    }
+
+    /// Whether a corrective drag left the frame where the previous one did (a minimum or a maximum
+    /// size holds it there; another drag would not move it).
+    private static func attemptStalled(_ now: CGSize, _ before: CGSize) -> Bool {
+        abs(now.width - before.width) < 0.5 && abs(now.height - before.height) < 0.5
     }
 
     /// Whether `e` sits in the main window's toolbar (Mac PR4b: the main room's controls).
