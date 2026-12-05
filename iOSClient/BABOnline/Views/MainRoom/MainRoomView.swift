@@ -92,9 +92,15 @@ private struct MainRoomScreen: View {
         .toolbar {
             if bar.usesVerticalBar { barControls }
         }
+        #if os(iOS)
+        // a tap beside the chat field puts the keyboard away. Not on the Mac (audit item 2): a
+        // click on the room's background would take the keys from the game list (its arrow keys
+        // and Return) and the chat field alike, and a gesture over the whole room sat on top of
+        // the list's own clicks
         .onTapGesture {
             Keyboard.dismiss()
         }
+        #endif
         .onAppear {
             LobbyEmitter.joinMainRoom()
         }
