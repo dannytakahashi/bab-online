@@ -80,7 +80,8 @@ final class LiveGameHistoryTests: XCTestCase {
         for n in 1...13 { XCTAssertTrue(any(app, "scorecard.row.\(n)").exists, "hand \(n)") }
         let hand = any(app, "scorecard.row.\(handNo)")
         reveal(app, hand)
-        hand.tap()
+        // the Mac's game page is a native Table too: a double click opens the hand (2026-12-04)
+        if Fixture.isMac { hand.doubleTap() } else { hand.tap() }
         XCTAssertTrue(any(app, "history.hand.header").waitForExistence(timeout: 5))
         shot("3-hand")
         let trick = any(app, "history.trick.1")
