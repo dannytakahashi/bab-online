@@ -53,7 +53,8 @@ final class MacPlayerProfileFormTests: XCTestCase {
         XCTAssertEqual(SeatProfileSpot.seat(.left).entry, .seat)
         XCTAssertEqual(SeatProfileSpot.pane.entry, .seat)
         let form = try source("BABOnline/Views/Profile/PlayerProfileForm+macOS.swift")
-        XCTAssertTrue(form.contains("PlayerProfileView(username: name, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker)"))
+        XCTAssertTrue(form.contains("PlayerProfileView(username: name, presentation: entry.presentation, showsScopePicker: entry.showsScopePicker,"))
+        XCTAssertTrue(form.contains("feedbackId: feedbackId)"), "the inspector's answers under its own stable id")
         // the iOS sheets the Mac never shows open no Mac popover of their own any more
         for path in ["BABOnline/Views/MainRoom/PlayersSheet.swift", "BABOnline/Views/MainRoom/LeaderboardView.swift"] {
             XCTAssertFalse(try source(path).contains(".profilePopover("), path)
@@ -142,7 +143,7 @@ final class MacPlayerProfileFormTests: XCTestCase {
     func testTheProfileClaimsItsAnswerAndAnInspectorIsNotCounted() throws {
         let profile = try source("BABOnline/Views/Profile/PlayerProfileView.swift")
         for piece in ["if coversSurface { ProfileSheets.shared.opened(sheetId) }", "presentation == .sheet",
-                      "ProfileSheets.profileShowsFeedback(viewer: sheetId, modal: coversSurface,", "onReportSent: claimFeedback",
+                      "ProfileSheets.profileShowsFeedback(viewer: answerId, modal: coversSurface,", "onReportSent: claimFeedback",
                       "SafetyEmitter.blockUser(username: name)\n                    claimFeedback()",
                       "SafetyEmitter.unblockUser(username: name)\n                                     claimFeedback()",
                       "ProfileSheets.shared.releaseFeedback(sheetId)", ".onChange(of: leaderboardState.scope) { _, s in"] {
