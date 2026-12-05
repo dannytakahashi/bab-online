@@ -97,13 +97,16 @@ class TrickHistoryNode: SKNode {
     }
 
     /// A row's y (the three-seat rows at a Get Your Bid table).
-    func rowY(_ row: String) -> CGFloat {
-        switch (row, solo != nil) {
-        case ("team", false): return Self.teamRowY
-        case ("team", true): return Self.soloTeamRowY
-        case ("opp2", _): return Self.soloOpp2RowY
-        case (_, true): return Self.soloOppRowY
-        default: return Self.oppRowY
+    func rowY(_ row: String) -> CGFloat { Self.rowY(row, solo: solo != nil) }
+
+    /// A row's y in a two-row (`solo` false) or three-seat block.
+    static func rowY(_ row: String, solo: Bool) -> CGFloat {
+        switch (row, solo) {
+        case ("team", false): return teamRowY
+        case ("team", true): return soloTeamRowY
+        case ("opp2", _): return soloOpp2RowY
+        case (_, true): return soloOppRowY
+        default: return oppRowY
         }
     }
 
@@ -163,4 +166,44 @@ class TrickHistoryNode: SKNode {
     }
 
     func clearAll() { setCounts(team: 0, opp: 0, opp2: 0, totals: .some(nil)) }
+
+    // MARK: - The trick review's icons (the Mac's hover; TrickReview.swift)
+
+    /// The won-trick icon's size in the current mode.
+    var iconSize: CGSize { solo == nil ? TableLayout.historyIcon : Self.soloIcon }
+
+    /// A row's icon count.
+    func count(_ row: TrickReview.Row) -> Int {
+        switch row {
+        case .team: return counts.team
+        case .opp: return counts.opp
+        case .opp2: return solo == nil ? 0 : counts.opp2
+        }
+    }
+
+    /// Icon `index` of `row`'s frame in this node's coordinates (nil past the row's count).
+    func iconFrame(_ row: TrickReview.Row, _ index: Int) -> CGRect? {
+        guard index >= 0, index < count(row) else { return nil }
+        let icon = iconSize
+        return CGRect(x: CGFloat(index) * stackSpacing - icon.width / 2, y: rowY(row.rawValue) - icon.height / 2,
+                      width: icon.width, height: icon.height)
+    }
+
+    /// The won-trick icon under `p` (this node's coordinates): the topmost icon there (a later
+    /// one is drawn over an earlier one when the icons overlap), else, between two icons of a row,
+    /// the nearer one, so the pointer crossing a row never falls between icons.
+    func icon(at p: CGPoint) -> TrickReview.Key? {
+        let icon = iconSize
+        for row in TrickReview.Row.allCases {
+            let n = count(row)
+            guard n > 0, abs(p.y - rowY(row.rawValue)) <= icon.height / 2,
+                  p.x >= -icon.width / 2, p.x <= CGFloat(n - 1) * stackSpacing + icon.width / 2 else { continue }
+            if let top = (0..<n).last(where: { abs(p.x - CGFloat($0) * stackSpacing) <= icon.width / 2 }) {
+                return TrickReview.Key(row: row, index: top)
+            }
+            let nearest = stackSpacing > 0 ? Int((p.x / stackSpacing).rounded()) : n - 1
+            return TrickReview.Key(row: row, index: min(n - 1, max(0, nearest)))
+        }
+        return nil
+    }
 }

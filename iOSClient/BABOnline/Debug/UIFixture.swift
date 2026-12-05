@@ -234,6 +234,7 @@ enum UIFixture {
             editScorecard(&snapDict)  // -uiScorecard (UIFixture+Scorecard.swift)
             editSeatBadges(&snapDict)  // -uiSeatBadges (UIFixture+SeatBadges.swift)
             editAssistHand(&snapDict)
+            editTrickReview(&snapDict)  // -uiTrickReview (UIFixture+TrickReview.swift)
             editAsSpectator(&snapDict)
             let snap = try TableSnapshot.decode(snapDict, strict: true)
             seededSnapshot = snapDict
@@ -298,6 +299,7 @@ enum UIFixture {
             }
             seedTableExtras(store, snap, auth: auth)
             seedAssist(store, auth: auth)
+            seedTrickReview(store)
             seedTutorial(store, auth: auth)
             seedWatchedHint(store, auth: auth)
             seedShoulder(store, auth: auth)
@@ -570,6 +572,8 @@ enum UIFixture {
             // the card the hand sent ("Q_clubs", Card.id)
             let card = data["card"] as? [String: Any]
             message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
+            // -uiTrickReview YES: the trick finished as the server would (UIFixture+TrickReview)
+            answerTrickReviewPlay(data)
         case SocketEvents.Client.joinLobby where name == "main-room-cards",
              SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
             // the Mac: a row's Join / Rejoin / Spectate (its button, a double click, Return, the
@@ -1040,6 +1044,8 @@ final class TableDebugProbe: ObservableObject {
     /// read every 0.2 s while a table is up (a key press re-renders nothing, so `update(scene:)` alone
     /// would not see it; `updateKeys`, Debug/TableKeysProbe+macOS.swift).
     @Published var tableKeys = "-"
+    /// The trick review (MacTrickReviewUITests; Debug/TrickReviewProbe+macOS.swift).
+    @Published var tableReview = "-"
     weak var keysScene: GameSKScene?
     private var keysTimer: Timer?
 
@@ -1412,6 +1418,7 @@ struct FixtureProbes: View {
             dot("mainRoom.gate", probe.gate)
             #if os(macOS)
             dot("table.keys", probe.tableKeys)
+            dot("table.review", probe.tableReview)
             #endif
             Spacer()
         }

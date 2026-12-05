@@ -78,7 +78,7 @@ final class MacKeyFocus: ObservableObject {
     static func tableKeysFree(table: NSWindow?, eventWindow: NSWindow?, voicePanel: NSWindow?) -> Bool {
         guard let table, let eventWindow else { return false }
         let voicePanel = voicePanel.flatMap { $0.isVisible ? $0 : nil }
-        let otherChild = table.childWindows?.contains { $0 !== voicePanel && $0.isVisible && $0.canBecomeKey } == true
+        let otherChild = table.childWindows?.contains { $0 !== voicePanel && blocksTableKeys($0) } == true
         let fromPanel = voicePanel != nil && eventWindow === voicePanel
         guard eventWindow === table || fromPanel else { return false }
         let state = TableKeysState(eventInPanel: fromPanel,
@@ -88,6 +88,14 @@ final class MacKeyFocus: ObservableObject {
                                    otherChildWindowUp: otherChild,
                                    textHasKeys: isText((fromPanel ? voicePanel : table)?.firstResponder))
         return state.free
+    }
+
+    /// A child window of the table's that holds its keys while up (a profile popover): visible
+    /// and able to take the keys. A click-through one (the trick review's hover popover, its
+    /// window `ignoresMouseEvents`: GameSKScene+TrickReview+macOS.swift) is only something to
+    /// look at and never blocks the table's keys.
+    static func blocksTableKeys(_ child: NSWindow) -> Bool {
+        child.isVisible && child.canBecomeKey && !child.ignoresMouseEvents
     }
 
     /// Where the keys are for one key event (pure: `tableKeysFree`'s decision, MacKeyFocusTests).

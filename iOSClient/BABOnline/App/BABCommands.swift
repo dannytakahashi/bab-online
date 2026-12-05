@@ -9,7 +9,9 @@ import SwiftUI
 /// - File (in place of New Window): New Game (Cmd-N), New Get Your Bid Game, New Tournament
 ///   (Opt-Cmd-N): the main room's spade menu. Close Window (Cmd-W) is the system's (the leave
 ///   flow at a seat, SeatedLeave).
-/// - Game: Join (Rejoin) / Spectate / View Players for the main room's selected row, Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), Tutorial (the switch,
+/// - Game: Join (Rejoin) / Spectate / View Players for the main room's selected row, Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/),
+///   Review Won Tricks (Cmd-T: the trick review's popover on my latest won trick, Left / Right
+///   step, Esc closes; GameSKScene+TrickReview+macOS.swift), Tutorial (the switch,
 ///   with its question), Exit Game… (Cmd-Delete; the screen's own words: Leave Lobby in the game
 ///   lobby, Leave Tournament… / Stop Watching… in the tournament lobby, Return to Main Room on its
 ///   results; under a table's results it reads and runs their Return to Lobby / Return to
@@ -83,6 +85,9 @@ struct BABCommands: Commands {
             Button("Ask a Bot for Advice") { table?.ask() }
                 .keyboardShortcut("/", modifiers: .command)
                 .disabled(!e.askBot)
+            Button(CommandsEnablement.reviewTricksTitle) { table?.reviewTricks() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(!e.reviewTricks)
             Toggle(e.tutorialTitle, isOn: Binding(get: { e.tutorialOn }, set: { _ in table?.toggleTutorial() }))
                 .disabled(!e.tutorial)
             Divider()

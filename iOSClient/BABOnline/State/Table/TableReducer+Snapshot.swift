@@ -113,6 +113,12 @@ extension TableReducer {
 
         s.scores = ScoreSlice(tricks: pair(snap.tricks), tricksByPosition: seatTricks(snap),
                               score: pair(snap.score), rainbows: pair(snap.rainbows))
+        // the trick review: this deal's won tricks with their cards (a Get Your Bid carrier's
+        // own history replaces them: applyGybSnapshot)
+        let won = wonTricks(history: snap.trickHistory.map { (winner: $0.winner, lead: $0.lead, cards: $0.cards) }, seats: 4,
+                            expected: [1: snap.tricks.team1, 2: snap.tricks.team2], pile: { Positions.getTeamNumber($0) })
+        s.scores.wonTricks = won.tricks
+        s.scores.wonTricksUnknown = won.unknown
 
         // seats: [] until all four exist; keep ours meanwhile
         if snap.seats.isEmpty {
@@ -208,6 +214,8 @@ extension TableReducer {
         } else if sameGame && prev.table.isGyb {
             s.table.mode = .gyb
             s.table.gyb = prev.table.gyb
+            // no three-card history beside it: this deal's tricks cannot be shown once any is won
+            s.scores.wonTricksUnknown = s.scores.tricksByPosition.prefix(GybRules.seats).contains { ($0 ?? 0) > 0 }
         }
 
         // the running bid clock (present only while it runs; inMs from the snapshot's serverTime,

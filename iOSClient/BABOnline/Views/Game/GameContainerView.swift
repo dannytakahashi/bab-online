@@ -753,6 +753,12 @@ private struct GameScreen: View {
                     if showsTable {
                         pipsAccessibility(layout)
                         SeatWatchAccessibility(state: gameState.state, layout: layout)  // the seat eyes
+                        #if os(macOS)
+                        // the won tricks I may look at, each opening the trick review
+                        TrickReviewAccessibility(state: gameState.state, layout: layout) { key in
+                            scene.openTrickReview(key)
+                        }
+                        #endif
                     }
                     // my seat's row (my pips are the scene's; HSI and voice here); on my bid turn
                     // the panel covers its spot and shows HSI itself (BidOverlayView)
@@ -1256,7 +1262,12 @@ private struct GameScreen: View {
                       ask: askHelp,
                       toggleTutorial: { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } },
                       leave: exitTapped,
-                      voicePanel: { showVoicePanel = true })
+                      voicePanel: { showVoicePanel = true },
+                      reviewTricks: {
+                          #if os(macOS)
+                          scene.openTrickReview(toggles: true)
+                          #endif
+                      })
     }
 
     private var logIsOpen: Bool {

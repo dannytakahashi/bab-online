@@ -78,6 +78,12 @@ class GameSKScene: SKScene, TableRenderer {
     private(set) var chatManager: SKChatBubbleManager!
     private(set) var effectsManager: SKEffectsManager!
 
+    #if os(macOS)
+    /// The Mac's trick review: a won trick's cards in a popover from its icon
+    /// (GameSKScene+TrickReview+macOS.swift).
+    let trickReview = TrickReviewPresenter()
+    #endif
+
     var handNode: HandNode { cardManager.handNode }
     var trickArea: TrickAreaNode { trickManager.trickArea }
 
@@ -370,6 +376,10 @@ class GameSKScene: SKScene, TableRenderer {
     func render(_ model: TableRenderModel, reset: Bool = false) -> TrickAreaNode.Changes {
         guard isSetUp else { return .init() }
         lastModel = model
+        #if os(macOS)
+        // the trick review closes when what it shows changed, else follows its icon
+        defer { trickReview.scene = self; trickReview.sync() }
+        #endif
         syncWatchedChat()
         #if DEBUG
         defer { probe() }

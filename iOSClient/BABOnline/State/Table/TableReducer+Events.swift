@@ -461,6 +461,9 @@ extension TableReducer {
         s.scores.tricks = TeamPair()
         s.scores.tricksByPosition = [0, 0, 0, 0]
         s.scores.rainbows = TeamPair()
+        // a new deal's piles start empty (the trick review's tricks with them)
+        s.scores.wonTricks = []
+        s.scores.wonTricksUnknown = false
         if let s1 = p.score1, let s2 = p.score2 { s.scores.score = TeamPair(team1: s1, team2: s2) }
         for info in p.playerInfo ?? [] {
             guard let pos = Position.valid(info.position) else { continue }
@@ -597,6 +600,8 @@ extension TableReducer {
         guard let winner = Position.valid(p.winner), case .playing(let pl) = s.table.phase else { return }
         s.scores.tricks[team: Positions.getTeamNumber(winner)] += 1
         if let n = s.scores.tricksByPosition[winner - 1] { s.scores.tricksByPosition[winner - 1] = n + 1 }
+        // the trick review: this trick's cards as played (TrickReview.swift)
+        keepWonTrick(&s, winner: winner, cards: pl.trick, number: s.table.trickNo)
         let key = currentKey(s)
         s.table.trickNo += 1
         if s.table.trickNo > (s.table.deal?.handSize ?? 0) {

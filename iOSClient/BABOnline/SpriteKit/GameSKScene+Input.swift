@@ -135,8 +135,14 @@ extension GameSKScene {
             guard isSetUp else { return }
             let card = point.flatMap { handNode.cardId(at: handNode.convert($0, from: self)) }
             handNode.setHovered(card)
-            // a seat's avatar under the pointer (and no card over it) gets its ring
-            setSeatHover(card == nil ? point.flatMap { seat(at: $0)?.position } : nil)
+            // a won-trick icon I may look at shows its trick (the Mac's trick review)
+            #if os(macOS)
+            let reviewing = hoverTrickReview(card == nil ? point : nil)
+            #else
+            let reviewing = false
+            #endif
+            // a seat's avatar under the pointer (and no card or trick icon over it) gets its ring
+            setSeatHover(card == nil && !reviewing ? point.flatMap { seat(at: $0)?.position } : nil)
         }
     }
 

@@ -28,6 +28,35 @@ taps / bid overlay ──> ActionCoordinator.play / .bid ──> .local(.submitP
 - The scene renders the model idempotently; animations carry `dealSeq` /
   `TrickKey`. Tests swap `InstantAnimator` for `LiveAnimator`.
 
+## Won tricks (the Mac's trick review, 2026-12-05)
+
+`ScoreSlice.wonTricks` keeps the current deal's completed tricks (`WonTrick`: its number in
+the hand, the winner, its cards in play order with who played each; `State/Table/TrickReview.swift`),
+for the Mac's trick review (iOSClient/CLAUDE.md, "The Mac's trick review"); iOS stores them and
+shows nothing new. No wire change: every source was already sent.
+
+- Live: `trickComplete` appends the trick in play (`keepWonTrick`, before `trickNo` moves on),
+  always, so each pile's icons (TrickHistoryNode, from `scores.tricks` / `tricksByPosition`)
+  and the stored tricks stay in step; buffered catch-up applies them as live events.
+- Snapshot: `trickHistory [{winner, lead, cards}]` (cards in play order from `lead`); a Get Your
+  Bid table's padded snapshot has none, its carrier's `gyb.trickHistory` (three cards) sets them
+  (`applyGybSnapshot`). A history that does not add up to the snapshot's counts per pile (team
+  counts at four seats, `tricksByPosition` at three) or names a seat the table has not sets
+  `wonTricksUnknown`: nothing is reviewable until the next deal (never a trick on the wrong
+  icon). A same-game Get Your Bid snapshot without a carrier keeps none and marks them unknown
+  once a trick was won.
+- Cleared by `gameStart` (the next deal; the hand's end keeps them, as the piles stay up), a
+  new game (`startDraw` after the end, `.fresh`), `.reset` (leaving) and any other game's
+  snapshot.
+- `TrickReview` (pure) says which row each trick sits on (`row(winner:view:seats:)`), which the
+  viewer may look at (`mayReview`: a seat or lazy owner its own team's pile, a Get Your Bid seat
+  its own, a pure spectator all, a watcher over the shoulder the watched seat's team's), the
+  `Signature` that closes an open review, and the words (`label` "Trick 3, won by hal", `value`
+  the cards with names).
+- Tests: `TrickReviewTests` (incl. every recorded game, Get Your Bid included: after every event
+  each row's tricks equal the counts the piles draw, and at every checkpoint the stored tricks
+  are the server's trickHistory).
+
 ## Tests
 
 `iOSClient/BABOnlineTests` (shared scheme, `xcodebuild ... test`):

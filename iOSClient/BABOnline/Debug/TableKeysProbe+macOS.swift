@@ -36,6 +36,8 @@ extension TableDebugProbe {
         let text = "responder=\(owner) focus=\(focus) ring=\(k.showsRing ? 1 : 0) lifted=\(scene.handNode.liftedCardId ?? "-") first=\(first)"
             + " key=\(key) panelFirst=\(panelFirst) tableFirst=\(tableFirst)"
         if text != tableKeys { tableKeys = text }
+        // the trick review's popover settles after its show (its window, the key window)
+        TrickReviewProbe.update(scene.trickReview)
     }
 }
 #endif
