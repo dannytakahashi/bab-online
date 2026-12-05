@@ -15,11 +15,10 @@ final class VoiceLongPressUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The panel opened (iOS: the sheet; the Mac: the popover) and closes (Done; the Mac: Esc).
     private func closePanel(_ app: XCUIApplication) {
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the panel")
-        let bar = Fixture.sheet(app, "Voice Chat")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the panel closed")
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the long press opens the panel")
+        XCTAssertTrue(Fixture.closeVoicePanel(app), "the panel closed")
     }
 
     /// At my seat: voice starts muted. Holding the mic twice leaves it muted, then a tap

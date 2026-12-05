@@ -12,6 +12,8 @@ import Foundation
 ///   (0.8 s) a bid of 10 to 13; B highlights the bore the panel offers (the next one again,
 ///   where it offers more than one); Return submits the highlighted bid; Esc clears it.
 /// - Esc with no bid highlighted is the hand's (it clears the hand's focus).
+/// - Esc while the Mac's voice panel popover is up closes it first (`voicePanelOpen`), from the
+///   table or from the popover, as a transient popover closes on Esc.
 ///
 /// Pure and platform-neutral: the macOS table (Views/Game/TableKeyboard+macOS.swift) maps its
 /// key events to `Key`s, says where the keys are (`Context`) and carries out the `Action`s.
@@ -41,12 +43,16 @@ struct TableKeys: Equatable {
         var bidPanel: BidKeyEntry.Panel?
         /// A card of my hand has the keyboard focus (Esc is the hand's).
         var handFocused: Bool = false
+        /// The voice panel's popover is up (the Mac): Esc closes it before anything else.
+        var voicePanelOpen: Bool = false
 
-        init(keysFree: Bool, voiceOn: Bool, bidPanel: BidKeyEntry.Panel? = nil, handFocused: Bool = false) {
+        init(keysFree: Bool, voiceOn: Bool, bidPanel: BidKeyEntry.Panel? = nil, handFocused: Bool = false,
+             voicePanelOpen: Bool = false) {
             self.keysFree = keysFree
             self.voiceOn = voiceOn
             self.bidPanel = bidPanel
             self.handFocused = handFocused
+            self.voicePanelOpen = voicePanelOpen
         }
     }
 
@@ -98,6 +104,11 @@ struct TableKeys: Equatable {
             if isRepeat { return key == .enter && panel.selected == nil ? .pass : .swallow }
             return bids.press(key, at: time, panel: panel)
         case .escape:
+            // the voice panel first: one Esc closes the topmost thing (the bid stays highlighted)
+            if context.voicePanelOpen {
+                overlayHeld = false
+                return .hideVoiceOverlay
+            }
             if let panel = context.bidPanel, panel.selected != nil {
                 return bids.press(.escape, at: time, panel: panel)
             }

@@ -378,6 +378,10 @@ private struct GameLobbyScreen: View {
         .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
             VoiceChatManager.shared.setCompany(company, from: .lobby)
         }
+        #if os(macOS)
+        // the Mac: a popover from the header's mic, not a sheet (VoicePanelPopover+macOS.swift)
+        .voicePanelPopoverHost(isPresented: $showVoicePanel)
+        #else
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet()
                 // medium first, large a drag away: on the open Duo in landscape half height hid the
@@ -385,6 +389,7 @@ private struct GameLobbyScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        #endif
         .onDisappear {
             VoiceChatManager.shared.clearCompany(from: .lobby)
             // Only shut down voice if we're not transitioning to game

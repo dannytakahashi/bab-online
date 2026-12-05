@@ -64,6 +64,10 @@ struct VoiceMuteButton: View {
                     onLongPress()
                 }
         )
+        #if os(macOS)
+        // the Mac's voice panel is a popover with its arrow on this mic (a lobby header's, the felt's)
+        .voicePanelAnchor(.content)
+        #endif
         .onAppear { reportToTip(visible: true) }
         .onChange(of: [voiceOn, listenOnly]) { _, _ in reportToTip(visible: true) }
         .onDisappear { reportToTip(visible: false) }

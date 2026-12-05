@@ -591,6 +591,78 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(submits, 1)
     }
 
+    /// Review 2026-12-04 (audit item 3): with the voice panel's popover holding the keys, AppKit
+    /// sends a hand key to the popover's window, so the table's SKView being first responder in
+    /// its own window (a click on the felt, or the first routed arrow) must not stop the route:
+    /// every arrow typed in the popover moves the hand's focus, not just the first.
+    func testTheHandsArrowsReachTheTableFromTheVoicePopover() throws {
+        let (h, scene) = try table(policy: .clickPlays)
+        let keys = TableKeyboard.shared
+        let panel = NSWindow(contentRect: CGRect(origin: TestWindow.offscreenOrigin, size: CGSize(width: 40, height: 40)),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        keys.attach(scene: scene, voiceOn: true) { _ in }
+        keys.keysFreeOverride = { _ in true }
+        keys.voicePanelWindow = { panel }
+        defer {
+            keys.detach(scene: scene)
+            keys.keysFreeOverride = nil
+            keys.voicePanelWindow = { VoicePanelPresenter.shared.openPopoverWindow }
+            panel.close()
+        }
+        func arrow(_ code: UInt16) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: panel.windowNumber, context: nil, characters: "",
+                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+        }
+        let first = try arrow(GameSKScene.KeyCode.right)
+        XCTAssertTrue(first.window === panel, "the event is the popover's")
+        let hand = try XCTUnwrap(TableRenderModel(h.store.state).hand)
+        let order = hand.cards.map(\.id)
+        // the felt was clicked before the panel opened: the SKView has the table window's keys
+        XCTAssertTrue(window.window.makeFirstResponder(skView))
+        XCTAssertGreaterThan(order.count, 2)
+        XCTAssertNil(keys.handle(first), "the first arrow from the popover")
+        XCTAssertNotNil(scene.handNode.keyboard.focusedId)
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.home)), "Home from the popover")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order.first)
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.right)), "a second arrow from the popover")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order[1], "the second arrow moved the focus")
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.end)), "End too")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order.last)
+        XCTAssertTrue(window.window.firstResponder === skView)
+        // a control of the popover with the keys (a slider under Full Keyboard Access) keeps its arrows
+        let slider = NSSlider(frame: CGRect(x: 0, y: 0, width: 30, height: 20))
+        panel.contentView?.addSubview(slider)
+        XCTAssertTrue(panel.makeFirstResponder(slider))
+        XCTAssertNotNil(keys.handle(try arrow(GameSKScene.KeyCode.left)), "the slider's arrow")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order.last)
+        // a button of the popover with the keys (my row's mic, which AppKit focuses as the popover
+        // opens under Full Keyboard Access) leaves the arrows, Home and End to the hand
+        let mic = KeyViewButton(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        panel.contentView?.addSubview(mic)
+        XCTAssertTrue(panel.makeFirstResponder(mic))
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.left)), "an arrow past the focused button")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order[order.count - 2], "it moved the hand's focus")
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.end)), "End past the focused button")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order.last)
+        XCTAssertTrue(panel.firstResponder === mic, "the button keeps the popover's focus")
+        mic.removeFromSuperview()
+        // a text field in the table's window keeps that window's keys: the arrow from the popover
+        // still moves the hand, the field stays first responder there
+        panel.makeFirstResponder(nil)
+        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 50, height: 20))
+        window.window.contentView?.addSubview(field)
+        XCTAssertTrue(window.window.makeFirstResponder(field))
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.home)))
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order.first)
+        XCTAssertFalse(window.window.firstResponder === skView, "the field keeps the table window's keys")
+        field.removeFromSuperview()
+        // (the popover's mic as the TABLE window's first responder, which AppKit does not keep in an
+        // off-screen test window: VoicePanelPopoverTests.testThePopoverHoldsTheKeysFromEitherWindow
+        // and testClosingThePopoverGivesTheKeysBack, and MacVoicePopoverUITests on the VM)
+    }
+
     func testWhichKeysAndRespondersLeaveTheHandItsKeys() {
         for k in [HandKeyboard.Key.left, .right, .up, .down, .home, .end] {
             XCTAssertTrue(TableKeyboard.routesToHand(k, handFocused: false), "\(k)")
@@ -633,5 +705,11 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(GameSKScene.handKey(GameSKScene.KeyCode.tab), .tab)
         XCTAssertEqual(GameSKScene.handKey(46), .other)
     }
+}
+
+/// A button that takes the keys as one does under Full Keyboard Access (the host's setting
+/// decides an NSButton's own `acceptsFirstResponder`).
+private final class KeyViewButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
 }
 #endif

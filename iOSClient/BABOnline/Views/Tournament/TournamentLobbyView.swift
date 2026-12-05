@@ -185,6 +185,10 @@ private struct TournamentLobbyScreen: View {
             if SfuProbeView.isOn { SfuProbeView() }  // live checks only (-sfuProbe YES)
         }
         #endif
+        #if os(macOS)
+        // the Mac: a popover from the header's mic, not a sheet (VoicePanelPopover+macOS.swift)
+        .voicePanelPopoverHost(isPresented: $showVoicePanel)
+        #else
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet()
                 // medium first, large a drag away: on the open Duo in landscape half height hid the
@@ -192,6 +196,7 @@ private struct TournamentLobbyScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        #endif
         .sheet(isPresented: $showsCutChat, onDismiss: { cutChatSeen = tournamentState.messages.count }) {
             TournamentChatView(showsTitle: true)
                 .presentationDetents([.medium, .large])
