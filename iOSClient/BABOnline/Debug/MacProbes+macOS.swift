@@ -19,7 +19,7 @@ import SwiftUI
 /// - `-uiMenuDump <file>` writes the main menu (titles, shortcuts, enabled) after the same delay,
 ///   then quits (after the snapshot, when one is also asked for);
 /// - `-uiOpenSettings <pane>` (account, sound, voice, table, advanced) opens Settings on that pane
-///   and `-uiOpenWindow <id>` (gameHistory, stats, admin) that window, 1.5 s after the main window
+///   and `-uiOpenWindow <id>` (gameHistory, stats, admin, players) that window, 1.5 s after the main window
 ///   appears (`MacProbeWindows`); the snapshot then also writes each other window shown, as
 ///   `<name>-window.png` / `<name>-frame.png` (`settings` for the Settings window, else the
 ///   window's id), and a sheet on it as `<name>-sheet.png` (`-uiAccountSheet changePassword |
@@ -32,6 +32,8 @@ import SwiftUI
 ///   <name>` makes that player's reset link (its sheet), `-uiAdminConfirm <name>` asks the
 ///   Players table's Sign out everywhere… question for that player (an alert sheet); with
 ///   `-uiAdmin <mode>`'s fixture data).
+/// - `-uiAutoFill <username>:<password>` (`-uiAutoFillDelay <s>`, default 2) fills the sign-in as
+///   AppKit's AutoFill writes a login (MacAutoFillProbe).
 /// With `open -g` the app never takes focus, so none of this needs Screen Recording.
 @MainActor
 enum MacProbes {
@@ -69,6 +71,8 @@ enum MacProbes {
                 }
             }
         }
+        // `-uiAutoFill <username>:<password>`: a login filled as AppKit's AutoFill writes it
+        MacAutoFillProbe.start()
         if let dir = defaults.string(forKey: "uiSnapshotTo") {
             let delay = defaults.object(forKey: "uiSnapshotDelay") != nil ? defaults.double(forKey: "uiSnapshotDelay") : 3
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
@@ -175,10 +179,14 @@ enum MacProbes {
                                             inspector: MacCommandsProbe.inspector,
                                             voiceActive: VoiceChatManager.shared.isActive,
                                             muted: VoiceChatManager.shared.isSelfMuted,
-                                            editingText: false, zoomCeiling: TableZoomCeilingStore.shared.ceiling))
+                                            editingText: false, zoomCeiling: TableZoomCeilingStore.shared.ceiling,
+                                            roomList: MacCommandsProbe.roomList))
         let atKey: [([String], Bool, String)] = [
             (["New Game", "New \(GybRules.name) Game"], e.newGame, ""),
             (["New Tournament"], e.newTournament, ""),
+            (["Join", "Rejoin"], e.joinGame, e.joinTitle),
+            (["Spectate"], e.spectateGame, ""),
+            (["View Players"], e.viewPlayers, ""),
             (["Ready", "Unready", "Not Ready", e.readyTitle], e.ready, e.readyTitle),
             (["Add Bot"], e.addBot, ""),
             (["Ask a Bot for Advice"], e.askBot, ""),

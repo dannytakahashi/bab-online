@@ -78,6 +78,15 @@ final class AdaptivityTests: XCTestCase {
     /// tournament line: the draft stays (MainRoomView's AnyLayout also keeps the field focused).
     @MainActor
     func testDraftSurvivesASizeClassChange() throws {
+        #if os(macOS)
+        // The chat is in an inspector on the Mac, and a player (or another test, or a UI run on this
+        // Mac) who closed it leaves `macMainRoomInspectorClosed` / `macLobbyInspectorClosed` true in
+        // the app's defaults: then there is no field to type into. Open both for this test.
+        let defaults = UserDefaults.standard
+        let saved = MacChatInspectorPlace.defaultsKeys.map { ($0, defaults.object(forKey: $0)) }
+        MacChatInspectorPlace.defaultsKeys.forEach { defaults.set(false, forKey: $0) }
+        defer { saved.forEach { key, value in defaults.set(value, forKey: key) } }
+        #endif
         let main = MainRoomState(), auth = AuthState(), app = AppState(), tournament = TournamentState()
         tournament.phase = "lobby"
         for screen in ["main", "tournament"] {

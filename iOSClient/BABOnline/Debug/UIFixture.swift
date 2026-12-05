@@ -45,9 +45,6 @@ enum UIFixture {
         #if os(macOS)
         guard active else { return }
         for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
-        // the table inspector's segment starts on Chat (its default), so a run that left it on Log
-        // never decides what the next launch's Cmd-L or Opt-Cmd-I shows (review 2026-12-04)
-        defaults.removeObject(forKey: GameInspector.segmentDefaultsKey)
         #endif
     }
 
@@ -134,6 +131,7 @@ enum UIFixture {
         if appState.screen != .signIn && appState.screen != .register { auth.isAuthenticated = true }
         // `-uiChatWhileClosed YES`: another player's line while the lobby chat is hidden (UIFixture+ChatUnread)
         seedChatWhileClosed(appState, lobby: lobby, tournament: tournament)
+        if appState.screen == .game { seedTableChatWhileClosed(store) }
         #endif
     }
 
@@ -536,6 +534,10 @@ enum UIFixture {
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
         #if os(macOS)
+        case SocketEvents.Client.signIn, SocketEvents.Client.signUp:
+            // the Mac's Return and default buttons (AuthKeys+macOS): which request went, and
+            // for whom (never the password)
+            message = "\(event):\(data["username"] as? String ?? "-")"
         case SocketEvents.Client.playerBid:
             // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
             message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"
@@ -545,9 +547,10 @@ enum UIFixture {
             message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
         case SocketEvents.Client.joinLobby where name == "main-room-cards",
              SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
-            // the Mac: a card's Join / Rejoin / Spectate (its button, double click or menu;
-            // LobbyParityUITests): `joinLobby:<id>` / `joinAsSpectator:<id>`, and
-            // "fixture.sentClick" says which click sent it and how long after it
+            // the Mac: a row's Join / Rejoin / Spectate (its button, a double click, Return, the
+            // row menu or Game > Join / Spectate; LobbyParityUITests): `joinLobby:<id>` /
+            // `joinAsSpectator:<id>`, and "fixture.sentClick" says which click sent it and how
+            // long after it ("count=- lag=-" for a key or a menu item)
             message = "\(event):\(data["lobbyId"] as? String ?? data["gameId"] as? String ?? "-")"
             let click = currentSentClick()
             DispatchQueue.main.async { TableDebugProbe.shared.sentClick = click }
