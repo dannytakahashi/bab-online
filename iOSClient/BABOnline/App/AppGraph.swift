@@ -30,6 +30,10 @@ final class AppGraph: ObservableObject {
         let leaderboard = LeaderboardState(), records = RecordsState(), profile = ProfileState(), safety = SafetyState()
         #if DEBUG
         UIFixture.resetMacInspectors()
+        #if os(macOS)
+        // `-uiWindowSize`: no frame saved by an earlier launch wins over the size asked for
+        MacProbes.forgetSavedMainFrame()
+        #endif
         UIFixture.seed(store, app, mainRoom: mainRoom, lobby: lobby, tournament: tournament, auth: auth)
         UIFixture.seedStats(leaderboard: leaderboard, records: records)
         UIFixture.seedProfile(profile, safety: safety)

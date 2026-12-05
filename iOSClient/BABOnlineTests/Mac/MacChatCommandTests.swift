@@ -60,11 +60,11 @@ final class MacChatCommandTests: XCTestCase {
     }
 
     /// A chat field in a window (never ordered on screen).
-    private func hostField() -> NSWindow {
+    private func hostField(draft: String = "") -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 80), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: ChatFieldProbe())
+        window.contentView = NSHostingView(rootView: ChatFieldProbe(text: draft))
         return window
     }
 
@@ -101,6 +101,23 @@ final class MacChatCommandTests: XCTestCase {
         XCTAssertFalse(MacKeyFocus.isText(window.firstResponder), "a lapsed request takes nothing")
     }
 
+    /// The open's cursor goes after a draft kept from before the chat was hidden: AppKit selects a
+    /// field's whole text when code focuses it, so the first key typed replaced the draft (VM run
+    /// chatcmd3: "gl", then "!" read "!"). Fails without MacChatFieldCaret.
+    func testTheOpensCursorGoesAfterTheDraft() throws {
+        clearRequest()
+        let window = hostField(draft: "gl")
+        defer { window.close() }
+        spin()
+        MacChatFocus.shared.toggled(open: true)
+        spin()
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "the field has the cursor")
+        XCTAssertEqual(editor.string, "gl")
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "a caret after the draft, nothing selected")
+        editor.insertText("!", replacementRange: editor.selectedRange())
+        XCTAssertEqual(editor.string, "gl!", "the first key adds to the draft")
+    }
+
     /// A field already on screen hears an open (`generation`), and a close drops the request.
     func testAFieldOnScreenHearsTheOpenAndNotTheClose() {
         clearRequest()
@@ -133,6 +150,23 @@ final class MacChatCommandTests: XCTestCase {
         UIFixture.resetMacInspectors(defaults, active: true)
         XCTAssertNil(defaults.object(forKey: "macInspectorClosed"))
         XCTAssertNil(defaults.object(forKey: "macInspectorOpenedWithoutRoom"))
+    }
+
+    /// `-uiWindowSize` (every Mac UI test's launch) forgets AppKit's saved main-window frame,
+    /// which `-ApplePersistenceIgnoreState` does not cover and which otherwise wins over the size
+    /// asked for (VM run chatcmd3: every window 960 x 692, so the 1300 pt test had no inspector).
+    func testTheWindowSizeFlagForgetsTheSavedFrame() throws {
+        let name = "MacChatCommandTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let saved = "40 438 960 692 0 0 1920 1170 "
+        defaults.set(saved, forKey: MacProbes.savedMainFrameKey)
+        MacProbes.forgetSavedMainFrame(defaults)
+        XCTAssertEqual(defaults.string(forKey: MacProbes.savedMainFrameKey), saved, "kept without the flag")
+        defaults.set("1300x820", forKey: "uiWindowSize")
+        MacProbes.forgetSavedMainFrame(defaults)
+        XCTAssertNil(defaults.object(forKey: MacProbes.savedMainFrameKey))
+        XCTAssertEqual(MacProbes.savedMainFrameKey, "NSWindow Frame main", "AppKit's key for Window(id: \"main\")")
     }
 
     // MARK: - The tournament lobby's leave item (review: the results' way out)
@@ -229,7 +263,7 @@ final class MacChatCommandTests: XCTestCase {
 }
 /// A chat field as the inspectors' (`.macChatField()`), alone in a window.
 private struct ChatFieldProbe: View {
-    @State private var text = ""
+    @State var text = ""
     var body: some View {
         TextField("Chat...", text: $text)
             .macChatField()

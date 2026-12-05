@@ -6,8 +6,9 @@ import SwiftUI
 
 /// DEBUG probes for agents' checks on the Mac without the cursor or the screen (plan §2.20),
 /// read through UserDefaults' argument domain like the `-ui*` fixture flags:
-/// - `-uiWindowSize <w>x<h>` (MacWindow.defaultSize) also places the window at a fixed origin,
-///   40 pt in from the top left of the main screen's visible frame;
+/// - `-uiWindowSize <w>x<h>` (MacWindow.defaultSize) opens the main window at that size, 40 pt
+///   in from the top left of the main screen's visible frame, whatever frame an earlier launch
+///   left (`forgetSavedMainFrame`, `placeWindow`);
 /// - `-uiWindowCycle <s>` narrows the main window `s` seconds after it appears and grows it back
 ///   2.5 s later (`cycleWindow`: the table's inspector collapses and comes back by itself);
 /// - `-uiProbeDump <file>` writes the app's screen, its connection, MacPresence and
@@ -124,11 +125,30 @@ enum MacProbes {
         }
     }
 
+    /// `-uiWindowSize`: the size asked for at the fixed top left, also over a frame AppKit put
+    /// back (`forgetSavedMainFrame`).
     private static func placeWindow() {
         guard let window = mainWindow, let screen = window.screen ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
-        window.setFrameTopLeftPoint(NSPoint(x: visible.minX + 40, y: visible.maxY - 40))
+        let size = MacWindow.defaultSize
+        window.setFrame(NSRect(x: visible.minX + 40, y: visible.maxY - 40 - size.height, width: size.width, height: size.height),
+                        display: true)
     }
+
+    /// AppKit's saved frame for the main window (its frame autosave, "NSWindow Frame main", in
+    /// the app's defaults), which wins over SwiftUI's `defaultSize` at the next launch and which
+    /// `-ApplePersistenceIgnoreState YES` does not cover: once any launch left the window
+    /// narrowed (a resize, MacWindowLayoutTests), every later `-uiWindowSize 1180x820` launch
+    /// opened 960 x 692 (the VM from 2026-12-04, run chatcmd3: MacGameInspectorUITests' 1300 pt
+    /// window had no room for the inspector). With `-uiWindowSize`, forgotten before the window
+    /// opens (AppGraph); never otherwise.
+    static func forgetSavedMainFrame(_ defaults: UserDefaults = .standard) {
+        guard defaults.string(forKey: "uiWindowSize") != nil else { return }
+        defaults.removeObject(forKey: savedMainFrameKey)
+    }
+
+    /// AppKit's key for the main window's (`Window(id: "main")`) saved frame.
+    static let savedMainFrameKey = "NSWindow Frame main"
 
     // MARK: - Probe dump
 
