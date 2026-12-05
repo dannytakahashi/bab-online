@@ -188,8 +188,8 @@ final class MacTableSizesTests: XCTestCase {
         return (image, scene.layout, .from(h.store))
     }
 
-    /// The window's toolbar as drawn on the sheet: the window controls, Exit, the title, the
-    /// score item in the middle, the trailing items.
+    /// The window's toolbar as drawn on the sheet: the window controls, Exit (no title at the
+    /// table, MacWindowSubtitle.showsTitle), the score item in the middle, the trailing items.
     private struct ToolbarDrawing: View {
         let width: CGFloat
         let model: ScoreToolbarModel
@@ -209,7 +209,6 @@ final class MacTableSizesTests: XCTestCase {
                         .font(.callout)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(Capsule().fill(Color.white.opacity(0.12)))
-                    Text("BAB Online").font(.headline)
                     Spacer()
                     HStack(spacing: 14) {
                         Image(systemName: "mic.slash.fill")

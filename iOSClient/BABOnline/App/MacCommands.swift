@@ -302,7 +302,9 @@ struct CommandsEnablement: Equatable {
 /// The main window's title and subtitle (Mac, plan §3.1): the title is "BAB Online" in the main
 /// room, the lobby's or tournament's name in a lobby, and the lobby's (a tournament table: the
 /// tournament's) name at the table; the subtitle is the table's hand and trump once dealt
-/// ("Hand 5 · Trump ♠"), else empty. Pure.
+/// ("Hand 5 · Trump ♠"), else empty. The toolbar shows them only in a lobby and on the sign-in
+/// screens (`showsTitle`); the window keeps them everywhere (the Window menu, Mission Control,
+/// the Dock, VoiceOver). Pure.
 enum MacWindowSubtitle {
     static let appName = "BAB Online"
     /// The subtitle under the results.
@@ -323,12 +325,17 @@ enum MacWindowSubtitle {
         }
     }
 
-    /// Whether the toolbar shows the window's title. Not in the main room (owner 2026-12-03, on a
-    /// screenshot: "BAB Online" after New Game and the trophy "doesn't seem quite right"): there it
-    /// is only the app's name beside the room's two controls, so the toolbar drops it. The window
-    /// keeps the title for the Window menu, Mission Control and the Dock. A lobby, a tournament and
-    /// a table show their names; the sign-in screens have no toolbar items beside it.
-    static func showsTitle(screen: AppState.Screen) -> Bool { screen != .mainRoom }
+    /// Whether the toolbar shows the window's title (and subtitle). Not in the main room (owner
+    /// 2026-12-03, on a screenshot: "BAB Online" after New Game and the trophy "doesn't seem quite
+    /// right"): there it is only the app's name beside the room's two controls. Nor at the table
+    /// (2026-12-05, the owner deferred to us): the name and "Hand 6 · Trump 8♥" took at least 160 pt
+    /// of the toolbar's leading side, the subtitle repeated the score beside it, and that room kept
+    /// the score off the felt's centre with the chat open (MacScorePlacement). The window keeps
+    /// both for the Window menu, Mission Control, the Dock and VoiceOver's window name (the
+    /// table's results still say the game is over in their own card and in the log). A lobby and
+    /// a tournament lobby show their names (the name is the point there); the sign-in screens
+    /// have no toolbar items beside it.
+    static func showsTitle(screen: AppState.Screen) -> Bool { screen != .mainRoom && screen != .game }
 
     /// `gameOver`: the results are up (the Mac keeps the window round them): "Game over" in
     /// place of the last hand's.

@@ -4,18 +4,29 @@ import XCTest
 /// The toolbar's score follows the table (owner 2026-12-04, the chat / log inspector open: "the
 /// table and players shift left to center (correct), but the top score bar does not - I think it
 /// probably should?"): with the inspector closed the score is centred in the window, open it is
-/// centred over the table pane (the felt left of the inspector), as far as the toolbar's leading
-/// items (the window controls, Exit, the title and subtitle) leave it room, and it never
-/// overlaps them or the trailing items (the mic, the chat toggle, Ask, the tutorial), in a wide
-/// window (the inspector open by itself), the tests' default (opened by the player, no room for
-/// it by the automatic rule) and the smallest, and with a long lobby name. The room after the
-/// score (in its toolbar item) acts as the toolbar's empty space: no tooltip (the score's is an
-/// AppKit one on the score), a click opens nothing, a press drags the window. macOS only (the whole file); in the macOS UI plan, in the tart guest.
+/// centred over the table pane (the felt left of the inspector), as far as the toolbar's items
+/// leave it room (`MacScorePlacement.sideRoom` from either edge: the window controls and Exit
+/// lead, the mic, the chat toggle, Ask and the tutorial trail), and it never overlaps them, in a
+/// wide window (the inspector open by itself), the tests' default (opened by the player), the
+/// smallest, with my mic in the toolbar and with a long lobby name. The table's toolbar shows no
+/// title or subtitle (2026-12-05, `MacWindowSubtitle.showsTitle`); the window keeps the lobby's
+/// name as its title (the Window menu, Mission Control, VoiceOver), and a lobby still shows it in
+/// its toolbar. The room after the score (in its toolbar item) acts as the toolbar's empty space:
+/// no tooltip (the score's is an AppKit one on the score), a click opens nothing, a press drags
+/// the window. macOS only (the whole file); in the macOS UI plan, in the tart guest.
 final class MacScoreCentreUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require()
         continueAfterFailure = false
     }
+
+    /// MacScorePlacement's reserves (the app's constants; the UI tests cannot import them):
+    /// `leadingItems` and `trailingItems` hold what this guest measures (136 and 127 / 198 with
+    /// my mic), and `sideRoom`, the larger, with ScoreToolbarContent.minWidth is where the
+    /// narrowest score stops when the pane's centre is nearer the window's edge than that.
+    static let leadingItems: CGFloat = 150, trailingItems: CGFloat = 210
+    static let sideRoom: CGFloat = max(leadingItems, trailingItems)
+    static let minScore: CGFloat = 400
 
     private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
@@ -60,12 +71,20 @@ final class MacScoreCentreUITests: XCTestCase {
         /// The table pane's centre: the window left of the inspector and its 1 pt separator.
         var paneMid: CGFloat
         var inspectorOpen: Bool
-        /// Exit, the window's title and subtitle (AppKit stretches the title's frame up to the
-        /// next item), the trailing items (the chat toggle, Ask, the tutorial).
+        /// Exit; any text in the toolbar's band between Exit and the item (the window's title and
+        /// subtitle when the toolbar showed them: none at the table now); the trailing items (my
+        /// mic when voice runs, the chat toggle, Ask, the tutorial).
         var exit: CGRect, title: CGRect, trailing: [String: CGRect]
+        /// The window's own title (the Window menu's), and the toolbar's texts that carry it.
+        var windowTitle: String, titleInToolbar: [String]
+        /// What the leading items take from the window's edge (to Exit's end) and the trailing
+        /// items from the other edge (from the first one's start).
+        var leadingEnd: CGFloat { exit.maxX - window.minX }
+        var trailingStart: CGFloat { window.maxX - (trailing.values.map(\.minX).min() ?? window.maxX) }
         var description: String {
-            "window \(window) inspector \(inspectorOpen) paneMid \(paneMid) windowMid \(window.midX) scoreMid \(scoreMid) scoresMid \(scoresMid) "
-                + "score \(scoreMinX)...\(scoreMaxX) item \(item) exit \(exit) title \(title) trailing \(trailing)"
+            "window \(window) title \"\(windowTitle)\" inspector \(inspectorOpen) paneMid \(paneMid) windowMid \(window.midX) "
+                + "scoreMid \(scoreMid) scoresMid \(scoresMid) score \(scoreMinX)...\(scoreMaxX) item \(item) exit \(exit) "
+                + "leadingEnd \(leadingEnd) trailingStart \(trailingStart) toolbarTitle \(title) \(titleInToolbar) trailing \(trailing)"
         }
     }
 
@@ -117,11 +136,38 @@ final class MacScoreCentreUITests: XCTestCase {
             title = title.isEmpty ? tf : title.union(tf)
         }
         var trailing: [String: CGRect] = [:]
-        for id in ["log", "assist.ask", "tutorial.chip"] { trailing[id] = f(id) }
+        for id in ["voice.bar", "log", "assist.ask", "tutorial.chip"] { trailing[id] = f(id) }
+        let windowTitle = main.title
+        var carried: [String] = []
+        // the window's accessibility title is "<title> – <subtitle>": a toolbar text with the
+        // title alone, the whole, or the subtitle's "Hand 6 ·" would be the toolbar showing them
+        let name = windowTitle.components(separatedBy: " \u{2013} ").first ?? windowTitle
+        if let snap = try? main.toolbars.firstMatch.snapshot() {
+            func walk(_ e: XCUIElementSnapshot) {
+                for c in e.children {
+                    let words = [c.label, c.value as? String ?? ""]
+                    if c.elementType == .staticText, !c.identifier.hasPrefix("scoreBar"),
+                       words.contains(where: { !$0.isEmpty && ($0 == name || $0 == windowTitle || $0.contains("Hand 6 \u{00B7}")) }) {
+                        carried.append("\(words) \(c.frame)")
+                    }
+                    walk(c)
+                }
+            }
+            walk(snap)
+        }
+        // the same search the lobby's test proves finds a shown title (its text carries the name
+        // in its value)
+        if !name.isEmpty {
+            let named = main.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@ OR label == %@ OR value == %@",
+                                                              name, name, windowTitle, windowTitle))
+            for t in named.allElementsBoundByIndex.prefix(6) {
+                if let tf = frame(t), band.insetBy(dx: -1, dy: -1).contains(tf) { carried.append("\(t.label)|\(String(describing: t.value)) \(tf)") }
+            }
+        }
         return Measure(window: window, scoreMid: entry.midX, scoresMid: (team.maxX + opp.minX) / 2,
                        scoreMinX: min(team.minX, teamNames.minX), scoreMaxX: max(opp.maxX, oppNames.maxX), item: item,
                        paneMid: (window.minX + paneMaxX) / 2, inspectorOpen: inspector != nil,
-                       exit: exit, title: title, trailing: trailing)
+                       exit: exit, title: title, trailing: trailing, windowTitle: windowTitle, titleInToolbar: carried)
     }
 
     /// Waits for the score to settle (the toolbar lays its items out after the store's update).
@@ -136,51 +182,64 @@ final class MacScoreCentreUITests: XCTestCase {
         return last
     }
 
-    /// The score is clear of the toolbar's other items: Exit, then the title with its room kept
-    /// (AppKit gives it at least 160 pt: 150 allows for a rounding), then the item (the score
-    /// and the room after it), then the trailing items, all on screen and clickable.
-    private func assertClear(_ app: XCUIApplication, _ m: Measure, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// The score is clear of the toolbar's other items: Exit, then the item (the score and the
+    /// room after it) with no title or subtitle between them (the table hides them; the window
+    /// keeps its title), then the trailing items, all on screen and clickable. `name`: the
+    /// window's expected title.
+    private func assertClear(_ app: XCUIApplication, _ m: Measure, _ what: String, name: String? = nil,
+                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(m.item.isEmpty, "\(what): the score's toolbar item: \(m)", file: file, line: line)
         XCTAssertLessThanOrEqual(m.item.minX, m.scoreMinX, "\(what): the item holds the score: \(m)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(m.item.maxX, m.scoreMaxX, "\(what): the item holds the score: \(m)", file: file, line: line)
-        XCTAssertLessThanOrEqual(m.exit.maxX, m.title.minX + 1, "\(what): Exit before the title: \(m)", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(m.title.width, 150, "\(what): the title keeps its room: \(m)", file: file, line: line)
-        XCTAssertLessThanOrEqual(m.title.maxX, m.item.minX + 1, "\(what): the title before the item: \(m)", file: file, line: line)
-        XCTAssertLessThanOrEqual(m.title.maxX, m.scoreMinX, "\(what): the score clear of the title: \(m)", file: file, line: line)
-        XCTAssertEqual(m.trailing.count, 3, "\(what): the trailing items: \(m)", file: file, line: line)
+        XCTAssertFalse(m.exit.isEmpty, "\(what): Exit: \(m)", file: file, line: line)
+        XCTAssertLessThanOrEqual(m.exit.maxX, m.item.minX + 1, "\(what): Exit before the item: \(m)", file: file, line: line)
+        XCTAssertLessThanOrEqual(m.exit.maxX + 8, m.scoreMinX, "\(what): the score 8 pt or more clear of Exit: \(m)", file: file, line: line)
+        XCTAssertTrue(m.title.isEmpty, "\(what): no title or subtitle in the table's toolbar: \(m)", file: file, line: line)
+        XCTAssertTrue(m.titleInToolbar.isEmpty, "\(what): the window's title not shown in the toolbar: \(m)", file: file, line: line)
+        // the window's accessibility title is its title and subtitle ("<name> – Hand 6 · Trump 8♥")
+        XCTAssertFalse(m.windowTitle.isEmpty, "\(what): the window keeps its title: \(m)", file: file, line: line)
+        XCTAssertTrue(m.windowTitle.contains("Hand 6"), "\(what): and its subtitle: \(m)", file: file, line: line)
+        if let name { XCTAssertTrue(m.windowTitle.hasPrefix(name), "\(what): the window's title is the lobby's name: \(m)", file: file, line: line) }
+        XCTAssertGreaterThanOrEqual(m.trailing.count, 3, "\(what): the trailing items: \(m)", file: file, line: line)
         for (id, tf) in m.trailing {
             XCTAssertGreaterThanOrEqual(tf.minX, m.item.maxX - 1, "\(what): \(id) after the item: \(m)", file: file, line: line)
-            XCTAssertGreaterThanOrEqual(tf.minX, m.scoreMaxX, "\(what): \(id) clear of the score: \(m)", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(tf.minX, m.scoreMaxX + 8, "\(what): \(id) 8 pt or more clear of the score: \(m)", file: file, line: line)
             XCTAssertLessThanOrEqual(tf.maxX, m.window.maxX, "\(what): \(id) in the window: \(m)", file: file, line: line)
         }
+        // the measured reserves hold, with a margin: the score keeps sideRoom from either edge
+        XCTAssertLessThanOrEqual(m.leadingEnd + 8, Self.leadingItems, "\(what): the leading items inside their reserve: \(m)", file: file, line: line)
+        XCTAssertLessThanOrEqual(m.trailingStart + 8, Self.trailingItems, "\(what): the trailing items inside their reserve: \(m)", file: file, line: line)
         XCTAssertTrue(any(app, "log").isHittable, "\(what): the chat toggle clickable", file: file, line: line)
         XCTAssertTrue(any(app, "tutorial.chip").isHittable, "\(what): the tutorial switch clickable", file: file, line: line)
+        XCTAssertTrue(any(app, "leave").isHittable, "\(what): Exit clickable", file: file, line: line)
         // the score's own two centres agree (its columns mirror about the middle one)
         XCTAssertEqual(m.scoreMid, m.scoresMid, accuracy: 3, "\(what): \(m)", file: file, line: line)
     }
 
     /// Closed: centred in the window.
-    private func assertCentredInWindow(_ app: XCUIApplication, _ m: Measure, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertCentredInWindow(_ app: XCUIApplication, _ m: Measure, _ what: String, name: String? = nil,
+                                       file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(m.inspectorOpen, "\(what): the inspector closed", file: file, line: line)
         XCTAssertEqual(m.scoreMid, m.window.midX, accuracy: 2, "\(what): the score centred in the window: \(m)", file: file, line: line)
-        assertClear(app, m, what, file: file, line: line)
+        assertClear(app, m, what, name: name, file: file, line: line)
     }
 
     /// Open: centred over the table pane.
-    private func assertCentredOverThePane(_ app: XCUIApplication, _ m: Measure, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertCentredOverThePane(_ app: XCUIApplication, _ m: Measure, _ what: String, name: String? = nil,
+                                          file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(m.inspectorOpen, "\(what): the inspector open", file: file, line: line)
         XCTAssertEqual(m.scoreMid, m.paneMid, accuracy: 2, "\(what): the score centred over the table pane: \(m)", file: file, line: line)
-        assertClear(app, m, what, file: file, line: line)
+        assertClear(app, m, what, name: name, file: file, line: line)
     }
 
-    /// Open where the leading items leave too little room to centre it over the pane (a pane
-    /// under 1000 pt): the narrowest score (400 pt, ScoreToolbarContent.minWidth) starting where
-    /// the leading items end (300 pt from the window's edge, MacScorePlacement.leadingRoom), so
-    /// its centre 500 pt from the edge; never right of the window's centre.
-    private func assertAsNearAsTheRoomAllows(_ app: XCUIApplication, _ m: Measure, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// Open where the toolbar's items leave too little room to centre it over the pane (a pane
+    /// under 2 x (sideRoom + 200) pt): the narrowest score (400 pt) starting sideRoom from the
+    /// window's edge; never right of the window's centre.
+    private func assertAsNearAsTheRoomAllows(_ app: XCUIApplication, _ m: Measure, _ what: String,
+                                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(m.inspectorOpen, "\(what): the inspector open", file: file, line: line)
-        let expected = min(m.window.midX, max(m.paneMid, m.window.minX + 500))
-        XCTAssertEqual(m.scoreMid, expected, accuracy: 2, "\(what): as near the pane's centre as the leading items allow: \(m)", file: file, line: line)
+        let expected = min(m.window.midX, max(m.paneMid, m.window.minX + Self.sideRoom + Self.minScore / 2))
+        XCTAssertEqual(m.scoreMid, expected, accuracy: 2, "\(what): as near the pane's centre as the room allows: \(m)", file: file, line: line)
         assertClear(app, m, what, file: file, line: line)
     }
 
@@ -304,7 +363,7 @@ final class MacScoreCentreUITests: XCTestCase {
 
     /// The tests' default window (1180 pt): the inspector has no room by the automatic rule
     /// (closed at launch, the score centred in the window); the player's open docks it anyway, and
-    /// the score goes over the pane as far as the leading items allow.
+    /// the score goes over the pane's centre (within 2 pt), 150.5 pt left of the window's.
     func testTheDefaultWindow() {
         let app = launch("1180x820")
         let inspector = any(app, "inspector")
@@ -319,16 +378,15 @@ final class MacScoreCentreUITests: XCTestCase {
         let open = settled(app)
         note("measure-1180-open", "\(open)\n" + toolbarDump(app))
         keep(app, "score-1180-inspector-open")
-        assertAsNearAsTheRoomAllows(app, open, "1180 open")
-        XCTAssertLessThan(open.scoreMid, closed.scoreMid - 20, "1180: the score moves left with the inspector: \(open) vs \(closed)")
+        assertCentredOverThePane(app, open, "1180 open")
+        XCTAssertLessThan(open.scoreMid, closed.scoreMid - 150, "1180: the score moves left with the inspector: \(open) vs \(closed)")
         app.terminate()
     }
 
-    /// 1300 pt (the inspector open by itself, the narrowest such: its pane 999 pt, so the score
-    /// is 0.5 pt right of the pane's centre) and the smallest window (960 pt, the inspector opened
-    /// by the player): there the narrowest score has no room left of the window's centre, and it
-    /// stays where it was before the inspector opened, which AppKit moves right of the centre
-    /// itself to keep the title's room (18 pt in the guest), as it always did there.
+    /// 1300 pt (the inspector open by itself, the narrowest such: a 999 pt pane) and the smallest
+    /// window (960 pt, the inspector opened by the player): 1300 over the pane's centre; at 960
+    /// closed centred in the window (the title no longer pushes it right), open the narrowest
+    /// score as near the pane's centre as the toolbar's items allow, sideRoom from the edge.
     func testANarrowWideWindowAndTheSmallest() {
         var app = launch("1300x820")
         let inspector = any(app, "inspector")
@@ -336,12 +394,12 @@ final class MacScoreCentreUITests: XCTestCase {
         let open = settled(app)
         note("measure-1300-open", "\(open)\n" + toolbarDump(app))
         keep(app, "score-1300-inspector-open")
-        assertAsNearAsTheRoomAllows(app, open, "1300 open")
-        XCTAssertEqual(open.scoreMid, open.paneMid, accuracy: 2, "1300: over the pane's centre: \(open)")
+        assertCentredOverThePane(app, open, "1300 open")
         app.buttons["log"].tap()
         XCTAssertTrue(inspector.waitForNonExistence(timeout: 5))
         let closed = settled(app)
         note("measure-1300-closed", "\(closed)")
+        keep(app, "score-1300-inspector-closed")
         assertCentredInWindow(app, closed, "1300 closed")
         app.terminate()
 
@@ -349,35 +407,77 @@ final class MacScoreCentreUITests: XCTestCase {
         let small = settled(app)
         note("measure-960-closed", "\(small)\n" + toolbarDump(app))
         keep(app, "score-960-inspector-closed")
-        XCTAssertFalse(small.inspectorOpen)
-        XCTAssertGreaterThanOrEqual(small.scoreMid, small.window.midX - 2, "960 closed: centred or right of it: \(small)")
-        assertClear(app, small, "960 closed")
+        assertCentredInWindow(app, small, "960 closed")
         app.buttons["log"].tap()
         XCTAssertTrue(any(app, "inspector").waitForExistence(timeout: 5))
         let smallOpen = settled(app)
         note("measure-960-open", "\(smallOpen)\n" + toolbarDump(app))
         keep(app, "score-960-inspector-open")
-        XCTAssertTrue(smallOpen.inspectorOpen)
-        XCTAssertEqual(smallOpen.scoreMid, small.scoreMid, accuracy: 2, "960: where it was closed: \(smallOpen) vs \(small)")
-        assertClear(app, smallOpen, "960 open")
+        assertAsNearAsTheRoomAllows(app, smallOpen, "960 open")
+        XCTAssertLessThan(smallOpen.scoreMid, small.scoreMid - 50, "960: the score moves left with the inspector: \(smallOpen) vs \(small)")
         app.terminate()
     }
 
-    /// A long lobby name (the window's title, beside the score; the default is "<host>'s Game"):
-    /// AppKit cuts the title or moves the score and its room right, as it fits a long title
-    /// anywhere; the score never meets the title or the trailing items, which stay in the bar
-    /// (none in its overflow menu) and clickable. 1400 (open by itself, then closed) and 1180
-    /// (closed, then opened by hand). Where the score lands is recorded, not asserted.
+    /// My mic in the toolbar (voice on: the trailing side's widest): 960 and 1180, closed and
+    /// open; the mic after the score's room with the others, clear of the score.
+    func testWithMyMicInTheToolbar() {
+        for size in ["960x640", "1180x820"] {
+            let app = launch(size, ["-uiVoice", "YES"])
+            let w = size.prefix(size.hasPrefix("9") ? 3 : 4)
+            XCTAssertTrue(any(app, "voice.bar").waitForExistence(timeout: 5), "\(w): my mic in the toolbar")
+            let closed = settled(app)
+            note("measure-mic-\(w)-closed", "\(closed)\n" + toolbarDump(app))
+            keep(app, "score-mic-\(w)-inspector-closed")
+            XCTAssertNotNil(closed.trailing["voice.bar"], "\(w): the mic measured")
+            assertCentredInWindow(app, closed, "mic \(w) closed")
+            app.buttons["log"].tap()
+            XCTAssertTrue(any(app, "inspector").waitForExistence(timeout: 5))
+            let open = settled(app)
+            note("measure-mic-\(w)-open", "\(open)\n" + toolbarDump(app))
+            keep(app, "score-mic-\(w)-inspector-open")
+            if size.hasPrefix("9") {
+                assertAsNearAsTheRoomAllows(app, open, "mic \(w) open")
+            } else {
+                assertCentredOverThePane(app, open, "mic \(w) open")
+            }
+            // the mic works where it sits: its pull-down (a click on the chevron, as a person
+            // opens it) opens the voice panel (a menu button reports no hit point itself)
+            Fixture.holdForVoicePanel(app, any(app, "voice.bar"))
+            XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "\(w): the mic's menu opens the voice panel")
+            XCTAssertTrue(Fixture.closeVoicePanel(app), "\(w): Esc closes it")
+            app.terminate()
+        }
+    }
+
+    /// A lobby keeps its name in the toolbar (the name is the point there), and the window's
+    /// title is that name; at its table the toolbar drops it and the window keeps it.
+    func testALobbyShowsItsTitleInTheToolbar() {
+        let name = "Zach's Game"
+        let app = Fixture.launch("game-lobby-family", extra: ["-uiMembers", "1"],
+                                 env: ["UI_FIXTURE_LOBBY_NAME": name])
+        XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20))
+        sleep(1)
+        let window = Fixture.mainWindow(app)
+        XCTAssertEqual(window.title, name, "the lobby's name is the window's title")
+        let shown = window.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", name, name))
+            .allElementsBoundByIndex.filter { Fixture.inWindowToolbar(app, $0) }
+        note("lobby-title", "window title \"\(window.title)\" toolbar texts \(shown.map { "\($0.label)|\(String(describing: $0.value)) \($0.frame)" })\n"
+             + toolbarDump(app))
+        keep(app, "lobby-title-1180")
+        XCTAssertFalse(shown.isEmpty, "the lobby's toolbar shows its name")
+        app.terminate()
+    }
+
+    /// A long lobby name (the window's title; the default is "<host>'s Game"): at the table it is
+    /// the window's title only (the Window menu, Mission Control), never in the toolbar, so it
+    /// moves nothing: the score centred in the window closed and over the pane open, clear of
+    /// Exit and the trailing items, which stay in the bar (none in its overflow menu) and
+    /// clickable. 1400 (open by itself, then closed) and 1180 (closed, then opened by hand).
     func testALongLobbyName() {
         let name = "The Thursday Night Card Club Game"
         for size in ["1400x900", "1180x820"] {
             let app = launch(size, ["-uiLobbyName", name])
             let w = size.prefix(4)
-            // the title's text has no label in the guest (its value may carry it): recorded, and
-            // the screenshots show it ("The Thursday Night..." cut by AppKit at 1400 open)
-            let titled = Fixture.mainWindow(app).staticTexts
-                .matching(NSPredicate(format: "label == %@ OR value == %@", name, name)).firstMatch.waitForExistence(timeout: 3)
-            note("long-name-\(w)-title", titled ? "the title's text carries the name" : "no text element carries the name")
             for step in ["launch", "toggled"] {
                 if step == "toggled" {
                     let wasOpen = any(app, "inspector").exists
@@ -389,7 +489,11 @@ final class MacScoreCentreUITests: XCTestCase {
                 let state = m.inspectorOpen ? "open" : "closed"
                 note("measure-long-name-\(w)-\(state)", "\(m)\n" + toolbarDump(app))
                 keep(app, "score-long-name-\(w)-inspector-\(state)")
-                assertClear(app, m, "long name \(w) \(state)")
+                if m.inspectorOpen {
+                    assertCentredOverThePane(app, m, "long name \(w) \(state)", name: name)
+                } else {
+                    assertCentredInWindow(app, m, "long name \(w) \(state)", name: name)
+                }
                 XCTAssertTrue(any(app, "assist.ask").isHittable, "\(w) \(state): Ask clickable")
             }
             app.terminate()

@@ -62,18 +62,19 @@ struct ScoreToolTip: NSViewRepresentable {
 /// probably should?"). Pure, over the window's width and the table pane's (the window left of
 /// the inspector and its separator; the whole window while it is closed).
 ///
-/// - Its centre is the table pane's, as far as the toolbar's leading items allow: the score
-///   keeps `leadingRoom` from the window's leading edge (the window controls, Exit, the title
-///   and subtitle), so where the pane's centre is nearer than that it stops there; never right
-///   of the window's centre. Closed, the pane is the window: centred in the window, as before.
+/// AppKit centres the principal item (the score and `trailingPad`) in the window, so the item
+/// reaches as far into the trailing side as the score starts from the leading edge: the score
+/// keeps `sideRoom` from BOTH edges, the larger of what the toolbar's leading items take
+/// (`leadingItems`) and its trailing items (`trailingItems`). The table shows no title or
+/// subtitle in the toolbar (`MacWindowSubtitle.showsTitle`, 2026-12-05), so the leading side is
+/// only the window controls and Exit.
+///
+/// - Its centre is the table pane's, as far as `sideRoom` allows: where the pane's centre is
+///   nearer the edge than that it stops there; never right of the window's centre. Closed, the
+///   pane is the window: centred in the window.
 /// - Its width is the room either side of that centre, in ScoreToolbarContent's 400 to 560 pt
-///   (`ScoreToolbarContent.width(room:)`): with the inspector closed exactly the window rule of
-///   before (`windowWidth - othersWidth`); open, the trailing items sit over the inspector, so
-///   the pane's centre has the leading side's limit on both sides.
-/// - The trailing items never meet it: AppKit centres the item (score + `trailingPad`) in the
-///   window, so the room after the score reaches into the trailing side only as far as the
-///   score starts from the leading edge (at least `leadingRoom`, more than the trailing items
-///   take).
+///   (`ScoreToolbarContent.width(room:)`): with the inspector closed exactly the window rule
+///   (`windowWidth - othersWidth`, `othersWidth` = 2 x `sideRoom`).
 struct MacScorePlacement: Equatable {
     /// The score's width (its forms: ScoreToolbarContent's type sizes and cuts).
     var width: CGFloat
@@ -83,18 +84,24 @@ struct MacScorePlacement: Equatable {
     /// The clear room after the score in the principal item.
     var trailingPad: CGFloat { 2 * shift }
 
-    /// Where the score may start, from the window's leading edge: what AppKit gives the leading
-    /// items (296 pt measured by the macOS UI tests: the window controls, Exit, and the title and
-    /// subtitle's least, 160 pt) and the item's own 2 pt inset. A longer lobby name than that is
-    /// AppKit's to fit: it cuts the title ("The Thursday Night...", MacScoreCentreUITests), the
-    /// score staying put.
-    static let leadingRoom: CGFloat = ScoreToolbarContent.othersWidth / 2
+    /// What the leading items take from the window's edge at the table, and a margin: the window
+    /// controls and Exit end 136 pt in (MacScoreCentreUITests in the tart guest, 2026-12-05, at
+    /// 960 to 1400 pt), so 150.
+    static let leadingItems: CGFloat = 150
+    /// What the trailing items take from the window's other edge, and a margin: Chat, Ask and the
+    /// tutorial's switch start 127 pt in, 198 pt with my mic's pull-down (75 pt wide, while voice
+    /// runs) before them (measured as above), so 210. The widest set is reserved always, so the
+    /// score never moves or narrows when voice starts or stops.
+    static let trailingItems: CGFloat = 210
+    /// Where the score may start from either edge of the window (the item is centred, so the
+    /// room after the score reaches as far into the trailing side as the score starts).
+    static let sideRoom: CGFloat = max(leadingItems, trailingItems)
 
     static func of(windowWidth: CGFloat, tablePaneWidth: CGFloat) -> MacScorePlacement {
         let window = max(0, windowWidth)
         let pane = min(max(0, tablePaneWidth), window)
-        let width = ScoreToolbarContent.width(room: 2 * (pane / 2 - leadingRoom))
-        let centre = min(window / 2, max(pane / 2, leadingRoom + width / 2))
+        let width = ScoreToolbarContent.width(room: 2 * (pane / 2 - sideRoom))
+        let centre = min(window / 2, max(pane / 2, sideRoom + width / 2))
         return MacScorePlacement(width: width, shift: max(0, window / 2 - centre))
     }
 
@@ -183,15 +190,14 @@ struct ScoreToolbarContent: View {
     /// Between the two lines.
     static let lineGap: CGFloat = 0
     /// What the rest of the toolbar takes (points), as much on each side so the score stays
-    /// centred: the leading side's (`MacScorePlacement.leadingRoom`, 300: the window controls,
-    /// Exit, the window's title and subtitle), which is more than the trailing items take (the
-    /// mic, Chat, Ask, the tutorial: about 140). It was 560 until 2026-12-04, when the macOS UI
-    /// tests measured AppKit giving the leading items 296 pt (the title kept at least 160 pt:
-    /// at 960 pt it pushed the centred score 18 pt right of the window's centre).
-    static let othersWidth: CGFloat = 600
+    /// centred: `MacScorePlacement.sideRoom` on each (the larger of the leading items, the window
+    /// controls and Exit, and the trailing ones, the mic, Chat, Ask and the tutorial). It was 560,
+    /// then 600 while the table's toolbar showed the window's title and subtitle (AppKit kept them
+    /// at least 160 pt, 296 pt for the leading side in all); the table hides them since 2026-12-05.
+    static let othersWidth: CGFloat = 2 * MacScorePlacement.sideRoom
     /// The item's narrowest (the worst names and scores still fit, MacTableSizesTests) and widest.
-    /// Below 1000 pt (or with the inspector open below 1301 pt) the narrowest has no room to be
-    /// centred: it keeps `leadingRoom` and sits right of the centre (MacScorePlacement).
+    /// With the inspector open in a small window the narrowest has no room to be centred over the
+    /// pane: it keeps `MacScorePlacement.sideRoom` from the edge, right of the pane's centre.
     static let minWidth: CGFloat = 400, maxWidth: CGFloat = 560
     /// The item's tallest (points): two lines inside the toolbar's controls.
     static let maxHeight: CGFloat = 36

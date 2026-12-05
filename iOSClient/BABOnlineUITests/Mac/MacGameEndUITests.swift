@@ -66,6 +66,15 @@ final class MacGameEndUITests: XCTestCase {
         XCTAssertTrue(gameOver.exists && gameOver.isHittable, "the log ends with Game over, scrolled into view")
         XCTAssertEqual(Self.words(gameOver), "Game over")
         XCTAssertLessThan(gameOver.frame.maxY, note.frame.minY + 1, "the log's last line sits above the note")
+        // the card says the game is over in its own title (the table's toolbar shows no title or
+        // subtitle since 2026-12-05: "Game over" is the window's subtitle only, never in the toolbar)
+        let cardTitle = any(app, "gameEnd.title")
+        XCTAssertTrue(cardTitle.exists && cardTitle.isHittable, "the results' own title")
+        XCTAssertFalse(Self.words(cardTitle).isEmpty, "the results' title has words")
+        let subtitleInToolbar = Fixture.mainWindow(app).staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", "Game over", "Game over"))
+            .allElementsBoundByIndex.filter { Fixture.inWindowToolbar(app, $0) }
+        XCTAssertTrue(subtitleInToolbar.isEmpty, "no subtitle in the table's toolbar")
+        XCTAssertFalse(Fixture.mainWindow(app).title.isEmpty, "the window keeps its title")
         // Exit stays in the toolbar as the results' way out; Ask a bot and the tutorial's switch are gone
         let exit = app.buttons["leave"]
         XCTAssertTrue(exit.exists && Fixture.inWindowToolbar(app, exit), "Exit stays in the toolbar")
