@@ -309,7 +309,8 @@ struct MacTournamentPlayerRow: View {
 /// The tournament lobby's window toolbar on the Mac, only while it is the screen (ContentView
 /// crossfades; two screens' items must not coexist): the back item (Leave / Stop Watching, Main Room
 /// on the results) as the navigation item; the mic (the table's split control, `tournament.mic`:
-/// a click mutes, its menu opens the voice panel) and the host's End Tournament (`stop.circle` in
+/// a click mutes, its menu's "Voice Panel…" opens the voice panel's popover at this mic) and the
+/// host's End Tournament (`stop.circle` in
 /// the danger colour, its own group), each apart from the chat inspector's toggle.
 struct MacTournamentLobbyToolbar: ToolbarContent {
     enum Back: Equatable { case none, mainRoom, item(TournamentLobbyMenu.Item) }

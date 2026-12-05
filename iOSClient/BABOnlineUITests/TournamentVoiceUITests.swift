@@ -86,11 +86,22 @@ final class TournamentVoiceUITests: XCTestCase {
         // the first: on the Mac the toolbar's split control and its click half both carry the words
         let mic = app.buttons["Unmute microphone"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        #if os(macOS)
+        // the pull-down's chevron is its own element, as the table's (Fixture.openToolbarMicMenu)
+        XCTAssertTrue(any(app, "tournament.mic").menuButtons.firstMatch.exists, "the toolbar mic's chevron")
+        #endif
         Fixture.holdForVoicePanel(app, mic)
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the voice panel")
-        let bar = Fixture.sheet(app, "Voice Chat")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the long press opens the voice panel")
+        #if os(macOS)
+        // the Mac: the popover hangs from the toolbar's mic (its arrow on it), never a sheet
+        let bar = any(app, "tournament.mic")
+        let panel = Fixture.voicePanel(app)
+        XCTAssertTrue(Fixture.sheetTitles(app).isEmpty, "never a sheet: \(Fixture.sheetTitles(app))")
+        XCTAssertGreaterThanOrEqual(panel.frame.minY, bar.frame.midY, "the popover \(panel.frame) under the mic \(bar.frame)")
+        XCTAssertTrue(panel.frame.minX <= bar.frame.midX && bar.frame.midX <= panel.frame.maxX,
+                      "the popover \(panel.frame) across the mic \(bar.frame)")
+        #endif
+        XCTAssertTrue(Fixture.closeVoicePanel(app))
         XCTAssertTrue(app.buttons["Unmute microphone"].firstMatch.waitForExistence(timeout: 3), "still muted after the long press")
         Fixture.clickMic(app.buttons["Unmute microphone"].firstMatch)
         XCTAssertTrue(app.buttons["Mute microphone"].firstMatch.waitForExistence(timeout: 3), "a tap unmutes")

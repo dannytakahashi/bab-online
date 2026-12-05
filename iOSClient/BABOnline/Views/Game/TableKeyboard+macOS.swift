@@ -6,7 +6,9 @@ import AppKit
 /// monitor while the table is up, ahead of the window, so the keys work whether the table's
 /// SKView (after a click on the felt, PR3's hand keys) or nothing has the keys. It reads only
 /// while the table's window is key and no text field, sheet or popover has the keys
-/// (`MacKeyFocus.keysFree`), with no Command, Control or Option (the menus' keys), and lets
+/// (`MacKeyFocus.keysFree`), or while the voice panel's popover has them (it never freezes the
+/// table: `MacKeyFocus.tableKeysFree`; Esc closes it first), with no Command, Control or Option
+/// (the menus' keys), and lets
 /// every other key go on: the hand's arrows, Home, End, Space and Return (with no bid
 /// highlighted) still reach the scene's `keyDown` (HandKeyboard).
 @MainActor
@@ -30,6 +32,10 @@ final class TableKeyboard {
     /// Tests: whether the keys are free for an event (default: the table's window is key and no
     /// text field, sheet or popover has the keys).
     var keysFreeOverride: ((NSEvent) -> Bool)?
+    /// The voice panel's popover window while it is up (VoicePanelPresenter; tests replace it).
+    var voicePanelWindow: () -> NSWindow? = { VoicePanelPresenter.shared.openPopoverWindow }
+    /// The voice panel is up (tests replace it).
+    var voicePanelOpen: () -> Bool = { VoicePanelPresenter.shared.isOpen }
 
     private var monitor: Any?
     private var resignObserver: NSObjectProtocol?
@@ -136,16 +142,34 @@ final class TableKeyboard {
     /// or a view the table's SKView sits in, e.g. SwiftUI's hosting view) makes the SKView the
     /// first responder and goes to the scene, as a click on the felt would have done first.
     /// nil: not routed (the event goes on as before); true: the hand used it.
+    ///
+    /// A hand key typed while the voice panel's popover has the keys (and no control of it has
+    /// them: a focused slider keeps its arrows) always goes to the scene: AppKit sends it to the
+    /// popover's window, never to the table's SKView, whoever the table window's first responder
+    /// is (review 2026-12-04: with the SKView already first responder there, after a click on the
+    /// felt or the first routed arrow, every arrow but the first went nowhere). The SKView takes
+    /// the table window's keys too, unless a control there holds them.
     func routeHandKey(_ event: NSEvent) -> Bool? {
         guard event.type == .keyDown, let scene, scene.isSetUp, let view = scene.view, let window = view.window,
-              window.firstResponder !== view,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return nil }
         let key = GameSKScene.handKey(event.keyCode)
+        var fromPanel = false
+        if let panel = voicePanelWindow(),
+           let held = Self.panelHeldResponder(eventWindow: event.window, table: window, panel: panel) {
+            guard Self.voicePanelLeavesKeys(held, panel: panel, key: key) else { return nil }
+            fromPanel = true
+        }
+        // in the table's window the SKView's own keyDown has the key when it is first responder
+        if !fromPanel {
+            guard window.firstResponder !== view,
+                  Self.leavesKeysToTable(window.firstResponder, window: window, view: view) else { return nil }
+        }
         guard Self.routesToHand(key, handFocused: scene.handNode.keyboard.focusedId != nil,
                                 bidHighlighted: bidPanel?.current.selected != nil),
-              Self.leavesKeysToTable(window.firstResponder, window: window, view: view),
               context(for: event).keysFree else { return nil }
-        window.makeFirstResponder(view)
+        if window.firstResponder !== view, Self.leavesKeysToTable(window.firstResponder, window: window, view: view) {
+            window.makeFirstResponder(view)
+        }
         return scene.handleTableKey(event)
     }
 
@@ -171,17 +195,58 @@ final class TableKeyboard {
         return view.isDescendant(of: holder)
     }
 
+    /// The voice panel's popover has this key event's keys: what has them there (the popover's
+    /// first responder, or the popover itself), nil when the popover has no part in it.
+    ///
+    /// Either the event is the popover's (AppKit made it key), or it is the table window's and
+    /// that window's first responder is a view of the popover: opened from the toolbar mic's
+    /// "Voice Panel…" under Full Keyboard Access, the popover's first key view (my row's mic)
+    /// became the TABLE window's first responder while the table window stayed key (VM
+    /// 2026-12-04, `MacVoicePopoverUITests`: the probe read `key=table` and the table window's
+    /// first responder a SwiftUIAppKitButton in the popover's window), so every arrow went to
+    /// that button and nowhere.
+    static func panelHeldResponder(eventWindow: NSWindow?, table: NSWindow, panel: NSWindow) -> NSResponder? {
+        if eventWindow === panel { return panel.firstResponder ?? panel }
+        guard eventWindow === table, let held = table.firstResponder as? NSView, held.window === panel else { return nil }
+        return held
+    }
+
+    /// The voice panel's popover leaves the hand's `key` to the table: nothing, the popover's
+    /// window or a plain view has its keys (its hosting view), or a button that has no use for
+    /// the key; never another control (a slider focused with Full Keyboard Access keeps its
+    /// arrows) or a text view.
+    ///
+    /// A button (my row's mic, a player's speaker: `SwiftUIAppKitButton`, an NSButton) does
+    /// nothing with the arrows, Home or End, so it leaves them to the hand; Space and Return stay
+    /// its own (Space presses it). Under Full Keyboard Access the popover's first key view, my
+    /// row's mic, takes the keys as it opens (`panelHeldResponder`). A pop-up button keeps every
+    /// key (its arrows open its menu).
+    static func voicePanelLeavesKeys(_ responder: NSResponder?, panel: NSWindow, key: HandKeyboard.Key) -> Bool {
+        guard let responder, responder !== panel else { return true }
+        if responder is NSButton, !(responder is NSPopUpButton) { return buttonLeaves(key) }
+        return !(responder is NSControl) && !(responder is NSText)
+    }
+
+    /// The keys a focused push button, checkbox or symbol button has no use for.
+    static func buttonLeaves(_ key: HandKeyboard.Key) -> Bool {
+        switch key {
+        case .left, .right, .up, .down, .home, .end: return true
+        case .enter, .space, .tab, .other: return false
+        }
+    }
+
     /// Where the keys are and what the table shows, for this event.
     func context(for event: NSEvent) -> TableKeys.Context {
         let free: Bool
         if let keysFreeOverride {
             free = keysFreeOverride(event)
         } else {
-            let window = scene?.view?.window
-            free = window != nil && event.window === window && MacKeyFocus.keysFree(in: window)
+            free = MacKeyFocus.tableKeysFree(table: scene?.view?.window, eventWindow: event.window,
+                                             voicePanel: voicePanelWindow())
         }
         let handFocused = scene.map { $0.isSetUp && $0.handNode.keyboard.focusedId != nil } ?? false
-        return TableKeys.Context(keysFree: free, voiceOn: voiceOn, bidPanel: bidPanel?.current, handFocused: handFocused)
+        return TableKeys.Context(keysFree: free, voiceOn: voiceOn, bidPanel: bidPanel?.current, handFocused: handFocused,
+                                 voicePanelOpen: voicePanelOpen())
     }
 
     private func perform(_ action: TableKeys.Action) {

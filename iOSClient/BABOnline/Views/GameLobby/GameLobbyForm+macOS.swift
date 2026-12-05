@@ -638,7 +638,8 @@ struct MacDontWaitButton: View {
 
 /// The game lobby's window toolbar on the Mac: Leave as the navigation item (the back chevron and
 /// its word), the mic while voice is on (the table's VoiceBarButton: a click mutes / unmutes, its
-/// menu opens the voice panel), each only while the lobby is the screen (ContentView crossfades a
+/// menu's "Voice Panel…" opens the voice panel, a popover with its arrow on this mic:
+/// VoicePanelPopover+macOS.swift), each only while the lobby is the screen (ContentView crossfades a
 /// screen change; two screens' items must not coexist). The chat toggle is the inspector's own
 /// (macChatInspector).
 struct MacGameLobbyToolbar: ToolbarContent {

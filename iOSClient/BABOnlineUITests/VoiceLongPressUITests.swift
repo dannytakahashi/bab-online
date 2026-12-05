@@ -9,8 +9,8 @@ final class VoiceLongPressUITests: XCTestCase {
         // my seat's and a spectator's pill are at the table
         try MacUIGuard.require(self, .table, for: ["testAtMySeatALongPressNeverTogglesTheMic",
                                                    "testOnASpectatorsPillALongPressNeverTogglesTheMic"])
-        // the Mac lobby's mic is the toolbar's split control: no press and hold at all (its menu
-        // arrow opens the panel, and that leaving the mute alone is
+        // the Mac lobby's mic is the toolbar's split control: no press and hold at all (its
+        // chevron's "Voice Panel…" opens the panel's popover, and that leaving the mute alone is
         // MacGameLobbyUITests.testTheToolbarMicsMenuOpensTheVoicePanel; 2026-12-04 review)
         try XCTSkipIf(Fixture.isMac && name.contains("testInTheLobbyHeaderALongPressNeverTogglesTheMic"),
                       "macOS: the lobby's toolbar mic has no press and hold; its menu is MacGameLobbyUITests")
@@ -20,11 +20,10 @@ final class VoiceLongPressUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The panel opened (iOS: the sheet; the Mac: the popover) and closes (Done; the Mac: Esc).
     private func closePanel(_ app: XCUIApplication) {
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the panel")
-        let bar = Fixture.sheet(app, "Voice Chat")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the panel closed")
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the long press opens the panel")
+        XCTAssertTrue(Fixture.closeVoicePanel(app), "the panel closed")
     }
 
     /// At my seat: voice starts muted. Holding the mic twice leaves it muted, then a tap

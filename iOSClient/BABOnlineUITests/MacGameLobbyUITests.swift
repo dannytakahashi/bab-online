@@ -202,8 +202,8 @@ final class MacGameLobbyUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The toolbar mic: a click mutes / unmutes, its menu ("Voice panel…") opens the voice panel
-    /// and leaves the mute alone. The control's shape (a split button: the mic and its menu
+    /// The toolbar mic: a click mutes / unmutes, its pull-down ("Voice Panel…") opens the voice
+    /// panel's popover with its arrow on the mic and leaves the mute alone. The control's shape (a split button: the mic and its menu
     /// indicator) is written to the log and kept as screenshots.
     func testTheToolbarMicsMenuOpensTheVoicePanel() {
         let app = Fixture.launch("game-lobby", extra: ["-uiVoice", "YES"])
@@ -216,12 +216,19 @@ final class MacGameLobbyUITests: XCTestCase {
         info.lifetime = .keepAlways
         add(info)
         XCTAssertEqual(mic.label, "Unmute microphone", "muted at the start")
+        // the pull-down's chevron is its own element, as the table's (Fixture.openToolbarMicMenu)
+        XCTAssertTrue(mic.menuButtons.firstMatch.exists, "the chevron: \(parts)")
         Fixture.holdForVoicePanel(app, mic)
         keep(app, "mac-lobby-mic-panel")
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the mic's menu opens the panel")
-        let sheet = Fixture.sheet(app, "Voice Chat")
-        sheet.buttons["Done"].click()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the mic's pull-down opens the panel")
+        #if os(macOS)
+        XCTAssertTrue(Fixture.sheetTitles(app).isEmpty, "a popover, never a sheet: \(Fixture.sheetTitles(app))")
+        #endif
+        // its arrow on the toolbar's mic: under the mic, across its centre
+        let panel = Fixture.voicePanel(app).frame, at = mic.frame
+        XCTAssertGreaterThanOrEqual(panel.minY, at.midY, "the popover \(panel) under the mic \(at)")
+        XCTAssertTrue(panel.minX <= at.midX && at.midX <= panel.maxX, "the popover \(panel) across the mic \(at)")
+        XCTAssertTrue(Fixture.closeVoicePanel(app), "Esc closes it")
         XCTAssertEqual(any(app, "lobby.mic").label, "Unmute microphone", "the menu left the mute alone")
         // the split control's click half carries the mic's words (VoiceOver), never the symbol's
         // name ("microphone with a slash"), and a click there unmutes. By label: a subscript also

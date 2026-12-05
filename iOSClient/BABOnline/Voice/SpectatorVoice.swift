@@ -54,7 +54,7 @@ enum VoiceCopy {
     static let panelHint = "Touch and hold for the voice panel"
     #endif
     /// The Mac's toolbar mic (VoiceBarButton, a split control): its menu, not a hold, opens the
-    /// voice panel (VoiceOver's "Voice panel" action does too). iOS's bar item keeps `panelHint`.
+    /// voice panel (VoiceOver's "Voice Panel" action does too). iOS's bar item keeps `panelHint`.
     #if os(macOS)
     static let menuPanelHint = "Its menu opens the voice panel"
     #else

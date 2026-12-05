@@ -71,7 +71,15 @@ struct VoiceBarButton: View {
     private var muted: Bool { !listenOnly && voiceManager.isSelfMuted }
     private var speaking: Bool { !listenOnly && voiceManager.isSelfSpeaking && !voiceManager.isSelfMuted }
 
+    #if os(macOS)
+    /// The Mac's one name for it, as the Voice menu's item (title case, a Mac menu item).
+    static let panelItem = "Voice Panel\u{2026}"
+    /// VoiceOver's action for it: the menus' name without the ellipsis (review 2026-12-04).
+    static let panelAction = "Voice Panel"
+    #else
     static let panelItem = "Voice panel\u{2026}"
+    static let panelAction = "Voice panel"
+    #endif
 
     var body: some View {
         Menu {
@@ -101,8 +109,13 @@ struct VoiceBarButton: View {
         .tint(tint)
         .accessibilityLabel(label)
         .accessibilityHint(listenOnly ? "\(VoiceCopy.noMicHint) \(VoiceCopy.menuPanelHint)" : VoiceCopy.menuPanelHint)
-        .accessibilityAction(named: "Voice panel") { openPanel() }
+        .accessibilityAction(named: Self.panelAction) { openPanel() }
         .accessibilityIdentifier(identifier)
+        #if os(macOS)
+        // the Mac's voice panel is a popover with its arrow on this toolbar mic (the table's, the
+        // game lobby's and the tournament lobby's)
+        .voicePanelAnchor(.toolbar)
+        #endif
         .onAppear { reportToTip(visible: true) }
         .onChange(of: [voiceOn, listenOnly]) { _, _ in reportToTip(visible: true) }
         .onDisappear { reportToTip(visible: false) }

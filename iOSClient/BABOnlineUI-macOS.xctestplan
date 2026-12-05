@@ -49,6 +49,7 @@
         "MacKeyboardPlayUITests",
         "MacLobbyScreenshotTests",
         "MacScorecardPopoverUITests",
+        "MacVoicePopoverUITests",
         "PlayersSearchUITests",
         "ProfileUITests",
         "RotatePartnersUITests",
