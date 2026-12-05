@@ -253,7 +253,8 @@ final class LobbyControlsTests: XCTestCase {
 
     /// The Mac: the game lobby's and the tournament lobby's chat is the window's inspector. Its one
     /// toolbar toggle closes it (the field goes, the toggle reads "Show Chat", the players and Leave
-    /// stay in reach), and View > Show Inspector (Opt-Cmd-I) opens it again with the draft kept.
+    /// stay in reach), and View > Show Chat (Opt-Cmd-I) opens it again with the draft kept and the
+    /// cursor in its field (audit item 6), as the toggle's open does.
     func testLobbyChatInspectorToggles() throws {
         #if !os(macOS)
         throw XCTSkip("the Mac's window inspector; iOS lays the chat out in the lobby")
@@ -286,6 +287,8 @@ final class LobbyControlsTests: XCTestCase {
         let room = Fixture.launch("main-room", extra: closed)
         XCTAssertTrue(Fixture.readyElement(room, "main-room").waitForExistence(timeout: 20))
         XCTAssertTrue(room.textFields["mainRoomChatField"].waitForExistence(timeout: 5), "the main room's chat follows its own key")
+        XCTAssertFalse(Self.waitFocus(room.textFields["mainRoomChatField"], timeout: 1),
+                       "the main room's chat shown at launch took the cursor (audit item 6: only the player's open does)")
         room.terminate()
         // ...and the main room's closed chat leaves the lobby's open
         let lobby = Fixture.launch("game-lobby", extra: ["-macMainRoomInspectorClosed", "YES"])
@@ -402,6 +405,8 @@ final class LobbyControlsTests: XCTestCase {
         // a draft in the inspector's field
         let field = app.textFields[fieldId]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "\(fixture): no \(fieldId)", file: file, line: line)
+        // shown by itself at launch (a fixture launch opens the lobbies' chat): no cursor in it
+        XCTAssertFalse(Self.waitFocus(field, timeout: 1), "\(fixture): the chat shown at launch took the cursor", file: file, line: line)
         let players = app.descendants(matching: .any)[playersId]
         XCTAssertTrue(players.waitForExistence(timeout: 5), "\(fixture): no \(playersId)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(field.windowFrame.minX, players.windowFrame.maxX - 1,
@@ -419,18 +424,131 @@ final class LobbyControlsTests: XCTestCase {
         XCTAssertEqual(leave.count, 1, "\(fixture): Leave \(leave.map(\.shownText))", file: file, line: line)
         XCTAssertTrue(leave.first?.isHittable ?? false, "\(fixture): Leave is not hittable with the chat closed", file: file, line: line)
 
-        // View > Show Inspector (Opt-Cmd-I) opens it again, the draft kept
+        // View > Show Chat (Opt-Cmd-I) opens it again, the draft kept, the cursor in the field
+        app.menuBars.menuBarItems["View"].click()
+        XCTAssertTrue(Self.menuItem(app, "Show Chat").waitForExistence(timeout: 3), "\(fixture): View's item has the toggle's words", file: file, line: line)
+        XCTAssertFalse(Self.menuItem(app, "Show Inspector").exists, "\(fixture): never \"Show Inspector\"", file: file, line: line)
+        app.typeKey(.escape, modifierFlags: [])
         app.typeKey("i", modifierFlags: [.option, .command])
         let back = app.textFields[fieldId]
         XCTAssertTrue(back.waitForExistence(timeout: 5), "\(fixture): Opt-Cmd-I did not open the chat", file: file, line: line)
         XCTAssertEqual(back.value as? String, "gl", "\(fixture): the draft after closing and opening", file: file, line: line)
         XCTAssertEqual(app.buttons[toggleId].shownText, "Hide Chat", file: file, line: line)
+        XCTAssertTrue(Self.waitFocus(back), "\(fixture): Opt-Cmd-I's open puts the cursor in the chat field", file: file, line: line)
+        app.typeText("!")
+        XCTAssertEqual(back.value as? String, "gl!", "\(fixture): typing goes to the chat at once", file: file, line: line)
+        // the toolbar toggle's open does the same
+        app.typeKey(.escape, modifierFlags: [])
+        app.buttons[toggleId].tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), file: file, line: line)
+        app.buttons[toggleId].tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(Self.waitFocus(back), "\(fixture): the toggle's open puts the cursor in the chat field", file: file, line: line)
 
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "mac-\(fixture)-chat-inspector"
         shot.lifetime = .keepAlways
         add(shot)
         app.terminate()
+    }
+    #endif
+
+    /// The Mac's Game menu leaves a lobby as its Leave does (audit item 6, 2026-12-04: the item
+    /// "Exit Game…" at the table has a match for a lobby or tournament): the game lobby's "Leave
+    /// Lobby" (Cmd-Delete; no question, as its button), the tournament member's "Leave
+    /// Tournament…" (Cmd-Delete, its alert), the host's "End Tournament…" (its alert), the results'
+    /// "Return to Main Room" (Cmd-Delete, as its button). The menu never says "Leave Game…" or
+    /// "Show Game Log".
+    func testTheGameMenuLeavesTheLobbies() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's menu bar")
+        #else
+        let lobby = Fixture.launch("game-lobby")
+        XCTAssertTrue(Fixture.readyElement(lobby, "game-lobby").waitForExistence(timeout: 20))
+        sleep(1)
+        lobby.typeKey(.escape, modifierFlags: [])  // a chat field with the cursor gives it up (Cmd-Delete is its then)
+        Self.openGameMenu(lobby)
+        XCTAssertTrue(Self.menuItem(lobby, "Leave Lobby").isEnabled, "Game > Leave Lobby")
+        XCTAssertFalse(Self.menuItem(lobby, "End Tournament\u{2026}").isEnabled, "no End Tournament in a game lobby")
+        XCTAssertFalse(Self.menuItem(lobby, "Leave Game\u{2026}").exists)
+        XCTAssertFalse(Self.menuItem(lobby, "Show Game Log").exists)
+        lobby.typeKey(.escape, modifierFlags: [])
+        lobby.typeKey(.delete, modifierFlags: .command)
+        XCTAssertTrue(Self.waitSent(lobby, "leaveLobby"), "Cmd-Delete leaves the lobby: \(Fixture.probe(lobby, "fixture.sent"))")
+        lobby.terminate()
+
+        // a member: Leave Tournament…, through its alert; Escape keeps
+        let member = Fixture.launch("tournament-lobby")
+        XCTAssertTrue(Fixture.readyElement(member, "tournament-lobby").waitForExistence(timeout: 20))
+        sleep(1)
+        member.typeKey(.escape, modifierFlags: [])
+        Self.openGameMenu(member)
+        XCTAssertTrue(Self.menuItem(member, "Leave Tournament\u{2026}").isEnabled, "Game > Leave Tournament…")
+        XCTAssertFalse(Self.menuItem(member, "End Tournament\u{2026}").isEnabled, "a member has no End")
+        member.typeKey(.escape, modifierFlags: [])
+        member.typeKey(.delete, modifierFlags: .command)
+        let ask = Fixture.alert(member, "Leave tournament?")
+        XCTAssertTrue(ask.waitForExistence(timeout: 5), "Cmd-Delete asks first")
+        member.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 3), "Escape keeps the tournament")
+        XCTAssertFalse(Fixture.probe(member, "fixture.sent").contains("leaveTournament"), "keeping sends nothing")
+        member.terminate()
+
+        // the host: End Tournament…, through its alert
+        let host = Fixture.launch("tournament-rounds")
+        XCTAssertTrue(Fixture.readyElement(host, "tournament-rounds").waitForExistence(timeout: 20))
+        sleep(1)
+        Self.openGameMenu(host)
+        let end = Self.menuItem(host, "End Tournament\u{2026}")
+        XCTAssertTrue(end.isEnabled, "the host's Game > End Tournament…")
+        XCTAssertTrue(Self.menuItem(host, "Leave Tournament\u{2026}").isEnabled, "and Leave Tournament…")
+        end.click()
+        let endAsk = Fixture.alert(host, "End tournament?")
+        XCTAssertTrue(endAsk.waitForExistence(timeout: 5), "End asks first")
+        host.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(endAsk.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(Fixture.probe(host, "fixture.sent").contains("cancelTournament"), "keeping sends nothing")
+        host.terminate()
+
+        // the results: the item is the screen's Return to Main Room (no Leave there), enabled, and
+        // Cmd-Delete goes back to the main room as the button does, asking nothing
+        let results = Fixture.launch("tournament-results", extra: ["-uiPlainResults", "YES"])
+        XCTAssertTrue(Fixture.readyElement(results, "tournament-results").waitForExistence(timeout: 20))
+        sleep(1)
+        results.typeKey(.escape, modifierFlags: [])
+        Self.openGameMenu(results)
+        XCTAssertTrue(Self.menuItem(results, "Return to Main Room").isEnabled, "Game > Return to Main Room on the results")
+        XCTAssertFalse(Self.menuItem(results, "Leave Tournament\u{2026}").exists, "no greyed Leave on the results")
+        XCTAssertFalse(Self.menuItem(results, "End Tournament\u{2026}").isEnabled)
+        results.typeKey(.escape, modifierFlags: [])
+        results.typeKey(.delete, modifierFlags: .command)
+        XCTAssertTrue(results.descendants(matching: .any)["screen.mainRoom"].waitForExistence(timeout: 5),
+                      "Cmd-Delete returns to the main room")
+        results.terminate()
+        #endif
+    }
+
+    #if os(macOS)
+    /// An item of the menu bar's menus (never a window's menu).
+    static func menuItem(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.menuBars.menuItems[title].firstMatch
+    }
+
+    static func openGameMenu(_ app: XCUIApplication) {
+        app.menuBars.menuBarItems["Game"].click()
+    }
+
+    static func waitFocus(_ e: XCUIElement, timeout: TimeInterval = 3) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        func focused() -> Bool { (e.value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
+        while !focused() && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        return focused()
+    }
+
+    static func waitSent(_ app: XCUIApplication, _ words: String, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !Fixture.probe(app, "fixture.sent").contains(words) && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        return Fixture.probe(app, "fixture.sent").contains(words)
     }
     #endif
 

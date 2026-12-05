@@ -59,6 +59,7 @@ struct MainRoomChatView: View {
                     .textFieldStyle(BABTextFieldStyle())
                     .accessibilityIdentifier("mainRoomChatField")
                     .onSubmit(sendMessage)
+                    .macChatField()  // the Mac: the cursor comes here when the player opens the chat
 
                 Button(action: sendMessage) {
                     Image(systemName: "arrow.up.circle.fill")

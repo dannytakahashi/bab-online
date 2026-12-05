@@ -92,6 +92,10 @@ enum MacProfileInspectorRules {
     static let showProfile = "Show Profile"
     static let hideProfile = "Hide Profile"
 
+    /// View > Show Profile / Hide Profile (Opt-Cmd-I) in the windows with a profile inspector:
+    /// the toolbar toggle's words (`InspectorCommand.titles`).
+    static let menuTitles = (open: hideProfile, closed: showProfile)
+
     /// The toolbar toggle's words for the inspector's state.
     static func toggleTitle(isPresented: Bool) -> String { isPresented ? hideProfile : showProfile }
     static func toggleHelp(isPresented: Bool) -> String {

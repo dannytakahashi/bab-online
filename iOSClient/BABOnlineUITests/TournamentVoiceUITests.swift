@@ -70,10 +70,8 @@ final class TournamentVoiceUITests: XCTestCase {
         let mic = app.buttons["Unmute microphone"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         Fixture.holdForVoicePanel(app, mic)
-        XCTAssertTrue(Fixture.hasSheet(app, "Voice Chat", within: 5), "the long press opens the voice panel")
-        let bar = Fixture.sheet(app, "Voice Chat")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.hasVoicePanel(app, within: 5), "the long press opens the voice panel")
+        XCTAssertTrue(Fixture.closeVoicePanel(app))
         XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "still muted after the long press")
         app.buttons["Unmute microphone"].tap()
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "a tap unmutes")

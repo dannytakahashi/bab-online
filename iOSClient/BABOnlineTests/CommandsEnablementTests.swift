@@ -15,19 +15,19 @@ final class CommandsEnablementTests: XCTestCase {
     }
 
     private func lobby(title: String = "Ready", canReady: Bool = true, offersAddBot: Bool = true, canAddBot: Bool = true,
-                       voicePanel: Bool = true) -> LobbyCommands {
+                       voicePanel: Bool = true, leave: ScreenCommand? = nil, end: ScreenCommand? = nil) -> LobbyCommands {
         var panel: (@MainActor () -> Void)?
         if voicePanel { panel = {} }
         return LobbyCommands(readyTitle: title, canReady: canReady, offersAddBot: offersAddBot, canAddBot: canAddBot,
-                             ready: {}, addBot: {}, voicePanel: panel)
+                             ready: {}, addBot: {}, voicePanel: panel, leave: leave, end: end)
     }
 
     private func table(inGame: Bool = true, drawing: Bool = false, ask: Bool = false, barItem: Bool = true,
-                       tutorialOn: Bool = false, waits: Bool = false, confirm: Bool = true, logOpen: Bool = false,
+                       tutorialOn: Bool = false, waits: Bool = false, confirm: Bool = true,
                        zoom: CGFloat? = 1.2) -> TableCommands {
         TableCommands(inGame: inGame, drawing: drawing, showsAssistAsk: ask, showsAssistBarItem: barItem,
-                      tutorialShowsOn: tutorialOn, tutorialWaits: waits, tutorialNeedsConfirm: confirm, logOpen: logOpen,
-                      zoom: zoom, ask: {}, toggleTutorial: {}, toggleLog: {}, leave: {}, voicePanel: {})
+                      tutorialShowsOn: tutorialOn, tutorialWaits: waits, tutorialNeedsConfirm: confirm,
+                      zoom: zoom, ask: {}, toggleTutorial: {}, leave: {}, voicePanel: {})
     }
 
     // MARK: - File
@@ -100,26 +100,78 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, table: table(drawing: true))).tutorial)
     }
 
-    func testTheGameLogAndLeaveAreTheToolbars() {
+    /// Exit Game… is the toolbar's Exit (its alert "Exit game?" / "Exit Game"; audit item 6,
+    /// 2026-12-04: the menu said "Leave Game…" beside the button's and the alert's Exit).
+    func testExitGameIsTheToolbarsExit() {
         var e = CommandsEnablement.of(inputs(screen: .game, table: table()))
-        XCTAssertTrue(e.showGameLog)
-        XCTAssertTrue(e.leaveGame)
-        XCTAssertEqual(e.gameLogTitle, "Show Game Log")
-        XCTAssertEqual(CommandsEnablement.of(inputs(screen: .game, table: table(logOpen: true))).gameLogTitle, "Hide Game Log")
-        // under the draw Exit and the log button are disabled
+        XCTAssertTrue(e.leave)
+        XCTAssertEqual(e.leaveTitle, "Exit Game\u{2026}")
+        XCTAssertEqual(e.leaveFrom, .table)
+        // under the draw Exit is disabled
         e = CommandsEnablement.of(inputs(screen: .game, table: table(drawing: true)))
-        XCTAssertFalse(e.showGameLog)
-        XCTAssertFalse(e.leaveGame)
+        XCTAssertFalse(e.leave)
         // off the table (the game-end screen keeps the table up; a reset table is not inGame)
         e = CommandsEnablement.of(inputs(screen: .game, table: table(inGame: false)))
-        XCTAssertFalse(e.showGameLog)
-        XCTAssertFalse(e.leaveGame)
-        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .mainRoom)).leaveGame)
+        XCTAssertFalse(e.leave)
+        e = CommandsEnablement.of(inputs(screen: .mainRoom))
+        XCTAssertFalse(e.leave)
+        XCTAssertEqual(e.leaveTitle, "Exit Game\u{2026}", "greyed in the main room, never hidden")
+        XCTAssertEqual(e.leaveFrom, .none)
+        XCTAssertFalse(e.endTournament)
+        XCTAssertEqual(CommandsEnablement.endTournamentTitle, "End Tournament\u{2026}")
     }
 
     func testLeaveGivesCmdDeleteBackToATextField() {
-        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, table: table(), editing: true)).leaveGame)
-        XCTAssertTrue(CommandsEnablement.of(inputs(screen: .game, table: table(), editing: false)).leaveGame)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, table: table(), editing: true)).leave)
+        XCTAssertTrue(CommandsEnablement.of(inputs(screen: .game, table: table(), editing: false)).leave)
+        // the lobbies' chat field too
+        let leave = ScreenCommand(title: CommandsEnablement.leaveLobbyTitle, enabled: true, perform: {})
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .gameLobby, lobby: lobby(leave: leave), editing: true)).leave)
+        XCTAssertTrue(CommandsEnablement.of(inputs(screen: .gameLobby, lobby: lobby(leave: leave), editing: false)).leave)
+    }
+
+    /// The same item leaves a lobby, in the lobby's own words: the game lobby's Leave ("Leave
+    /// Lobby", no question, as the button), the tournament lobby's Leave / Stop Watching ("Leave
+    /// Tournament…" / "Stop Watching…", through their alerts); the host's End Tournament… beside it.
+    func testTheLeaveItemLeavesALobbyInItsOwnWords() {
+        XCTAssertEqual(CommandsEnablement.leaveLobbyTitle, "Leave Lobby")
+        var e = CommandsEnablement.of(inputs(screen: .gameLobby, lobby: lobby(leave: ScreenCommand(
+            title: CommandsEnablement.leaveLobbyTitle, enabled: true, perform: {}))))
+        XCTAssertTrue(e.leave)
+        XCTAssertEqual(e.leaveTitle, "Leave Lobby")
+        XCTAssertEqual(e.leaveFrom, .lobby)
+        XCTAssertFalse(e.endTournament)
+        // a tournament member and a spectator
+        for item in [TournamentLobbyMenu.Item.leave, .stopWatching] {
+            e = CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(leave: ScreenCommand(
+                title: TournamentLobbyMenu.menuTitle(item), enabled: true, perform: {}))))
+            XCTAssertTrue(e.leave, "\(item)")
+            XCTAssertEqual(e.leaveFrom, .lobby)
+        }
+        XCTAssertEqual(TournamentLobbyMenu.menuTitle(.leave), "Leave Tournament\u{2026}")
+        XCTAssertEqual(TournamentLobbyMenu.menuTitle(.stopWatching), "Stop Watching\u{2026}")
+        // the host: End Tournament… waits for the session as its button does
+        let end = { (on: Bool) in ScreenCommand(title: CommandsEnablement.endTournamentTitle, enabled: on, perform: {}) }
+        XCTAssertTrue(CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(end: end(true)))).endTournament)
+        XCTAssertFalse(CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(end: end(false)))).endTournament)
+        // the results: the item is the screen's own way back, Return to Main Room, enabled as its
+        // button (review: a greyed Leave Tournament… left the menu bar no way out there)
+        var back = 0
+        let results = TournamentLobbyMenu.leaveCommand(.none, phase: "complete", canSend: false,
+                                                       ask: { _ in XCTFail("the results ask nothing") },
+                                                       returnToMainRoom: { back += 1 })
+        e = CommandsEnablement.of(inputs(screen: .tournamentLobby, lobby: lobby(leave: results)))
+        XCTAssertTrue(e.leave)
+        XCTAssertEqual(e.leaveTitle, "Return to Main Room")
+        XCTAssertEqual(e.leaveFrom, .lobby)
+        results.perform()
+        XCTAssertEqual(back, 1, "the item goes back to the main room")
+        // a lobby value left over on another screen does nothing
+        e = CommandsEnablement.of(inputs(screen: .mainRoom, lobby: lobby(leave: ScreenCommand(title: "x", enabled: true, perform: {}),
+                                                                       end: end(true))))
+        XCTAssertFalse(e.leave)
+        XCTAssertFalse(e.endTournament)
+        XCTAssertEqual(e.leaveFrom, .none)
     }
 
     // MARK: - Voice
@@ -165,23 +217,24 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: nil)).showGameHistory, "nil: the main window's sign-in")
         var e = CommandsEnablement.of(inputs(screen: .game, inspector: InspectorCommand(isOpen: false, toggle: {})))
         XCTAssertTrue(e.inspector)
-        XCTAssertEqual(e.inspectorTitle, "Show Inspector")
+        XCTAssertEqual(e.inspectorTitle, "Show Chat", "the toolbar toggle's words (audit item 6)")
         e = CommandsEnablement.of(inputs(screen: .game, inspector: InspectorCommand(isOpen: true, toggle: {})))
-        XCTAssertEqual(e.inspectorTitle, "Hide Inspector")
+        XCTAssertEqual(e.inspectorTitle, "Hide Chat")
+        XCTAssertEqual(CommandsEnablement.of(inputs(screen: .mainRoom)).inspectorTitle, "Show Chat", "greyed with the same words")
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .game, inspector: InspectorCommand(isOpen: false, enabled: false, toggle: {}))).inspector)
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .gameLobby)).inspector, "no inspector published")
     }
 
     /// Mac PR4b: the game lobby and the tournament lobby publish their chat inspector, so View >
-    /// Show / Hide Inspector (Opt-Cmd-I) works there, worded by whether the chat is open.
+    /// Show Chat / Hide Chat (Opt-Cmd-I) works there, worded by whether the chat is open.
     func testTheLobbiesChatInspector() {
         for screen in [AppState.Screen.gameLobby, .tournamentLobby] {
             var e = CommandsEnablement.of(inputs(screen: screen, lobby: lobby(), inspector: InspectorCommand(isOpen: true, toggle: {})))
             XCTAssertTrue(e.inspector, "\(screen)")
-            XCTAssertEqual(e.inspectorTitle, "Hide Inspector", "\(screen)")
+            XCTAssertEqual(e.inspectorTitle, "Hide Chat", "\(screen)")
             e = CommandsEnablement.of(inputs(screen: screen, lobby: lobby(), inspector: InspectorCommand(isOpen: false, toggle: {})))
             XCTAssertTrue(e.inspector, "\(screen)")
-            XCTAssertEqual(e.inspectorTitle, "Show Inspector", "\(screen)")
+            XCTAssertEqual(e.inspectorTitle, "Show Chat", "\(screen)")
             // the lobby's own items are unchanged beside it
             XCTAssertTrue(e.ready, "\(screen)")
             // the session gate never holds the chat back (the toggle is local)
@@ -216,8 +269,8 @@ final class CommandsEnablementTests: XCTestCase {
             let store = GameState()
             store.apply(.local(.identity(username: "me", playerId: "sid-me")))
             store.apply(.snapshot(try T.snapshot(fixture), .rejoin, hints: nil))
-            let t = TableCommands(gameState: store, inGame: true, logOpen: false, zoom: 1.1, ask: {}, toggleTutorial: {},
-                                  toggleLog: {}, leave: {}, voicePanel: nil)
+            let t = TableCommands(gameState: store, inGame: true, zoom: 1.1, ask: {}, toggleTutorial: {},
+                                  leave: {}, voicePanel: nil)
             let e = CommandsEnablement.of(inputs(screen: .game, table: t))
             XCTAssertEqual(e.askBot, store.showsAssistAsk && store.phase != .draw, fixture)
             XCTAssertEqual(e.tutorial, store.showsAssistBarItem && !store.tutorialOnSent && !store.tutorialOffSent && store.phase != .draw, fixture)
@@ -228,8 +281,8 @@ final class CommandsEnablementTests: XCTestCase {
         store.apply(.local(.identity(username: "me", playerId: "sid-me")))
         store.apply(.snapshot(try T.snapshot("bidding-mid"), .rejoin, hints: nil))
         store.apply(T.ev("assistState", ["tutorial": false, "auto": false, "uses": 0, "freeUses": 3, "assisted": true]))
-        let t = TableCommands(gameState: store, inGame: true, logOpen: false, zoom: nil, ask: {}, toggleTutorial: {},
-                              toggleLog: {}, leave: {}, voicePanel: nil)
+        let t = TableCommands(gameState: store, inGame: true, zoom: nil, ask: {}, toggleTutorial: {},
+                              leave: {}, voicePanel: nil)
         XCTAssertFalse(t.tutorialNeedsConfirm)
         XCTAssertEqual(CommandsEnablement.of(inputs(screen: .game, table: t)).tutorialTitle, "Tutorial")
     }

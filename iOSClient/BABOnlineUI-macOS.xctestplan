@@ -48,6 +48,7 @@
         "MacKeyboardPlayUITests",
         "MacProfileInspectorUITests",
         "MacScorecardPopoverUITests",
+        "MacVoicePopoverUITests",
         "PlayersSearchUITests",
         "ProfileUITests",
         "RotatePartnersUITests",

@@ -58,8 +58,9 @@ struct PlayersWindowView: View {
                 }
         }
         .accessibilityIdentifier("players.window")
-        // View > Show / Hide Inspector (Option-Command-I) while this window is key
-        .macCommands(inspector: InspectorCommand(isOpen: showsProfile, toggle: { showsProfile.toggle() }))
+        // View > Show Profile / Hide Profile (Option-Command-I) while this window is key
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile, titles: MacProfileInspectorRules.menuTitles,
+                                                 toggle: { showsProfile.toggle() }))
         // the online list's pictures: every listed card on open, a joiner's after the pause
         .onAppear {
             selection = nil

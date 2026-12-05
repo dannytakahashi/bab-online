@@ -15,8 +15,9 @@ import XCTest
 /// - My bid panel (TableKeys / BidKeyEntry): a digit highlights that bid, two digits within 0.8 s
 ///   a bid of 10 to 13, B the bore, Return submits the highlighted bid, Esc clears it.
 /// - Bare M mutes, a held `` ` `` shows the voice panel (voice is off in fixtures: not here).
-/// - The menus (BABCommands): Cmd-/ Ask a Bot for Advice, Cmd-L Show / Hide Game Log, Opt-Cmd-I
-///   the inspector, Cmd-Delete Leave Game… (the "Exit game?" alert: Escape keeps, Cmd-Delete exits;
+/// - The menus (BABCommands): Cmd-/ Ask a Bot for Advice, Opt-Cmd-I View > Show Chat / Hide Chat
+///   (the one chat and log stream; opening it puts the cursor in its field, Esc gives the keys
+///   back), Cmd-Delete Exit Game… (the "Exit game?" alert: Escape keeps, Cmd-Delete exits;
 ///   Return is never the destructive choice).
 ///
 /// Each step is checked through the DEBUG probes: "table.keys" (the keys' owner, the hand's
@@ -183,35 +184,64 @@ final class MacKeyboardPlayUITests: XCTestCase {
 
     // MARK: - The menus' keys
 
-    /// Cmd-/ asks a bot (the fixture answers /help as the server does); Cmd-L shows and hides the
-    /// one chat and log stream (the inspector), as Opt-Cmd-I does, all with the keys alone.
-    func testAskAndTheLogByTheirShortcuts() {
+    /// Cmd-/ asks a bot (the fixture answers /help as the server does); Opt-Cmd-I shows and hides
+    /// the one chat and log stream (the inspector), all with the keys alone; Cmd-L is no longer a
+    /// key (audit item 6: one Show Chat / Hide Chat command). Opening the chat puts the cursor in
+    /// its field, so typed keys are text (an "m" never the mic, a digit never a bid), and Esc gives
+    /// them back to the table (a digit highlights a bid again).
+    func testAskAndTheChatByTheirShortcuts() {
         let app = launch("bidding-mid", ["-uiAssist", "YES"])
         press(app, "/", .command)
         let sent = waitProbe(app, "fixture.sent") { $0.contains("/help") }
         XCTAssertTrue(sent.contains("/help"), "Cmd-/ asks a bot for advice: \(sent)")
 
-        // from the inspector closed (the table remembers it across launches)
+        // from the inspector closed (the table remembers it across launches); an inspector shown
+        // at launch never takes the cursor
         let inspector = app.descendants(matching: .any)["inspector"].firstMatch
+        let field = inspector.textFields["Chat..."]
         if inspector.exists {
+            XCTAssertFalse(field.hasKeyboardFocus, "the inspector shown at launch left the keys to the table")
             press(app, "i", [.option, .command])
             XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Opt-Cmd-I hides the inspector")
         }
         press(app, "l", .command)
-        XCTAssertTrue(inspector.waitForExistence(timeout: 3), "Cmd-L shows the game log")
-        attach(app, "kb-log")
-        press(app, "l", .command)
-        XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Cmd-L again hides it")
+        Thread.sleep(forTimeInterval: 0.7)
+        XCTAssertFalse(inspector.exists, "Cmd-L is no longer the chat's key")
+
+        // Opt-Cmd-I opens it with the cursor in its field
         press(app, "i", [.option, .command])
-        XCTAssertTrue(inspector.waitForExistence(timeout: 3), "Opt-Cmd-I shows the inspector")
+        XCTAssertTrue(inspector.waitForExistence(timeout: 3), "Opt-Cmd-I shows the chat")
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertTrue(waitFor { field.hasKeyboardFocus }, "the chat's field has the cursor: \(Fixture.probe(app, "table.keys"))")
+        app.typeText("m3")
+        XCTAssertEqual(field.value as? String, "m3", "typed keys are the chat's")
+        XCTAssertEqual(selectedBid(app), "-", "a digit typed in the chat is no bid")
+        attach(app, "kb-chat-focused")
+
+        // Esc gives the keys back to the table: a digit highlights its bid
+        press(app, .escape)
+        XCTAssertTrue(waitFor { !field.hasKeyboardFocus }, "Esc leaves the chat's field")
+        press(app, "4")
+        XCTAssertEqual(waitBid(app, "4"), "4", "the table has the keys again")
+        XCTAssertEqual(field.value as? String, "m3", "the draft stays")
+        press(app, .escape)
+
         press(app, "i", [.option, .command])
         XCTAssertTrue(inspector.waitForNonExistence(timeout: 3), "Opt-Cmd-I hides it again")
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("m3"), "the draft was never sent")
         app.terminate()
+    }
+
+    /// Polls `ok` for up to `timeout` seconds.
+    private func waitFor(timeout: TimeInterval = 3, _ ok: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !ok() && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        return ok()
     }
 
     // MARK: - Leaving
 
-    /// Cmd-Delete opens the "Exit game?" alert; Escape keeps the seat (nothing sent); Cmd-Delete
+    /// Cmd-Delete (Game > Exit Game…) opens the "Exit game?" alert; Escape keeps the seat (nothing sent); Cmd-Delete
     /// again, then Return (never the destructive choice) and Cmd-D (not its key) do nothing, and a
     /// fresh Cmd-Delete (the HIG's key for the destructive button) sends /leave.
     func testCmdDeleteLeavesThroughTheExitAlert() {
@@ -241,5 +271,9 @@ final class MacKeyboardPlayUITests: XCTestCase {
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3), "the alert is gone")
         app.terminate()
     }
+}
+private extension XCUIElement {
+    /// The element has the keyboard focus (a text field's editor is the first responder).
+    var hasKeyboardFocus: Bool { (value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
 }
 #endif

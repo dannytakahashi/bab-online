@@ -348,12 +348,15 @@ private struct GameLobbyScreen: View {
                 }
             }
         }
-        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel… (BABCommands)
+        // the Mac's Game menu: Ready (Cmd-R), Add Bot (Cmd-B), Voice Panel…, Leave Lobby (Cmd-Delete;
+        // Leave never waits, as the button) (BABCommands)
         .macCommands(lobby: LobbyCommands(readyTitle: isReady ? "Unready" : "Ready",
                                           canReady: canSendLobbyActions && !watchesOnly,
                                           offersAddBot: lobbyState.canAddBot, canAddBot: canSendLobbyActions,
                                           ready: toggleReady, addBot: addRandomBot,
-                                          voicePanel: { showVoicePanel = true }))
+                                          voicePanel: { showVoicePanel = true },
+                                          leave: ScreenCommand(title: CommandsEnablement.leaveLobbyTitle, enabled: true,
+                                                               perform: leaveLobby)))
         .onAppear {
             startVoice()
             syncReady()
@@ -375,6 +378,10 @@ private struct GameLobbyScreen: View {
         .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
             VoiceChatManager.shared.setCompany(company, from: .lobby)
         }
+        #if os(macOS)
+        // the Mac: a popover from the header's mic, not a sheet (VoicePanelPopover+macOS.swift)
+        .voicePanelPopoverHost(isPresented: $showVoicePanel)
+        #else
         .sheet(isPresented: $showVoicePanel) {
             VoicePanelSheet()
                 // medium first, large a drag away: on the open Duo in landscape half height hid the
@@ -382,6 +389,7 @@ private struct GameLobbyScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        #endif
         .onDisappear {
             VoiceChatManager.shared.clearCompany(from: .lobby)
             // Only shut down voice if we're not transitioning to game

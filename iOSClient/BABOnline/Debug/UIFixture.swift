@@ -35,16 +35,25 @@ enum UIFixture {
     static let name: String? = UserDefaults.standard.string(forKey: "uiFixture")
     static var isActive: Bool { name != nil }
 
+    /// The table inspector's remembered choices (GameContainerView's @AppStorage).
+    static let tableInspectorKeys = ["macInspectorClosed", "macInspectorOpenedWithoutRoom"]
+
     /// The Mac: a fixture launch starts with every chat inspector open (the main room's and the
     /// lobbies', `MacChatInspectorPlace.defaultsKeys`), so a test or a person in the VM that closed
     /// one never hides a chat field from every later launch. Run before any view reads its
-    /// `@AppStorage` (AppGraph), and the table inspector's Chat | Log back on Chat. Only the app's own domain is cleared: a launch argument such as
-    /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`. Outside
+    /// `@AppStorage` (AppGraph). Only the app's own domain is cleared: a launch argument such as
+    /// `-macLobbyInspectorClosed YES` still wins. Never the table's `macInspectorClosed`, unless
+    /// `-uiTableInspectorOpen YES` asks (`tableInspectorKeys`). Outside
     /// fixture mode (`active` false: a developer's own DEBUG run) nothing is touched. iOS: nothing.
     static func resetMacInspectors(_ defaults: UserDefaults = .standard, active: Bool = isActive) {
         #if os(macOS)
         guard active else { return }
         for key in MacChatInspectorPlace.defaultsKeys { defaults.removeObject(forKey: key) }
+        // `-uiTableInspectorOpen YES`: the table's own choice cleared too, so a wide window starts
+        // with its inspector shown by itself (MacGameInspectorUITests); never otherwise
+        if defaults.bool(forKey: "uiTableInspectorOpen") {
+            for key in tableInspectorKeys { defaults.removeObject(forKey: key) }
+        }
         #endif
     }
 
@@ -534,6 +543,9 @@ enum UIFixture {
             // this build has no switch (2026-11-18); a send would show here
             message = "setSpectatorsCanTalk"
         #if os(macOS)
+        case SocketEvents.Client.leaveLobby:
+            // the Mac's Game > Leave Lobby (Cmd-Delete; LobbyControlsTests)
+            message = "leaveLobby"
         case SocketEvents.Client.signIn, SocketEvents.Client.signUp:
             // the Mac's Return and default buttons (AuthKeys+macOS): which request went, and
             // for whom (never the password)
@@ -990,7 +1002,9 @@ final class TableDebugProbe: ObservableObject {
     @Published var tableState = "-"
     #if os(macOS)
     /// The Mac table's keys (MacKeyboardPlayUITests): "responder=<table|nowhere|elsewhere> focus=<card
-    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>",
+    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>
+    /// key=<table|panel|other|-> panelFirst=<the voice popover's first responder's class|->
+    /// tableFirst=<the table window's first responder view: class@table|panel|none|other, or ->",
     /// read every 0.2 s while a table is up (a key press re-renders nothing, so `update(scene:)` alone
     /// would not see it; `updateKeys`, Debug/TableKeysProbe+macOS.swift).
     @Published var tableKeys = "-"

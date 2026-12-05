@@ -165,6 +165,18 @@ final class MacPlayerProfileFormTests: XCTestCase {
             XCTAssertTrue(try source(path).contains("MacProfileInspectorRules.announceOpening("), path)
         }
         XCTAssertEqual(MacProfileInspectorRules.openingAnnouncement("kim"), "kim's profile")
+        // the item's words are the toolbar toggle's: Show Profile / Hide Profile, never the chat's
+        func title(_ open: Bool) -> String {
+            CommandsEnablement.of(.init(app: nil, canSendMainRoomActions: true, lobby: nil, table: nil,
+                                        inspector: InspectorCommand(isOpen: open, titles: MacProfileInspectorRules.menuTitles, toggle: {}),
+                                        voiceActive: false, muted: true, editingText: false, zoomCeiling: .automatic)).inspectorTitle
+        }
+        XCTAssertEqual(title(false), "Show Profile")
+        XCTAssertEqual(title(true), "Hide Profile")
+        for path in ["BABOnline/Views/MainRoom/PlayersWindow+macOS.swift", "BABOnline/Views/Stats/StatsWindow+macOS.swift",
+                     "BABOnline/Views/Admin/AdminWindow+macOS.swift"] {
+            XCTAssertTrue(try source(path).contains("titles: MacProfileInspectorRules.menuTitles"), path)
+        }
         // the Players window's toggle is the toolbar's last item, after the search field
         let players = try source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")
         let search = try XCTUnwrap(players.range(of: "DefaultToolbarItem(kind: .search, placement: .primaryAction)"))

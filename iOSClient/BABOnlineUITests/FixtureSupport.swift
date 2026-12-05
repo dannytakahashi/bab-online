@@ -806,11 +806,69 @@ enum Fixture {
     }
 
     /// Touch and hold my mic for the voice panel: on the felt the hold opens it, in the vertical
-    /// bar it opens the mic's menu, whose "Voice panel…" opens it (VoiceBarButton).
+    /// bar it opens the mic's menu, whose "Voice panel…" opens it (VoiceBarButton). macOS: the
+    /// window toolbar's mic is a pull-down (a click on its chevron, no hold) whose item reads
+    /// "Voice Panel…" (a menu item, the Voice menu's name); a lobby header's mic opens the
+    /// panel's popover on the hold itself.
     static func holdForVoicePanel(_ app: XCUIApplication, _ mic: XCUIElement, duration: TimeInterval = 1.0) {
+        #if os(macOS)
+        if mic.elementType == .popUpButton {
+            // The table's toolbar mic (VoiceBarButton: a Menu with a primary action, a split
+            // button of the mic and a chevron): its menu is the chevron's, opened by a click, as
+            // a person opens it. A held press is no way in: the element's centre is the seam of
+            // the two segments, and on the chevron the menu opens at the mouse-down and closes at
+            // the mouse-up with nothing picked (the VM run vpop3's recording, 2026-12-04).
+            mic.menuButtons.firstMatch.click()
+        } else {
+            // the felt's mic (the lobby header's, my seat's row): its hold opens the popover
+            mic.press(forDuration: duration)
+            if hasVoicePanel(app) { return }
+        }
+        // the pull-down's item, in the window: never the menu bar's Voice > Voice Panel… (disabled
+        // without a voice session, so a click on it opens nothing)
+        let item = menuItem(app, "Voice Panel\u{2026}")
+        if item.waitForExistence(timeout: 1.5) { item.click() }
+        #else
         mic.press(forDuration: duration)
         let item = app.buttons["Voice panel\u{2026}"]
         if item.waitForExistence(timeout: 1.5) { item.tap() }
+        #endif
+    }
+
+    // MARK: The voice panel: the iOS sheet, the Mac's popover (audit 2026-12-04, item 3)
+
+    /// The open voice panel. iOS: the sheet's navigation bar "Voice Chat". macOS: the popover
+    /// holding the panel (`voice.panel`, VoicePanelPopoverContent), never a sheet.
+    static func voicePanel(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        return app.popovers.containing(.any, identifier: "voice.panel").firstMatch
+        #else
+        return app.navigationBars["Voice Chat"]
+        #endif
+    }
+
+    /// Whether the voice panel is up, polling up to `within` seconds. iOS: the sheet titled
+    /// "Voice Chat" (`hasSheet`). macOS: its popover.
+    static func hasVoicePanel(_ app: XCUIApplication, within: TimeInterval = 0) -> Bool {
+        #if os(macOS)
+        let panel = voicePanel(app)
+        return within > 0 ? panel.waitForExistence(timeout: within) : panel.exists
+        #else
+        return hasSheet(app, "Voice Chat", within: within)
+        #endif
+    }
+
+    /// Closes the voice panel and says whether it went. iOS: the sheet's Done. macOS: Esc (a
+    /// popover has no Done; Esc or a click outside closes it).
+    @discardableResult
+    static func closeVoicePanel(_ app: XCUIApplication) -> Bool {
+        let panel = voicePanel(app)
+        #if os(macOS)
+        app.typeKey(.escape, modifierFlags: [])
+        #else
+        panel.buttons["Done"].tap()
+        #endif
+        return panel.waitForNonExistence(timeout: 5)
     }
 
     static func probe(_ app: XCUIApplication, _ id: String) -> String {
