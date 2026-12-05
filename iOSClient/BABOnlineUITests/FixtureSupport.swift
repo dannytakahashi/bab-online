@@ -11,7 +11,7 @@ enum Fixture {
                                  "tournament-deadline": "screen.tournamentLobby", "tournament-results": "screen.tournamentLobby",
                                  "game-lobby-bots": "screen.gameLobby",
                                  "game-lobby-family": "screen.gameLobby", "game-lobby-family-full": "screen.gameLobby",
-                                 "main-room-family": "screen.mainRoom",
+                                 "main-room-family": "screen.mainRoom", "main-room-empty": "screen.mainRoom",
                                  "tournament-lobby": "screen.tournamentLobby", "tournament-round": "screen.tournamentLobby",
                                  "tournament-between": "screen.tournamentLobby", "sign-in": "screen.signIn",
                                  "tournament-pairings": "screen.tournamentLobby", "tournament-rounds": "screen.tournamentLobby", "tournament-cut": "screen.tournamentLobby",
