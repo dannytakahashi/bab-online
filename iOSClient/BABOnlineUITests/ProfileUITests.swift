@@ -38,21 +38,36 @@ final class ProfileUITests: XCTestCase {
         }
     }
 
-    /// How another player's profile shows on the Mac (PR4b): a popover from the online list's
-    /// rows (`popover` true: no sheet titled `name`, the popover holds the close button), the
-    /// sheet from a chat line (`popover` false: no profile popover). iOS: nothing (always the
-    /// sheet, which the tests check by its title).
-    private func assertProfileFormOnMac(_ app: XCUIApplication, _ name: String, popover: Bool,
+    enum MacForm { case inspector, sheet }
+
+    /// How another player's profile shows on the Mac (2026-12-04): the Players window's
+    /// inspector from the online list's rows (`.inspector`: no sheet titled `name`, no popover, the
+    /// profile on the list's trailing side, a Form row for a stat, no close button), the sheet
+    /// from a chat line (`.sheet`: no profile popover). iOS: nothing (always the sheet, which the
+    /// tests check by its title).
+    private func assertProfileFormOnMac(_ app: XCUIApplication, _ name: String, _ form: MacForm,
                                         file: StaticString = #filePath, line: UInt = #line) {
         guard Fixture.isMac else { return }
         let p = app.popovers.containing(.any, identifier: "profile.name").firstMatch
-        if popover {
-            XCTAssertTrue(p.waitForExistence(timeout: 5), "\(name)'s profile is a popover", file: file, line: line)
+        XCTAssertFalse(p.exists, "\(name)'s profile is no popover", file: file, line: line)
+        switch form {
+        case .inspector:
+            let panel = app.windows["players"].descendants(matching: .any)["playerProfile"].firstMatch
+            XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(name)'s profile is the Players window's inspector", file: file, line: line)
+            XCTAssertTrue(Fixture.hasProfile(app, name, within: 5), "the inspector shows \(name)", file: file, line: line)
             XCTAssertFalse(Fixture.hasSheet(app, name), "not a sheet titled \(name)", file: file, line: line)
-            XCTAssertTrue(p.descendants(matching: .any)["profile.close"].exists, "the popover's close button", file: file, line: line)
-        } else {
+            let list = app.windows["players"].descendants(matching: .any)["players.list"].firstMatch
+            XCTAssertGreaterThanOrEqual(panel.frame.minX, list.frame.maxX - 1, "on the list's trailing side", file: file, line: line)
+            XCTAssertFalse(panel.descendants(matching: .any)["profile.close"].exists, "no close button in an inspector", file: file, line: line)
+        case .sheet:
             XCTAssertTrue(Fixture.hasSheet(app, name, within: 5), "\(name)'s profile is a sheet", file: file, line: line)
-            XCTAssertFalse(p.exists, "a chat line's profile is no popover", file: file, line: line)
+            // the native Form, not the iOS page: a statistic is a row across the sheet, no tiles
+            let games = element(app, "profile.stat.gamesPlayed")
+            XCTAssertTrue(games.waitForExistence(timeout: 6), "\(name)'s statistics rows", file: file, line: line)
+            let sheet = app.sheets.firstMatch.frame
+            XCTAssertGreaterThan(games.frame.width, sheet.width * 0.6, "a Form row, not a tile: \(games.frame) in \(sheet)",
+                                 file: file, line: line)
+            XCTAssertFalse(element(app, "profile.stats").exists, "no iOS tile grid", file: file, line: line)
         }
     }
 
@@ -358,7 +373,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(Fixture.hasProfile(app, "kim"))
         // chat lines keep the sheet on the Mac (PR4b moved the online list, the leaderboard and
         // the seats to popovers)
-        assertProfileFormOnMac(app, "kim", popover: false)
+        assertProfileFormOnMac(app, "kim", .sheet)
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "kim's stats")
         let humanGames = stat(app, "gamesPlayed")
         XCTAssertNotEqual(humanGames, "0")
@@ -462,16 +477,15 @@ final class ProfileUITests: XCTestCase {
         XCTAssertEqual(element(app, "profile.name").shownText, "ora")
         // a sheet titled ora; on the Mac that sheet, or a popover (PR4b)
         XCTAssertTrue(Fixture.hasProfile(app, "ora", within: 5), "ora's profile")
-        assertProfileFormOnMac(app, "ora", popover: true)
-        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
+        assertProfileFormOnMac(app, "ora", .inspector)
+        XCTAssertTrue(Fixture.profileStats(app).waitForExistence(timeout: 5))
         app.terminate()
     }
 
     /// The online list's profile: Report (the reason prompt, then the server's thanks), Block
     /// (Cancel, then Block) and Unblock, with the profile still up after every alert. Today a
-    /// sheet over the Players sheet; on the Mac a popover from the row (PR4b), where this is the
-    /// only test of alerts shown from a popover's content (`Fixture.alert` takes a sheet or a
-    /// dialog labelled "alert").
+    /// sheet over the Players sheet; on the Mac the Players window's inspector (2026-12-04), whose
+    /// alerts are sheets on that window (`Fixture.alert` takes a sheet or a dialog labelled "alert").
     func testOnlineListProfileReportAndBlock() {
         let app = Fixture.launch("main-room", env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
@@ -485,12 +499,12 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "kim's profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "kim")
         XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's profile")
-        assertProfileFormOnMac(app, "kim", popover: true)
+        assertProfileFormOnMac(app, "kim", .inspector)
         func stillUp(_ step: String) {
             XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 2), "the profile stays up after \(step)")
             XCTAssertTrue(element(app, "profile.name").exists, "the profile stays up after \(step)")
-            // the Mac: the same popover, its alert gone (an alert from it is a sheet on it)
-            assertProfileFormOnMac(app, "kim", popover: true)
+            // the Mac: the same inspector, its alert gone (an alert from it is a sheet on the window)
+            assertProfileFormOnMac(app, "kim", .inspector)
             XCTAssertTrue(Fixture.alerts(app).firstMatch.waitForNonExistence(timeout: 3), "no alert left after \(step)")
         }
 
@@ -535,7 +549,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("unblockUser:kim"))
         stillUp("Unblock")
 
-        element(app, "profile.close").tap()
+        Fixture.closeProfile(app)
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
         XCTAssertTrue(Fixture.hasPlayers(app), "the Players sheet stays")
         app.terminate()
@@ -557,12 +571,12 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my row opens my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
         XCTAssertTrue(Fixture.hasProfile(app, "ivy", within: 5), "my profile")
-        assertProfileFormOnMac(app, "ivy", popover: true)
+        assertProfileFormOnMac(app, "ivy", .inspector)
         XCTAssertTrue(element(app, "profile.stat.gamesPlayed").waitForExistence(timeout: 6), "my stats load")
         XCTAssertFalse(element(app, "profile.report").exists, "no Report for myself")
         XCTAssertFalse(element(app, "profile.block").exists, "no Block for myself")
         shot("own-player-profile")
-        element(app, "profile.close").tap()
+        Fixture.closeProfile(app)
         XCTAssertFalse(element(app, "profile.name").waitForExistence(timeout: 2))
         Fixture.closePlayers(app)
         XCTAssertFalse(Fixture.hasPlayers(app, within: 2))
@@ -593,7 +607,7 @@ final class ProfileUITests: XCTestCase {
         view.tap()
         XCTAssertTrue(element(app, "profile.name").waitForExistence(timeout: 5), "my profile")
         XCTAssertEqual(element(app, "profile.name").shownText, "ivy")
-        XCTAssertTrue(element(app, "profile.stats").waitForExistence(timeout: 5))
+        XCTAssertTrue(Fixture.profileStats(app).waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "profile.report").exists)
         XCTAssertFalse(element(app, "profile.block").exists)
         app.terminate()

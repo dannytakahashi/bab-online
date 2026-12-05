@@ -65,7 +65,20 @@ final class ProfileState: ObservableObject {
         var displayName: String { username ?? requested }
     }
 
-    @Published private(set) var viewed: Viewed?
+    /// Every open profile, by the view that shows it (each PlayerProfileView's own id): on the Mac
+    /// several stay up at once (the Players, Admin and Stats windows' inspectors beside a seat's
+    /// popover or a chat line's sheet; review of the native profile, 2026-12-04: with one slot a
+    /// second profile left the first spinning on "Loading statistics…" for good), on iOS one.
+    @Published private(set) var viewedBy: [UUID: Viewed] = [:]
+
+    /// The slot of callers that name no viewer (one profile at a time: the unit tests).
+    static let soleViewer = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
+    /// The one open profile of callers that name no viewer.
+    var viewed: Viewed? { viewedBy[Self.soleViewer] }
+
+    /// `viewer`'s open profile.
+    func viewed(by viewer: UUID) -> Viewed? { viewedBy[viewer] }
 
     // MARK: Requests (the emitters; tests and fixture mode replace them)
 
@@ -242,21 +255,21 @@ final class ProfileState: ObservableObject {
 
     // MARK: - Another player
 
-    /// Opens `username`'s profile (its sheet shows `viewed`) and asks for `scope`.
-    func view(_ username: String, scope: StatsScope) {
-        viewed = Viewed(requested: username, token: nextId())
-        requestViewed(scope: scope)
+    /// Opens `username`'s profile in `viewer`'s slot (its view shows it) and asks for `scope`.
+    func view(_ username: String, scope: StatsScope, viewer: UUID = soleViewer) {
+        viewedBy[viewer] = Viewed(requested: username, token: nextId())
+        requestViewed(scope: scope, viewer: viewer)
     }
 
-    /// Asks for the open profile's stats in `scope` unless that request is already waiting.
-    func requestViewed(scope: StatsScope) {
-        guard var v = viewed else { return }
+    /// Asks for `viewer`'s open profile's stats in `scope` unless that request is already waiting.
+    func requestViewed(scope: StatsScope, viewer: UUID = soleViewer) {
+        guard var v = viewedBy[viewer] else { return }
         var load = v.loads[scope] ?? ProfileStatsLoad()
         if load.isLoading { return }
         load.isLoading = true
         load.failure = nil
         v.loads[scope] = load
-        viewed = v
+        viewedBy[viewer] = v
         let id = nextId(), token = v.token
         playerWaiting.append(PlayerRequest(id: id, token: token, username: v.requested, scope: scope))
         sendPlayer(v.requested, scope)
@@ -267,36 +280,46 @@ final class ProfileState: ObservableObject {
         }
     }
 
-    /// `requested`'s sheet closed (a newer sheet's profile stays).
-    func closeViewed(_ requested: String) {
-        if viewed?.requested == requested { viewed = nil }
+    /// `requested`'s view closed (a newer profile in that slot stays; other viewers' are theirs).
+    func closeViewed(_ requested: String, viewer: UUID = soleViewer) {
+        if viewedBy[viewer]?.requested == requested { viewedBy[viewer] = nil }
+    }
+
+    /// The viewer whose open profile carries `token` (a request's), if it is still open.
+    private func viewer(of token: Int) -> UUID? {
+        viewedBy.first(where: { $0.value.token == token })?.key
     }
 
     /// playerProfileResponse. A success names its player and scope: it answers the oldest
-    /// request for that name and scope, else (a merged account's old name) the oldest of that
-    /// scope. A failure names nothing: it answers the oldest request.
+    /// request for that name and scope, else (a merged account's old name) the one request of
+    /// that scope when only one waits; with several waiting it could be any of them (a reply
+    /// lost or overtaken would put one player's numbers under another's name, review of the
+    /// native profile, 2026-12-04), so it is dropped and they time out. A failure names nothing:
+    /// it answers the oldest request.
     func applyPlayer(response dict: [String: Any]) {
         if let profile = PlayerProfile.from(response: dict) {
             guard let scope = StatsScope.echo(of: dict) ?? .some(.human) else { return }
-            let token: Int
-            if let i = playerWaiting.firstIndex(where: { $0.scope == scope && $0.username == profile.username })
-                ?? playerWaiting.firstIndex(where: { $0.scope == scope }) {
-                token = playerWaiting.remove(at: i).token
-            } else if let v = viewed, v.requested == profile.username || v.username == profile.username {
-                // no request waits (it timed out, or an earlier request's late failure took its
-                // place in the queue), but the answer names the open sheet's player: shown
-                token = v.token
+            let tokens: [Int]
+            let ofScope = playerWaiting.indices.filter { playerWaiting[$0].scope == scope }
+            if let i = ofScope.first(where: { playerWaiting[$0].username == profile.username })
+                ?? (ofScope.count == 1 ? ofScope.first : nil) {
+                tokens = [playerWaiting.remove(at: i).token]
             } else {
-                return
+                // no request waits (it timed out, or an earlier request's late failure took its
+                // place in the queue), but the answer names an open profile's player: shown there
+                tokens = viewedBy.values.filter { $0.requested == profile.username || $0.username == profile.username }
+                    .map(\.token)
             }
-            guard var v = viewed, v.token == token else { return }
-            v.username = profile.username
-            v.pictureKey = profile.pictureKey
-            v.loads[scope, default: ProfileStatsLoad()].stats = profile.stats
-            v.badges = profile.badges
-            v.tournaments = profile.tournaments
-            viewed = v
-            finishViewed(token, scope, failure: nil)
+            for token in tokens {
+                guard let key = viewer(of: token), var v = viewedBy[key] else { continue }
+                v.username = profile.username
+                v.pictureKey = profile.pictureKey
+                v.loads[scope, default: ProfileStatsLoad()].stats = profile.stats
+                v.badges = profile.badges
+                v.tournaments = profile.tournaments
+                viewedBy[key] = v
+                finishViewed(token, scope, failure: nil)
+            }
         } else if !playerWaiting.isEmpty {
             let request = playerWaiting.removeFirst()
             finishViewed(request.token, request.scope, failure: StatsFailure(message: Self.message(dict, "Failed to load profile")))
@@ -327,10 +350,10 @@ final class ProfileState: ObservableObject {
     }
 
     private func finishViewed(_ token: Int, _ scope: StatsScope, failure: StatsFailure?) {
-        guard var v = viewed, v.token == token else { return }
+        guard let key = viewer(of: token), var v = viewedBy[key] else { return }
         v.loads[scope, default: ProfileStatsLoad()].isLoading = false
         v.loads[scope, default: ProfileStatsLoad()].failure = failure
-        viewed = v
+        viewedBy[key] = v
     }
 
     private static func message(_ dict: [String: Any], _ fallback: String) -> String {

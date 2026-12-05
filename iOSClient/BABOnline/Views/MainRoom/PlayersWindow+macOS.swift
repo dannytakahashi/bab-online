@@ -10,7 +10,9 @@ import SwiftUI
 /// standard toolbar search field (`.searchable`) over a system List (inset, the system's row
 /// backgrounds and selection highlight, no felt): with nothing typed, who is online under "Online
 /// now · N"; else the search results. A click selects a row; a double click, Return or the context
-/// menu's View Profile opens that player's profile in a popover beside the row (the PR4b popover).
+/// menu's View Profile opens the window's profile inspector on the trailing side (the native Form,
+/// MacProfileInspector, 2026-12-04), which then follows the selection; the toolbar's toggle shows
+/// and hides it.
 /// Empty, no-result, offline and waiting states are ContentUnavailableViews. Every behaviour rule is
 /// PlayerSearchState's, as on iOS: the debounce, stale replies, the cards requests and their
 /// retries, the quiet lines (never an alert). It closes when the main room goes (the online list
@@ -24,8 +26,8 @@ struct PlayersWindowView: View {
 
     /// The selected row (its username).
     @State private var selection: String?
-    /// The profile shown in a popover beside its row.
-    @State private var profile: ProfileTarget?
+    /// Whether the profile inspector is open (it shows the selected row's player).
+    @State private var showsProfile = false
 
     private var text: Binding<String> {
         Binding(get: { search.text }, set: { search.setText($0) })
@@ -44,22 +46,35 @@ struct PlayersWindowView: View {
                 .searchable(text: text, placement: .toolbar, prompt: PlayersSheet.prompt)
                 .autocorrectionDisabled()
                 .onSubmit(of: .search) { search.submit() }
+                .inspector(isPresented: $showsProfile) {
+                    MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)
+                }
+                .toolbar {
+                    // directly before the system search field, which macOS keeps as the toolbar's
+                    // last item (Finder, Mail, Notes): `DefaultToolbarItem(kind: .search)` ahead
+                    // of the toggle did not move it (the VM, 2026-12-04: the toggle at 1003 pt,
+                    // the field from 1046 pt)
+                    ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
+                }
         }
         .accessibilityIdentifier("players.window")
+        // View > Show Profile / Hide Profile (Option-Command-I) while this window is key
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile, titles: MacProfileInspectorRules.menuTitles,
+                                                 toggle: { showsProfile.toggle() }))
         // the online list's pictures: every listed card on open, a joiner's after the pause
         .onAppear {
             selection = nil
-            profile = nil
+            showsProfile = false
             if !MacAuxWindowRules.playersStaysOpen(screen: appState.screen) { return close() }
             search.sheetOpened(online: mainRoomState.onlineUsers)
         }
         .onChange(of: mainRoomState.onlineUsers) { _, online in search.onlineChanged(online) }
-        // the popover's row left the list (that player went offline, or the search moved on):
-        // its anchor is gone, so the profile is too, or it would pop up again unasked when the
-        // name came back
+        // the selected row left the list (that player went offline, or the search moved on): the
+        // selection goes, so the inspector says No Selection and never brings the player back
+        // unasked when the name returns
         .onChange(of: content) { _, now in
-            let kept = PlayersWindowRules.keptProfile(profile, in: now)
-            if kept != profile { profile = kept }
+            let kept = PlayersWindowRules.keptSelection(selection, in: now)
+            if kept != selection { selection = kept }
         }
         // a reconnect while the window is up: the names whose answer never came are asked again
         // (a publisher, not an observed SocketService, so its other changes never redraw the list)
@@ -83,7 +98,7 @@ struct PlayersWindowView: View {
             case .online(let rows):
                 Section {
                     ForEach(rows) { row in
-                        PlayersWindowRow(row: row, profile: $profile).tag(row.username)
+                        PlayersWindowRow(row: row, open: open).tag(row.username)
                     }
                 } header: {
                     Text(PlayersWindowRules.onlineHeader(rows.count))
@@ -92,7 +107,7 @@ struct PlayersWindowView: View {
                 }
             case .results(let rows):
                 ForEach(rows) { row in
-                    PlayersWindowRow(row: row, profile: $profile).tag(row.username)
+                    PlayersWindowRow(row: row, open: open).tag(row.username)
                 }
             default:
                 EmptyView()
@@ -103,15 +118,15 @@ struct PlayersWindowView: View {
         .accessibilityIdentifier("players.list")
         .contextMenu(forSelectionType: String.self) { names in
             if let target = PlayersWindowRules.profileTarget(names) {
-                Button(PlayersWindowRules.viewProfile) { profile = target }
+                Button(PlayersWindowRules.viewProfile) { open(target) }
             }
         } primaryAction: { names in
             // a double click (and Return, below)
-            if let target = PlayersWindowRules.profileTarget(names) { profile = target }
+            if let target = PlayersWindowRules.profileTarget(names) { open(target) }
         }
         .onKeyPress(.return) {
             guard let target = PlayersWindowRules.profileTarget(selection.map { [$0] } ?? []) else { return .ignored }
-            profile = target
+            open(target)
             return .handled
         }
         .overlay { emptyState }
@@ -160,8 +175,16 @@ struct PlayersWindowView: View {
         }
     }
 
+    /// A double click, Return, View Profile or VoiceOver's action: that row selected, the
+    /// inspector open on it.
+    private func open(_ target: ProfileTarget) {
+        selection = target.username
+        MacProfileInspectorRules.announceOpening(target.username, wasOpen: showsProfile)
+        showsProfile = true
+    }
+
     private func close() {
-        profile = nil
+        showsProfile = false
         dismissWindow(id: MacWindowID.players)
     }
 }
@@ -169,18 +192,10 @@ struct PlayersWindowView: View {
 /// One player in the Players window: avatar, name, "You" on mine, and a green dot on a search
 /// result who is online (the online list needs none: every row there is online). The row is one
 /// accessibility element ("kim, online"; VoiceOver's default action opens the profile, as a double
-/// click does), and the profile's popover is anchored to it.
+/// click does).
 private struct PlayersWindowRow: View {
     let row: PlayerSearchState.Row
-    @Binding var profile: ProfileTarget?
-
-    /// This row's share of the window's one profile popover.
-    private var mine: Binding<ProfileTarget?> {
-        Binding(get: { profile?.username == row.username ? profile : nil },
-                set: { new in
-                    if let new { profile = new } else if profile?.username == row.username { profile = nil }
-                })
-    }
+    let open: (ProfileTarget) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -207,10 +222,9 @@ private struct PlayersWindowRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.spokenLabel)
         .accessibilityHint(row.profileHint)
-        .accessibilityAction { profile = ProfileTarget(username: row.username) }
-        .accessibilityAction(named: PlayersWindowRules.viewProfile) { profile = ProfileTarget(username: row.username) }
+        .accessibilityAction { open(ProfileTarget(username: row.username)) }
+        .accessibilityAction(named: PlayersWindowRules.viewProfile) { open(ProfileTarget(username: row.username)) }
         .accessibilityIdentifier(row.inOnlineList ? "online.\(row.username)" : "players.result.\(row.username)")
-        .profilePopover(item: mine, arrowEdge: .trailing)
     }
 }
 
@@ -245,9 +259,12 @@ enum PlayersWindowRules {
     static let avatarSize: CGFloat = 28
     /// The window's default and smallest sizes: room for the title beside the toolbar's search
     /// field while it is focused (it widens then; at 440 pt the VM showed "Pl..." and an overflow
-    /// chevron, 2026-12-04, so the window never gets narrower than the 520 pt seen to fit).
-    static let defaultSize = CGSize(width: 520, height: 600)
-    static let minSize = CGSize(width: 520, height: 360)
+    /// chevron, 2026-12-04, so the window never gets narrower than the 520 pt seen to fit). The
+    /// default leaves that list beside the profile inspector at its ideal width. The smallest
+    /// is 600 pt since the inspector (review, 2026-12-04): it keeps its 320 pt ideal there, and
+    /// at 520 pt the list kept 202 pt (the VM); now about 280 pt, a row's picture and name.
+    static let defaultSize = CGSize(width: 520 + MacProfileLayout.inspectorIdeal, height: 600)
+    static let minSize = CGSize(width: 600, height: 360)
 
     /// The online list's section header (the iOS sheet's words).
     static func onlineHeader(_ count: Int) -> String { "Online now \u{00B7} \(count)" }
@@ -256,15 +273,23 @@ enum PlayersWindowRules {
         query.isEmpty ? "No username matches." : "No username matches \u{201C}\(query)\u{201D}."
     }
 
-    /// The profile popover kept after the list changed: only while its row is still shown.
-    static func keptProfile(_ profile: ProfileTarget?, in content: PlayersWindowContent) -> ProfileTarget? {
-        guard let profile else { return nil }
-        let rows: [PlayerSearchState.Row]
+    /// The rows `content` lists (none in an empty, waiting or unavailable state).
+    static func rows(_ content: PlayersWindowContent) -> [PlayerSearchState.Row] {
         switch content {
-        case .online(let shown), .results(let shown): rows = shown
-        default: rows = []
+        case .online(let shown), .results(let shown): return shown
+        default: return []
         }
-        return rows.contains(where: { $0.username == profile.username }) ? profile : nil
+    }
+
+    /// The selection kept after the list changed: only while its row is still shown.
+    static func keptSelection(_ selection: String?, in content: PlayersWindowContent) -> String? {
+        guard let selection else { return nil }
+        return rows(content).contains(where: { $0.username == selection }) ? selection : nil
+    }
+
+    /// The profile inspector's player: the selected row's, while it is listed.
+    static func inspected(_ selection: String?, in content: PlayersWindowContent) -> MacProfileSubject {
+        keptSelection(selection, in: content).map { .player($0) } ?? .noSelection
     }
 
     /// The empty state's title over PlayerSearchState's quiet line (its description).

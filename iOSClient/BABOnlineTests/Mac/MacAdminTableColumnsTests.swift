@@ -130,7 +130,7 @@ final class MacAdminTableColumnsTests: XCTestCase {
     }
 
     func testTheTablesOpenAtTheirIdealsInTheDefaultWindow() {
-        assertOpens("Players", AdminTableColumns.players, AdminPlayersTable(admin: AdminState()))
+        assertOpens("Players", AdminTableColumns.players, AdminPlayersTable(admin: AdminState(), showsProfile: .constant(false)))
         assertOpens("Reports", AdminTableColumns.reports, AdminReportsTable(admin: AdminState()))
         assertOpens("Admins", AdminTableColumns.admins, AdminAdminsTable(admin: AdminState()))
         assertOpens("Audit", AdminTableColumns.audit, AdminAuditTable(admin: AdminState()))

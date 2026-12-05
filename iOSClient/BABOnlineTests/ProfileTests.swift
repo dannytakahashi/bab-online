@@ -267,6 +267,48 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(s.viewed?.requested, "jon")
     }
 
+    /// Several profiles up at once, each in its own viewer's slot (the Mac's inspectors in three
+    /// windows beside a seat's popover; review 2026-12-04: with one slot, opening a second profile
+    /// or closing it left the first on "Loading statistics…" for good).
+    func testEachViewerKeepsItsOwnProfile() {
+        let (s, sent) = state()
+        let players = UUID(), stats = UUID(), seat = UUID()
+        s.view("kim", scope: .human, viewer: players)
+        s.applyPlayer(response: reply("kim", games: 42))
+        s.view("ora", scope: .human, viewer: stats)
+        XCTAssertEqual(s.viewed(by: players)?.loads[.human]?.stats?.gamesPlayed, 42, "a second profile leaves kim's")
+        XCTAssertEqual(s.viewed(by: stats)?.loads[.human]?.isLoading, true)
+        s.applyPlayer(response: reply("ora", games: 9))
+        XCTAssertEqual(s.viewed(by: stats)?.loads[.human]?.stats?.gamesPlayed, 9)
+        XCTAssertEqual(s.viewed(by: players)?.username, "kim", "ora's answer is ora's")
+
+        // the same player in a popover, then the popover closes: the inspector keeps kim
+        s.view("kim", scope: .human, viewer: seat)
+        s.applyPlayer(response: reply("kim", games: 43))
+        XCTAssertEqual(s.viewed(by: seat)?.loads[.human]?.stats?.gamesPlayed, 43)
+        s.closeViewed("kim", viewer: seat)
+        XCTAssertNil(s.viewed(by: seat))
+        XCTAssertEqual(s.viewed(by: players)?.requested, "kim", "closing kim's popover keeps kim's inspector")
+        XCTAssertNotNil(s.viewed(by: players)?.loads[.human]?.stats)
+
+        // a scope asked by one viewer is that viewer's request
+        s.requestViewed(scope: .bots, viewer: players)
+        s.requestViewed(scope: .bots, viewer: stats)
+        XCTAssertEqual(sent().filter { $0.hasSuffix(":bots") }, ["player:kim:bots", "player:ora:bots"])
+        s.applyPlayer(response: reply("ora", games: 1, scope: "bots"))
+        XCTAssertEqual(s.viewed(by: stats)?.loads[.bots]?.stats?.gamesPlayed, 1)
+        XCTAssertEqual(s.viewed(by: players)?.loads[.bots]?.isLoading, true, "kim's bots answer is still to come")
+        s.applyPlayer(response: reply("kim", games: 4, scope: "bots"))
+        XCTAssertEqual(s.viewed(by: players)?.loads[.bots]?.stats?.gamesPlayed, 4)
+
+        // a failure names nobody: the oldest waiting request's viewer gets it
+        s.view("🤖 Mary", scope: .human, viewer: seat)
+        s.applyPlayer(response: ["success": false, "message": "Player not found"])
+        XCTAssertEqual(s.viewed(by: seat)?.loads[.human]?.failure?.message, "Player not found")
+        XCTAssertNil(s.viewed(by: players)?.loads[.human]?.failure)
+        XCTAssertNil(s.viewed, "the single-viewer slot is untouched by named viewers")
+    }
+
     func testAMergedAccountsOldNameShowsTheAccountItJoined() {
         let (s, _) = state()
         s.view("old-kim", scope: .human)
@@ -274,6 +316,27 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(s.viewed?.requested, "old-kim")
         XCTAssertEqual(s.viewed?.displayName, "kim")
         XCTAssertEqual(s.viewed?.loads[.human]?.stats?.gamesPlayed, 42)
+    }
+
+    /// A success naming no waiting request's player (a merged account's old name) falls back to
+    /// the one request of its scope only when one waits: with two, it could be either's, and the
+    /// wrong profile would show another player's name and numbers (review, 2026-12-04).
+    func testAnOldNamesAnswerIsShownOnlyWhenOneRequestOfItsScopeWaits() {
+        let (s, _) = state()
+        let a = UUID(), b = UUID()
+        s.view("old-ora", scope: .bots, viewer: a)
+        s.view("kim", scope: .bots, viewer: b)
+        s.applyPlayer(response: reply("ora", games: 3, scope: "bots"))
+        XCTAssertNil(s.viewed(by: a)?.username, "not guessed among two")
+        XCTAssertNil(s.viewed(by: b)?.username, "never kim's")
+        XCTAssertEqual(s.viewed(by: b)?.loads[.bots]?.isLoading, true)
+        s.applyPlayer(response: reply("kim", games: 4, scope: "bots"))
+        XCTAssertEqual(s.viewed(by: b)?.username, "kim")
+        // one request left in that scope: the old name's answer is its
+        s.applyPlayer(response: reply("ora", games: 3, scope: "bots"))
+        XCTAssertEqual(s.viewed(by: a)?.displayName, "ora")
+        XCTAssertEqual(s.viewed(by: a)?.loads[.bots]?.stats?.gamesPlayed, 3)
+        XCTAssertEqual(s.viewed(by: b)?.loads[.bots]?.stats?.gamesPlayed, 4, "kim's stays kim's")
     }
 
     func testPlayerNotFound() {

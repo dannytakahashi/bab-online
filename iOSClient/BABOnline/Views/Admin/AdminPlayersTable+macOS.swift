@@ -6,12 +6,15 @@ import SwiftUI
 /// (`AdminPlayerComparator` onto `AdminState.playerSort`, so `shownPlayers` keeps every rule),
 /// the system's alternating rows and selection. A row's actions are its context menu (the iOS
 /// More menu's words and order, `AdminPlayerMenu`), and a double click does the one harmless
-/// thing (a live account's profile; a merged or renamed name's account). Every confirmation,
+/// thing (a live account's profile, in the window's inspector on the trailing side, which then
+/// follows the selection: MacProfileInspector, 2026-12-04; a merged or renamed name's account).
+/// Every confirmation,
 /// sheet and guard is the iOS view's. The filter is the window toolbar's search field and the
 /// count the window's subtitle (AdminWindow+macOS); the cap note is a bar under the table.
 struct AdminPlayersTable: View {
     @ObservedObject var admin: AdminState
-    @Environment(\.viewPlayerProfile) private var viewProfile
+    /// The profile inspector (the window toolbar's toggle shares it).
+    @Binding var showsProfile: Bool
 
     @State private var selection: AdminPlayer.ID?
     @State private var confirm: AdminPendingConfirm?
@@ -83,7 +86,11 @@ struct AdminPlayersTable: View {
                 perform(action, p)
             }
         }
+        .accessibilityIdentifier("admin.players.list")
         .overlay { emptyState }
+        .inspector(isPresented: $showsProfile) {
+            MacProfileInspector(subject: AdminPlayerMenu.inspected(player(selection.map { [$0] } ?? [])), entry: .adminPlayers)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let roster = admin.roster, let cap = AdminCopy.capNote(roster) {
                 VStack(spacing: 0) {
@@ -214,7 +221,10 @@ struct AdminPlayersTable: View {
         // a reset link on its way: nothing else may take the place of its sheet
         guard AdminPlayerMenu.enabled(makingLink: admin.makingLink) else { return }
         switch action {
-        case .viewProfile: viewProfile?(p.username)
+        case .viewProfile:
+            selection = p.id
+            MacProfileInspectorRules.announceOpening(p.username, wasOpen: showsProfile)
+            showsProfile = true
         case .show(let kept): admin.showPlayer(kept)
         case .deleteName, .deleteAccount:
             if let spec = admin.deletePrompt(p) { typed = TypedPrompt(player: p, spec: spec) }

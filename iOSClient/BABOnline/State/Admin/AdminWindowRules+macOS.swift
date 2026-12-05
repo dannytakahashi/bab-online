@@ -114,6 +114,15 @@ enum AdminPlayerMenu {
     /// More menu is off meanwhile).
     static func enabled(makingLink: Bool) -> Bool { !makingLink }
 
+    /// The profile inspector's subject for the selected row: a live account's profile; a merged,
+    /// renamed or held name has none of its own; nothing selected, "No Selection".
+    static func inspected(_ p: AdminPlayer?) -> MacProfileSubject {
+        guard let p else { return .noSelection }
+        return p.isTombstone ? .noProfile(tombstoneNoProfile) : .player(p.username)
+    }
+
+    static let tombstoneNoProfile = "A merged, renamed or held name has no profile of its own."
+
     /// A double click (or Return) on a row: the one obvious, harmless action. A live account opens
     /// its profile; a merged or renamed name shows the account it points at; a held name, none.
     static func primary(for p: AdminPlayer) -> AdminPlayerAction? {

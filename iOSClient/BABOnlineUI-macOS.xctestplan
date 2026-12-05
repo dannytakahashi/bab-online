@@ -50,6 +50,7 @@
         "MacGameLobbyUITests",
         "MacKeyboardPlayUITests",
         "MacLobbyScreenshotTests",
+        "MacProfileInspectorUITests",
         "MacScorecardPopoverUITests",
         "MacTrickReviewUITests",
         "MacVoicePopoverUITests",

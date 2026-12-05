@@ -18,6 +18,8 @@ struct StatsWindowView: View {
     @EnvironmentObject var leaderboardState: LeaderboardState
     @EnvironmentObject var recordsState: RecordsState
     @Environment(\.dismissWindow) private var dismissWindow
+    /// The leaderboard's profile inspector (its toggle is this toolbar's).
+    @State private var showsProfile = false
 
     /// The scope both pages show (each state keeps its own copy for its requests), as the sheet's.
     private var scope: Binding<StatsScope> {
@@ -39,7 +41,7 @@ struct StatsWindowView: View {
     var body: some View {
         Group {
             switch tab {
-            case .leaderboard: LeaderboardTable()
+            case .leaderboard: LeaderboardTable(showsProfile: $showsProfile)
             case .records: RecordsTable()
             }
         }
@@ -84,9 +86,17 @@ struct StatsWindowView: View {
                 .accessibilityIdentifier("stats.refresh")
                 .help(isLoading ? "Waiting for the server" : "Refresh \(tab.title.lowercased())")
             }
+            // the leaderboard's profile inspector, last (the standard place for an inspector's toggle)
+            if tab == .leaderboard {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+                ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
+            }
         }
-        // the Leaderboard's View Profile opens its own popover; this hosts anything else that asks
+        // the Leaderboard's View Profile opens its inspector; this hosts anything else that asks
         .playerProfileHost()
+        // View > Show Profile / Hide Profile (Option-Command-I) while this window is key, on the leaderboard
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile && tab == .leaderboard, enabled: tab == .leaderboard,
+                                                 titles: MacProfileInspectorRules.menuTitles, toggle: { showsProfile.toggle() }))
         .onAppear { if !MacAuxWindowRules.statsStaysOpen(screen: appState.screen) { dismissWindow(id: MacWindowID.stats) } }
         .onChange(of: appState.screen) { _, screen in
             if !MacAuxWindowRules.statsStaysOpen(screen: screen) { dismissWindow(id: MacWindowID.stats) }

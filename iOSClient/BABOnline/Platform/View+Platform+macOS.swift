@@ -103,11 +103,12 @@ enum MacSheet {
     static let minSize = CGSize(width: 520, height: 560)
 }
 
-/// Another player's profile in a popover (Mac PR4b: the Players sheet's rows, the leaderboard's
-/// avatars, a seat at the table; `PlayerProfileView(inPopover:)`). A popover takes its content's
-/// ideal size and a ScrollView has none worth having (the collapsed sheets `MacSheet` fixed), so
-/// the profile is this size and scrolls inside it: the stats' three columns fit 400 pt (a
-/// phone's 375 pt sheet holds them), and it fits the smallest window (960 x 640) beside its arrow.
+/// Another player's profile in a popover (since 2026-12-04 the native Form: a seat at the table,
+/// the watching pill and a lobby card's View Players; `PlayerProfileView(presentation: .popover)`,
+/// `MacProfileEntry`; the Players, Admin and Stats windows show it as their inspector instead).
+/// A popover takes its content's ideal size and a Form has none worth having, so the profile is
+/// this size and scrolls inside it: a statistic's label and number on one row, and it fits the
+/// smallest window (960 x 640) beside its arrow.
 enum MacProfilePopover {
     static let size = CGSize(width: 400, height: 540)
 }
