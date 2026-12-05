@@ -100,6 +100,48 @@ final class MacEmptyRoomUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The room arriving through the screen change (owner 2026-12-05: "the suits ... seem to
+    /// zoom into the center from the top left"): `-uiRoomAfter` shows the sign-in, then the room
+    /// as a plain assignment under ContentView's 0.3 s screen animation, as a sign-in, a restore
+    /// or leaving a game does. From the first frame XCUITest reads, the suits and title are
+    /// where they end: never smaller, never nearer the window's top-left corner.
+    func testTheSuitsAppearInPlaceThroughTheScreenChange() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiFixture", "main-room-empty", "-uiRoomAfter", "3",
+                               "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", "1180x820"]
+        app.launch()
+        let title = element(app, "mainRoom.emptyTitle")
+        XCTAssertTrue(element(app, "screen.signIn").waitForExistence(timeout: 15), "the sign-in first")
+        XCTAssertFalse(title.exists, "the room came before the test could watch it")
+        var samples: [(t: TimeInterval, frame: CGRect)] = []
+        let t0 = Date()
+        var firstSeen: Date?
+        while Date().timeIntervalSince(t0) < 12 {
+            if title.exists {
+                let f = title.frame
+                if firstSeen == nil { firstSeen = Date() }
+                samples.append((Date().timeIntervalSince(t0), f))
+                if let s = firstSeen, Date().timeIntervalSince(s) > 1.5 { break }
+            }
+        }
+        XCTAssertNotNil(firstSeen, "the room never came")
+        guard let last = samples.last?.frame else { return }
+        let text = samples.map { String(format: "%.2fs %.0f,%.0f %.0fx%.0f", $0.t, $0.frame.minX, $0.frame.minY, $0.frame.width, $0.frame.height) }
+            .joined(separator: "; ")
+        let a = XCTAttachment(string: text)
+        a.name = "suits-frames"
+        a.lifetime = .keepAlways
+        add(a)
+        print("[empty-room] suits through the screen change: \(text)")
+        for s in samples where !s.frame.isEmpty {
+            XCTAssertEqual(s.frame.minX, last.minX, accuracy: 1, "at \(s.t) s the suits were at \(s.frame), they end at \(last)")
+            XCTAssertEqual(s.frame.minY, last.minY, accuracy: 1, "at \(s.t) s the suits were at \(s.frame), they end at \(last)")
+            XCTAssertEqual(s.frame.width, last.width, accuracy: 1, "at \(s.t) s the suits were \(s.frame.size), they end \(last.size)")
+        }
+        assertCentred(app, "after the screen change")
+        app.terminate()
+    }
+
     /// The chat closed (`macMainRoomInspectorClosed`, the View > Hide Chat state): centred
     /// across the whole window.
     func testTheEmptyRoomIsCentredAcrossTheWindowWithTheChatClosed() {
