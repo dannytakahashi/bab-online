@@ -305,8 +305,8 @@ enum UIFixture {
             seedSeatBadges(store, snap)
             seedWatchers(store, snap)  // -uiWatchers (UIFixture+Watchers.swift)
             seedSpeakingSpectators()  // -uiSpeakingSpectators (UIFixture+Watchers.swift)
-            // `-uiLobbyName "<title>"` on a table too: the Mac window's title (the toolbar's
-            // leading items beside the score, MacScoreCentreUITests)
+            // `-uiLobbyName "<title>"` on a table too: the Mac window's title only (the table's
+            // toolbar shows no title, MacWindowSubtitle.showsTitle; MacScoreCentreUITests)
             if let title = ProcessInfo.processInfo.environment["UI_FIXTURE_LOBBY_NAME"]
                 ?? UserDefaults.standard.string(forKey: "uiLobbyName") { lobby.lobbyName = title }
             appState.screen = .game
