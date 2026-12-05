@@ -7,7 +7,8 @@ import XCTest
 /// suits and caption 60 pt from the top. Its title and line are one VoiceOver element
 /// (`mainRoom.emptyTitle`, "No Games, Create a game or tournament to get started."); its
 /// "New Game…" opens the toolbar's New Game choices and waits for the session as the toolbar's
-/// does. At the default window (1180 x 820) and the smallest (960 x 640). Screenshots kept.
+/// does. At the default window (1180 x 820) and the smallest (960 x 640), with the chat open
+/// and closed. Screenshots kept.
 final class MacEmptyRoomUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require()
@@ -35,14 +36,16 @@ final class MacEmptyRoomUITests: XCTestCase {
         add(shot)
     }
 
-    /// The empty view fills the list's area (under the toolbar, most of the window's height) and
-    /// its image, title and New Game sit in that area's middle, across and down.
+    /// The empty view's content (the suits and the title, `mainRoom.emptyTitle`, down to New
+    /// Game) sits in the middle of the list's area: under the window's toolbar, and across from
+    /// the window's leading edge to the chat inspector (its field's leading edge, a margin
+    /// inside it) or, with the chat closed, the window's trailing edge. (The empty view's own
+    /// accessibility frame is its content's, not the area's, so the area is the window's.)
     @discardableResult
-    private func assertCentred(_ app: XCUIApplication, _ tag: String) -> (title: XCUIElement, newGame: XCUIElement) {
-        let area = element(app, "mainRoom.empty")
+    private func assertCentred(_ app: XCUIApplication, _ tag: String, chatOpen: Bool = true) -> (title: XCUIElement, newGame: XCUIElement) {
         let title = element(app, "mainRoom.emptyTitle")
         let newGame = element(app, "mainRoom.emptyNewGame")
-        XCTAssertTrue(area.waitForExistence(timeout: 5), "\(tag): the empty view")
+        XCTAssertTrue(element(app, "mainRoom.empty").waitForExistence(timeout: 5), "\(tag): the empty view")
         XCTAssertTrue(title.exists, "\(tag): its title")
         XCTAssertTrue(newGame.exists, "\(tag): its New Game")
         XCTAssertEqual(title.label, "No Games, Create a game or tournament to get started.",
@@ -52,19 +55,24 @@ final class MacEmptyRoomUITests: XCTestCase {
 
         let window = Fixture.mainWindow(app).frame
         let toolbar = Fixture.mainWindow(app).toolbars.firstMatch
-        let a = area.frame, t = title.frame, n = newGame.frame
-        print("[empty-room] \(tag): window \(window) toolbar \(toolbar.exists ? toolbar.frame : .zero) area \(a) title \(t) newGame \(n)")
-        if toolbar.exists { XCTAssertGreaterThanOrEqual(a.minY, toolbar.frame.maxY - 2, "\(tag): under the toolbar") }
-        XCTAssertGreaterThan(a.height, window.height * 0.7, "\(tag): the view fills the list's height (\(a) in \(window))")
-        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(a), "\(tag): inside the window")
-        // the content (title down to New Game; the suits sit just above the title) in the middle
+        XCTAssertTrue(toolbar.exists, "\(tag): the window's toolbar")
+        let chat = app.textFields["mainRoomChatField"]
+        XCTAssertEqual(chat.exists, chatOpen, "\(tag): the chat inspector \(chatOpen ? "open" : "closed")")
+        let top = toolbar.frame.maxY, bottom = window.maxY
+        let leading = window.minX, trailing = chatOpen ? chat.frame.minX : window.maxX
+        let t = title.frame, n = newGame.frame
         let content = t.union(n)
-        XCTAssertEqual(content.midY, a.midY, accuracy: a.height * 0.12,
-                       "\(tag): centred down the list's area, not stuck at the top (\(content) in \(a))")
-        XCTAssertGreaterThan(t.minY - a.minY, a.height * 0.25, "\(tag): well clear of the top")
-        XCTAssertEqual(t.midX, a.midX, accuracy: 4, "\(tag): the title centred across")
-        XCTAssertEqual(n.midX, a.midX, accuracy: 4, "\(tag): New Game centred across")
-        XCTAssertGreaterThan(t.height, 26, "\(tag): a title, not a caption (\(t))")
+        print("[empty-room] \(tag): window \(window) toolbar \(toolbar.frame) chat \(chatOpen ? chat.frame : .zero) title \(t) newGame \(n)")
+        XCTAssertGreaterThan(t.height, 80, "\(tag): the suits and a title, not a caption row (\(t))")
+        XCTAssertGreaterThan(t.minY, top, "\(tag): under the toolbar")
+        XCTAssertLessThan(content.maxX, trailing, "\(tag): clear of the chat")
+        XCTAssertEqual(content.midY, (top + bottom) / 2, accuracy: 12,
+                       "\(tag): centred down the list's area, not stuck at the top (\(content), \(top)...\(bottom))")
+        // the chat field sits a margin inside the inspector: the list's middle is a little left
+        // of the halfway point to the field
+        XCTAssertEqual(t.midX, (leading + trailing) / 2, accuracy: chatOpen ? 16 : 4,
+                       "\(tag): the title centred across the list (\(t.midX), \(leading)...\(trailing))")
+        XCTAssertEqual(n.midX, t.midX, accuracy: 2, "\(tag): New Game under the title")
         return (title, newGame)
     }
 
@@ -89,6 +97,15 @@ final class MacEmptyRoomUITests: XCTestCase {
         XCTAssertEqual(window.width, 960, accuracy: 2, "the smallest window (MacWindow.minSize)")
         assertCentred(app, "960x640")
         shoot(app, "mac-empty-room-960x640")
+        app.terminate()
+    }
+
+    /// The chat closed (`macMainRoomInspectorClosed`, the View > Hide Chat state): centred
+    /// across the whole window.
+    func testTheEmptyRoomIsCentredAcrossTheWindowWithTheChatClosed() {
+        let app = launch(size: "1180x820", extra: ["-macMainRoomInspectorClosed", "YES"])
+        assertCentred(app, "chat closed", chatOpen: false)
+        shoot(app, "mac-empty-room-chat-closed")
         app.terminate()
     }
 
