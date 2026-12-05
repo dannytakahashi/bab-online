@@ -12,9 +12,9 @@ import SwiftUI
 //
 // - a window that lists players (the Players window, the Admin window's Players, the Stats
 //   window's leaderboard): the window's inspector on the trailing side (`MacProfileInspector`,
-//   SwiftUI's `.inspector`, which slides in from the right), opened by a double click, Return or
-//   View Profile, following the list's selection while open, shown and hidden by the toolbar's
-//   `MacProfileInspectorToggle`;
+//   SwiftUI's `.inspector`, which slides in from the right), opened by selecting a player's row
+//   (a click, since 2026-12-05; the arrow keys too) or the row's View Profile, following the
+//   list's selection while open, shown and hidden by the toolbar's `MacProfileInspectorToggle`;
 // - a place with no list (a seat at the table, the watching pill, a lobby card's players): a
 //   popover at a compact size with its close button;
 // - a chat line's View Profile: a sheet.
@@ -99,10 +99,10 @@ enum MacProfileInspectorRules {
     /// The toolbar toggle's words for the inspector's state.
     static func toggleTitle(isPresented: Bool) -> String { isPresented ? hideProfile : showProfile }
     static func toggleHelp(isPresented: Bool) -> String {
-        isPresented ? "Hide the profile" : "Show the selected player's profile"
+        isPresented ? "Hide the profile" : "Show the profile"
     }
 
-    /// VoiceOver's word when a double click, Return or View Profile opens the inspector (the
+    /// VoiceOver's word when selecting a row or View Profile opens the inspector (the
     /// keyboard focus stays on the list, so arrowing still moves the selection): "kim's profile".
     static func openingAnnouncement(_ name: String) -> String { "\(name)'s profile" }
 
@@ -114,11 +114,40 @@ enum MacProfileInspectorRules {
         AccessibilityNotification.Announcement(openingAnnouncement(name)).post()
     }
 
+    /// A single click opens the inspector (owner 2026-12-05, playtesting: "where we have to double
+    /// click to open the side view (online players, leaderboard) I think single click is more
+    /// appropriate"). When the selection moves to a row whose profile is `subject`: the player whose
+    /// profile a closed inspector opens on, or nil when the inspector is already open (it only
+    /// follows the selection) or the row has no profile of its own (the leaderboard's population
+    /// row, a merged, renamed or held name in the Admin window, no row). Any selection of a
+    /// player's row opens it, the arrow keys' too: the inspector is the selection's, so Hide clears
+    /// the selection (`selection`) and the next row chosen, by click or key, shows again. View
+    /// Profile (the row's menu, VoiceOver's action) opens it as before; a double click or Return
+    /// lands on a row already open.
+    static func opensOnSelect(_ subject: MacProfileSubject, isOpen: Bool) -> String? {
+        guard !isOpen, case .player(let name) = subject else { return nil }
+        return name
+    }
+
+    /// The selection, and the one kept aside, when the inspector is shown or hidden. Closing it
+    /// sets the selection aside, so a click on any row, the one that was selected included, opens
+    /// it again (`opensOnSelect`: a click on the row already selected changes nothing). Opening it
+    /// with nothing selected (the toolbar's toggle, View > Show Profile) brings the set-aside row
+    /// back, so Hide then Show shows the same player as before.
+    static func selection<ID>(_ selection: ID?, aside: ID?, isOpen: Bool) -> (selection: ID?, aside: ID?) {
+        isOpen ? (selection ?? aside, nil) : (nil, selection ?? aside)
+    }
+
     /// Whether the inspector moves to `subject` at once (nothing shown yet: it just opened) or
     /// after `followDelay` (the selection changed under an open inspector); nil: nothing to do.
+    /// From "No Selection" a player shows at once: nothing on screen to keep while the selection
+    /// settles, and Show after Hide restores the set-aside row just after the inspector appears
+    /// with nothing selected (review 2026-12-05: it waited `followDelay` on "No Selection").
     static func follow(shown: MacProfileSubject?, subject: MacProfileSubject) -> Duration? {
         guard let shown else { return .zero }
-        return shown == subject ? nil : followDelay
+        if shown == subject { return nil }
+        if shown == .noSelection, case .player = subject { return .zero }
+        return followDelay
     }
 }
 

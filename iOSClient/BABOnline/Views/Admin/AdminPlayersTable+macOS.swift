@@ -5,9 +5,11 @@ import SwiftUI
 /// native Table with the web's columns, each header sorting as the iOS Sort menu does
 /// (`AdminPlayerComparator` onto `AdminState.playerSort`, so `shownPlayers` keeps every rule),
 /// the system's alternating rows and selection. A row's actions are its context menu (the iOS
-/// More menu's words and order, `AdminPlayerMenu`), and a double click does the one harmless
-/// thing (a live account's profile, in the window's inspector on the trailing side, which then
-/// follows the selection: MacProfileInspector, 2026-12-04; a merged or renamed name's account).
+/// More menu's words and order, `AdminPlayerMenu`). A click on a live account's row opens its
+/// profile in the window's inspector on the trailing side, which then follows the selection
+/// (MacProfileInspector, 2026-12-04; a click since 2026-12-05, owner: "single click is more
+/// appropriate"), and a double click does the one harmless thing (that profile; a merged or
+/// renamed name's account).
 /// Every confirmation,
 /// sheet and guard is the iOS view's. The filter is the window toolbar's search field and the
 /// count the window's subtitle (AdminWindow+macOS); the cap note is a bar under the table.
@@ -17,6 +19,8 @@ struct AdminPlayersTable: View {
     @Binding var showsProfile: Bool
 
     @State private var selection: AdminPlayer.ID?
+    /// The selection while the inspector is hidden (`MacProfileInspectorRules.selection`).
+    @State private var selectionAside: AdminPlayer.ID?
     @State private var confirm: AdminPendingConfirm?
     @State private var typed: TypedPrompt?
     @State private var renaming: AdminPlayer?
@@ -90,6 +94,21 @@ struct AdminPlayersTable: View {
         .overlay { emptyState }
         .inspector(isPresented: $showsProfile) {
             MacProfileInspector(subject: AdminPlayerMenu.inspected(player(selection.map { [$0] } ?? [])), entry: .adminPlayers)
+        }
+        // a click on a live account's row opens its profile (MacProfileInspectorRules.opensOnSelect;
+        // a merged, renamed or held name has none); closing it sets the selection aside
+        .onChange(of: selection) { _, now in
+            let subject = AdminPlayerMenu.inspected(player(now.map { [$0] } ?? []))
+            guard let name = MacProfileInspectorRules.opensOnSelect(subject, isOpen: showsProfile) else { return }
+            MacProfileInspectorRules.announceOpening(name, wasOpen: false)
+            showsProfile = true
+        }
+        .onChange(of: showsProfile) { _, open in
+            let next = MacProfileInspectorRules.selection(selection, aside: selectionAside, isOpen: open)
+            selectionAside = next.aside
+            // a set-aside row the filter now hides is not brought back (it would be an invisible
+            // selection, and clearing the filter would jump the open inspector to it)
+            selection = next.selection.flatMap { id in admin.shownPlayers.contains { $0.id == id } ? id : nil }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let roster = admin.roster, let cap = AdminCopy.capNote(roster) {

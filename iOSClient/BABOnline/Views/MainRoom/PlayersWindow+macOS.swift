@@ -9,10 +9,10 @@ import SwiftUI
 /// a sheet would block the main room (its lobbies, its chat) until it was dismissed. It holds the
 /// standard toolbar search field (`.searchable`) over a system List (inset, the system's row
 /// backgrounds and selection highlight, no felt): with nothing typed, who is online under "Online
-/// now · N"; else the search results. A click selects a row; a double click, Return or the context
-/// menu's View Profile opens the window's profile inspector on the trailing side (the native Form,
-/// MacProfileInspector, 2026-12-04), which then follows the selection; the toolbar's toggle shows
-/// and hides it.
+/// now · N"; else the search results. A click on a row (owner 2026-12-05; a double click before), a
+/// double click, Return or the context menu's View Profile opens the window's profile inspector on
+/// the trailing side (the native Form, MacProfileInspector, 2026-12-04), which then follows the
+/// selection; the toolbar's toggle shows and hides it (`MacProfileInspectorRules.selection`).
 /// Empty, no-result, offline and waiting states are ContentUnavailableViews. Every behaviour rule is
 /// PlayerSearchState's, as on iOS: the debounce, stale replies, the cards requests and their
 /// retries, the quiet lines (never an alert). It closes when the main room goes (the online list
@@ -28,6 +28,8 @@ struct PlayersWindowView: View {
     @State private var selection: String?
     /// Whether the profile inspector is open (it shows the selected row's player).
     @State private var showsProfile = false
+    /// The selection while the inspector is hidden (`MacProfileInspectorRules.selection`).
+    @State private var selectionAside: String?
 
     private var text: Binding<String> {
         Binding(get: { search.text }, set: { search.setText($0) })
@@ -64,6 +66,7 @@ struct PlayersWindowView: View {
         // the online list's pictures: every listed card on open, a joiner's after the pause
         .onAppear {
             selection = nil
+            selectionAside = nil
             showsProfile = false
             if !MacAuxWindowRules.playersStaysOpen(screen: appState.screen) { return close() }
             search.sheetOpened(online: mainRoomState.onlineUsers)
@@ -75,6 +78,19 @@ struct PlayersWindowView: View {
         .onChange(of: content) { _, now in
             let kept = PlayersWindowRules.keptSelection(selection, in: now)
             if kept != selection { selection = kept }
+        }
+        // a click on a row opens the profile (MacProfileInspectorRules.opensOnSelect); closing it
+        // sets the selection aside, so the next click opens it again, and Show Profile brings it back
+        .onChange(of: selection) { _, now in
+            let subject = PlayersWindowRules.inspected(now, in: content)
+            guard let name = MacProfileInspectorRules.opensOnSelect(subject, isOpen: showsProfile) else { return }
+            MacProfileInspectorRules.announceOpening(name, wasOpen: false)
+            showsProfile = true
+        }
+        .onChange(of: showsProfile) { _, open in
+            let next = MacProfileInspectorRules.selection(selection, aside: selectionAside, isOpen: open)
+            selectionAside = next.aside
+            selection = PlayersWindowRules.keptSelection(next.selection, in: content)
         }
         // a reconnect while the window is up: the names whose answer never came are asked again
         // (a publisher, not an observed SocketService, so its other changes never redraw the list)
