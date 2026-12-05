@@ -297,34 +297,8 @@ private struct MainRoomScreen: View {
         }
     }
 
-    /// New Game's choices (owner 2026-11-26: a native menu on the control, replacing the
-    /// confirmation dialog; then "we could fold tournament into the spade menu"): each one's name
-    /// with its one line as the item's subtitle (a Button whose label is two Texts: title +
-    /// subtitle, iOS 17+; `NewGameChoice`). "Back Alley Bridge" sends createLobby {} as before,
-    /// "Get Your Bid" createLobby {mode: 'gyb'}, "Tournament" createTournament (what the trophy
-    /// sent until then).
-    @ViewBuilder
-    private var newGameChoices: some View {
-        ForEach(NewGameChoice.allCases) { choice in
-            Button { start(choice) } label: {
-                Text(choice.title)
-                Text(choice.blurb)
-            }
-            .accessibilityIdentifier(choice.identifier)
-            .menuItemWordsOnMac("\(choice.title), \(choice.blurb)")
-        }
-    }
-
-    /// The choice was made: only while the main room may still send (the session gate).
-    private func start(_ choice: NewGameChoice) {
-        guard socketService.canSendMainRoomActions else { return }
-        if let mode = choice.lobbyMode {
-            LobbyEmitter.createLobby(mode: mode)
-        } else {
-            TournamentRejoin.startFromMainRoom(tournamentState)
-            TournamentEmitter.createTournament()
-        }
-    }
+    /// New Game's choices (`NewGameChoices`, shared with the Mac's empty main room's New Game).
+    private var newGameChoices: some View { NewGameChoices(tournamentState: tournamentState) }
 
     /// How much of the header's action row shows words.
     enum HeaderWords { case words, newGameWord, icons }
@@ -474,6 +448,42 @@ private struct HeaderLabelStyle: LabelStyle {
         }
     }
 
+}
+
+/// New Game's choices (owner 2026-11-26: a native menu on the control, replacing the
+/// confirmation dialog; then "we could fold tournament into the spade menu"): each one's name
+/// with its one line as the item's subtitle (a Button whose label is two Texts: title +
+/// subtitle, iOS 17+; `NewGameChoice`). "Back Alley Bridge" sends createLobby {} as before,
+/// "Get Your Bid" createLobby {mode: 'gyb'}, "Tournament" createTournament (what the trophy
+/// sent until then). The content of every New Game menu: the header's, the Duo bar's, the Mac
+/// toolbar's and the Mac's empty main room's (`LobbyListView`).
+struct NewGameChoices: View {
+    /// Passed in, not read from the environment: a menu's content in a toolbar item is no place
+    /// to count on an environment object.
+    let tournamentState: TournamentState
+    @ObservedObject private var socketService = SocketService.shared
+
+    var body: some View {
+        ForEach(NewGameChoice.allCases) { choice in
+            Button { start(choice) } label: {
+                Text(choice.title)
+                Text(choice.blurb)
+            }
+            .accessibilityIdentifier(choice.identifier)
+            .menuItemWordsOnMac("\(choice.title), \(choice.blurb)")
+        }
+    }
+
+    /// The choice was made: only while the main room may still send (the session gate).
+    private func start(_ choice: NewGameChoice) {
+        guard socketService.canSendMainRoomActions else { return }
+        if let mode = choice.lobbyMode {
+            LobbyEmitter.createLobby(mode: mode)
+        } else {
+            TournamentRejoin.startFromMainRoom(tournamentState)
+            TournamentEmitter.createTournament()
+        }
+    }
 }
 
 private extension View {

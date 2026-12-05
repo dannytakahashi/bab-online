@@ -409,6 +409,74 @@ final class MacLobbyListTests: XCTestCase {
         }
     }
 
+    /// The Mac's empty main room (owner 2026-12-04: "increase the size of the suits and message
+    /// here a lot"): `LobbyListView` with no lobby, game or tournament is a ContentUnavailableView
+    /// centred in the list's area (880 x 760: the 1180 x 820 window less the chat and the
+    /// toolbar), the suits at ContentUnavailableView's image size, not iOS's .title row 60 pt from
+    /// the top; the first lobby replaces it with the list. Its picture goes to
+    /// `BAB_EMPTY_ROOM_SHEET` (else the temporary folder) for a look.
+    func testTheEmptyRoomIsACentredContentUnavailableViewUntilALobbyArrives() throws {
+        let mainRoom = MainRoomState()
+        let auth = AuthState()
+        auth.username = "ivy"
+        let size = CGSize(width: 880, height: 760)
+        window = TestWindow(size: size)
+        let host = window.host(LobbyListView()
+            .environmentObject(mainRoom)
+            .environmentObject(auth)
+            .environmentObject(TournamentState())
+            .background(Theme.background)
+            .preferredColorScheme(.dark))
+        window.show()
+        window.layout()
+        spin(0.4)
+        let image = window.snapshot()
+        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        let env = ProcessInfo.processInfo.environment["BAB_EMPTY_ROOM_SHEET"]
+        let url = URL(fileURLWithPath: env ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("mac-empty-room.png"))
+        try png.write(to: url)
+        print("empty room picture: \(url.path)")
+        XCTAssertTrue(tables(host).isEmpty, "no list while the room is empty")
+
+        // the heart (Theme.suitOnDark(.hearts), 0xff7b72): its box, in points
+        let heart = try XCTUnwrap(Self.box(in: image, scale: window.scale) { r, g, b in r > 0.85 && g < 0.62 && b < 0.6 && r - g > 0.3 },
+                                  "the red heart is drawn")
+        print("empty room heart: \(heart)")
+        XCTAssertGreaterThanOrEqual(heart.height, 46, "the suits big (56 pt boxes), not iOS's .title row (\(heart))")
+        XCTAssertTrue((size.width * 0.35...size.width * 0.5).contains(heart.midX),
+                      "the suits centred across the list, the heart second of four (\(heart))")
+        XCTAssertGreaterThan(heart.minY, size.height * 0.25, "not stuck at the top (\(heart))")
+        XCTAssertLessThan(heart.maxY, size.height * 0.6, "the image above the middle, its words and New Game under it")
+
+        // the first lobby: the list, the empty view gone
+        mainRoom.lobbies = [Lobby(id: "l1", name: "Friday night",
+                                  players: [LobbyPlayer(id: "sid-kim", username: "kim", pic: nil, isReady: false, isBot: false)],
+                                  playerCount: 1)]
+        spin(0.4)
+        XCTAssertEqual(contentRows(try table(host)).count, 1, "a lobby arrived: the list")
+        XCTAssertNil(Self.box(in: window.snapshot(), scale: window.scale) { r, g, b in r > 0.85 && g < 0.62 && b < 0.6 && r - g > 0.3 },
+                     "the suits gone with the empty view")
+    }
+
+    /// The box (in points) of the pixels of `image` that `match` takes (RGB, 0...1), nil for none.
+    private static func box(in image: CGImage, scale: CGFloat, match: (Double, Double, Double) -> Bool) -> CGRect? {
+        let w = image.width, h = image.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        for y in 0..<h { for x in 0..<w {
+            let i = (y * w + x) * 4
+            guard match(Double(data[i]) / 255, Double(data[i + 1]) / 255, Double(data[i + 2]) / 255) else { continue }
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+        } }
+        guard maxX >= 0 else { return nil }
+        // the context's rows run top down here (the buffer's first row is the image's top)
+        return CGRect(x: CGFloat(minX) / scale, y: CGFloat(minY) / scale,
+                      width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
+    }
+
     // MARK: - The click count (the button's one-send-per-run rule)
 
     /// "fixture.sentClick" (the UI test's probe): a key or no event reads "count=- lag=-"; a
