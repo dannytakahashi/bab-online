@@ -651,12 +651,20 @@ final class LobbyParityUITests: XCTestCase {
         // (XCUITest's drag can land one 5% step short of the end on the iPad's long slider;
         // the exact ends of the range are LobbyParityTests')
         func percent() -> Int { Int((kim.probeValue ?? "").dropLast()) ?? -1 }
+        // the Mac's voice panel popover (PR 561) draws a short `.small` slider, where the adjust
+        // lands two steps from an end (10%, the VM, 2026-12-04); reaching 0% itself is the
+        // drag-past-the-end test below and LobbyParityTests'
+        #if os(macOS)
+        let slack = 10
+        #else
+        let slack = 5
+        #endif
         reachSlider(app, kim)
         XCTAssertTrue(kim.isHittable, "kim's slider can be reached")
         kim.adjust(toNormalizedSliderPosition: 0)
-        XCTAssertTrue((0...5).contains(percent()), "\(percent())%")
+        XCTAssertTrue((0...slack).contains(percent()), "\(percent())%")
         kim.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertTrue((195...200).contains(percent()), "\(percent())%")
+        XCTAssertTrue(((200 - slack)...200).contains(percent()), "\(percent())%")
         XCTAssertEqual(hal.probeValue, "150%", "one player's slider leaves the other's alone")
         // mute is separate and still there
         XCTAssertTrue(app.buttons["Mute kim"].exists)
