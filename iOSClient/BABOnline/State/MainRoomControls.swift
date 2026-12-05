@@ -127,3 +127,21 @@ enum MainRoomControls {
     /// sheet, which needs none (as Stats did).
     static func waitsForSession(_ item: Item) -> Bool { item == .newGame }
 }
+
+#if os(macOS)
+/// The Mac's empty main room (`LobbyListView.macEmptyState`, owner 2026-12-04: the suits and the
+/// words "a lot" bigger): a ContentUnavailableView with the four suits, "No Games", one line and
+/// New Game's choices behind "New Game…" (with the ellipsis, so a UI test's exact "New Game"
+/// still finds the toolbar's alone).
+enum MainRoomEmptyState {
+    static let title = "No Games"
+    static let description = "Create a game or tournament to get started."
+    static let action = "New Game\u{2026}"
+    /// What VoiceOver reads for the title and the line, as one element (the suits hidden).
+    static var spoken: String { "\(title), \(description)" }
+    /// Each suit's box (points): well above ContentUnavailableView's own image size (its symbols
+    /// draw about 32 pt tall), in step with the large title (the owner asked for "a lot" bigger).
+    static let suitSize: CGFloat = 56
+    static let suitSpacing: CGFloat = 18
+}
+#endif
