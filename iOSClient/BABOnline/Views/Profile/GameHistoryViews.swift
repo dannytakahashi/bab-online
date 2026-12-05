@@ -14,8 +14,14 @@ extension GameHistoryRoute {
     func page(open: @escaping (GameHistoryRoute) -> Void) -> some View {
         switch self {
         case .list: GameHistoryListView(open: open)
+        #if os(macOS)
+        // the Mac's own pages: tables, plain text and toolbar buttons (GameHistoryPages+macOS)
+        case .game(let id): GameHistoryGameMacPage(gameId: id) { open(.hand(id, $0)) }
+        case .hand(let id, let index): GameHistoryHandMacPage(gameId: id, index: index)
+        #else
         case .game(let id): GameHistoryGameView(gameId: id) { open(.hand(id, $0)) }
         case .hand(let id, let index): GameHistoryHandView(gameId: id, index: index)
+        #endif
         }
     }
 }
@@ -253,6 +259,9 @@ struct GameHistoryFailure: View {
     }
 }
 
+#if !os(macOS)
+// iOS's game and hand pages (the Mac's: GameHistoryPages+macOS).
+
 // MARK: - A game
 
 /// One game: its result, names and date, then our scorecard seen from my seat, each row opening
@@ -273,20 +282,6 @@ struct GameHistoryGameView: View {
 
     @ViewBuilder
     private var page: some View {
-        #if os(macOS)
-        // the Mac: the scorecard scrolls; loading and a failure fill the window's page
-        if let detail = history.details[gameId] {
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: Theme.Space.s4) { content(detail) }
-                    .padding(.vertical, Theme.Space.s4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else if let line = history.detailFailures[gameId] {
-            GameHistoryFailure(line: line, id: "history.detail") { history.requestDetail(gameId) }
-        } else {
-            GameHistoryLoading()
-        }
-        #else
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: Theme.Space.s4) {
                 if let detail = history.details[gameId] {
@@ -300,7 +295,6 @@ struct GameHistoryGameView: View {
             .padding(.vertical, Theme.Space.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        #endif
     }
 
     @ViewBuilder
@@ -320,28 +314,11 @@ struct GameHistoryGameView: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("history.game.header")
 
-        #if os(macOS)
-        Text("Click a hand to see every trick.")
-            .font(.footnote)
-            .foregroundStyle(HistoryInk.dim)
-            .padding(.horizontal, Theme.Space.s4)
-        #else
         Text("Tap a hand to see every trick.")
             .font(.footnote)
             .foregroundStyle(Theme.textDim)
             .padding(.horizontal, Theme.Space.s4)
-        #endif
 
-        #if os(macOS)
-        // the Mac: the scorecard (content: its grid, bids and the pairs' colours) in the system's
-        // group box, inset as the page's other lines, not a felt strip edge to edge
-        GroupBox {
-            ScorecardTable(model: sheet.model, redeals: sheet.redeals) { r in
-                if let i = sheet.index[r.handNo] { openHand(i) }
-            }
-        }
-        .padding(.horizontal, Theme.Space.s4)
-        #else
         ScorecardTable(model: sheet.model, redeals: sheet.redeals) { r in
             if let i = sheet.index[r.handNo] { openHand(i) }
         }
@@ -349,7 +326,6 @@ struct GameHistoryGameView: View {
         .padding(.vertical, Theme.Space.s2)
         // edge to edge: the closed Duo's page is about 374 pt and the columns need 350 of them
         .background(Theme.surface)
-        #endif
     }
 }
 
@@ -624,15 +600,6 @@ struct GameHistoryHandView: View {
 
     @ViewBuilder
     private func steppers(_ m: GameHistory.HandModel) -> some View {
-        #if os(macOS)
-        // the Mac: standard push buttons in the system's bottom bar (the window is at least
-        // 520 pt wide, so the words always fit), Command-Left / Command-Right as their keys
-        stepperRow(m, words: true)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.bar)
-            .overlay(alignment: .top) { Divider() }
-        #else
         // words where both fit, else the two chevrons alone
         ViewThatFits(in: .horizontal) {
             stepperRow(m, words: true)
@@ -646,7 +613,6 @@ struct GameHistoryHandView: View {
                 .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
                 .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
-        #endif
     }
 
     private func stepperRow(_ m: GameHistory.HandModel, words: Bool) -> some View {
@@ -669,24 +635,6 @@ struct GameHistoryHandView: View {
 
     @ViewBuilder
     private func step(previous: Bool, _ words: Bool, to next: Int, enabled: Bool) -> some View {
-        #if os(macOS)
-        let title = GameHistoryMacCopy.stepTitle(previous: previous)
-        Button {
-            index = next
-            if let m = model { A11y.announce("Hand of \(m.size), \(m.place)") }
-        } label: {
-            HStack(spacing: Theme.Space.s1) {
-                if previous { Image(systemName: "chevron.left") }
-                Text(title).lineLimit(1)
-                if !previous { Image(systemName: "chevron.right") }
-            }
-        }
-        .keyboardShortcut(previous ? .leftArrow : .rightArrow, modifiers: .command)
-        .help(GameHistoryMacCopy.stepHelp(previous: previous))
-        .disabled(!enabled)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier(previous ? "history.previous" : "history.next")
-        #else
         let title = previous ? "Previous hand" : "Next hand"
         Button {
             index = next
@@ -706,7 +654,6 @@ struct GameHistoryHandView: View {
         .disabled(!enabled)
         .accessibilityLabel(title)
         .accessibilityIdentifier(previous ? "history.previous" : "history.next")
-        #endif
     }
 }
 
@@ -778,44 +725,30 @@ private struct LedMark: View {
 }
 
 private extension View {
-    /// The dealt hands' and the tricks' panel. iOS: a felt surface card. macOS: the system's
-    /// group box.
+    /// The dealt hands' and the tricks' panel: a felt surface card.
     @ViewBuilder
     func cardPanel() -> some View {
-        #if os(macOS)
-        GroupBox {
-            frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        #else
         padding(Theme.Space.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-        #endif
     }
 
-    /// A game's and a hand's page ground. iOS: the felt. macOS: the window's own background.
+    /// A game's and a hand's page ground: the felt.
     @ViewBuilder
     func historyPageBackground() -> some View {
-        #if os(macOS)
-        self
-        #else
         background(Theme.background.ignoresSafeArea())
-        #endif
     }
 }
+#endif
 
-/// The pages' chrome inks: iOS the felt's text colours, macOS the system's label and separator
-/// colours. Content keeps its own (the pairs' colours, the cards' suit inks, the faults' red, the
-/// winner's gold).
+/// The pages' chrome inks: iOS the felt's text colours, macOS the system's label colours (the
+/// Mac's game and hand pages are GameHistoryPages+macOS). Content keeps its own (the pairs'
+/// colours, the cards' suit inks, the faults' red, the winner's gold).
 private enum HistoryInk {
     #if os(macOS)
     static let primary = Color.primary
     static let secondary = Color.secondary
     static let dim = Color.secondary
-    static let rule = Color(nsColor: .separatorColor)
-    /// A card chip's ground: a neutral fill (the card's index and suit ink are the content)
-    static let chip = Color.primary.opacity(0.08)
     #else
     static let primary = Theme.textPrimary
     static let secondary = Theme.textSecondary

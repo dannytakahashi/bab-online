@@ -117,8 +117,9 @@ struct MacAuxWindows: Scene {
                        minHeight: MacAuxWindowRules.gameHistoryMinSize.height)
                 .preferredColorScheme(.dark)
         }
-        // a hand's page takes two columns from 640 pt (GameHistoryHandView.wide)
-        .defaultSize(width: 760, height: 720)
+        // the game's table at its columns' ideal widths, and a hand's header, dealt hands and 13
+        // tricks with no scrolling (GameHistoryPages+macOS)
+        .defaultSize(width: 820, height: 800)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
