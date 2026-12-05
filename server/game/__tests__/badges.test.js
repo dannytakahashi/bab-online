@@ -29,9 +29,9 @@ function game({ score = [0, 0], sets = [0, 0], tricks = [10, 10, 10, 10], track 
 }
 
 describe('the catalog', () => {
-    test('25 badges, each id once, each with a name and a sentence', () => {
-        expect(badges.BADGES).toHaveLength(25);
-        expect(new Set(badges.BADGE_IDS).size).toBe(25);
+    test('26 badges, each id once, each with a name and a sentence', () => {
+        expect(badges.BADGES).toHaveLength(26);
+        expect(new Set(badges.BADGE_IDS).size).toBe(26);
         for (const b of badges.BADGES) {
             expect(b.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
             expect(b.name.length).toBeGreaterThan(0);
@@ -59,6 +59,21 @@ describe('the catalog', () => {
             const contents = JSON.parse(fs.readFileSync(path.join(dir, 'Contents.json'), 'utf8'));
             expect(contents.images).toEqual([{ filename: `${id}.svg`, idiom: 'universal' }]);
             expect(contents.properties).toEqual({ 'preserves-vector-representation': true });
+        }
+    });
+
+    test('the Android app has a 192 px WebP for every badge and none left over (assets/badges; scripts/build-badges.py)', () => {
+        const dir = path.join(__dirname, '../../../androidClient/app/src/main/assets/badges');
+        const files = fs.readdirSync(dir).filter((f) => !f.startsWith('.'));
+        expect(files.map((f) => f.replace(/\.webp$/, '')).sort()).toEqual([...badges.BADGE_IDS].sort());
+        for (const f of files) {
+            const b = fs.readFileSync(path.join(dir, f));
+            expect(b.toString('ascii', 0, 4)).toBe('RIFF');
+            expect(b.toString('ascii', 8, 12)).toBe('WEBP');
+            // VP8X: canvas width - 1 and height - 1, 24 bits each
+            expect(b.toString('ascii', 12, 16)).toBe('VP8X');
+            expect(b.readUIntLE(24, 3) + 1).toBe(192);
+            expect(b.readUIntLE(27, 3) + 1).toBe(192);
         }
     });
 
@@ -304,7 +319,7 @@ describe('gameBadges', () => {
         const g = game({ score: [520, -20], sets: [0, 6], track: null });
         expect(of(g, 1)).toEqual(['five-hundred', 'four-hundred', 'hurt-people-mode']);
         expect(of(g, 2)).toEqual(['felted']);
-        expect(badges.lifetimeCounts(g)).toEqual({ overtrumped: {}, helpTaken: {}, helpIgnored: {}, faultless: {} });
+        expect(badges.lifetimeCounts(g)).toEqual({ overtrumped: {}, helpTaken: {}, helpIgnored: {}, faultless: {}, soloGames: {} });
         expect(badges.gameBadges(null)[1]).toEqual(['exact-tie']);
     });
 
@@ -340,7 +355,7 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
     const of = (g, pos) => badges.gameBadges(g)[pos];
 
     test('the catalog: names and sentences, and only Graduate in any bucket', () => {
-        expect(badges.BADGE_IDS.slice(-5, -1)).toEqual(['graduate', 'teachers-pet', 'contrarian', 'faultless']);
+        expect(badges.BADGE_IDS.slice(-6, -2)).toEqual(['graduate', 'teachers-pet', 'contrarian', 'faultless']);
         expect(badges.publicBadge('teachers-pet')).toEqual({ id: 'teachers-pet', name: "Teacher's Pet", description: 'Asked for /help and took the advice 5 times.' });
         expect(badges.publicBadge('contrarian').description).toBe('Asked for /help and did something else 5 times.');
         expect(badges.publicBadge('graduate').description).toBe('Finished a game with the tutorial on.');
@@ -371,7 +386,7 @@ describe('the tutorial, /help and Faultless (owner 2026-11-28)', () => {
         expect(badges.lifetimeCounts(g)).toMatchObject({ helpTaken: { 1: 1, 2: 1, 3: 1 }, helpIgnored: { 3: 1 } });
         // lifetime badges (5 in all): never the game's own
         for (const pos of [1, 2, 3, 4]) for (const id of ['teachers-pet', 'contrarian', 'faultless']) expect(of(g, pos)).not.toContain(id);
-        expect(badges.lifetimeCounts({ ...g, mode: 'gyb' })).toEqual({ overtrumped: {}, helpTaken: {}, helpIgnored: {}, faultless: {} });
+        expect(badges.lifetimeCounts({ ...g, mode: 'gyb' })).toEqual({ overtrumped: {}, helpTaken: {}, helpIgnored: {}, faultless: {}, soloGames: {} });
     });
 
     test('several in one game each count, taken and ignored apart, up to the cap', () => {
@@ -531,8 +546,8 @@ describe('Life Raft (owner 2026-12-04): short of your own bid, the team not set,
     const CARRIED = () => hand(['3', '3', '4', '2'], [6, 3, 2, 2], 13);
     const of = (track, pos) => badges.gameBadges({ score: { team1: 100, team2: 50 }, badgeTrack: track })[pos];
 
-    test('the catalog entry, last in the toast\'s order', () => {
-        expect(badges.BADGE_IDS.at(-1)).toBe('life-raft');
+    test('the catalog entry, after Faultless in the toast\'s order (Table for One follows it)', () => {
+        expect(badges.BADGE_IDS.at(-2)).toBe('life-raft');
         expect(badges.publicBadge('life-raft')).toEqual({ id: 'life-raft', name: 'Life Raft', description: 'Fell short of your bid 3 times in a game, but your partner kept the team afloat.' });
         expect(badges.LIMITS.carriedHands).toBe(3);
         expect(badges.anyBucket('life-raft')).toBe(false);
@@ -607,5 +622,66 @@ describe('Life Raft (owner 2026-12-04): short of your own bid, the team not set,
         bad.byPos[3].hh = true;
         expect(badges.normalizeTrack(bad).byPos[3]).toMatchObject({ hh: 0, cr: 0 });
         expect(badges.gameBadges({ mode: 'gyb', badgeTrack: t })[3]).toEqual([]);
+    });
+});
+
+describe('Table for One (owner 2026-12-05): 100 solo games with three bots', () => {
+    /** A finished game's seats as soloBotSeat reads them: 'h' human, 'l' lazy, 'r' resign bot, 'b' native bot. */
+    const table = (kinds, extra = {}) => {
+        const seats = [...kinds].map((k, i) => ({
+            position: i + 1,
+            controller: { h: 'human', l: 'lazyBot', r: 'resignBot', b: 'bot' }[k],
+            ownerUsername: k === 'b' ? null : `P${i + 1}`
+        }));
+        return { seat: (pos) => seats[pos - 1], ...extra };
+    };
+
+    test('the catalog entry, last, and its lifetime count in any stats bucket', () => {
+        expect(badges.BADGE_IDS[badges.BADGE_IDS.length - 1]).toBe('table-for-one');
+        expect(badges.publicBadge('table-for-one')).toEqual({ id: 'table-for-one', name: 'Table for One', description: 'Played 100 solo games against three bots.' });
+        expect(badges.LIFETIME_COUNTS.find((c) => c.key === 'soloGames')).toEqual({ key: 'soloGames', badge: 'table-for-one', need: 100, anyBucket: true });
+        const keys = (bucket, human) => badges.seatLifetimeCounts(bucket, human).map((c) => c.key);
+        expect(keys('botStats', false)).toEqual(['soloGames']);
+        expect(keys('stats', false)).toEqual(['helpTaken', 'helpIgnored', 'soloGames']);
+        expect(keys('stats', true)).toEqual(['overtrumped', 'helpTaken', 'helpIgnored', 'faultless', 'soloGames']);
+        // Graduate stays the one any-bucket badge of a single game
+        expect(badges.ANY_BUCKET_BADGES).toEqual(['graduate']);
+    });
+
+    test('soloBotSeat: one owner and three native bots, at any seat', () => {
+        expect(badges.soloBotSeat(table('hbbb'))).toBe(1);
+        expect(badges.soloBotSeat(table('bbhb'))).toBe(3);
+        // the player's own seat lazy (AFK, /lazy, idle-replaced) is still their solo game
+        expect(badges.soloBotSeat(table('bblb'))).toBe(3);
+        // a second human, whatever played their seat at the end
+        expect(badges.soloBotSeat(table('hbhb'))).toBeNull();
+        expect(badges.soloBotSeat(table('hbrb'))).toBeNull();
+        expect(badges.soloBotSeat(table('hblb'))).toBeNull();
+        expect(badges.soloBotSeat(table('hhhh'))).toBeNull();
+        // no human at all (the ambient game), Get Your Bid, no seats
+        expect(badges.soloBotSeat(table('bbbb'))).toBeNull();
+        expect(badges.soloBotSeat(table('hbbb', { mode: 'gyb' }))).toBeNull();
+        expect(badges.soloBotSeat({ seat: () => null })).toBeNull();
+        expect(badges.soloBotSeat(null)).toBeNull();
+    });
+
+    test('lifetimeCounts gives the solo player 1, with or without a tracker; nobody in any other game', () => {
+        expect(badges.lifetimeCounts(table('bhbb', { badgeTrack: badges.newTrack() })).soloGames).toEqual({ 2: 1 });
+        expect(badges.lifetimeCounts(table('bhbb', { badgeTrack: null })).soloGames).toEqual({ 2: 1 });
+        expect(badges.lifetimeCounts(table('hbhb', { badgeTrack: badges.newTrack() })).soloGames).toEqual({});
+        expect(badges.lifetimeCounts(table('hhhh', { badgeTrack: badges.newTrack() })).soloGames).toEqual({});
+        // never a badge of the game itself: it is a lifetime count
+        expect(Object.values(badges.gameBadges({ ...game(), ...table('hbbb') })).flat()).not.toContain('table-for-one');
+    });
+
+    test('soloRecordName: the one human of a bot-game record with three bot personas', () => {
+        const rec = (t1, t2, b1, b2, extra = {}) => ({ withBots: true, team1Players: t1, team2Players: t2, team1Bots: b1, team2Bots: b2, ...extra });
+        expect(badges.soloRecordName(rec(['Ann'], [], ['🤖 Mary'], ['🤖 Mike', '🤖 Zach']))).toBe('Ann');
+        expect(badges.soloRecordName(rec([], ['Ben'], ['🤖 Mary', '🤖 Mike'], ['🤖 Zach']))).toBe('Ben');
+        expect(badges.soloRecordName(rec(['Ann'], ['Ben'], ['🤖 Mary'], ['🤖 Mike']))).toBeNull();
+        expect(badges.soloRecordName(rec(['Ann', 'Cat'], [], [], ['🤖 Mike', '🤖 Zach']))).toBeNull();
+        expect(badges.soloRecordName(rec(['Ann'], [], ['🤖 Mary'], ['🤖 Mike', '🤖 Zach'], { withBots: false }))).toBeNull();
+        expect(badges.soloRecordName({ team1Players: ['Ann'], team2Players: [] })).toBeNull();
+        expect(badges.soloRecordName(rec(['[deleted]'], [], ['🤖 Mary'], ['🤖 Mike', '🤖 Zach']))).toBe('[deleted]');
     });
 });

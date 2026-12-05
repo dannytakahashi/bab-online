@@ -174,6 +174,25 @@ def life_raft():
             + f'<path d="M30,71 q4,-2.5 8,0 M52,74 q4,-2.5 8,0 M41,79 q3,-2 6,0" fill="none" stroke="{WATER_L}" stroke-width="2" stroke-linecap="round"/>')
 EMBLEMS['life-raft'] = life_raft()
 
+# Table for One (owner 2026-12-05, 100 solo games with bots): a green card table with two cards
+# on it, the player at the bottom and a bot in each of the other three seats
+FELT, FELT_D = '#1f8a4c', '#0b5a2c'
+def bot_head(x, y):
+    return (f'<path d="M{x},{y-7} V{y-11}" stroke="{GREY_D}" stroke-width="1.8" stroke-linecap="round"/>'
+            f'<circle cx="{x}" cy="{y-12}" r="2" fill="{ORANGE}" stroke="{GREY_D}" stroke-width="1"/>'
+            f'<rect x="{x-7.5}" y="{y-7}" width="15" height="13" rx="3.5" fill="{GREY}" stroke="{GREY_D}" stroke-width="1.8"/>'
+            f'<circle cx="{x-3.2}" cy="{y-1.5}" r="1.9" fill="{BLUE_D}"/><circle cx="{x+3.2}" cy="{y-1.5}" r="1.9" fill="{BLUE_D}"/>'
+            f'<path d="M{x-3},{y+2.8} H{x+3}" stroke="{GREY_D}" stroke-width="1.4" stroke-linecap="round"/>')
+def table_for_one():
+    card = lambda a: (f'<rect x="43.5" y="42" width="9" height="12.5" rx="1.5" fill="{PAPER}" stroke="{GREY_D}" stroke-width="1.1" transform="rotate({a} 48 48)"/>')
+    return (f'<circle cx="48" cy="47" r="14.5" fill="{FELT}" stroke="{FELT_D}" stroke-width="2.2"/>'
+            + card(-14) + card(12)
+            + f'<path d="M47.9,45 l2.1,3 -2.1,3 -2.1,-3 Z" fill="{RED}" transform="rotate(12 48 48)"/>'
+            + bot_head(22.5, 48) + bot_head(48, 25) + bot_head(73.5, 48)
+            + f'<path d="M35.5,83 C35.5,76.5 40.5,74.5 48,74.5 C55.5,74.5 60.5,76.5 60.5,83 Z" fill="{RED}" stroke="{RED_D}" stroke-width="1.8" stroke-linejoin="round"/>'
+            + f'<circle cx="48" cy="68" r="6" fill="{RED}" stroke="{RED_D}" stroke-width="1.8"/>')
+EMBLEMS['table-for-one'] = table_for_one()
+
 def svg(key, attrs=''):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" {attrs}>'
             f'<circle cx="48" cy="48" r="46" fill="{RIM}"/><circle cx="48" cy="48" r="42" fill="{GOLD}"/>'
@@ -205,3 +224,26 @@ for k in EMBLEMS:
     write_json(os.path.join(d, 'Contents.json'), {'images': [{'filename': k + '.svg', 'idiom': 'universal'}], 'info': INFO,
                                                   'properties': {'preserves-vector-representation': True}})
 print(f'wrote {len(EMBLEMS)} badges to {IOS}')
+
+# The Android app's copies (2026-12-05): a 192 px WebP per badge in its assets
+# (androidClient/app/src/main/assets/badges/<id>.webp, BundledAssetImage). Only
+# the missing ones are written, so the files already shipped keep their bytes
+# (needs macOS for scripts/badge-raster.swift and cwebp from Homebrew; pass
+# --android-all to redraw every one). server/game/__tests__/badges.test.js
+# holds the set to the catalog.
+import subprocess, sys, tempfile
+ANDROID = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'androidClient', 'app', 'src', 'main', 'assets', 'badges'))
+RASTER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'badge-raster.swift')
+os.makedirs(ANDROID, exist_ok=True)
+for name in os.listdir(ANDROID):
+    if name.endswith('.webp') and name[:-len('.webp')] not in EMBLEMS:
+        os.remove(os.path.join(ANDROID, name))
+todo = [k for k in EMBLEMS if '--android-all' in sys.argv or not os.path.exists(os.path.join(ANDROID, k + '.webp'))]
+if todo and not (shutil.which('swift') and shutil.which('cwebp')):
+    sys.exit(f'Android art missing for {", ".join(todo)}: needs swift (macOS) and cwebp (brew install webp)')
+with tempfile.TemporaryDirectory() as tmp:
+    for k in todo:
+        png = os.path.join(tmp, k + '.png')
+        subprocess.run(['swift', RASTER, os.path.join(OUT, k + '.svg'), png, '192'], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(['cwebp', '-quiet', '-q', '90', '-alpha_q', '100', png, '-o', os.path.join(ANDROID, k + '.webp')], check=True)
+print(f'wrote {len(todo)} badges to {ANDROID} ({len(EMBLEMS)} there)')

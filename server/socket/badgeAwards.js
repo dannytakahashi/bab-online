@@ -5,7 +5,9 @@
  * Storage: `users.badges` [{id, at, gameId}] (one entry per badge, first
  * time earned) and `users.badgeProgress.<key>` (the lifetime counts of
  * badges.LIFETIME_COUNTS: `overtrumped` behind Child Labor, `helpTaken`
- * Teacher's Pet, `helpIgnored` Contrarian, `faultless` Faultless; $inc'd
+ * Teacher's Pet, `helpIgnored` Contrarian, `faultless` Faultless,
+ * `soloGames` Table for One (owner 2026-12-05: solo bot games, so counted
+ * in the bot bucket, LIFETIME_COUNTS `anyBucket`); $inc'd
  * with the game's stats under the same statsGames guard:
  * profileHandlers.applyPendingStats; never sent to a client).
  *
@@ -16,14 +18,16 @@
  * carries none, except the any-bucket badges, badges.ANY_BUCKET_BADGES:
  * Graduate, owner 2026-11-28, which a seat in any bucket earns; such a
  * seat gets only those and, in a human game (owner 2026-11-29), the two
- * /help counts and their lifetime badges, never another one). awardForRecord, run after the stats of that record are
+ * /help counts and their lifetime badges, and in a solo bot game (owner
+ * 2026-12-05) Table for One at 100 solo games, never another one). awardForRecord, run after the stats of that record are
  * applied and BEFORE its statsPending is cleared (applyPendingStats keeps
  * a player's pending entry while their award has not gone through, so the
  * boot sweep, resumePendingGameStats, finishes it: a badge earned in a game
  * is never lost to a failed write or a crash), gives each named seat:
  *   - the record's badges for that seat,
  *   - Century: users.stats.gamesPlayed >= 100,
- *   - Child Labor: badgeProgress.overtrumped >= 50; Teacher's Pet,
+ *   - Child Labor: badgeProgress.overtrumped >= 50; Table for One:
+ *     badgeProgress.soloGames >= 100; Teacher's Pet,
  *     Contrarian, Faultless: their count >= 5 (owner 2026-11-28; a record
  *     written by the release before lists those ids itself, earned under
  *     its once-is-enough rule, and still awards them),
@@ -185,7 +189,8 @@ async function awardRecord(record, { users, gameRecords, retry = once }) {
         if (!isName(username) || done.has(username)) continue;
         // A seat outside the human bucket earns only the any-bucket badges
         // of its record (Graduate) and the lifetime badges this game counted
-        // for it (the two /help ones, in a human game)
+        // for it (the two /help ones, in a human game; Table for One, in a
+        // solo bot game)
         const human = humanSeat(sd, posKey);
         const fromRecord = isPlainObject(sd.badges) && Array.isArray(sd.badges[posKey]) ? sd.badges[posKey] : [];
         const counted = human ? [] : seatLifetimeCounts(sd.bucket, false).filter(({ key }) => sd[key]?.[posKey] > 0);
