@@ -17,9 +17,12 @@ extension UIFixture {
 
     static let selfSpeaking: String? = isActive ? UserDefaults.standard.string(forKey: "uiSelfSpeaking") : nil
 
+    /// `voice` is nil for the app's own manager: a default argument of `.shared` would be read
+    /// outside the main actor (a Swift 6 error), so it is read here, inside it.
     @MainActor
-    static func runSelfSpeaking(_ voice: VoiceChatManager = .shared) async {
+    static func runSelfSpeaking(_ voice: VoiceChatManager? = nil) async {
         guard let mode = selfSpeaking else { return }
+        let voice = voice ?? .shared
         voice.isSelfMuted = false
         voice.isSelfSpeaking = true
         guard mode == "pulse" else { return }

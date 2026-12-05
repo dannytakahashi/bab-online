@@ -14,7 +14,7 @@ final class DrawPhaseViewTests: XCTestCase {
     enum Stage: String, CaseIterable { case start, mid, all, teams }
 
     /// The third and fourth drawers' names: the stock ones, or two that shrink in a phone's slot.
-    static let stockNames = ("eve", "Bartholomew_Longname")
+    nonisolated static let stockNames = ("eve", "Bartholomew_Longname")
     static let longNames = ("JoAnn Jameson", "Christopher Johnson1")
 
     /// A store in the draw from the draw-in-progress fixture, the viewer fay (she drew
