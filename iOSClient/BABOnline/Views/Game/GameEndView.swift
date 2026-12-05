@@ -116,6 +116,11 @@ struct GameEndView: View {
                               action: returnAction)
                     .padding(.horizontal, Theme.Space.s10)
             } else {
+                #if os(macOS)
+                // the window's default button (Return), in the system's look (GameEnd+macOS.swift)
+                GameEndPrimaryButton(title: "Return to Lobby", action: returnAction)
+                    .padding(.horizontal, Theme.Space.s10)
+                #else
                 Button(action: returnAction) {
                     Text("Return to Lobby")
                         .font(.body.bold())
@@ -127,6 +132,7 @@ struct GameEndView: View {
                 }
                 .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
                 .padding(.horizontal, Theme.Space.s10)
+                #endif
             }
         }
         .padding(.vertical, Theme.Space.s8)
@@ -196,10 +202,17 @@ struct GameEndView: View {
     }
 
     private func returnAction() {
+        Self.leaveResults(gameState: gameState, appState: appState, lobbyState: lobbyLink.state)
+    }
+
+    /// Return to Lobby / Return to Tournament: the results' way out (the card's button; on the
+    /// Mac also the toolbar's Exit and Game > Leave Game… under the results, GameEndPlacement.exitReturns).
+    @MainActor
+    static func leaveResults(gameState: GameState, appState: AppState, lobbyState: LobbyState?) {
         let savedTournamentId = gameState.tournamentId
         // play again (1.2.2 (12)): this game's end moved me back into its lobby, kept behind
         // these results until now (LobbyReturn); the server has me there already
-        if savedTournamentId == nil, let lobbyState = lobbyLink.state,
+        if savedTournamentId == nil, let lobbyState,
            LobbyReturn.enterOnReturn(lobbyState: lobbyState, appState: appState, gameState: gameState) {
             return
         }
@@ -248,6 +261,10 @@ struct CutScoreStrip: View {
                     .accessibilityAddTraits(.updatesFrequently)
                     .accessibilityIdentifier("gameEnd.cutStrip")
                 }
+                #if os(macOS)
+                // the window's default button (Return), in the system's look (GameEnd+macOS.swift)
+                GameEndPrimaryButton(title: strip?.button ?? "Return to Tournament", action: action)
+                #else
                 Button(action: action) {
                     Text(strip?.button ?? "Return to Tournament")
                         .font(.body.bold())
@@ -258,6 +275,7 @@ struct CutScoreStrip: View {
                         .cornerRadius(Theme.Radius.md)
                 }
                 .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
+                #endif
             }
         }
     }

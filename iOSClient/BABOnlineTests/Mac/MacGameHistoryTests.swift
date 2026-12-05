@@ -111,6 +111,139 @@ final class MacGameHistoryTests: XCTestCase {
         }
     }
 
+    // MARK: The game and hand pages (GameHistoryPages+macOS)
+
+    /// The recorded game the UI fixture answers with (fx-1: hand 3 redealt once, a bot for kim in hand 5).
+    private func recorded() throws -> GameHistory.Detail {
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: UIFixture.gameDetailFixture("fx-1"))))
+        return try XCTUnwrap(GameHistory.Detail.from(reply))
+    }
+
+    func testTheGamesTableHasARowPerHandAndOnePerRedeal() throws {
+        let sheet = GameHistory.sheet(try recorded())
+        let lines = GameHistoryMacPages.sheetLines(sheet)
+        XCTAssertEqual(lines.count, 14, "13 hands and the deal thrown away before hand 3")
+        XCTAssertEqual(Set(lines.map(\.id)).count, lines.count, "unique row ids")
+        XCTAssertEqual(lines.compactMap(\.hand).map(\.handNo), Array(1...13))
+        let redeal = try XCTUnwrap(lines.first { $0.redeal != nil })
+        XCTAssertEqual(redeal.handNo, 3)
+        XCTAssertNil(redeal.index, "a redeal opens nothing")
+        XCTAssertEqual(lines[lines.firstIndex(of: redeal)! + 1].hand?.handNo, 3, "the redeal sits right above its hand")
+        XCTAssertEqual(redeal.redeal?.bids, ["0", "0", "0", "0"])
+        XCTAssertEqual(GameHistoryMacPages.sheetProbe(lines), "table hands=13 redeals=3:0,0,0,0")
+        XCTAssertEqual(GameHistoryMacPages.redealt, "Redealt")
+        // each hand's row opens its page; a redeal, nothing or two rows open nothing
+        for l in lines where l.hand != nil {
+            XCTAssertEqual(GameHistoryMacPages.opening([l.id], lines), sheet.index[l.handNo])
+        }
+        XCTAssertEqual(GameHistoryMacPages.opening(["hand.3"], lines), 2)
+        XCTAssertNil(GameHistoryMacPages.opening([redeal.id], lines))
+        XCTAssertNil(GameHistoryMacPages.opening([], lines))
+        XCTAssertNil(GameHistoryMacPages.opening(["hand.1", "hand.2"], lines))
+        XCTAssertNil(GameHistoryMacPages.opening(["nope"], lines))
+    }
+
+    func testTheGamesSummaryAndCellsAreWordsAndNames() throws {
+        let d = try recorded()
+        let row = GameHistory.listRow(d.game)
+        XCTAssertEqual(GameHistoryMacPages.score(row), "167 \u{2013} 232")
+        let lines = GameHistoryMacPages.summaryLines(row)
+        XCTAssertEqual(lines.map(\.label), ["Date", "With", "Against"])
+        XCTAssertEqual(lines.dropFirst().map(\.value), ["hal", "kim & jon"])
+        let teamWords = #"(?i)your team|my team|opponents?\b|team [12]\b|\bT[12]\b"#
+        let model = GameHistory.sheet(d).model
+        for words in lines.map(\.label) + model.players.map(\.name) + model.scoreColumns.map(\.label) + GameHistoryMacPages.dealtColumns {
+            XCTAssertNil(words.range(of: teamWords, options: .regularExpression), words)
+        }
+        XCTAssertEqual(model.scoreColumns.map(\.label), ["ivy & hal", "kim & jon"], "the pairs' columns are their names")
+        // the score: the total, and the hand's points after the first hand
+        let first = GameHistoryMacPages.scoreParts(Scorecard.ScoreCell(total: 21, delta: 21, showDelta: false, colour: 1))
+        XCTAssertEqual(first.total, "21")
+        XCTAssertNil(first.delta)
+        let later = GameHistoryMacPages.scoreParts(Scorecard.ScoreCell(total: -40, delta: -50, showDelta: true, colour: 1))
+        XCTAssertEqual(later.total, "\u{2212}40")
+        XCTAssertEqual(later.delta, "\u{2212}50")
+        // red only at fault or a set bore
+        let plain = Scorecard.cell(bid: "2", took: 3, pos: 1, faults: [], set: nil, forbidden: nil)
+        let fault = Scorecard.cell(bid: "2", took: 1, pos: 1, faults: [1], set: nil, forbidden: nil)
+        let bore = Scorecard.cell(bid: "B", took: 4, pos: 1, faults: [], set: [false, false], forbidden: nil)
+        let boreSet = Scorecard.cell(bid: "B", took: 0, pos: 1, faults: [1], set: [true, false], forbidden: nil)
+        XCTAssertEqual([plain, fault, bore, boreSet].map(GameHistoryMacPages.atFault), [false, true, false, true])
+        XCTAssertEqual(GameHistoryMacPages.cellHelp(plain), "Bid 2, took 3")
+        XCTAssertEqual(GameHistoryMacPages.cellHelp(fault), "Bid 2, took 1, at fault")
+        XCTAssertTrue(GameHistoryMacPages.cellHelp(boreSet).hasSuffix(", set"), GameHistoryMacPages.cellHelp(boreSet))
+    }
+
+    func testCardsAreTextRedOnlyForHeartsAndDiamonds() {
+        func face(_ rank: Rank, _ suit: Suit) -> GameHistory.Face { GameHistory.face(Card(suit: suit, rank: rank)) }
+        XCTAssertEqual(face(.queen, .diamonds).text, "Q\u{2666}")
+        XCTAssertEqual(face(.ten, .clubs).text, "10\u{2663}")
+        XCTAssertEqual(face(.hi, .joker).text, "HI\u{2605}")
+        XCTAssertTrue(GameHistoryMacPages.isRed(face(.queen, .diamonds)))
+        XCTAssertTrue(GameHistoryMacPages.isRed(face(.two, .hearts)))
+        XCTAssertFalse(GameHistoryMacPages.isRed(face(.ace, .spades)))
+        XCTAssertFalse(GameHistoryMacPages.isRed(face(.ten, .clubs)))
+        XCTAssertFalse(GameHistoryMacPages.isRed(face(.hi, .joker)), "a joker in the label colour")
+    }
+
+    func testTheHandsMarksAndFootnote() throws {
+        let d = try recorded()
+        for symbol in [GameHistoryMacPages.Symbol.led, GameHistoryMacPages.Symbol.won, GameHistoryMacPages.Symbol.bot,
+                       GameHistoryMacPages.Symbol.timeout, GameHistoryMacPages.Symbol.fault, "chevron.left", "chevron.right"] {
+            XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), symbol)
+        }
+        XCTAssertNil(GameHistoryMacPages.bidMark(.player))
+        XCTAssertEqual(GameHistoryMacPages.bidMark(.bot)?.symbol, GameHistoryMacPages.Symbol.bot)
+        XCTAssertEqual(GameHistoryMacPages.bidMark(.timeout)?.words, "The bid clock ran out")
+        // hand 3: nobody's bid or card a bot's: the leader and the winner only
+        let third = try XCTUnwrap(GameHistory.hand(d, index: 2))
+        XCTAssertEqual(GameHistoryMacPages.legend(third).map(\.words), ["Led the trick", "Won it"])
+        // hand 5: a bot bid and played for kim
+        let fifth = try XCTUnwrap(GameHistory.hand(d, index: 4))
+        XCTAssertEqual(GameHistoryMacPages.legend(fifth).map(\.symbol),
+                       [GameHistoryMacPages.Symbol.led, GameHistoryMacPages.Symbol.won, GameHistoryMacPages.Symbol.bot])
+    }
+
+    func testPreviousAndNextAreDisabledAtTheEnds() {
+        XCTAssertFalse(GameHistoryMacPages.canStep(previous: true, index: 0, count: 13))
+        XCTAssertTrue(GameHistoryMacPages.canStep(previous: false, index: 0, count: 13))
+        XCTAssertTrue(GameHistoryMacPages.canStep(previous: true, index: 6, count: 13))
+        XCTAssertTrue(GameHistoryMacPages.canStep(previous: false, index: 6, count: 13))
+        XCTAssertTrue(GameHistoryMacPages.canStep(previous: true, index: 12, count: 13))
+        XCTAssertFalse(GameHistoryMacPages.canStep(previous: false, index: 12, count: 13))
+        XCTAssertFalse(GameHistoryMacPages.canStep(previous: true, index: 0, count: 1))
+        XCTAssertFalse(GameHistoryMacPages.canStep(previous: false, index: 0, count: 1))
+    }
+
+    /// The Mac's game and hand pages are its own (tables, toolbar buttons, no chips, legend or
+    /// bottom bar); iOS's pages are iOS-only and unchanged.
+    func testTheMacPagesAreNativeAndIOSKeepsItsPages() throws {
+        let views = try source("BABOnline/Views/Profile/GameHistoryViews.swift")
+        XCTAssertTrue(views.contains("case .game(let id): GameHistoryGameMacPage(gameId: id)"))
+        XCTAssertTrue(views.contains("case .hand(let id, let index): GameHistoryHandMacPage(gameId: id, index: index)"))
+        XCTAssertTrue(views.contains("#if !os(macOS)\n// iOS's game and hand pages"), "iOS's pages are iOS-only")
+        // iOS keeps its scorecard grid, chips, legend and bottom steppers
+        for kept in ["ScorecardTable(model: sheet.model, redeals: sheet.redeals)", "CardChip(face: c.face, won: c.won)",
+                     "Text(\"led the trick\")", ".safeAreaInset(edge: .bottom, spacing: 0) { steppers(m) }"] {
+            XCTAssertTrue(views.contains(kept), kept)
+        }
+        let pages = try source("BABOnline/Views/Profile/GameHistoryPages+macOS.swift")
+        XCTAssertTrue(pages.contains("Table(lines, selection: $selection)"), "the game's hands are a Table")
+        XCTAssertTrue(pages.contains("Table(m.tricks)"), "the tricks are a Table")
+        XCTAssertTrue(pages.contains("ToolbarItemGroup(placement: .primaryAction)"), "Previous / Next in the toolbar")
+        XCTAssertTrue(pages.contains("primaryAction:"), "a double click opens a hand")
+        XCTAssertTrue(pages.contains(".onKeyPress(.return)"), "Return opens a hand")
+        for chrome in ["Theme.surface", "Theme.background", "Theme.gold", "RoundedRectangle", "ScorecardTable(", "CardChip", "safeAreaInset",
+                       "FlowLayout", "secondaryButtonStyle"] {
+            XCTAssertFalse(pages.contains(chrome), chrome)
+        }
+        // every identifier the UI tests read on these pages
+        for id in ["\"scorecard\"", "scorecard.row.", "history.game.header", "history.hand.header", "history.dealt.", "history.trick.",
+                   "history.tricks", "history.fault", "history.previous", "history.next", "history.detail", "history.hand\""] {
+            XCTAssertTrue(pages.contains(id), id)
+        }
+    }
+
     // MARK: The views
 
     /// What the Mac views must keep: no felt rows or ground on the Mac, iOS's list untouched.

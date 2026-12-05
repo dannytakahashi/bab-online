@@ -43,6 +43,31 @@ struct GameLogPanel: View {
     /// "Unknown command: /x" over the command list, until the field changes (ChatCommand).
     @State private var commandHint: String?
     @State private var reportTarget: String?
+    #if os(macOS)
+    /// The Mac's results (GameEndPlacement `.tablePane`): no chat field, this note in its place
+    /// (`GameEndKeys.chatClosedNote`) and a "Game over" line ending the log; nil, open as
+    /// everywhere else.
+    var chatClosed: String? = nil
+    #endif
+
+    /// The chat field takes lines (always on iOS).
+    private var chatOpen: Bool {
+        #if os(macOS)
+        return chatClosed == nil
+        #else
+        return true
+        #endif
+    }
+
+    /// The chat field and Send, or on the Mac's results no field at all: a read-only
+    /// conversation's note in its place, as Messages shows one (`ChatClosedNote`).
+    @ViewBuilder private var chatInputArea: some View {
+        #if os(macOS)
+        if let chatClosed { ChatClosedNote(text: chatClosed) } else { chatInput }
+        #else
+        chatInput
+        #endif
+    }
 
     private var availableCommands: [SlashCommand] {
         Self.commands(pureSpectator: gameState.isSpectator && !gameState.isLazy, leave: gameState.leaveOutcome,
@@ -107,15 +132,27 @@ struct GameLogPanel: View {
                                         .reportBlockMenu(for: entry, currentUsername: gameState.username ?? "", reportTarget: $reportTarget)
                                         .chatTimeDivider(dividers.contains(i), date: entry.timestamp)
                                 }
+                                #if os(macOS)
+                                if chatClosed != nil { GameOverLogLine().id(GameEndKeys.gameOverLineId) }
+                                #endif
                             }
                             .padding(.horizontal, Theme.Space.s3)
                             .padding(.vertical, 6)
                         }
                         .onAppear {
+                            #if os(macOS)
+                            if chatClosed != nil { return proxy.scrollTo(GameEndKeys.gameOverLineId, anchor: .bottom) }
+                            #endif
                             if let last = gameState.gameLog.last {
                                 proxy.scrollTo(last.id, anchor: .bottom)
                             }
                         }
+                        #if os(macOS)
+                        // the results came with the inspector open: the log's end is "Game over"
+                        .onChange(of: chatClosed != nil) { _, closed in
+                            if closed { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(GameEndKeys.gameOverLineId, anchor: .bottom) } }
+                        }
+                        #endif
                         .onChange(of: gameState.gameLog.count) {
                             if let last = gameState.gameLog.last {
                                 withAnimation(.easeOut(duration: 0.2)) {
@@ -129,7 +166,7 @@ struct GameLogPanel: View {
 
                     // Slash command autocomplete; after an unknown command, why nothing was sent
                     // and every command (the web gets the server's "Unknown command: /x")
-                    if showAutocomplete && (!filteredCommands.isEmpty || commandHint != nil) {
+                    if showAutocomplete && chatOpen && (!filteredCommands.isEmpty || commandHint != nil) {
                         VStack(spacing: 0) {
                             if let hint = commandHint {
                                 HStack(spacing: Theme.Space.s2) {
@@ -171,28 +208,7 @@ struct GameLogPanel: View {
                         .background(Theme.surface, ignoresSafeAreaEdges: .bottom)
                     }
 
-                    // Chat input
-                    HStack(spacing: Theme.Space.s2) {
-                        TextField("Chat...", text: $chatMessage)
-                            .textFieldStyle(BABTextFieldStyle())
-                            .onChange(of: chatMessage) {
-                                commandHint = nil
-                                showAutocomplete = chatMessage.hasPrefix("/")
-                                gameState.chatDraft = chatMessage
-                            }
-                            .onAppear { if chatMessage.isEmpty { chatMessage = gameState.chatDraft } }
-                            .onSubmit(sendChat)
-
-                        Button(action: sendChat) {
-                            Image(systemName: "arrow.up.circle.fill")
-                                .font(.title3)
-                                .foregroundColor(chatMessage.isEmpty ? Theme.textDim : Theme.primary)
-                        }
-                        .disabled(chatMessage.isEmpty)
-                        .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
-                        .borderlessOnMac()
-                    }
-                    .padding(Theme.Space.s2)
+                    chatInputArea
                 }
         // docked and visible (the Duo's panel, the Mac's inspector): what it shows is read
         .onAppear { if style == .docked { gameState.apply(.local(.chatRead)) } }
@@ -200,7 +216,33 @@ struct GameLogPanel: View {
         .safetyAlerts(reportTarget: $reportTarget, reportContext: "game chat")
     }
 
+    /// The chat field and its Send button.
+    private var chatInput: some View {
+        HStack(spacing: Theme.Space.s2) {
+            TextField("Chat...", text: $chatMessage)
+                .textFieldStyle(BABTextFieldStyle())
+                .onChange(of: chatMessage) {
+                    commandHint = nil
+                    showAutocomplete = chatMessage.hasPrefix("/")
+                    gameState.chatDraft = chatMessage
+                }
+                .onAppear { if chatMessage.isEmpty { chatMessage = gameState.chatDraft } }
+                .onSubmit(sendChat)
+
+            Button(action: sendChat) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title3)
+                    .foregroundColor(chatMessage.isEmpty ? Theme.textDim : Theme.primary)
+            }
+            .disabled(chatMessage.isEmpty)
+            .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
+            .borderlessOnMac()
+        }
+        .padding(Theme.Space.s2)
+    }
+
     private func sendChat() {
+        guard chatOpen else { return }
         let text = chatMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
 

@@ -59,6 +59,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         if Self.underXCTest { NSApp.setActivationPolicy(.accessory) }
+        // a click on a notification brings the main window forward, out of the Dock too
+        else { MacNotificationClicks.shared.install() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
