@@ -94,6 +94,27 @@ final class MacStatsWindowTests: XCTestCase {
         XCTAssertFalse(LeaderboardTableRows.isMe(row("ivy").entry, me: ""), "signed out: nobody is me")
     }
 
+    /// The leaderboard's profile inspector (2026-12-04) shows the selected row's player (mine
+    /// too), says the population row is no player, and No Selection with nothing selected. It
+    /// reads the selection alone: while another scope loads (no rows) or on a scope whose board
+    /// lacks the player, the selected player's profile stays (review: the rows' lookup closed it).
+    func testTheInspectorShowsTheSelectedRowsPlayer() {
+        let rows = LeaderboardTableRows.rows(entries, sort: LeaderboardSort())
+        XCTAssertEqual(rows.first { $0.entry.username == "kim" }?.id, "kim", "a player's row id is the username")
+        XCTAssertEqual(rows.first { $0.entry.isPopulation }?.id, LeaderboardEntry.populationId)
+        XCTAssertEqual(LeaderboardRowMenu.inspected(selection: "kim"), .player("kim"))
+        XCTAssertEqual(LeaderboardRowMenu.inspected(selection: "ivy"), .player("ivy"), "my own row too")
+        XCTAssertEqual(LeaderboardRowMenu.inspected(selection: LeaderboardEntry.populationId),
+                       .noProfile(LeaderboardRowMenu.populationNoProfile))
+        XCTAssertEqual(LeaderboardRowMenu.inspected(selection: nil), .noSelection)
+        XCTAssertEqual(LeaderboardRowMenu.inspected(selection: ""), .noSelection)
+        XCTAssertEqual(LeaderboardRowMenu.inspected(selection: "zed-not-on-this-board"), .player("zed-not-on-this-board"),
+                       "no rows needed: a scope's board without the player keeps their profile")
+        let table = (try? source("BABOnline/Views/Stats/LeaderboardTable+macOS.swift")) ?? ""
+        XCTAssertTrue(table.contains("LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard"),
+                      "the view reads the selection, not the rows")
+    }
+
     func testAnyPlayersRowOpensTheirProfileAndThePopulationRowNone() {
         let rows = LeaderboardTableRows.rows(entries, sort: LeaderboardSort())
         func row(_ id: String) -> LeaderboardTableRow? { LeaderboardRowMenu.row([id], in: rows) }
@@ -131,12 +152,25 @@ final class MacStatsWindowTests: XCTestCase {
     /// run's screenshots had Avg HSI past the window's edge at 916 pt: the Table puts 17 pt
     /// between columns, which the width did not allow for.)
     func testEveryColumnFitsTheDefaultWindow() throws {
+        try assertEveryColumnFits(inspector: false)
+    }
+
+    /// The same in the width the profile inspector leaves it at its ideal (review of the native
+    /// profile, 2026-12-04: the inspector pushed the last columns off a window sized for the
+    /// table alone). An off-screen test window draws no `.inspector` column (measured: the table
+    /// kept the whole width), so the table is hosted in the width left beside it.
+    func testEveryColumnFitsTheDefaultWindowBesideTheInspector() throws {
+        try assertEveryColumnFits(inspector: true)
+    }
+
+    private func assertEveryColumnFits(inspector: Bool) throws {
         let M = LeaderboardTableMetrics.self
         let state = LeaderboardState(send: { _ in })
         state.request()
         state.apply(response: UIFixture.leaderboardFixture)
-        let window = TestWindow(size: CGSize(width: M.defaultWindow.width, height: 600))
-        window.host(LeaderboardTable().environmentObject(state).environmentObject(AuthState()))
+        let width = M.defaultWindow.width - (inspector ? MacProfileLayout.inspectorIdeal : 0)
+        let window = TestWindow(size: CGSize(width: width, height: 600))
+        window.host(LeaderboardTable(showsProfile: .constant(false)).environmentObject(state).environmentObject(AuthState()))
         window.show()
         defer { window.hide() }
         var table: NSTableView?
@@ -157,7 +191,7 @@ final class MacStatsWindowTests: XCTestCase {
             let c = t.tableColumns[i]
             XCTAssertGreaterThanOrEqual(c.width + 0.5, i == 1 ? M.player.ideal : c.minWidth, "column \(i) at least its ideal width")
         }
-        print("[MacStats] default \(M.defaultWindow.width) pt: last column ends \(last.maxX) of \(visible.width), spacing \(t.intercellSpacing.width), widths \(t.tableColumns.map { Int($0.width) })")
+        print("[MacStats] inspector \(inspector), \(width) of default \(M.defaultWindow.width) pt: last column ends \(last.maxX) of \(visible.width), spacing \(t.intercellSpacing.width), widths \(t.tableColumns.map { Int($0.width) })")
     }
 
     private static func tableView(in view: NSView) -> NSTableView? {
@@ -258,16 +292,19 @@ final class MacStatsWindowTests: XCTestCase {
         for gone in ["NavigationSplitView", "Theme.background", "LeaderboardView()", "RecordsView()", "stats.sidebar", ".navigationSubtitle("] {
             XCTAssertFalse(window.contains(gone), "no \(gone): the window is native")
         }
-        for kept in ["LeaderboardTable()", "RecordsTable()", "\"stats.tabs\"", "\"stats.scope\"", "\"stats.refresh\"",
-                     ".pickerStyle(.segmented)", ".playerProfileHost()", "statsStaysOpen"] {
+        for kept in ["LeaderboardTable(showsProfile: $showsProfile)", "RecordsTable()", "\"stats.tabs\"", "\"stats.scope\"", "\"stats.refresh\"",
+                     ".pickerStyle(.segmented)", ".playerProfileHost()", "statsStaysOpen",
+                     "MacProfileInspectorToggle(isPresented: $showsProfile)"] {
             XCTAssertTrue(window.contains(kept), kept)
         }
         let table = try source("BABOnline/Views/Stats/LeaderboardTable+macOS.swift")
         for kept in ["Table(rows, selection: $selection, sortOrder: sortOrder)", "contextMenu(forSelectionType:", "primaryAction:",
-                     ".profilePopover(", "ContentUnavailableView", "\"leaderboard.list\"", "leaderboard.row."] {
+                     ".inspector(isPresented: $showsProfile)", "MacProfileInspector(subject: LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard)",
+                     "ContentUnavailableView", "\"leaderboard.list\"", "leaderboard.row."] {
             XCTAssertTrue(table.contains(kept), kept)
         }
         XCTAssertFalse(table.contains("Theme.surface"), "no felt chrome")
+        XCTAssertFalse(table.contains(".profilePopover("), "the profile is the window's inspector, no popover")
         let records = try source("BABOnline/Views/Stats/RecordsTable+macOS.swift")
         XCTAssertTrue(records.contains("Table(of: RecordsTableRow.self)"))
         XCTAssertTrue(records.contains("Section {"))

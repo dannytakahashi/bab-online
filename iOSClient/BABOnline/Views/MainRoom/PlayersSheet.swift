@@ -129,14 +129,11 @@ struct PlayersSheet: View {
 /// row is laid out as a result row, its avatar the name's initial until the player's card is
 /// known (the same size, so nothing moves when the picture comes). At accessibility sizes the
 /// avatar goes above the name, so a long name has the row's width and is never cut.
-/// On the Mac (PR4b) the profile is a popover beside the row, the row's own state; the sheet's
-/// `playerProfileHost` still says whether rows open profiles at all.
+/// (The Mac never shows this sheet: its Players window lists the players and opens the window's
+/// profile inspector.)
 private struct PlayerRow: View {
     let row: PlayerSearchState.Row
     @Environment(\.viewPlayerProfile) private var viewProfile
-    #if os(macOS)
-    @State private var profile: ProfileTarget?
-    #endif
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var avatar: CGFloat = 32
     @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 8
@@ -157,18 +154,11 @@ private struct PlayerRow: View {
             .accessibilityHint(row.profileHint)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(row.inOnlineList ? "online.\(row.username)" : "players.result.\(row.username)")
-            #if os(macOS)
-            .profilePopover(item: $profile, arrowEdge: .trailing)
-            #endif
         }
     }
 
     private func openProfile() {
-        #if os(macOS)
-        profile = ProfileTarget(username: row.username)
-        #else
         viewProfile?(row.username)
-        #endif
     }
 
     private func label(chevron: Bool) -> some View {

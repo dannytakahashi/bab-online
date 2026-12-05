@@ -16,6 +16,8 @@ import AppKit
 struct AdminWindowView: View {
     @ObservedObject var admin: AdminState
     @Environment(\.dismissWindow) private var dismissWindow
+    /// Players' profile inspector (its toggle is this toolbar's).
+    @State private var showsProfile = false
 
     private var tab: Binding<AdminTab?> {
         Binding(get: { admin.tab }, set: { if let t = $0 { admin.tab = t } })
@@ -34,7 +36,7 @@ struct AdminWindowView: View {
         } detail: {
             Group {
                 switch admin.tab {
-                case .players: AdminPlayersTable(admin: admin)
+                case .players: AdminPlayersTable(admin: admin, showsProfile: $showsProfile)
                 case .merge: AdminMergeForm(admin: admin)
                 case .reports: AdminReportsTable(admin: admin)
                 case .admins: AdminAdminsTable(admin: admin)
@@ -121,6 +123,9 @@ struct AdminWindowView: View {
                             .frame(width: 200)
                             .help("Filter by name, or by the account a merged name points at")
                     }
+                    // the profile inspector's toggle, last, in its own glass
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
                 }
             }
         }
@@ -130,13 +135,14 @@ struct AdminWindowView: View {
             guard admin.isPresented else { return }
             await admin.tabOpened(admin.tab)
         }
-        // a player's profile from the Players table (View Profile, a double click)
-        .playerProfileHost()
         // over any section: the link's answer can land after the section changed
         .sheet(item: $admin.resetLink) { AdminResetLinkSheet(link: $0, admin: admin) }
         // a change on its way is not closed away unseen (the sheet's interactiveDismissDisabled)
         .windowDismissBehavior(admin.changing > 0 ? .disabled : .automatic)
         .accessibilityIdentifier("admin.window")
+        // View > Show Profile / Hide Profile (Option-Command-I) while this window is key, under Players
+        .macCommands(inspector: InspectorCommand(isOpen: showsProfile && admin.tab == .players, enabled: admin.tab == .players,
+                                                 titles: MacProfileInspectorRules.menuTitles, toggle: { showsProfile.toggle() }))
         .onAppear { if !MacAuxWindowRules.adminStaysOpen(isPresented: admin.isPresented) { dismissWindow(id: MacWindowID.admin) } }
         .onChange(of: admin.isPresented) { _, presented in
             guard !MacAuxWindowRules.adminStaysOpen(isPresented: presented) else { return }

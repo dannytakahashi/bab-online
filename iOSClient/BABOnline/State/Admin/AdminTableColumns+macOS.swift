@@ -100,17 +100,20 @@ enum AdminTableColumns {
 
 extension MacAuxWindowRules {
     /// The Admin window's size when it opens (it is never restored): wide enough for every table's
-    /// columns at their ideals (`AdminTableColumns`); 980 pt cut the Players names at 150 pt.
-    static let adminDefaultSize = CGSize(width: 1060, height: 720)
+    /// columns at their ideals (`AdminTableColumns`), the Players table's beside its profile
+    /// inspector at its ideal width too (review of the native profile, 2026-12-04: at 1060 pt the
+    /// inspector pushed Admin and Merged off the window); 980 pt cut the Players names at 150 pt.
+    static let adminDefaultSize = CGSize(width: 1060 + MacProfileLayout.inspectorIdeal, height: 720)
     /// The smallest Admin window (its content's minimum): narrower, the tables scroll sideways.
     static let adminMinSize = CGSize(width: 760, height: 520)
     /// The sidebar's widths (`navigationSplitViewColumnWidth`).
     static let adminSidebarMin: CGFloat = 160
     static let adminSidebarIdeal: CGFloat = 180
     static let adminSidebarMax: CGFloat = 240
-    /// The detail pane's width in the default window (measured: 800 pt beside the 180 pt sidebar
+    /// The narrowest a table is in the default window: the detail pane beside the sidebar, less
+    /// the Players profile inspector when it is open (measured: 800 pt beside the 180 pt sidebar
     /// in a 980 pt window).
-    static var adminDetailWidth: CGFloat { adminDefaultSize.width - adminSidebarIdeal }
+    static var adminDetailWidth: CGFloat { adminDefaultSize.width - adminSidebarIdeal - MacProfileLayout.inspectorIdeal }
 }
 
 extension TableColumn {

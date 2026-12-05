@@ -166,7 +166,7 @@ final class MacProfilePopoverTests: XCTestCase {
         @ObservedObject var box: Box
         var body: some View {
             Color.clear.frame(width: 200, height: 44)
-                .profilePopover(item: $box.target, arrowEdge: .trailing)
+                .profilePopover(item: $box.target, entry: .seat, arrowEdge: .trailing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
@@ -190,7 +190,8 @@ final class MacProfilePopoverTests: XCTestCase {
         let popover = try XCTUnwrap(waitForPopover(), "the profile's popover window")
         spin(0.5)
         XCTAssertNil(w.window.attachedSheet, "a popover, never a sheet")
-        XCTAssertTrue(ProfileSheets.shared.isUp, "counted as a profile up, as the sheet is (the alerts under it wait)")
+        XCTAssertFalse(ProfileSheets.shared.isUp,
+                       "a popover is not counted (review 2026-12-04: only a sheet covers its window; its own answers it claims)")
         let content = try XCTUnwrap(popover.contentView).frame.size
         XCTAssertGreaterThanOrEqual(content.width, MacProfilePopover.size.width, "\(content)")
         XCTAssertGreaterThanOrEqual(content.height, MacProfilePopover.size.height, "\(content)")
