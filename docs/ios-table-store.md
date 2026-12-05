@@ -35,7 +35,7 @@ the hand, the winner, its cards in play order with who played each; `State/Table
 for the Mac's trick review (iOSClient/CLAUDE.md, "The Mac's trick review"); iOS stores them and
 shows nothing new. No wire change: every source was already sent.
 
-- Live: `trickComplete` appends the trick in play (`keepWonTrick`, before `trickNo` moves on),
+- Live: `trickComplete` appends the trick in play (`keepWonTrick`, numbered by the tricks kept so far, never two under one number even when a snapshot's `trick.number` disagrees with its history; `trickNo` only while the deal's tricks are unknown),
   always, so each pile's icons (TrickHistoryNode, from `scores.tricks` / `tricksByPosition`)
   and the stored tricks stay in step; buffered catch-up applies them as live events.
 - Snapshot: `trickHistory [{winner, lead, cards}]` (cards in play order from `lead`); a Get Your

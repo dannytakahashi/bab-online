@@ -46,6 +46,7 @@ final class MacTrickReviewTests: XCTestCase {
         let scene = GameSKScene(size: size)
         scene.animator = InstantAnimator()
         scene.trickReview.showsPopover = popover
+        scene.trickReview.hoverDelay = 0
         scene.configure(gameState: h.store, actions: h.actions)
         skView.presentScene(scene)
         var raw = try FixtureLoader.v2Snapshot("trick-mid-lead3")
@@ -253,6 +254,91 @@ final class MacTrickReviewTests: XCTestCase {
         _ = h
     }
 
+    /// A click anywhere closes a review the keys opened (as a native popover closes on a click
+    /// outside it); a click on an icon I may look at keeps that icon's, as a hover; a hovered
+    /// review is the pointer's, not the clicks'.
+    func testAClickClosesAReviewTheKeysOpened() throws {
+        let (_, scene) = try table()
+        let review = scene.trickReview
+        func click(at p: CGPoint) throws -> NSEvent {
+            let inWindow = skView.convert(scene.convertPoint(toView: p), to: nil)
+            return try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.window.windowNumber, context: nil, eventNumber: 0,
+                                                    clickCount: 1, pressure: 1))
+        }
+        // on the felt (the trick in play): closed
+        scene.openTrickReview(toggles: true)
+        XCTAssertEqual(review.open?.source, .keys)
+        review.clicked(try click(at: .zero))
+        XCTAssertNil(review.open, "a click on the felt closes it")
+        // on my own icon: that trick, now the pointer's (moving off closes it)
+        scene.openTrickReview(toggles: true)
+        review.clicked(try click(at: try icon(.team, 0, in: scene)))
+        XCTAssertEqual(review.open?.key, TrickReview.Key(row: .team, index: 0))
+        XCTAssertEqual(review.open?.source, .hover)
+        XCTAssertFalse(scene.handleTrickReviewKey(try key(GameSKScene.KeyCode.left)), "the arrows are the hand's again")
+        hover(nil, scene)
+        XCTAssertNil(review.open)
+        // on the opponents' icon: closed
+        scene.openTrickReview(toggles: true)
+        review.clicked(try click(at: try icon(.opp, 0, in: scene)))
+        XCTAssertNil(review.open)
+        // a click elsewhere in the app (no table point): closed
+        scene.openTrickReview(toggles: true)
+        review.clicked(over: nil)
+        XCTAssertNil(review.open)
+        // a hovered review stays the pointer's
+        hover(try icon(.team, 1, in: scene), scene)
+        review.clicked(over: nil)
+        XCTAssertEqual(review.open?.key, TrickReview.Key(row: .team, index: 1))
+    }
+
+    /// The first open waits a moment (the pointer crossing the icons on its way to my hand opens
+    /// nothing); along the row after that it follows at once.
+    func testTheFirstOpenWaitsAMoment() throws {
+        let (_, scene) = try table()
+        let review = scene.trickReview
+        review.hoverDelay = 0.2
+        hover(try icon(.team, 0, in: scene), scene)
+        XCTAssertNil(review.open, "not at once")
+        XCTAssertEqual(review.pendingKey, TrickReview.Key(row: .team, index: 0))
+        hover(try icon(.team, 1, in: scene), scene)
+        spin(0.4)
+        XCTAssertEqual(review.open?.key, TrickReview.Key(row: .team, index: 1), "the icon the pointer rests on")
+        hover(try icon(.team, 0, in: scene), scene)
+        XCTAssertEqual(review.open?.key, TrickReview.Key(row: .team, index: 0), "along the row: at once")
+        hover(nil, scene)
+        XCTAssertNil(review.open)
+        // crossing: on and off before the wait ends opens nothing
+        hover(try icon(.team, 1, in: scene), scene)
+        hover(.zero, scene)
+        spin(0.4)
+        XCTAssertNil(review.open)
+        XCTAssertNil(review.pendingKey)
+        // the opponents' icon as a seat: nothing waits
+        hover(try icon(.opp, 0, in: scene), scene)
+        XCTAssertNil(review.pendingKey)
+    }
+
+    /// A seat changing hands (another name) while its trick shows: the popover's names follow,
+    /// in place.
+    func testANameChangingUpdatesItInPlace() throws {
+        let (h, scene) = try table()
+        scene.openTrickReview(TrickReview.Key(row: .team, index: 0))
+        XCTAssertEqual(scene.trickReview.model?.cards.first?.name, "kim")
+        var raw = try FixtureLoader.v2Snapshot("trick-mid-lead3")
+        UIFixture.trickReviewSnapshot(&raw)
+        if let seq = raw["seq"] as? Int { raw["seq"] = seq + 1 }
+        raw["seats"] = (raw["seats"] as? [[String: Any]] ?? []).map { seat -> [String: Any] in
+            var s = seat
+            if s["position"] as? Int == 2 { s["username"] = "kat"; s["ownerUsername"] = "kat" }
+            return s
+        }
+        h.store.apply(.snapshot(try TableSnapshot.decode(raw, strict: true), .rejoin, hints: nil))
+        XCTAssertEqual(scene.trickReview.open?.key, TrickReview.Key(row: .team, index: 0), "still open")
+        XCTAssertEqual(scene.trickReview.model?.cards.first?.name, "kat", "the new name")
+    }
+
     /// The menu item follows the same rule: something to look at for a seat with tricks of its
     /// own, nothing before any.
     func testTheMenuItemFollowsWhatIMayLookAt() throws {
@@ -291,6 +377,49 @@ final class MacTrickReviewTests: XCTestCase {
                     // smallest table it may hang past the window's edge, as AppKit's popovers do
                     if size.height >= 790 { XCTAssertTrue(skView.bounds.contains(f), "\(at): \(f) inside \(skView.bounds)") }
                 }
+            }
+        }
+    }
+
+    /// A long name (usernames run to 50+ characters) wraps under its card and is cut in the
+    /// title line: the popover is never wider than its four cards.
+    func testALongNameNeverWidensThePopover() throws {
+        let (h, scene) = try table()
+        scene.openTrickReview(TrickReview.Key(row: .team, index: 1))
+        let short = try XCTUnwrap(scene.trickReview.model)
+        func width(_ m: TrickReviewModel, compact: Bool = false) -> CGFloat {
+            NSHostingView(rootView: TrickReviewCard(model: m, compact: compact)).fittingSize.width
+        }
+        var raw = try FixtureLoader.v2Snapshot("trick-mid-lead3")
+        UIFixture.trickReviewSnapshot(&raw)
+        if let seq = raw["seq"] as? Int { raw["seq"] = seq + 1 }
+        let long = String(repeating: "halberdier", count: 6)
+        raw["seats"] = (raw["seats"] as? [[String: Any]] ?? []).map { seat -> [String: Any] in
+            var s = seat
+            if s["position"] as? Int == 3 { s["username"] = long; s["ownerUsername"] = long }
+            return s
+        }
+        h.store.apply(.snapshot(try TableSnapshot.decode(raw, strict: true), .rejoin, hints: nil))
+        let m = try XCTUnwrap(scene.trickReview.model)
+        XCTAssertEqual(m.winner, long)
+        XCTAssertEqual(width(m), width(short), accuracy: 0.5, "the cards' width, whatever the names")
+        XCTAssertEqual(width(m, compact: true), width(short, compact: true), accuracy: 0.5)
+        XCTAssertEqual(m.label, "Trick 3, won by \(long)", "the full name for VoiceOver")
+    }
+
+    /// Open, then the window shrinks (the inspector, a resize): placed again, still clear of my
+    /// hand and the trick.
+    func testAResizeWhileOpenKeepsItClear() throws {
+        for small in [CGSize(width: 700, height: 612), CGSize(width: 960, height: 612)] {
+            let (_, scene) = try table(size: CGSize(width: 1180, height: 792))
+            scene.openTrickReview(toggles: true)
+            XCTAssertNotNil(scene.trickReview.open)
+            skView.frame = CGRect(origin: .zero, size: small)
+            scene.size = small
+            XCTAssertNotNil(scene.trickReview.open, "\(small): still open")
+            let f = scene.trickReview.predictedFrame
+            for part in scene.trickReview.keepOutParts() {
+                XCTAssertFalse(f.insetBy(dx: 1, dy: 1).intersects(part.rect), "\(small): \(f) over the \(part.name) \(part.rect)")
             }
         }
     }

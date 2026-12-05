@@ -141,8 +141,10 @@ final class MacTrickReviewUITests: XCTestCase {
                        "player names, never team numbers")
         shot("trick-review-own-trick-1")
 
-        // halfway to the next icon, then on it: the one popover, open all the way
-        let ic = icons(Fixture.probe(app, "table.review"))
+        // halfway to the next icon, then on it: the one popover, open all the way (no popover
+        // opened on the way: `made` counts the NSPopovers opened)
+        let first = Fixture.probe(app, "table.review")
+        let ic = icons(first)
         let a = try XCTUnwrap(ic["team.0"]), b = try XCTUnwrap(ic["team.1"])
         hover(app, CGPoint(x: (a.x + b.x) / 2, y: a.y))
         let mid = Fixture.probe(app, "table.review")
@@ -150,6 +152,10 @@ final class MacTrickReviewUITests: XCTestCase {
         XCTAssertEqual(field(mid, "shown"), "1", mid)
         hover(app, b)
         assertShown(app, "team.1", number: 3, "my team's second trick")
+        let along = Fixture.probe(app, "table.review")
+        if field(along, "edge") == field(first, "edge") {
+            XCTAssertEqual(field(along, "made"), field(first, "made"), "the same popover along the row, never reopened: \(first) -> \(along)")
+        }
         XCTAssertEqual(cardLabels(app), ["jon: 2 of Diamonds, led", "ivy: 4 of Diamonds", "kim: 10 of Diamonds",
                                          "hal: Jack of Diamonds, won the trick"])
         shot("trick-review-own-trick-3")
@@ -262,6 +268,13 @@ final class MacTrickReviewUITests: XCTestCase {
         _ = waitReview(app) { field($0, "shown") == "1" }
         app.typeKey("t", modifierFlags: .command)
         waitClosed(app, "Cmd-T again")
+
+        // a click outside it (the felt) closes it, as a native popover's
+        app.typeKey("t", modifierFlags: .command)
+        _ = waitReview(app) { field($0, "src") == "keys" && field($0, "shown") == "1" }
+        Fixture.mainWindow(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).click()
+        waitClosed(app, "a click on the felt")
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "the click on the felt played nothing")
 
         // VoiceOver: one element per trick I may look at, none on the opponents'
         let first = any(app, "history.review.team.0")

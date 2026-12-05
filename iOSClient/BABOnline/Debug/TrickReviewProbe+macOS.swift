@@ -10,7 +10,7 @@ import SpriteKit
 /// size=<regular|compact|->
 /// shown=<0|1> key=<table|popover|other|-> mouse=<0|1: the popover's window takes clicks>
 /// pop=<the popover window's frame|-> clear=<ok|over:hand,trick|-> icons=<row.i:x,y;…>
-/// reviewable=<row.i,…|-> hand=<frame|-> trick=<each seat's slot frame;…>".
+/// reviewable=<row.i,…|-> hand=<frame|-> trick=<each seat's slot frame;…> made=<NSPopovers opened>".
 @MainActor
 enum TrickReviewProbe {
     static func update(_ p: TrickReviewPresenter) {
@@ -88,6 +88,7 @@ enum TrickReviewProbe {
             + " mouse=\(popWindow.map { $0.ignoresMouseEvents ? "0" : "1" } ?? "-") pop=\(pop) clear=\(clear)"
             + " icons=\(icons.isEmpty ? "-" : icons.joined(separator: ";"))"
             + " reviewable=\(reviewable.isEmpty ? "-" : reviewable.joined(separator: ",")) hand=\(hand) trick=\(trick)"
+            + " made=\(p.popoversMade)"
     }
 }
 #endif

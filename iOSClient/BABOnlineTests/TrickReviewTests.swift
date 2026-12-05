@@ -130,6 +130,25 @@ final class TrickReviewTests: XCTestCase {
         XCTAssertEqual(TrickReview.rows(s)[.team]?.count, TableRenderModel(s).history.team1)
     }
 
+    /// A snapshot whose trick number disagrees with its history's length (a server or an older
+    /// snapshot): the next trick won is numbered after the tricks kept, never under one already
+    /// taken.
+    func testTheNextTrickAfterASnapshotNeverRepeatsANumber() throws {
+        let snap = try T.snapshot("between-tricks") { raw in
+            raw["gameId"] = "g1"; raw["seq"] = 6
+            raw["trick"] = ["number": 1, "leadPosition": 2, "cards": [["position": 2, "card": T.card("clubs", "2")], ["position": 3, "card": T.card("clubs", "4")]]]
+            raw["turn"] = ["position": 4, "action": "play"]
+        }
+        var s = TableReducer.state(from: snap, hints: nil, previous: nil, source: .requested("t"))
+        XCTAssertEqual(s.scores.wonTricks.map(\.number), [1])
+        XCTAssertEqual(s.table.trickNo, 1, "the snapshot's own number")
+        TableReducer.reduce(&s, T.ev("cardPlayed", ["card": T.card("clubs", "5"), "position": 4, "trump": false, "seq": 7]))
+        TableReducer.reduce(&s, T.ev("cardPlayed", ["card": T.card("clubs", "10"), "position": 1, "trump": false, "seq": 8]))
+        TableReducer.reduce(&s, T.ev("trickComplete", ["winner": 1, "seq": 9]))
+        XCTAssertEqual(s.scores.wonTricks.map(\.number), [1, 2])
+        XCTAssertEqual(Set(TrickReview.reviewable(s).map(\.trick.number)).count, TrickReview.reviewable(s).count)
+    }
+
     // MARK: - Snapshots
 
     func testASnapshotsTrickHistoryInPlayOrder() throws {

@@ -10,15 +10,20 @@ import SwiftUI
 /// popover anchored on the icon, its arrow on it: the system's popover material and arrow, as
 /// Xcode's and Calendar's hover popovers, never a web-style fan drawn on the felt.
 ///
-/// - Hover: the scene's tracking area sends the pointer (`hoverTrickReview`); moving along a row
-///   moves the one popover to the next icon (the row has no gaps: TrickHistoryNode.icon(at:)), so
-///   it never closes and reopens between neighbours; moving off the icons closes it. Opponents'
-///   icons stay as they are for a seat.
+/// - Hover: the scene's tracking area sends the pointer (`hoverTrickReview`); the first open waits
+///   a moment (`hoverDelay`, as the system's hover popovers: the pointer crossing the icons on its
+///   way to my hand opens nothing); moving along a row then moves the one popover to the next icon
+///   at once (the row has no gaps: TrickHistoryNode.icon(at:)), so it never closes and reopens
+///   between neighbours; moving off the icons closes it. Opponents' icons stay as they are for a
+///   seat.
 /// - Keys: Game > Review Won Tricks (Cmd-T) and VoiceOver's action on an icon's element open it on
 ///   a trick (the latest by default); then Left / Right step through the reviewable tricks and
-///   Escape (or Cmd-T again) closes it (`TableKeyboard` hands it those keys first).
+///   Escape (or Cmd-T again) closes it (`TableKeyboard` hands it those keys first); a click
+///   anywhere in the app closes it too (`clicked`), as a native popover closes on a click
+///   outside, and the click still does its job.
 /// - It closes whenever what it shows may have changed (TrickReview.Signature: a new trick won,
-///   a new deal, the game or the table gone, the viewer moved), and when the scene goes.
+///   a new deal, the game or the table gone, the viewer moved), and when the scene goes; a name
+///   changing while it shows (a seat changing hands) updates it in place.
 /// - It never takes the keys or a click: the popover's window is never key (the table's window
 ///   keeps its key status, so the hover keeps arriving) and lets every click through; it opens
 ///   on the side of the icon where it covers neither my hand nor the cards in play
@@ -43,6 +48,8 @@ final class TrickReviewPresenter {
     /// The popover's frame in the SKView's coordinates as placed (probes, tests).
     private(set) var predictedFrame: CGRect = .zero
     private(set) var popover: NSPopover?
+    /// How many NSPopovers it has opened (probes: moving along a row opens none).
+    private(set) var popoversMade = 0
     private var hosting: NSHostingController<TrickReviewCard>?
     weak var scene: GameSKScene?
 
@@ -50,8 +57,48 @@ final class TrickReviewPresenter {
     var showsPopover = true
     /// The model on screen (tests, probes).
     private(set) var model: TrickReviewModel?
+    /// The content's size as shown (the placement checks after a relayout).
+    private var shownContent: CGSize = .zero
+
+    /// How long the pointer rests on an icon before the first popover opens (tests: 0).
+    var hoverDelay: TimeInterval = 0.3
+    /// The icon the pointer rests on while that wait runs.
+    private(set) var pendingKey: TrickReview.Key?
+    private var pendingWork: DispatchWorkItem?
+    /// Clicks while a review opened by the keys shows (it closes on one).
+    private var clickMonitor: Any?
 
     var isOpen: Bool { open != nil }
+
+    // MARK: - Hover
+
+    /// The pointer rests on an icon the viewer may look at: at once when a review already shows
+    /// (moving along a row), else after `hoverDelay`.
+    func hover(_ key: TrickReview.Key) {
+        if open != nil || hoverDelay <= 0 {
+            cancelPending()
+            show(key, source: .hover)
+            return
+        }
+        pendingKey = key
+        guard pendingWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let key = self.pendingKey else { return }
+                self.pendingWork = nil
+                self.pendingKey = nil
+                self.show(key, source: .hover)
+            }
+        }
+        pendingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + hoverDelay, execute: work)
+    }
+
+    private func cancelPending() {
+        pendingWork?.cancel()
+        pendingWork = nil
+        pendingKey = nil
+    }
 
     // MARK: - Showing
 
@@ -71,17 +118,61 @@ final class TrickReviewPresenter {
         open = next
         self.model = model
         present(model)
+        watchClicks()
         return true
     }
 
     /// The pointer left the icons (or the scene): a hovered review closes, a keyed one stays.
     func pointerLeft() {
+        cancelPending()
         if open?.source == .hover { close() }
     }
 
+    /// A click anywhere in the app while a review opened by the keys shows: it closes, as a
+    /// native popover does on a click outside it; on an icon the viewer may look at, it stays as
+    /// that icon's hover instead (moving off then closes it). The click itself goes on as usual.
+    func clicked(over key: TrickReview.Key?) {
+        guard open?.source == .keys else { return }
+        if let key, let scene, let state = scene.gameState?.state, TrickReview.item(state, key) != nil {
+            open?.source = .hover
+            show(key, source: .hover)
+            watchClicks()
+        } else {
+            close()
+        }
+    }
+
+    /// The click monitor runs only while a review opened by the keys shows.
+    private func watchClicks() {
+        let wanted = open?.source == .keys
+        if wanted, clickMonitor == nil {
+            clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    self?.clicked(event)
+                    return event
+                }
+            }
+        } else if !wanted, let m = clickMonitor {
+            NSEvent.removeMonitor(m)
+            clickMonitor = nil
+        }
+    }
+
+    /// A click event: over which icon of the table's scene, if any.
+    func clicked(_ event: NSEvent) {
+        var key: TrickReview.Key?
+        if let scene, let view = scene.view, event.window != nil, event.window === view.window {
+            let p = scene.convertPoint(fromView: view.convert(event.locationInWindow, from: nil))
+            key = scene.trickHistoryIcon(at: p)
+        }
+        clicked(over: key)
+    }
+
     func close() {
+        cancelPending()
         open = nil
         model = nil
+        watchClicks()
         if let popover, popover.isShown { popover.close() }
         popover = nil
         hosting = nil
@@ -99,14 +190,29 @@ final class TrickReviewPresenter {
         }
         guard let open else { return }
         guard let scene, let state = scene.gameState?.state, TrickReview.Signature(state) == open.signature,
-              TrickReview.item(state, open.key) != nil else {
+              let item = TrickReview.item(state, open.key) else {
             close()
             return
         }
-        // a card played into a slot under it (it may hang over an empty one): another side
-        if TrickReviewPlacement.covered(predictedFrame, keepOut()) > 0, let model {
+        // the same trick, its words changed (a seat changed hands, a name changed): in place
+        let fresh = TrickReviewModel(item, state)
+        if fresh != model {
+            model = fresh
+            present(fresh)
+            return
+        }
+        guard let model, let view = scene.view, let anchor = iconRectInView() else { return }
+        // where it is now after a relayout (a resize, the inspector, full screen): the icon may
+        // have moved and my hand and the trick with it
+        let now = TrickReviewPlacement.window(icon: anchor, content: shownContent, edge: edge,
+                                              screen: screenOverride ?? screenInView(view))
+        let wasInside = TrickReviewPlacement.overflow(predictedFrame, view.bounds) == 0
+        // over a card or my hand (a card played into a slot under it: it may hang over an empty
+        // one), or pushed past the table's edge: placed again
+        if TrickReviewPlacement.covered(now, keepOut()) > 0 || (wasInside && TrickReviewPlacement.overflow(now, view.bounds) > 0) {
             present(model, replace: true)
         } else {
+            predictedFrame = now
             reposition()
         }
     }
@@ -206,6 +312,7 @@ final class TrickReviewPresenter {
         }
         let card = TrickReviewCard(model: model, compact: compact)
         let size = contentSize(model, compact: compact)
+        shownContent = size
         let host: NSHostingController<TrickReviewCard>
         if let hosting, !newPopover {
             hosting.rootView = card
@@ -226,6 +333,7 @@ final class TrickReviewPresenter {
                     old.close()
                 }
                 let p = NSPopover()
+                popoversMade += 1
                 p.behavior = .applicationDefined
                 p.animates = !wasShown
                 p.contentViewController = host
@@ -350,7 +458,8 @@ enum TrickReviewPlacement {
 
 extension GameSKScene {
     /// The pointer at `point` (nil: it left the scene): over an icon the viewer may look at, its
-    /// trick shows (true); anywhere else a hovered review closes (false).
+    /// trick shows (after the first open's wait: TrickReviewPresenter.hover) (true); anywhere else
+    /// a hovered review closes (false).
     func hoverTrickReview(_ point: CGPoint?) -> Bool {
         trickReview.scene = self
         guard let point, let key = trickHistoryIcon(at: point),
@@ -358,7 +467,8 @@ extension GameSKScene {
             trickReview.pointerLeft()
             return false
         }
-        return trickReview.show(key, source: .hover)
+        trickReview.hover(key)
+        return true
     }
 
     /// The won-trick icon under a scene point.

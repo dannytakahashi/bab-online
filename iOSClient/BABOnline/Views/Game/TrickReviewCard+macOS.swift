@@ -52,18 +52,26 @@ struct TrickReviewCard: View {
 
     private var cardWidth: CGFloat { compact ? Self.compactCardWidth : Self.cardWidth }
     private var column: CGFloat { compact ? Self.compactColumn : Self.column }
+    /// The cards' row: the title line takes this width (a long winner's name is cut there, never
+    /// widening the popover past the cards).
+    private var rowWidth: CGFloat {
+        let n = CGFloat(model.cards.count)
+        return n * column + max(0, n - 1) * (compact ? 2 : 4)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("Trick \(model.number)")
                     .font(compact ? .subheadline.weight(.semibold) : .headline)
+                    .fixedSize()
                 Text("Won by \(model.winner)")
                     .font(compact ? .caption : .subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .frame(width: rowWidth, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.label)
             .accessibilityIdentifier("trickReview.title")
@@ -109,14 +117,16 @@ struct TrickReviewCard: View {
                         .imageScale(.small)
                         .foregroundStyle(.secondary)
                 }
+                // a long name wraps to a second line before it is cut (the full name: the AX label)
                 Text(c.name)
                     .font(compact ? .caption2 : .caption)
                     .fontWeight(c.won ? .semibold : .regular)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: column - 4)
-            .help(c.name)
         }
         .frame(width: column)
         .accessibilityElement(children: .ignore)
@@ -147,7 +157,7 @@ struct TrickReviewAccessibility: View {
 
     var body: some View {
         let solo = state.table.seats == 3
-        ForEach(TrickReview.reviewable(state), id: \.trick.number) { item in
+        ForEach(TrickReview.reviewable(state), id: \.key) { item in
             let rect = layout.window(Self.iconRect(item.key, layout: layout, solo: solo))
             Color.clear
                 .frame(width: rect.width, height: rect.height)
@@ -155,7 +165,7 @@ struct TrickReviewAccessibility: View {
                 .exposesValueOnMac()
                 .accessibilityLabel(TrickReview.label(item.trick, state))
                 .accessibilityValue(TrickReview.value(item.trick, state))
-                .accessibilityHint("Shows the trick's cards")
+                .accessibilityHint("Shows the trick's cards. Left and Right step through your tricks, Escape closes.")
                 .accessibilityIdentifier("history.review.\(item.key.row.rawValue).\(item.key.index)")
                 .accessibilityAction(named: "Show Cards") { open(item.key) }
                 .accessibilityAction { open(item.key) }

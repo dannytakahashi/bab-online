@@ -137,8 +137,12 @@ enum TrickReview {
 extension TableReducer {
     /// A trick collected live (trickComplete): kept with its cards in play order, whatever the
     /// cards known (a trick always counts, so each pile's icons stay in step with the counts).
+    /// Numbered by the tricks kept (a snapshot numbers its history 1…n, and a snapshot's trick
+    /// number may disagree with that history's length: never two tricks under one number); by
+    /// the table's trick number only when the deal's tricks are not known (nothing shows then).
     static func keepWonTrick(_ s: inout TableState, winner: Int, cards: [PlayedCard], number: Int) {
-        s.scores.wonTricks.append(WonTrick(number: number, winner: winner, cards: cards))
+        let n = s.scores.wonTricksUnknown ? number : s.scores.wonTricks.count + 1
+        s.scores.wonTricks.append(WonTrick(number: n, winner: winner, cards: cards))
     }
 
     /// A snapshot's won tricks (its trickHistory, or a Get Your Bid carrier's gyb.trickHistory):
