@@ -263,11 +263,96 @@ final class VoicePanelPopoverTests: XCTestCase {
     func testThePanelsControlsKeepTheHandsKeys() {
         let panel = NSWindow(contentRect: .init(x: 0, y: 0, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
-        XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(nil, panel: panel))
-        XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(panel, panel: panel))
-        XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(NSView(), panel: panel), "its hosting view")
-        XCTAssertFalse(TableKeyboard.voicePanelLeavesKeys(NSSlider(), panel: panel), "a focused slider keeps its arrows")
-        XCTAssertFalse(TableKeyboard.voicePanelLeavesKeys(NSTextView(), panel: panel))
+        let handKeys: [HandKeyboard.Key] = [.left, .right, .up, .down, .home, .end, .enter, .space]
+        for key in handKeys {
+            XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(nil, panel: panel, key: key), "\(key)")
+            XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(panel, panel: panel, key: key), "\(key)")
+            XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(NSView(), panel: panel, key: key), "its hosting view: \(key)")
+            XCTAssertFalse(TableKeyboard.voicePanelLeavesKeys(NSSlider(), panel: panel, key: key), "a focused slider keeps \(key)")
+            XCTAssertFalse(TableKeyboard.voicePanelLeavesKeys(NSTextView(), panel: panel, key: key), "\(key)")
+            XCTAssertFalse(TableKeyboard.voicePanelLeavesKeys(NSPopUpButton(), panel: panel, key: key), "a pop-up keeps \(key)")
+        }
+        // a focused button (my row's mic, focused by AppKit as the popover opens under Full
+        // Keyboard Access) has no use for the arrows, Home and End; Space and Return stay its own
+        let mic = NSButton(title: "", target: nil, action: nil)
+        for key in [HandKeyboard.Key.left, .right, .up, .down, .home, .end] {
+            XCTAssertTrue(TableKeyboard.voicePanelLeavesKeys(mic, panel: panel, key: key), "a button leaves \(key)")
+        }
+        for key in [HandKeyboard.Key.enter, .space, .tab, .other] {
+            XCTAssertFalse(TableKeyboard.voicePanelLeavesKeys(mic, panel: panel, key: key), "a button keeps \(key)")
+        }
+    }
+
+    /// Whether the popover has a key event's keys: its own event, or the table window's while
+    /// that window's first responder is a view of the popover (VM 2026-12-04: Full Keyboard
+    /// Access made the popover's mic the table window's first responder).
+    func testThePopoverHoldsTheKeysFromEitherWindow() {
+        func window() -> NSWindow {
+            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+            w.isReleasedWhenClosed = false
+            return w
+        }
+        let table = window(), panel = window()
+        XCTAssertTrue(TableKeyboard.panelHeldResponder(eventWindow: panel, table: table, panel: panel) === panel, "nothing focused there")
+        XCTAssertNil(TableKeyboard.panelHeldResponder(eventWindow: table, table: table, panel: panel), "the table's own keys")
+        let mic = NSButton(frame: .init(x: 0, y: 0, width: 20, height: 20))
+        panel.contentView?.addSubview(mic)
+        let bid = NSButton(frame: .init(x: 0, y: 0, width: 20, height: 20))
+        table.contentView?.addSubview(bid)
+        XCTAssertNil(TableKeyboard.panelHeldResponder(eventWindow: nil, table: table, panel: panel))
+        let other = window()
+        XCTAssertNil(TableKeyboard.panelHeldResponder(eventWindow: other, table: table, panel: panel))
+        // the table window's first responder decides; a stand-in table window reports it
+        final class Table: NSWindow { var held: NSResponder?; override var firstResponder: NSResponder? { held } }
+        let t = Table(contentRect: .init(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+        t.isReleasedWhenClosed = false
+        t.held = mic
+        XCTAssertTrue(TableKeyboard.panelHeldResponder(eventWindow: t, table: t, panel: panel) === mic, "the popover's mic")
+        t.contentView?.addSubview(bid)
+        t.held = bid
+        XCTAssertNil(TableKeyboard.panelHeldResponder(eventWindow: t, table: t, panel: panel), "a button of the table's own")
+    }
+
+    /// The popover going gives a window whose first responder is a view of it, or a view out of
+    /// every window (a click outside already took the popover down), its keys back; a window's
+    /// own first responder stays.
+    func testClosingThePopoverGivesTheKeysBack() {
+        final class Table: NSWindow {
+            var held: NSResponder?
+            var made: [NSResponder?] = []
+            override var firstResponder: NSResponder? { held }
+            override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+                made.append(responder)
+                held = responder ?? self
+                return true
+            }
+        }
+        func table() -> Table {
+            let t = Table(contentRect: .init(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+            t.isReleasedWhenClosed = false
+            return t
+        }
+        let panel = NSWindow(contentRect: .init(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        let presenter = VoicePanelPresenter.shared
+        presenter.popoverAppeared(in: panel)
+        defer { presenter.popoverAppeared(in: nil) }
+        let mic = NSButton(frame: .init(x: 0, y: 0, width: 20, height: 20))
+        panel.contentView?.addSubview(mic)
+        let heldByPanel = table(), heldByNothing = table(), ownKeys = table(), nobody = table()
+        heldByPanel.held = mic
+        heldByNothing.held = NSButton()
+        let own = NSButton()
+        ownKeys.contentView?.addSubview(own)
+        ownKeys.held = own
+        nobody.held = nobody
+        presenter.releaseKeys(in: [heldByPanel, heldByNothing, ownKeys, nobody, panel])
+        XCTAssertEqual(heldByPanel.made.count, 1, "the popover's mic gives the table window its keys back")
+        XCTAssertTrue(heldByPanel.made.first! == nil)
+        XCTAssertTrue(heldByPanel.firstResponder === heldByPanel)
+        XCTAssertEqual(heldByNothing.made.count, 1, "a view out of every window too")
+        XCTAssertTrue(ownKeys.made.isEmpty, "a window's own button keeps its keys")
+        XCTAssertTrue(nobody.made.isEmpty)
     }
 
     func testTheTableKeyboardClosesThePanelOnEscAndKeepsTheBidKeys() throws {

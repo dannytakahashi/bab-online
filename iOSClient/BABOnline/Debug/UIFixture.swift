@@ -989,7 +989,9 @@ final class TableDebugProbe: ObservableObject {
     @Published var tableState = "-"
     #if os(macOS)
     /// The Mac table's keys (MacKeyboardPlayUITests): "responder=<table|nowhere|elsewhere> focus=<card
-    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>",
+    /// id|announcer|-> ring=<0|1> lifted=<card id|-> first=<the key window's first responder's class>
+    /// key=<table|panel|other|-> panelFirst=<the voice popover's first responder's class|->
+    /// tableFirst=<the table window's first responder view: class@table|panel|none|other, or ->",
     /// read every 0.2 s while a table is up (a key press re-renders nothing, so `update(scene:)` alone
     /// would not see it; `updateKeys`, Debug/TableKeysProbe+macOS.swift).
     @Published var tableKeys = "-"

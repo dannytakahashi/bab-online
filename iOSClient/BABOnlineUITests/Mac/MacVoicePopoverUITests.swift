@@ -80,7 +80,7 @@ final class MacVoicePopoverUITests: XCTestCase {
     /// At the table (bidding-mid: my bid turn): the window toolbar's mic opens the popover from
     /// its pull-down ("Voice Panel…", the Voice menu's name) with its arrow on the mic; with it up
     /// a digit still highlights my bid (the sheet froze the table's keys); Esc closes the popover
-    /// first and keeps the bid; the next Esc clears the bid, as before.
+    /// first and keeps the bid, an arrow then still moves my hand; the next Esc clears the bid, as before.
     func testAtTheTableTheToolbarMicsPopoverLeavesTheBidKeysWorking() {
         let app = Fixture.launch("bidding-mid", extra: ["-uiVoice", "YES", "-cardActivation", "clickPlays"])
         XCTAssertTrue(app.buttons["leave"].waitForExistence(timeout: 20), "the table is up")
@@ -115,6 +115,11 @@ final class MacVoicePopoverUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "Esc closes the popover")
         XCTAssertEqual(selectedBid(app), "3", "and keeps the bid")
+        // the keys come back to the table with the popover gone (its mic had the table window's
+        // keys under Full Keyboard Access: VoicePanelPresenter.releaseKeys)
+        let before = handFocus(app) { _ in true }
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertNotEqual(handFocus(app) { $0 != before }, before, "an arrow after the popover closed: \(Fixture.probe(app, "table.keys"))")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertEqual(waitBid(app, "-"), "-", "the next Esc clears the bid")
         XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "nothing sent")

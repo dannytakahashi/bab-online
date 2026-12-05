@@ -782,15 +782,29 @@ enum Fixture {
 
     /// Touch and hold my mic for the voice panel: on the felt the hold opens it, in the vertical
     /// bar it opens the mic's menu, whose "Voice panel…" opens it (VoiceBarButton). macOS: the
-    /// window toolbar's mic is a pull-down whose item reads "Voice Panel…" (a menu item, the Voice
-    /// menu's name); a lobby header's mic opens the panel's popover on the hold itself.
+    /// window toolbar's mic is a pull-down (a click on its chevron, no hold) whose item reads
+    /// "Voice Panel…" (a menu item, the Voice menu's name); a lobby header's mic opens the
+    /// panel's popover on the hold itself.
     static func holdForVoicePanel(_ app: XCUIApplication, _ mic: XCUIElement, duration: TimeInterval = 1.0) {
-        mic.press(forDuration: duration)
         #if os(macOS)
-        if hasVoicePanel(app) { return }
-        let item = app.menuItems.matching(predicate("title == %@ OR label == %@", "Voice Panel\u{2026}", "Voice Panel\u{2026}")).firstMatch
+        if mic.elementType == .popUpButton {
+            // The table's toolbar mic (VoiceBarButton: a Menu with a primary action, a split
+            // button of the mic and a chevron): its menu is the chevron's, opened by a click, as
+            // a person opens it. A held press is no way in: the element's centre is the seam of
+            // the two segments, and on the chevron the menu opens at the mouse-down and closes at
+            // the mouse-up with nothing picked (the VM run vpop3's recording, 2026-12-04).
+            mic.menuButtons.firstMatch.click()
+        } else {
+            // the felt's mic (the lobby header's, my seat's row): its hold opens the popover
+            mic.press(forDuration: duration)
+            if hasVoicePanel(app) { return }
+        }
+        // the pull-down's item, in the window: never the menu bar's Voice > Voice Panel… (disabled
+        // without a voice session, so a click on it opens nothing)
+        let item = menuItem(app, "Voice Panel\u{2026}")
         if item.waitForExistence(timeout: 1.5) { item.click() }
         #else
+        mic.press(forDuration: duration)
         let item = app.buttons["Voice panel\u{2026}"]
         if item.waitForExistence(timeout: 1.5) { item.tap() }
         #endif

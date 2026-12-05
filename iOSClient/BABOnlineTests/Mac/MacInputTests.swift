@@ -637,6 +637,17 @@ final class MacInputTests: XCTestCase {
         XCTAssertTrue(panel.makeFirstResponder(slider))
         XCTAssertNotNil(keys.handle(try arrow(GameSKScene.KeyCode.left)), "the slider's arrow")
         XCTAssertEqual(scene.handNode.keyboard.focusedId, order.last)
+        // a button of the popover with the keys (my row's mic, which AppKit focuses as the popover
+        // opens under Full Keyboard Access) leaves the arrows, Home and End to the hand
+        let mic = KeyViewButton(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        panel.contentView?.addSubview(mic)
+        XCTAssertTrue(panel.makeFirstResponder(mic))
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.left)), "an arrow past the focused button")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order[order.count - 2], "it moved the hand's focus")
+        XCTAssertNil(keys.handle(try arrow(GameSKScene.KeyCode.end)), "End past the focused button")
+        XCTAssertEqual(scene.handNode.keyboard.focusedId, order.last)
+        XCTAssertTrue(panel.firstResponder === mic, "the button keeps the popover's focus")
+        mic.removeFromSuperview()
         // a text field in the table's window keeps that window's keys: the arrow from the popover
         // still moves the hand, the field stays first responder there
         panel.makeFirstResponder(nil)
@@ -647,6 +658,9 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(scene.handNode.keyboard.focusedId, order.first)
         XCTAssertFalse(window.window.firstResponder === skView, "the field keeps the table window's keys")
         field.removeFromSuperview()
+        // (the popover's mic as the TABLE window's first responder, which AppKit does not keep in an
+        // off-screen test window: VoicePanelPopoverTests.testThePopoverHoldsTheKeysFromEitherWindow
+        // and testClosingThePopoverGivesTheKeysBack, and MacVoicePopoverUITests on the VM)
     }
 
     func testWhichKeysAndRespondersLeaveTheHandItsKeys() {
@@ -691,5 +705,11 @@ final class MacInputTests: XCTestCase {
         XCTAssertEqual(GameSKScene.handKey(GameSKScene.KeyCode.tab), .tab)
         XCTAssertEqual(GameSKScene.handKey(46), .other)
     }
+}
+
+/// A button that takes the keys as one does under Full Keyboard Access (the host's setting
+/// decides an NSButton's own `acceptsFirstResponder`).
+private final class KeyViewButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
 }
 #endif

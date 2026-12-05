@@ -137,6 +137,7 @@ final class VoicePanelPresenter: ObservableObject {
         request = nil
         place = nil
         removeKeyMonitor()
+        releaseKeys()
     }
 
     /// The popover at `at` went away by itself (Esc, a click outside): the host's state follows.
@@ -145,7 +146,23 @@ final class VoicePanelPresenter: ObservableObject {
         self.request = nil
         place = nil
         removeKeyMonitor()
+        releaseKeys()
         request.onClose()
+    }
+
+    /// The popover is going: a window whose first responder is a view of it gets the keys back
+    /// (the window itself: nothing has them, so the table's arrows reach the hand again). Under
+    /// Full Keyboard Access the popover's first key view (my row's mic) can become the TABLE
+    /// window's first responder (VM 2026-12-04; `TableKeyboard.panelHeldResponder`), which would
+    /// otherwise outlive the popover and keep the table window's keys on a closed window's button.
+    func releaseKeys(in windows: [NSWindow]? = nil) {
+        let panel = popoverWindow
+        for window in windows ?? NSApp.windows where window !== panel {
+            // a view of the popover, or one already taken out of it (a click outside closed it)
+            if let held = window.firstResponder as? NSView, held.window == nil || (panel != nil && held.window === panel) {
+                window.makeFirstResponder(nil)
+            }
+        }
     }
 
     // MARK: - Esc
