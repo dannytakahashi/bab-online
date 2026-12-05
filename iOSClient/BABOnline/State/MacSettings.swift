@@ -5,10 +5,12 @@ import Combine
 /// UserDefaults key read where it acts:
 /// - `playsSoundsWhenInactive` (default on): table sounds and the bid clock's tune while another
 ///   app is in front (AppPresence+macOS's `mayPlaySound`, MacSoundPolicy);
-/// - `bouncesOnTurn` (default on): the Dock icon bounces once when my turn opens while the app
-///   is not active (TurnAttention);
-/// - `notifiesOnTurn` (default off): a "Your turn to bid" / "Your turn to play" notification
-///   then; turning it on asks for the system's permission (the Table tab);
+/// - `bouncesOnTurn` (default on): the Dock icon bounces once when the game needs me (my turn,
+///   my draw at a game's start, my tournament table, my Cut for a buck draw) while the app is
+///   not active (TurnAttention; "Bounce the Dock icon when the game needs me");
+/// - `notifiesOnTurn` (default off): a notification then ("Your turn to bid", "Draw a card: your
+///   game is starting", ...), and "A bot is playing for you." when a bot takes my seat; turning
+///   it on asks for the system's permission (the Table tab, "Notify me when the game needs me");
 /// - `hoverLifts` (default on): the pointer's hover raises a playable card (HandNode's
 ///   `hoverLiftKey`);
 /// - `activationPolicy`: HandNode's stored `cardActivation` preference ("Click to play" /
@@ -61,7 +63,7 @@ final class MacSettings: ObservableObject {
         activationPolicy = HandNode.ActivationPolicy.stored(in: defaults)
     }
 
-    /// "Notify me when it's my turn" turned on: the system's permission is asked (`authorize`:
+    /// "Notify me when the game needs me" turned on: the system's permission is asked (`authorize`:
     /// UNUserNotificationCenter's prompt, or its earlier answer). Refused, the switch goes back
     /// off and the answer is false (the Table tab says where to allow it).
     @discardableResult
