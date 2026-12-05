@@ -290,7 +290,8 @@ private struct GameScreen: View {
                 #if os(macOS)
                 // the score in the window toolbar's principal slot (Mac PR4, MacScoreBar), over the
                 // table pane's centre (MacScorePlacement); its own glass, not the toolbar's, which
-                // would wrap the room after it too
+                // would wrap the room after it too. One item: the room as a second principal item
+                // froze the score item's width at its first (macOS UI tests, 2026-12-04)
                 if MacScoreBar.inToolbar && showsTable {
                     ToolbarItem(placement: .principal) { ScoreToolbarItem(placement: scorePlacement) }
                         .sharedBackgroundVisibility(.hidden)

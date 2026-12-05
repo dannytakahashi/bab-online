@@ -13,7 +13,9 @@ import AppKit
 /// item in the window, so the item is the score plus clear room after it (`trailingPad`), and
 /// the score's centre lands over the felt's while the inspector is open. The toolbar's shared
 /// glass would wrap that room too, so the item hides it and the score draws the same capsule
-/// of glass round itself.
+/// of glass round itself. Its tooltip is an AppKit one on the score (`ScoreToolTip`), not
+/// SwiftUI's `.help`, which AppKit gives the whole toolbar item: "Click for the scorecard" showed
+/// over the empty room above the inspector, where a click does nothing.
 struct ScoreToolbarItem: View {
     @EnvironmentObject var gameState: GameState
     /// The score's width and its place (from the window's and the table pane's widths).
@@ -21,14 +23,37 @@ struct ScoreToolbarItem: View {
     @State private var showsScorecard = false
 
     var body: some View {
-        ScoreToolbarContent(model: .from(gameState), width: placement.width,
+        let model = ScoreToolbarModel.from(gameState)
+        ScoreToolbarContent(model: model, width: placement.width,
                             openScorecard: { if MacScorecardPopover.mayOpen() { showsScorecard = true } })
+            .overlay { ScoreToolTip(text: model.hasScorecard ? "Click for the scorecard" : nil) }
             .glassEffect(.regular, in: .capsule)
             // anchored on the score itself, not the room after it: the arrow stays on the score
             .scorecardPopover(isPresented: $showsScorecard, gameState: gameState)
             // the game's end has its own Scorecard tab: the popover goes with the table
             .onChange(of: gameState.phase) { _, phase in if phase == .ended || phase == .none { showsScorecard = false } }
             .padding(.trailing, placement.trailingPad)
+    }
+}
+
+/// The toolbar score's tooltip, over the score only: an NSView's own tooltip (its frame the
+/// score's), invisible to clicks (they reach the score's tap), where SwiftUI's `.help` in a
+/// toolbar item is the whole item's (the room after the score too).
+struct ScoreToolTip: NSViewRepresentable {
+    let text: String?
+
+    final class TipView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> TipView {
+        let view = TipView()
+        view.toolTip = text
+        return view
+    }
+
+    func updateNSView(_ view: TipView, context: Context) {
+        if view.toolTip != text { view.toolTip = text }
     }
 }
 
@@ -46,8 +71,9 @@ struct ScoreToolbarItem: View {
 ///   before (`windowWidth - othersWidth`); open, the trailing items sit over the inspector, so
 ///   the pane's centre has the leading side's limit on both sides.
 /// - The trailing items never meet it: AppKit centres the item (score + `trailingPad`) in the
-///   window, so the room after the score reaches only as far into the trailing side as the score
-///   starts from the leading edge (at least `leadingRoom`, more than the trailing items take).
+///   window, so the room after the score reaches into the trailing side only as far as the
+///   score starts from the leading edge (at least `leadingRoom`, more than the trailing items
+///   take).
 struct MacScorePlacement: Equatable {
     /// The score's width (its forms: ScoreToolbarContent's type sizes and cuts).
     var width: CGFloat
@@ -60,9 +86,8 @@ struct MacScorePlacement: Equatable {
     /// Where the score may start, from the window's leading edge: what AppKit gives the leading
     /// items (296 pt measured by the macOS UI tests: the window controls, Exit, and the title and
     /// subtitle's least, 160 pt) and the item's own 2 pt inset. A longer lobby name than that is
-    /// AppKit's to fit: it moves the item right, which the room after the score allows (as
-    /// far into the trailing side as the score starts from the leading edge, past what the
-    /// trailing items take).
+    /// AppKit's to fit: it cuts the title ("The Thursday Night...", MacScoreCentreUITests), the
+    /// score staying put.
     static let leadingRoom: CGFloat = ScoreToolbarContent.othersWidth / 2
 
     static func of(windowWidth: CGFloat, tablePaneWidth: CGFloat) -> MacScorePlacement {
@@ -393,7 +418,7 @@ struct ScoreToolbarContent: View {
         .coordinateSpace(.named(Self.space))
         .contentShape(Rectangle())
         .onTapGesture { if model.hasScorecard { openScorecard() } }
-        .help(model.hasScorecard ? "Click for the scorecard" : "")
+        // its tooltip is the toolbar item's (ScoreToolTip): `.help` here is the whole item's
     }
 
     private var teamBody: some View {

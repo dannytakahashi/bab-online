@@ -28,7 +28,7 @@ import SpriteKit
 /// moves it off the window's centre by f of the window (book + right, tabletop + down).
 /// `-uiLobbyName "<title>"` (or the environment's `UI_FIXTURE_LOBBY_NAME`, which keeps an
 /// apostrophe: XCUITest's launch arguments read "iosplay1's" as a quote) renames a
-/// game-lobby fixture's lobby (the header's fit).
+/// game-lobby fixture's lobby (the header's fit), and a table fixture's (the Mac window's title).
 /// `-uiLeaveDrive settle|hold` drives the Leave alert's reopen (`leaveAlertPresented`), and
 /// the chat messages the app sends show in the "fixture.sent" probe (`recordSent`).
 enum UIFixture {
@@ -300,6 +300,10 @@ enum UIFixture {
             seedSeatBadges(store, snap)
             seedWatchers(store, snap)  // -uiWatchers (UIFixture+Watchers.swift)
             seedSpeakingSpectators()  // -uiSpeakingSpectators (UIFixture+Watchers.swift)
+            // `-uiLobbyName "<title>"` on a table too: the Mac window's title (the toolbar's
+            // leading items beside the score, MacScoreCentreUITests)
+            if let title = ProcessInfo.processInfo.environment["UI_FIXTURE_LOBBY_NAME"]
+                ?? UserDefaults.standard.string(forKey: "uiLobbyName") { lobby.lobbyName = title }
             appState.screen = .game
             if lobbyReturnMode != nil, gameEndStates[name] != nil, let gameId = snapDict["gameId"] as? String {
                 seedLobbyReturn(gameId: gameId, me: me ?? "viewer", seats: snap.seats.compactMap(\.username),

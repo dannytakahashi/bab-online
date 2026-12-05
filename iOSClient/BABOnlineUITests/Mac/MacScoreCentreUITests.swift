@@ -8,8 +8,9 @@ import XCTest
 /// items (the window controls, Exit, the title and subtitle) leave it room, and it never
 /// overlaps them or the trailing items (the mic, the chat toggle, Ask, the tutorial), in a wide
 /// window (the inspector open by itself), the tests' default (opened by the player, no room for
-/// it by the automatic rule) and the smallest. macOS only (the whole file); in the macOS UI plan,
-/// in the tart guest.
+/// it by the automatic rule) and the smallest, and with a long lobby name. The room after the
+/// score (in its toolbar item) acts as the toolbar's empty space: no tooltip (the score's is an
+/// AppKit one on the score), a click opens nothing, a press drags the window. macOS only (the whole file); in the macOS UI plan, in the tart guest.
 final class MacScoreCentreUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require()
@@ -36,10 +37,10 @@ final class MacScoreCentreUITests: XCTestCase {
     }
 
     /// The window at `size`, the table's inspector choice cleared (a window with room shows it).
-    private func launch(_ size: String) -> XCUIApplication {
+    private func launch(_ size: String, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiFixture", "trick-mid-lead3", "-uiScorecard", "YES", "-uiTableInspectorOpen", "YES",
-                               "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", size]
+                               "-ApplePersistenceIgnoreState", "YES", "-uiWindowSize", size] + extra
         app.launch()
         XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 20))
         XCTAssertTrue(any(app, "scoreBar.teamScore").waitForExistence(timeout: 5), "the toolbar's score")
@@ -140,6 +141,8 @@ final class MacScoreCentreUITests: XCTestCase {
     /// and the room after it), then the trailing items, all on screen and clickable.
     private func assertClear(_ app: XCUIApplication, _ m: Measure, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(m.item.isEmpty, "\(what): the score's toolbar item: \(m)", file: file, line: line)
+        XCTAssertLessThanOrEqual(m.item.minX, m.scoreMinX, "\(what): the item holds the score: \(m)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(m.item.maxX, m.scoreMaxX, "\(what): the item holds the score: \(m)", file: file, line: line)
         XCTAssertLessThanOrEqual(m.exit.maxX, m.title.minX + 1, "\(what): Exit before the title: \(m)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(m.title.width, 150, "\(what): the title keeps its room: \(m)", file: file, line: line)
         XCTAssertLessThanOrEqual(m.title.maxX, m.item.minX + 1, "\(what): the title before the item: \(m)", file: file, line: line)
@@ -212,29 +215,78 @@ final class MacScoreCentreUITests: XCTestCase {
         let card = any(app, "scorecard.sheet")
         XCTAssertTrue(card.waitForExistence(timeout: 5), "the scorecard opens from the score over the pane")
         XCTAssertEqual(card.frame.midX, entry.frame.midX, accuracy: 30, "the popover under the score")
-        // closed (MacScorecardPopoverUITests has Escape and the click outside; here Opt-Cmd-I has
-        // just put the cursor in the chat field, where Escape is recorded, and a second click on
-        // the score closes it)
+        // Escape closes it, with the cursor in the chat field (Opt-Cmd-I has just put it there):
+        // the popover is not key, and its Escape monitor still closes it
         app.typeKey(.escape, modifierFlags: [])
-        let escaped = card.waitForNonExistence(timeout: 2)
-        note("escape-with-chat-focus", escaped ? "Escape closed the scorecard" : "Escape left the scorecard up")
-        if !escaped { entry.click() }
-        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "a click on the moved score closes it")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 3), "Escape closes the scorecard with the chat field focused")
 
-        // the clear room after the score (over the inspector's leading edge) still drags the
-        // window, as the toolbar's empty space does
+        // the room after the score is the toolbar's empty space: no tooltip ("Click for the
+        // scorecard" shows over the score only), a click there opens nothing, a press drags the
+        // window, a double-click does what one on the toolbar's empty space does
         let window = Fixture.mainWindow(app)
-        let before = window.frame
         let bar = window.toolbars.firstMatch.frame
-        let start = window.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: again.paneMid * 2 - before.minX + 10 - before.minX, dy: bar.midY - before.minY))
-        note("drag", "from x \(again.paneMid * 2 - before.minX + 10) y \(bar.midY) window \(before)")
-        start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: -60, dy: 40)))
-        Thread.sleep(forTimeInterval: 0.5)
+        // window-relative x (the window moves under the drags)
+        func at(_ x: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: bar.midY - again.window.minY))
+        }
+        let left = again.window.minX
+        let room1 = again.scoreMaxX + 30 - left, room2 = again.item.maxX - 30 - left
+        XCTAssertGreaterThan(room2, room1 + 100, "1400 open: the room after the score: \(again)")
+        func tooltips(over x: CGFloat) -> [String] {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).hover()
+            Thread.sleep(forTimeInterval: 1)
+            at(x).hover()
+            Thread.sleep(forTimeInterval: 3.5)
+            return app.descendants(matching: .helpTag).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" }
+        }
+        let overScore = tooltips(over: again.scoreMid - 80 - left)
+        note("tooltip-score", "\(overScore)")
+        XCTAssertFalse(overScore.isEmpty, "the score's tooltip shows over the score (the check's control)")
+        for x in [room1, room2] {
+            let tips = tooltips(over: x)
+            note("tooltip-room-\(Int(x))", "\(tips)")
+            XCTAssertTrue(tips.isEmpty, "no tooltip over the room after the score at x \(x): \(tips) \(again)")
+        }
+        let roomShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        roomShot.name = "score-1400-hover-room"
+        roomShot.lifetime = .keepAlways
+        add(roomShot)
+        at(room1).click()
+        XCTAssertFalse(card.waitForExistence(timeout: 2), "a click on the room after the score opens nothing")
+        for (x, d) in [(room1, CGVector(dx: 60, dy: 30)), (room2, CGVector(dx: -60, dy: 30))] {
+            let from = window.frame
+            let start = at(x)
+            start.press(forDuration: 0.3, thenDragTo: start.withOffset(d))
+            Thread.sleep(forTimeInterval: 0.6)
+            let to = window.frame
+            note("drag-\(Int(x))", "\(from) -> \(to)")
+            XCTAssertEqual(to.minX - from.minX, d.dx, accuracy: 6, "a press on the room at window x \(x) drags the window: \(from) -> \(to)")
+            XCTAssertEqual(to.minY - from.minY, d.dy, accuracy: 6, "a press on the room at window x \(x) drags the window: \(from) -> \(to)")
+        }
+        // a double-click: the same as on the toolbar's empty space past the item (a zoom with the
+        // system's default setting; undone by a double-click on that empty space, measured again)
+        func emptySpace() -> CGFloat {
+            let m = settled(app)
+            return (m.item.maxX + (m.trailing["log"]?.minX ?? m.window.maxX)) / 2 - m.window.minX
+        }
+        func doubleClickChange(_ x: CGFloat) -> Bool {
+            let from = window.frame
+            at(x).doubleClick()
+            Thread.sleep(forTimeInterval: 1.5)
+            let changed = window.frame != from
+            note("double-click-\(Int(x))", "\(from) -> \(window.frame)")
+            if changed {
+                at(emptySpace()).doubleClick()
+                Thread.sleep(forTimeInterval: 1.5)
+                XCTAssertEqual(window.frame, from, "the zoom undone")
+            }
+            return changed
+        }
+        let moved = settled(app)
+        XCTAssertEqual(doubleClickChange(moved.scoreMaxX + 30 - moved.window.minX), doubleClickChange(emptySpace()),
+                       "a double-click on the room does what one on the toolbar's empty space does")
+        XCTAssertFalse(card.exists, "no scorecard from the double-clicks")
         let after = window.frame
-        note("drag-after", "window \(after)")
-        XCTAssertEqual(after.minX - before.minX, -60, accuracy: 6, "the room after the score drags the window: \(before) -> \(after)")
-        XCTAssertEqual(after.minY - before.minY, 40, accuracy: 6, "the room after the score drags the window: \(before) -> \(after)")
 
         // a person's resize (the window's right edge dragged 150 pt in, the inspector kept: a
         // 949 pt pane): the score follows, as near the pane's centre as the leading items allow
@@ -309,6 +361,39 @@ final class MacScoreCentreUITests: XCTestCase {
         XCTAssertEqual(smallOpen.scoreMid, small.scoreMid, accuracy: 2, "960: where it was closed: \(smallOpen) vs \(small)")
         assertClear(app, smallOpen, "960 open")
         app.terminate()
+    }
+
+    /// A long lobby name (the window's title, beside the score; the default is "<host>'s Game"):
+    /// AppKit cuts the title or moves the score and its room right, as it fits a long title
+    /// anywhere; the score never meets the title or the trailing items, which stay in the bar
+    /// (none in its overflow menu) and clickable. 1400 (open by itself, then closed) and 1180
+    /// (closed, then opened by hand). Where the score lands is recorded, not asserted.
+    func testALongLobbyName() {
+        let name = "The Thursday Night Card Club Game"
+        for size in ["1400x900", "1180x820"] {
+            let app = launch(size, ["-uiLobbyName", name])
+            let w = size.prefix(4)
+            // the title's text has no label in the guest (its value may carry it): recorded, and
+            // the screenshots show it ("The Thursday Night..." cut by AppKit at 1400 open)
+            let titled = Fixture.mainWindow(app).staticTexts
+                .matching(NSPredicate(format: "label == %@ OR value == %@", name, name)).firstMatch.waitForExistence(timeout: 3)
+            note("long-name-\(w)-title", titled ? "the title's text carries the name" : "no text element carries the name")
+            for step in ["launch", "toggled"] {
+                if step == "toggled" {
+                    let wasOpen = any(app, "inspector").exists
+                    app.buttons["log"].tap()
+                    XCTAssertTrue(wasOpen ? any(app, "inspector").waitForNonExistence(timeout: 5)
+                                          : any(app, "inspector").waitForExistence(timeout: 5), "\(w): the toggle")
+                }
+                let m = settled(app)
+                let state = m.inspectorOpen ? "open" : "closed"
+                note("measure-long-name-\(w)-\(state)", "\(m)\n" + toolbarDump(app))
+                keep(app, "score-long-name-\(w)-inspector-\(state)")
+                assertClear(app, m, "long name \(w) \(state)")
+                XCTAssertTrue(any(app, "assist.ask").isHittable, "\(w) \(state): Ask clickable")
+            }
+            app.terminate()
+        }
     }
 }
 #endif
