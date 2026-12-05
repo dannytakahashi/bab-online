@@ -650,10 +650,13 @@ final class LobbyParityUITests: XCTestCase {
             // the Mac popover's slider is small (104 pt, 2.5 pt a 5% step: PR 561), and
             // `adjust(toNormalizedSliderPosition:)` stops 2 or 3 steps from an end there (10% and
             // 185% in the VM runs lobbymerge1-3, 2026-12-04), so the thumb is dragged past each
-            // end, as a person does (testAVoiceVolumeDraggedToTheEndIsZero): exactly 0% and 200%
+            // end, as a person does (testAVoiceVolumeDraggedToTheEndIsZero): exactly 0% and 200%.
+            // Each drag starts mid-track (the press there takes the knob): at 0% the knob's
+            // normalized position is the frame's very edge, beside the knob, and a drag from there
+            // moved nothing (VM lobbymerge4)
             func dragThumb(to dx: CGFloat) {
-                let thumb = kim.coordinate(withNormalizedOffset: CGVector(dx: kim.normalizedSliderPosition, dy: 0.5))
-                thumb.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)))
+                let mid = kim.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                mid.press(forDuration: 0.1, thenDragTo: kim.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)))
             }
             dragThumb(to: -0.3)
             XCTAssertEqual(percent(), 0, "\(percent())%")
