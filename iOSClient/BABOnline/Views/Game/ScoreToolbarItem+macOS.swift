@@ -8,18 +8,106 @@ import AppKit
 /// closable by clicking outside of it"; it was a sheet only Escape closed). A click on the score
 /// while the popover is up closes it (the click's mouse-down closes the transient popover, and
 /// `MacScorecardPopover.mayOpen` keeps its mouse-up from opening it again).
+///
+/// Where it sits follows the table pane (`MacScorePlacement`): AppKit centres the principal
+/// item in the window, so the item is the score plus clear room after it (`trailingPad`), and
+/// the score's centre lands over the felt's while the inspector is open. The toolbar's shared
+/// glass would wrap that room too, so the item hides it and the score draws the same capsule
+/// of glass round itself. Its tooltip is an AppKit one on the score (`ScoreToolTip`), not
+/// SwiftUI's `.help`, which AppKit gives the whole toolbar item: "Click for the scorecard" showed
+/// over the empty room above the inspector, where a click does nothing.
 struct ScoreToolbarItem: View {
     @EnvironmentObject var gameState: GameState
-    /// The window's width (the item's room is what the toolbar's other items leave).
-    let windowWidth: CGFloat
+    /// The score's width and its place (from the window's and the table pane's widths).
+    let placement: MacScorePlacement
     @State private var showsScorecard = false
 
     var body: some View {
-        ScoreToolbarContent(model: .from(gameState), width: ScoreToolbarContent.width(windowWidth: windowWidth),
+        let model = ScoreToolbarModel.from(gameState)
+        ScoreToolbarContent(model: model, width: placement.width,
                             openScorecard: { if MacScorecardPopover.mayOpen() { showsScorecard = true } })
+            .overlay { ScoreToolTip(text: model.hasScorecard ? "Click for the scorecard" : nil) }
+            .glassEffect(.regular, in: .capsule)
+            // anchored on the score itself, not the room after it: the arrow stays on the score
             .scorecardPopover(isPresented: $showsScorecard, gameState: gameState)
             // the game's end has its own Scorecard tab: the popover goes with the table
             .onChange(of: gameState.phase) { _, phase in if phase == .ended || phase == .none { showsScorecard = false } }
+            .padding(.trailing, placement.trailingPad)
+    }
+}
+
+/// The toolbar score's tooltip, over the score only: an NSView's own tooltip (its frame the
+/// score's), invisible to clicks (they reach the score's tap), where SwiftUI's `.help` in a
+/// toolbar item is the whole item's (the room after the score too).
+struct ScoreToolTip: NSViewRepresentable {
+    let text: String?
+
+    final class TipView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> TipView {
+        let view = TipView()
+        view.toolTip = text
+        return view
+    }
+
+    func updateNSView(_ view: TipView, context: Context) {
+        if view.toolTip != text { view.toolTip = text }
+    }
+}
+
+/// The toolbar score's width and place (owner 2026-12-04, the chat / log inspector open: "the
+/// table and players shift left to center (correct), but the top score bar does not - I think it
+/// probably should?"). Pure, over the window's width and the table pane's (the window left of
+/// the inspector and its separator; the whole window while it is closed).
+///
+/// AppKit centres the principal item (the score and `trailingPad`) in the window, so the item
+/// reaches as far into the trailing side as the score starts from the leading edge: the score
+/// keeps `sideRoom` from BOTH edges, the larger of what the toolbar's leading items take
+/// (`leadingItems`) and its trailing items (`trailingItems`). The table shows no title or
+/// subtitle in the toolbar (`MacWindowSubtitle.showsTitle`, 2026-12-05), so the leading side is
+/// only the window controls and Exit.
+///
+/// - Its centre is the table pane's, as far as `sideRoom` allows: where the pane's centre is
+///   nearer the edge than that it stops there; never right of the window's centre. Closed, the
+///   pane is the window: centred in the window.
+/// - Its width is the room either side of that centre, in ScoreToolbarContent's 400 to 560 pt
+///   (`ScoreToolbarContent.width(room:)`): with the inspector closed exactly the window rule
+///   (`windowWidth - othersWidth`, `othersWidth` = 2 x `sideRoom`).
+struct MacScorePlacement: Equatable {
+    /// The score's width (its forms: ScoreToolbarContent's type sizes and cuts).
+    var width: CGFloat
+    /// How far left of the window's centre the score's centre is (0 with the inspector closed).
+    var shift: CGFloat
+
+    /// The clear room after the score in the principal item.
+    var trailingPad: CGFloat { 2 * shift }
+
+    /// What the leading items take from the window's edge at the table, and a margin: the window
+    /// controls and Exit end 136 pt in (MacScoreCentreUITests in the tart guest, 2026-12-05, at
+    /// 960 to 1400 pt), so 150.
+    static let leadingItems: CGFloat = 150
+    /// What the trailing items take from the window's other edge, and a margin: Chat, Ask and the
+    /// tutorial's switch start 127 pt in, 198 pt with my mic's pull-down (75 pt wide, while voice
+    /// runs) before them (measured as above), so 210. The widest set is reserved always, so the
+    /// score never moves or narrows when voice starts or stops.
+    static let trailingItems: CGFloat = 210
+    /// Where the score may start from either edge of the window (the item is centred, so the
+    /// room after the score reaches as far into the trailing side as the score starts).
+    static let sideRoom: CGFloat = max(leadingItems, trailingItems)
+
+    static func of(windowWidth: CGFloat, tablePaneWidth: CGFloat) -> MacScorePlacement {
+        let window = max(0, windowWidth)
+        let pane = min(max(0, tablePaneWidth), window)
+        let width = ScoreToolbarContent.width(room: 2 * (pane / 2 - sideRoom))
+        let centre = min(window / 2, max(pane / 2, sideRoom + width / 2))
+        return MacScorePlacement(width: width, shift: max(0, window / 2 - centre))
+    }
+
+    /// With the inspector open or not, in a window whose content (below the toolbar) is `content`.
+    static func of(content: CGSize, inspectorOpen: Bool) -> MacScorePlacement {
+        of(windowWidth: content.width, tablePaneWidth: MacInspectorState.tablePane(content: content, open: inspectorOpen).width)
     }
 }
 
@@ -101,17 +189,27 @@ struct ScoreToolbarContent: View {
     static let partGap: CGFloat = 5
     /// Between the two lines.
     static let lineGap: CGFloat = 0
-    /// What the rest of the toolbar takes (points): the window controls, Exit, the window's
-    /// title and subtitle, the trailing items (mic, Log / Chat, Ask, the tutorial).
-    static let othersWidth: CGFloat = 560
-    /// The item's narrowest is what the smallest window (`MacWindow.minSize`, 960 pt) leaves.
+    /// What the rest of the toolbar takes (points), as much on each side so the score stays
+    /// centred: `MacScorePlacement.sideRoom` on each (the larger of the leading items, the window
+    /// controls and Exit, and the trailing ones, the mic, Chat, Ask and the tutorial). It was 560,
+    /// then 600 while the table's toolbar showed the window's title and subtitle (AppKit kept them
+    /// at least 160 pt, 296 pt for the leading side in all); the table hides them since 2026-12-05.
+    static let othersWidth: CGFloat = 2 * MacScorePlacement.sideRoom
+    /// The item's narrowest (the worst names and scores still fit, MacTableSizesTests) and widest.
+    /// With the inspector open in a small window the narrowest has no room to be centred over the
+    /// pane: it keeps `MacScorePlacement.sideRoom` from the edge, right of the pane's centre.
     static let minWidth: CGFloat = 400, maxWidth: CGFloat = 560
     /// The item's tallest (points): two lines inside the toolbar's controls.
     static let maxHeight: CGFloat = 36
 
-    /// The item's room in a window `windowWidth` wide.
+    /// The item's room in a window `windowWidth` wide (the inspector closed).
     static func width(windowWidth: CGFloat) -> CGFloat {
-        min(maxWidth, max(minWidth, windowWidth - othersWidth))
+        width(room: windowWidth - othersWidth)
+    }
+
+    /// The item's width where the toolbar leaves it `room` (MacScorePlacement).
+    static func width(room: CGFloat) -> CGFloat {
+        min(maxWidth, max(minWidth, room))
     }
 
     /// `string`'s width in `font` (points).
@@ -326,7 +424,7 @@ struct ScoreToolbarContent: View {
         .coordinateSpace(.named(Self.space))
         .contentShape(Rectangle())
         .onTapGesture { if model.hasScorecard { openScorecard() } }
-        .help(model.hasScorecard ? "Click for the scorecard" : "")
+        // its tooltip is the toolbar item's (ScoreToolTip): `.help` here is the whole item's
     }
 
     private var teamBody: some View {
