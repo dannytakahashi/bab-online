@@ -72,13 +72,9 @@ final class MacSheetSizingTests: XCTestCase {
         assertSized(present(PlayersSheet().environmentObject(main).environmentObject(AuthState())), "Players")
     }
 
-    func testTheAdminSheets() {
-        let spec = AdminTypedConfirm(title: "Delete hal?", lines: ["Their games stay."], expected: "hal", confirmLabel: "Delete account")
-        assertSized(present(AdminTypedConfirmSheet(spec: spec) { _ in nil }), "typed confirm")
-        assertSized(present(AdminRenameSheet(oldName: "hal") { _, _ in nil }), "rename")
-        // the reset link's sheet is a plain Mac sheet sized to its content since 2026-12-04:
-        // Mac/MacAdminResetLinkTests measures it
-    }
+    // The admin sheets (the typed confirmations, rename and the reset link) are plain Mac sheets
+    // sized to their content since 2026-12-04 / 05: Mac/MacAdminTypedConfirmTests and
+    // Mac/MacAdminResetLinkTests measure them.
 
     /// A NavigationStack on the Mac, never the NavigationView's sidebar split.
     func testTheVoicePanel() {

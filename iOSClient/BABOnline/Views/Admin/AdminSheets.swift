@@ -17,6 +17,15 @@ struct AdminTypedConfirmSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        #if os(macOS)
+        // a native Mac sheet, the same rules (AdminSheets+macOS)
+        AdminTypedConfirmMacSheet(spec: spec, submit: submit)
+        #else
+        iosBody
+        #endif
+    }
+
+    private var iosBody: some View {
         NavigationStack {
             AdminForm {
                 Section {
@@ -115,6 +124,15 @@ struct AdminRenameSheet: View {
     private var ready: Bool { AdminCopy.renameReady(old: oldName, newName: newName, again: again) }
 
     var body: some View {
+        #if os(macOS)
+        // a native Mac sheet, the same rules (AdminSheets+macOS)
+        AdminRenameMacSheet(oldName: oldName, submit: submit)
+        #else
+        iosBody
+        #endif
+    }
+
+    private var iosBody: some View {
         NavigationStack {
             AdminForm {
                 Section {

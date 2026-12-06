@@ -56,8 +56,9 @@ extension View {
     }
 
     /// A sheet whose content has no size of its own (a List, a scroll view, a form): a Mac sheet
-    /// sizes to its content's ideal size, and a List's is a few points, so the Players sheet, the
-    /// admin rename and typed-confirm sheets and the reset link came up 470 x 80 to 113 pt with
+    /// sizes to its content's ideal size, and a List's is a few points, so the Players sheet and
+    /// the admin rename, typed-confirm and reset link sheets (since 2026-12-05 plain Mac sheets of
+    /// their own, AdminSheets+macOS / AdminResetLinkSheet+macOS) came up 470 x 80 to 113 pt with
     /// their rows outside the sheet (no frame, no keyboard focus for a click on a field), and the
     /// voice panel's NavigationView a sidebar split 470 x 80 (seen 2026-12-02 in the tart guest,
     /// macOS 27.2). `.form` alone gives 470 x 400; the minimum frame (`MacSheet.minSize`) makes
@@ -98,8 +99,7 @@ private struct MacSheetClose: ViewModifier {
 
 /// The Mac's sheets that do not size to their content (`sheetSizedOnMac`).
 enum MacSheet {
-    /// At least this size: the Players sheet's seven online rows, the rename sheet's fields and
-    /// buttons, four voice panel rows, unscrolled; inside the smallest window (960 x 640).
+    /// At least this size: the Players sheet's seven online rows, four voice panel rows, unscrolled; inside the smallest window (960 x 640).
     static let minSize = CGSize(width: 520, height: 560)
 }
 
