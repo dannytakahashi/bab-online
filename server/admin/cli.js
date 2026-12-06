@@ -31,9 +31,28 @@ function describeTarget(uri, dbName = DB_NAME) {
     return `${server.replace(/\?.*$/, '')} (database ${dbName}${ignored})`;
 }
 
+/**
+ * The URI the scripts connect to: MONGO_URI (or .env's), else the local
+ * default when it is not set at all. A MONGO_URI that is set but empty is
+ * refused: it comes from a copy of a variable that is missing, as in
+ * `railway run -- sh -c 'MONGO_URI="$MONGO_PUBLIC_URL" ...'` while the
+ * database has no public access, and falling back to localhost there would
+ * read (or with --apply write) a local database instead of production.
+ */
+function mongoUri(env = process.env) {
+    const uri = env.MONGO_URI;
+    if (uri === undefined) return DEFAULT_URI;
+    if (!uri.trim()) {
+        throw new Error('MONGO_URI is set but empty, so the variable it was copied from is missing ' +
+            '(with railway run, check the service has it). Nothing was read or written. ' +
+            'Unset MONGO_URI to use the local default (' + DEFAULT_URI + ').');
+    }
+    return uri;
+}
+
 async function connect() {
     const { MongoClient } = require('mongodb');
-    const uri = process.env.MONGO_URI || DEFAULT_URI;
+    const uri = mongoUri();
     const client = await MongoClient.connect(uri, { serverSelectionTimeoutMS: 10000 });
     const db = client.db(DB_NAME);
     return {
@@ -62,4 +81,4 @@ function confirm(question, expected) {
     });
 }
 
-module.exports = { connect, confirm, redactUri, describeTarget, DB_NAME };
+module.exports = { connect, confirm, mongoUri, redactUri, describeTarget, DB_NAME };

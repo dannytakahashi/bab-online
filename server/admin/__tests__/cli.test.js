@@ -1,4 +1,6 @@
-const { describeTarget, redactUri, DB_NAME } = require('../cli');
+const { describeTarget, mongoUri, redactUri, DB_NAME } = require('../cli');
+const { spawnSync } = require('child_process');
+const path = require('path');
 const { dbNameFrom } = require('../../config/dbName');
 
 describe('describeTarget: the "Database:" line the admin scripts print', () => {
@@ -27,5 +29,37 @@ describe('describeTarget: the "Database:" line the admin scripts print', () => {
         expect(withPath).toBe("mongodb+srv://user:***@db.example.invalid (database babonline; the URI's /test is ignored)");
         expect(withPath).not.toContain(pw);
         expect(redactUri('mongodb://a:b@h/db')).toBe('mongodb://a:***@h/db');
+    });
+});
+
+describe('mongoUri: which database the admin scripts connect to', () => {
+    test('the local default only when MONGO_URI is not set at all', () => {
+        expect(mongoUri({})).toBe('mongodb://localhost:27017');
+        expect(mongoUri({ MONGO_URI: 'mongodb://db.example.invalid:27017' })).toBe('mongodb://db.example.invalid:27017');
+    });
+
+    test('a MONGO_URI that is set but empty is refused, never the local default', () => {
+        // `MONGO_URI="$MONGO_PUBLIC_URL"` under railway run while the database
+        // has no public access: the copy is empty
+        for (const empty of ['', ' ', '\t\n']) {
+            expect(() => mongoUri({ MONGO_URI: empty })).toThrow(/MONGO_URI is set but empty/);
+        }
+        expect(() => mongoUri({ MONGO_URI: '' })).toThrow(/Nothing was read or written/);
+    });
+
+    test('a script run with an empty MONGO_URI stops before connecting', () => {
+        // dotenv never replaces a variable that is set, even to '', so .env
+        // cannot fill it in; the script must exit 1 with the message and no
+        // "Database:" line (it never reached connect's MongoClient)
+        const script = path.join(__dirname, '../../../scripts/backfill-badges.js');
+        const r = spawnSync(process.execPath, [script], {
+            env: { ...process.env, MONGO_URI: '' },
+            encoding: 'utf8',
+            timeout: 20000
+        });
+        expect(r.status).toBe(1);
+        expect(r.stderr).toMatch(/MONGO_URI is set but empty/);
+        expect(r.stdout).not.toMatch(/Database:/);
+        expect(r.stderr).not.toMatch(/ECONNREFUSED/);
     });
 });
