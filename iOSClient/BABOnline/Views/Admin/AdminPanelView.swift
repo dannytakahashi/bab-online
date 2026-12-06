@@ -240,8 +240,9 @@ extension View {
     }
 }
 
-/// The admin's forms: the typed-confirm and rename sheets, and the Merge section
-/// (AdminMergeView). iOS: a List in the admin style, exactly as before.
+/// The admin's forms: the typed-confirm and rename sheets on iOS (the Mac has its own plain
+/// sheets since 2026-12-05, AdminSheets+macOS), and the Merge section (AdminMergeView).
+/// iOS: a List in the admin style, exactly as before.
 /// macOS: a scrolling stack of the same sections. In a List there (an AppKit table) a click on a
 /// field no longer started editing once the table had taken the keyboard focus, which it does
 /// as soon as a row is reloaded under a field being edited (the refusal line coming in) or one
