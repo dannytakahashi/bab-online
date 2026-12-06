@@ -69,12 +69,24 @@ final class SoundToggleUITests: XCTestCase {
 
     /// The volume row under the Sound switch while sound is on: the switch can come to rest at the
     /// bottom edge (the open Duo), and a List row below it is not in the tree yet.
+    /// Scrolled until the slider is clear of the window's bottom edge, not just hittable: a row
+    /// resting under the home indicator is still hittable, and a sideways drag that starts there
+    /// is the system's swipe between apps, not the slider (2026-12-05, the 1.2.12 (77) gate on
+    /// the iPhone 17: the slider under the home indicator, the drag moved the whole app and the
+    /// volume stayed at 0.41).
     private func revealVolume(_ app: XCUIApplication, _ slider: XCUIElement) {
         let start = Fixture.mainWindow(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        for _ in 0..<3 where !(slider.exists && slider.isHittable) {
+        for _ in 0..<6 where !(slider.exists && slider.isHittable && clearOfTheBottomEdge(app, slider)) {
             Fixture.dragScroll(Fixture.scrollView(app, holding: slider), from: start, to: start.withOffset(CGVector(dx: 0, dy: -100)),
                                velocity: .slow, hold: 0.3)
         }
+    }
+
+    /// The element's frame ends at least `bottomEdgeBand` above the window's bottom, where the home
+    /// indicator's gestures start.
+    private static let bottomEdgeBand: CGFloat = 60
+    private func clearOfTheBottomEdge(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        element.frame.maxY <= Fixture.mainWindow(app).frame.maxY - Self.bottomEdgeBand
     }
 
     /// Players 2026-11-21 (iOS 1.2.4 (33)): "you can't turn the sound all the way off", the
@@ -99,6 +111,8 @@ final class SoundToggleUITests: XCTestCase {
         XCTAssertNotEqual(Fixture.probe(app, "settings.soundVolume.stored"), "0.00", "up from 0 first")
         // as a player does: the thumb dragged past the track's left end (adjust(toNormalized...)
         // stops a little short of an end)
+        XCTAssertTrue(clearOfTheBottomEdge(app, slider),
+                      "the slider (\(slider.frame)) is in the bottom edge's band, where a drag is the system's")
         let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
         thumb.press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: -0.3, dy: 0.5)))
         XCTAssertEqual(Fixture.probe(app, "settings.soundVolume.stored"), "0.00", "all the way down is 0, not 5%")
