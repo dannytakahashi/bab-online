@@ -77,7 +77,8 @@ final class LiveGybTests: XCTestCase {
 
         // New Game -> Get Your Bid
         newGame.tap()
-        let gyb = app.buttons["Get Your Bid"].firstMatch
+        // the menu item's label is "Get Your Bid" plus its rules line (owner 2026-11-26), so by identifier
+        let gyb = Fixture.newGameChoice(app, "gyb")
         XCTAssertTrue(gyb.waitForExistence(timeout: 5), "New Game does not offer Get Your Bid")
         shot("0-new-game")
         gyb.tap()
