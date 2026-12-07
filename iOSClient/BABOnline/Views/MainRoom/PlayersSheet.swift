@@ -10,6 +10,8 @@ import SwiftUI
 struct PlayersSheet: View {
     @EnvironmentObject var mainRoomState: MainRoomState
     @EnvironmentObject var authState: AuthState
+    @EnvironmentObject var profileState: ProfileState
+    @EnvironmentObject var leaderboardState: LeaderboardState
     @ObservedObject private var search = PlayerSearchState.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -62,8 +64,15 @@ struct PlayersSheet: View {
         .accessibilityIdentifier("players.sheet")
         .sheetSizedOnMac()
         // the online list's pictures: every listed card on open, a joiner's after the pause
-        .onAppear { search.sheetOpened(online: mainRoomState.onlineUsers) }
-        .onChange(of: mainRoomState.onlineUsers) { _, online in search.onlineChanged(online) }
+        .onAppear {
+            search.sheetOpened(online: mainRoomState.onlineUsers)
+            // the first rows' profiles, so a tap shows one at once (ProfileState.prefetch)
+            profileState.prefetch(mainRoomState.onlineUsers, scope: leaderboardState.scope)
+        }
+        .onChange(of: mainRoomState.onlineUsers) { _, online in
+            search.onlineChanged(online)
+            profileState.prefetch(online, scope: leaderboardState.scope)
+        }
         // a reconnect while the sheet is up: the names whose answer never came are asked again
         // (a publisher, not an observed SocketService, so its other changes never redraw the list)
         .onReceive(SocketService.shared.$isSessionReady.removeDuplicates().dropFirst()) { ready in

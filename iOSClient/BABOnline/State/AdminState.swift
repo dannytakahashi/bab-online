@@ -229,6 +229,7 @@ final class AdminState: ObservableObject {
                 return nil
             }
             if !res.ok && !quiet && shown { say(res.message, .error) }
+            if res.ok { ProfileCacheNotice.post(action, args) }
             return res
         }
     }
