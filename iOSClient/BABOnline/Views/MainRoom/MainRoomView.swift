@@ -86,6 +86,7 @@ private struct MainRoomScreen: View {
         #if os(macOS)
         .inspector(isPresented: inspectorShown) {
             MainRoomChatView()
+                .chatLaidOutInPlace()  // the field at the bottom from the first frame
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
         }
         .toolbar { macToolbar }
