@@ -64,16 +64,12 @@ final class FeltKeyboardDismissUITests: XCTestCase {
         try feltTapDismisses(app, pose: pose, tag: "")
     }
 
-    /// The docked log away from a real Duo: a synthetic book fold (`-uiFold book`, FoldReader) in
-    /// landscape docks the log on the right page wherever both pages are wide enough (the iPad;
-    /// iPhones are portrait-only and skip), the code path of the open Duo's book pose.
+    /// The docked log away from a real Duo: a synthetic book fold (`-uiFold book`, FoldReader)
+    /// docks the log on the right page wherever both pages are wide enough (the iPad; a phone's
+    /// pages are too narrow and skip), the code path of the open Duo's book pose.
     func testTheDockedLogInASimulatedBookPose() throws {
-        defer { Fixture.setOrientation(.portrait) }
         let app = Fixture.launch("trick-mid-lead3", extra: ["-uiFold", "book"])
         XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 20))
-        Fixture.setOrientation(.landscapeLeft)
-        _ = waitUntil(5) { app.frame.width > app.frame.height }
-        _ = Fixture.settledState(app)
         guard element(app, "gameLog.docked").waitForExistence(timeout: 5) else {
             attach(app, "book-not-docked")
             app.terminate()
@@ -122,8 +118,10 @@ final class FeltKeyboardDismissUITests: XCTestCase {
         }
         let origin = app.coordinate(withNormalizedOffset: .zero)
         origin.withOffset(CGVector(dx: target.x, dy: target.y)).tap()
+        attach(app, tag + "felt-dismiss-1b-tapped")
 
-        XCTAssertTrue(waitUntil(5) { !hasFocus(field) }, "the felt tap ended editing")
+        XCTAssertTrue(waitUntil(5) { !hasFocus(field) },
+                      "the felt tap ended editing (tapped \(target), avatar \(tapsAvatar), log x \(logMinX), keyboard top \(keyboardTop), window \(app.frame))")
         if softKeyboard {
             XCTAssertTrue(waitUntil(5) { !keyboardUp(app) }, "the keyboard went away")
         }
