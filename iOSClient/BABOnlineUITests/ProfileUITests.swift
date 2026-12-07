@@ -1,4 +1,7 @@
 import XCTest
+#if os(macOS)
+import AppKit
+#endif
 
 /// Profiles in fixture mode (iOS 1.2.2; the replies come from UIFixture+Profile, `-uiProfile`
 /// picks them): my own profile in the Account sheet (picture, the twelve stats, the scope),
@@ -73,6 +76,30 @@ final class ProfileUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
+    }
+
+    /// Choose Avatar's title: iOS's navigation title; the Mac's native sheet (AvatarPickerMacSheet)
+    /// is named by its command.
+    static var avatarPickerTitle: String {
+        #if os(macOS)
+        return "Choose Avatar"
+        #else
+        return "Select Profile Picture"
+        #endif
+    }
+
+    /// Picks stock picture `n`: on iOS a tap sends it and closes the picker; on the Mac a click
+    /// selects it and Choose (the default button) sends it and closes the sheet.
+    private func pickAvatar(_ app: XCUIApplication, _ n: Int) {
+        let cell = element(app, "avatarPicker.\(n)")
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "avatar \(n)")
+        cell.tap()
+        #if os(macOS)
+        XCTAssertTrue(cell.isSelected, "a click selects")
+        let choose = element(app, "avatarPicker.choose")
+        XCTAssertTrue(choose.isEnabled, "Choose is on for another picture")
+        choose.tap()
+        #endif
     }
 
     private func stat(_ app: XCUIApplication, _ id: String) -> String {
@@ -174,16 +201,14 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5))
+        XCTAssertTrue(Fixture.hasSheet(app, Self.avatarPickerTitle, within: 5))
         // the current picture (31) is marked and scrolled to
         let current = element(app, "avatarPicker.31")
         XCTAssertTrue(current.waitForExistence(timeout: 5))
         XCTAssertTrue(current.isSelected, "my picture is marked")
         XCTAssertEqual(current.shownText, "Avatar 31")
         shot("avatar-picker")
-        let pick = element(app, "avatarPicker.33")
-        XCTAssertTrue(pick.waitForExistence(timeout: 3))
-        pick.tap()
+        pickAvatar(app, 33)
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(notice.waitForExistence(timeout: 5), "the confirmation in the Account sheet")
         XCTAssertEqual(notice.shownText, "Profile picture updated!")
@@ -222,10 +247,8 @@ final class ProfileUITests: XCTestCase {
         XCTAssertGreaterThan(choose.frame.midY, bar.frame.maxY, "and below the bar")
         shot("account-hero-scrolled-away")
         choose.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5), "the picker opens without the hero row")
-        let pick = element(app, "avatarPicker.33")
-        XCTAssertTrue(pick.waitForExistence(timeout: 5))
-        pick.tap()
+        XCTAssertTrue(Fixture.hasSheet(app, Self.avatarPickerTitle, within: 5), "the picker opens without the hero row")
+        pickAvatar(app, 33)
         XCTAssertTrue(waitForSent(app, containing: "updateProfilePic:33").contains("updateProfilePic:33"))
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
@@ -237,6 +260,9 @@ final class ProfileUITests: XCTestCase {
     /// first photo goes through the load, the crop and the send. Skipped where the picker's
     /// grid cannot be reached by the test.
     func testUploadPhotoWithTheSystemPicker() throws {
+        #if os(macOS)
+        throw XCTSkip("macOS: Choose Photo is a file panel, testChoosePhotoOpensTheFilePanelAndUploads")
+        #endif
         let app = openAccount()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.uploadPhoto").tap()
@@ -269,6 +295,111 @@ final class ProfileUITests: XCTestCase {
         shot("photo-uploaded-system-picker")
         app.terminate()
     }
+
+    /// The Mac's Choose Avatar sheet by keyboard (AvatarPickerMacSheet): it opens with my
+    /// picture selected and Choose off; an arrow key moves the selection, Return chooses it;
+    /// Escape cancels and sends nothing.
+    func testChooseAvatarByKeyboardOnTheMac() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's native picker sheet")
+        #else
+        let app = openAccount()
+        XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
+        element(app, "profile.chooseAvatar").tap()
+        XCTAssertTrue(Fixture.hasSheet(app, Self.avatarPickerTitle, within: 5))
+        let current = element(app, "avatarPicker.31"), next = element(app, "avatarPicker.32")
+        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        XCTAssertTrue(current.isSelected, "my picture is selected")
+        XCTAssertFalse(element(app, "avatarPicker.choose").isEnabled, "Choose is off for my own picture")
+        // no iOS chrome: no close xmark, no navigation bar
+        XCTAssertEqual(app.sheets.firstMatch.navigationBars.count, 0)
+        // Escape: Cancel, nothing sent
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element(app, "avatarPicker").waitForNonExistence(timeout: 5), "Escape closes the sheet")
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("updateProfilePic"), "Cancel sends nothing")
+
+        element(app, "profile.chooseAvatar").tap()
+        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(next.isSelected, "the right arrow selects the next picture")
+        XCTAssertFalse(current.isSelected)
+        XCTAssertTrue(element(app, "avatarPicker.choose").isEnabled)
+        shot("mac-avatar-picker-keyboard")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(waitForSent(app, containing: "updateProfilePic:32").contains("updateProfilePic:32"))
+        let notice = element(app, "profile.pictureNotice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertEqual(notice.shownText, "Profile picture updated!")
+        XCTAssertTrue(element(app, "avatarPicker").waitForNonExistence(timeout: 5), "Return chose and closed")
+        app.terminate()
+        #endif
+    }
+
+    /// Choose Photo… on the Mac opens the real file panel (it did nothing before 2026-12-06: the
+    /// pane read the panel's request from above the Form that set it), and a PNG picked there
+    /// (Go to Folder, then Open) is cropped, sent and confirmed.
+    func testChoosePhotoOpensTheFilePanelAndUploads() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's file panel")
+        #else
+        let file = URL(fileURLWithPath: "/private/tmp/bab-ui-photo-\(UUID().uuidString.prefix(8)).png")
+        try Self.samplePNG().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = openAccount()
+        XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
+        let button = element(app, "profile.uploadPhoto")
+        XCTAssertEqual(button.shownText, "Choose Photo\u{2026}")
+        XCTAssertTrue(button.isEnabled, "the request reaches the button")
+        button.tap()
+        XCTAssertTrue(Self.pickInOpenPanel(app, file) { shot("mac-choose-photo-panel") }, "Choose Photo opened a file panel")
+        let notice = element(app, "profile.pictureNotice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 15), "the picked file was read, cropped and sent")
+        XCTAssertEqual(notice.shownText, "Profile picture uploaded!")
+        let sent = waitForSent(app, containing: "uploadProfilePic:png:")
+        let length = sent.components(separatedBy: "uploadProfilePic:png:").last.flatMap { Int($0.split(separator: "|").first ?? "") } ?? -1
+        XCTAssertGreaterThan(length, 1000, sent)
+        XCTAssertLessThanOrEqual(length, 682_666)
+        shot("mac-choose-photo-uploaded")
+        app.terminate()
+        #endif
+    }
+
+    #if os(macOS)
+    /// The file panel Choose Photo opened: waits for it (its Open button; in the sandbox it is the
+    /// system's Open panel service over the window), calls `shown`, then picks `file` with Go to
+    /// Folder (Cmd-Shift-G, the path, Return) and Open (Return). False if no panel showed.
+    static func pickInOpenPanel(_ app: XCUIApplication, _ file: URL, shown: () -> Void = {}) -> Bool {
+        let open = app.buttons["Open"].firstMatch
+        let showed = open.waitForExistence(timeout: 10) || app.sheets.count > 0 || app.dialogs.count > 0
+        shown()
+        guard showed else { return false }
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        sleep(1)
+        app.typeText(file.path)
+        app.typeKey(.return, modifierFlags: [])
+        sleep(1)
+        app.typeKey(.return, modifierFlags: [])
+        return true
+    }
+
+    /// A 600 x 400 PNG with a gradient and a disc (a landscape photo, so the crop has work).
+    static func samplePNG() throws -> Data {
+        let w = 600, h = 400
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw XCTSkip("no context") }
+        let colors = [CGColor(red: 0.1, green: 0.4, blue: 0.8, alpha: 1), CGColor(red: 0.9, green: 0.6, blue: 0.2, alpha: 1)] as CFArray
+        if let g = CGGradient(colorsSpace: space, colors: colors, locations: [0, 1]) {
+            ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: w, y: h), options: [])
+        }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+        ctx.fillEllipse(in: CGRect(x: 220, y: 120, width: 160, height: 160))
+        guard let image = ctx.makeImage() else { throw XCTSkip("no image") }
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let data = rep.representation(using: .png, properties: [:]) else { throw XCTSkip("no PNG") }
+        return data
+    }
+    #endif
 
     /// Upload Photo: the picked photo goes out as a PNG data URL within the server's limit and
     /// the confirmation shows (the fixture's sample replaces the system picker).
@@ -305,7 +436,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(notice.waitForExistence(timeout: 6))
         XCTAssertEqual(notice.shownText, "Could not read that image. Please try a PNG, JPEG, GIF or WebP.")
         element(app, "profile.chooseAvatar").tap()
-        element(app, "avatarPicker.2").tap()
+        pickAvatar(app, 2)
         XCTAssertTrue(waitForLabel(notice, "Database error"), notice.shownText)
         app.terminate()
     }
