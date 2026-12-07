@@ -38,6 +38,7 @@
         "LiveGameHistoryTests",
         "LiveLobbyBotTests",
         "LiveLobbyRejoinTests",
+        "LiveProfileCacheTests",
         "LiveProfileTests",
         "LobbyControlsTests",
         "LobbyMenuLayoutUITests",

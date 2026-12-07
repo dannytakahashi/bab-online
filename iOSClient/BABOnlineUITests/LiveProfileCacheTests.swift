@@ -40,8 +40,10 @@ final class LiveProfileCacheTests: XCTestCase {
     private func open(_ app: XCUIApplication, _ name: String, watch: TimeInterval) -> (spinner: Bool, statsAfter: TimeInterval?) {
         let row = any(app, "online.\(name)")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "\(name) is online")
-        let t0 = Date()
+        // timed from the tap's return: XCUITest's own tap takes about a second (it waits for the
+        // app to settle), which is the harness, not the profile
         Fixture.openPlayerRow(row)
+        let t0 = Date()
         var spinner = false
         var statsAfter: TimeInterval?
         let games = any(app, "profile.stat.gamesPlayed"), loading = any(app, "profile.loading")
@@ -86,7 +88,8 @@ final class LiveProfileCacheTests: XCTestCase {
         }
         XCTAssertTrue(newGame.waitForExistence(timeout: 20), "signed in")
 
-        let online = any(app, "mainRoom.online")
+        // the header's (or the vertical bar's) "N online"
+        let online = app.buttons.matching(Fixture.predicate("identifier == %@ OR label ENDSWITH %@", "mainRoom.online", " online")).firstMatch
         XCTAssertTrue(online.waitForExistence(timeout: 10), "the online count")
         online.tap()
         XCTAssertTrue(Fixture.hasPlayers(app, within: 8), "the Players list")
