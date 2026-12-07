@@ -9,6 +9,7 @@ import XCTest
 /// (phones, the iPad, the closed Duo). iOS only.
 final class FeltKeyboardDismissUITests: XCTestCase {
     override func setUpWithError() throws {
+        try MacUIGuard.require()
         #if os(macOS)
         throw XCTSkip("iOS: a click on the Mac's felt already ends editing (AppKit's first responder)")
         #endif
@@ -67,10 +68,10 @@ final class FeltKeyboardDismissUITests: XCTestCase {
     /// landscape docks the log on the right page wherever both pages are wide enough (the iPad;
     /// iPhones are portrait-only and skip), the code path of the open Duo's book pose.
     func testTheDockedLogInASimulatedBookPose() throws {
-        defer { XCUIDevice.shared.orientation = .portrait }
+        defer { Fixture.setOrientation(.portrait) }
         let app = Fixture.launch("trick-mid-lead3", extra: ["-uiFold", "book"])
         XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 20))
-        XCUIDevice.shared.orientation = .landscapeLeft
+        Fixture.setOrientation(.landscapeLeft)
         _ = waitUntil(5) { app.frame.width > app.frame.height }
         _ = Fixture.settledState(app)
         guard element(app, "gameLog.docked").waitForExistence(timeout: 5) else {
