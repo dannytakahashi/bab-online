@@ -56,6 +56,11 @@ final class AppGraph: ObservableObject {
         forward(appState); forward(authState); forward(mainRoomState); forward(lobbyState); forward(gameState)
         forward(actions); forward(tournamentState); forward(leaderboardState); forward(recordsState)
         forward(safetyState); forward(profileState)
+        // the profile cache is one account's: a sign-out, a forced sign-out or another account
+        // starts from nothing (memory only, never on disk)
+        auth.$username.removeDuplicates().dropFirst()
+            .sink { [weak profile] _ in profile?.clearCache() }
+            .store(in: &forwards)
     }
 
     private func forward<O: ObservableObject>(_ object: O) where O.ObjectWillChangePublisher == ObservableObjectPublisher {

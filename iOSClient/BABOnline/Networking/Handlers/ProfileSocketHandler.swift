@@ -2,7 +2,8 @@ import Foundation
 
 /// `profileResponse`, `profilePicUpdateResponse`, `profilePicUploadResponse` and
 /// `playerProfileResponse` -> ProfileState (decoding and failures: ProfileState's apply functions);
-/// `badgesAwarded` (private, the clientHello cap `badges`) -> the badge toast's queue (BadgeAwards);
+/// `badgesAwarded` (private, the clientHello cap `badges`) -> the badge toast's queue (BadgeAwards)
+/// and my cached profile marked old; `gameEnd` -> its players' cached profiles marked old;
 /// `searchPlayersResponse` -> the Players sheet's search (PlayerSearchState, owner 2026-11-27);
 /// `playerCardsResponse` -> the Players sheet's online list pictures (PlayerSearchState.applyCards);
 /// `gameHistoryResponse` / `gameDetailResponse` -> Game History in the Account sheet (GameHistoryState).
@@ -29,7 +30,16 @@ final class ProfileSocketHandler {
         on(SocketEvents.Server.playerProfileResponse) { $0.applyPlayer(response: $1) }
         socket.on(SocketEvents.Server.badgesAwarded) { [weak self] data, _ in
             guard let self, let dict = data.first as? [String: Any] else { return }
-            DispatchQueue.main.async { self.badgeAwards.receive(dict) }
+            DispatchQueue.main.async {
+                self.badgeAwards.receive(dict)
+                self.profileState.badgesAwarded()  // my cached profile is old
+            }
+        }
+        // a game's end changes its players' stats: their cached profiles are old (the table's own
+        // gameEnd handler is GameSocketHandler's; the library keeps both)
+        socket.on(SocketEvents.Server.gameEnd) { [weak self] data, _ in
+            guard let self, let dict = data.first as? [String: Any] else { return }
+            DispatchQueue.main.async { self.profileState.gameEnded(dict) }
         }
         socket.on(SocketEvents.Server.searchPlayersResponse) { [weak self] data, _ in
             guard let self, let dict = data.first as? [String: Any] else { return }

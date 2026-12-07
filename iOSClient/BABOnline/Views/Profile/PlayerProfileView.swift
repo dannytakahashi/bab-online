@@ -47,8 +47,11 @@ struct PlayerProfileView: View {
     @ObservedObject private var profileSheets = ProfileSheets.shared
 
     /// The open profile, once this view asked for it (its own slot: `sheetId`).
+    /// Before this view has opened it (its first frame, onAppear not run yet), the cached answer
+    /// (`ProfileState.preview`), so a profile seen before shows at once with no spinner.
     private var viewed: ProfileState.Viewed? {
         profileState.viewed(by: sheetId).flatMap { $0.requested == username ? $0 : nil }
+            ?? (profileState.viewed(by: sheetId) == nil ? profileState.preview(username) : nil)
     }
 
     /// Whether this profile covers its surface and is counted in ProfileSheets (the alerts under

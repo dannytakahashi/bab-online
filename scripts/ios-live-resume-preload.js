@@ -66,7 +66,11 @@ const IN = new Set(['restoreSession', 'requestSnapshot', 'rejoinGame', 'joinMain
 // database's latency: the restore's answer is still on its way when the app comes to the front).
 // BAB_LIVE_DROP_RESTORES=<n>: the first n restoreSession packets are dropped unanswered (a
 // restore lost on its way: the app's connection is up, its session gate stays closed)
+// BAB_LIVE_PROFILE_DELAY_MS: each getPlayerProfile is handled that much later (a slow production
+// profile read: the profile caches' check, LiveProfileCacheTests, shows a spinner that long on a
+// first open, none on a second).
 const restoreDelay = Number(process.env.BAB_LIVE_RESTORE_DELAY_MS) || 0;
+const profileDelay = Number(process.env.BAB_LIVE_PROFILE_DELAY_MS) || 0;
 let restoresToDrop = Number(process.env.BAB_LIVE_DROP_RESTORES) || 0;
 const origOnevent = Socket.prototype.onevent;
 Socket.prototype.onevent = function (packet) {
@@ -78,6 +82,10 @@ Socket.prototype.onevent = function (packet) {
     if (restoresToDrop > 0 && name === 'restoreSession') {
         restoresToDrop -= 1;
         log('DROP', this.id, 'restoreSession');
+        return undefined;
+    }
+    if (profileDelay > 0 && name === 'getPlayerProfile') {
+        setTimeout(() => origOnevent.call(this, packet), profileDelay);
         return undefined;
     }
     if (restoreDelay > 0 && name === 'restoreSession') {
