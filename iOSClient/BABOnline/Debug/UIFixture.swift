@@ -1106,6 +1106,10 @@ final class TableDebugProbe: ObservableObject {
     @Published var insets = TableInsets.zero
     @Published var chrome = TableChrome()
     @Published var layoutCheck = "-"
+    /// "ui.keyboard": UIKit's keyboard frame (keyboardFrameEnd, screen points) as "x y w h", "-"
+    /// before any keyboard. XCUITest's keyboard element is the key area only (on the open Duo
+    /// 44 pt under the prediction bar's top), so the lobby keyboard tests read the drawn top here.
+    @Published var keyboard = "-"
     @Published var tableState = "-"
     #if os(macOS)
     /// The Mac table's keys (MacKeyboardPlayUITests): "responder=<table|nowhere|elsewhere> focus=<card
@@ -1487,6 +1491,13 @@ struct FixtureProbes: View {
             dot("table.voice", probe.tableVoice)
             dot("table.spectatorsSpeaking", probe.spectatorsSpeaking)
             dot("mainRoom.gate", probe.gate)
+            #if os(iOS)
+            dot("ui.keyboard", probe.keyboard)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+                    guard let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                    probe.keyboard = "\(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))"
+                }
+            #endif
             #if os(macOS)
             dot("table.keys", probe.tableKeys)
             dot("table.review", probe.tableReview)
