@@ -56,7 +56,15 @@ final class LiveProfileTests: XCTestCase {
             throw XCTSkip("opt-in: TEST_RUNNER_BAB_LIVE_SERVER (a localhost origin), _USER, _PASS, _PEER")
         }
         let app = XCUIApplication()
+        #if os(macOS)
+        // the Mac picks a real file in the real file panel (Choose Photo…)
+        let photo = URL(fileURLWithPath: "/private/tmp/bab-live-photo-\(UUID().uuidString.prefix(8)).png")
+        try ProfileUITests.samplePNG().write(to: photo)
+        defer { try? FileManager.default.removeItem(at: photo) }
+        app.launchArguments = ["-serverURL", server] + Fixture.macLaunchArguments
+        #else
         app.launchArguments = ["-serverURL", server, "-uiPickPhoto", "YES"] + Fixture.macLaunchArguments
+        #endif
         app.launch()
 
         // register, with a space after each password: it is not part of the password sent
@@ -91,19 +99,27 @@ final class LiveProfileTests: XCTestCase {
         // Choose Avatar
         element(app, "profile.chooseAvatar").tap()
         let pick = element(app, "avatarPicker.33")
-        XCTAssertTrue(Fixture.hasSheet(app, "Select Profile Picture", within: 5))
+        XCTAssertTrue(ProfileUITests.hasAvatarPicker(app))
         for _ in 0..<8 where !(pick.exists && pick.isHittable) { Fixture.scroll(app, velocity: .slow, toward: pick, swiping: app) }
         for _ in 0..<8 where !(pick.exists && pick.isHittable) { Fixture.scroll(app, up: false, velocity: .slow, toward: pick, swiping: app) }
         sleep(2)
         shot("2-avatar-picker")
         pick.tap()
+        #if os(macOS)
+        // the Mac's sheet: a click selects, Choose sends
+        element(app, "avatarPicker.choose").tap()
+        #endif
         let notice = element(app, "profile.pictureNotice")
         XCTAssertTrue(wait(10) { notice.exists && notice.shownText == "Profile picture updated!" }, "profilePicUpdateResponse")
         sleep(2)
         shot("3-avatar-updated")
 
-        // Upload Photo (the sample photo, through the same crop and encoding as a picked one)
+        // Upload Photo (iOS: the sample photo, through the same crop and encoding as a picked one;
+        // the Mac: Choose Photo… and a PNG picked in the file panel)
         element(app, "profile.uploadPhoto").tap()
+        #if os(macOS)
+        XCTAssertTrue(ProfileUITests.pickInOpenPanel(app, photo) { shot("4a-file-panel") }, "Choose Photo opened a file panel")
+        #endif
         XCTAssertTrue(wait(15) { notice.exists && notice.shownText == "Profile picture uploaded!" },
                       "profilePicUploadResponse: \(notice.exists ? notice.shownText : "-")")
         shot("4-photo-uploaded")

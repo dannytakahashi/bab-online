@@ -29,8 +29,6 @@ struct AccountPane: View {
     @EnvironmentObject var leaderboardState: LeaderboardState
     @EnvironmentObject var recordsState: RecordsState
     @Environment(\.openWindow) private var openWindow
-    /// Upload Photo's file panel (OwnProfileHost's OwnPictureImporter, on the Form).
-    @Environment(\.importOwnPicture) private var importOwnPicture
 
     // OwnProfileHost acts on these (the iOS photo picker's binding is unused on the Mac)
     @State private var pickedPhoto: PhotosPickerItem?
@@ -83,97 +81,11 @@ struct AccountPane: View {
 
     // MARK: - Header: my picture and name
 
+    /// Its own view (AccountPaneHeader), below OwnProfileHost: the file panel's request is an
+    /// environment value that modifier sets on the Form, which this view's own properties never
+    /// see (they read the environment above the Form).
     private var header: some View {
-        Section {
-            HStack(spacing: Theme.Space.s4) {
-                hero
-                Spacer(minLength: Theme.Space.s2)
-                // one column of equal-width buttons (each fills the widest one's width)
-                VStack(alignment: .trailing, spacing: Theme.Space.s2) {
-                    uploadButton
-                    Button { showsAvatarPicker = true } label: {
-                        Text("Choose Avatar\u{2026}").frame(maxWidth: .infinity)
-                    }
-                    .disabled(!canChangePicture)
-                    .accessibilityIdentifier("profile.chooseAvatar")
-                }
-                .fixedSize()
-            }
-            .padding(.vertical, Theme.Space.s1)
-            if profileState.pictureBusy {
-                HStack(spacing: Theme.Space.s2) {
-                    ProgressView().controlSize(.small)
-                    Text("Saving your picture…")
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-            } else if let notice = profileState.pictureNotice {
-                Text(notice.message)
-                    .foregroundStyle(notice.success ? Theme.success : Theme.error)
-                    .accessibilityIdentifier("profile.pictureNotice")
-            }
-        }
-    }
-
-    /// The picture and name, one element (`profile.hero`); the buttons stay outside it.
-    private var hero: some View {
-        HStack(spacing: Theme.Space.s3) {
-            ProfileAvatarView(pictureKey: isMine ? profileState.ownPictureKey : nil,
-                              uploaded: isMine ? profileState.ownUploaded : nil,
-                              placeholder: String(authState.username.prefix(1)).uppercased())
-                .frame(width: AccountPaneLayout.pictureSize, height: AccountPaneLayout.pictureSize)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Signed in as")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Text(authState.username)
-                    .font(.title2.weight(.semibold))
-                    .lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Your profile picture is what other players see")
-        .accessibilityIdentifier("profile.hero")
-        // an image dropped on the picture uploads as Upload Photo's (OwnPictureImport+macOS)
-        .modifier(OwnPictureDrop(enabled: canChangePicture))
-        .help("Drop an image here to make it your picture")
-    }
-
-    /// Upload Photo: the file panel (DEBUG `-uiPickPhoto`: the sample, through the same crop
-    /// and send, since a UI test cannot drive the panel).
-    @ViewBuilder
-    private var uploadButton: some View {
-        #if DEBUG
-        if UIFixture.picksSamplePhoto {
-            Button { profileState.upload(imageData: UIFixture.samplePhotoData()) } label: {
-                Text("Upload Photo\u{2026}").frame(maxWidth: .infinity)
-            }
-                .disabled(!canChangePicture)
-                .accessibilityIdentifier("profile.uploadPhoto")
-        } else {
-            panelButton
-        }
-        #else
-        panelButton
-        #endif
-    }
-
-    private var panelButton: some View {
-        Button { importOwnPicture?.open() } label: {
-            Text("Upload Photo\u{2026}").frame(maxWidth: .infinity)
-        }
-            .disabled(!canChangePicture)
-            .help("Choose an image file, or drop one on your picture")
-            .accessibilityIdentifier("profile.uploadPhoto")
-    }
-
-    /// A picture change needs the connection (fixture mode has none and answers by itself).
-    private var canChangePicture: Bool {
-        #if DEBUG
-        if UIFixture.isActive { return !profileState.pictureBusy }
-        #endif
-        return !profileState.pictureBusy && socketService.isConnected
+        AccountPaneHeader(showsAvatarPicker: $showsAvatarPicker)
     }
 
     // MARK: - Statistics
@@ -304,6 +216,11 @@ enum AccountPaneLayout {
 
 /// The pane's words that are not the iOS sheet's.
 enum AccountPaneCopy {
+    /// The header's buttons (iOS: "Upload Photo" / "Choose Avatar"; the identifiers are the same).
+    static let choosePhoto = "Choose Photo\u{2026}"
+    static let chooseAvatar = "Choose Avatar\u{2026}"
+    static let choosePhotoHelp = "Choose an image file for your picture, or drop one on your picture"
+    static let saving = "Saving your picture\u{2026}"
     static let privacyURL = URL(string: "https://babonline.io/privacy")!
     static let termsURL = URL(string: "https://babonline.io/terms")!
 

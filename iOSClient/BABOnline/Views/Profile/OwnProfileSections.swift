@@ -213,8 +213,8 @@ struct OwnProfileHost: ViewModifier {
                 }
             }
             .sheet(isPresented: $showsAvatarPicker) {
+                // iOS: a navigation sheet; the Mac: a fixed-width native sheet (AvatarPickerMacSheet)
                 AvatarPickerView(current: isMine && profileState.ownAvatarPath == nil && profileState.ownUploaded == nil ? profileState.ownStockPic : nil)
-                    .sheetSizedOnMac()
             }
             #if os(macOS)
             // Upload Photo's file panel (OwnPictureImport+macOS)
@@ -245,6 +245,15 @@ struct AvatarPickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        #if os(macOS)
+        // a native Mac sheet: title, grid with the system selection, Cancel / Choose
+        AvatarPickerMacSheet(current: current)
+        #else
+        iosBody
+        #endif
+    }
+
+    private var iosBody: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
