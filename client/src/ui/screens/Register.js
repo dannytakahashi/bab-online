@@ -60,7 +60,7 @@ export function createRegisterScreen({ onRegister, onBackToSignIn, prefill = {} 
   const termsNote = el('div', { className: 'auth-terms' });
   termsNote.append('By creating an account you agree to the ');
   termsNote.appendChild(el('a', { attrs: { href: '/terms', target: '_blank', rel: 'noopener' }, text: 'Terms of Use' }));
-  termsNote.append(', including zero tolerance for abusive content.');
+  termsNote.append('.');
   form.appendChild(termsNote);
 
   // Back to sign in link

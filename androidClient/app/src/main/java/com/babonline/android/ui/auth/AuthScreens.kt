@@ -307,7 +307,7 @@ fun RegisterScreen(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "Terms of Use — zero tolerance for abusive content.",
+                    text = "Terms of Use",
                     color = BabPalette.TeamA,
                     fontSize = 12.sp,
                     textDecoration = TextDecoration.Underline,
