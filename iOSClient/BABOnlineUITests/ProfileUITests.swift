@@ -1,7 +1,6 @@
 import XCTest
-#if os(macOS)
-import AppKit
-#endif
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Profiles in fixture mode (iOS 1.2.2; the replies come from UIFixture+Profile, `-uiProfile`
 /// picks them): my own profile in the Account sheet (picture, the twelve stats, the scope),
@@ -395,9 +394,11 @@ final class ProfileUITests: XCTestCase {
         ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
         ctx.fillEllipse(in: CGRect(x: 220, y: 120, width: 160, height: 160))
         guard let image = ctx.makeImage() else { throw XCTSkip("no image") }
-        let rep = NSBitmapImageRep(cgImage: image)
-        guard let data = rep.representation(using: .png, properties: [:]) else { throw XCTSkip("no PNG") }
-        return data
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw XCTSkip("no PNG") }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { throw XCTSkip("no PNG") }
+        return data as Data
     }
     #endif
 
