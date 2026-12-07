@@ -171,9 +171,22 @@ final class LiveGybTests: XCTestCase {
             _ = newGame.waitForExistence(timeout: 8)
         }
         XCTAssertTrue(wait(20) { newGame.isEnabled })
-        let spectate = app.buttons["Spectate"].firstMatch
-        XCTAssertTrue(spectate.waitForExistence(timeout: 300), "no game in progress to watch")
-        XCTAssertTrue(app.staticTexts.matching(identifier: "gybChip").count > 0, "the card wears the Get Your Bid chip")
+        // the Get Your Bid game's card (another game left in progress on the server, e.g. a bot game
+        // from an earlier live test, has its own Spectate above it: the build 79 gate watched that one)
+        // A waiting Get Your Bid lobby wears the chip too, with Join instead: wait for a chip whose own
+        // row has a Spectate (the card's text column and its button share one HStack, so one midY).
+        let chips = app.staticTexts.matching(identifier: "gybChip")
+        let spectates = app.buttons.matching(NSPredicate(format: "label == %@", "Spectate"))
+        func gybSpectate() -> XCUIElement? {
+            for chip in chips.allElementsBoundByIndex where chip.exists {
+                let rowY = chip.frame.midY
+                if let s = spectates.allElementsBoundByIndex.first(where: { $0.exists && abs($0.frame.midY - rowY) < 40 }) { return s }
+            }
+            return nil
+        }
+        var found: XCUIElement?
+        XCTAssertTrue(wait(300) { found = gybSpectate(); return found != nil }, "no Get Your Bid game in progress to watch")
+        guard let spectate = found else { return }
         shot("s0-main-room")
         spectate.tap()
         XCTAssertTrue(any(app, "scoreBar.seat.1").waitForExistence(timeout: 30), "no three-column bar")
