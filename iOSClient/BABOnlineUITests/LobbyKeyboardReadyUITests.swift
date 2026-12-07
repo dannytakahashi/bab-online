@@ -14,10 +14,10 @@ import XCTest
 /// the keyboard (there a long lobby can put Ready below the fold, to be scrolled to).
 final class LobbyKeyboardReadyUITests: XCTestCase {
     override func setUpWithError() throws {
+        // the Mac: no rotation and no software keyboard (its chat is the window's inspector)
+        try MacUIGuard.require(.device)
         continueAfterFailure = false
-        #if os(macOS)
-        throw XCTSkip("the Mac has no software keyboard; its chat is the window's inspector")
-        #else
+        #if os(iOS)
         try XCTSkipUnless(Fixture.isPad, "the split lobby (regular width): the iPad")
         #endif
     }
@@ -74,7 +74,7 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
         // the software keyboard (a hardware keyboard parks it below the window: not this case)
         let kb = app.keyboards.firstMatch
         func keyboardUp() -> Bool { kb.exists && !kb.frame.isEmpty && kb.frame.minY < window.maxY - 1 }
-        let shown = Date().addingTimeInterval(5)
+        let shown = Date().addingTimeInterval(15)  // the first keyboard after a cold boot is slow
         while !keyboardUp() && Date() < shown { Thread.sleep(forTimeInterval: 0.2) }
         guard keyboardUp() else {
             app.terminate()
@@ -127,9 +127,10 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
 /// iOS device (the button may need a scroll on a phone); not the Mac (its own lobby form).
 final class LobbyReadyRefusedUITests: XCTestCase {
     override func setUpWithError() throws {
+        try MacUIGuard.require()
         continueAfterFailure = false
         #if os(macOS)
-        throw XCTSkip("the Mac's lobby form is checked by MacGameLobbyUITests")
+        throw XCTSkip("macOS: the Mac's lobby form (MacGameLobbyUITests) is not checked with this fixture yet")
         #endif
     }
 
