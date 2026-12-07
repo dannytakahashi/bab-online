@@ -10,7 +10,7 @@ import XCTest
 /// Each case focuses the chat field, waits for the software keyboard, and checks that the button is
 /// inside the window, hittable and above the keyboard's frame, then taps it and reads what went
 /// out ("fixture.sent"). Portrait and landscape, at the default size and AX5. Regular width only
-/// (the iPad; the open Duo splits too): a phone's lobby is one column that already moves up for
+/// (the iPad and the open Duo, whose keyboard's rounded top once covered Ready's lower edge): a phone's lobby is one column that already moves up for
 /// the keyboard (there a long lobby can put Ready below the fold, to be scrolled to).
 final class LobbyKeyboardReadyUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -18,7 +18,11 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
         try MacUIGuard.require(.device)
         continueAfterFailure = false
         #if os(iOS)
-        try XCTSkipUnless(Fixture.isPad, "the split lobby (regular width): the iPad")
+        // the split lobby (regular width): the iPad, and the open iPhone Duo (checked per case,
+        // from the window: a closed Duo is a phone-width one-column lobby)
+        let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        try XCTSkipIf(Fixture.isPhone && !simulator.contains("Duo"),
+                      "the split lobby (regular width): the iPad or the open iPhone Duo")
         #endif
     }
 
@@ -29,6 +33,10 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
     }
 
     private static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+    /// The least of the tournament's player list left visible with the keyboard up: about one row
+    /// at AX5 (a row is ~70 pt there).
+    private static let minPlayersRoom: CGFloat = 70
 
     private struct Case {
         let fixture: String
@@ -66,6 +74,10 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
         let app = Fixture.launch(c.fixture, extra: size)
         XCTAssertTrue(Fixture.readyElement(app, c.fixture).waitForExistence(timeout: 20), "\(tag): the lobby never came up")
         let window = app.windows.firstMatch.frame
+        if !Fixture.isPad && window.width < 700 {
+            app.terminate()
+            throw XCTSkip("\(tag): a closed Duo (\(window.width) pt wide) lays the lobby out in one column")
+        }
         let field = app.textFields[c.field]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "\(tag): no \(c.field)")
         field.tap()
@@ -92,7 +104,10 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
             if now == last { break }
             last = now
         } while Date() < settle
-        let b = button.frame, k = kb.frame
+        let b = button.frame
+        // the keyboard as drawn: UIKit's frame (probe "ui.keyboard"; on the open Duo the prediction
+        // bar's top, 44 pt above XCUITest's key area), else the key area
+        let k = Self.drawnKeyboard(app) ?? kb.frame
         shot("\(tag) keyboard up")
 
         XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(b), "\(tag): \(c.button) \(b) leaves the window \(window)")
@@ -102,6 +117,17 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
         let f = app.textFields[c.field].frame
         XCTAssertLessThanOrEqual(f.maxY, k.minY + 0.5, "\(tag): the keyboard \(k) covers the chat field \(f)")
 
+        // the tournament's players keep a strip worth reading between the header and the slot's
+        // button (at landscape AX5 with the keyboard up the header and the button once left the
+        // list no room at all)
+        if c.fixture == Self.tournamentLobby.fixture {
+            let list = app.scrollViews.containing(.any, identifier: "tournament.players").firstMatch
+            XCTAssertTrue(list.exists, "\(tag): no scrolling player list")
+            let room = min(list.frame.maxY, b.minY, k.minY) - max(list.frame.minY, window.minY)
+            XCTAssertGreaterThanOrEqual(room, Self.minPlayersRoom,
+                                        "\(tag): the players get \(room) pt (list \(list.frame), \(c.button) \(b), keyboard \(k))")
+        }
+
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains(c.sent), "\(tag): \(c.sent) went out before the tap")
         button.tap()
         let sentBy = Date().addingTimeInterval(3)
@@ -109,6 +135,13 @@ final class LobbyKeyboardReadyUITests: XCTestCase {
         XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains(c.sent),
                       "\(tag): a tap on \(c.button) sent no \(c.sent): \(Fixture.probe(app, "fixture.sent"))")
         app.terminate()
+    }
+
+    /// "x y w h" from the fixture probe "ui.keyboard", or nil.
+    private static func drawnKeyboard(_ app: XCUIApplication) -> CGRect? {
+        let n = Fixture.probe(app, "ui.keyboard").split(separator: " ").compactMap { Double($0) }
+        guard n.count == 4, n[3] > 0 else { return nil }
+        return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
     }
 
     private func shot(_ name: String) {

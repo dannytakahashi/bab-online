@@ -249,9 +249,14 @@ private struct TournamentLobbyScreen: View {
     /// The header (Leave, title, round) and the buttons stay pinned; the player
     /// list takes the height between them and scrolls when it is longer.
     private var leftPanel: some View {
-        VStack(spacing: 0) {
+        // At the accessibility sizes the players' screen keeps only the header's controls row fixed
+        // and scrolls the title, the round line, the count and the Rounds picker at the top of the
+        // players, as the compact layout does: at AX5 the whole header and the slot left the list
+        // about 50 pt with the chat keyboard up (the open Duo; LobbyKeyboardReadyUITests)
+        let detailsScroll = typeSize.isAccessibilitySize && !showsCut && !showsFinal
+        return VStack(spacing: 0) {
             #if os(iOS)
-            headerBar
+            header(scrollsDetails: detailsScroll)
                 .fixedSize(horizontal: false, vertical: true)
             #endif
             if showsCut {
@@ -266,7 +271,12 @@ private struct TournamentLobbyScreen: View {
                 finalButtons
             } else {
                 ScrollView {
-                    TournamentPlayerListView(myMark: myMark)
+                    VStack(spacing: 0) {
+                        #if os(iOS)
+                        if detailsScroll { headerDetails }
+                        #endif
+                        TournamentPlayerListView(myMark: myMark)
+                    }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: .infinity, alignment: .top)

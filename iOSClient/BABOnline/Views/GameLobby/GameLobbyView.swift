@@ -431,6 +431,9 @@ private struct GameLobbyScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
+            #if os(iOS)
+            .modifier(KeyboardEndScroll(active: wide, bottomInset: g.safeAreaInsets.bottom))
+            #endif
             }
             .modifier(HingeTick(tick: $hingeTick))
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -517,6 +520,73 @@ private struct GameLobbyScreen: View {
         isReady = false
     }
 }
+
+#if os(iOS)
+/// Wide, a lobby taller than the room above the keyboard (the open Duo in landscape, an iPad at
+/// AX5): once the chat keyboard is up, the lobby scrolls to its end, so Ready and the chat field
+/// beside it sit just above the keyboard. SwiftUI's own scroll to the focused field stops short
+/// (on the iPad at AX5 at 800 of 840: Ready 16 pt under the keyboard's top; on the open Duo about
+/// 20 pt: the keyboard covered Ready's lower edge and the field's), and it starts only after the
+/// keyboard's last frame change, so a scroll made then is overtaken by it (measured on the iPad,
+/// 2026-12-07, with the scroll view's geometry). So the end is asked for at the keyboard's last
+/// frame change (did, not will: the iPad's keyboard moves several times as it comes up, 337,
+/// 361, 76, then 337 again) and again once any scroll animating then has come to rest
+/// (`onScrollPhaseChange`), never on a timer; a drag by the person meanwhile cancels it.
+/// iOS 18 and later (scroll phases, `ScrollPosition`); iOS 17 keeps SwiftUI's own scroll.
+private struct KeyboardEndScroll: ViewModifier {
+    /// The wide layout (the narrow one stacks Ready under the chat: SwiftUI's scroll is right there).
+    var active: Bool
+    /// The lobby's bottom safe-area inset: a keyboard's when it is `keyboardInset` or more.
+    var bottomInset: CGFloat
+
+    /// The least bottom inset that is a keyboard (a software keyboard is over 200 pt; the home
+    /// indicator's inset is 20 to 34, the iPad's shortcut bar alone about 76).
+    static let keyboardInset: CGFloat = 100
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.modifier(KeyboardEndScroll18(active: active, keyboardUp: bottomInset >= Self.keyboardInset))
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct KeyboardEndScroll18: ViewModifier {
+    var active: Bool
+    var keyboardUp: Bool
+    @State private var position = ScrollPosition()
+    /// The end was asked for and is asked for again when the scroll next comes to rest.
+    @State private var pending = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollPhaseChange { _, phase in
+                switch phase {
+                case .idle where pending:
+                    pending = false
+                    toEnd()
+                case .tracking, .interacting:
+                    pending = false  // the person took the scroll over
+                default:
+                    break
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+                // a launch, a rotation, a hide or the shortcut bar alone is no keyboard: no scroll
+                guard active, keyboardUp else { pending = false; return }
+                pending = true
+                DispatchQueue.main.async { toEnd() }
+            }
+    }
+
+    private func toEnd() {
+        withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
+    }
+}
+#endif
 
 /// The game lobby's wide layout for its three parts (top, chat, Ready), the
 /// stacked one's partner in an AnyLayout: the top part and Ready (at the bottom)
