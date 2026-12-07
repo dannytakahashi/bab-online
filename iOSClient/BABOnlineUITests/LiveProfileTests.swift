@@ -99,7 +99,7 @@ final class LiveProfileTests: XCTestCase {
         // Choose Avatar
         element(app, "profile.chooseAvatar").tap()
         let pick = element(app, "avatarPicker.33")
-        XCTAssertTrue(Fixture.hasSheet(app, ProfileUITests.avatarPickerTitle, within: 5))
+        XCTAssertTrue(ProfileUITests.hasAvatarPicker(app))
         for _ in 0..<8 where !(pick.exists && pick.isHittable) { Fixture.scroll(app, velocity: .slow, toward: pick, swiping: app) }
         for _ in 0..<8 where !(pick.exists && pick.isHittable) { Fixture.scroll(app, up: false, velocity: .slow, toward: pick, swiping: app) }
         sleep(2)

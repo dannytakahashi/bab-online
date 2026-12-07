@@ -87,6 +87,18 @@ final class ProfileUITests: XCTestCase {
         #endif
     }
 
+    /// Choose Avatar's sheet is up, polling up to `within` seconds. iOS: the navigation sheet so
+    /// titled. The Mac: the native sheet's own title element (a container, so the generic sheet
+    /// title read, `Fixture.sheetTitles`, does not reach it).
+    static func hasAvatarPicker(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
+        #if os(macOS)
+        let title = app.descendants(matching: .any)["avatarPicker.title"].firstMatch
+        return title.waitForExistence(timeout: within) && title.shownText == avatarPickerTitle
+        #else
+        return Fixture.hasSheet(app, avatarPickerTitle, within: within)
+        #endif
+    }
+
     /// Picks stock picture `n`: on iOS a tap sends it and closes the picker; on the Mac a click
     /// selects it and Choose (the default button) sends it and closes the sheet.
     private func pickAvatar(_ app: XCUIApplication, _ n: Int) {
@@ -200,7 +212,7 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
-        XCTAssertTrue(Fixture.hasSheet(app, Self.avatarPickerTitle, within: 5))
+        XCTAssertTrue(Self.hasAvatarPicker(app))
         // the current picture (31) is marked and scrolled to
         let current = element(app, "avatarPicker.31")
         XCTAssertTrue(current.waitForExistence(timeout: 5))
@@ -246,7 +258,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertGreaterThan(choose.frame.midY, bar.frame.maxY, "and below the bar")
         shot("account-hero-scrolled-away")
         choose.tap()
-        XCTAssertTrue(Fixture.hasSheet(app, Self.avatarPickerTitle, within: 5), "the picker opens without the hero row")
+        XCTAssertTrue(Self.hasAvatarPicker(app), "the picker opens without the hero row")
         pickAvatar(app, 33)
         XCTAssertTrue(waitForSent(app, containing: "updateProfilePic:33").contains("updateProfilePic:33"))
         let notice = element(app, "profile.pictureNotice")
@@ -305,7 +317,7 @@ final class ProfileUITests: XCTestCase {
         let app = openAccount()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
-        XCTAssertTrue(Fixture.hasSheet(app, Self.avatarPickerTitle, within: 5))
+        XCTAssertTrue(Self.hasAvatarPicker(app))
         let current = element(app, "avatarPicker.31"), next = element(app, "avatarPicker.32")
         XCTAssertTrue(current.waitForExistence(timeout: 5))
         XCTAssertTrue(current.isSelected, "my picture is selected")
