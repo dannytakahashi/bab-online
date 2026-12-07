@@ -16,6 +16,9 @@ final class LobbyState: ObservableObject {
     /// the first row of its form until Ready, its close button or another lobby (LobbyReturn).
     @Published var backInNote: String?
     #endif
+    /// Bumped by every refusal of my Ready / Unready (`ReadyRefusal`): the lobby then shows my
+    /// flag in the server's list again, not the one the tap set before the answer.
+    @Published var readyRefusals = 0
     /// The unsent chat line (survives a recreated view; not @Published).
     var chatDraft = ""
     /// The joinLobby a restore sent to take this lobby's seat back (`RestoreRoute.lobby`),

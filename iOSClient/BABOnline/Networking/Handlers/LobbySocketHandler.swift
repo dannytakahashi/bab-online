@@ -77,9 +77,30 @@ final class LobbySocketHandler {
         return true
     }
 
+    /// My Ready / Unready refused (`ReadyRefusal`): the lobby shows my real flag again
+    /// (`LobbyState.readyRefusals`), and the first one per launch is reported. Never claims the
+    /// failure: its toast still shows. Internal for ReadyRefusalTests.
+    @MainActor
+    func noteReadyRefused(_ dict: [String: Any], reporter: ErrorReporter = .shared) {
+        guard ReadyRefusal.isRefusal(dict) else { return }
+        lobbyState.readyRefusals += 1
+        let me = socket.authState?.username
+        let listed = LobbyPlayer.readyFlag(of: me, in: lobbyState.players) != nil
+        guard let message = ReadyRefusal.reportMessage(dict, screen: "\(appState.screen)", inLobby: !lobbyState.lobbyId.isEmpty,
+                                                       rejoining: lobbyState.rejoiningLobbyId != nil, listed: listed,
+                                                       connected: socket.isConnected, sessionReady: socket.isSessionReady)
+        else { return }
+        print("[Lobby] \(message)")
+        reporter.report(kind: ReadyRefusal.reportKind, message: message)
+    }
+
     func register() {
         // every connection registers again: the newest handler answers
-        socket.claimServerError = { [weak self] dict in self?.handleRejoinRefused(dict) ?? false }
+        socket.claimServerError = { [weak self] dict in
+            guard let self else { return false }
+            self.noteReadyRefused(dict)
+            return self.handleRejoinRefused(dict)
+        }
 
         // MARK: - Main Room
 

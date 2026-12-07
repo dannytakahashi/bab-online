@@ -113,14 +113,16 @@ private struct TournamentLobbyScreen: View {
                     cutTabletop(fold: fold, height: geo.size.height)
                 } else if hSizeClass == .regular {
                     // Regular width (iPad, the open Duo): side by side, as the main room.
-                    // The left column ignores the keyboard (only the chat column makes
-                    // room for it), so typing never moves the players or the buttons.
+                    // Both columns end at the keyboard's top (the keyboard safe area): the
+                    // header stays, the player list scrolls in the room left, and the slot's
+                    // button rides above the keyboard with the chat field. Until 2026-12-06
+                    // the left column ignored the keyboard, which then covered Ready / Begin
+                    // and took the tap (a player's iPad report; LobbyKeyboardReadyUITests).
                     // In book pose the left column ends at the hinge, which divides them.
                     let hinge = FoldReader.bookHinge(geo)
                     HStack(spacing: 0) {
                         leftPanel
                             .frame(width: hinge?.lowerBound ?? geo.size.width * 0.55)
-                            .ignoresSafeArea(.keyboard, edges: .bottom)
                         if let hinge {
                             Color.clear.frame(width: hinge.upperBound - hinge.lowerBound)
                         } else {
