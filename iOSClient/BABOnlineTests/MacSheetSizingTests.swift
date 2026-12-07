@@ -69,7 +69,8 @@ final class MacSheetSizingTests: XCTestCase {
     func testThePlayersSheet() {
         let main = MainRoomState()
         main.onlineUsers = ["ivy", "kim", "hal", "jon", "ora", "max", "pat"]
-        assertSized(present(PlayersSheet().environmentObject(main).environmentObject(AuthState())), "Players")
+        assertSized(present(PlayersSheet().environmentObject(main).environmentObject(AuthState())
+            .environmentObject(ProfileState()).environmentObject(LeaderboardState())), "Players")
     }
 
     // The admin sheets (the typed confirmations, rename and the reset link) are plain Mac sheets

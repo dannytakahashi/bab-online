@@ -21,6 +21,8 @@ struct PlayersWindowView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var mainRoomState: MainRoomState
     @EnvironmentObject var authState: AuthState
+    @EnvironmentObject var profileState: ProfileState
+    @EnvironmentObject var leaderboardState: LeaderboardState
     @ObservedObject private var search = PlayerSearchState.shared
     @Environment(\.dismissWindow) private var dismissWindow
 
@@ -70,8 +72,13 @@ struct PlayersWindowView: View {
             showsProfile = false
             if !MacAuxWindowRules.playersStaysOpen(screen: appState.screen) { return close() }
             search.sheetOpened(online: mainRoomState.onlineUsers)
+            // the first rows' profiles, so the inspector shows one at once (ProfileState.prefetch)
+            profileState.prefetch(mainRoomState.onlineUsers, scope: leaderboardState.scope)
         }
-        .onChange(of: mainRoomState.onlineUsers) { _, online in search.onlineChanged(online) }
+        .onChange(of: mainRoomState.onlineUsers) { _, online in
+            search.onlineChanged(online)
+            profileState.prefetch(online, scope: leaderboardState.scope)
+        }
         // the selected row left the list (that player went offline, or the search moved on): the
         // selection goes, so the inspector says No Selection and never brings the player back
         // unasked when the name returns
@@ -108,13 +115,18 @@ struct PlayersWindowView: View {
         .onDisappear { search.reset() }
     }
 
+    /// The pointer rests on a row: that player's profile is asked for ahead of the click.
+    private func prefetchOne(_ name: String) {
+        profileState.prefetch([name], scope: leaderboardState.scope)
+    }
+
     private var list: some View {
         List(selection: $selection) {
             switch content {
             case .online(let rows):
                 Section {
                     ForEach(rows) { row in
-                        PlayersWindowRow(row: row, open: open).tag(row.username)
+                        PlayersWindowRow(row: row, open: open, hover: prefetchOne).tag(row.username)
                     }
                 } header: {
                     Text(PlayersWindowRules.onlineHeader(rows.count))
@@ -123,7 +135,7 @@ struct PlayersWindowView: View {
                 }
             case .results(let rows):
                 ForEach(rows) { row in
-                    PlayersWindowRow(row: row, open: open).tag(row.username)
+                    PlayersWindowRow(row: row, open: open, hover: prefetchOne).tag(row.username)
                 }
             default:
                 EmptyView()
@@ -212,6 +224,8 @@ struct PlayersWindowView: View {
 private struct PlayersWindowRow: View {
     let row: PlayerSearchState.Row
     let open: (ProfileTarget) -> Void
+    /// The pointer entered the row (ProfileState.prefetch).
+    var hover: (String) -> Void = { _ in }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -235,6 +249,7 @@ private struct PlayersWindowRow: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
+        .onHover { inside in if inside { hover(row.username) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.spokenLabel)
         .accessibilityHint(row.profileHint)

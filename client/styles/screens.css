@@ -911,15 +911,10 @@
 
 .lobby-mode__blurb,
 .lobby-voice-hint,
-.lobby-rotate-hint {
+.lobby-rotate-note {
     margin: 0;
     color: var(--text-secondary);
     font-size: var(--type-sm);
-}
-
-.lobby-rotate .kit-switch.is-readonly:disabled {
-    cursor: default;
-    opacity: 1;
 }
 
 /* ---------- Tournament lobby ---------- */

@@ -76,22 +76,34 @@ private struct GameLobbyScreen: View {
 
     private var isHost: Bool { lobbyState.isHost(authState.username) }
 
-    /// Rotate partners (owner 2026-11-28): the host's switch, read-only for everyone else, under
-    /// the voice line (the web's "Rotate partners" switch, GameLobby.js). The label alone, no
-    /// line under it (owner 2026-12-02: "least recently" confused people, and it cost the closed
-    /// Duo its Ready button); a non-host hears that the host picks.
+    /// Rotate partners (owner 2026-11-28) under the voice line (the web's "Rotate partners",
+    /// GameLobby.js): the host's switch, the label alone (owner 2026-12-02: "least recently"
+    /// confused people, and it cost the closed Duo its Ready button). Everyone else has no switch
+    /// (owner 2026-12-06: a read-only switch that did nothing confused a player), only the line
+    /// "Partners rotate each game." while the host has it on, and nothing while it is off
+    /// (`RotatePartnersCopy.shown`; the caller leaves the section out then).
+    private var rotateShown: RotatePartnersCopy.Shown {
+        RotatePartnersCopy.shown(isHost: isHost, on: lobbyState.rotatePartners)
+    }
+
     private var rotateSection: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s1) {
-            Toggle(isOn: Binding(get: { rotatePending.sent ?? lobbyState.rotatePartners }, set: { setRotate($0) })) {
-                Text(RotatePartnersCopy.label)
-                    .font(.callout.weight(.medium))
-                    .foregroundColor(Theme.textPrimary)
+            if rotateShown == .hostSwitch {
+                Toggle(isOn: Binding(get: { rotatePending.sent ?? lobbyState.rotatePartners }, set: { setRotate($0) })) {
+                    Text(RotatePartnersCopy.label)
+                        .font(.callout.weight(.medium))
+                        .foregroundColor(Theme.textPrimary)
+                }
+                .tint(Theme.primary)
+                .disabled(!canSendLobbyActions || rotatePending.sent != nil)
+                .accessibilityIdentifier("lobby.rotatePartners")
+            } else {
+                Text(RotatePartnersCopy.onNote)
+                    .font(.callout)
+                    .foregroundColor(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("lobby.rotateNote")
             }
-            .tint(Theme.primary)
-            .disabled(!isHost || !canSendLobbyActions || rotatePending.sent != nil)
-            .accessibilityHint(isHost ? "" : RotatePartnersCopy.readOnlyHint)
-            .accessibilityIdentifier("lobby.rotatePartners")
-            .macTooltip(isHost ? "" : RotatePartnersCopy.readOnlyHint)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.s4)
@@ -249,6 +261,8 @@ private struct GameLobbyScreen: View {
         // the server's list answers the switch: any lobby event with the family keys says whether
         // it is on (the same value comes back too, to the sender only; the web clears on every render)
         .onChange(of: lobbyState.familyAnswers) { _, _ in rotatePending.answered() }
+        // the host role passed on while a tap waited: that wait is no longer this person's
+        .onChange(of: isHost) { _, host in if !host { rotatePending.answered() } }
         // no voice alone (owner 2026-11-19): voice runs while another human member is here
         .onChange(of: VoiceCompany.lobby(lobbyState.players, me: authState.username), initial: true) { _, company in
             VoiceChatManager.shared.setCompany(company, from: .lobby)
@@ -358,7 +372,7 @@ private struct GameLobbyScreen: View {
                 .accessibilityIdentifier("lobby.players")
 
                 if lobbyState.hasSettings && lobbyState.hasExtras { voiceSection }
-                if lobbyState.offersRotatePartners { rotateSection }
+                if lobbyState.offersRotatePartners && rotateShown != .none { rotateSection }
 
                 // Bot button (not over a place saved for the last game's players: play again)
                 if lobbyState.canAddBot {
