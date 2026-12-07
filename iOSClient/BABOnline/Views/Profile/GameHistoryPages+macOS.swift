@@ -12,7 +12,8 @@ import SwiftUI
 /// plain system text, then a native Table with a row per hand: Hand (size and trump), Dealer, a
 /// column per player ("2 → 3", red where the player was at fault) and a column per pair (its
 /// running total with the hand's points after it). A deal thrown away is a row that says
-/// "Redealt". A click selects; a double click, Return or the row's "Open Hand" opens the hand.
+/// "Redealt". A click selects; a double click, Return, the row's trailing chevron, the toolbar's
+/// Open Hand or the row's context menu opens the hand (GameHistoryOpening).
 struct GameHistoryGameMacPage: View {
     let gameId: String
     let openHand: (Int) -> Void
@@ -104,10 +105,17 @@ private struct GameHistorySheetMac: View {
                     .width(min: 60, ideal: 116)
                     .alignment(.numeric)
             }
+            // a hand's row opens (a redeal's does not): the chevron says so and opens it
+            TableColumn("") { (l: GameHistoryMacPages.SheetLine) in
+                if let i = l.index {
+                    GameHistoryOpenChevron(opening: .hand, id: "scorecard.open.\(l.handNo)") { openHand(i) }
+                }
+            }
+            .width(GameHistoryOpening.chevronColumn)
         }
         .contextMenu(forSelectionType: String.self) { ids in
             if let i = GameHistoryMacPages.opening(ids, lines) {
-                Button("Open Hand") { openHand(i) }
+                Button(GameHistoryOpening.hand.title) { openHand(i) }
             }
         } primaryAction: { ids in
             if let i = GameHistoryMacPages.opening(ids, lines) { openHand(i) }
@@ -117,6 +125,13 @@ private struct GameHistorySheetMac: View {
             guard let id = selection, let i = GameHistoryMacPages.opening([id], lines) else { return .ignored }
             openHand(i)
             return .handled
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                GameHistoryOpenButton(opening: .hand, enabled: selection.flatMap { GameHistoryMacPages.opening([$0], lines) } != nil) {
+                    if let id = selection, let i = GameHistoryMacPages.opening([id], lines) { openHand(i) }
+                }
+            }
         }
         .accessibilityIdentifier("scorecard")
         #if DEBUG
@@ -140,7 +155,8 @@ private struct GameHistorySheetMac: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(row.spoken)
-            .accessibilityHint("Opens the hand")
+            .accessibilityHint(l.index == nil ? "" : GameHistoryOpening.hand.hint)
+            .accessibilityAction(named: GameHistoryOpening.hand.title) { if let i = l.index { openHand(i) } }
             .accessibilityIdentifier("scorecard.row.\(row.handNo)")
             #if DEBUG
             .accessibilityValue(ScorecardTable.probe(row))

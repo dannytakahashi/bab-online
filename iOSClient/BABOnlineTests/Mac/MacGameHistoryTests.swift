@@ -91,6 +91,36 @@ final class MacGameHistoryTests: XCTestCase {
         XCTAssertEqual(path, [.game("g-1")], "after Back the same game opens again")
     }
 
+    /// Owner 2026-12-06: rows opened only on a double click, with no hint that they open. The
+    /// window pushes pages, so a click stays a selection (Finder, Music); every openable row says
+    /// it opens: a trailing chevron that opens on a click, Open Game / Open Hand in the toolbar for
+    /// the selection, the row's context menu, and VoiceOver's hint and named action.
+    func testRowsShowThatTheyOpen() throws {
+        XCTAssertEqual(GameHistoryOpening.game.title, "Open Game")
+        XCTAssertEqual(GameHistoryOpening.hand.title, "Open Hand")
+        XCTAssertEqual(GameHistoryOpening.game.help, "Open the selected game (Return or double-click)")
+        XCTAssertEqual(GameHistoryOpening.hand.help, "Open the selected hand (Return or double-click)")
+        XCTAssertEqual(GameHistoryOpening.game.hint, "Opens the game's hands")
+        XCTAssertEqual(GameHistoryOpening.hand.hint, "Opens the hand's tricks")
+        XCTAssertNotNil(NSImage(systemSymbolName: GameHistoryOpening.symbol, accessibilityDescription: nil))
+        XCTAssertEqual(GameHistoryOpening.game.buttonId, "history.openGame")
+        XCTAssertEqual(GameHistoryOpening.hand.buttonId, "history.openHand")
+
+        let table = try source("BABOnline/Views/Profile/GameHistoryTable+macOS.swift")
+        let pages = try source("BABOnline/Views/Profile/GameHistoryPages+macOS.swift")
+        for (text, kind, chevronId) in [(table, ".game", "history.open."), (pages, ".hand", "scorecard.open.")] {
+            XCTAssertTrue(text.contains("GameHistoryOpenChevron(opening: \(kind), id: \"\(chevronId)"), "the row's chevron (\(kind))")
+            XCTAssertTrue(text.contains("GameHistoryOpenButton(opening: \(kind)"), "the toolbar's button (\(kind))")
+            XCTAssertTrue(text.contains("Button(GameHistoryOpening\(kind).title)"), "the context menu's item (\(kind))")
+            XCTAssertTrue(text.contains("accessibilityAction(named: GameHistoryOpening\(kind).title)"), "VoiceOver's action (\(kind))")
+            XCTAssertTrue(text.contains("primaryAction:"), "a double click still opens (\(kind))")
+            XCTAssertTrue(text.contains(".onKeyPress(.return)"), "Return still opens (\(kind))")
+        }
+        // a redeal's row opens nothing, so it gets no chevron and no hint
+        XCTAssertTrue(pages.contains("if let i = l.index {\n                    GameHistoryOpenChevron"))
+        XCTAssertTrue(pages.contains("l.index == nil ? \"\" : GameHistoryOpening.hand.hint"))
+    }
+
     // MARK: Paging
 
     func testOnlyTheLastRowPages() throws {

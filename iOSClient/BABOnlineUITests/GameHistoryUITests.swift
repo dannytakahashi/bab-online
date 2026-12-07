@@ -505,6 +505,52 @@ final class GameHistoryUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The rows say they open (owner 2026-12-06): the trailing chevron opens its row on one click,
+    /// Open Game / Open Hand in the toolbar opens the selection (off with none), and the row's
+    /// context menu has the same item. A click on the row itself still only selects.
+    func testTheMacRowsShowThatTheyOpen() throws {
+        try XCTSkipUnless(Fixture.isMac, "the Mac's table")
+        let app = launch()
+        openHistory(app)
+        let openGame = any(app, "history.openGame")
+        XCTAssertTrue(openGame.waitForExistence(timeout: 8), "Open Game in the toolbar")
+        XCTAssertFalse(openGame.isEnabled, "nothing selected: off")
+        let chevron = any(app, "history.open.fx-2")
+        XCTAssertTrue(chevron.waitForExistence(timeout: 5), "the row's chevron")
+        XCTAssertEqual(chevron.label, "Open Game")
+        shot("mac-rows-open-chevrons")
+        chevron.click()
+        XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 8), "a click on the chevron opens the game")
+        XCTAssertTrue(any(app, "history.game.header").shownText.contains("Won 312 to 248"))
+        back(app, to: "Game History")
+        let first = any(app, "history.game.fx-1")
+        first.click()
+        XCTAssertTrue(openGame.isEnabled, "a row selected: on")
+        openGame.click()
+        XCTAssertTrue(any(app, "history.game.header").waitForExistence(timeout: 8), "Open Game opens the selection")
+        XCTAssertTrue(any(app, "history.game.header").shownText.contains("Lost 167 to 232"))
+        // the game's hands: a chevron per hand (none on the redeal), the toolbar's Open Hand, the menu
+        let openHand = any(app, "history.openHand")
+        XCTAssertTrue(openHand.waitForExistence(timeout: 5), "Open Hand in the toolbar")
+        XCTAssertFalse(openHand.isEnabled)
+        shot("mac-hands-open-chevrons")
+        any(app, "scorecard.open.3").click()
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 3 of 13", within: 5), "the chevron opens hand 3")
+        back(app, to: "Game")
+        any(app, "scorecard.row.4").click()
+        XCTAssertTrue(openHand.isEnabled)
+        openHand.click()
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 4 of 13", within: 5), "Open Hand opens the selection")
+        back(app, to: "Game")
+        any(app, "scorecard.row.5").rightClick()
+        let item = app.menuItems["Open Hand"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 3), "the row's context menu")
+        item.click()
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 5 of 13", within: 5), "the menu's Open Hand")
+        shot("mac-hand-from-menu")
+        app.terminate()
+    }
+
     // MARK: - Layout
 
     /// The largest text size: nothing outside the window sideways, every trick reached by

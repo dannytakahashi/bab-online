@@ -42,24 +42,27 @@ struct PlayersWindowView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            list
-                .navigationTitle(PlayersWindowRules.title)
-                .searchable(text: text, placement: .toolbar, prompt: PlayersSheet.prompt)
-                .autocorrectionDisabled()
-                .onSubmit(of: .search) { search.submit() }
-                .inspector(isPresented: $showsProfile) {
-                    MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)
-                }
-                .toolbar {
-                    // directly before the system search field, which macOS keeps as the toolbar's
-                    // last item (Finder, Mail, Notes): `DefaultToolbarItem(kind: .search)` ahead
-                    // of the toggle did not move it (the VM, 2026-12-04: the toggle at 1003 pt,
-                    // the field from 1046 pt)
-                    ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
-                }
-        }
-        .accessibilityIdentifier("players.window")
+        // no NavigationStack around the list (owner 2026-12-06): an `.inspector` inside one slid
+        // the whole list left at its old width while the tray came in, then snapped it back
+        // narrower (the VM: x 539 -> 380 -> 539 over 0.3 s); on the window's root, as the Stats
+        // and Admin windows have it, only the tray moves and the list's leading edge stays
+        // (MacTrayShiftTests, MacTrayShiftUITests); no identifier out here, which would
+        // replace the List's own `players.list`
+        list
+            .navigationTitle(PlayersWindowRules.title)
+            .searchable(text: text, placement: .toolbar, prompt: PlayersSheet.prompt)
+            .autocorrectionDisabled()
+            .onSubmit(of: .search) { search.submit() }
+            .inspector(isPresented: $showsProfile) {
+                MacProfileInspector(subject: PlayersWindowRules.inspected(selection, in: content), entry: .playersWindow)
+            }
+            .toolbar {
+                // directly before the system search field, which macOS keeps as the toolbar's
+                // last item (Finder, Mail, Notes): `DefaultToolbarItem(kind: .search)` ahead
+                // of the toggle did not move it (the VM, 2026-12-04: the toggle at 1003 pt,
+                // the field from 1046 pt)
+                ToolbarItem(placement: .primaryAction) { MacProfileInspectorToggle(isPresented: $showsProfile) }
+            }
         // View > Show Profile / Hide Profile (Option-Command-I) while this window is key
         .macCommands(inspector: InspectorCommand(isOpen: showsProfile, titles: MacProfileInspectorRules.menuTitles,
                                                  toggle: { showsProfile.toggle() }))
