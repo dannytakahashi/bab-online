@@ -32,7 +32,8 @@ struct LeaderboardTable: View {
 
     var body: some View {
         content
-            .inspector(isPresented: $showsProfile) {
+            // a MacTray, as every Mac tray (owner 2026-12-06; MacTray+macOS.swift)
+            .macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal) {
                 MacProfileInspector(subject: LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard)
             }
             .onAppear { state.request() }

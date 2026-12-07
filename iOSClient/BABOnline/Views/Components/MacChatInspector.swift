@@ -176,8 +176,9 @@ private struct MacChatInspectorModifier<Chat: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .inspector(isPresented: Binding(get: { !closed }, set: { closed = !$0 })) {
-                chat.inspectorColumnWidth(min: 260, ideal: 300, max: 380)
+            // a MacTray, as every Mac tray (owner 2026-12-06; MacTray+macOS.swift)
+            .macTray(isPresented: Binding(get: { !closed }, set: { closed = !$0 }), width: MacTrayRules.chatWidth) {
+                chat
             }
             .toolbar {
                 if place.showsToggle(on: appState.screen) {

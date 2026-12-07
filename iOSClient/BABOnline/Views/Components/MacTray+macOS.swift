@@ -12,10 +12,14 @@ import SwiftUI
 /// room's game list the same. No modifier on the list changed that (a leading frame, `minWidth:
 /// 0`, `geometryGroup`, a nil transaction, other list styles, no NavigationStack); without the
 /// animation AppKit grows the window instead of sliding a tray. A `Table` beside `.inspector`
-/// narrows in place (the Leaderboard, the Admin window's Players), so those keep the system
-/// inspector. Here SwiftUI lays both out: the list keeps its leading edge and narrows while the
-/// tray moves in from the right, behind a hairline divider, and closing reverses it; with
-/// Reduce Motion the tray appears and goes at once.
+/// narrowed in place, but every tray is a MacTray now (the Players window, the Leaderboard and
+/// the Admin window's profiles, the main room's and the lobbies' chat), so they all look and
+/// move alike. Here SwiftUI lays both out: the list keeps its leading edge and narrows while
+/// the tray moves in from the right, behind a hairline divider, and closing reverses it; with
+/// Reduce Motion the tray appears and goes at once. Not resizable (the inspector's divider was). Accessibility: with the tray closed the
+/// content is the only child, and SwiftUI folds a chain of single-child containers into the
+/// outermost one (the empty main room's `mainRoom.empty` group reads as `screen.mainRoom`; its
+/// title and New Game are the same elements), where AppKit's split kept them apart.
 struct MacTray<Tray: View>: ViewModifier {
     @Binding var isPresented: Bool
     let width: CGFloat
@@ -38,10 +42,6 @@ struct MacTray<Tray: View>: ViewModifier {
         }
         // the tray comes in from outside the window's edge: nothing of it shows past the window
         .clipped()
-        // one container whether the tray shows or not: with the content alone, an identifier
-        // set outside (the main room's `screen.mainRoom`) landed on the content's own element and
-        // replaced its id (the empty room's `mainRoom.empty`, MacEmptyRoomUITests)
-        .accessibilityElement(children: .contain)
         .animation(MacTrayRules.animation(reduceMotion: reduceMotion), value: isPresented)
     }
 }
@@ -56,8 +56,9 @@ enum MacTrayRules {
         reduceMotion ? nil : .easeInOut(duration: duration)
     }
 
-    /// The main room chat's width (its inspector's ideal, 260 to 380 before).
-    static let mainRoomChatWidth: CGFloat = 300
+    /// The chats' width (the main room's and the lobbies'; their inspector's ideal, 260 to 380
+    /// before). The profiles' is `MacProfileLayout.inspectorIdeal`, 320.
+    static let chatWidth: CGFloat = 300
 }
 
 extension View {

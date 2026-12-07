@@ -42,7 +42,7 @@ final class MacAdminWindowTests: XCTestCase {
                        .noProfile(AdminPlayerMenu.tombstoneNoProfile))
         XCTAssertEqual(AdminPlayerMenu.inspected(nil), .noSelection)
         let table = try source("BABOnline/Views/Admin/AdminPlayersTable+macOS.swift")
-        XCTAssertTrue(table.contains(".inspector(isPresented: $showsProfile)"))
+        XCTAssertTrue(table.contains(".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)"))
         XCTAssertTrue(table.contains("MacProfileInspector(subject: AdminPlayerMenu.inspected("))
         XCTAssertTrue(table.contains("entry: .adminPlayers)"))
         XCTAssertFalse(table.contains("viewPlayerProfile"), "no sheet from the host any more")

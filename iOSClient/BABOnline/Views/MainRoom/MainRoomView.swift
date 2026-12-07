@@ -86,7 +86,7 @@ private struct MainRoomScreen: View {
         #if os(macOS)
         // the chat as a tray, not `.inspector`: beside the inspector the game list slid left and
         // snapped back as it opened (owner 2026-12-06; MacTray+macOS.swift)
-        .macTray(isPresented: inspectorShown, width: MacTrayRules.mainRoomChatWidth) {
+        .macTray(isPresented: inspectorShown, width: MacTrayRules.chatWidth) {
             MainRoomChatView()
         }
         .toolbar { macToolbar }

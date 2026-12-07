@@ -7,11 +7,10 @@ import SwiftUI
 /// "the list of names is briefly pushed off to the left, then snaps back"). Measured in the VM
 /// (MacTrayShiftUITests samples every tray's list through its opening): beside AppKit's animated
 /// `.inspector` a SwiftUI `List` kept its old width while its centre moved, so it slid left by
-/// half the tray and jumped back; a `Table` or a `Form` beside it narrows in place. So a window
-/// whose content is a `List` (the Players window, the main room's game list) has a MacTray, and
-/// `.inspector` stays only beside Tables and Forms. The unit-test host never presents an
-/// inspector (an NSHostingController window in it never opened one), so the views are read here
-/// and the motion is the UI test's.
+/// half the tray and jumped back. Every Mac tray is now a MacTray (SwiftUI lays out the list and
+/// the tray; the list keeps its leading edge). The unit-test host never presents an inspector (an
+/// NSHostingController window in it never opened one), so the views are read here and the motion
+/// is the UI test's.
 final class MacTrayShiftTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("BABOnline")
@@ -25,58 +24,56 @@ final class MacTrayShiftTests: XCTestCase {
         return walker.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
     }
 
-    /// Every `.inspector` left is beside a Table (the Leaderboard, the Admin window's Players) or
-    /// a lobby's Form (the lobbies' chat, `macChatInspector`); a new one fails here until it is
-    /// checked in MacTrayShiftUITests and listed.
-    static let systemInspectors: [String: String] = [
-        "LeaderboardTable+macOS.swift": "Table(",
-        "AdminPlayersTable+macOS.swift": "Table(",
-        "MacChatInspector.swift": "",
+    /// Each tray, its file and its call: every one checked in MacTrayShiftUITests.
+    static let trays: [String: String] = [
+        "PlayersWindow+macOS.swift": ".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)",
+        "LeaderboardTable+macOS.swift": ".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)",
+        "AdminPlayersTable+macOS.swift": ".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)",
+        "MainRoomView.swift": ".macTray(isPresented: inspectorShown, width: MacTrayRules.chatWidth)",
+        "MacChatInspector.swift": ".macTray(isPresented: Binding(get: { !closed }, set: { closed = !$0 }), width: MacTrayRules.chatWidth)",
     ]
 
-    func testEveryInspectorIsBesideATableOrAForm() throws {
+    func testEveryTrayIsAMacTrayAndNoneIsAnInspector() throws {
         var found: Set<String> = []
         for url in try swiftFiles() {
             let text = try String(contentsOf: url, encoding: .utf8)
-            guard text.contains(".inspector(isPresented:") else { continue }
             let name = url.lastPathComponent
-            found.insert(name)
-            XCTAssertFalse(text.contains("List(selection:") || text.contains(" List {"), "\(name): a List beside `.inspector` slides left as it opens")
-            if let table = Self.systemInspectors[name], !table.isEmpty {
-                XCTAssertTrue(text.contains(table), "\(name): its content is a Table")
-            }
+            XCTAssertFalse(text.contains(".inspector(isPresented:"), "\(name): an `.inspector` slides a List beside it left as it opens")
+            if text.contains(".macTray(isPresented:") { found.insert(name) }
         }
-        XCTAssertEqual(found, Set(Self.systemInspectors.keys))
-        // the lobbies' chat inspector sits beside the lobbies' Forms
-        for lobby in ["Views/GameLobby/GameLobbyView.swift", "Views/Tournament/TournamentLobbyView.swift"] {
-            XCTAssertTrue(try source(lobby).contains(".macChatInspector("), lobby)
+        XCTAssertEqual(found, Set(Self.trays.keys), "the trays checked here and in MacTrayShiftUITests")
+        for (file, call) in Self.trays {
+            let url = try XCTUnwrap(try swiftFiles().first { $0.lastPathComponent == file })
+            XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains(call), "\(file): \(call)")
         }
-        XCTAssertTrue(try source("Views/GameLobby/GameLobbyForm+macOS.swift").contains(".formStyle(.grouped)"))
     }
 
-    /// The two List windows: the Players window's profile and the main room's chat are MacTrays.
-    func testTheListWindowsHaveATray() throws {
+    /// The tray: the content and, while presented, a divider and the tray sliding in from the
+    /// trailing edge, clipped to the window.
+    func testTheTrayIsTheContentThenADividerAndTheTray() throws {
+        let tray = try source("Views/Components/MacTray+macOS.swift")
+        for piece in ["HStack(spacing: 0)", "if isPresented", "Divider()", ".frame(width: width)",
+                      ".transition(.move(edge: .trailing))", ".clipped()",
+                      ".animation(MacTrayRules.animation(reduceMotion: reduceMotion), value: isPresented)"] {
+            XCTAssertTrue(tray.contains(piece), piece)
+        }
+        // the Players window keeps its title, toolbar search field and toggle, with no NavigationStack
         let players = try source("Views/MainRoom/PlayersWindow+macOS.swift")
-        XCTAssertTrue(players.contains(".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)"))
-        XCTAssertTrue(players.contains("List(selection: $selection)"))
-        let room = try source("Views/MainRoom/MainRoomView.swift")
-        XCTAssertTrue(room.contains(".macTray(isPresented: inspectorShown, width: MacTrayRules.mainRoomChatWidth)"))
-        XCTAssertTrue(try source("Views/MainRoom/MacLobbyList+macOS.swift").contains("List(selection: $selection)"))
-        // the Players window keeps its title, toolbar search field and toggle
         for piece in [".searchable(text: text, placement: .toolbar", ".navigationTitle(PlayersWindowRules.title)",
-                      "MacProfileInspectorToggle(isPresented: $showsProfile)"] {
+                      "MacProfileInspectorToggle(isPresented: $showsProfile)", "List(selection: $selection)"] {
             XCTAssertTrue(players.contains(piece), piece)
         }
+        XCTAssertFalse(players.contains("NavigationStack {"))
     }
 
-    /// The slide is the system inspector's pace, and none with Reduce Motion.
+    /// The slide is the system inspector's pace, and none with Reduce Motion; the widths are the
+    /// inspectors' ideals.
     func testTheTraySlidesAndRespectsReduceMotion() {
         XCTAssertEqual(MacTrayRules.duration, 0.25)
         XCTAssertNotNil(MacTrayRules.animation(reduceMotion: false))
         XCTAssertNil(MacTrayRules.animation(reduceMotion: true))
-        XCTAssertEqual(MacTrayRules.mainRoomChatWidth, 300, "the chat inspector's ideal width")
+        XCTAssertEqual(MacTrayRules.chatWidth, 300, "the chat inspector's ideal width")
         XCTAssertEqual(MacProfileLayout.inspectorIdeal, 320)
-        // the Players window's default still fits the list's 520 beside the tray
         XCTAssertEqual(PlayersWindowRules.defaultSize.width, 520 + MacProfileLayout.inspectorIdeal)
     }
 }

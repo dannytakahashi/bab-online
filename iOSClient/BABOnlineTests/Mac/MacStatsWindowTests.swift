@@ -299,7 +299,7 @@ final class MacStatsWindowTests: XCTestCase {
         }
         let table = try source("BABOnline/Views/Stats/LeaderboardTable+macOS.swift")
         for kept in ["Table(rows, selection: $selection, sortOrder: sortOrder)", "contextMenu(forSelectionType:", "primaryAction:",
-                     ".inspector(isPresented: $showsProfile)", "MacProfileInspector(subject: LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard)",
+                     ".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)", "MacProfileInspector(subject: LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard)",
                      "ContentUnavailableView", "\"leaderboard.list\"", "leaderboard.row."] {
             XCTAssertTrue(table.contains(kept), kept)
         }
