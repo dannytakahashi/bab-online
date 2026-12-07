@@ -271,7 +271,7 @@ final class MacGameLobbyTests: XCTestCase {
         XCTAssertTrue(view.contains("MacTournamentLobbyToolbar(shows: appState.screen == .tournamentLobby"))
         XCTAssertTrue(view.contains("MacTournamentLobbyForm(slot: slot"))
         // the in-content header is iOS only
-        XCTAssertTrue(view.contains("#if os(iOS)\n            headerBar"))
+        XCTAssertTrue(view.contains("#if os(iOS)\n            header(scrollsDetails: detailsScroll)"))
         let picker = try source("BABOnline/Views/Tournament/TournamentRoundsPicker.swift")
         XCTAssertTrue(picker.contains(".pickerStyle(.segmented)"))
     }
