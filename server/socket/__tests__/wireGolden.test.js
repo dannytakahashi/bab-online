@@ -37,6 +37,10 @@
  * room gameLogEntry with `fault` per player short on a set team, after
  * handComplete; rules.handFaults draws no Math.random): oneHuman 3 more
  * emits, collidingPics 1 more; hands, trumps and pictures unchanged.
+ * Re-recorded 2026-12-06 for a set bore's fault line (rules.handFaults:
+ * a bore bids the hand, "Fault: <name> (bid B, took M)"): oneHuman 1 more
+ * emit (hand 1's B took 8 of 12), its scorecardRow faults gain seat 2;
+ * hands, trumps and pictures unchanged.
  * Not re-recorded for the own-seat HSI (2026-11-21): v1Restore puts the
  * other seats' HSI back into each gameStart / snapshot from the game, so
  * the unchanged golden shows that nothing else on the wire moved.

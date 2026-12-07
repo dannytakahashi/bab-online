@@ -1137,7 +1137,7 @@ function scoreClassicHand(game, io) {
     }
 
     // Track set responsibility per player (rules.handFaults: a player on a
-    // set team who took fewer tricks than they bid, a bore counting as 0;
+    // set team who took fewer tricks than they bid, a bore bidding the hand;
     // the same list writes the hand's fault lines below)
     const faults = game.handTricks ? handFaults({
         teamBids: game.bids, teamTricks: game.tricks, playerBids: game.playerBids, handTricks: game.handTricks
@@ -1230,9 +1230,13 @@ function scoreClassicHand(game, io) {
     // the hand's lines: "Fault: <name> (bid N, took M)", with the optional
     // fault {position, bid, took} (clients draw it red; a snapshot's log
     // carries it, so a rejoin, reload or spectator replays it in place)
+    // A bore's line names the bore as its bid line does ("bid B"); its
+    // fault.bid stays the number (the hand), as every client decodes it
     for (const f of faults) {
         const name = game.getPlayerByPosition(f.position)?.username || `P${f.position}`;
-        const message = `Fault: ${name} (bid ${f.bid}, took ${f.took})`;
+        const own = String(game.playerBids?.[f.position - 1] ?? '');
+        const bidLabel = own.includes('B') ? own : f.bid;
+        const message = `Fault: ${name} (bid ${bidLabel}, took ${f.took})`;
         const fault = { position: f.position, bid: f.bid, took: f.took };
         game.addLogEntry(message, null, 'system', { fault });
         game.broadcast(io, 'gameLogEntry', { message, type: 'system', fault });
