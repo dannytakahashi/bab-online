@@ -32,7 +32,9 @@
  *
  * Rotate partners (owner 2026-11-28; server/socket/lobbyRotation.js): in a
  * regular lobby the host has a "Rotate partners" switch under the players
- * (setRotatePartners {on}); everyone else sees its state, read-only. The
+ * (setRotatePartners {on}). Everyone else gets no switch (a player reported
+ * 2026-12-06 that the disabled one "didn't do anything"): only the line
+ * "Partners rotate each game." while it is on, nothing while it is off. The
  * payload's `rotatePartners: true` means on (absent: off). With it on, each
  * game after the first gets the pairing played least recently here; the
  * draw then names the partners ("Partners rotate each game.").
@@ -375,33 +377,47 @@ function drawMembers(container = document.getElementById('lobbyPlayersList')) {
 
 /**
  * The "Rotate partners" switch's words: the label alone, nothing shown under it
- * (owner 2026-12-02: "least recently" confused people); a non-host's
- * screen reader hears that the host picks (visually hidden).
+ * (owner 2026-12-02: "least recently" confused people). A non-host sees no
+ * switch, only ROTATE_ON_NOTE while it is on (2026-12-06).
  */
 export const ROTATE_LABEL = 'Rotate partners';
-export const ROTATE_HINT_READONLY = 'The host picks.';
+export const ROTATE_ON_NOTE = 'Partners rotate each game.';
 
 /**
- * The "Rotate partners" switch (a regular lobby on a server that sends the
- * family keys): the host's to change, read-only for everyone else.
+ * Rotate partners (a regular lobby on a server that sends the family keys): the
+ * host's switch; for everyone else the note while it is on, else nothing.
  */
 function renderRotatePartners(currentUsername) {
   const section = document.getElementById('lobbyRotatePartners');
   if (!section) return;
-  if (!lobbyView || lobbyMode === GYB_MODE) {
+  const isHost = !!currentUsername && !!lobbyView && lobbyView.host === currentUsername;
+  if (!lobbyView || lobbyMode === GYB_MODE || (!isHost && !rotatePartners)) {
+    clearTimeout(rotatePending);
+    rotatePending = null;
     section.hidden = true;
     section.replaceChildren();
     return;
   }
   section.hidden = false;
-  const isHost = !!currentUsername && lobbyView.host === currentUsername;
+  if (!isHost) {
+    clearTimeout(rotatePending);
+    rotatePending = null;
+    if (!section.querySelector('#lobbyRotateNote')) {
+      section.replaceChildren(el('p', {
+        className: 'lobby-rotate-note',
+        attrs: { id: 'lobbyRotateNote' },
+        text: ROTATE_ON_NOTE,
+      }));
+    }
+    return;
+  }
   let sw = section.querySelector('#lobbyRotateSwitch');
   if (!sw) {
     sw = createSwitch({
       label: ROTATE_LABEL,
       id: 'lobbyRotateSwitch',
       onChange: (on) => {
-        if (!lobbySocket || sw.classList.contains('is-readonly')) return;
+        if (!lobbySocket) return;
         lobbySocket.emit('setRotatePartners', { on });
         // until the server's list answers (or 5 s: a refusal sends none);
         // pending, not disabled, so a keyboard user's focus stays here
@@ -409,22 +425,15 @@ function renderRotatePartners(currentUsername) {
         clearTimeout(rotatePending);
         rotatePending = setTimeout(() => {
           rotatePending = null;
-          setSwitch(sw, { checked: rotatePartners, disabled: !sw.classList.contains('is-host'), pending: false });
+          setSwitch(sw, { checked: rotatePartners, pending: false });
         }, 5000);
       },
     });
-    const hint = el('p', { className: 'lobby-rotate-hint visually-hidden', attrs: { id: 'lobbyRotateHint' } });
-    sw.setAttribute('aria-describedby', 'lobbyRotateHint');
-    section.replaceChildren(sw, hint);
+    section.replaceChildren(sw);
   }
   clearTimeout(rotatePending);
   rotatePending = null;
-  sw.classList.toggle('is-host', isHost);
-  sw.classList.toggle('is-readonly', !isHost);
-  setSwitch(sw, { checked: rotatePartners, disabled: !isHost, pending: false });
-  if (!isHost) sw.title = 'Only the host can change this';
-  else sw.removeAttribute('title');
-  section.querySelector('#lobbyRotateHint').textContent = isHost ? '' : ROTATE_HINT_READONLY;
+  setSwitch(sw, { checked: rotatePartners, disabled: false, pending: false });
 }
 
 /**

@@ -201,7 +201,7 @@ final class MacGameLobbyTests: XCTestCase {
         for id in ["lobby.players", "lobby.count", "lobby.headerCheck", "lobby.removeBot", "lobby.host", "lobby.returning",
                    "lobby.reconnecting", "lobby.onResults", "lobby.status.", "lobby.voiceHint", "lobby.rotatePartners",
                    "lobby.rotate", "lobby.expected", "lobby.dontWait.", "lobby.mode", "lobby.mic", "lobby.tableFull",
-                   "lobby.backIn", "lobby.waitNote", "lobby.rotateWaiting", "voicePanelTip"] {
+                   "lobby.backIn", "lobby.waitNote", "lobby.rotateWaiting", "lobby.rotateNote", "voicePanelTip"] {
             XCTAssertTrue(form.contains("\"\(id)") || form.contains("id: \"\(id)"), id)
         }
 

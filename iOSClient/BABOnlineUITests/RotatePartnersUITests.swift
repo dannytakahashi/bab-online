@@ -2,7 +2,8 @@ import XCTest
 
 /// Rotate partners (owner 2026-11-28): the game lobby's host switch (`game-lobby-family`, me the
 /// host unless `-uiHost <name>`; `-uiRotate YES` on), answered as the server does in fixture mode
-/// ("fixture.sent" `setRotatePartners:<on>`), read-only for a member; and the draw's words when
+/// ("fixture.sent" `setRotatePartners:<on>`); a member sees no switch, only "Partners rotate each
+/// game." while it is on (owner 2026-12-06); and the draw's words when
 /// the lobby rotated the partners (`-uiDrawTeams YES -uiDrawRotate YES`). The rules are
 /// RotatePartnersTests.
 final class RotatePartnersUITests: XCTestCase {
@@ -66,18 +67,28 @@ final class RotatePartnersUITests: XCTestCase {
         app.terminate()
     }
 
-    func testAMemberSeesItReadOnly() {
+    /// A member has no switch (owner 2026-12-06: a read-only one did nothing and confused a
+    /// player), only the line while the host has it on.
+    func testAMemberSeesOnlyTheNoteWhileItIsOn() {
         let app = launchLobby(["-uiHost", "kim", "-uiRotate", "YES"])
-        let toggle = any(app, "lobby.rotatePartners")
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        reveal(app, toggle)
-        XCTAssertTrue(isOn(toggle), "the host's choice shows")
-        XCTAssertFalse(toggle.isEnabled, "read-only for a member")
-        // the label alone (owner 2026-12-02); VoiceOver's hint says the host picks
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'least recently'")).firstMatch.exists)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let note = any(app, "lobby.rotateNote")
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "the member's note")
+        reveal(app, note)
+        XCTAssertEqual(note.label, "Partners rotate each game.")
+        XCTAssertFalse(any(app, "lobby.rotatePartners").exists, "no switch for a member")
+        XCTAssertFalse(app.switches.firstMatch.exists, "no switch at all in a member's lobby")
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("setRotatePartners"))
         keep("rotate-lobby-member")
+        app.terminate()
+    }
+
+    func testAMemberSeesNothingWhileItIsOff() {
+        let app = launchLobby(["-uiHost", "kim"])
+        XCTAssertTrue(any(app, "lobby.players").waitForExistence(timeout: 5))
+        Fixture.scroll(app, velocity: .slow, toward: any(app, "lobby.rotate"), swiping: app)
+        XCTAssertFalse(any(app, "lobby.rotate").exists, "no section while it is off")
+        XCTAssertFalse(any(app, "lobby.rotateNote").exists)
+        XCTAssertFalse(any(app, "lobby.rotatePartners").exists)
         app.terminate()
     }
 
