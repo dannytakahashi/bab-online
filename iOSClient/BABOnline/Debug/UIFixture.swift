@@ -628,6 +628,23 @@ enum UIFixture {
 
     /// `game-lobby-bots`' lobby (no server in fixture mode).
     private static weak var fixtureLobby: LobbyState?
+
+    /// `-uiReadyRefused "<message>"` on `game-lobby-bots` / `game-lobby-family`: every Ready /
+    /// Unready is refused as the server refuses it (`serverError {code, message, handler}`, no
+    /// list): the toast, and the count LobbySocketHandler.noteReadyRefused keeps (fixture mode
+    /// has no socket handlers). ReadyRefusal; LobbyKeyboardReadyUITests.
+    static let readyRefusal: String? = isActive ? UserDefaults.standard.string(forKey: "uiReadyRefused") : nil
+
+    private static func refuseReady(_ event: String, _ message: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard let lobby = fixtureLobby else { return }
+            let dict: [String: Any] = ["code": "rejected", "message": message, "handler": event]
+            if ReadyRefusal.isRefusal(dict) { lobby.readyRefusals += 1 }
+            ServerErrorToast.visibleSeconds = 60  // up long enough for a test to read
+            SocketService.shared.serverError = NoticeText.serverError(dict)
+            print("[Fixture] \(event) refused: \(message)")
+        }
+    }
     #if os(macOS)
     /// The app's lobby and my name, for the Mac's Ready echo (emulateLobby).
     private static weak var echoLobby: LobbyState?
@@ -653,6 +670,11 @@ enum UIFixture {
     /// bots (the humans keep their flags); addBotToLobby adds "🤖 Bot <n>" with the lowest free
     /// n, not ready, and leaves the flags alone.
     private static func emulateLobby(_ event: String, _ data: [String: Any]) {
+        // `-uiReadyRefused "<message>"`: the server refuses my Ready / Unready (ReadyRefusal)
+        if let refusal = readyRefusal, event == SocketEvents.Client.playerReady || event == SocketEvents.Client.playerUnready {
+            refuseReady(event, refusal)
+            return
+        }
         #if os(macOS)
         // the Mac: my Ready / Unready comes back in the server's list (playerReadyUpdate), so my row's
         // mark and the count follow the button, as with a server (iOS's fixtures keep their lists)

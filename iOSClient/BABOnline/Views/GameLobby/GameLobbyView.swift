@@ -25,8 +25,6 @@ private struct GameLobbyScreen: View {
     @State private var readyHeight: CGFloat = 0
     /// The header row's height: the wide chat column's title row matches it.
     @State private var headerHeight: CGFloat = 0
-    /// The height above the keyboard (the screen's keyboard-aware safe area).
-    @State private var visibleHeight: CGFloat = 0
     /// Bumped by every hinge change so the fold is read again at the same size.
     @State private var hingeTick = 0
     @Environment(\.horizontalSizeClass) private var hSizeClass
@@ -255,6 +253,11 @@ private struct GameLobbyScreen: View {
             syncReady()
         }
         .onChange(of: lobbyState.expected) { _, _ in releasing = [] }
+        // my Ready / Unready refused ("Not in a lobby", "Lobby not found", ...): the tap flipped
+        // the button before the answer, so show the server's word again (ReadyRefusal)
+        .onChange(of: lobbyState.readyRefusals) { _, _ in
+            isReady = ReadyRefusal.readyAfterRefusal(me: authState.username, players: lobbyState.players)
+        }
         // the server's list answers the switch: any lobby event with the family keys says whether
         // it is on (the same value comes back too, to the sender only; the web clears on every render)
         .onChange(of: lobbyState.familyAnswers) { _, _ in rotatePending.answered() }
@@ -290,19 +293,20 @@ private struct GameLobbyScreen: View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            // measures the room above the keyboard (draws nothing)
-            Color.clear
-                .allowsHitTesting(false)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { visibleHeight = $0 }
-
             // One always-present ScrollView and one AnyLayout (stable identity: the
             // keyboard or a size-class change never swaps views, so the chat field
             // keeps its focus and draft). Compact (phones, the closed Duo): stacked,
             // 560 pt readable width; the content fills the height, and scrolls once
             // the fixed parts plus a 120 pt chat do not fit. Regular width (iPad, the
             // open Duo), as the main room: the players and Ready in the left 55%, the
-            // chat filling the right column. There the layout ignores the keyboard
-            // and only the chat column makes room for it, so the left column stays put.
+            // chat filling the right column. Both end at the keyboard's top (the
+            // keyboard safe area, as on a phone): the players stay where they are (the
+            // column is top-aligned) and Ready rides above the keyboard with the chat
+            // field. Until 2026-12-06 only the chat column made room for it, so the
+            // keyboard covered Ready and a tap on it landed on a key (a player's iPad
+            // report; LobbyKeyboardReadyUITests). Where the players and Ready do not fit
+            // above the keyboard (landscape, large text) the lobby scrolls, Ready and the
+            // chat field both at its foot.
             // In book pose the left column ends at the hinge and the chat starts after it.
             // The Mac: one column (at most 640 pt, centred), the chat being the window's
             // inspector (macChatInspector below), so nothing makes room for one here.
@@ -318,7 +322,6 @@ private struct GameLobbyScreen: View {
             #endif
             let hinge = wide ? FoldReader.bookHinge(g) : nil
             let layout = wide ? AnyLayout(LobbySplitLayout(hinge: hinge)) : AnyLayout(VStackLayout(spacing: 0))
-            let keyboard = wide ? max(0, g.size.height - visibleHeight) : 0
             ScrollView {
             layout {
                 VStack(spacing: 0) {
@@ -398,7 +401,6 @@ private struct GameLobbyScreen: View {
                 // Chat - takes remaining space (wide: the right column, under a title
                 // row as tall as the header, beside a 1 pt rule)
                 LobbyChatView(titleHeight: wide ? headerHeight : nil)
-                    .padding(.bottom, keyboard)
                     .frame(minHeight: 120, maxHeight: .infinity)
                     .overlay(alignment: .leading) {
                         if wide && hinge == nil { Separator(vertical: true) }  // the hinge divides a book fold
@@ -431,7 +433,6 @@ private struct GameLobbyScreen: View {
             .scrollDismissesKeyboard(.interactively)
             }
             .modifier(HingeTick(tick: $hingeTick))
-            .ignoresSafeArea(.keyboard, edges: hSizeClass == .regular ? .bottom : [])
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 0)
             }
