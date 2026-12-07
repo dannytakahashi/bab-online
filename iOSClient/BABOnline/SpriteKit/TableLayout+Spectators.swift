@@ -156,7 +156,8 @@ extension TableLayout {
     /// The spectator chat bubble's center (`size` measured): above the badge, right-aligned
     /// with it; else left of it; else below it; else up the badge's edge; else the clear
     /// spot nearest the first; clear of the same keeps where it can be, and always of the
-    /// badge and the bottom pill, inside the safe rect below the top bar.
+    /// badge and the bottom pill, inside the safe rect below the top bar. The Mac tries the
+    /// eye's own spots first (`badgeHugSpots`), clear of the card backs too.
     func spectatorBubbleCenter(badge: CGRect, bubbleSize size: CGSize, spectating: Bool, voice watcherVoice: CGRect? = nil) -> CGPoint {
         let G = Self.gap, M = Self.margin
         // a watcher's own voice button by the badge (watcherVoiceSpot) is never covered
@@ -181,11 +182,60 @@ extension TableLayout {
         // a phone has little room by the badge: like a seat's chat bubble, a 5 s spectator line may
         // then cover a trick slot, a bid bubble or the history, never a seat, the hand, HSI / voice,
         // the corner buttons or (seated) the bid band
-        let chosen = spots.first { isClear($0, keeps: keeps) }
+        var macSpot: CGRect?
+        if spectatorBubbleHugsBadge {
+            // the Mac (owner 2026-12-06: the bubble showed over the right seat): its seated eye sits
+            // right of my seat's row, inside the bid band and under the right seat's bid bubble, so
+            // the spot above it was never clear and the climb up its edge ended on that seat's card
+            // backs. The eye's own spots come first; a plain seated eye is hidden under my bid
+            // panel on my bid turn (GameContainerView), so its bubble may use the band too (a
+            // watcher's eye stays up beside the read-only sheet: the band stays out for it)
+            let fanRects = Array((self.fans(spectating: spectating) ?? [:]).values)
+            let freeBand = !spectating && voice.isEmpty
+            let soft = keeps.filter { !freeBand || $0 != bidBand } + fanRects
+            let hardMac = hard.filter { !freeBand || $0 != bidBand } + fanRects
+            let hug = badgeHugSpots(badge: badge, cluster: voice.reduce(badge) { $0.union($1) }, size: size, at: at)
+            // then over a seat's bid bubble (up while bidding and the first trick), never a trick card
+            let bids = [Positions.RelativePosition.top, .left, .right, .bottom].map { bubbleRect($0) }
+            let overBids = soft.filter { !bids.contains($0) }
+            macSpot = hug.above.first { isClear($0, keeps: soft) } ?? hug.above.first { isClear($0, keeps: overBids) }
+                ?? hug.beside.first { isClear($0, keeps: soft) } ?? hug.beside.first { isClear($0, keeps: overBids) }
+                ?? hug.above.first { isClear($0, keeps: hardMac) } ?? hug.beside.first { isClear($0, keeps: hardMac) }
+                ?? spots.first { isClear($0, keeps: keeps + fanRects) } ?? spots.first { isClear($0, keeps: hard + fanRects) }
+        }
+        let chosen = macSpot ?? spots.first { isClear($0, keeps: keeps) }
             ?? spots.first { isClear($0, keeps: hard) }
             ?? nearestClearBubble(to: spots[0], size: size, keeps: hard)
             ?? clampAboveBottomBar(spots[0])
         return CGPoint(x: chosen.midX, y: chosen.midY)
+    }
+
+    /// The Mac's table places the spectator bubble by the eye's own spots first
+    /// (`badgeHugSpots`). Keyed on the Mac table's chrome (the score in the window's toolbar,
+    /// set only there), so every iOS layout, and the iOS digests run on a Mac, stay as they were.
+    var spectatorBubbleHugsBadge: Bool { chrome.scoreBarInToolbar }
+
+    /// The spots right by the eye, nearest first: above it (above a watcher's mic too), sliding
+    /// across it (at least 16 pt over it) in 4 pt steps, at its top and up to 16 pt higher; then
+    /// beside it (and the mic), left then right, from its middle out.
+    func badgeHugSpots(badge: CGRect, cluster: CGRect, size: CGSize, at: (CGFloat, CGFloat) -> CGRect) -> (above: [CGRect], beside: [CGRect]) {
+        let G = Self.gap, w = size.width, h = size.height
+        let x0 = badge.maxX - w
+        let xs = Array(stride(from: badge.minX + 16 - w, through: badge.maxX - 16, by: 4)).sorted { abs($0 - x0) < abs($1 - x0) }
+        var above: [CGRect] = [], beside: [CGRect] = []
+        for dy in stride(from: CGFloat(0), through: 16, by: 4) {
+            for x in [x0] + xs { above.append(at(x, cluster.maxY + G + dy)) }
+        }
+        var dys: [CGFloat] = [0]
+        var d: CGFloat = 4
+        // at least 16 pt of the bubble beside the eye (or the mic)
+        while d <= (cluster.height + h) / 2 - 16 { dys += [d, -d]; d += 4 }
+        for dy in dys {
+            let y = cluster.midY - h / 2 + dy
+            beside.append(at(cluster.minX - G - w, y))
+            beside.append(at(cluster.maxX + G, y))
+        }
+        return (above, beside)
     }
 
     /// The clear spot for a `size` bubble nearest `first`, on a 4 pt grid of the safe rect.
