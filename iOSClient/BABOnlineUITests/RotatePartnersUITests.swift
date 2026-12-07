@@ -74,7 +74,7 @@ final class RotatePartnersUITests: XCTestCase {
         let note = any(app, "lobby.rotateNote")
         XCTAssertTrue(note.waitForExistence(timeout: 5), "the member's note")
         reveal(app, note)
-        XCTAssertEqual(note.label, "Partners rotate each game.")
+        XCTAssertEqual(note.shownText, "Partners rotate each game.", "the words (a Mac StaticText's are its value)")
         XCTAssertFalse(any(app, "lobby.rotatePartners").exists, "no switch for a member")
         XCTAssertFalse(app.switches.firstMatch.exists, "no switch at all in a member's lobby")
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("setRotatePartners"))

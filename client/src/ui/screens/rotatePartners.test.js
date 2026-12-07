@@ -117,9 +117,12 @@ describe('the lobby\'s Rotate partners switch', () => {
 
   it('a host who hands the role on while a tap waits: the pending timer does nothing afterwards', () => {
     showGameLobby(lobby(['me', 'ann']), socket, 'me');
+    const idle = vi.getTimerCount();
     sw().click();
+    expect(vi.getTimerCount()).toBe(idle + 1); // the tap's 5 s fallback
     update(lobby(['ann', 'me'], { host: 'ann', rotate: true }));
     expect(sw()).toBeNull();
+    expect(vi.getTimerCount()).toBe(idle); // the hand-off cleared it
     vi.advanceTimersByTime(5000);
     expect(sw()).toBeNull();
     expect(note().textContent).toBe(ROTATE_ON_NOTE);
