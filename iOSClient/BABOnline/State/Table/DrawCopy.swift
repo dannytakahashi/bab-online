@@ -140,11 +140,18 @@ enum DrawCopy {
 }
 
 /// The lobby's "Rotate partners" switch (owner 2026-11-28), the web's GameLobby.js words
-/// (ROTATE_LABEL / ROTATE_HINT_READONLY; RotatePartnersTests reads that file).
+/// (ROTATE_LABEL / ROTATE_ON_NOTE; RotatePartnersTests reads that file). Only the host has the
+/// switch (owner 2026-12-06: a member's read-only switch confused people); everyone else sees
+/// `onNote` while it is on, and nothing while it is off.
 enum RotatePartnersCopy {
     /// The clientHello cap of an app that shows the switch (ServerConfig `ClientHello.caps`).
     static let cap = "rotatePartners"
     static let label = "Rotate partners"
-    /// VoiceOver's hint on a non-host's (disabled) switch; nothing is shown under the switch.
-    static let readOnlyHint = "The host picks."
+    /// A non-host's line while the host has it on.
+    static let onNote = "Partners rotate each game."
+
+    /// What the lobby shows for the option: the host's switch, a member's note while it is on,
+    /// or nothing.
+    enum Shown: Equatable { case hostSwitch, note, none }
+    static func shown(isHost: Bool, on: Bool) -> Shown { isHost ? .hostSwitch : (on ? .note : .none) }
 }

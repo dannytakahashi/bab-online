@@ -84,6 +84,15 @@ object NoticeText {
     }.getOrNull()
 }
 
+/** The lobby's "Rotate partners" (the web's GameLobby.js ROTATE_LABEL / ROTATE_ON_NOTE). Only the
+ *  host has the switch (owner 2026-12-06: a read-only switch confused a player); everyone else
+ *  sees [ON_NOTE] while it is on, and nothing while it is off. */
 object RotatePartnersCopy {
     const val LABEL = "Rotate partners"
+    const val ON_NOTE = "Partners rotate each game."
+
+    enum class Shown { HOST_SWITCH, NOTE, NONE }
+
+    fun shown(isHost: Boolean, on: Boolean): Shown =
+        if (isHost) Shown.HOST_SWITCH else if (on) Shown.NOTE else Shown.NONE
 }

@@ -1,12 +1,13 @@
 /**
  * Rotate partners in the game lobby (owner 2026-11-28; GameLobby.js): the
  * host's switch sends setRotatePartners {on}, waits for the server's list,
- * and shows `rotatePartners: true` as on; everyone else sees it read-only;
- * never in a Get Your Bid lobby or without the family keys (an older
+ * and shows `rotatePartners: true` as on; everyone else gets no switch, only
+ * the note "Partners rotate each game." while it is on (2026-12-06: a player
+ * found the disabled switch confusing); never in a Get Your Bid lobby or without the family keys (an older
  * server).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { showGameLobby, removeGameLobby, updateLobbyPlayersList, ROTATE_LABEL, ROTATE_HINT_READONLY } from './GameLobby.js';
+import { showGameLobby, removeGameLobby, updateLobbyPlayersList, ROTATE_LABEL, ROTATE_ON_NOTE } from './GameLobby.js';
 import { lobbyScreenData, followLobbyState } from './lobbyScreenData.js';
 
 function fakeSocket() {
@@ -26,6 +27,7 @@ function lobby(names, { host = 'me', rotate = false, mode = null } = {}) {
 }
 
 const sw = () => document.getElementById('lobbyRotateSwitch');
+const note = () => document.getElementById('lobbyRotateNote');
 const section = () => document.getElementById('lobbyRotatePartners');
 const update = (data, me = 'me') => updateLobbyPlayersList(null, data.players, me, { lobby: data });
 
@@ -51,8 +53,8 @@ describe('the lobby\'s Rotate partners switch', () => {
     expect(sw().getAttribute('aria-checked')).toBe('false');
     expect(sw().disabled).toBe(false);
     // the label alone (owner 2026-12-02): nothing is shown under the switch for the host
-    expect(document.getElementById(sw().getAttribute('aria-describedby')).textContent).toBe('');
-    expect(document.getElementById('lobbyRotateHint').classList.contains('visually-hidden')).toBe(true);
+    expect(section().textContent).toBe(ROTATE_LABEL);
+    expect(note()).toBeNull();
     // it sits under the seats, next to the voice line
     expect(section().previousElementSibling.id).toBe('lobbyVoiceSettings');
 
@@ -86,21 +88,50 @@ describe('the lobby\'s Rotate partners switch', () => {
     expect(sw().disabled).toBe(false);
   });
 
-  it('everyone else: the state, read-only, saying the host picks', () => {
+  it('everyone else: no switch; the note only while it is on (2026-12-06)', () => {
     showGameLobby(lobby(['ann', 'me', 'bob'], { host: 'ann', rotate: true }), socket, 'me');
-    expect(sw().getAttribute('aria-checked')).toBe('true');
-    expect(sw().disabled).toBe(true);
-    expect(sw().classList.contains('is-readonly')).toBe(true);
-    expect(sw().title).toBe('Only the host can change this');
-    expect(document.getElementById('lobbyRotateHint').textContent).toBe('The host picks.');
-    expect(ROTATE_HINT_READONLY).toBe('The host picks.');
-    sw().click();
+    expect(sw()).toBeNull();
+    expect(section().hidden).toBe(false);
+    expect(note().textContent).toBe(ROTATE_ON_NOTE);
+    expect(ROTATE_ON_NOTE).toBe('Partners rotate each game.');
+    expect(section().querySelector('button, [role="switch"]')).toBeNull();
+    // the host turns it off: nothing at all
+    update(lobby(['ann', 'me', 'bob'], { host: 'ann' }), 'me');
+    expect(section().hidden).toBe(true);
+    expect(note()).toBeNull();
+    expect(sw()).toBeNull();
+    // and on again: the note again
+    update(lobby(['ann', 'me', 'bob'], { host: 'ann', rotate: true }), 'me');
+    expect(note().textContent).toBe(ROTATE_ON_NOTE);
     expect(socket.emitted('setRotatePartners')).toEqual([]);
-    // the host role passes to me: the switch is mine now
+    // the host role passes to me: the switch is mine now, the note gone
     update(lobby(['me', 'bob'], { host: 'me', rotate: true }));
+    expect(note()).toBeNull();
     expect(sw().disabled).toBe(false);
-    expect(sw().classList.contains('is-readonly')).toBe(false);
-    expect(document.getElementById('lobbyRotateHint').textContent).toBe('');
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    // and back to someone else with it off: nothing
+    update(lobby(['bob', 'me'], { host: 'bob' }));
+    expect(section().hidden).toBe(true);
+    expect(sw()).toBeNull();
+  });
+
+  it('a host who hands the role on while a tap waits: the pending timer does nothing afterwards', () => {
+    showGameLobby(lobby(['me', 'ann']), socket, 'me');
+    const idle = vi.getTimerCount();
+    sw().click();
+    expect(vi.getTimerCount()).toBe(idle + 1); // the tap's 5 s fallback
+    update(lobby(['ann', 'me'], { host: 'ann', rotate: true }));
+    expect(sw()).toBeNull();
+    expect(vi.getTimerCount()).toBe(idle); // the hand-off cleared it
+    vi.advanceTimersByTime(5000);
+    expect(sw()).toBeNull();
+    expect(note().textContent).toBe(ROTATE_ON_NOTE);
+  });
+
+  it('everyone else with it off from the start: nothing shown', () => {
+    showGameLobby(lobby(['ann', 'me', 'bob'], { host: 'ann' }), socket, 'me');
+    expect(section().hidden).toBe(true);
+    expect(section().children).toHaveLength(0);
   });
 
   it('never in a Get Your Bid lobby, nor from a server without the family keys', () => {
@@ -135,15 +166,15 @@ describe('the lobby\'s Rotate partners switch', () => {
 });
 
 describe('the first render of a lobby with the option on (lobbyCreated, Return to Lobby: main.js lobbyScreenData)', () => {
-  it('the switch reads on for the host and for a member who joins', () => {
+  it('the switch reads on for the host; a member who joins sees the note', () => {
     // what main.js hands showGameLobby from lobbyCreated / lobbyReturn
     showGameLobby(lobbyScreenData(lobby(['me', 'ann', 'bob', 'cat'], { rotate: true })), socket, 'me');
     expect(sw().getAttribute('aria-checked')).toBe('true');
     expect(sw().disabled).toBe(false);
     removeGameLobby();
     showGameLobby(lobbyScreenData(lobby(['ann', 'me'], { host: 'ann', rotate: true })), socket, 'me');
-    expect(sw().getAttribute('aria-checked')).toBe('true');
-    expect(sw().disabled).toBe(true);
+    expect(sw()).toBeNull();
+    expect(note().textContent).toBe(ROTATE_ON_NOTE);
     // a host who wants it off: one tap sends off
     removeGameLobby();
     showGameLobby(lobbyScreenData(lobby(['me', 'ann'], { rotate: true })), socket, 'me');

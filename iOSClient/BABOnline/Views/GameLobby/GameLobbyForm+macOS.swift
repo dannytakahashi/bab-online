@@ -147,7 +147,7 @@ struct MacGameLobbyForm: View {
                 if lobbyState.mode == .gyb { gybSection }
                 playersSection
                 if !lobbyState.expected.isEmpty { expectedSection }
-                if lobbyState.offersRotatePartners { optionsSection }
+                if lobbyState.offersRotatePartners && rotateShown != .none { optionsSection }
             }
             .formStyle(.grouped)
             .contentMargins(.horizontal, MacLobbyRules.formMargin, for: .scrollContent)
@@ -275,24 +275,33 @@ struct MacGameLobbyForm: View {
         }
     }
 
-    /// Rotate partners (owner 2026-11-28): the host's switch, read-only for everyone else; the
-    /// label alone (owner 2026-12-02), the host-picks hint as its tooltip and VoiceOver hint. While
-    /// a send waits, a small spinner beside it says so.
+    /// Rotate partners (owner 2026-11-28): the host's switch, the label alone (owner 2026-12-02);
+    /// while a send waits, a small spinner beside it says so. Everyone else has no switch (owner
+    /// 2026-12-06), only the line "Partners rotate each game." while it is on, and no section
+    /// while it is off (`RotatePartnersCopy.shown`).
+    private var rotateShown: RotatePartnersCopy.Shown {
+        RotatePartnersCopy.shown(isHost: isHost, on: lobbyState.rotatePartners)
+    }
+
     private var optionsSection: some View {
         Section {
-            HStack(spacing: Theme.Space.s2) {
-                Toggle(RotatePartnersCopy.label, isOn: Binding(get: { rotateOn }, set: { setRotate($0) }))
-                    .toggleStyle(.switch)
-                    .disabled(!isHost || !canSend || rotateWaiting)
-                    .accessibilityHint(isHost ? "" : RotatePartnersCopy.readOnlyHint)
-                    .accessibilityIdentifier("lobby.rotatePartners")
-                    .macTooltip(isHost ? "" : RotatePartnersCopy.readOnlyHint)
-                if rotateWaiting {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Waiting for the server")
-                        .accessibilityIdentifier("lobby.rotateWaiting")
+            if rotateShown == .hostSwitch {
+                HStack(spacing: Theme.Space.s2) {
+                    Toggle(RotatePartnersCopy.label, isOn: Binding(get: { rotateOn }, set: { setRotate($0) }))
+                        .toggleStyle(.switch)
+                        .disabled(!canSend || rotateWaiting)
+                        .accessibilityIdentifier("lobby.rotatePartners")
+                    if rotateWaiting {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Waiting for the server")
+                            .accessibilityIdentifier("lobby.rotateWaiting")
+                    }
                 }
+            } else {
+                Text(RotatePartnersCopy.onNote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("lobby.rotateNote")
             }
         } header: {
             Text(MacLobbyRules.optionsHeader)

@@ -343,7 +343,10 @@ private fun LobbyRosterColumn(
                     )
                 }
 
-                if (lobby.mode != GameMode.GYB) {
+                // Rotate partners: the host's switch; everyone else only the line while it is on
+                // (owner 2026-12-06: a read-only switch that did nothing confused a player)
+                val rotateShown = com.babonline.android.store.RotatePartnersCopy.shown(amHost, lobby.rotatePartners)
+                if (lobby.mode != GameMode.GYB && rotateShown != com.babonline.android.store.RotatePartnersCopy.Shown.NONE) {
                     item {
                         Surface(
                             color = BabPalette.Surface1,
@@ -351,23 +354,32 @@ private fun LobbyRosterColumn(
                             border = BorderStroke(1.dp, BabPalette.LineSubtle),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
-                                // the label alone (owner 2026-12-02: "least recently" confused people)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        com.babonline.android.store.RotatePartnersCopy.LABEL,
-                                        color = BabPalette.TextPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                            if (rotateShown == com.babonline.android.store.RotatePartnersCopy.Shown.HOST_SWITCH) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    // the label alone (owner 2026-12-02: "least recently" confused people)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            com.babonline.android.store.RotatePartnersCopy.LABEL,
+                                            color = BabPalette.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = lobby.rotatePartners,
+                                        enabled = actionsEnabled,
+                                        onCheckedChange = onToggleRotatePartners,
                                     )
                                 }
-                                Switch(
-                                    checked = lobby.rotatePartners,
-                                    enabled = amHost && actionsEnabled,
-                                    onCheckedChange = onToggleRotatePartners,
+                            } else {
+                                Text(
+                                    com.babonline.android.store.RotatePartnersCopy.ON_NOTE,
+                                    color = BabPalette.TextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 )
                             }
                         }

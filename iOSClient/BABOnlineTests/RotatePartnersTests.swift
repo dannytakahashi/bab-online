@@ -117,7 +117,7 @@ final class RotatePartnersTests: XCTestCase {
         XCTAssertEqual(DrawCopy.rules(planned: true), DrawCopy.planned.rules, "a tournament table keeps its words")
         XCTAssertEqual(DrawCopy.rules(planned: false, rotated: true), DrawCopy.casual.rules, "no teams: casual")
         XCTAssertLessThanOrEqual(DrawCopy.rotated.rules.count, DrawCopy.planned.rules.count, "never longer than the words the layout was checked with")
-        for w in [DrawCopy.rotated.rules, RotatePartnersCopy.label, RotatePartnersCopy.readOnlyHint] {
+        for w in [DrawCopy.rotated.rules, RotatePartnersCopy.label, RotatePartnersCopy.onNote] {
             XCTAssertNil(w.range(of: #"Team [12]|T[12]\b|Your Team|Opponents"#, options: .regularExpression), w)
         }
         XCTAssertEqual(DrawCopy.teamsLine(Self.teams, me: "bo"), "You & ann vs cy & 🤖 Mary")
@@ -138,7 +138,18 @@ final class RotatePartnersTests: XCTestCase {
         let screen = try String(contentsOf: lobby, encoding: .utf8)
         XCTAssertTrue(screen.contains("export const ROTATE_LABEL = '\(RotatePartnersCopy.label)';"))
         XCTAssertFalse(screen.contains("export const ROTATE_HINT ="), "no line under the switch (owner 2026-12-02)")
-        XCTAssertTrue(screen.contains("export const ROTATE_HINT_READONLY = '\(RotatePartnersCopy.readOnlyHint)';"))
+        XCTAssertTrue(screen.contains("export const ROTATE_ON_NOTE = '\(RotatePartnersCopy.onNote)';"))
+        XCTAssertFalse(screen.contains("ROTATE_HINT_READONLY"), "no read-only switch for a member (owner 2026-12-06)")
+    }
+
+    /// Only the host has the switch (owner 2026-12-06: a member's read-only switch did nothing and
+    /// confused a player); everyone else sees the note while it is on, nothing while it is off.
+    func testOnlyTheHostGetsTheSwitch() {
+        XCTAssertEqual(RotatePartnersCopy.shown(isHost: true, on: false), .hostSwitch)
+        XCTAssertEqual(RotatePartnersCopy.shown(isHost: true, on: true), .hostSwitch)
+        XCTAssertEqual(RotatePartnersCopy.shown(isHost: false, on: true), .note)
+        XCTAssertEqual(RotatePartnersCopy.shown(isHost: false, on: false), .none)
+        XCTAssertEqual(RotatePartnersCopy.onNote, "Partners rotate each game.")
     }
 
     // MARK: - The host's switch while it waits (review 2026-11-28)
