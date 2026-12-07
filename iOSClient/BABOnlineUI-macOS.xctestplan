@@ -54,6 +54,7 @@
         "MacProfileInspectorUITests",
         "MacScoreCentreUITests",
         "MacScorecardPopoverUITests",
+        "MacSpectatorBubbleUITests",
         "MacTrickReviewUITests",
         "MacVoicePopoverUITests",
         "PlayersSearchUITests",
