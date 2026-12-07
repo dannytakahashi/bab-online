@@ -37,7 +37,8 @@ final class MacPlayerProfileFormTests: XCTestCase {
         for path in ["BABOnline/Views/MainRoom/PlayersWindow+macOS.swift", "BABOnline/Views/Stats/LeaderboardTable+macOS.swift",
                      "BABOnline/Views/Admin/AdminPlayersTable+macOS.swift"] {
             let view = try source(path)
-            XCTAssertTrue(view.contains(".inspector(isPresented: $showsProfile)"), path)
+            // the Players window's is a MacTray (its List slid left beside `.inspector`, 2026-12-06)
+            XCTAssertTrue(view.contains(".inspector(isPresented: $showsProfile)") || view.contains(".macTray(isPresented: $showsProfile"), path)
             XCTAssertTrue(view.contains("MacProfileInspector(subject:"), path)
             XCTAssertFalse(view.contains(".profilePopover("), "\(path): the inspector, no popover")
         }

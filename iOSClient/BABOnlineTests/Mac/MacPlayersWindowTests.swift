@@ -206,7 +206,7 @@ final class MacPlayersWindowTests: XCTestCase {
         let window = try source("BABOnline/Views/MainRoom/PlayersWindow+macOS.swift")
         for piece in [".searchable(text: text, placement: .toolbar, prompt: PlayersSheet.prompt)", "List(selection: $selection)",
                       ".listStyle(.inset)", ".contextMenu(forSelectionType: String.self)", "primaryAction:", ".onKeyPress(.return)",
-                      "ContentUnavailableView", ".inspector(isPresented: $showsProfile)",
+                      "ContentUnavailableView", ".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)",
                       "MacProfileInspectorToggle(isPresented: $showsProfile)",
                       "search.sheetOpened(online:", "search.onlineChanged(online)", "search.sessionRestored()", "search.reset()",
                       "search.submit()", "\"players.onlineHeader\"", "\"online.\\(row.username)\"", "\"players.result.\\(row.username)\"",

@@ -6,11 +6,12 @@ import XCTest
 /// One helper samples the list (or a row of it) through each opening and fails if its leading
 /// edge moves, if it ever reaches past where its trailing edge was, or if it grows back wider
 /// once it narrowed: the tray takes its room from the list's trailing side and nothing else
-/// moves. The Players window's `.inspector` inside a NavigationStack slid the whole list left at
-/// its old width (x 539 -> 380) and snapped it back narrower at the end; this test fails there.
-/// Every window with a tray: the Players window (a click and the toolbar's toggle), the Stats
-/// window's Leaderboard, the Admin window's Players, the main room's chat, the game lobby's and the
-/// tournament lobby's chat.
+/// moves. Beside AppKit's `.inspector` the Players list (and the main room's game list) slid
+/// left by half the tray at its old width and snapped back (x 539 -> 379 -> 539), which fails
+/// here; both are MacTrays now. Every window with a tray: the Players window (a click and the
+/// toolbar's toggle), the Stats window's Leaderboard, the Admin window's Players, the main room's
+/// chat, the game lobby's and the tournament lobby's chat (their Form is centred at a fixed
+/// width, so it may glide to its new centre, never jump back).
 final class MacTrayShiftUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require()
@@ -31,7 +32,9 @@ final class MacTrayShiftUITests: XCTestCase {
     /// answers: every 30 to 150 ms in the VM, several frames of a 0.3 s slide) and fails on any
     /// sideways move of its leading edge, a trailing edge past its first one, or a width that
     /// grows again after shrinking.
-    static func assertStaysPut(_ element: XCUIElement, _ what: String, seconds: TimeInterval = 1.2,
+    /// `centred`: content of a fixed width centred in its pane (a lobby's Form): its leading edge
+    /// may glide one way to the new centre, never back, and its width never changes.
+    static func assertStaysPut(_ element: XCUIElement, _ what: String, seconds: TimeInterval = 1.2, centred: Bool = false,
                                file: StaticString = #filePath, line: UInt = #line, open: () -> Void) {
         let before = element.frame
         XCTAssertFalse(before.isEmpty, "\(what): nothing to sample", file: file, line: line)
@@ -42,7 +45,14 @@ final class MacTrayShiftUITests: XCTestCase {
         let trace = ([before] + frames).map { "\(Int($0.minX))+\(Int($0.width))" }.joined(separator: " ")
         XCTAssertGreaterThanOrEqual(frames.count, 4, "\(what): too few samples (\(trace))", file: file, line: line)
         var narrowest = before.width
+        var leftmost = before.minX
         for f in frames where !f.isEmpty {
+            if centred {
+                XCTAssertEqual(f.width, before.width, accuracy: 1, "\(what): its width changed (\(trace))", file: file, line: line)
+                XCTAssertLessThanOrEqual(f.minX, leftmost + 1, "\(what): it moved back (\(trace))", file: file, line: line)
+                leftmost = min(leftmost, f.minX)
+                continue
+            }
             XCTAssertEqual(f.minX, before.minX, accuracy: 1, "\(what): the leading edge moved (\(trace))", file: file, line: line)
             XCTAssertLessThanOrEqual(f.maxX, before.maxX + 1, "\(what): past its trailing edge (\(trace))", file: file, line: line)
             XCTAssertLessThanOrEqual(f.width, narrowest + 1, "\(what): wider again after narrowing (\(trace))", file: file, line: line)
@@ -69,11 +79,12 @@ final class MacTrayShiftUITests: XCTestCase {
         XCTAssertTrue(any(window, "playerProfile").waitForNonExistence(timeout: 3))
         Thread.sleep(forTimeInterval: 0.5)
         Self.assertStaysPut(list, "Players: Show Profile") { toggle.click() }
-        Self.assertStaysPut(kim, "Players: kim's row on Hide and Show") {
-            toggle.click()
-            Thread.sleep(forTimeInterval: 0.6)
-            toggle.click()
-        }
+        // a row, not just the list: Hide, then a click on kim opens it again
+        toggle.click()
+        XCTAssertTrue(any(window, "playerProfile").waitForNonExistence(timeout: 3))
+        Thread.sleep(forTimeInterval: 0.5)
+        Self.assertStaysPut(kim, "Players: kim's row on a click after Hide") { kim.click() }
+        XCTAssertTrue(any(window, "playerProfile").waitForExistence(timeout: 3), "the tray is open again")
         app.terminate()
     }
 
@@ -134,7 +145,7 @@ final class MacTrayShiftUITests: XCTestCase {
             toggle.click()
             XCTAssertTrue(app.textFields[field].waitForNonExistence(timeout: 3), "\(fixture): the chat hidden")
             Thread.sleep(forTimeInterval: 0.8)
-            Self.assertStaysPut(list, "\(fixture): Show Chat") { toggle.click() }
+            Self.assertStaysPut(list, "\(fixture): Show Chat", centred: true) { toggle.click() }
             XCTAssertTrue(app.textFields[field].waitForExistence(timeout: 3), "\(fixture): the chat shown")
             app.terminate()
         }
