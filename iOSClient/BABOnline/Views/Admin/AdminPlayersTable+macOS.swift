@@ -92,7 +92,8 @@ struct AdminPlayersTable: View {
         }
         .accessibilityIdentifier("admin.players.list")
         .overlay { emptyState }
-        .inspector(isPresented: $showsProfile) {
+        // a MacTray, as every Mac tray (owner 2026-12-06; MacTray+macOS.swift)
+        .macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal) {
             MacProfileInspector(subject: AdminPlayerMenu.inspected(player(selection.map { [$0] } ?? [])), entry: .adminPlayers)
         }
         // a click on a live account's row opens its profile (MacProfileInspectorRules.opensOnSelect;

@@ -46,7 +46,10 @@ final class MacEmptyRoomUITests: XCTestCase {
     private func assertCentred(_ app: XCUIApplication, _ tag: String, chatOpen: Bool = true) -> (title: XCUIElement, newGame: XCUIElement) {
         let title = element(app, "mainRoom.emptyTitle")
         let newGame = element(app, "mainRoom.emptyNewGame")
-        XCTAssertTrue(element(app, "mainRoom.empty").waitForExistence(timeout: 5), "\(tag): the empty view")
+        // the empty view by its title: with the chat tray closed SwiftUI folds the empty view's
+        // group (`mainRoom.empty`) into the screen's (`screen.mainRoom`), which has the same
+        // children (MacTray: no AppKit split between them any more)
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "\(tag): the empty view")
         XCTAssertTrue(title.exists, "\(tag): its title")
         XCTAssertTrue(newGame.exists, "\(tag): its New Game")
         XCTAssertEqual(title.label, "No Games, Create a game or tournament to get started.",

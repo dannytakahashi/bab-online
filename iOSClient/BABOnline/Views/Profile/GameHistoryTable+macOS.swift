@@ -10,7 +10,8 @@ extension GameHistory.ListRow: Identifiable {
 /// selection. Columns Result ("Won" in green, "Lost" red, "Tied" grey), Score (mine first, each
 /// in its pair's colour, as the scorecard), Date, With (my partner) and Against (the other pair):
 /// the players' names, never a team's number or "Opponents". A click selects; a double click,
-/// Return or the row's context menu ("Open Game") opens the game. Not sortable: the list is paged
+/// Return, the row's trailing chevron, the toolbar's Open Game or the row's context menu opens
+/// the game (GameHistoryOpening: the window pushes pages, so a click stays a selection). Not sortable: the list is paged
 /// newest first by the server's cursor (the last row's `completedAt`), as the Admin window's
 /// Audit. The next page comes when the last row is on screen (`onShownOnMac`: a Table builds only
 /// the rows in sight) or by Show More in a bar under the table (with the page's loading and its
@@ -35,6 +36,8 @@ struct GameHistoryTable: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(r.spoken)
+                    .accessibilityHint(GameHistoryOpening.game.hint)
+                    .accessibilityAction(named: GameHistoryOpening.game.title) { open(.game(r.gameId)) }
                     .accessibilityIdentifier("history.game.\(r.gameId)")
                     // the next page once the last row is in sight (each time it comes back too;
                     // GameHistoryState asks only while a page can be asked for)
@@ -75,10 +78,15 @@ struct GameHistoryTable: View {
                     .accessibilityHidden(true)
             }
             .width(min: 90, ideal: 180)
+            // every row opens: a chevron at its end says so, and a click on it opens the game
+            TableColumn("") { r in
+                GameHistoryOpenChevron(opening: .game, id: "history.open.\(r.gameId)") { open(.game(r.gameId)) }
+            }
+            .width(GameHistoryOpening.chevronColumn)
         }
         .contextMenu(forSelectionType: String.self) { ids in
             if let route = GameHistoryMacCopy.opening(ids) {
-                Button("Open Game") { open(route) }
+                Button(GameHistoryOpening.game.title) { open(route) }
             }
         } primaryAction: { ids in
             if let route = GameHistoryMacCopy.opening(ids) { open(route) }
@@ -89,6 +97,13 @@ struct GameHistoryTable: View {
             guard let id = selection, let route = GameHistoryMacCopy.opening([id]) else { return .ignored }
             open(route)
             return .handled
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                GameHistoryOpenButton(opening: .game, enabled: selection.flatMap { GameHistoryMacCopy.opening([$0]) } != nil) {
+                    if let id = selection, let route = GameHistoryMacCopy.opening([id]) { open(route) }
+                }
+            }
         }
         .listViewport($viewport)
         // the list's id on the Table alone: set on a view that holds the overlay and the bar
@@ -158,6 +173,71 @@ struct GameHistoryTable: View {
             .frame(minHeight: 32)
         }
         .background(.bar)
+    }
+}
+
+/// How Game History's rows say they open (owner 2026-12-06: "opening a game's per-hand detail
+/// takes a double click with no hint that you can"). The window pushes pages (list, game, hand) in
+/// a NavigationStack, so a click stays a selection, as in Finder's and Music's lists, and a
+/// double click or Return opens the row; what shows that they open: a chevron at each openable
+/// row's end (a click on it opens that row), Open Game / Open Hand in the toolbar for the
+/// selection, the row's context menu, and VoiceOver's hint and named action on the row.
+enum GameHistoryOpening {
+    case game, hand
+
+    /// The toolbar button's and the context menu's words.
+    var title: String { self == .game ? "Open Game" : "Open Hand" }
+    /// The toolbar button's symbol (a push to the next page).
+    static let symbol = "chevron.forward"
+    /// VoiceOver's hint on an openable row.
+    var hint: String { self == .game ? "Opens the game's hands" : "Opens the hand's tricks" }
+    /// The toolbar button's and the chevron's tooltip, with the keys.
+    var help: String { self == .game ? "Open the selected game (Return or double-click)" : "Open the selected hand (Return or double-click)" }
+    /// The chevron's tooltip.
+    var chevronHelp: String { self == .game ? "Open Game" : "Open Hand" }
+    /// The trailing chevron column's width.
+    static let chevronColumn: CGFloat = 24
+    /// The toolbar button's identifier.
+    var buttonId: String { self == .game ? "history.openGame" : "history.openHand" }
+}
+
+/// The trailing chevron of an openable row: the system's `chevron.forward`, tertiary as Finder's
+/// and System Settings' navigation chevrons, a borderless button that opens the row on a click
+/// (VoiceOver reads it as the row's Open Game / Open Hand button).
+struct GameHistoryOpenChevron: View {
+    let opening: GameHistoryOpening
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: GameHistoryOpening.symbol)
+                .imageScale(.small)
+                .fontWeight(.semibold)
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(opening.chevronHelp)
+        .accessibilityLabel(opening.title)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// Open Game / Open Hand in the window's toolbar, for the selected row (disabled with none).
+struct GameHistoryOpenButton: View {
+    let opening: GameHistoryOpening
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(opening.title, systemImage: GameHistoryOpening.symbol)
+        }
+        .disabled(!enabled)
+        .help(opening.help)
+        .accessibilityIdentifier(opening.buttonId)
     }
 }
 
