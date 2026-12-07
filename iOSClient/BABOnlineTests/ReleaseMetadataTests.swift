@@ -199,5 +199,10 @@ final class ReleaseMetadataTests: XCTestCase {
         let apis = try XCTUnwrap(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
         let defaults = apis.first { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults" }
         XCTAssertEqual(defaults?["NSPrivacyAccessedAPITypeReasons"] as? [String], ["CA92.1"])
+        // ProcessInfo.systemUptime times events inside the app (SoundPlayer's stall checks and tune
+        // end, VoiceAudioSession's route checks, the Mac's click and focus timing): a required-reason
+        // API, declared with 35F9.1 (elapsed time between events in the app)
+        let bootTime = apis.first { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategorySystemBootTime" }
+        XCTAssertEqual(bootTime?["NSPrivacyAccessedAPITypeReasons"] as? [String], ["35F9.1"])
     }
 }
