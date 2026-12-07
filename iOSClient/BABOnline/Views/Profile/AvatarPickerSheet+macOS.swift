@@ -61,6 +61,8 @@ struct AvatarPickerMacSheet: View {
         .padding(20)
         .frame(width: AvatarPickerMac.width)
         .fixedSize(horizontal: false, vertical: true)
+        // a container: an identifier on a plain stack would replace its buttons' own
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("avatarPicker")
     }
 
