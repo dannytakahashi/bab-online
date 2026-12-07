@@ -102,7 +102,7 @@ struct RegisterView: View {
                 .disabled(!canRegister)
                 #endif
 
-                Text(.init("By creating an account you agree to the [Terms of Use](https://babonline.io/terms) — zero tolerance for abusive content."))
+                Text(.init("By creating an account you agree to the [Terms of Use](https://babonline.io/terms)."))
                     .themeFont(Theme.TypeScale.xs, relativeTo: .caption)
                     .foregroundColor(Theme.Auth.dividerText)
                     .tint(Theme.Auth.link)

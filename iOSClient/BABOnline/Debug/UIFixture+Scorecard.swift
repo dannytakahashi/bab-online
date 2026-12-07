@@ -68,7 +68,7 @@ extension UIFixture {
                 points[team] = (won >= bid ? bid * 10 * m + (won - bid) : -(bid * 10 * m)) + rainbows[team] * 10
                 set[team] = won < bid
                 if set[team] {
-                    for p in seats where (bids[p - 1].contains("B") ? 0 : (Int(bids[p - 1]) ?? 0)) > took[p - 1] { faults.append(p) }
+                    for p in seats where (bids[p - 1].contains("B") ? bid : (Int(bids[p - 1]) ?? 0)) > took[p - 1] { faults.append(p) }  // a set bore bids the hand (rules.handFaults)
                 }
             }
             totals = [totals[0] + points[0], totals[1] + points[1]]

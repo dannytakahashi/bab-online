@@ -88,6 +88,7 @@ private struct MainRoomScreen: View {
         // snapped back as it opened (owner 2026-12-06; MacTray+macOS.swift)
         .macTray(isPresented: inspectorShown, width: MacTrayRules.chatWidth) {
             MainRoomChatView()
+                .chatLaidOutInPlace()  // the field at the bottom from the first frame
         }
         .toolbar { macToolbar }
         // View > Show Chat / Hide Chat (Opt-Cmd-I) toggles the chat here (BABCommands owns the key)

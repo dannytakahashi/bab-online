@@ -298,14 +298,16 @@ function calculateScore(bid, tricks, multiplier, rainbows) {
 }
 
 /**
- * A player's own bid as the tricks a set blames them for: a bore counts as
- * 0 (its team total is the hand, game.bids.teamN), else its number.
+ * A player's own bid as the tricks a set blames them for: a bore is the
+ * whole hand (owner 2026-12-06: a set bore is at fault; before, a bore
+ * counted as 0 and its player never had a fault line), else its number.
  * @param {string|number|null|undefined} bid
+ * @param {number} [handSize] - the hand's tricks (a bore's own bid); 13 if unknown
  * @returns {number}
  */
-function personalBidValue(bid) {
+function personalBidValue(bid, handSize = 13) {
     const s = String(bid ?? '');
-    return s.includes('B') ? 0 : parseInt(s, 10) || 0;
+    return s.includes('B') ? handSize : parseInt(s, 10) || 0;
 }
 
 /** Team seats in the order the hand's log lines name them (team1, then team2). */
@@ -316,7 +318,8 @@ const FAULT_TEAM_SEATS = Object.freeze([['team1', [1, 3]], ['team2', [2, 4]]]);
  * stat and the "Fault: <name> (bid N, took M)" log lines): for each team
  * that was SET (took fewer tricks than its combined bid, teamBids.teamN:
  * a bore is the whole hand, capped at it), every player on it who took
- * fewer tricks than they personally bid (personalBidValue: a bore is 0).
+ * fewer tricks than they personally bid (personalBidValue: a bore is the
+ * hand, which is its team's bid, so a set bore is always at fault).
  * A team that made its bid has none. Seats 1, 3, then 2, 4.
  *
  * @param {Object} hand
@@ -332,7 +335,8 @@ function handFaults({ teamBids, teamTricks, playerBids, handTricks } = {}) {
     for (const [team, seats] of FAULT_TEAM_SEATS) {
         if (!(teamTricks[team] < teamBids[team])) continue; // made (or unknown)
         for (const position of seats) {
-            const bid = personalBidValue(playerBids[position - 1]);
+            // a bore team's bid is the hand (13 per bore, capped at it)
+            const bid = personalBidValue(playerBids[position - 1], teamBids[team]);
             const took = handTricks[position] || 0;
             if (bid > took) out.push({ position, bid, took });
         }

@@ -1,5 +1,6 @@
 #if os(macOS)
 import XCTest
+import SwiftUI
 @testable import BAB_Online
 
 /// The Mac's own Settings > Account (AccountPane+macOS: a grouped Form with standard controls)
@@ -125,6 +126,44 @@ final class MacAccountPaneTests: XCTestCase {
         XCTAssertEqual(Set(AccountPaneSheet.allCases.map(\.id)).count, AccountPaneSheet.allCases.count)
     }
 
+    // MARK: Choose Photo's file panel (the 2026-12-06 root cause)
+
+    /// Choose Photo (Upload Photo until 2026-12-06) did nothing on the Mac: AccountPane read
+    /// `@Environment(\.importOwnPicture)` as its own property while OwnProfileHost set it on the
+    /// pane's own Form, so the pane saw the environment above the Form (nil) and the button's
+    /// `importOwnPicture?.open()` was a no-op. The rule, hosted for real: a view below
+    /// OwnPictureImporter reads the request and opening it asks for the panel; a view that
+    /// applies the importer in its own body and reads its own property (the bug's shape) sees nil.
+    func testTheFilePanelsRequestIsReadBelowItsModifier() throws {
+        let graph = AppGraph()
+        var below: OwnPictureImportRequest?
+        var selfReader: OwnPictureImportRequest?? = .none
+        let window = TestWindow(size: CGSize(width: 200, height: 100))
+        defer { window.hide() }
+        window.host(VStack {
+            ImportRequestProbe { below = $0 }.modifier(OwnPictureImporter())
+            SelfReadingPane { selfReader = .some($0) }
+        }.inject(graph))
+        window.show()
+        window.layout()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let request = try XCTUnwrap(below, "a view below the importer reads the request")
+        XCTAssertFalse(request.showsImporter)
+        request.open()
+        XCTAssertTrue(request.showsImporter, "opening it asks for the file panel")
+        XCTAssertEqual(selfReader.map { $0 == nil }, true, "a view reading its own modifier's value sees nil")
+
+        // and the pane keeps the reader below the Form
+        let pane = try source("BABOnline/Views/Settings/AccountPane+macOS.swift")
+        let header = try source("BABOnline/Views/Settings/AccountPaneHeader+macOS.swift")
+        XCTAssertTrue(pane.contains(".modifier(OwnProfileHost("), "the host (and its importer) is on the Form")
+        XCTAssertFalse(pane.contains("\\.importOwnPicture"), "AccountPane must not read the request itself")
+        XCTAssertTrue(pane.contains("AccountPaneHeader(showsAvatarPicker:"), "the header is a child of the Form")
+        XCTAssertTrue(header.contains("@Environment(\\.importOwnPicture)"), "the header reads it")
+        XCTAssertTrue(header.contains("importOwnPicture?.open()"))
+        XCTAssertTrue(header.contains("importOwnPicture == nil"), "a lost request shows as a disabled button, never a dead one")
+    }
+
     // MARK: The agents' probe
 
     func testTheSettingsHeightIsThePanesWithoutTheFlag() {
@@ -132,6 +171,23 @@ final class MacAccountPaneTests: XCTestCase {
         for pane in MacSettingsView.Pane.allCases {
             XCTAssertEqual(MacSettingsView.height(pane), pane.size.height, "\(pane)")
         }
+    }
+}
+/// Reads the file panel's request from below OwnPictureImporter.
+private struct ImportRequestProbe: View {
+    let seen: (OwnPictureImportRequest?) -> Void
+    @Environment(\.importOwnPicture) private var request
+    var body: some View { Color.clear.frame(width: 10, height: 10).onAppear { seen(request) } }
+}
+
+/// The bug's shape: applies the importer in its own body and reads its own property.
+private struct SelfReadingPane: View {
+    let seen: (OwnPictureImportRequest?) -> Void
+    @Environment(\.importOwnPicture) private var request
+    var body: some View {
+        Color.clear.frame(width: 10, height: 10)
+            .onAppear { seen(request) }
+            .modifier(OwnPictureImporter())
     }
 }
 #endif

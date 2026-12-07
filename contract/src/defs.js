@@ -724,11 +724,12 @@ const defs = {
     }, { optional: ['unlimited', 'tutorial', 'auto'] }),
     // A hand's fault line (2026-11-19, owner): a player on a SET team (fewer
     // tricks than its combined bid) who took fewer tricks than they bid (a
-    // bore counts as 0). Rule: server/game/rules.js handFaults (the
+    // bore bids the hand, 2026-12-06: its line reads "bid B", its bid here
+    // is the hand's size, so every shipped decoder still reads an int). Rule: server/game/rules.js handFaults (the
     // setsCaused stat). Clients draw the line red
     logFault: obj({
         position: ref('position'),
-        bid: int({ minimum: 1, maximum: 13, description: 'the player\'s own bid (a bore never faults: it counts as 0)' }),
+        bid: int({ minimum: 1, maximum: 13, description: 'the player\'s own bid as tricks (a bore: the hand size; the message names the bore, "bid B"; before 2026-12-06 a bore never faulted)' }),
         took: int({ minimum: 0, maximum: 12, description: 'tricks the player took this hand (fewer than bid)' }),
     }),
     // The /help room notice (2026-11-23, owner: "in gray that's hard to
