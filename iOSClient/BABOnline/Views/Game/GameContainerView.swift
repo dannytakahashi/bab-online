@@ -78,6 +78,9 @@ private struct GameScreen: View {
     }()
 
     @State private var showGameLog = false
+    /// The game log's chat field has the keyboard (iOS): a tap on the table pane only puts it
+    /// away (`FeltKeyboardDismiss`).
+    @State private var chatFocused = false
     /// The tip card's frame in a short column's scroll view (AssistLayout.scrollSpace), and its
     /// pinned title row's height: the row stays at the column's top while the tip is scrolled up.
     @State private var assistTipFrame: CGRect?
@@ -369,6 +372,11 @@ private struct GameScreen: View {
                                     .accessibilitySortPriority(1)
                                     .transition(.opacity)
                             }
+                            // the docked log's chat has the keyboard: a tap anywhere on the table
+                            // pane (the draw included) only puts it away, the panel stays open
+                            if chatFocused && showsDocked(mode) {
+                                FeltKeyboardDismiss { chatFocused = false }
+                            }
                         }
                         .frame(width: tablePaneWidth(mode))
                     if showsDocked(mode) {
@@ -377,7 +385,7 @@ private struct GameScreen: View {
                         } else {
                             Separator(vertical: true)
                         }
-                        GameLogPanel(style: .docked)
+                        GameLogPanel(style: .docked, chatFocus: $chatFocused)
                             // a named container (every row, the field and the buttons stay
                             // reachable): the UI tests tell the docked log's rows from the table's
                             .accessibilityElement(children: .contain)
@@ -674,9 +682,14 @@ private struct GameScreen: View {
                 Spacer(minLength: 0)
             }
 
+            // the drawer's chat has the keyboard: a tap on the table beside it only puts it away
+            if chatFocused && showGameLog {
+                FeltKeyboardDismiss { chatFocused = false }
+            }
+
             // Game log panel
             if showGameLog {
-                GameLogView(isShowing: $showGameLog)
+                GameLogView(isShowing: $showGameLog, chatFocus: $chatFocused)
                     .transition(.motion(.move(edge: .trailing), reduceMotion: reduceMotion))
             }
         }

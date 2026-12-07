@@ -10,13 +10,15 @@ struct SlashCommand: Equatable {
 /// trailing edge, closed with its button.
 struct GameLogView: View {
     @Binding var isShowing: Bool
+    /// The chat field has the keyboard (GameLogPanel.chatFocus).
+    var chatFocus: Binding<Bool>? = nil
 
     var body: some View {
         GeometryReader { geo in
             HStack {
                 Spacer()
 
-                GameLogPanel(style: .drawer, onClose: { withAnimation { isShowing = false } })
+                GameLogPanel(style: .drawer, onClose: { withAnimation { isShowing = false } }, chatFocus: chatFocus)
                     .frame(width: min(320, geo.size.width * 0.8))
                     .background(Theme.surface.opacity(0.95))
                     .cornerRadius(Theme.Radius.md)
@@ -38,6 +40,13 @@ struct GameLogPanel: View {
     @EnvironmentObject var gameState: GameState
     var style: Style = .drawer
     var onClose: (() -> Void)?
+    /// iOS: whether the chat field has the keyboard, both ways: the panel sets it as the field
+    /// gains or loses focus, and the table sets it false to put the keyboard away (a tap on the
+    /// felt, `FeltKeyboardDismiss`). nil (the Mac's inspector): nobody outside asks.
+    var chatFocus: Binding<Bool>? = nil
+    #if os(iOS)
+    @FocusState private var fieldFocused: Bool
+    #endif
     @State private var chatMessage = ""
     @State private var showAutocomplete = false
     /// "Unknown command: /x" over the command list, until the field changes (ChatCommand).
@@ -139,6 +148,10 @@ struct GameLogPanel: View {
                             .padding(.horizontal, Theme.Space.s3)
                             .padding(.vertical, 6)
                         }
+                        #if os(iOS)
+                        // dragging the messages takes the keyboard down with the finger
+                        .scrollDismissesKeyboard(.interactively)
+                        #endif
                         .onAppear {
                             #if os(macOS)
                             if chatClosed != nil { return proxy.scrollTo(GameEndKeys.gameOverLineId, anchor: .bottom) }
@@ -230,6 +243,17 @@ struct GameLogPanel: View {
                 .onSubmit(sendChat)
                 // the Mac: the cursor comes here when the player opens the inspector
                 .macChatField()
+                #if os(iOS)
+                .focused($fieldFocused)
+                .onChange(of: fieldFocused) { _, focused in
+                    if chatFocus?.wrappedValue != focused { chatFocus?.wrappedValue = focused }
+                }
+                .onChange(of: chatFocus?.wrappedValue ?? false) { _, focused in
+                    if !focused && fieldFocused { fieldFocused = false }
+                }
+                // a panel closed or collapsed with the keyboard up: the table's catcher goes too
+                .onDisappear { if chatFocus?.wrappedValue == true { chatFocus?.wrappedValue = false } }
+                #endif
 
             Button(action: sendChat) {
                 Image(systemName: "arrow.up.circle.fill")
