@@ -148,12 +148,12 @@ describe('the row builder', () => {
         expect(row.set).toEqual([false, false]);
     });
 
-    test('a set 2B: -hand x 10 x 4, its team set, the bore player not at fault (a bore counts as 0)', () => {
+    test('a set 2B: -hand x 10 x 4, its team set, both bore players at fault (a bore bids the hand)', () => {
         const row = scoredHand({ handSize: 5, bids: ['1', 'B', '0', '2B'], took: [1, 0, 0, 4], score: { team1: 172, team2: 57 } });
         expect(row.points).toEqual([10, -200]);
         expect(row.scores).toEqual([182, -143]);
         expect(row.set).toEqual([false, true]);
-        expect(row.faults).toEqual([]);
+        expect(row.faults).toEqual([2, 4]);
         expect(row.bids).toEqual(['1', 'B', '0', '2B']);
     });
 
@@ -298,7 +298,7 @@ describe('the real handlers', () => {
         await bidAll(t, ['B', '2B', '0', '0']);
         const out = await playOut(t);
         const [hc] = roomEvents(t, out, 'handComplete');
-        expect(hc.scorecardRow).toMatchObject({ bids: ['B', '2B', '0', '0'], took: [4, 0, 0, 0], points: [80, -160], set: [false, true], faults: [] });
+        expect(hc.scorecardRow).toMatchObject({ bids: ['B', '2B', '0', '0'], took: [4, 0, 0, 0], points: [80, -160], set: [false, true], faults: [2] });
     });
 
     test('an all-zero redeal adds no row; every deal\'s gameStart counts the rows so far', async () => {

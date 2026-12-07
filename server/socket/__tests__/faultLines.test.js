@@ -2,8 +2,9 @@
  * Fault lines (owner 2026-11-19): after a hand, for each team that was SET
  * (took fewer tricks than its combined bid; a bore is the whole hand), one
  * stored, sequenced room gameLogEntry per player on it who took fewer
- * tricks than they bid (a bore counts as 0 for that player):
- * "Fault: <name> (bid N, took M)", type 'system', with the optional
+ * tricks than they bid (a bore bids the hand, owner 2026-12-06, so a set
+ * bore is always at fault; its line reads "bid B" and its fault.bid is the
+ * hand): "Fault: <name> (bid N, took M)", type 'system', with the optional
  * fault {position, bid, took}. Same rule as the setsCaused stat (one
  * source: rules.handFaults). The stored line carries the same fault, so a
  * snapshot's log (requestSnapshot after a reload, rejoinSuccess, the
@@ -172,14 +173,22 @@ describe('rules.handFaults (the setsCaused rule)', () => {
         expect(rules.handFaults(hand(['1', '0', '2', '0'], { team1: 3, team2: 0 }, { 1: 4, 2: 0, 3: 0, 4: 0 }))).toEqual([]);
     });
 
-    test('a bore counts as 0 for its player (the team total is the hand)', () => {
-        // team2 bored on 4 cards (team bid 4), took 0: the bore's player is never at fault
+    test('a set bore is at fault: its own bid is the hand (its team bid, capped at it), owner 2026-12-06', () => {
+        // team2 bored on 4 cards (team bid 4), took 0: the bore and the partner who bid 1 are both short
         expect(rules.handFaults(hand(['1', 'B', '0', '1'], { team1: 1, team2: 4 }, { 1: 4, 2: 0, 3: 0, 4: 0 })))
-            .toEqual([{ position: 4, bid: 1, took: 0 }]);
-        expect(rules.handFaults(hand(['2B', 'B', '0', '0'], { team1: 4, team2: 4 }, { 1: 2, 2: 2, 3: 0, 4: 0 }))).toEqual([]);
-        expect(rules.personalBidValue('3B')).toBe(0);
+            .toEqual([{ position: 2, bid: 4, took: 0 }, { position: 4, bid: 1, took: 0 }]);
+        // both teams bored on 4 cards, 2 tricks each: both bores set, both at fault; their 0 partners never
+        expect(rules.handFaults(hand(['2B', 'B', '0', '0'], { team1: 4, team2: 4 }, { 1: 2, 2: 2, 3: 0, 4: 0 })))
+            .toEqual([{ position: 1, bid: 4, took: 2 }, { position: 2, bid: 4, took: 2 }]);
+        expect(rules.personalBidValue('3B', 6)).toBe(6);
+        expect(rules.personalBidValue('B')).toBe(13);
         expect(rules.personalBidValue('7')).toBe(7);
         expect(rules.personalBidValue(null)).toBe(0);
+    });
+
+    test('a made bore has no fault, though its player took fewer than the hand (the partner took the rest)', () => {
+        // team1 bored on 4 cards and took all 4, seat 3 three of them: made, so no line
+        expect(rules.handFaults(hand(['B', '0', '1', '0'], { team1: 4, team2: 0 }, { 1: 1, 2: 0, 3: 3, 4: 0 }))).toEqual([]);
     });
 
     // The cases the web's own copy (client/src/rules/faults.js, removed
@@ -193,8 +202,8 @@ describe('rules.handFaults (the setsCaused rule)', () => {
         ['set, one player short', ['3', '1', '1', '0'], { 1: 1, 2: 1, 3: 2, 4: 1 }, [{ position: 1, bid: 3, took: 1 }]],
         ['made though a player was short (the partner covered it)', ['2', '1', '1', '1'], { 1: 0, 2: 1, 3: 3, 4: 1 }, []],
         ['set, both players short', ['1', '2', '0', '2'], { 1: 2, 2: 1, 3: 1, 4: 1 }, [{ position: 2, bid: 2, took: 1 }, { position: 4, bid: 2, took: 1 }]],
-        ['a bore set: only the numeric partner', ['B', '0', '2', '0'], { 1: 3, 2: 1, 3: 1, 4: 0 }, [{ position: 3, bid: 2, took: 1 }]],
-        ['a bore set whose partner made their 2: nobody', ['2B', '0', '2', '0'], { 1: 2, 2: 1, 3: 2, 4: 0 }, []],
+        ['a bore set: the bore and the short partner', ['B', '0', '2', '0'], { 1: 3, 2: 1, 3: 1, 4: 0 }, [{ position: 1, bid: 5, took: 3 }, { position: 3, bid: 2, took: 1 }]],
+        ['a bore set whose partner made their 2: only the bore', ['2B', '0', '2', '0'], { 1: 2, 2: 1, 3: 2, 4: 0 }, [{ position: 1, bid: 5, took: 2 }]],
         ['both teams set: every short player, team1 first', ['2', '2', '1', '2'], { 1: 1, 2: 1, 3: 1, 4: 2 }, [{ position: 1, bid: 2, took: 1 }, { position: 2, bid: 2, took: 1 }]],
         ['a bore team that took the whole hand is made', ['1', '0', 'B', '0'], { 1: 0, 2: 0, 3: 5, 4: 0 }, []],
     ])('5 cards: %s', (_name, bids, handTricks, want) => {
@@ -264,13 +273,19 @@ describe('handleHandComplete writes the fault lines', () => {
         expect(t.game.playerStats[3].setsCaused).toBe(0);
     });
 
-    test('a bore counts as 0 for its player: the set bore team faults only the partner who bid', async () => {
+    test('a set bore: its line reads the bore as bid ("bid B"), the fault payload\'s bid is the hand; the short partner too', async () => {
         const t = await setup();
         await bidAll(t, ['1', 'B', '0', '1']);
         expect(t.game.bids.team2).toBe(4);
         const from = t.log.length;
         await playOut(t);
-        expect(faultMessages(t, from)).toEqual([`Fault: ${t.names[3]} (bid 1, took 0)`]);
+        expect(faultMessages(t, from)).toEqual([`Fault: ${t.names[1]} (bid B, took 0)`, `Fault: ${t.names[3]} (bid 1, took 0)`]);
+        expect(faultEntries(t, from).map((e) => e.data.fault)).toEqual([{ position: 2, bid: 4, took: 0 }, { position: 4, bid: 1, took: 0 }]);
+        expect(t.game.playerStats[2].setsCaused).toBe(1);
+        expect(t.game.scorecard.at(-1).faults).toEqual([2, 4]);
+        // the stored line carries the same text and fault
+        const stored = t.game.gameLog.filter((e) => e.fault && e.fault.position === 2);
+        expect(stored.map((e) => e.message)).toEqual([`Fault: ${t.names[1]} (bid B, took 0)`]);
     });
 
     test('both teams made: no line', async () => {
