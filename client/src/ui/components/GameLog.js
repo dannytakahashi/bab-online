@@ -16,6 +16,7 @@ import { scoreHeaderNames } from './ScoreModal.js';
 import { isPureSpectator } from '../../state/shoulder.js';
 import { helpDescription, helpIsUnlimited, HELP_COMMAND } from '../../state/assistHint.js';
 import { tutorialDescription, tutorialIsOn, TUTORIAL_COMMAND } from '../../state/tutorial.js';
+import { EYE_ICON } from './SpectatorBadge.js';
 
 /**
  * A seat's colour class by game position (team A: seats 1 and 3, team B: 2
@@ -33,6 +34,17 @@ const TEAM_CLASSES = ['is-team-a', 'is-team-b', 'is-team-c'];
  * while bidTotalsFor counted them from seat 1.
  */
 const viewerSeat = (state) => (isPureSpectator(state) ? 1 : (Number(state.position) || 1));
+
+/**
+ * A snapshot log entry's row position: its seat, null for a system line,
+ * 'spectator' for a chat line with no seat (the server keeps a spectator's
+ * and a watching owner's chat with position null: chatHandlers.chatMessage),
+ * so a rejoin draws spectator chat as the live row does.
+ */
+export const snapshotLogPosition = (e) => {
+  const pos = e?.position ?? null;
+  return pos === null && e?.type === 'chat' ? 'spectator' : pos;
+};
 
 /** A div with a class and text. */
 function line(className, text, id = null) {
@@ -408,6 +420,49 @@ export function createGameLog({ onChatSubmit } = {}) {
     appendFollowing(msgDiv);
   };
 
+  /**
+   * A spectator's chat line (the wire's isSpectator: a pure spectator or a
+   * watching seat owner; live "name: message", or a replayed chat entry with
+   * no seat): the fault / help / tutorial row chrome in the spectator green
+   * (table.css .log-row.is-spectator-chat; owner 2026-12-07: spectator chat
+   * is hard to notice), the badge's eye first, the name bold green, the
+   * message in the primary text colour. The eye and the "name: message"
+   * shape keep it apart from the tutorial's green rows and the trick rows,
+   * also without colour. Read as "<name>, watching: <message>" (the visible
+   * part is hidden from screen readers). The name is the text before the
+   * first ": " (usernames have no colon: server/utils/usernameRules.js).
+   */
+  const appendSpectatorChat = (msgDiv, message) => {
+    const full = String(message ?? '');
+    const cut = full.indexOf(': ');
+    const name = cut > 0 ? full.slice(0, cut) : '';
+    const said = cut > 0 ? full.slice(cut + 2) : full;
+    msgDiv.classList.add('is-spectator-chat');
+    const shown = document.createElement('span');
+    shown.className = 'log-row__text is-spectator';
+    shown.setAttribute('aria-hidden', 'true');
+    const eye = document.createElement('span');
+    eye.className = 'log-row__eye';
+    eye.innerHTML = EYE_ICON;
+    shown.appendChild(eye);
+    if (name) {
+      const nameEl = document.createElement('span');
+      nameEl.className = 'log-row__name is-spectator';
+      nameEl.textContent = name;
+      shown.appendChild(nameEl);
+      shown.appendChild(document.createTextNode(': '));
+    }
+    const saidEl = document.createElement('span');
+    saidEl.className = 'log-row__said';
+    saidEl.textContent = said;
+    shown.appendChild(saidEl);
+    msgDiv.appendChild(shown);
+    const spoken = document.createElement('span');
+    spoken.className = 'visually-hidden';
+    spoken.textContent = `${name || 'Spectator'}, watching: ${said}`;
+    msgDiv.appendChild(spoken);
+  };
+
   // One log row: [time] text, colored by team / spectator / system
   const timeLabel = (at) => {
     const when = at !== undefined && at !== null && Number.isFinite(Number(at)) ? new Date(Number(at)) : new Date();
@@ -421,12 +476,14 @@ export function createGameLog({ onChatSubmit } = {}) {
     timeSpan.className = 'log-row__time';
     timeSpan.textContent = `[${timeLabel(at)}] `;
     msgDiv.appendChild(timeSpan);
+    if (playerPosition === 'spectator') {
+      appendSpectatorChat(msgDiv, message);
+      return msgDiv;
+    }
     const textSpan = document.createElement('span');
     textSpan.textContent = message;
     if (system) {
       textSpan.className = 'log-row__text is-system';
-    } else if (playerPosition === 'spectator') {
-      textSpan.className = 'log-row__text is-spectator';
     } else {
       // Team 1 (positions 1, 3) = team A blue, Team 2 (positions 2, 4) = team B coral
       textSpan.className = `log-row__text is-team-${teamOf(playerPosition)}`;
@@ -595,7 +652,8 @@ export function createGameLog({ onChatSubmit } = {}) {
 
   /**
    * Replace every row with `entries` ({message, position, at}; the server
-   * log of a snapshot), built off-document and scrolled once (webclient-9:
+   * log of a snapshot; position 'spectator': a spectator's chat line, main.js
+   * renderTable), built off-document and scrolled once (webclient-9:
    * one layout for the whole replay, not one per line).
    */
   const replaceMessages = (entries = []) => {

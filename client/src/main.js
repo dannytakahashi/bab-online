@@ -212,7 +212,7 @@ function withScene(fn, kind = 'table') {
 }
 
 // UI Components - Game Log
-import { showGameLog } from './ui/components/GameLog.js';
+import { showGameLog, snapshotLogPosition } from './ui/components/GameLog.js';
 import { resetAssistUses, forgetAssistUses, noteAssistUses, assistHintRoute, assistLogLine } from './state/assistHint.js';
 import { resetTutorial, forgetTutorial, noteTutorialState, resetTutorialRows, tutorialFeedRow } from './state/tutorial.js';
 import { clearChatBubbles, showSpectatorChatBubble } from './ui/components/ChatBubble.js';
@@ -1532,8 +1532,10 @@ function initializeApp() {
       // a hand's fault line (server-stored, optional `fault`) is drawn red,
       // the /help room notice (optional `help`) gold and the tutorial's
       // lines (optional `tutorial`) in the cap's green; a replayed tag only
-      // styles its line (the snapshot's seats[] carry the badges)
-      feed.replaceMessages(log.map((e) => ({ message: e.message, position: e.position ?? null, at: e.at ?? null, fault: !!e.fault, help: !!e.help, tutorial: !!e.tutorial })));
+      // styles its line (the snapshot's seats[] carry the badges). A chat
+      // line with no seat is a spectator's (chatHandlers: a pure spectator or
+      // a watching owner, isSpectator live): the spectator row, as live
+      feed.replaceMessages(log.map((e) => ({ message: e.message, position: snapshotLogPosition(e), at: e.at ?? null, fault: !!e.fault, help: !!e.help, tutorial: !!e.tutorial })));
     }
     if (suffix) window.addToGameFeedFromLegacy(suffix);
     if (model.live && model.handSize) {
