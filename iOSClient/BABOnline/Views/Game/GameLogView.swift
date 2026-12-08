@@ -303,7 +303,7 @@ struct GameLogPanel: View {
 /// A set hand's fault line stands apart from the coral team's colour, as the web's
 /// .log-row.is-fault: a faint red ground, a solid red bar at the left, the full row's width.
 /// The /help room notice gets the same chrome in the suggestion's gold (.log-row.is-help), the
-/// tutorial's room lines in the avatar cap's colour (.log-row.is-tutorial), a spectator's chat
+/// tutorial's room lines in that gold too (owner 2026-12-07) (.log-row.is-tutorial), a spectator's chat
 /// line in the spectator green (.log-row.is-spectator-chat; owner 2026-12-07).
 struct HighlightRowChrome: ViewModifier {
     /// The bar's colour, nil for a plain row.
@@ -382,14 +382,14 @@ struct GameLogEntryView: View {
         .accessibilityIdentifier(Self.rowIdentifier(entry))
     }
 
-    /// The row's chrome: a fault line red, the /help notice gold, a tutorial line the cap's colour,
+    /// The row's chrome: a fault line red, the /help notice gold, a tutorial line gold too,
     /// a spectator's chat line the spectator green (Theme.success, the badge's speaking ring); none
     /// for any other row.
     static func chrome(_ entry: ChatMessage) -> HighlightRowChrome {
         if entry.type == .spectator { return HighlightRowChrome(tint: Theme.success, groundOpacity: 0.12) }
         return entry.isFault ? HighlightRowChrome(tint: Theme.danger)
             : entry.isHelp ? HighlightRowChrome(tint: Theme.gold, groundOpacity: 0.14)
-            : entry.isTutorial ? HighlightRowChrome(tint: Theme.primary, groundOpacity: 0.12)
+            : entry.isTutorial ? HighlightRowChrome(tint: Theme.gold, groundOpacity: 0.14)
             : HighlightRowChrome(tint: nil)
     }
 
@@ -407,12 +407,12 @@ struct GameLogEntryView: View {
 
     /// A system row's colour: a set hand's fault line red (danger.text, the web's
     /// .log-row.is-fault), the /help room notice in the suggestion's gold (.log-row.is-help),
-    /// a tutorial line in the cap's colour (primary.base, the tutorial switch's on colour:
+    /// a tutorial line in that gold too (owner 2026-12-07; until then the cap's green:
     /// .log-row.is-tutorial), a row only I see (my /help answer) dim in that gold, any other dim.
     static func systemColor(_ entry: ChatMessage) -> Color {
         if entry.isFault { return Theme.error }
         if entry.isHelp { return Theme.gold }
-        if entry.isTutorial { return Theme.primary }
+        if entry.isTutorial { return Theme.gold }  // the /help gold (owner 2026-12-07; the cap's green before)
         return entry.isPrivate ? Theme.gold.opacity(0.75) : Theme.textDim
     }
 

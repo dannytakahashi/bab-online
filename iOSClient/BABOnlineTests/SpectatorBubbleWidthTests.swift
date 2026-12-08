@@ -11,7 +11,8 @@ import XCTest
 /// labels drawn 1.4x and scaled back measure within a point of iOS's, and kept slightly more), so
 /// the cause is the width, seen most on the Mac's large table. Now the bubble is a seat's width
 /// wherever that bubble has a clear spot by the eye (`TableLayout.spectatorBubblePlacement`: off
-/// the trick cards and the seats), and never covers more than the narrow one did.
+/// the trick cards and the seats, and on the Mac the card backs), never a less clear spot than the narrow one's (a
+/// Mac seat-wide bubble may cover a seat's bid bubble for its 5 s, where the narrow one slid past it).
 @MainActor
 final class SpectatorBubbleWidthTests: XCTestCase {
     static let lines: [(name: String, message: String)] = [
@@ -88,6 +89,11 @@ final class SpectatorBubbleWidthTests: XCTestCase {
                     for rel in all { XCTAssertFalse(TableLayout.overlaps(r, L.trickRect(rel)), "on the \(rel) trick card: \(what) \(r)") }
                     for rel in spectating ? all : [.top, .left, .right] {
                         XCTAssertFalse(TableLayout.overlaps(r, L.seatFootprint(rel)), "on the \(rel) seat: \(what) \(r)")
+                    }
+                    // on the Mac, off every seat's card backs too (review 2026-12-07: the shared phone tiers
+                    // below the Mac's leave them out; iOS's rule lets a 5 s line cover them)
+                    for (rel, fan) in L.spectatorBubbleHugsBadge ? (L.fans(spectating: spectating) ?? [:]) : [:] {
+                        XCTAssertFalse(TableLayout.overlaps(r, fan), "on the \(rel) card backs: \(what) \(r)")
                     }
                 }
                 if place(seatWide).clear {

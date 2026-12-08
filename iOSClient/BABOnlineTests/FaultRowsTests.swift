@@ -154,7 +154,7 @@ final class FaultRowsTests: XCTestCase {
 
     // MARK: - The tutorial's room lines (the cap's colour, 2026-11-23)
 
-    func testTheTutorialLinesAreCapColouredRowsLiveAndInAReplay() throws {
+    func testTheTutorialLinesAreGoldRowsLiveAndInAReplay() throws {
         var s = T.dealtState()
         TableReducer.reduce(&s, T.ev("gameLogEntry", ["message": "ann turned on the tutorial.", "type": "system", "seq": 3,
                                                       "tutorial": ["position": 2, "on": true]]))
@@ -180,11 +180,12 @@ final class FaultRowsTests: XCTestCase {
         XCTAssertFalse(r.players.seats[3]?.tutorial ?? true, "styled only: no cap without the seats[] key")
     }
 
-    func testTheTutorialLineIsCapColouredAndHighlighted() {
+    func testTheTutorialLineIsGoldAndHighlighted() {
         var row = ChatMessage(username: "System", message: "ann turned on the tutorial.", type: .system)
         row.isTutorial = true
-        XCTAssertEqual(GameLogEntryView.systemColor(row), Theme.primary)
-        XCTAssertEqual(Theme.primary, Theme.Badge.cap, "the avatar cap's colour")
+        XCTAssertEqual(GameLogEntryView.systemColor(row), Theme.gold, "the /help gold (owner 2026-12-07)")
+        XCTAssertEqual(GameLogEntryView.chrome(row).tint, Theme.gold)
+        XCTAssertEqual(GameLogEntryView.chrome(row).groundOpacity, 0.14)
         XCTAssertTrue(GameLogEntryView.isHighlighted(row))
         XCTAssertEqual(GameLogEntryView.rowIdentifier(row), "logTutorialRow")
         var help = ChatMessage(username: "System", message: "ann used /help.", type: .system)

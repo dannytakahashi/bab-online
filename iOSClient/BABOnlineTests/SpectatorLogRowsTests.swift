@@ -87,7 +87,8 @@ final class SpectatorLogRowsTests: XCTestCase {
         XCTAssertEqual(GameLogEntryView.chrome(fault).groundOpacity, 0.16)
         var tutorial = ChatMessage(username: "System", message: "ann turned on the tutorial.", type: .system)
         tutorial.isTutorial = true
-        XCTAssertEqual(GameLogEntryView.chrome(tutorial).tint, Theme.primary)
+        XCTAssertEqual(GameLogEntryView.chrome(tutorial).tint, Theme.gold)
+        XCTAssertEqual(GameLogEntryView.chrome(tutorial).groundOpacity, 0.14)
         XCTAssertNotEqual(GameLogEntryView.chrome(tutorial).tint, GameLogEntryView.chrome(row).tint)
         var help = ChatMessage(username: "System", message: "ann used /help.", type: .system)
         help.isHelp = true

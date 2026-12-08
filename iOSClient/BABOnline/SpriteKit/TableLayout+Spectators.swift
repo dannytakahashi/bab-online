@@ -223,8 +223,17 @@ extension TableLayout {
             ({ spots.first { self.isClear($0, keeps: hard) } }, false),
             ({ self.nearestClearBubble(to: spots[0], size: size, keeps: hard) }, false),
         ]
+        // On the Mac, whose bubble never covers the card backs (its own tiers keep it off them),
+        // `clear` (a seat-wide bubble may go there) also needs the spot off them: the shared phone
+        // tiers below the Mac's do not keep it off (review 2026-12-07), and there the narrow bubble
+        // is used. iOS keeps the phone rule (a 5 s line may cover backs, as the narrow one does).
+        // The spots themselves are unchanged.
+        let cardBacks = spectatorBubbleHugsBadge ? Array((self.fans(spectating: spectating) ?? [:]).values) : []
         for (rank, tier) in tiers.enumerated() {
-            if let r = tier.spot() { return (CGPoint(x: r.midX, y: r.midY), rank, tier.clear) }
+            if let r = tier.spot() {
+                let clear = tier.clear && !cardBacks.contains { TableLayout.overlaps(r, $0) }
+                return (CGPoint(x: r.midX, y: r.midY), rank, clear)
+            }
         }
         let last = clampAboveBottomBar(spots[0])
         return (CGPoint(x: last.midX, y: last.midY), tiers.count, false)
