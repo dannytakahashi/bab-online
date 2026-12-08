@@ -89,7 +89,13 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
         if silent || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             return SoundPlayer(output: SilentSoundOutput(), session: InertSoundSession(), tune: SilentTuneOutput())
         }
-        return SoundPlayer(output: AudioPlayerPool(), session: SystemSoundSession(), tune: AudioTuneOutput())
+        #if os(macOS)
+        // the Mac's microphone hears these sounds: quieter while it is live on a speaker
+        let ducking: SoundDucking? = MacSoundDuck.shared
+        #else
+        let ducking: SoundDucking? = nil
+        #endif
+        return SoundPlayer(output: AudioPlayerPool(), session: SystemSoundSession(), tune: AudioTuneOutput(), ducking: ducking)
     }()
 
     @Published var isEnabled: Bool {
@@ -106,7 +112,7 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
             let v = min(max(volume, 0), 1)
             if v != volume { volume = v; return }
             defaults.set(v, forKey: Self.volumeKey)
-            if v == 0 { tune.stop(fade: BidClockTune.fade) } else { tune.setVolume(v * Self.tuneGain) }
+            if v == 0 { tune.stop(fade: BidClockTune.fade) } else { tune.setVolume(v * Self.tuneGain * duck) }
             if v > 0 && oldValue <= 0 { tuneResync.send() }
         }
     }
@@ -125,9 +131,16 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
     private let now: () -> TimeInterval
     private var lastPlayed: [SoundKind: TimeInterval] = [:]
     private var takes: [SoundKind: Int] = [:]
+    /// macOS: quieter while the microphone is live on a speaker (`SoundEchoPolicy`); nil (iOS,
+    /// tests): 1.
+    private let ducking: SoundDucking?
+    private var duckWatch: AnyCancellable?
+    /// The ducking's gain now (1 without one).
+    var duck: Float { ducking?.gain ?? 1 }
 
     init(output: SoundOutput, session: SoundSession, tune: TuneOutput? = nil, defaults: UserDefaults = .standard,
          isAppActive: (@MainActor () -> Bool)? = nil, isVoiceActive: (@MainActor () -> Bool)? = nil,
+         ducking: SoundDucking? = nil,
          // the wall clock, not systemUptime (a required-reason API): a jump forward costs one
          // throttled sound at most, and a jump back counts as outside the window
          now: @escaping () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }) {
@@ -140,6 +153,14 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
         self.now = now
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         volume = (defaults.object(forKey: Self.volumeKey) as? NSNumber).map { min(max($0.floatValue, 0), 1) } ?? Self.defaultVolume
+        self.ducking = ducking
+        // a playing tune follows the ducking at once (the mic opened or closed mid-tune)
+        duckWatch = ducking?.gainPublisher.dropFirst().sink { [weak self] gain in
+            MainActor.assumeIsolated {
+                guard let self, self.volume > 0 else { return }
+                self.tune.setVolume(self.volume * Self.tuneGain * gain)
+            }
+        }
     }
 
     func play(_ kind: SoundKind) { _ = playIfAllowed(kind) }
@@ -157,7 +178,7 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
         let take = takes[kind, default: 0]
         takes[kind] = (take + 1) % files.count
         let file = files[take]
-        output.play(file: file, volume: volume * kind.gain)
+        output.play(file: file, volume: volume * kind.gain * duck)
         return file
     }
 
@@ -171,7 +192,7 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
     @discardableResult
     func startTune(endingIn remaining: TimeInterval) -> Bool {
         guard isEnabled, volume > 0, isAppActive(), prepareSession() else { return false }
-        return tune.start(endingIn: remaining, volume: volume * Self.tuneGain)
+        return tune.start(endingIn: remaining, volume: volume * Self.tuneGain * duck)
     }
 
     func stopTune(fade: TimeInterval) { tune.stop(fade: fade) }
