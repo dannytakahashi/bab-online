@@ -35,6 +35,18 @@ object TableReducer {
     private val idGen = AtomicLong(1L)
     fun nextId(): Long = idGen.getAndIncrement()
 
+    /**
+     * A stored log line that is a spectator's chat: type "chat" with no position (the server's
+     * chatHandlers give a seat's chat its position and bots theirs), "name: message" split at the
+     * first ": " (usernames never contain ':'). Null for any other line.
+     */
+    fun spectatorLineOf(type: String, position: Int?, message: String): Pair<String, String>? {
+        if (type != "chat" || position != null) return null
+        val cut = message.indexOf(": ")
+        if (cut <= 0) return null
+        return message.substring(0, cut) to message.substring(cut + 2)
+    }
+
     fun applySnapshot(
         current: TableState,
         snapshot: TableSnapshot,
@@ -103,11 +115,18 @@ object TableReducer {
             current.log
         } else {
             snapshot.log.map { entry ->
+                // The server stores a spectator's line (also a watching seat owner's) as type "chat",
+                // "name: message", with no position; usernames never contain ':' (usernameRules
+                // ALLOWED), so it splits at the first ": " and comes back as the spectator row, as on
+                // the web and iOS (owner 2026-12-07)
+                val spectatorLine = spectatorLineOf(entry.type, entry.position, entry.message)
                 TableLogEntry(
                     id = nextId(),
-                    message = entry.message,
+                    message = spectatorLine?.second ?: entry.message,
                     type = entry.type,
+                    username = spectatorLine?.first,
                     position = entry.position,
+                    isSpectator = spectatorLine != null,
                     timestampMs = entry.at ?: System.currentTimeMillis(),
                     fault = entry.fault,
                     help = entry.help,

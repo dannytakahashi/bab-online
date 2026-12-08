@@ -587,8 +587,11 @@ private fun GameLogRow(
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = buildAnnotatedString {
+                        // the name in Unicode isolates (FSI ... PDI), so the paragraph's direction comes from
+                        // the message, as on the plain chat row (an RTL message beside a Latin name)
+                        append("\u2068")
                         withStyle(SpanStyle(color = spectatorGreen, fontWeight = FontWeight.Bold)) { append(entry.username) }
-                        append(": ")
+                        append("\u2069: ")
                         append(entry.message)
                     },
                     color = BabPalette.TextPrimary,
