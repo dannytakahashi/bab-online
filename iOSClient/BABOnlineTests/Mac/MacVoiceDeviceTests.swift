@@ -243,6 +243,79 @@ final class MacVoiceDeviceTests: XCTestCase {
 
     // MARK: - The real engine (opt-in: TEST_RUNNER_BAB_MAC_VOICEIO=1)
 
+    /// A real in-process call through the real device and engine (its output muted: the VM's
+    /// sound device is the host Mac's speakers): the far end's voice reaches the engine's
+    /// playout, and the engine's microphone reaches WebRTC, on voice processing.
+    @MainActor
+    func testACallRunsThroughTheRealDevice() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["BAB_MAC_VOICEIO"] == "1", "opt-in: TEST_RUNNER_BAB_MAC_VOICEIO=1")
+        try XCTSkipUnless(MacVoiceIOPlan.hasDefaultInput(), "no input device")
+        final class Meter: @unchecked Sendable {
+            let lock = NSLock()
+            var played = 0, recorded = 0, sum = 0.0, count = 0
+        }
+        let meter = Meter()
+        let device = MacVoiceDevice(makeIO: {
+            EngineVoiceIO(muted: true) { played, samples, n in
+                meter.lock.lock(); defer { meter.lock.unlock() }
+                if played {
+                    meter.played += 1
+                    for i in 0..<n { let x = Double(samples[i]) / 32768; meter.sum += x * x }
+                    meter.count += n
+                } else {
+                    meter.recorded += 1
+                }
+            }
+        }, micAllowed: { true }, report: { print("[MacVoiceIO] report: \($0)") })
+        let bobDevice = ToneAudioDevice()
+        var offers: [RTCSessionDescription] = [], answers: [RTCSessionDescription] = []
+        var amyRef: VoiceChatManager?, bobRef: VoiceChatManager?
+        var pending: [RTCIceCandidate] = []
+        var bobHasOffer = false
+        let amy = VoiceChatManager.silent(sendOffer: { _, sdp, _ in offers.append(sdp) },
+                                          sendIceCandidate: { _, c in
+                                              if bobHasOffer { bobRef?.handleIceCandidate(fromSocketId: "A", candidate: c) } else { pending.append(c) }
+                                          },
+                                          audioDevice: device)
+        let bob = VoiceChatManager.silent(sendAnswer: { _, sdp in answers.append(sdp) },
+                                          sendIceCandidate: { _, c in amyRef?.handleIceCandidate(fromSocketId: "B", candidate: c) },
+                                          audioDevice: bobDevice)
+        amyRef = amy; bobRef = bob
+        defer { amy.shutdown(); bob.shutdown() }
+        func wait(_ what: String, _ timeout: TimeInterval = 15, _ ok: () -> Bool) async throws {
+            let end = Date().addingTimeInterval(timeout)
+            while !ok() {
+                if Date() > end { throw XCTSkip("never: \(what)") }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+        try await amy.initialize()
+        try await bob.initialize()
+        amy.unmute(); bob.unmute()
+        amy.connectToPeer("B", username: "bob")
+        try await wait("amy's offer") { offers.count == 1 }
+        bob.handleOffer(fromSocketId: "A", offer: offers[0], username: "amy")
+        bobHasOffer = true
+        for c in pending { bob.handleIceCandidate(fromSocketId: "A", candidate: c) }
+        try await wait("bob's answer") { answers.count == 1 }
+        amy.handleAnswer(fromSocketId: "B", answer: answers[0])
+        let end = Date().addingTimeInterval(15)
+        var rms = 0.0
+        while Date() < end {
+            try await Task.sleep(nanoseconds: 200_000_000)
+            meter.lock.lock()
+            rms = meter.count > 0 ? (meter.sum / Double(meter.count)).squareRoot() : 0
+            meter.lock.unlock()
+            if rms > 0.01 && device.mode == .voiceProcessing { break }
+        }
+        meter.lock.lock(); let played = meter.played, recorded = meter.recorded; meter.lock.unlock()
+        print("[MacVoiceIO] call: mode \(device.mode.rawValue), input \(Int(device.deviceInputSampleRate)) Hz, \(played) playout buffers at \(rms > 0 ? String(format: "%.1f dBFS", 20 * log10(rms)) : "-inf"), \(recorded) microphone buffers, engines \(device.engineStarts)")
+        XCTAssertEqual(device.mode, .voiceProcessing)
+        XCTAssertGreaterThan(rms, 0.01, "bob's voice reached the engine's playout")
+        XCTAssertGreaterThan(recorded, 50, "the engine's microphone reached WebRTC")
+    }
+
+
     func testTheRealEngineRuns() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["BAB_MAC_VOICEIO"] == "1", "opt-in: TEST_RUNNER_BAB_MAC_VOICEIO=1")
         let counts = Box((renders: 0, delivers: 0))

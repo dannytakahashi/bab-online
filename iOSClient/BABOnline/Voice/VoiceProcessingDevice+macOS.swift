@@ -357,6 +357,15 @@ final class EngineVoiceIO: MacVoiceIO {
 
     private var engine: AVAudioEngine?
     private var observer: NSObjectProtocol?
+    /// Tests: nothing reaches the speakers (the VM's sound device is the host's), and each
+    /// buffer played / recorded is shown to `meter` (true: played) on the audio thread.
+    private let muted: Bool
+    private let meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)?
+
+    init(muted: Bool = false, meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)? = nil) {
+        self.muted = muted
+        self.meter = meter
+    }
     private let playBuffer = UnsafeMutablePointer<Int16>.allocate(capacity: EngineVoiceIO.maxFrames)
     private let recordBuffer = UnsafeMutablePointer<Int16>.allocate(capacity: EngineVoiceIO.maxFrames)
 
@@ -378,6 +387,7 @@ final class EngineVoiceIO: MacVoiceIO {
         }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: MacVoiceDevice.outputRate, channels: 1) else { throw NoInput() }
         let playBuffer = self.playBuffer
+        let meter = self.meter
         let source = AVAudioSourceNode(format: format) { isSilence, stamp, frames, data in
             let list = UnsafeMutableAudioBufferListPointer(data)
             let n = Int(frames)
@@ -387,11 +397,13 @@ final class EngineVoiceIO: MacVoiceIO {
                 return noErr
             }
             render(stamp, frames, playBuffer)
+            meter?(true, playBuffer, n)
             MacPCM.toFloat(playBuffer, out, n)
             return noErr
         }
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: format)
+        if muted { engine.mainMixerNode.outputVolume = 0 }
         var rate: Double?
         if mode.records {
             let input = engine.inputNode.outputFormat(forBus: 0)
@@ -404,6 +416,7 @@ final class EngineVoiceIO: MacVoiceIO {
                       let src = first.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
                 // channel 0: a deinterleaved buffer per channel, or interleaved in one
                 MacPCM.toInt16(src, stride: max(1, Int(first.mNumberChannels)), recordBuffer, n)
+                meter?(false, recordBuffer, n)
                 deliver(stamp, frames, recordBuffer)
                 return noErr
             }

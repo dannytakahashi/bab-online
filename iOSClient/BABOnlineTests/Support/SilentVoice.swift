@@ -69,7 +69,7 @@ extension VoiceChatManager {
                        configureAudioSession: @escaping @MainActor () throws -> Void = {},
                        deactivateAudioSession: @escaping @MainActor () -> Void = {},
                        sendIceCandidate: @escaping @MainActor (String, RTCIceCandidate) -> Void = { _, _ in },
-                       audioDevice: SilentAudioDevice = SilentAudioDevice(),
+                       audioDevice: RTCAudioDevice = SilentAudioDevice(),
                        after: ((TimeInterval, @escaping @MainActor () -> Void) -> Void)? = nil,
                        sendSfu: @escaping @MainActor (String, [String: Any]) -> Void = { _, _ in },
                        sfuClock: (now: @MainActor () -> Date, after: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void)? = nil) -> VoiceChatManager {
