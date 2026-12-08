@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createGameLog, showGameLog } from './GameLog.js';
+import { createGameLog, showGameLog, snapshotLogPosition } from './GameLog.js';
 import { getGameState, resetGameState } from '../../state/GameState.js';
 import { readClientFile } from '../../testing/files.js';
 import { resetAssistUses, forgetAssistUses, noteAssistUses } from '../../state/assistHint.js';
@@ -534,7 +534,7 @@ describe('/help in the autocomplete (plan H3)', () => {
     expect(gameLog.container.querySelectorAll('.log-row.is-fault')).toHaveLength(1);
   });
 
-  it('a tutorial line (the server\'s gameLogEntry with tutorial): a system row marked is-tutorial (table.css: the cap\'s green); a replay marks only the entries that carry tutorial', () => {
+  it('a tutorial line (the server\'s gameLogEntry with tutorial): a system row marked is-tutorial (table.css: the /help gold); a replay marks only the entries that carry tutorial', () => {
     gameLog = createGameLog();
     gameLog.addTutorialMessage('ann turned on the tutorial.');
     const row = gameLog.container.querySelector('.log-row.is-tutorial');
@@ -545,6 +545,67 @@ describe('/help in the autocomplete (plan H3)', () => {
     const again = [...gameLog.container.querySelectorAll('.log-row.is-tutorial')];
     expect(again.map((r) => r.querySelector('.log-row__text').textContent)).toEqual(['ann turned off the tutorial.']);
     expect(gameLog.container.querySelectorAll('.log-row.is-help')).toHaveLength(1);
+  });
+
+  it('a spectator\'s chat line (owner 2026-12-07: hard to notice): a spectator row with the badge\'s eye, the name and the message apart, read as "<name>, watching: <message>"', () => {
+    gameLog = createGameLog();
+    gameLog.addGameMessage('fan: nice bid: really', 'spectator');
+    const row = gameLog.container.querySelector('.log-row.is-spectator-chat');
+    expect(row).not.toBeNull();
+    // not a system row (no italic dim style), and never a team colour
+    expect(row.classList.contains('is-system')).toBe(false);
+    expect(row.querySelector('[class*="is-team-"]')).toBeNull();
+    const shown = row.querySelector('.log-row__text');
+    expect(shown.getAttribute('aria-hidden')).toBe('true');
+    expect(shown.textContent).toBe('fan: nice bid: really');
+    // the eye first (decorative), then the name, then the message (split at the first ": ")
+    expect(shown.firstElementChild.classList.contains('log-row__eye')).toBe(true);
+    expect(shown.firstElementChild.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(row.querySelector('.log-row__name.is-spectator').textContent).toBe('fan');
+    expect(row.querySelector('.log-row__said').textContent).toBe('nice bid: really');
+    expect(row.querySelector('.visually-hidden').textContent).toBe('fan, watching: nice bid: really');
+    // the message is user text, never markup
+    gameLog.addGameMessage('kim: <img src=x onerror=alert(1)>', 'spectator');
+    const rows = gameLog.container.querySelectorAll('.log-row.is-spectator-chat');
+    expect(rows).toHaveLength(2);
+    expect(rows[1].querySelector('img')).toBeNull();
+    expect(rows[1].querySelector('.log-row__said').textContent).toBe('<img src=x onerror=alert(1)>');
+    // a player's line stays a team row
+    gameLog.addGameMessage('ann: gl', 1);
+    expect(gameLog.container.querySelectorAll('.log-row.is-spectator-chat')).toHaveLength(2);
+  });
+
+  it('a replayed snapshot log: a chat entry with no seat is a spectator row, a seated chat or a system line is not (snapshotLogPosition)', () => {
+    expect(snapshotLogPosition({ message: 'fan: hi', type: 'chat', position: null })).toBe('spectator');
+    expect(snapshotLogPosition({ message: 'fan: hi', type: 'chat' })).toBe('spectator');
+    expect(snapshotLogPosition({ message: 'ann: gl', type: 'chat', position: 1 })).toBe(1);
+    expect(snapshotLogPosition({ message: 'ann bid 3.', type: 'system', position: null })).toBeNull();
+    expect(snapshotLogPosition({ message: 'ann bid 3.', type: 'bid', position: 2 })).toBe(2);
+    gameLog = createGameLog();
+    const log = [
+      { message: 'ann bid 3.', type: 'system', position: null },
+      { message: 'fan: hi', type: 'chat', position: null },
+      { message: 'kim: me too', type: 'chat', position: null },
+      { message: 'ann: gl', type: 'chat', position: 1 },
+      { message: 'Fault: ann (bid 3, took 1)', type: 'system', position: null, fault: true },
+    ];
+    gameLog.replaceMessages(log.map((e) => ({ ...e, position: snapshotLogPosition(e) })));
+    const spec = [...gameLog.container.querySelectorAll('.log-row.is-spectator-chat')];
+    expect(spec.map((r) => r.querySelector('.visually-hidden').textContent)).toEqual(['fan, watching: hi', 'kim, watching: me too']);
+    expect(gameLog.container.querySelectorAll('.log-row.is-fault')).toHaveLength(1);
+  });
+
+  it('table.css: the spectator row has the fault / help / tutorial chrome in the spectator green, the message in the primary colour', () => {
+    const css = readClientFile('styles/table.css');
+    const rule = css.match(/\.log-row\.is-spectator-chat\s*\{([^}]*)\}/)?.[1] || '';
+    expect(rule).toMatch(/border-left:\s*3px solid var\(--success\)/);
+    expect(rule).toMatch(/background:\s*rgb\(var\(--success-rgb\) \/ 0\.12\)/);
+    expect(rule).toMatch(/font-style:\s*normal/);
+    expect(css).toMatch(/\.log-row\.is-spectator-chat:has\(\+ \.log-row\.is-spectator-chat\)\s*\{\s*margin-bottom:\s*2px/);
+    expect(css).toMatch(/\.log-row__said\s*\{\s*color:\s*var\(--text-primary\)/);
+    expect(css).toMatch(/\.log-row__name\.is-spectator\s*\{\s*color:\s*var\(--success\)/);
+    // the whole line is no longer green
+    expect(css).not.toMatch(/\.log-row__text\.is-spectator\s*\{/);
   });
 });
 
