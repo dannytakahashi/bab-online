@@ -14,7 +14,7 @@
  *     seats[].askedHelp instead;
  *   - the graduation cap: from the tutorial's live tag (gameLogEntry
  *     tutorial {position, on}); the stored / snapshot log lines carry the
- *     tag too, but a replay only draws its row in the cap's green and never
+ *     tag too, but a replay only draws its row in the /help gold and never
  *     toggles the cap: a snapshot sets it from seats[].tutorial (absent =
  *     off);
  *   - one badge per seat, the cap when both are known (a tutorial's /help
