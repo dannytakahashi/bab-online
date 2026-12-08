@@ -16,8 +16,12 @@ enum SoundEchoPolicy {
     /// Where the Mac plays: a speaker the microphone can hear, or something on the ears.
     enum Output: Equatable { case speakers, headphones }
 
-    static func gain(micLive: Bool, output: Output) -> Float {
-        micLive && output == .speakers ? duckedGain : 1
+    /// `cancelled`: the sounds play inside the voice-processing engine's own output (the Mac's
+    /// `voiceProcessing` mode with `TableSoundMix` on), so Apple's canceller takes them out of
+    /// the microphone and they keep their volume (measured out loud on the owner's MacBook Pro,
+    /// 2026-12-07: docs/claude/voice.md "Table sounds in voice's output").
+    static func gain(micLive: Bool, output: Output, cancelled: Bool = false) -> Float {
+        micLive && output == .speakers && !cancelled ? duckedGain : 1
     }
 
     // CoreAudio's four-character codes (CoreAudio/AudioHardwareBase.h; MacSoundEchoTests holds

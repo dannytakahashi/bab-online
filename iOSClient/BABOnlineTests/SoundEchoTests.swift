@@ -29,6 +29,14 @@ final class SoundEchoTests: XCTestCase {
         XCTAssertGreaterThan(SoundEchoPolicy.duckedGain, 0, "ducked, never silenced: the cues stay audible")
     }
 
+    func testSoundsInVoiceProcessingsReferenceKeepTheirVolume() {
+        // measured out loud on the owner's MacBook Pro (2026-12-07): in the reference the
+        // canceller alone took them to the noise floor, past the duck's 13.8 dB
+        XCTAssertEqual(SoundEchoPolicy.gain(micLive: true, output: .speakers, cancelled: true), 1)
+        XCTAssertEqual(SoundEchoPolicy.gain(micLive: true, output: .speakers, cancelled: false), 0.25)
+        XCTAssertEqual(SoundEchoPolicy.gain(micLive: false, output: .speakers, cancelled: true), 1)
+    }
+
     func testTheOutputRule() {
         let p = SoundEchoPolicy.self
         let usb: UInt32 = 0x7573_6220  // 'usb '

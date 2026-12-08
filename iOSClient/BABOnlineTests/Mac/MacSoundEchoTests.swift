@@ -57,6 +57,32 @@ final class MacSoundEchoTests: XCTestCase {
         XCTAssertEqual(gains, [1, 0.25, 1, 0.25, 1])
     }
 
+    func testTheDuckGoesWhileTheSoundsAreInVoiceProcessingsReference() {
+        let mic = CurrentValueSubject<Bool, Never>(true)
+        let cancelled = CurrentValueSubject<Bool, Never>(false)
+        let duck = MacSoundDuck(micLive: mic.eraseToAnyPublisher(), watch: FakeWatch(),
+                                cancelled: cancelled.eraseToAnyPublisher())
+        XCTAssertEqual(duck.gain, SoundEchoPolicy.duckedGain, "a live mic on the speakers, sounds beside voice")
+        cancelled.send(true)  // the engine runs voice processing with the sounds in its output
+        XCTAssertEqual(duck.gain, 1)
+        cancelled.send(false)  // it fell back to the plain input (or the mix is off)
+        XCTAssertEqual(duck.gain, SoundEchoPolicy.duckedGain)
+        cancelled.send(true)
+        mic.send(false)
+        XCTAssertEqual(duck.gain, 1)
+    }
+
+    func testTheAppsDuckReadsTheEnginesMode() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("BABOnline/Voice/SoundEcho+macOS.swift")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(source.contains("NotificationCenter.default.publisher(for: MacVoiceDevice.modeChanged)"))
+        XCTAssertTrue(source.contains(".map { $0 == .voiceProcessing && TableSoundMix.isEnabled() }"))
+        let device = try String(contentsOf: url.deletingLastPathComponent()
+            .appendingPathComponent("VoiceProcessingDevice+macOS.swift"), encoding: .utf8)
+        XCTAssertEqual(device.components(separatedBy: "Self.announce(").count - 1, 2, "every mode set is announced: stopped and started")
+    }
+
     func testTheAppsDuckReadsTheVoiceManager() throws {
         // the shared duck is only made in the app (SoundPlayer.shared under XCTest is silent and
         // has none): this reads the source, so the live wiring is the manager's own flags

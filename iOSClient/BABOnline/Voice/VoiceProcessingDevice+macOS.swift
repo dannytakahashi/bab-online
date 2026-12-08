@@ -258,6 +258,14 @@ final class MacVoiceDevice: NSObject, RTCAudioDevice, @unchecked Sendable {
         }
     }
 
+    /// Posted (any thread) whenever the engine's mode is set; `object` is the `MacVoiceIOPlan.Mode`.
+    /// `MacSoundDuck` reads it: in `voiceProcessing` the table sounds are in Apple's reference.
+    static let modeChanged = Notification.Name("MacVoiceDevice.modeChanged")
+
+    private static func announce(_ mode: MacVoiceIOPlan.Mode) {
+        NotificationCenter.default.post(name: modeChanged, object: mode)
+    }
+
     // MARK: - The engine
 
     /// Starts, changes or stops the engine for what is asked now. `running`: called while the
@@ -275,6 +283,7 @@ final class MacVoiceDevice: NSObject, RTCAudioDevice, @unchecked Sendable {
         guard want != .none, let delegate else {
             locked { self.io = nil; current = .none }
             if want == .none { print("[Voice] Mac audio stopped") }
+            Self.announce(.none)
             return
         }
         let engine = io ?? makeIO()
@@ -305,6 +314,7 @@ final class MacVoiceDevice: NSObject, RTCAudioDevice, @unchecked Sendable {
             if let rate { inputRate = rate }
         }
         print("[Voice] Mac audio: \(mode.rawValue)\(rate.map { " (input \(Int($0)) Hz)" } ?? "")")
+        Self.announce(mode)
         if running {
             delegate.dispatchSync {
                 delegate.notifyAudioOutputInterrupted()
@@ -361,9 +371,14 @@ final class EngineVoiceIO: MacVoiceIO {
     /// buffer played / recorded is shown to `meter` (true: played) on the audio thread.
     private let muted: Bool
     private let meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)?
+    /// The table sounds and the bid tune, added to WebRTC's playout so they are in voice
+    /// processing's reference (cancelled from the microphone) instead of other audio beside it.
+    private let mix: TableSoundMix?
 
-    init(muted: Bool = false, meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)? = nil) {
+    init(muted: Bool = false, mix: TableSoundMix? = .shared,
+         meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)? = nil) {
         self.muted = muted
+        self.mix = mix
         self.meter = meter
     }
     private let playBuffer = UnsafeMutablePointer<Int16>.allocate(capacity: EngineVoiceIO.maxFrames)
@@ -388,6 +403,8 @@ final class EngineVoiceIO: MacVoiceIO {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: MacVoiceDevice.outputRate, channels: 1) else { throw NoInput() }
         let playBuffer = self.playBuffer
         let meter = self.meter
+        let mix = self.mix
+        mix?.prepare()
         let source = AVAudioSourceNode(format: format) { isSilence, stamp, frames, data in
             let list = UnsafeMutableAudioBufferListPointer(data)
             let n = Int(frames)
@@ -399,6 +416,7 @@ final class EngineVoiceIO: MacVoiceIO {
             render(stamp, frames, playBuffer)
             meter?(true, playBuffer, n)
             MacPCM.toFloat(playBuffer, out, n)
+            mix?.mix(into: out, frames: n, rate: MacVoiceDevice.outputRate)
             return noErr
         }
         engine.attach(source)
