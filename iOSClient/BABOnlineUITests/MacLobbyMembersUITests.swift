@@ -5,8 +5,9 @@ import XCTest
 /// in a game lobby I can't see player avatars (and they're not clickable to see the profile)"):
 /// each person's row draws their card's picture (asked for with playerCards, answered by the
 /// fixture as the server would: kim's custom photo, the others' stock pictures), a bot keeps its
-/// chip, and a click on a picture or a name opens that player's profile in a popover. macOS only;
-/// the rules are MacLobbyMembersTests.
+/// chip, and a person's row has System Settings' trailing ⓘ, which (like the row's context menu's
+/// View Profile) opens that player's profile in a popover. macOS only; the rules are
+/// MacLobbyMembersTests.
 final class MacLobbyMembersUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require()
@@ -54,8 +55,8 @@ final class MacLobbyMembersUITests: XCTestCase {
     }
 
     /// The game lobby: ivy (me), kim (a custom photo), hal and the bot Mary. Every person's
-    /// picture is drawn from their card, the bot's chip stays plain, and the picture and the name
-    /// each open the profile.
+    /// picture is drawn from their card, the bot's chip stays plain, and a person's ⓘ opens the
+    /// profile; the picture and the name stay plain.
     func testTheGameLobbyShowsPicturesAndOpensProfiles() {
         let app = Fixture.launch("game-lobby", extra: ["-uiWindowSize", "1180x820"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
@@ -65,54 +66,55 @@ final class MacLobbyMembersUITests: XCTestCase {
         sleep(1)
         keep(app, "lobby-avatars")
 
-        // a person's picture is a button named for them; a bot has none
-        let kim = any(app, "lobby.avatar.kim")
+        // a person's row has the ⓘ, named for them; a bot's has none
+        let kim = any(app, "lobby.profile.kim")
         XCTAssertTrue(kim.exists)
-        XCTAssertEqual(kim.elementType, .button, "the picture is a button (Tab, Space, VoiceOver)")
-        XCTAssertEqual(kim.label, "kim")
+        XCTAssertEqual(kim.elementType, .button, "the ⓘ is a button (Tab, Space, VoiceOver)")
+        XCTAssertEqual(kim.label, "View profile for kim")
         XCTAssertTrue(kim.isHittable)
-        XCTAssertTrue(any(app, "lobby.avatar.ivy").exists, "my own row too")
-        XCTAssertTrue(any(app, "lobby.avatar.hal").exists)
-        XCTAssertFalse(any(app, "lobby.avatar.Mary").exists, "a bot's chip opens nothing")
-        // the picture sits in its row: left of the name, on the name's line
+        XCTAssertTrue(any(app, "lobby.profile.ivy").exists, "my own row too")
+        XCTAssertTrue(any(app, "lobby.profile.hal").exists)
+        XCTAssertFalse(any(app, "lobby.profile.Mary").exists, "a bot has no profile")
+        XCTAssertFalse(any(app, "lobby.avatar.kim").exists, "the picture is not a button")
+        // the ⓘ trails the name on its line
         let kimName = any(app, "lobby.players").staticTexts["kim"]
         XCTAssertTrue(kimName.exists, "the name stays the row's text")
-        XCTAssertLessThan(kim.frame.maxX, kimName.frame.minX)
+        XCTAssertGreaterThan(kim.frame.minX, kimName.frame.maxX)
         XCTAssertLessThan(abs(kim.frame.midY - kimName.frame.midY), 12, "\(kim.frame) \(kimName.frame)")
 
-        // a click on the picture opens the profile in a popover
+        // a click on the ⓘ opens the profile in a popover
         kim.click()
-        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's picture opens kim's profile")
+        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "kim's ⓘ opens kim's profile")
         XCTAssertTrue(app.popovers.containing(.any, identifier: "profile.name").firstMatch.exists, "in a popover")
         sleep(1)
         keep(app, "lobby-profile-kim")
         closeProfile(app, "kim")
 
-        // so does a click on the name
+        // a click on the name opens nothing (a list row's text)
         let halName = any(app, "lobby.players").staticTexts["hal"]
         XCTAssertTrue(halName.exists)
         halName.click()
-        XCTAssertTrue(Fixture.hasProfile(app, "hal", within: 5), "hal's name opens hal's profile")
-        closeProfile(app, "hal")
+        sleep(1)
+        XCTAssertFalse(Fixture.hasProfile(app, "hal"), "the name is plain")
 
-        // and the row's context menu
-        kimName.rightClick()
+        // the row's context menu's View Profile opens the same popover
+        halName.rightClick()
         let item = app.menuItems["View Profile"].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 3), "the context menu's View Profile")
         item.click()
-        XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5))
-        closeProfile(app, "kim")
+        XCTAssertTrue(Fixture.hasProfile(app, "hal", within: 5))
+        closeProfile(app, "hal")
 
-        // nothing else changed: the lobby's Ready is still there and works with the keyboard's Return
+        // nothing else changed
         XCTAssertTrue(app.buttons["lobby.ready"].exists)
     }
 
     /// The keyboard: with Keyboard Navigation on (`AppleKeyboardUIMode` 2, the System Settings
-    /// switch, set for this launch only), Tab reaches a picture and Space opens that profile.
+    /// switch, set for this launch only), Tab reaches a row's ⓘ and Space opens that profile.
     func testTabReachesAPictureAndSpaceOpensTheProfile() {
         let app = Fixture.launch("game-lobby", extra: ["-uiWindowSize", "1180x820", "-AppleKeyboardUIMode", "2"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
-        let kim = any(app, "lobby.avatar.kim")
+        let kim = any(app, "lobby.profile.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 5))
         func focused(_ e: XCUIElement) -> Bool { (e.value(forKey: "hasKeyboardFocus") as? Bool) == true }
         var tabs = 0
@@ -120,7 +122,7 @@ final class MacLobbyMembersUITests: XCTestCase {
             app.typeKey(.tab, modifierFlags: [])
             tabs += 1
         }
-        XCTAssertTrue(focused(kim), "Tab reaches kim's picture (\(tabs) tabs)")
+        XCTAssertTrue(focused(kim), "Tab reaches kim's ⓘ (\(tabs) tabs)")
         app.typeKey(.space, modifierFlags: [])
         XCTAssertTrue(Fixture.hasProfile(app, "kim", within: 5), "Space on it opens kim's profile")
         closeProfile(app, "kim")
@@ -133,7 +135,8 @@ final class MacLobbyMembersUITests: XCTestCase {
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20))
         let want = "ivy:31,kim:/avatar/kim?v=3,hal:22,jon:5,ora:9,max:50,\u{1F916} Bot:bot"
         XCTAssertEqual(waitProbe(app, "lobby.pictures", want), want)
-        any(app, "lobby.avatar.ora").click()
+        XCTAssertFalse(any(app, "lobby.profile.\u{1F916} Bot").exists, "no ⓘ on the bot")
+        any(app, "lobby.profile.ora").click()
         XCTAssertTrue(Fixture.hasProfile(app, "ora", within: 5))
         keep(app, "lobby-family-profile-ora")
         closeProfile(app, "ora")
@@ -147,14 +150,18 @@ final class MacLobbyMembersUITests: XCTestCase {
         XCTAssertEqual(waitProbe(app, "tournament.pictures", want), want)
         sleep(1)
         keep(app, "tournament-avatars")
-        let hal = any(app, "tournament.avatar.hal")
+        let hal = any(app, "tournament.profile.hal")
         XCTAssertEqual(hal.elementType, .button)
+        XCTAssertEqual(hal.label, "View profile for hal")
         hal.click()
-        XCTAssertTrue(Fixture.hasProfile(app, "hal", within: 5), "hal's picture opens hal's profile")
+        XCTAssertTrue(Fixture.hasProfile(app, "hal", within: 5), "hal's ⓘ opens hal's profile")
         keep(app, "tournament-profile-hal")
         closeProfile(app, "hal")
-        any(app, "tournament.players").staticTexts["jon"].click()
-        XCTAssertTrue(Fixture.hasProfile(app, "jon", within: 5), "jon's name opens jon's profile")
+        any(app, "tournament.players").staticTexts["jon"].rightClick()
+        let item = app.menuItems["View Profile"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 3))
+        item.click()
+        XCTAssertTrue(Fixture.hasProfile(app, "jon", within: 5), "jon's context menu opens jon's profile")
         closeProfile(app, "jon")
     }
 }

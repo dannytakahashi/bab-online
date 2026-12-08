@@ -1,4 +1,5 @@
 #if os(macOS)
+import Combine
 import XCTest
 @testable import BAB_Online
 
@@ -6,8 +7,8 @@ import XCTest
 /// "on the macOS client in a game lobby I can't see player avatars (and they're not clickable to
 /// see the profile)"): which names a lobby asks cards for, the picture a row draws, the requests'
 /// timing (once per lobby, batched, after the pause, connected only, one retry), and what the
-/// views must keep, read from the checkout (the picture a button to the profile popover, the
-/// name a click target, the context menu and VoiceOver's action; iOS's row untouched).
+/// views must keep, read from the checkout (System Settings' trailing ⓘ to the profile popover,
+/// the context menu's View Profile, plain pictures and names; iOS's row untouched).
 @MainActor
 final class MacLobbyMembersTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -45,8 +46,7 @@ final class MacLobbyMembersTests: XCTestCase {
     func testTheWords() {
         XCTAssertEqual(MacLobbyProfileRules.viewProfile, "View Profile")
         XCTAssertEqual(MacLobbyProfileRules.viewProfile, PlayersWindowRules.viewProfile, "the Players window's word")
-        XCTAssertEqual(MacLobbyProfileRules.hint(isMe: true), "Opens your profile")
-        XCTAssertEqual(MacLobbyProfileRules.hint(isMe: false), "Opens their profile")
+        XCTAssertEqual(MacLobbyProfileRules.label("kim"), "View profile for kim")
     }
 
     // MARK: - Requests
@@ -170,41 +170,52 @@ final class MacLobbyMembersTests: XCTestCase {
 
     // MARK: - The views
 
-    func testTheGameLobbysRowsOpenProfilesFromThePictureAndTheName() throws {
+    func testTheGameLobbysRowsHaveTheDetailsButton() throws {
         let form = try source("BABOnline/Views/GameLobby/GameLobbyForm+macOS.swift")
-        XCTAssertTrue(form.contains("LobbyPictureRequests.shared.want(wanted, room: picturesRoom)") && form.contains("\"lobby:\\(lobbyState.lobbyId)\""), "the lobby asks for its people's cards")
+        XCTAssertTrue(form.contains("LobbyPictureRequests.shared.want(wanted, room: picturesRoom)"), "the lobby asks for its people's cards")
+        XCTAssertTrue(form.contains("\"lobby:\\(lobbyState.lobbyId)\""))
         XCTAssertTrue(form.contains("@ObservedObject private var search = PlayerSearchState.shared"), "and draws them as they come")
         XCTAssertTrue(form.contains("pictureKey: pictureKey(player.username, pic: player.pic)"))
         XCTAssertFalse(form.contains("AvatarImageView(pictureKey: player.pic"), "never the event's empty pic alone")
-        XCTAssertTrue(form.contains("MacLobbyAvatarButton(username: player.username"), "a member's picture is the button")
-        XCTAssertTrue(form.contains("MacLobbyAvatarButton(username: username"), "an expected player's too")
-        XCTAssertEqual(form.components(separatedBy: ".profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)").count - 1, 2)
-        XCTAssertTrue(form.contains(".macLobbyNameOpensProfile(player.isBot ? nil : openProfile)"), "a click on a person's name, never a bot's")
-        XCTAssertTrue(form.contains("Button(MacLobbyProfileRules.viewProfile, action: openProfile)"), "the context menu's View Profile")
-        XCTAssertTrue(form.contains("if !player.isBot {\n                Button(MacLobbyProfileRules.viewProfile"), "not on a bot's row")
+        // the picture and the name are plain; a person's row has the trailing ⓘ, a bot's none
+        XCTAssertTrue(form.contains("if !player.isBot {\n                MacLobbyProfileButton(username: player.username)\n            }\n            readyMark"),
+                      "the ⓘ just before the ready mark, a person's only")
+        XCTAssertTrue(form.contains("MacLobbyProfileButton(username: username)"), "an expected player's too")
+        XCTAssertTrue(form.contains("if !player.isBot {\n                MacLobbyProfileRequests.menuItem(player.username)"), "the context menu's View Profile, not on a bot's row")
+        XCTAssertFalse(form.contains("onTapGesture"), "no clickable picture or label")
         XCTAssertTrue(form.contains("MacLobbyPicturesProbe(identifier: \"lobby.pictures\""))
     }
 
     func testTheTournamentLobbysRowsDoTheSame() throws {
         let form = try source("BABOnline/Views/Tournament/TournamentLobbyForm+macOS.swift")
         XCTAssertTrue(form.contains("LobbyPictureRequests.shared.want(wanted, room: picturesRoom)"))
-        XCTAssertTrue(form.contains("MacLobbyAvatarButton(username: player.username"))
+        XCTAssertTrue(form.contains("AvatarImageView(pictureKey: pictureKey, name: player.username)"))
         XCTAssertFalse(form.contains("AvatarImageView(pictureKey: player.pic"))
-        XCTAssertTrue(form.contains(".profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)"))
-        XCTAssertTrue(form.contains(".macLobbyNameOpensProfile(openProfile)"))
-        XCTAssertTrue(form.contains("Button(MacLobbyProfileRules.viewProfile, action: openProfile)"))
+        XCTAssertTrue(form.contains("MacLobbyProfileButton(username: player.username, identifierPrefix: \"tournament\")\n            if let myMark"))
+        XCTAssertTrue(form.contains("MacLobbyProfileRequests.menuItem(player.username, identifierPrefix: \"tournament\")"))
+        XCTAssertFalse(form.contains("onTapGesture"))
         XCTAssertTrue(form.contains("MacLobbyPicturesProbe(identifier: \"tournament.pictures\""))
     }
 
-    func testThePictureButtonIsReachableByKeyboardAndVoiceOver() throws {
+    func testTheDetailsButtonIsSystemSettingsInfoButton() throws {
         let file = try source("BABOnline/Views/GameLobby/MacLobbyMembers+macOS.swift")
-        // a real Button (Tab with Keyboard Navigation, Space), named, hinted, with the action
-        XCTAssertTrue(file.contains("Button(action: open) {\n            AvatarImageView(pictureKey: pictureKey, name: username)"))
-        XCTAssertTrue(file.contains(".accessibilityLabel(username)"))
-        XCTAssertTrue(file.contains(".accessibilityHint(MacLobbyProfileRules.hint(isMe: isMe))"))
-        XCTAssertTrue(file.contains(".accessibilityAction(named: MacLobbyProfileRules.viewProfile, open)"))
-        XCTAssertTrue(file.contains(".help(MacLobbyProfileRules.viewProfile)"))
+        // a borderless info.circle Button (Tab with Keyboard Navigation, Space), named for the
+        // player, opening the profile popover from itself
+        XCTAssertTrue(file.contains("Image(systemName: \"info.circle\")"))
+        XCTAssertTrue(file.contains(".buttonStyle(.borderless)"))
+        XCTAssertTrue(file.contains(".accessibilityLabel(MacLobbyProfileRules.label(username))"))
+        XCTAssertTrue(file.contains(".help(MacLobbyProfileRules.label(username))"))
+        XCTAssertTrue(file.contains(".profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)"))
         XCTAssertFalse(file.contains(".focusable(false)"))
+    }
+
+    func testTheMenuItemOpensThatRowsPopover() {
+        var got: [String] = []
+        let sub = MacLobbyProfileRequests.subject.sink { got.append($0) }
+        MacLobbyProfileRequests.subject.send("lobby:kim")
+        MacLobbyProfileRequests.subject.send("tournament:hal")
+        XCTAssertEqual(got, ["lobby:kim", "tournament:hal"], "the row's ⓘ listens for its own prefix and name")
+        sub.cancel()
     }
 
     func testIOSRowsAreUntouched() throws {

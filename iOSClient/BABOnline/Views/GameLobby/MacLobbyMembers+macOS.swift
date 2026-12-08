@@ -1,4 +1,5 @@
 #if os(macOS)
+import Combine
 import SwiftUI
 
 // The members' pictures and profiles in the Mac's game and tournament lobbies (owner 2026-12-07:
@@ -8,18 +9,19 @@ import SwiftUI
 // initial. As the web's lobbyRows.js does, the lobby asks for its people's cards (c2s
 // `playerCards {usernames}` -> s2c `playerCardsResponse`, the Players window's request, which
 // fills `PlayerSearchState.cards`), and a row draws its card's picture once known. A person's
-// picture is a button that opens their profile in a popover from it (`MacProfileEntry.lobbyPlayers`,
-// the popover form the main room's View Players uses); a click on the name does the same, and
-// so does the row's context menu ("View Profile") and VoiceOver's "View Profile" action. Bots
-// have no profile: their chip stays plain. iOS keeps its own rows.
+// row has System Settings' trailing ⓘ (owner 2026-12-07: "it should be in the macOS native style
+// like it is elsewhere in the mac client"), which opens their profile in a popover from it
+// (`MacProfileEntry.lobbyPlayers`, the popover form the main room's View Players uses), as does
+// the row's context menu ("View Profile"). Bots have no profile: no ⓘ, no item. iOS keeps its
+// own rows.
 
 /// The words and pure rules of a lobby member's picture and profile.
 enum MacLobbyProfileRules {
     /// The tooltip, the context menu item and VoiceOver's action (the Players window's word).
     static let viewProfile = "View Profile"
 
-    /// VoiceOver's hint on a picture (the Players window's words: a hint never names the gesture).
-    static func hint(isMe: Bool) -> String { isMe ? "Opens your profile" : "Opens their profile" }
+    /// The ⓘ button's VoiceOver label and tooltip (the row's Remove says "Remove Bot 2" the same way).
+    static func label(_ username: String) -> String { "View profile for \(username)" }
 
     /// The picture a row draws: the card's (a custom photo's `/avatar/...` path or the stock
     /// number) once known, else what the lobby event carried (a tournament member's stock `pic`),
@@ -134,53 +136,44 @@ final class LobbyPictureRequests {
     }
 }
 
-/// A person's picture in a Mac lobby row, as a button that opens their profile (`open`): the
-/// card's picture (else the initial), the tooltip "View Profile", VoiceOver the name with the
-/// hint and the "View Profile" action, `lobby.avatar.<name>` (the tests click it). A plain button:
-/// Tab reaches it with Keyboard Navigation on, and Space opens the profile.
-struct MacLobbyAvatarButton: View {
+/// A person's row's trailing ⓘ (System Settings' Details button, as on a Wi-Fi network or a
+/// Bluetooth device; owner 2026-12-07: "it should be in the macOS native style like it is
+/// elsewhere in the mac client"): a borderless `info.circle` that opens the player's profile in a
+/// popover from it. Tab reaches it with Keyboard Navigation on and Space opens it; VoiceOver
+/// "View profile for kim"; `lobby.profile.<name>` / `tournament.profile.<name>`. The picture and
+/// the name stay plain, as a list row's are.
+struct MacLobbyProfileButton: View {
     let username: String
-    let pictureKey: String?
-    let isMe: Bool
-    let size: CGFloat
     var identifierPrefix = "lobby"
-    let open: () -> Void
+    @State private var profile: ProfileTarget?
 
     var body: some View {
         Button(action: open) {
-            AvatarImageView(pictureKey: pictureKey, name: username)
-                .frame(width: size, height: size)
-                .contentShape(Circle())
+            Image(systemName: "info.circle")
+                .imageScale(.large)
+                .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
-        .help(MacLobbyProfileRules.viewProfile)
-        .accessibilityLabel(username)
-        .accessibilityHint(MacLobbyProfileRules.hint(isMe: isMe))
-        .accessibilityAction(named: MacLobbyProfileRules.viewProfile, open)
-        .accessibilityIdentifier("\(identifierPrefix).avatar.\(username)")
+        .buttonStyle(.borderless)
+        .help(MacLobbyProfileRules.label(username))
+        .accessibilityLabel(MacLobbyProfileRules.label(username))
+        .accessibilityIdentifier("\(identifierPrefix).profile.\(username)")
+        .profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)
+        .onReceive(MacLobbyProfileRequests.subject) { name in
+            if name == "\(identifierPrefix):\(username)" { open() }
+        }
     }
+
+    private func open() { profile = ProfileTarget(username: username) }
 }
 
-extension View {
-    /// A lobby row's name that opens the profile on a click (the picture's button is the keyboard
-    /// and VoiceOver control, so the name stays the row's static text, which the tests read).
-    func macLobbyNameOpensProfile(_ open: (() -> Void)?) -> some View {
-        modifier(MacLobbyNameOpensProfile(open: open))
-    }
-}
+/// A row's context menu's "View Profile" opens the popover from that row's ⓘ (its anchor), so
+/// the menu and the button show the same popover in the same place.
+enum MacLobbyProfileRequests {
+    static let subject = PassthroughSubject<String, Never>()
 
-private struct MacLobbyNameOpensProfile: ViewModifier {
-    let open: (() -> Void)?
-
-    func body(content: Content) -> some View {
-        if let open {
-            content
-                .contentShape(Rectangle())
-                .onTapGesture(perform: open)
-                .help(MacLobbyProfileRules.viewProfile)
-        } else {
-            content
-        }
+    /// The row's context menu item.
+    static func menuItem(_ username: String, identifierPrefix: String = "lobby") -> some View {
+        Button(MacLobbyProfileRules.viewProfile) { subject.send("\(identifierPrefix):\(username)") }
     }
 }
 

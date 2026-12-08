@@ -276,21 +276,18 @@ struct MacTournamentPlayerRow: View {
     let isMe: Bool
     let sitsOut: Bool
     let myMark: TournamentPlayerListView.MyMarkButton?
-    /// The profile in a popover from the picture.
-    @State private var profile: ProfileTarget?
 
     private var notes: [MacLobbyRules.Note] { MacTournamentRules.notes(player, isMe: isMe, sitsOut: sitsOut) }
 
     var body: some View {
         HStack(spacing: Theme.Space.s3) {
-            MacLobbyAvatarButton(username: player.username, pictureKey: pictureKey, isMe: isMe,
-                                 size: MacLobbyPlayerRow.avatarSize, identifierPrefix: "tournament", open: openProfile)
-                .profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)
+            AvatarImageView(pictureKey: pictureKey, name: player.username)
+                .frame(width: MacLobbyPlayerRow.avatarSize, height: MacLobbyPlayerRow.avatarSize)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(player.username)
                     .fontWeight(isMe ? .semibold : .regular)
                     .lineLimit(1)
-                    .macLobbyNameOpensProfile(openProfile)
                 if !notes.isEmpty {
                     HStack(spacing: 0) {
                         ForEach(Array(notes.enumerated()), id: \.offset) { i, note in
@@ -308,6 +305,7 @@ struct MacTournamentPlayerRow: View {
                 }
             }
             Spacer(minLength: Theme.Space.s2)
+            MacLobbyProfileButton(username: player.username, identifierPrefix: "tournament")
             if let myMark {
                 Button(action: myMark.action) {
                     mark(player.isReady)
@@ -329,11 +327,9 @@ struct MacTournamentPlayerRow: View {
         }
         .opacity(player.connected ? 1 : 0.6)
         .contextMenu {
-            Button(MacLobbyProfileRules.viewProfile, action: openProfile)
+            MacLobbyProfileRequests.menuItem(player.username, identifierPrefix: "tournament")
         }
     }
-
-    private func openProfile() { profile = ProfileTarget(username: player.username) }
 
     /// Every row's mark in the same 28 pt square (my own is the button's whole target), so the
     /// marks share one column.
