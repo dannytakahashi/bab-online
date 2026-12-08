@@ -52,6 +52,18 @@ function joinMainRoom(socket, io) {
     // away hold (they chose the main room) or a legacy socket
     if (autoClaimHold(socket, io)) return;
 
+    // Play again: a pure spectator left out of the reopened lobby for room
+    // taps Return to Lobby: into it if a place opened since (lobbyCreated),
+    // else the main room with a short toast (playAgain.spectatorReturn)
+    const spectator = playAgain.spectatorReturn(socket, io);
+    if (spectator?.lobbyId) {
+        joinLobby(socket, io, { lobbyId: spectator.lobbyId });
+        if (gameManager.playerLobbies.get(socket.id) === spectator.lobbyId) {
+            socketLogger.info('Play again: a spectator came into the reopened lobby on Return', { socketId: socket.id, lobbyId: spectator.lobbyId });
+            return;
+        }
+    }
+
     const lists = clientInfo.listOpts(socket);
     const result = gameManager.joinMainRoom(socket.id, lists);
 
@@ -78,6 +90,7 @@ function joinMainRoom(socket, io) {
         inProgressGames: gameManager.getInProgressGames(result.username, { gyb: lists.gyb }),
         tournaments: gameManager.getAllTournaments()
     });
+    if (spectator?.full) emitError(socket, { message: playAgain.SPECTATOR_FULL_MESSAGE }, 'joinMainRoom');
 
     // Notify others of new player
     socket.to('mainRoom').emit('mainRoomPlayerJoined', {
