@@ -17,6 +17,13 @@ final class MacLobbyMembersUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The stock art and the sample photo (`BAB_AVATARS=<client/assets>`, TEST_RUNNER_BAB_AVATARS
+    /// for xcodebuild): without it fixture mode draws every picture's initial, and the probe alone
+    /// says which picture each row asked for.
+    private var env: [String: String] {
+        ProcessInfo.processInfo.environment["BAB_AVATARS"].map { ["UI_FIXTURE_AVATARS": $0] } ?? [:]
+    }
+
     private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id]
     }
@@ -50,7 +57,7 @@ final class MacLobbyMembersUITests: XCTestCase {
     /// picture is drawn from their card, the bot's chip stays plain, and the picture and the name
     /// each open the profile.
     func testTheGameLobbyShowsPicturesAndOpensProfiles() {
-        let app = Fixture.launch("game-lobby", extra: ["-uiWindowSize", "1180x820"])
+        let app = Fixture.launch("game-lobby", extra: ["-uiWindowSize", "1180x820"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
 
         let pictures = waitProbe(app, "lobby.pictures", "ivy:31,kim:/avatar/kim?v=3,hal:22,Mary:bot")
@@ -103,7 +110,7 @@ final class MacLobbyMembersUITests: XCTestCase {
     /// The keyboard: with Keyboard Navigation on (`AppleKeyboardUIMode` 2, the System Settings
     /// switch, set for this launch only), Tab reaches a picture and Space opens that profile.
     func testTabReachesAPictureAndSpaceOpensTheProfile() {
-        let app = Fixture.launch("game-lobby", extra: ["-uiWindowSize", "1180x820", "-AppleKeyboardUIMode", "2"])
+        let app = Fixture.launch("game-lobby", extra: ["-uiWindowSize", "1180x820", "-AppleKeyboardUIMode", "2"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby").waitForExistence(timeout: 20))
         let kim = any(app, "lobby.avatar.kim")
         XCTAssertTrue(kim.waitForExistence(timeout: 5))
@@ -122,7 +129,7 @@ final class MacLobbyMembersUITests: XCTestCase {
     /// The family lobby's members are asked for together (six people, a bot sitting out), the
     /// host's own row included.
     func testTheFamilyLobbysMembersAllHavePictures() {
-        let app = Fixture.launch("game-lobby-family", extra: ["-uiWindowSize", "1180x820"])
+        let app = Fixture.launch("game-lobby-family", extra: ["-uiWindowSize", "1180x820"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "game-lobby-family").waitForExistence(timeout: 20))
         let want = "ivy:31,kim:/avatar/kim?v=3,hal:22,jon:5,ora:9,max:50,\u{1F916} Bot:bot"
         XCTAssertEqual(waitProbe(app, "lobby.pictures", want), want)
@@ -134,7 +141,7 @@ final class MacLobbyMembersUITests: XCTestCase {
 
     /// The tournament lobby's Players section: the same pictures and the same popover.
     func testTheTournamentLobbyShowsPicturesAndOpensProfiles() {
-        let app = Fixture.launch("tournament-lobby", extra: ["-uiWindowSize", "1180x820"])
+        let app = Fixture.launch("tournament-lobby", extra: ["-uiWindowSize", "1180x820"], env: env)
         XCTAssertTrue(Fixture.readyElement(app, "tournament-lobby").waitForExistence(timeout: 20))
         let want = "kim:/avatar/kim?v=3,ivy:31,hal:22,jon:5,ora:9,max:50"
         XCTAssertEqual(waitProbe(app, "tournament.pictures", want), want)
