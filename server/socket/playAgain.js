@@ -31,6 +31,23 @@
  * grace), and that user's next capable joinMainRoom (a restore off the
  * score screen lands in the main room on both clients) takes the seat back
  * (autoClaimTarget), also while the old socket is still half-open.
+ * Pure spectators (owner 2026-12-07: "have spectators in a game return to
+ * the lobby too when they click return to lobby"): a socket watching the
+ * game from the main room (Spectate) whose client sent `playAgain` and
+ * `casualSpectators` is moved at gameEnd exactly like an extra (a row, the
+ * same lobbyReturn, unsettled until its Return to Lobby), after the
+ * players, the holds and the lobby's bots, in the order they started
+ * watching, while the lobby has room (lobbyCapacity for a capable joiner,
+ * and the reservations' rule: members + reservations under the table's
+ * seats while one stands). Decision: moved at gameEnd, not at the tap, so
+ * every shipped client (they already keep an extra's lobbyReturn behind the
+ * score screen and enter on Return) gets it with no change, and the score
+ * screen stays as long as the person wants. One left out for room is
+ * remembered (afterGame.leftOut): its Return (joinMainRoom) tries again,
+ * joining if a place opened, else the main room with the short toast
+ * SPECTATOR_FULL_MESSAGE (serverError, handler joinMainRoom; info on the
+ * clients that list it). Never a tournament table (no lobbyOrigin) and never
+ * a client without the caps (today's main room).
  * A legacy seat owner still on the score screen keeps their calls with the
  * returners ("lingering", lobby.afterGame.lingering) until they leave it
  * (joinMainRoom and the other entry points, a disconnect) or the lobby
@@ -46,7 +63,7 @@
 
 const { v4: uuidv4 } = require('uuid');
 const gameManager = require('../game/GameManager');
-const { seatsOf } = require('../game/gameMode');
+const { seatsOf, isGyb, GYB_CAP } = require('../game/gameMode');
 const clientInfo = require('./clientInfo');
 const { Presence } = require('../game/SeatState');
 const { botController } = require('../game/bot');
@@ -60,6 +77,8 @@ const HOLD_KIND = 'afterGame';
 const AWAY_PREFIX = 'away:';
 const DEFAULT_HOLD_MS = 120000;
 const RESERVED_MESSAGE = 'Saved for players coming back from the last game';
+/** The toast for a spectator whose Return found the reopened lobby full (main room). */
+const SPECTATOR_FULL_MESSAGE = "The lobby is full, so you're in the main room.";
 
 /** The feature switch: PLAY_AGAIN=off turns it off (read at every game end). */
 function enabled(env = process.env) {
@@ -169,6 +188,15 @@ function plan(game, io, { score = null, playerStats = null, gyb = null } = {}) {
             if (!origin.extras.has(sp.username)) continue;
             if (!watching.has(sp.username) || game.voiceSpectators?.has(sid)) watching.set(sp.username, sid);
         }
+        // Pure spectators (Spectate from the main room), in the order they
+        // started watching: moved after everyone else while there is room
+        const spectators = [];
+        const ownerNames = new Set(owners.map((o) => o.username));
+        for (const [sid, sp] of game.spectators) {
+            if (!sp?.username || origin.extras.has(sp.username) || ownerNames.has(sp.username)) continue;
+            if (spectators.some((x) => x.username === sp.username)) continue;
+            spectators.push({ socketId: sid, username: sp.username });
+        }
         // The voice room at the end: players in voice + voice spectators
         const gameVoice = require('../voice/gameVoice');
         const voice = new Map(gameVoice.gameVoiceMembers(game).map((m) => [m.socketId, m.username]));
@@ -178,6 +206,7 @@ function plan(game, io, { score = null, playerStats = null, gyb = null } = {}) {
             origin,
             owners,
             watching,
+            spectators,
             voice,
             spectatorsCanTalk: true,
             lastGame: {
@@ -318,9 +347,10 @@ function openLobby(io, p) {
             holds.push({ awayId, username: key, offline: who.offline });
         }
     }
-    const moved = rows.filter((r) => !r.isBot && !isAwayId(r.socketId));
     const humans = rows.filter((r) => !r.isBot);
-    const host = humans.some((r) => r.username === origin.host) ? origin.host : moved[0].username;
+    const host = humans.some((r) => r.username === origin.host)
+        ? origin.host
+        : rows.find((r) => !r.isBot && !isAwayId(r.socketId)).username;
 
     const lobby = {
         id: lobbyId,
@@ -343,11 +373,17 @@ function openLobby(io, p) {
             // on their score screen, as far as the server can tell): a drop
             // keeps their seat as a hold, not the 30 s reload grace
             unsettled: new Set(),
+            // Pure spectators left out for room: socket id -> username (their
+            // Return tries again: spectatorReturn)
+            leftOut: new Map(),
             io,
         },
     };
     if (lobby.createdBy === undefined) delete lobby.createdBy;
     if (origin.mode) lobby.mode = origin.mode;
+    const reservedCount = [...people.values()].filter((x) => x.kind === 'reserve' && x.reserved).length;
+    addSpectators(io, lobby, p.spectators || [], people, reservedCount);
+    const moved = rows.filter((r) => !r.isBot && !isAwayId(r.socketId));
     // Rotate partners: the option and the history come back with the lobby
     require('./lobbyRotation').reopen(lobby, origin, botIds);
 
@@ -404,10 +440,78 @@ function openLobby(io, p) {
         moved: moved.length,
         holds: holds.length,
         reserved: lobby.afterGame.reserved.size,
+        spectators: [...people.values()].filter((x) => x.spectator).length,
+        spectatorsLeftOut: lobby.afterGame.leftOut.size,
         lingering: lobby.afterGame.lingering.size,
         bots: botPersonalities.size,
     });
     return lobby;
+}
+
+/**
+ * Is there a place in `lobby` for one more capable joiner who holds no
+ * reservation (a pure spectator)? The joinSpecificLobby rules: under
+ * lobbyCapacity for a capable joiner (8 while every member is capable, else
+ * the table's seats), and while a reservation stands, members +
+ * reservations under the table's seats.
+ */
+function roomForSpectator(lobby, reservedCount = reservedIn(lobby).size) {
+    if (!lobby) return false;
+    if (lobby.players.length >= gameManager.lobbyCapacity(lobby, true)) return false;
+    return !(reservedCount > 0 && lobby.players.length + reservedCount >= seatsOf(lobby));
+}
+
+/** Can live socket `sid` of a pure spectator `username` come into `lobby` (room aside)? */
+function spectatorEligible(io, lobby, sid, username) {
+    if (!hasCap(io, sid, CASUAL_CAP)) return false;
+    if (isGyb(lobby) && !hasCap(io, sid, GYB_CAP)) return false;
+    return isFree(io, username) && movable(io, sid, username);
+}
+
+/**
+ * openLobby: the game's pure spectators (plan's `spectators`, in the order
+ * they started watching) become rows after everyone else, while there is
+ * room; one left out for room only is remembered in afterGame.leftOut.
+ */
+function addSpectators(io, lobby, spectators, people, reservedCount) {
+    for (const { socketId: sid, username: U } of spectators) {
+        if (people.has(U) || lobby.players.some((r) => !r.isBot && r.username === U)) continue;
+        if (!spectatorEligible(io, lobby, sid, U)) continue;
+        if (!roomForSpectator(lobby, reservedCount)) {
+            lobby.afterGame.leftOut.set(sid, U);
+            continue;
+        }
+        lobby.players.push({ socketId: sid, username: U, ready: false });
+        lobby.capable.add(sid);
+        people.set(U, { kind: 'moved', socketId: sid, position: null, spectator: true });
+    }
+}
+
+/**
+ * mainRoomHandlers.joinMainRoom (a pure spectator's Return to Lobby off the
+ * results): `socket` was left out of the reopened lobby for room at gameEnd.
+ * Takes the entry (once) and says what to do: {lobbyId} when a place has
+ * opened since (the caller joins it through joinLobby), {full: true} when
+ * the lobby is still full (the main room, then SPECTATOR_FULL_MESSAGE), null
+ * otherwise (not left out, the lobby gone, started, or the socket busy:
+ * today's main room).
+ */
+function spectatorReturn(socket, io) {
+    return guarded('spectatorReturn', () => {
+        let lobby = null;
+        let username = null;
+        for (const l of gameManager.lobbies.values()) {
+            if (!l.afterGame?.leftOut?.has(socket.id)) continue;
+            username = l.afterGame.leftOut.get(socket.id);
+            l.afterGame.leftOut.delete(socket.id);
+            lobby = l;
+            break;
+        }
+        if (!lobby || !hasCap(io, socket.id)) return null;
+        if (gameManager.getUserBySocketId(socket.id)?.username !== username) return null;
+        if (gameManager.activityOf(socket.id) != null || !spectatorEligible(io, lobby, socket.id, username)) return null;
+        return roomForSpectator(lobby) ? { lobbyId: lobby.id } : { full: true };
+    });
 }
 
 /**
@@ -791,6 +895,7 @@ module.exports = {
     AWAY_PREFIX,
     DEFAULT_HOLD_MS,
     RESERVED_MESSAGE,
+    SPECTATOR_FULL_MESSAGE,
     enabled,
     holdMs,
     isAwayId,
@@ -800,6 +905,8 @@ module.exports = {
     open,
     offlineHoldFor,
     autoClaimTarget,
+    roomForSpectator,
+    spectatorReturn,
     settle,
     announceSettled,
     lobbyReturnSeen,

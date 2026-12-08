@@ -35,6 +35,9 @@ export const SERVER_TEXT = Object.freeze({
 /** Refusals that are information, per handler (the server's exact text). */
 export const INFO_REJECTIONS = Object.freeze({
   playerReady: Object.freeze(["The table is full — you'll watch this game"]),
+  // A spectator's Return to Lobby found the reopened lobby full (play
+  // again, server playAgain.SPECTATOR_FULL_MESSAGE): the main room instead
+  joinMainRoom: Object.freeze(["The lobby is full, so you're in the main room."]),
 });
 
 /** The c2s chat events (their validation failure is the 500-character limit). */

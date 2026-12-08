@@ -18,6 +18,9 @@ enum NoticeText {
     /// Refusals that are information, per handler (the server's exact text).
     static let infoRejections: [String: Set<String>] = [
         "playerReady": ["The table is full \u{2014} you'll watch this game"],
+        // a spectator's Return to Lobby found the reopened lobby full (play again, server
+        // playAgain.SPECTATOR_FULL_MESSAGE): the main room instead
+        "joinMainRoom": ["The lobby is full, so you're in the main room."],
     ]
 
     /// The c2s chat events (their validation failure is the 500-character limit).
