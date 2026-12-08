@@ -135,12 +135,16 @@ final class MacPresence {
     private let probe: @MainActor () -> Void
     private let playsSoundsWhenInactive: @MainActor () -> Bool
 
-    /// Seconds on a clock that keeps counting while the Mac sleeps (Darwin's CLOCK_MONOTONIC is
-    /// mach_continuous_time). `ProcessInfo.systemUptime` and DispatchTime stop during sleep, so
-    /// with them a lid closed overnight would read as the few seconds awake around it, and the
-    /// return would skip the connection check.
+    /// Seconds on a clock that keeps counting while the Mac sleeps: Darwin's CLOCK_MONOTONIC_RAW,
+    /// which is mach_continuous_time. `ProcessInfo.systemUptime` and DispatchTime stop during
+    /// sleep, so with them a lid closed overnight would read as the few seconds awake around it,
+    /// and the return would skip the connection check. Not CLOCK_MONOTONIC (used until
+    /// 2026-12-08): on Darwin it is the calendar clock less the boot time, which also counts sleep
+    /// but moves with the clock's corrections (measured 6.7 s off mach_continuous_time on a Mac,
+    /// and on fresh VMs, GitHub's runner included, 0.6 to 1 s behind the uptime clock).
+    nonisolated static let continuousClock = CLOCK_MONOTONIC_RAW
     nonisolated static func continuousNow() -> TimeInterval {
-        Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9
+        Double(clock_gettime_nsec_np(continuousClock)) / 1e9
     }
 
     /// `application`: NSApplication's activation notifications; `napAllowed`: whether App Nap is

@@ -43,9 +43,24 @@ final class MacPresenceClockTests: XCTestCase {
         presence.start(presence: appPresence)
     }
 
+    /// The default clock is mach_continuous_time (CLOCK_MONOTONIC_RAW), which counts sleep; the
+    /// uptime clocks (systemUptime, mach_absolute_time, CLOCK_UPTIME_RAW) do not. A test cannot
+    /// sleep the Mac, and on a host that never slept the two read alike (the VM, CI), so the clock
+    /// is pinned by name as well as read: it is the continuous one, never an uptime clock, and
+    /// never behind uptime (continuous = uptime + time asleep). The old check against
+    /// CLOCK_MONOTONIC failed on a fresh CI runner (2026-12-08: 1.04 s behind systemUptime).
     func testTheDefaultClockKeepsCountingThroughSleep() {
-        // CLOCK_MONOTONIC on Darwin includes sleep, so it is never behind systemUptime, which does not
-        XCTAssertGreaterThanOrEqual(MacPresence.continuousNow(), ProcessInfo.processInfo.systemUptime - 1)
+        XCTAssertEqual(MacPresence.continuousClock, CLOCK_MONOTONIC_RAW, "the sleep-counting clock (mach_continuous_time)")
+        XCTAssertNotEqual(MacPresence.continuousClock, CLOCK_UPTIME_RAW, "an uptime clock stops while the Mac sleeps")
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        func seconds(_ ticks: UInt64) -> Double { Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9 }
+        let continuous = seconds(mach_continuous_time())
+        let now = MacPresence.continuousNow()
+        let uptime = seconds(mach_absolute_time())
+        XCTAssertEqual(now, continuous, accuracy: 0.05, "continuousNow reads mach_continuous_time")
+        XCTAssertGreaterThanOrEqual(now, uptime - 0.05, "never behind the uptime clock")
+        XCTAssertGreaterThanOrEqual(now, ProcessInfo.processInfo.systemUptime - 0.05)
     }
 
     func testAnOvernightSleepProbesTheConnectionOnWake() {
