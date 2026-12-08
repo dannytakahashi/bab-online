@@ -361,9 +361,14 @@ final class EngineVoiceIO: MacVoiceIO {
     /// buffer played / recorded is shown to `meter` (true: played) on the audio thread.
     private let muted: Bool
     private let meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)?
+    /// The table sounds and the bid tune, added to WebRTC's playout so they are in voice
+    /// processing's reference (cancelled from the microphone) instead of other audio beside it.
+    private let mix: TableSoundMix?
 
-    init(muted: Bool = false, meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)? = nil) {
+    init(muted: Bool = false, mix: TableSoundMix? = .shared,
+         meter: (@Sendable (Bool, UnsafePointer<Int16>, Int) -> Void)? = nil) {
         self.muted = muted
+        self.mix = mix
         self.meter = meter
     }
     private let playBuffer = UnsafeMutablePointer<Int16>.allocate(capacity: EngineVoiceIO.maxFrames)
@@ -388,6 +393,8 @@ final class EngineVoiceIO: MacVoiceIO {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: MacVoiceDevice.outputRate, channels: 1) else { throw NoInput() }
         let playBuffer = self.playBuffer
         let meter = self.meter
+        let mix = self.mix
+        mix?.prepare()
         let source = AVAudioSourceNode(format: format) { isSilence, stamp, frames, data in
             let list = UnsafeMutableAudioBufferListPointer(data)
             let n = Int(frames)
@@ -399,6 +406,7 @@ final class EngineVoiceIO: MacVoiceIO {
             render(stamp, frames, playBuffer)
             meter?(true, playBuffer, n)
             MacPCM.toFloat(playBuffer, out, n)
+            mix?.mix(into: out, frames: n, rate: MacVoiceDevice.outputRate)
             return noErr
         }
         engine.attach(source)

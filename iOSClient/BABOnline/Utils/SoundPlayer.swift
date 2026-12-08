@@ -95,7 +95,13 @@ final class SoundPlayer: ObservableObject, SoundPlaying, TunePlaying {
         #else
         let ducking: SoundDucking? = nil
         #endif
-        return SoundPlayer(output: AudioPlayerPool(), session: SystemSoundSession(), tune: AudioTuneOutput(), ducking: ducking)
+        // during a call voice's own output plays them, inside the echo canceller's reference
+        // (TableSoundMix); with no call the players below, as before
+        guard TableSoundMix.isEnabled() else {
+            return SoundPlayer(output: AudioPlayerPool(), session: SystemSoundSession(), tune: AudioTuneOutput(), ducking: ducking)
+        }
+        return SoundPlayer(output: VoiceMixSoundOutput(fallback: AudioPlayerPool()), session: SystemSoundSession(),
+                           tune: VoiceMixTuneOutput(fallback: AudioTuneOutput()), ducking: ducking)
     }()
 
     @Published var isEnabled: Bool {

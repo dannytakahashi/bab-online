@@ -101,6 +101,8 @@ final class VoiceAudioSession {
     /// `VoiceDucking`); called before WebRTC's audio device module makes the unit.
     nonisolated static func installDucking() {
         VoiceDucking.install()
+        // and plays the table sounds inside it during a call (TableSoundMix, VoiceMixHook)
+        if TableSoundMix.isEnabled() { VoiceMixHook.install() }
     }
 
     /// One activation of ours is held (balanced by `deactivate`).
