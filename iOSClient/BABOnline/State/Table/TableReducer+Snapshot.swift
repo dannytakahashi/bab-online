@@ -157,6 +157,10 @@ extension TableReducer {
             s.log = prev.log
         } else {
             s.log.entries = snap.log.map { entry in
+                // a spectator's stored chat line (owner 2026-12-07): the spectator row again, by name
+                if entry.type == .chat, entry.position == nil, let (name, text) = ChatMessage.storedSpectatorLine(entry.message) {
+                    return ChatMessage(username: name, message: text, type: .spectator, timestamp: ChatMessage.serverDate(entry.at) ?? Date())
+                }
                 var row = ChatMessage(username: "System", message: entry.message, type: ChatMessage.MessageType(rawValue: entry.type.rawValue) ?? .system,
                                       position: Position.valid(entry.position), timestamp: ChatMessage.serverDate(entry.at) ?? Date())
                 // the stored fault line replays red, in place, once (the server's, never recomputed here)

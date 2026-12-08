@@ -55,6 +55,18 @@ struct ChatMessage: Identifiable, Equatable {
         return ChatMessage(username: username, message: message, type: type, position: position, timestamp: sent)
     }
 
+    /// A spectator's chat line as the snapshot log stores it: type 'chat', position null (the
+    /// server stores a null position for exactly the lines it sends with isSpectator: a pure
+    /// spectator's and a watching owner's; a player's and a bot's carry their seat), message
+    /// "<name>: <text>" (chatHandlers.chatMessage). The name ends at the first ": " (usernames
+    /// have no colon, server usernameRules ALLOWED). nil for any other shape.
+    static func storedSpectatorLine(_ message: String) -> (name: String, text: String)? {
+        guard let sep = message.range(of: ": ") else { return nil }
+        let name = String(message[..<sep.lowerBound])
+        guard !name.isEmpty, !name.contains(":") else { return nil }
+        return (name, String(message[sep.upperBound...]))
+    }
+
     /// A server time: epoch milliseconds (Date.now(), as every chat line and the
     /// snapshot log's `at` send it) as a number or numeric string; an ISO 8601
     /// string; a value that small is taken as seconds. nil for anything else.

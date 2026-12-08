@@ -65,6 +65,7 @@
         "SessionGateBarTests",
         "SessionPendingTests",
         "SoundToggleUITests",
+        "SpectatorLogRowsUITests",
         "StatsUITests",
         "TournamentExtrasUITests",
         "TournamentListReachTests",
