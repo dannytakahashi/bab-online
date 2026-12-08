@@ -30,7 +30,8 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
     /// noise suppressor, which run on the Mac only (iOS's voice processing is the audio unit's,
     /// which a test device never opens), took it for echo or noise (the likely cause). Here each
     /// syllable lasts 80 to 240 ms with 30 to 120 ms between, at random, and glides around the
-    /// device's own tone, so nothing in it is stationary or follows the far end's.
+    /// device's own tone, so nothing in it is stationary or follows the far end's. (2026-12-07:
+    /// the uncorrected 10 ms sleep, fixed by `pace`, let a call's delay drift; a likely cause too.)
     private var syllable = (left: 0, on: false, start: 0)
     private var rng = SystemRandomNumberGenerator()
 
@@ -67,6 +68,25 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
         defer { levelLock.unlock() }
         return levels.max() ?? 0
     }
+
+    /// The mean of the 10 ms RMS levels since the last `resetLevel` (MacEchoProbeTests).
+    var meanLevel: Double {
+        levelLock.lock()
+        defer { levelLock.unlock() }
+        return levels.isEmpty ? 0 : levels.reduce(0, +) / Double(levels.count)
+    }
+
+    /// The mean of the 10 ms RMS levels pulled within these uptime ranges (MacEchoProbeTests).
+    func meanLevel(in ranges: [ClosedRange<TimeInterval>]) -> Double {
+        levelLock.lock()
+        defer { levelLock.unlock() }
+        let xs = timed.filter { t in ranges.contains { $0.contains(t.at) } }.map(\.rms)
+        return xs.isEmpty ? 0 : xs.reduce(0, +) / Double(xs.count)
+    }
+    /// Every pull's level with its uptime (a probe's dump).
+    var timedLevels: [(at: TimeInterval, rms: Double)] { levelLock.lock(); defer { levelLock.unlock() }; return timed }
+    /// Every pull's level with its uptime (the last 60 s).
+    private var timed: [(at: TimeInterval, rms: Double)] = []
 
     /// How many 10 ms pulls since the last `resetLevel`.
     var pulls: Int {
@@ -146,12 +166,23 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
         return delegate
     }
 
+    /// Waits for the next 10 ms on a fixed schedule from `start` (2026-12-07: a plain 10 ms sleep
+    /// after each frame's work ran at about 64 frames a second on a loaded Mac, so a receiver's
+    /// jitter buffer grew and a call's delay drifted past a second within half a minute).
+    private static func pace(_ tick: inout Int, from start: TimeInterval) {
+        tick += 1
+        let wait = start + Double(tick) * 0.01 - ProcessInfo.processInfo.systemUptime
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+    }
+
     /// The tone, 10 ms at a time, on this one thread (WebRTC expects one recording thread).
     private func record() {
         var samples = [Int16](repeating: 0, count: Self.frames)
         var phase = 0.0
         var sampleTime = 0.0
         var frame = 0
+        let start = ProcessInfo.processInfo.systemUptime
+        var tick = 0
         while !Thread.current.isCancelled {
             let (amplitude, frequency) = voice(frame: frame)
             let step = 2 * Double.pi * frequency / 48_000
@@ -174,7 +205,7 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
                 }
             }
             sampleTime += Double(Self.frames)
-            Thread.sleep(forTimeInterval: 0.01)
+            Self.pace(&tick, from: start)
         }
     }
 
@@ -182,6 +213,8 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
     private func play() {
         var samples = [Int16](repeating: 0, count: Self.frames)
         var sampleTime = 0.0
+        let start = ProcessInfo.processInfo.systemUptime
+        var tick = 0
         while !Thread.current.isCancelled {
             if let delegate = currentDelegate {
                 var flags = AudioUnitRenderActionFlags()
@@ -200,10 +233,12 @@ final class ToneAudioDevice: SilentAudioDevice, @unchecked Sendable {
                 }
                 levelLock.lock()
                 levels.append(rms)
+                timed.append((ProcessInfo.processInfo.systemUptime, rms))
+                if timed.count > 6_000 { timed.removeFirst(timed.count - 6_000) }
                 levelLock.unlock()
             }
             sampleTime += Double(Self.frames)
-            Thread.sleep(forTimeInterval: 0.01)
+            Self.pace(&tick, from: start)
         }
     }
 }
