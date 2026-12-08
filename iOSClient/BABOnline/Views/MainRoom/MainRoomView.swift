@@ -87,8 +87,9 @@ private struct MainRoomScreen: View {
         // the chat as a tray, not `.inspector`: beside the inspector the game list slid left and
         // snapped back as it opened (owner 2026-12-06; MacTray+macOS.swift)
         .macTray(isPresented: inspectorShown, width: MacTrayRules.chatWidth) {
+            // the whole chat rides the tray's slide (MacMainRoomChatOpenTests): no
+            // animation is kept out of it (owner 2026-12-08)
             MainRoomChatView()
-                .chatLaidOutInPlace()  // the field at the bottom from the first frame
         }
         .toolbar { macToolbar }
         // View > Show Chat / Hide Chat (Opt-Cmd-I) toggles the chat here (BABCommands owns the key)
