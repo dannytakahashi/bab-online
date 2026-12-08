@@ -449,12 +449,14 @@ export function createGameLog({ onChatSubmit } = {}) {
       const nameEl = document.createElement('span');
       nameEl.className = 'log-row__name is-spectator';
       nameEl.textContent = name;
+      nameEl.dir = 'auto';
       shown.appendChild(nameEl);
       shown.appendChild(document.createTextNode(': '));
     }
     const saidEl = document.createElement('span');
     saidEl.className = 'log-row__said';
     saidEl.textContent = said;
+    saidEl.dir = 'auto';  // an RTL message keeps its own direction beside a Latin name
     shown.appendChild(saidEl);
     msgDiv.appendChild(shown);
     const spoken = document.createElement('span');

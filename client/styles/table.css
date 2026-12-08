@@ -1029,6 +1029,7 @@ body > .voice-btn {
    "name: message" shape keep it apart from the tutorial's near-identical green and the
    trick rows' green ground. Consecutive lines sit together as a block */
 .log-row.is-spectator-chat {
+    position: relative;  /* keeps the visually hidden spoken line's box inside its row */
     padding: 2px var(--space-2);
     border-left: 3px solid var(--success);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
@@ -1036,8 +1037,8 @@ body > .voice-btn {
     font-style: normal;
 }
 .log-row.is-spectator-chat:has(+ .log-row.is-spectator-chat) { margin-bottom: 2px; }
-.log-row__name.is-spectator { color: var(--success); }
-.log-row__said { color: var(--text-primary); }
+.log-row__name.is-spectator { color: var(--success); unicode-bidi: isolate; }
+.log-row__said { color: var(--text-primary); unicode-bidi: isolate; }
 .log-row__eye { display: inline-block; margin-right: var(--space-1); color: var(--success); vertical-align: -0.15em; }
 .log-row__eye svg { display: block; width: 1.1em; height: 1.1em; }
 .log-trick { margin-bottom: var(--space-2); padding: var(--space-2); border-radius: var(--radius-sm); background: rgb(var(--success-rgb) / 0.12); color: var(--success); }
