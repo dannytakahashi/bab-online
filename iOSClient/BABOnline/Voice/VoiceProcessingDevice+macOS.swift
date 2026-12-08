@@ -468,7 +468,11 @@ final class EngineVoiceIO: MacVoiceIO {
     /// usable format).
     static func outputLink(_ mode: MacVoiceIOPlan.Mode, input: AVAudioFormat, output: AVAudioFormat) -> AVAudioFormat? {
         guard mode == .voiceProcessing, input.sampleRate > 0 else { return nil }
-        return AVAudioFormat(standardFormatWithSampleRate: input.sampleRate, channels: max(1, output.channelCount))
+        // more than 2 channels needs the device's layout (a plain channel count is nil there)
+        if output.channelCount > 2, let layout = output.channelLayout {
+            return AVAudioFormat(standardFormatWithSampleRate: input.sampleRate, channelLayout: layout)
+        }
+        return AVAudioFormat(standardFormatWithSampleRate: input.sampleRate, channels: min(2, max(1, output.channelCount)))
     }
 
     func stop() {

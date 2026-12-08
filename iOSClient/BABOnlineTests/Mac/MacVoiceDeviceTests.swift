@@ -321,13 +321,22 @@ final class MacVoiceDeviceTests: XCTestCase {
     /// refused to initialize (-10875: its client input and output formats differ). The mixer's
     /// link to the output is pinned to the microphone's rate under voice processing only.
     func testVoiceProcessingLinksTheMixerAtTheMicrophonesRate() throws {
-        let mic = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 9))
+        func layout(_ n: UInt32) throws -> AVAudioChannelLayout {
+            try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | n))
+        }
+        let mic = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: try layout(9))
+        XCTAssertEqual(mic.channelCount, 9)
         let speakers = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
         let link = try XCTUnwrap(EngineVoiceIO.outputLink(.voiceProcessing, input: mic, output: speakers))
         XCTAssertEqual(link.sampleRate, 48_000)
         XCTAssertEqual(link.channelCount, 2, "the output's channels")
         let vm = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         XCTAssertEqual(EngineVoiceIO.outputLink(.voiceProcessing, input: vm, output: speakers)?.sampleRate, 44_100)
+        // a multichannel output keeps its layout at the microphone's rate
+        let interface = AVAudioFormat(standardFormatWithSampleRate: 44_100, channelLayout: try layout(4))
+        let wide = try XCTUnwrap(EngineVoiceIO.outputLink(.voiceProcessing, input: mic, output: interface))
+        XCTAssertEqual(wide.sampleRate, 48_000)
+        XCTAssertEqual(wide.channelCount, 4)
         for mode in [Mode.plainInput, .outputOnly, .none] {
             XCTAssertNil(EngineVoiceIO.outputLink(mode, input: mic, output: speakers), "\(mode): AVAudioEngine's own link")
         }
