@@ -29,6 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
+import java.io.File
 import java.io.IOException
 import java.net.UnknownHostException
 
@@ -330,6 +331,82 @@ class SocketServiceReplayTest {
         assertEquals(AppScreen.TOURNAMENT_LOBBY, h.store.screen.value)
         assertTrue(h.latestSocket.emitted.any { it.first == SocketEvents.Client.RETURN_TO_TOURNAMENT })
         assertFalse(h.latestSocket.emitted.any { it.first == SocketEvents.Client.JOIN_MAIN_ROOM })
+    }
+
+    private fun spectatorMidHand(): JSONObject {
+        val dir = listOf(File("../contract/fixtures/v2"), File("../../contract/fixtures/v2"), File("../../../contract/fixtures/v2"))
+            .firstOrNull { it.isDirectory } ?: error("Could not locate contract/fixtures/v2")
+        return JSONObject(File(dir, "spectator-mid-hand.json").readText()).getJSONObject("snapshot")
+    }
+
+    /** Signed in as zed, watching a game from the main room (Spectate), then its gameEnd. */
+    private fun TestScope.spectateToGameEnd(h: Harness): String {
+        h.connectAndSignIn("zed")
+        val snap = spectatorMidHand()
+        val gameId = snap.getString("gameId")
+        h.latestSocket.fire(SocketEvents.Server.SPECTATOR_JOINED, JSONObject().put("gameId", gameId).put("snapshot", snap))
+        runCurrent()
+        assertEquals(AppScreen.GAME, h.store.screen.value)
+        h.latestSocket.fire(
+            SocketEvents.Server.GAME_END,
+            JSONObject().put("seq", snap.getInt("seq") + 1).put("score", JSONObject().put("team1", 120).put("team2", 95))
+                .put("tournamentId", JSONObject.NULL),
+        )
+        runCurrent()
+        assertEquals(GamePhase.ENDED, h.store.table.value.phase)
+        h.latestSocket.emitted.clear()
+        return gameId
+    }
+
+    /**
+     * Play again for a pure spectator (server 2026-12-07, playAgain.addSpectators): the same
+     * lobbyReturn as a lobby extra (position null) keeps the results; Return enters that lobby.
+     */
+    @Test
+    fun spectatorFromTheMainRoomReturnsIntoTheReopenedLobby() = runTest {
+        val h = Harness(this)
+        val gameId = spectateToGameEnd(h)
+        val member = { u: String, sid: String -> JSONObject().put("socketId", sid).put("username", u).put("ready", false).put("playing", true) }
+        val members = JSONArray().put(member("ann", "s-ann")).put(member("bob", "s-bob")).put(member("cat", "s-cat"))
+            .put(member("dan", "s-dan")).put(member("zed", h.latestSocket.id).put("playing", false).put("onResults", true))
+        h.latestSocket.fire(
+            SocketEvents.Server.LOBBY_RETURN,
+            JSONObject().put("lobbyId", "R1").put("name", "Family").put("players", JSONArray()).put("members", members)
+                .put("host", "ann").put("capacity", 8).put("settings", JSONObject().put("spectatorsCanTalk", true))
+                .put("lastGame", JSONObject().put("gameId", gameId).put("position", JSONObject.NULL)),
+        )
+        runCurrent()
+        assertEquals("the results stay", AppScreen.GAME, h.store.screen.value)
+        assertEquals(gameId, h.store.lobby.value.returnFromGameId)
+        assertTrue(h.latestSocket.emitted.isEmpty())
+
+        h.service.returnFromGameEnd()
+        runCurrent()
+        assertEquals(AppScreen.GAME_LOBBY, h.store.screen.value)
+        val names = h.latestSocket.emitted.map { it.first }
+        assertTrue("lobbyReturnSeen expected, got $names", SocketEvents.Client.LOBBY_RETURN_SEEN in names)
+        assertFalse(SocketEvents.Client.JOIN_MAIN_ROOM in names)
+        assertEquals("R1", h.store.lobby.value.lobbyId)
+    }
+
+    /** No lobbyReturn (the lobby was full): Return goes to the main room; the server's toast is information. */
+    @Test
+    fun spectatorWithoutAReturnGoesToTheMainRoomAndTheFullToastIsInfo() = runTest {
+        val h = Harness(this)
+        spectateToGameEnd(h)
+        h.service.returnFromGameEnd()
+        runCurrent()
+        assertEquals(AppScreen.MAIN_ROOM, h.store.screen.value)
+        assertTrue(h.latestSocket.emitted.any { it.first == SocketEvents.Client.JOIN_MAIN_ROOM })
+        h.latestSocket.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("code", "rejected").put("message", "The lobby is full, so you're in the main room.").put("handler", "joinMainRoom"),
+        )
+        runCurrent()
+        val toast = h.store.toast.value
+        assertNotNull(toast)
+        assertEquals("The lobby is full, so you're in the main room.", toast!!.message)
+        assertFalse("information, not a failure", toast.isError)
     }
 
     @Test

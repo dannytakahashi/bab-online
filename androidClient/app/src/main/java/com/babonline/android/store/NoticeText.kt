@@ -23,10 +23,14 @@ object NoticeText {
     const val NOT_ACCEPTED = "That wasn't accepted. Try again."
     const val SIGNED_OUT = "You were signed out. Sign in again to keep playing."
     const val VOICE_FULL = "Voice is full (8 people). You can still watch and chat."
+    const val SPECTATOR_LOBBY_FULL = "The lobby is full, so you're in the main room."
 
     private val chatHandlers = setOf("chatMessage", "lobbyChat", "mainRoomChat", "tournamentChat")
     private val infoRejections: Map<String, Set<String>> = mapOf(
         "playerReady" to setOf("The table is full \u2014 you'll watch this game", "The table is full - you'll watch this game"),
+        // A spectator's Return to Lobby found the reopened lobby full (play again, server
+        // playAgain.SPECTATOR_FULL_MESSAGE): the main room instead
+        "joinMainRoom" to setOf(SPECTATOR_LOBBY_FULL),
     )
 
     fun serverError(obj: JSONObject): NoticeResult {
