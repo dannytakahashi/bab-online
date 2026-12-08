@@ -122,7 +122,7 @@ describe('the avatar badges at a seat (ios_cal, seat 2)', () => {
     expect(badgeOf(4).title).toBe(`${name(4)}, tutorial on`);
     expect(badgeOf(4).getAttribute('aria-label')).toBe(`${name(4)}, tutorial on`);
     expect(popped.map((p) => p.el)).toEqual([badgeOf(4)]);
-    // its log row: the /help notice's chrome in the cap's green (parity)
+    // its log row: the /help notice's chrome in the /help gold (parity)
     expect(document.querySelector('#gameFeedMessages .log-row.is-tutorial')?.textContent).toContain(`${name(4)} turned on the tutorial.`);
     upTo(turnOf(4));
     step();

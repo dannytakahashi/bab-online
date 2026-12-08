@@ -60,6 +60,9 @@ describe('a spectator\'s chat at a seat', () => {
     expect(allBubbles()).toEqual([]);
     // the badge's bubble slot (if any yet) has nothing in it
     expect(slot()?.childElementCount ?? 0).toBe(0);
+    // the replayed line is the spectator row, as live (owner 2026-12-07)
+    const replayed = [...document.querySelectorAll('#gameFeedMessages .log-row.is-spectator-chat')];
+    expect(replayed.map((r) => r.querySelector('.visually-hidden').textContent)).toEqual(['ios_fan, watching: earlier']);
   });
 
   it('a spectator\'s message shows "Name: text" by the badge, tinted, and in the log', () => {
@@ -79,6 +82,11 @@ describe('a spectator\'s chat at a seat', () => {
     // the seats show nothing; the log has the line (as before)
     expect(allBubbles()).toHaveLength(1);
     expect(logTexts().some((t) => t.includes('ios_fan: hello'))).toBe(true);
+    // as the spectator row: the badge's eye, the name bold green, the message apart
+    const row = [...document.querySelectorAll('#gameFeedMessages .log-row.is-spectator-chat')].at(-1);
+    expect(row.querySelector('.log-row__name.is-spectator').textContent).toBe('ios_fan');
+    expect(row.querySelector('.log-row__said').textContent).toBe('hello');
+    expect(row.querySelector('.log-row__eye svg')).not.toBeNull();
     // the seats' treatment: no live region or role (the log carries the line)
     expect(b.getAttribute('aria-live')).toBeNull();
     expect(b.getAttribute('role')).toBeNull();
