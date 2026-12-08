@@ -4,8 +4,8 @@ import CoreAudio
 
 typealias PlatformVoiceAudio = MacVoiceAudio
 
-/// The macOS half of VoiceAudioRouting: there is no audio session to configure (WebRTC's macOS
-/// audio device module opens the HAL devices itself, with software echo cancellation), so this
+/// The macOS half of VoiceAudioRouting: there is no audio session to configure (MacVoiceDevice, or WebRTC's macOS
+/// module with macVoiceModule=webrtc, opens the default devices itself), so this
 /// follows the default input and output devices while a call runs:
 /// - every change feeds RouteChurnMeter, for the same `voiceRouteChurn` telemetry as iOS;
 /// - a change makes every call again (`onDefaultDeviceChange`, the app's manager:
