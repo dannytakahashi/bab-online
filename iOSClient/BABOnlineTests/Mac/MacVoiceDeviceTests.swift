@@ -262,11 +262,14 @@ final class MacVoiceDeviceTests: XCTestCase {
         _ = try run(.outputOnly)
         print("[MacVoiceIO] outputOnly: \(counts.value.renders) renders in 1 s")
         XCTAssertGreaterThan(counts.value.renders, 10)
-        let allowed = AVAudioApplication.shared.recordPermission == .granted
-        guard MacVoiceIOPlan.hasDefaultInput(), allowed else {
-            print("[MacVoiceIO] voiceProcessing not run: input \(MacVoiceIOPlan.hasDefaultInput()), allowed \(allowed)")
+        // the VM's virtual microphone: the callbacks run whether or not the test host may record
+        // (without permission the samples are silence), which is what this checks
+        let permission = AVAudioApplication.shared.recordPermission
+        guard MacVoiceIOPlan.hasDefaultInput() else {
+            print("[MacVoiceIO] voiceProcessing not run: no input device")
             return
         }
+        print("[MacVoiceIO] record permission: \(permission.rawValue)")
         counts.value = (0, 0)
         let rate = try run(.voiceProcessing)
         print("[MacVoiceIO] voiceProcessing: input \(rate ?? 0) Hz, \(counts.value.renders) renders, \(counts.value.delivers) delivers in 1 s")
