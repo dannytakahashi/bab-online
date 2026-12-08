@@ -541,7 +541,7 @@ private fun GameLogRow(
     val accent: Color? = when {
         entry.fault != null -> BabPalette.DangerText
         entry.help != null -> BabPalette.Gold
-        entry.tutorial != null -> BabPalette.Primary
+        entry.tutorial != null -> BabPalette.Gold  // like /help (owner 2026-12-07; was the cap's green)
         else -> null
     }
 
