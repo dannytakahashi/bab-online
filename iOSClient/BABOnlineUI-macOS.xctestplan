@@ -52,6 +52,7 @@
         "MacGameToolbarUITests",
         "MacKeyboardPlayUITests",
         "MacLobbyScreenshotTests",
+        "MacLobbyMembersUITests",
         "MacProfileInspectorUITests",
         "MacScoreCentreUITests",
         "MacScorecardPopoverUITests",
