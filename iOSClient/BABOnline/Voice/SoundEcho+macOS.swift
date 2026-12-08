@@ -15,21 +15,38 @@ final class MacSoundDuck: ObservableObject, SoundDucking {
             .combineLatest(VoiceChatManager.shared.$isSelfMuted)
             .map { owns, muted in owns && !muted }
             .eraseToAnyPublisher(),
-        watch: CoreAudioOutputWatch())
+        watch: CoreAudioOutputWatch(),
+        cancelled: NotificationCenter.default.publisher(for: MacVoiceDevice.modeChanged)
+            .map { ($0.object as? MacVoiceIOPlan.Mode) ?? MacVoiceIOPlan.Mode.none }
+            .prepend(MacVoiceDevice.shared.mode)
+            .map { $0 == .voiceProcessing && TableSoundMix.isEnabled() }
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher())
 
     @Published private(set) var gain: Float = 1
     @Published private(set) var micLive = false
     @Published private(set) var output: SoundEchoPolicy.Output = .speakers
+    /// The sounds are in Apple's reference (`SoundEchoPolicy.gain`'s `cancelled`).
+    @Published private(set) var cancelled = false
 
     var gainPublisher: AnyPublisher<Float, Never> { $gain.removeDuplicates().eraseToAnyPublisher() }
 
     private let watch: MacOutputWatch
     private var cancellable: AnyCancellable?
+    private var cancelledWatch: AnyCancellable?
 
-    init(micLive: AnyPublisher<Bool, Never>, watch: MacOutputWatch) {
+    init(micLive: AnyPublisher<Bool, Never>, watch: MacOutputWatch,
+         cancelled: AnyPublisher<Bool, Never> = Just(false).eraseToAnyPublisher()) {
         self.watch = watch
         cancellable = micLive.removeDuplicates().sink { [weak self] live in
             MainActor.assumeIsolated { self?.micChanged(live) }
+        }
+        cancelledWatch = cancelled.removeDuplicates().sink { [weak self] value in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cancelled = value
+                self.update()
+            }
         }
     }
 
@@ -49,10 +66,10 @@ final class MacSoundDuck: ObservableObject, SoundDucking {
     }
 
     private func update() {
-        let g = SoundEchoPolicy.gain(micLive: micLive, output: output)
+        let g = SoundEchoPolicy.gain(micLive: micLive, output: output, cancelled: cancelled)
         guard g != gain else { return }
         gain = g
-        print("[Sound] table sounds at \(g == 1 ? "full volume" : "\(Int(g * 100))%") (mic \(micLive ? "live" : "off"), \(output))")
+        print("[Sound] table sounds at \(g == 1 ? "full volume" : "\(Int(g * 100))%") (mic \(micLive ? "live" : "off"), \(output)\(cancelled ? ", in voice processing's reference" : ""))")
     }
 }
 

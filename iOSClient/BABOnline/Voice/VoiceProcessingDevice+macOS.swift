@@ -258,6 +258,14 @@ final class MacVoiceDevice: NSObject, RTCAudioDevice, @unchecked Sendable {
         }
     }
 
+    /// Posted (any thread) whenever the engine's mode is set; `object` is the `MacVoiceIOPlan.Mode`.
+    /// `MacSoundDuck` reads it: in `voiceProcessing` the table sounds are in Apple's reference.
+    static let modeChanged = Notification.Name("MacVoiceDevice.modeChanged")
+
+    private static func announce(_ mode: MacVoiceIOPlan.Mode) {
+        NotificationCenter.default.post(name: modeChanged, object: mode)
+    }
+
     // MARK: - The engine
 
     /// Starts, changes or stops the engine for what is asked now. `running`: called while the
@@ -275,6 +283,7 @@ final class MacVoiceDevice: NSObject, RTCAudioDevice, @unchecked Sendable {
         guard want != .none, let delegate else {
             locked { self.io = nil; current = .none }
             if want == .none { print("[Voice] Mac audio stopped") }
+            Self.announce(.none)
             return
         }
         let engine = io ?? makeIO()
@@ -305,6 +314,7 @@ final class MacVoiceDevice: NSObject, RTCAudioDevice, @unchecked Sendable {
             if let rate { inputRate = rate }
         }
         print("[Voice] Mac audio: \(mode.rawValue)\(rate.map { " (input \(Int($0)) Hz)" } ?? "")")
+        Self.announce(mode)
         if running {
             delegate.dispatchSync {
                 delegate.notifyAudioOutputInterrupted()
