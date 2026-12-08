@@ -52,6 +52,52 @@ final class MacSpectatorBubbleUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A long spectator line keeps as much as a seat's (owner 2026-12-07: "on macOS the spectator
+    /// bubble above [the eye] seems to truncate line length more aggressively"): the same
+    /// 40-character line from seat 2 and from a spectator; where the table has room by the eye
+    /// (the 1440 window with the inspector closed: SpectatorBubbleWidthTests) the spectator's
+    /// bubble is one line, as tall as the seat's; everywhere still just above the eye. Screenshots kept.
+    func testALongLineKeepsTheWholeLine() {
+        let long = "that bore is still alive and so is ours!"
+        let app = Fixture.launch("trick-mid-lead3", extra: ["-uiWatchers", "0:2", "-uiChat", "2|\(long);lou|\(long)",
+                                                            "-ApplePersistenceIgnoreState", "YES"])
+        XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 20))
+        let eye = app.descendants(matching: .any).matching(identifier: "table.spectators").firstMatch
+        let bubble = app.descendants(matching: .any)["lou: \(long)"]
+        XCTAssertTrue(eye.waitForExistence(timeout: 10), "the eye")
+        XCTAssertTrue(bubble.waitForExistence(timeout: 10), "the spectator's bubble")
+        let seatLines = app.descendants(matching: .any).matching(Fixture.predicate("label == %@", long))
+        var oneLine: [String] = []
+        for size in [CGSize(width: 1440, height: 900), CGSize(width: 1728, height: 1117)] {
+            let got = Fixture.resizeMainWindow(app, to: size)
+            for pass in 0..<2 {
+                Thread.sleep(forTimeInterval: 1)
+                let w = Fixture.mainWindow(app).frame
+                let open = app.descendants(matching: .any)["inspector"].exists
+                let tag = "\(Int(got.width))x\(Int(got.height)) inspector \(open ? "open" : "closed")"
+                keep(app, "spectator-bubble long \(tag)")
+                // the seat's bubble on the table, not its log row in the inspector
+                let tableRight = open ? w.maxX - 300 : w.maxX
+                let seat = seatLines.allElementsBoundByIndex.map(\.frame).first { $0.maxX <= tableRight && $0.height > 10 && $0.height < 80 }
+                let e = eye.frame, b = bubble.frame
+                let note = "\(tag): eye \(e) bubble \(b) seat \(seat.map { "\($0)" } ?? "-") window \(w)"
+                print("[SpectatorBubbleLong] \(note)")
+                XCTAssertNotNil(seat, "the seat's bubble: \(note)")
+                XCTAssertLessThanOrEqual(b.maxY, e.minY + 1, "above the eye: \(note)")
+                XCTAssertGreaterThan(min(b.maxX, e.maxX) - max(b.minX, e.minX), 8, "over the eye: \(note)")
+                XCTAssertTrue(w.contains(b), "inside the window: \(note)")
+                if let s = seat, abs(b.height - s.height) <= 1.5 { oneLine.append(tag) }
+                // then the other inspector state at this size
+                if pass == 0 { app.buttons["log"].firstMatch.tap() }
+            }
+            if !app.descendants(matching: .any)["inspector"].exists { app.buttons["log"].firstMatch.tap() }
+        }
+        print("[SpectatorBubbleLong] one line at: \(oneLine)")
+        XCTAssertTrue(oneLine.contains { $0.hasPrefix("14") && $0.hasSuffix("closed") },
+                      "one line, as the seat's, in the 1440 window with the inspector closed: \(oneLine)")
+        app.terminate()
+    }
+
     func testTheBubbleSitsAboveTheEyeSeated() {
         check("trick-mid-lead3")
     }
