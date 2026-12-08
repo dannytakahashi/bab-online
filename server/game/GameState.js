@@ -1959,7 +1959,7 @@ class GameState {
      *   snapshot's log item (optional `help`), so clients can make it stand out
      * @param {{position: number, on: boolean}} [meta.tutorial] - a tutorial
      *   room line (assistHandlers): on the wire in the snapshot's log item
-     *   (optional `tutorial`), drawn in the cap's colour; never state
+     *   (optional `tutorial`), drawn in the /help gold; never state
      */
     addLogEntry(message, playerPosition = null, type = 'system', { from, fault, help, tutorial } = {}) {
         const entry = {

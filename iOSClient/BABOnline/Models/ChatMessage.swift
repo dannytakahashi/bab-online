@@ -20,7 +20,7 @@ struct ChatMessage: Identifiable, Equatable {
     /// The tutorial's room lines ("<name> turned on the tutorial.", the auto-start's "<name> is
     /// playing with the tutorial.", "... turned off ...", "This game now counts as bot-assisted
     /// for <name>."): the server's stored log lines that carry `tutorial` (live or the snapshot
-    /// log), drawn like the /help notice in the avatar cap's colour (owner 2026-11-23: "a tutorial
+    /// log), drawn like the /help notice, in its gold (owner 2026-12-07; the avatar cap's green until then) (owner 2026-11-23: "a tutorial
     /// note in the log for parity"). Only the live tag moves the cap (SeatBadges.swift).
     var isTutorial = false
 
@@ -53,6 +53,18 @@ struct ChatMessage: Identifiable, Equatable {
         let position = dict["position"] as? Int
         let sent = serverDate(dict["timestamp"]) ?? serverDate(dict["at"]) ?? Date()
         return ChatMessage(username: username, message: message, type: type, position: position, timestamp: sent)
+    }
+
+    /// A spectator's chat line as the snapshot log stores it: type 'chat', position null (the
+    /// server stores a null position for exactly the lines it sends with isSpectator: a pure
+    /// spectator's and a watching owner's; a player's and a bot's carry their seat), message
+    /// "<name>: <text>" (chatHandlers.chatMessage). The name ends at the first ": " (usernames
+    /// have no colon, server usernameRules ALLOWED). nil for any other shape.
+    static func storedSpectatorLine(_ message: String) -> (name: String, text: String)? {
+        guard let sep = message.range(of: ": ") else { return nil }
+        let name = String(message[..<sep.lowerBound])
+        guard !name.isEmpty, !name.contains(":") else { return nil }
+        return (name, String(message[sep.upperBound...]))
     }
 
     /// A server time: epoch milliseconds (Date.now(), as every chat line and the

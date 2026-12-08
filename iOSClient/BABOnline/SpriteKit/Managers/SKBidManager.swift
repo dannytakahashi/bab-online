@@ -85,7 +85,8 @@ class SKChatBubbleManager {
     static let watchedWidths: [CGFloat] = [260, 200, 160, 130]
 
     /// The spectator bubble ("Name: text" by the badge): one at a time, as a seat's.
-    private(set) var spectatorBubble: (node: SKNode, size: CGSize, spectating: Bool, watcherBidding: Bool?)?
+    /// `line` / `limit`: what it says, so a relayout redraws it at the width the new table allows.
+    private(set) var spectatorBubble: (node: SKNode, size: CGSize, spectating: Bool, watcherBidding: Bool?, line: String, limit: Int)?
 
     func show(position: Int, message: String, viewPosition: Int, layout: TableLayout, animator: Animator) {
         bubbles[position]?.node.removeFromParent()
@@ -191,23 +192,50 @@ class SKChatBubbleManager {
     func showSpectator(username: String, message: String, spectating: Bool, watcherBidding: Bool? = nil, layout: TableLayout, animator: Animator) {
         spectatorBubble?.node.removeFromParent()
         let prefix = username.isEmpty ? "" : "\(username): "
-        // narrower than a seat's (it wraps sooner), so it fits beside the trick cards by the badge
-        let (bubble, size) = Self.makeBubble(prefix + message, maxWidth: min(layout.chatMaxWidth, Self.spectatorMaxWidth), name: "chat.spectator",
-                                             fill: Self.spectatorFill, text: Theme.SK.spectatorChatText, limit: prefix.count + 40)
+        let (bubble, size) = Self.spectatorBubble(prefix + message, limit: prefix.count + 40, spectating: spectating,
+                                                  watcherBidding: watcherBidding, layout: layout)
         bubble.position = Self.spectatorCenter(layout, size: size, spectating: spectating, watcherBidding: watcherBidding)
         layer.addChild(bubble)
-        spectatorBubble = (bubble, size, spectating, watcherBidding)
+        spectatorBubble = (bubble, size, spectating, watcherBidding, prefix + message, prefix.count + 40)
         animator.fadeAndRemove(bubble, after: LayoutConstants.bubbleLifetime)
     }
 
-    private static func spectatorCenter(_ layout: TableLayout, size: CGSize, spectating: Bool, watcherBidding: Bool?) -> CGPoint {
-        if let bidding = watcherBidding, !spectating {
-            let c = layout.watcherCluster(bidding: bidding)
-            return layout.spectatorBubbleCenter(badge: c.badge, bubbleSize: size, spectating: false, voice: c.voice)
+    /// The spectator's bubble for `line` ("name: text"): as wide as a seat's (`chatMaxWidth`) where
+    /// that bubble has a clear spot by the eye (a tier of `TableLayout.spectatorBubblePlacement`
+    /// that keeps it off the trick cards, the seats, the card backs, my hand and seat row, ...),
+    /// else the narrow one (`spectatorMaxWidth`, which fits beside the trick cards on a phone), at
+    /// the spot it always had. Owner 2026-12-07, macOS: "the spectator bubble above [the eye]
+    /// seems to truncate line length more aggressively": always 200 pt with the "name: " prefix
+    /// sharing its two lines, a 40-character line that a seat's 260 pt bubble shows on one line
+    /// took two, and with a long name it was cut ("…"). On iOS the one clear tier is the narrow
+    /// bubble's best too; on the Mac a seat-wide bubble may take the eye's clear spot over a
+    /// seat's bid bubble where the narrow one slid past it (as any Mac spectator bubble may).
+    static func spectatorBubble(_ line: String, limit: Int, spectating: Bool, watcherBidding: Bool?, layout: TableLayout) -> (SKNode, CGSize) {
+        func make(_ width: CGFloat) -> (SKNode, CGSize) {
+            makeBubble(line, maxWidth: width, name: "chat.spectator", fill: spectatorFill, text: Theme.SK.spectatorChatText, limit: limit)
         }
-        return layout.spectatorBubbleCenter(badge: layout.spectatorBadge(spectating: spectating), bubbleSize: size, spectating: spectating)
+        let narrow = make(min(layout.chatMaxWidth, spectatorMaxWidth))
+        guard layout.chatMaxWidth > spectatorMaxWidth else { return narrow }
+        let wide = make(layout.chatMaxWidth)
+        // a short line is the same bubble at either width
+        guard wide.1 != narrow.1 else { return narrow }
+        return spectatorPlacement(layout, size: wide.1, spectating: spectating, watcherBidding: watcherBidding).clear ? wide : narrow
     }
 
+    private static func spectatorCenter(_ layout: TableLayout, size: CGSize, spectating: Bool, watcherBidding: Bool?) -> CGPoint {
+        spectatorPlacement(layout, size: size, spectating: spectating, watcherBidding: watcherBidding).center
+    }
+
+    private static func spectatorPlacement(_ layout: TableLayout, size: CGSize, spectating: Bool, watcherBidding: Bool?) -> (center: CGPoint, rank: Int, clear: Bool) {
+        if let bidding = watcherBidding, !spectating {
+            let c = layout.watcherCluster(bidding: bidding)
+            return layout.spectatorBubblePlacement(badge: c.badge, bubbleSize: size, spectating: false, voice: c.voice)
+        }
+        return layout.spectatorBubblePlacement(badge: layout.spectatorBadge(spectating: spectating), bubbleSize: size, spectating: spectating)
+    }
+
+    /// The narrow spectator bubble's width: beside the trick cards by the eye on a phone. A line
+    /// gets a seat's width where that has a clear spot (`spectatorBubble`).
     static let spectatorMaxWidth: CGFloat = 200
 
     /// The spectator tint (the lit felt), dark enough for text.primary 13 pt text (a tokens.json AA pair).
@@ -297,7 +325,19 @@ class SKChatBubbleManager {
             if b.node.parent == nil {
                 spectatorBubble = nil
             } else {
-                b.node.position = Self.spectatorCenter(layout, size: b.size, spectating: b.spectating, watcherBidding: b.watcherBidding)
+                // the width the new table allows (a wider or narrower pane: the window resized, the
+                // inspector or a fold): redrawn in the same node, so its fade keeps its time
+                let (fresh, size) = Self.spectatorBubble(b.line, limit: b.limit, spectating: b.spectating,
+                                                         watcherBidding: b.watcherBidding, layout: layout)
+                if size != b.size {
+                    b.node.removeAllChildren()
+                    for child in fresh.children {
+                        child.removeFromParent()
+                        b.node.addChild(child)
+                    }
+                    spectatorBubble?.size = size
+                }
+                b.node.position = Self.spectatorCenter(layout, size: size, spectating: b.spectating, watcherBidding: b.watcherBidding)
             }
         }
     }

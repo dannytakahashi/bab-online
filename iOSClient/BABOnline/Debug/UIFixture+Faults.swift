@@ -8,9 +8,13 @@ import SwiftUI
 /// line arrives live (sequenced, as handleHandComplete sends it); 4 s after launch the table is
 /// restored from a snapshot that holds all three (a reconnect), so each shows exactly once.
 /// Before them the log holds one stored /help room notice (`help`), a gold row, and one stored
-/// tutorial line (`tutorial`, hal's), a row in the cap's colour that puts no cap on hal's avatar.
+/// tutorial line (`tutorial`, hal's), a gold row that puts no cap on hal's avatar.
 extension UIFixture {
     static let faultsMode: Bool = isActive && UserDefaults.standard.bool(forKey: "uiFaults")
+
+    /// `-uiSpectatorLog YES` (SpectatorLogRowsUITests): the seeded snapshot's log ends with a
+    /// player's and a spectator's stored chat lines; `-uiChat` adds live ones 1.5 s after launch.
+    static let spectatorLogMode: Bool = isActive && UserDefaults.standard.bool(forKey: "uiSpectatorLog")
 
     /// The live line's text (the third fault row).
     static let liveFaultLine = "Fault: hal (bid 4, took 2)"
@@ -20,7 +24,7 @@ extension UIFixture {
         return [
             // the /help room notice (server `help`, drawn gold): replayed in place too
             ["message": "ivy used /help.", "type": "system", "position": NSNull(), "at": at, "help": ["position": 1]],
-            // a tutorial line (server `tutorial`, drawn in the cap's colour): replayed, it styles only
+            // a tutorial line (server `tutorial`, drawn gold): replayed, it styles only
             ["message": "hal is playing with the tutorial.", "type": "system", "position": NSNull(), "at": at,
              "tutorial": ["position": 3, "on": true]],
             ["message": "Hand 1 over. ivy and hal were set.", "type": "system", "position": NSNull(), "at": at + 1],
@@ -40,6 +44,16 @@ extension UIFixture {
            var viewer = snap["viewer"] as? [String: Any] {
             viewer["assist"] = ["uses": n, "freeUses": 3, "assisted": n > 3]
             snap["viewer"] = viewer
+        }
+        if spectatorLogMode {
+            // stored chat lines as the server keeps them (chatHandlers: "<name>: <text>", a
+            // spectator's with a null position, a player's with its seat): the snapshot's
+            // spectator line replays as a spectator row, the player's as before
+            var log = snap["log"] as? [[String: Any]] ?? []
+            let at = (log.last?["at"] as? Int) ?? 1_767_268_800_000
+            log.append(["message": "kim: nice lead", "type": "chat", "position": 2, "at": at + 1])
+            log.append(["message": "zoe: stored from before the rejoin", "type": "chat", "position": NSNull(), "at": at + 2])
+            snap["log"] = log
         }
         guard faultsMode else { return }
         var log = snap["log"] as? [[String: Any]] ?? []

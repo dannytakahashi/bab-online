@@ -484,7 +484,7 @@ function help(socket, io, game, pos) {
 /**
  * Post a stored, broadcast room system line (names only). `extra` is the
  * line's tag, stored and broadcast alike (`tutorial {position, on}`: the
- * clients draw the line in the cap's colour, live and in a replay; the live
+ * clients draw the line in the /help gold, live and in a replay; the live
  * tag also moves the avatar's cap, the snapshot's seats carry the state).
  */
 function roomLine(io, game, message, extra = null) {

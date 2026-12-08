@@ -303,8 +303,9 @@ struct GameLogPanel: View {
 /// A set hand's fault line stands apart from the coral team's colour, as the web's
 /// .log-row.is-fault: a faint red ground, a solid red bar at the left, the full row's width.
 /// The /help room notice gets the same chrome in the suggestion's gold (.log-row.is-help), the
-/// tutorial's room lines in the avatar cap's colour (.log-row.is-tutorial).
-private struct HighlightRowChrome: ViewModifier {
+/// tutorial's room lines in that gold too (owner 2026-12-07) (.log-row.is-tutorial), a spectator's chat
+/// line in the spectator green (.log-row.is-spectator-chat; owner 2026-12-07).
+struct HighlightRowChrome: ViewModifier {
     /// The bar's colour, nil for a plain row.
     let tint: Color?
     var groundOpacity: Double = 0.16
@@ -339,10 +340,9 @@ struct GameLogEntryView: View {
                     // .log-row.is-fault / .is-help / .is-tutorial; other system rows italic
                     .italic(!Self.isHighlighted(entry))
                     .accessibilityIdentifier(Self.rowIdentifier(entry))
-                    .modifier(entry.isFault ? HighlightRowChrome(tint: Theme.danger)
-                              : entry.isHelp ? HighlightRowChrome(tint: Theme.gold, groundOpacity: 0.14)
-                              : entry.isTutorial ? HighlightRowChrome(tint: Theme.primary, groundOpacity: 0.12)
-                              : HighlightRowChrome(tint: nil))
+                    .modifier(Self.chrome(entry))
+            } else if entry.type == .spectator {
+                spectatorRow
             } else {
                 Text("\(entry.username):")
                     .font(.caption2.bold())
@@ -354,29 +354,69 @@ struct GameLogEntryView: View {
         }
     }
 
+    /// A spectator's chat line (a pure spectator's, or a watching owner's: the wire's isSpectator)
+    /// stands out as the fault / help / tutorial rows do (owner 2026-12-07: "spectator chat is hard
+    /// to notice"; the web's .log-row.is-spectator-chat): the spectator green's bar and ground, an
+    /// eye first (the spectator badge's), the name bold in that green, the message in the normal
+    /// text colour. The eye and the "name: message" shape keep it apart from the tutorial's
+    /// near-identical green, also for colour-blind players. One VoiceOver element, "lou, watching:
+    /// go go"; the long-press menu (View Profile, Report, Block) stays the row's, as for any chat line.
+    private var spectatorRow: some View {
+        HStack(alignment: .top, spacing: Theme.Space.s1) {
+            Image(systemName: "eye.fill")
+                .font(.caption2)
+                .imageScale(.small)
+                .foregroundColor(Theme.success)
+                .accessibilityHidden(true)
+            Text("\(entry.username):")
+                .font(.caption2.bold())
+                .foregroundColor(Theme.success)
+            Text(entry.message)
+                .font(.caption2)
+                .foregroundColor(Theme.textPrimary)
+        }
+        .modifier(Self.chrome(entry))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spokenLine(entry))
+        .accessibilityAddTraits(.isStaticText)  // a line of text, as the other rows (and no AXGroup on the Mac)
+        .accessibilityIdentifier(Self.rowIdentifier(entry))
+    }
+
+    /// The row's chrome: a fault line red, the /help notice gold, a tutorial line gold too,
+    /// a spectator's chat line the spectator green (Theme.success, the badge's speaking ring); none
+    /// for any other row.
+    static func chrome(_ entry: ChatMessage) -> HighlightRowChrome {
+        if entry.type == .spectator { return HighlightRowChrome(tint: Theme.success, groundOpacity: 0.12) }
+        return entry.isFault ? HighlightRowChrome(tint: Theme.danger)
+            : entry.isHelp ? HighlightRowChrome(tint: Theme.gold, groundOpacity: 0.14)
+            : entry.isTutorial ? HighlightRowChrome(tint: Theme.gold, groundOpacity: 0.14)
+            : HighlightRowChrome(tint: nil)
+    }
+
+    /// What VoiceOver reads for a spectator's chat line: "lou, watching: go go".
+    static func spokenLine(_ entry: ChatMessage) -> String { "\(entry.username), watching: \(entry.message)" }
+
     /// A fault line, the /help room notice or a tutorial line: drawn upright and semibold in its chrome.
     static func isHighlighted(_ entry: ChatMessage) -> Bool { entry.isFault || entry.isHelp || entry.isTutorial }
 
-    /// The UI tests' handle on a highlighted row ("" for any other).
+    /// The UI tests' handle on a highlighted row or a spectator's chat line ("" for any other).
     static func rowIdentifier(_ entry: ChatMessage) -> String {
-        entry.isFault ? "logFaultRow" : entry.isHelp ? "logHelpRow" : entry.isTutorial ? "logTutorialRow" : ""
+        if entry.type == .spectator { return "logSpectatorRow" }
+        return entry.isFault ? "logFaultRow" : entry.isHelp ? "logHelpRow" : entry.isTutorial ? "logTutorialRow" : ""
     }
 
     /// A system row's colour: a set hand's fault line red (danger.text, the web's
     /// .log-row.is-fault), the /help room notice in the suggestion's gold (.log-row.is-help),
-    /// a tutorial line in the cap's colour (primary.base, the tutorial switch's on colour:
+    /// a tutorial line in that gold too (owner 2026-12-07; until then the cap's green:
     /// .log-row.is-tutorial), a row only I see (my /help answer) dim in that gold, any other dim.
     static func systemColor(_ entry: ChatMessage) -> Color {
         if entry.isFault { return Theme.error }
         if entry.isHelp { return Theme.gold }
-        if entry.isTutorial { return Theme.primary }
+        if entry.isTutorial { return Theme.gold }  // the /help gold (owner 2026-12-07; the cap's green before)
         return entry.isPrivate ? Theme.gold.opacity(0.75) : Theme.textDim
     }
 
     private var usernameColor: Color {
-        if entry.type == .spectator {
-            return Theme.textDim
-        }
         // Use team-based color if position is available
         if let position = entry.position {
             return UsernameColor.teamColor(for: position)

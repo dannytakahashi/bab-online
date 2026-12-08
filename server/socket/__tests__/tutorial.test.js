@@ -162,7 +162,7 @@ test('/tutorial on (human-only game): the notice, the welcome tip, a rule tip an
     t.say(s, '/tutorial on');
     expect(roomLines(t, mark)).toEqual([`${t.name(p)} turned on the tutorial. This game counts as bot-assisted for ${t.name(p)}.`]);
     expect(roomTags(t, mark)).toEqual([{ position: p, on: true }]);
-    // stored with its tag too (a replay draws it in the cap's colour); every viewer's snapshot seats carry the state
+    // stored with its tag too (a replay draws it in the /help gold); every viewer's snapshot seats carry the state
     expect(game.gameLog.at(-1)).toMatchObject({ tutorial: { position: p, on: true } });
     const other = t.owner((p % 4) + 1);
     expect(game.getSnapshotV2(other.id).log.at(-1)).toMatchObject({ tutorial: { position: p, on: true } });
@@ -481,7 +481,7 @@ describe('the auto-start (handleDrawComplete, before the first deal)', () => {
         expect(game.assist[first].tutorialEver).toBe(true);
         const counts = (pos) => game.gameLog.filter((e) => e.message === `This game now counts as bot-assisted for ${t.name(pos)}.`).length;
         expect(counts(first)).toBe(1);
-        // every tutorial line is tagged (drawn in the cap's colour): the auto-starts and the counting line
+        // every tutorial line is tagged (drawn in the /help gold): the auto-starts and the counting line
         expect(game.gameLog.filter((e) => / is playing with the tutorial\.$/.test(e.message)).every((e) => e.tutorial?.on === true)).toBe(true);
         expect(game.gameLog.find((e) => e.message === `This game now counts as bot-assisted for ${t.name(first)}.`).tutorial).toEqual({ position: first, on: true });
         expect(hintsTo(t, t.owner(first).id, 0).some((x) => x.source === 'tutorial' && x.kind === 'bid')).toBe(true);

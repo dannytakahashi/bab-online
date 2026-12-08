@@ -155,7 +155,7 @@ final class SeatBadgesTests: XCTestCase {
         XCTAssertEqual(caps(s), [3])
         XCTAssertEqual(pops(fx), [3], "the live tag turning the cap on pops it once, as the web does")
         XCTAssertEqual(pops(TableReducer.reduce(&s, tutorialLine(3, on: true, seq: 4))), [], "a cap already on does not pop again")
-        XCTAssertTrue(s.log.entries.last!.isTutorial, "the live line is the cap's colour too")
+        XCTAssertTrue(s.log.entries.last!.isTutorial, "the live line is a tutorial row too")
         TableReducer.reduce(&s, T.ev("updateTurn", ["currentTurn": 2, "seq": 5]))
         TableReducer.reduce(&s, T.ev("bidReceived", ["bid": 1, "position": 3, "seq": 6]))
         TableReducer.reduce(&s, T.ev("playerLazyMode", ["position": 3, "botUsername": "Bot", "originalUsername": "P", "seq": 7]))
