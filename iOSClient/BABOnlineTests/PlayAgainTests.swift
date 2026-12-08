@@ -156,6 +156,60 @@ final class PlayAgainTests: XCTestCase {
         XCTAssertEqual(app.screen, .game)
     }
 
+    // MARK: - A pure spectator (Spectate from the main room; server 2026-12-07)
+
+    /// Watching a game from the main room (no lobby before it): the spectator-mid-hand snapshot.
+    private func spectating(ended: Bool) throws -> (GameState, AppState, String) {
+        let store = GameState()
+        store.apply(.local(.identity(username: "zed", playerId: "p-zed")))
+        let raw = try FixtureLoader.v2Snapshot("spectator-mid-hand")
+        let snap = try TableSnapshot.decode(raw, strict: true)
+        store.apply(.snapshot(snap, .spectate, hints: nil))
+        XCTAssertTrue(store.isSpectator)
+        let gameId = try XCTUnwrap(store.gameId)
+        if ended { endGame(store, seq: snap.seq + 1) }
+        let app = AppState()
+        app.screen = .game
+        return (store, app, gameId)
+    }
+
+    /// The server now moves a spectator who came in from the main room (playAgain.addSpectators)
+    /// with the same lobbyReturn as a lobby extra (position null): the results stay, and Return to
+    /// Lobby enters that lobby and tells the server, as for a player.
+    func testASpectatorFromTheMainRoomIsKeptBehindTheResultsAndReturnEntersTheLobby() throws {
+        let (store, app, gameId) = try spectating(ended: true)
+        let lobby = LobbyState()
+        var ret = lobbyReturn(gameId: gameId, expected: nil)
+        var last = ret["lastGame"] as! [String: Any]
+        last["position"] = NSNull()
+        ret["lastGame"] = last
+        var members = ret["members"] as! [[String: Any]]
+        members.append(["socketId": "sid-zed", "username": "zed", "ready": false, "playing": false, "onResults": true])
+        ret["members"] = members
+        receive(ret, lobby, app, store)
+        XCTAssertEqual(app.screen, .game, "the results stay")
+        XCTAssertNotNil(store.gameEndData)
+        XCTAssertEqual(lobby.returnFromGameId, gameId)
+        XCTAssertTrue(lobby.players.map(\.username).contains("zed"))
+        XCTAssertEqual(seen, 0)
+
+        GameEndView.leaveResults(gameState: store, appState: app, lobbyState: lobby)
+        XCTAssertEqual(app.screen, .gameLobby)
+        XCTAssertEqual(lobby.lobbyId, lobbyId)
+        XCTAssertFalse(store.isSpectator, "the table reset for the lobby")
+        XCTAssertEqual(seen, 1, "lobbyReturnSeen")
+        XCTAssertEqual(later.count, 1)
+        later.first?.work()
+        XCTAssertEqual(spoken.first?.message, LobbyReturn.backInText("Family night"))
+    }
+
+    /// No lobbyReturn (the lobby was full, or an older server): Return keeps the old way.
+    func testASpectatorWithoutAReturnGoesToTheMainRoom() throws {
+        let (store, app, _) = try spectating(ended: true)
+        XCTAssertFalse(LobbyReturn.enterOnReturn(lobbyState: LobbyState(), appState: app, gameState: store))
+        XCTAssertEqual(app.screen, .game)
+    }
+
     /// A stray lobbyCreated (or any way off the table but the return) never carries the game's
     /// calls into a lobby: voice shuts down as before (review finding on rev 1).
     func testOnlyTheReturnKeepsVoice() throws {

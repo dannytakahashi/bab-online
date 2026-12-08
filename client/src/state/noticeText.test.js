@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { serverErrorNotice, SERVER_TEXT, NOTICE } from './noticeText.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { serverErrorNotice, SERVER_TEXT, NOTICE, INFO_REJECTIONS } from './noticeText.js';
+import { REPO_ROOT } from '../testing/files.js';
 
 describe('serverErrorNotice: amber refusals, teal information, red real failures', () => {
   it('a refusal is a warning with the server\'s words', () => {
@@ -11,6 +14,15 @@ describe('serverErrorNotice: amber refusals, teal information, red real failures
   it('the table-full Ready refusal is information, only for playerReady', () => {
     const msg = "The table is full — you'll watch this game";
     expect(serverErrorNotice({ type: 'rejected', message: msg, handler: 'playerReady' })).toEqual({ message: msg, type: 'info' });
+    expect(serverErrorNotice({ type: 'rejected', message: msg, handler: 'joinLobby' }).type).toBe('warning');
+  });
+
+  it('a spectator\'s Return into a full reopened lobby (the main room instead) is information, only for joinMainRoom, in the server\'s exact words', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'server/socket/playAgain.js'), 'utf8');
+    const msg = /const SPECTATOR_FULL_MESSAGE = "([^"]+)";/.exec(src)?.[1];
+    expect(msg).toBeTruthy();
+    expect(INFO_REJECTIONS.joinMainRoom).toEqual([msg]);
+    expect(serverErrorNotice({ type: 'rejected', message: msg, handler: 'joinMainRoom' })).toEqual({ message: msg, type: 'info' });
     expect(serverErrorNotice({ type: 'rejected', message: msg, handler: 'joinLobby' }).type).toBe('warning');
   });
 
