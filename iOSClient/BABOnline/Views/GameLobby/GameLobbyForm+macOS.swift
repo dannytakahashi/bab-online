@@ -113,6 +113,8 @@ enum MacLobbyRules {
 struct MacGameLobbyForm: View {
     @EnvironmentObject private var authState: AuthState
     @EnvironmentObject private var lobbyState: LobbyState
+    /// The members' cards (their pictures), asked for by `LobbyPictureRequests`.
+    @ObservedObject private var search = PlayerSearchState.shared
 
     let isReady: Bool
     let watchesOnly: Bool
@@ -171,6 +173,31 @@ struct MacGameLobbyForm: View {
         // the play-again line goes once I am ready, or with its lobby
         .onChange(of: isReady) { _, ready in if ready { lobbyState.backInNote = nil } }
         .onChange(of: lobbyState.lobbyId) { _, _ in lobbyState.backInNote = nil }
+        // the members' pictures (the lobby events carry names only): asked for again whenever
+        // the people change, a new lobby opens, or the session comes back (`canSend`)
+        .onChange(of: picturesWanted, initial: true) { _, wanted in
+            guard !lobbyState.lobbyId.isEmpty, !wanted.isEmpty else { return }
+            LobbyPictureRequests.shared.want(wanted, room: picturesRoom)
+        }
+        .onChange(of: canSend) { _, now in
+            guard now, !lobbyState.lobbyId.isEmpty, !picturesWanted.isEmpty else { return }
+            LobbyPictureRequests.shared.want(picturesWanted, room: picturesRoom)
+        }
+        .onDisappear {
+            if LobbyPictureRequests.shared.room == picturesRoom { LobbyPictureRequests.shared.stop() }
+        }
+    }
+
+    private var picturesRoom: String { "lobby:\(lobbyState.lobbyId)" }
+
+    /// The people whose pictures the rows draw: the members, then the expected players.
+    private var picturesWanted: [String] {
+        MacLobbyProfileRules.people(lobbyState.players.map { ($0.username, $0.isBot) }
+                                    + lobbyState.expected.map { ($0, false) })
+    }
+
+    private func pictureKey(_ username: String, pic: String? = nil) -> String? {
+        MacLobbyProfileRules.pictureKey(username, pic: pic, cards: search.cards)
     }
 
     // MARK: - Sections
@@ -197,6 +224,7 @@ struct MacGameLobbyForm: View {
         Section {
             ForEach(lobbyState.players) { player in
                 MacLobbyPlayerRow(player: player,
+                                  pictureKey: pictureKey(player.username, pic: player.pic),
                                   isCurrentUser: player.username == me,
                                   isHost: !player.isBot && lobbyState.isHost(player.username),
                                   isReconnecting: lobbyState.isReconnecting(player),
@@ -214,6 +242,11 @@ struct MacGameLobbyForm: View {
             MacLobbyPlayersHeader(count: LobbyCount(lobbyState), column: column)
         } footer: {
             VStack(alignment: .leading, spacing: Theme.Space.s2) {
+                #if DEBUG
+                MacLobbyPicturesProbe(identifier: "lobby.pictures", value: MacLobbyProfileRules.probe(
+                    lobbyState.players.map { ($0.username, $0.isBot, pictureKey($0.username, pic: $0.pic)) }
+                    + lobbyState.expected.map { ($0, false, pictureKey($0)) }))
+                #endif
                 // why the controls are dimmed (the session gate, the re-entry after a reconnect)
                 if !canSend {
                     MacLobbyWaitNote(text: MacLobbyRules.waitNote(rejoining: lobbyState.rejoiningLobbyId != nil),
@@ -249,25 +282,9 @@ struct MacGameLobbyForm: View {
     private var expectedSection: some View {
         Section {
             ForEach(lobbyState.expected, id: \.self) { name in
-                HStack(spacing: Theme.Space.s3) {
-                    Image(systemName: "person.crop.circle")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                        .frame(width: MacLobbyPlayerRow.avatarSize, height: MacLobbyPlayerRow.avatarSize)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(name)
-                        Text(PlayAgainCopy.notBackYet)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("lobby.expected.\(name)")
-                    Spacer(minLength: 0)
-                    if mayRelease {
-                        MacDontWaitButton(username: name, isReleasing: releasing.contains(name) || !canSend) { release(name) }
-                    }
-                }
+                MacExpectedPlayerRow(username: name, pictureKey: pictureKey(name), isMe: name == me,
+                                     onRelease: mayRelease ? { release(name) } : nil,
+                                     isReleasing: releasing.contains(name) || !canSend)
             }
         } header: {
             Text(PlayAgainCopy.expected)
@@ -525,6 +542,8 @@ private struct MacLobbyHeaderProbeView: View {
 /// also the row's context menu item.
 struct MacLobbyPlayerRow: View {
     let player: LobbyPlayer
+    /// The picture to draw (`MacLobbyProfileRules.pictureKey`: the player's card once known).
+    var pictureKey: String? = nil
     let isCurrentUser: Bool
     let isHost: Bool
     let isReconnecting: Bool
@@ -535,6 +554,9 @@ struct MacLobbyPlayerRow: View {
     let isReleasing: Bool
 
     static let avatarSize: CGFloat = 28
+
+    /// The profile in a popover from the picture (a person's row; a bot has none).
+    @State private var profile: ProfileTarget?
 
     /// A held seat's picture, name and mark are dimmed, never its Don't wait (the iOS row's rule).
     private var dim: Double { isReconnecting ? 0.6 : 1 }
@@ -550,6 +572,7 @@ struct MacLobbyPlayerRow: View {
                 Text(player.username)
                     .fontWeight(isCurrentUser ? .semibold : .regular)
                     .lineLimit(1)
+                    .macLobbyNameOpensProfile(player.isBot ? nil : openProfile)
                 if !notes.isEmpty { secondaryLine }
             }
             .opacity(dim)
@@ -570,12 +593,17 @@ struct MacLobbyPlayerRow: View {
             readyMark.opacity(dim)
         }
         .contextMenu {
+            if !player.isBot {
+                Button(MacLobbyProfileRules.viewProfile, action: openProfile)
+            }
             if removable {
                 Button(player.removeBotLabel, action: onRemove)
                     .disabled(isRemoving)
             }
         }
     }
+
+    private func openProfile() { profile = ProfileTarget(username: player.username) }
 
     @ViewBuilder
     private var avatar: some View {
@@ -587,9 +615,9 @@ struct MacLobbyPlayerRow: View {
                 .background(Circle().fill(.quaternary))
                 .accessibilityHidden(true)
         } else {
-            AvatarImageView(pictureKey: player.pic, name: player.username)
-                .frame(width: Self.avatarSize, height: Self.avatarSize)
-                .accessibilityHidden(true)
+            MacLobbyAvatarButton(username: player.username, pictureKey: pictureKey, isMe: isCurrentUser,
+                                 size: Self.avatarSize, open: openProfile)
+                .profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)
         }
     }
 
@@ -626,6 +654,44 @@ struct MacLobbyPlayerRow: View {
             .accessibilityLabel(player.isReady ? "Ready" : "Not ready")
             .help(player.isReady ? "Ready" : "Not ready")
     }
+}
+
+/// The last game's older-app player whose place is saved (no row yet): their picture (a button to
+/// their profile, as a member's), the name and "Not back yet" (`lobby.expected.<name>`), and Don't
+/// wait for the host (or anyone while the host is held).
+struct MacExpectedPlayerRow: View {
+    let username: String
+    let pictureKey: String?
+    let isMe: Bool
+    let onRelease: (() -> Void)?
+    let isReleasing: Bool
+    @State private var profile: ProfileTarget?
+
+    var body: some View {
+        HStack(spacing: Theme.Space.s3) {
+            MacLobbyAvatarButton(username: username, pictureKey: pictureKey, isMe: isMe,
+                                 size: MacLobbyPlayerRow.avatarSize, open: openProfile)
+                .profilePopover(item: $profile, entry: .lobbyPlayers, arrowEdge: .trailing)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(username)
+                    .macLobbyNameOpensProfile(openProfile)
+                Text(PlayAgainCopy.notBackYet)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("lobby.expected.\(username)")
+            Spacer(minLength: 0)
+            if let onRelease {
+                MacDontWaitButton(username: username, isReleasing: isReleasing, action: onRelease)
+            }
+        }
+        .contextMenu {
+            Button(MacLobbyProfileRules.viewProfile, action: openProfile)
+        }
+    }
+
+    private func openProfile() { profile = ProfileTarget(username: username) }
 }
 
 /// Don't wait on the Mac: a small push button ("Don't wait", VoiceOver and tooltip "Don't wait for
