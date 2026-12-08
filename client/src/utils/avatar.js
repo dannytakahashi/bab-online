@@ -246,8 +246,11 @@ export function foldAvatarPayload(event, data) {
  * the game lobby's "Rotate partners" switch, so the option stays on when
  * the host role lands here (the server turns it off under a host without
  * the switch: socket/lobbyRotation.js settleHost).
+ * And gameNotes (2026-12-06, ui/components/GameNotes.js): this page shows
+ * a finished game's notes, so the server sends it gameNotes after a game
+ * kept in Game History (the results screen's Notes field).
  */
-const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners'];
+const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes'];
 
 export function clientHello(version, build, capable = true) {
   return {

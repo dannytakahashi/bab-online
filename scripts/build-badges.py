@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 The badge art (client/assets/badges/<id>.svg), one small hand-written SVG per
-badge on a shared gold medallion (96 x 96). The file name is the badge id of
+badge on a shared medallion (96 x 96; gold, or silver for SILVER_BADGES). The file name is the badge id of
 server/game/badges.js (server/game/__tests__/badges.test.js holds the two
 lists to each other). Colours follow client/tokens/tokens.json (gold, card
 red, green, card paper).
@@ -193,10 +193,17 @@ def table_for_one():
             + f'<circle cx="48" cy="68" r="6" fill="{RED}" stroke="{RED_D}" stroke-width="1.8"/>')
 EMBLEMS['table-for-one'] = table_for_one()
 
+# The silver medallion (owner 2026-12-06): the two badges a bot game can earn
+# (server/game/badges.js: Graduate, ANY_BUCKET_BADGES; Table for One, the
+# anyBucket lifetime count) are silver, every human-game badge stays gold
+SILVER = {'face': '#cfd4d9', 'rim': '#6c747b', 'ring': '#a2a9b0'}
+SILVER_BADGES = ('graduate', 'table-for-one')
+
 def svg(key, attrs=''):
+    face, rim, ring = (SILVER['face'], SILVER['rim'], SILVER['ring']) if key in SILVER_BADGES else (GOLD, RIM, RING)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" {attrs}>'
-            f'<circle cx="48" cy="48" r="46" fill="{RIM}"/><circle cx="48" cy="48" r="42" fill="{GOLD}"/>'
-            f'<circle cx="48" cy="48" r="38" fill="none" stroke="{RING}" stroke-width="1.5"/>{EMBLEMS[key]}</svg>')
+            f'<circle cx="48" cy="48" r="46" fill="{rim}"/><circle cx="48" cy="48" r="42" fill="{face}"/>'
+            f'<circle cx="48" cy="48" r="38" fill="none" stroke="{ring}" stroke-width="1.5"/>{EMBLEMS[key]}</svg>')
 os.makedirs(OUT, exist_ok=True)
 for k in EMBLEMS:
     with open(os.path.join(OUT, k + '.svg'), 'w') as f:

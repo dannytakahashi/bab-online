@@ -502,7 +502,19 @@ const defs = {
         scores: arr(int(), { minItems: 2, maxItems: 2 }),
         scorecard: arr(ref('scorecardHand'), { minItems: 1, maxItems: 13 }),
         hands: arr(ref('historyHand'), { minItems: 1, maxItems: 13 }),
-    }),
+        // additive (2026-12-06, game notes): the players' notes, oldest
+        // first; absent when the game has none
+        notes: arr(ref('gameNote'), { minItems: 1, maxItems: 40 }),
+    }, { optional: ['notes'] }),
+    // One note a player of a finished game wrote on its results screen
+    // (server/socket/gameNotes.js): the author's seat, the text (filtered
+    // like chat), when (ms)
+    gameNote: obj({ position: ref('position'), text: str({ minLength: 1, maxLength: 200 }), at: int({ minimum: 0 }) }),
+    // Another cap, its own const (2026-12-06, game notes): the client shows
+    // a finished game's notes, so it gets the private s2c gameNotes after a
+    // game kept in Game History; without it that event is never sent (the
+    // web; no iOS build)
+    clientCapGameNotes: konst('gameNotes'),
     // gameEnd.gyb (and lobbyReturn.lastGame.gyb): the result
     gybEnd: obj({
         scores: ref('gybBySeat'),

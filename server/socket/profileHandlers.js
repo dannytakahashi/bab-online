@@ -828,6 +828,15 @@ async function writeGameStats(game, prebuilt, onRecorded = null) {
                 record = await insertGameRecord(gameRecordsCollection, doc);
                 fresh = record === doc;
                 authLogger.info('Game result recorded', { gameId: game.gameId, withBots });
+                // Game notes (owner 2026-12-06): a game kept in Game History
+                // tells its players, now that the record is there to hold them
+                if (fresh) {
+                    try {
+                        require('./gameNotes').announce(doc);
+                    } catch (error) {
+                        authLogger.warn('Could not announce game notes', { gameId: game.gameId, error: error.message });
+                    }
+                }
                 if (onRecorded) {
                     try {
                         onRecorded();

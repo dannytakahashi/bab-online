@@ -1766,6 +1766,87 @@ button.ready-mark:focus-visible {
     font-weight: var(--weight-semibold);
 }
 
+/* Game notes (ui/components/GameNotes.js): the results screen's panel and,
+   read-only, under Game History's scorecard. Each player's notes in their
+   own hue (--name-hue, the chat names' rule: 70% / 72% on surface 0) */
+.game-notes {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    margin-top: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-0);
+    text-align: left;
+}
+
+.game-notes__title {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.game-notes__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-height: 9.5em;
+    overflow-y: auto;
+}
+
+.game-notes__note,
+.game-notes__empty,
+.game-notes__status {
+    margin: 0;
+    font-size: var(--type-sm);
+    overflow-wrap: anywhere;
+}
+
+.game-notes__empty { color: var(--text-dim); }
+.game-notes__status { color: var(--danger-text); }
+
+.game-notes__text,
+.game-notes__name {
+    color: hsl(var(--name-hue, 150) 70% 72%);
+}
+
+.game-notes__form {
+    display: flex;
+    gap: var(--space-2);
+}
+
+.game-notes__input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.game-notes__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    font-size: var(--type-xs);
+}
+
+.game-notes__key {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.game-notes__swatch {
+    width: 0.75em;
+    height: 0.75em;
+    border-radius: 50%;
+    background: hsl(var(--name-hue, 150) 70% 72%);
+}
+
+.result-notes { width: 100%; }
+
 /* the sheet is the scorecard (table.css .scorecard) */
 .history-score.is-team-a { color: var(--team-a); }
 .history-score.is-team-b { color: var(--team-b); }

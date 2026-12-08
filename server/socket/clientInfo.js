@@ -118,8 +118,11 @@ const { socketLogger } = require('../utils/logger');
  *                     connected member without it, the option turns off,
  *                     since that host could neither see nor change it
  *                     (socket/lobbyRotation.js settleHost)
+ *   gameNotes       - the client shows a finished game's notes (2026-12-06;
+ *                     the web): it gets the private s2c gameNotes after a
+ *                     game kept in Game History (socket/gameNotes.js)
  */
-const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners'];
+const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes'];
 
 /** clientHello (Joi-validated by syncHandler('clientHello')). */
 function handle(socket, io, data) {

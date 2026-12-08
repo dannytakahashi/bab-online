@@ -28,6 +28,8 @@
 import { el, createButton, openModal } from '../kit/index.js';
 import { byMark, renderScorecard } from '../components/Scorecard.js';
 import { listRow, sheetModel, handModel, validGame, validDetail, scoreText } from '../../state/gameHistory.js';
+import { validNotes } from '../../state/gameNotes.js';
+import { createGameNotes } from '../components/GameNotes.js';
 
 export const HISTORY_EMPTY_NOTE = 'No games here yet. Games you finish with four players are kept from now on.';
 const LOAD_ERROR = 'Could not load your games. Try again.';
@@ -162,6 +164,8 @@ function gameView() {
 
   wrap.appendChild(renderScorecard(sheetModel(game), { onOpenHand: (r) => showHand(r.index) }));
   wrap.appendChild(el('p', { className: 'history-legend', text: 'Select a hand to see every trick.' }));
+  // the players' notes from the results screen, when the game has any
+  if (validNotes(game.notes).length > 0) wrap.appendChild(createGameNotes({ names: game.names, notes: game.notes }).element);
   return wrap;
 }
 
