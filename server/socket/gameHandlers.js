@@ -1305,6 +1305,8 @@ async function finishGame(game, io, { playerStatsWithNames, gybEnd }) {
     const store = liveStore();
     // Badges: the stats chain tells each player what they earned on this io
     badgeAwards.setIo(io);
+    // Game notes: the record's write tells the players the game takes notes
+    require('./gameNotes').setIo(io);
     if (gyb) {
         // nothing to persist
     } else if (store.claimable(game)) {

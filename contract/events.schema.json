@@ -2024,6 +2024,14 @@
           },
           "minItems": 1,
           "maxItems": 13
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gameNote"
+          },
+          "minItems": 1,
+          "maxItems": 40
         }
       },
       "required": [
@@ -2036,6 +2044,32 @@
         "hands"
       ],
       "additionalProperties": false
+    },
+    "gameNote": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/position"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "position",
+        "text",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "clientCapGameNotes": {
+      "const": "gameNotes"
     },
     "gybEnd": {
       "type": "object",
@@ -5331,6 +5365,64 @@
         }
       ],
       "notes": "New (2026-11-28, the hand history viewer; iOS from the build after 1.2.9 (58): the Account sheet's Game History): one game of the asker's history, with every hand's tricks. Answered by gameDetailResponse to this socket only; a game the asker did not play in answers exactly as one that does not exist (Game not found)."
+    },
+    "addGameNote": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "gameId",
+          "text"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "addGameNote",
+      "rateLimit": "addGameNote",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {
+          "gameId": "a1b2",
+          "text": "Great comeback on the 9."
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "gameId": "a1b2"
+        },
+        {
+          "gameId": "a1b2",
+          "text": ""
+        },
+        {
+          "gameId": "",
+          "text": "x"
+        },
+        {
+          "gameId": "a1b2",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "gameId": 5,
+          "text": "x"
+        }
+      ],
+      "notes": "New (2026-12-06, game notes; server/socket/gameNotes.js; the web only): a player of a finished game adds a note to it from the results screen (the Victory / Defeat modal's Notes field). Only a game kept in Game History takes notes (a gameRecords entry with plays), only from one of its players, for 24 hours after it ended, at most 40 notes a game; the text is trimmed and profanity-filtered like chat. Answered by addGameNoteResponse to this socket; accepted, every player of the game who is online with the clientHello cap gameNotes (the sender too) then gets gameNotes with the whole list. Rate limit 10 / 30 s."
     },
     "getPlayerProfile": {
       "payload": {
@@ -11719,6 +11811,97 @@
       },
       "emittedFrom": [
         "server/socket/historyHandlers.js:getGameDetail"
+      ]
+    },
+    "gameNotes": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/gameNote"
+            },
+            "maxItems": 40
+          }
+        },
+        "required": [
+          "gameId",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "status": "active",
+      "to": "socket",
+      "seq": false,
+      "clientReads": {
+        "web": [
+          "client/src/handlers/profileHandlers.js:registerProfileHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/gameNotes.js:broadcast"
+      ],
+      "notes": "New (2026-12-06, game notes; private, unsequenced): a finished game's notes so far, oldest first, ONLY to a player of that game whose live socket has the clientHello cap gameNotes ($defs.clientCapGameNotes; the web, no iOS build). Sent once the game's record is written, so shortly after gameEnd, with an empty list (it says \"this game takes notes\": only a game kept in Game History does, and the web then shows the Notes field on its results screen), and again with the whole list after every accepted addGameNote. A note whose author the receiver blocked is left out of that socket's copy. Web: handlers/profileHandlers.js -> main.js onGameNotes -> the score modal's notes (ui/components/GameNotes.js), only for the game whose results are up."
+    },
+    "addGameNoteResponse": {
+      "payload": {
+        "anyOf": [
+          {
+            "variant": "success",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": true
+              },
+              "gameId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "success",
+              "gameId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "variant": "failure",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": false
+              },
+              "message": {
+                "type": "string"
+              },
+              "gameId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "success",
+              "message",
+              "gameId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "status": "active",
+      "to": "self",
+      "notes": "New (2026-12-06, game notes): the answer to addGameNote, to the asking socket only, `gameId` echoed on both variants. Success: the note is stored (the list itself comes in gameNotes). Failure messages: Game not found (no such game, not a player of it, or a game not kept in Game History), Notes are closed for this game (more than 24 hours after it ended), This game has all the notes it can hold (40), Write a note first (blank after trimming), User not found, Database error.",
+      "clientReads": {
+        "web": [
+          "client/src/handlers/profileHandlers.js:registerProfileHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/gameNotes.js:addGameNote"
       ]
     },
     "playerProfileResponse": {

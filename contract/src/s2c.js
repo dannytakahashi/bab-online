@@ -965,6 +965,23 @@ const s2c = {
         clientReads: reads(W.profile, I.profile),
         emittedFrom: ['server/socket/historyHandlers.js:getGameDetail'],
     },
+    gameNotes: {
+        payload: obj({ gameId: str(), notes: arr(ref('gameNote'), { maxItems: 40 }) }),
+        status: 'active', to: 'socket', seq: false,
+        clientReads: reads(W.profile, []),
+        emittedFrom: ['server/socket/gameNotes.js:broadcast'],
+        notes: 'New (2026-12-06, game notes; private, unsequenced): a finished game\'s notes so far, oldest first, ONLY to a player of that game whose live socket has the clientHello cap gameNotes ($defs.clientCapGameNotes; the web, no iOS build). Sent once the game\'s record is written, so shortly after gameEnd, with an empty list (it says "this game takes notes": only a game kept in Game History does, and the web then shows the Notes field on its results screen), and again with the whole list after every accepted addGameNote. A note whose author the receiver blocked is left out of that socket\'s copy. Web: handlers/profileHandlers.js -> main.js onGameNotes -> the score modal\'s notes (ui/components/GameNotes.js), only for the game whose results are up.',
+    },
+    addGameNoteResponse: {
+        payload: anyOf(
+            variant('success', obj({ success: konst(true), gameId: str() })),
+            fail({ gameId: str() }),
+        ),
+        status: 'active', to: 'self',
+        notes: 'New (2026-12-06, game notes): the answer to addGameNote, to the asking socket only, `gameId` echoed on both variants. Success: the note is stored (the list itself comes in gameNotes). Failure messages: Game not found (no such game, not a player of it, or a game not kept in Game History), Notes are closed for this game (more than 24 hours after it ended), This game has all the notes it can hold (40), Write a note first (blank after trimming), User not found, Database error.',
+        clientReads: reads(W.profile, []),
+        emittedFrom: ['server/socket/gameNotes.js:addGameNote'],
+    },
     playerProfileResponse: {
         payload: okFail({ profile: ref('profile'), avatarUrl: ref('avatarUrl'), scope: statsScope, badges: arr(ref('earnedBadge')) }, { optional: ['avatarUrl', 'scope', 'badges'] }),
         status: 'active', to: 'self',

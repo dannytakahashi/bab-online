@@ -157,6 +157,24 @@ describe('a game\'s scorecard', () => {
     expect(all.join('\n')).not.toMatch(/your team|my team|opponents?\b|team [12]\b|\bT[12]\b/i);
   });
 
+  it('shows the game\'s notes below the scorecard, read-only, with the legend; none when the game has none', () => {
+    openSheet();
+    expect(page().querySelector('.game-notes')).toBeNull();
+    closeGameHistoryPage();
+
+    showGameHistoryPage(makeSocket());
+    updateGameHistory({ success: true, games: [historyRow()], more: false });
+    page().querySelector('.history-game').click();
+    const game = historyGame();
+    updateGameDetail({ success: true, gameId: 'g-1', game: { ...game, notes: [{ position: 2, text: 'nice 4B', at: 1 }, { position: 4, text: 'gg', at: 2 }] } });
+    const notes = page().querySelector('.game-notes');
+    expect(notes).not.toBeNull();
+    expect(page().querySelector('.scorecard').compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(texts('.game-notes__text')).toEqual(['nice 4B', 'gg']);
+    expect(texts('.game-notes__name')).toEqual(game.names);
+    expect(notes.querySelector('input')).toBeNull();
+  });
+
   it('a hand\'s button says its sentence and opens it; the row does too; a deal thrown away opens nothing', () => {
     openSheet();
     const rows = () => [...page().querySelectorAll('.scorecard__row:not(.is-redeal)')];
