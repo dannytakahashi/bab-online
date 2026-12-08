@@ -59,6 +59,10 @@ final class ToastRoutingTests: XCTestCase {
         let full = n(["code": "rejected", "message": "The table is full \u{2014} you'll watch this game", "handler": "playerReady"])
         XCTAssertEqual(full.kind, .info, "information sent as a refusal: teal")
         XCTAssertEqual(full.message, "The table is full \u{2014} you'll watch this game")
+        // a spectator's Return into a full reopened lobby (server playAgain.SPECTATOR_FULL_MESSAGE)
+        let lobbyFull = n(["code": "rejected", "message": "The lobby is full, so you're in the main room.", "handler": "joinMainRoom"])
+        XCTAssertEqual(lobbyFull.kind, .info, "the main room instead of the lobby: information")
+        XCTAssertEqual(n(["code": "rejected", "message": "The lobby is full, so you're in the main room.", "handler": "joinLobby"]).kind, .error)
     }
 
     func testHandleServerErrorShowsTheMappedNotice() {

@@ -423,6 +423,65 @@ describe('a lobby extra who watched the game', () => {
   });
 });
 
+describe('a pure spectator who came in from the main room (Spectate; server 2026-12-07)', () => {
+  /** Watching g9 from the main room (no lobby before it). */
+  async function spectating() {
+    socket.fire('spectatorJoined', createdForSpectator('g9'));
+    await vi.waitFor(() => expect(page.session.role).toBe('spectator'));
+    expect(page.session.screen).toBe('table');
+    socket.clearEmits();
+  }
+
+  it('lobbyReturn after gameEnd keeps the results; Return to Lobby lands in the reopened lobby as a member (lobbyReturnSeen, joinLobby), and Ready works there', async () => {
+    await spectating();
+    socket.fire('gameEnd', gameEnd());
+    expect(modal().textContent).toMatch(/GAME OVER/);
+    const button = returnButton();
+    expect(button.textContent).toBe('Return to Lobby');
+    socket.fire('lobbyReturn', lobbyReturn({ gameId: 'g9', position: null, names: ['ann', 'bob', 'cat', 'dan', 'me'] }));
+    expect(page.session.screen).toBe('gameEnd');
+    expect(modal()).not.toBeNull();
+    expect(socket.emittedNames()).toEqual([]);
+    button.click();
+    expect(page.session.screen).toBe('lobby');
+    expect(page.session.role).not.toBe('spectator');
+    expect(socket.emitted('lobbyReturnSeen')).toEqual([{}]);
+    expect(socket.emitted('joinLobby')).toEqual([{ lobbyId: 'R1' }]);
+    expect(socket.emitted('joinMainRoom')).toEqual([]);
+    expect(rowOf('me')).toBeDefined();
+    expect(toasts().join(' ')).toMatch(/Back in “Family”\./);
+    socket.fire('lobbyCreated', { ...lobby({ names: ['ann', 'bob', 'cat', 'dan', 'me'] }), name: 'Family', messages: [] });
+    expect(page.session.screen).toBe('lobby');
+    document.getElementById('lobbyReadyBtn').click();
+    expect(socket.emitted('playerReady')).toHaveLength(1);
+  });
+
+  it('no lobbyReturn (the lobby was full): Return goes to the main room, and the server\'s toast is information', async () => {
+    await spectating();
+    socket.fire('gameEnd', gameEnd());
+    returnButton().click();
+    expect(page.session.screen).toBe('mainRoom');
+    expect(socket.emitted('joinMainRoom')).toHaveLength(1);
+    expect(socket.emitted('joinLobby')).toEqual([]);
+    socket.fire('mainRoomJoined', mainRoomPayload());
+    socket.fire('serverError', { code: 'rejected', message: "The lobby is full, so you're in the main room.", handler: 'joinMainRoom' });
+    await vi.waitFor(() => expect(toasts().join(' ')).toMatch(/The lobby is full, so you're in the main room\./));
+    const toast = [...document.querySelectorAll('.kit-toast')].find((t) => /lobby is full/.test(t.textContent));
+    expect(toast.className).toMatch(/info/);
+    expect(page.session.screen).toBe('mainRoom');
+  });
+
+  it('a place opened before the tap: the server answers that joinMainRoom with lobbyCreated, and the lobby shows', async () => {
+    await spectating();
+    socket.fire('gameEnd', gameEnd());
+    returnButton().click();
+    expect(socket.emitted('joinMainRoom')).toHaveLength(1);
+    socket.fire('lobbyCreated', { ...lobby({ names: ['ann', 'bob', 'cat', 'dan', 'me'] }), name: 'Family', messages: [] });
+    expect(page.session.screen).toBe('lobby');
+    expect(rowOf('me')).toBeDefined();
+  });
+});
+
 describe('the reopened lobby starts its next game while this player is still on the score modal', () => {
   it('the server leaves it out (leftLobby, its calls end; playAgain.leftOnResults): the modal stays as it is, Return goes to the main room', async () => {
     await seated();
