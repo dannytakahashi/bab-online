@@ -316,6 +316,26 @@ final class MacVoiceDeviceTests: XCTestCase {
     }
 
 
+    /// The owner's MacBook, out loud (2026-12-07): voice processing's microphone at 48 kHz with
+    /// 9 channels, the speakers 2 channels, AVAudioEngine's main mixer at 44.1 kHz, and the unit
+    /// refused to initialize (-10875: its client input and output formats differ). The mixer's
+    /// link to the output is pinned to the microphone's rate under voice processing only.
+    func testVoiceProcessingLinksTheMixerAtTheMicrophonesRate() throws {
+        let mic = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 9))
+        let speakers = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
+        let link = try XCTUnwrap(EngineVoiceIO.outputLink(.voiceProcessing, input: mic, output: speakers))
+        XCTAssertEqual(link.sampleRate, 48_000)
+        XCTAssertEqual(link.channelCount, 2, "the output's channels")
+        let vm = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        XCTAssertEqual(EngineVoiceIO.outputLink(.voiceProcessing, input: vm, output: speakers)?.sampleRate, 44_100)
+        for mode in [Mode.plainInput, .outputOnly, .none] {
+            XCTAssertNil(EngineVoiceIO.outputLink(mode, input: mic, output: speakers), "\(mode): AVAudioEngine's own link")
+        }
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../BABOnline/Voice/VoiceProcessingDevice+macOS.swift").standardized, encoding: .utf8)
+        XCTAssertTrue(source.contains("engine.connect(engine.mainMixerNode, to: engine.outputNode, format: link)"), "the engine uses it")
+    }
+
     func testTheRealEngineRuns() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["BAB_MAC_VOICEIO"] == "1", "opt-in: TEST_RUNNER_BAB_MAC_VOICEIO=1")
         let counts = Box((renders: 0, delivers: 0))

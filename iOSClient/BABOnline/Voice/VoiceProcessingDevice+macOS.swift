@@ -403,6 +403,10 @@ final class EngineVoiceIO: MacVoiceIO {
         }
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: format)
+        if let link = Self.outputLink(mode, input: engine.inputNode.outputFormat(forBus: 0),
+                                      output: engine.outputNode.outputFormat(forBus: 0)) {
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: link)
+        }
         if muted { engine.mainMixerNode.outputVolume = 0 }
         var rate: Double?
         if mode.records {
@@ -435,6 +439,18 @@ final class EngineVoiceIO: MacVoiceIO {
         }
         self.engine = engine
         return rate
+    }
+
+    /// The main mixer's link to the output under voice processing: at the microphone's rate.
+    /// The unit refuses to initialize when its client input and output formats differ in rate
+    /// (-10875, "client-side input and output formats do not match"): on a MacBook Pro the main
+    /// mixer ran at 44.1 kHz while the processed microphone was 48 kHz, so every call fell back
+    /// to the plain input (seen out loud on the owner's MacBook, 2026-12-07; the tart VM's sound
+    /// device had them equal). nil: leave AVAudioEngine's own link (no voice processing, or no
+    /// usable format).
+    static func outputLink(_ mode: MacVoiceIOPlan.Mode, input: AVAudioFormat, output: AVAudioFormat) -> AVAudioFormat? {
+        guard mode == .voiceProcessing, input.sampleRate > 0 else { return nil }
+        return AVAudioFormat(standardFormatWithSampleRate: input.sampleRate, channels: max(1, output.channelCount))
     }
 
     func stop() {
