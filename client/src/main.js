@@ -274,7 +274,7 @@ window.createGameFeedFromLegacy = function(isReconnection = false) {
 // started!' (flushEarlyLogLines), never dropped (ui/earlyLog.js). A replay
 // of the server's log (a rejoin) brings them itself, so they are forgotten
 // there. A line keeps its kind ('help': the /help notice's gold,
-// 'tutorial': the cap's green), so the auto-start notice is drawn like a
+// 'tutorial': the /help gold), so the auto-start notice is drawn like a
 // later tutorial line
 const earlyLog = createEarlyLog();
 function flushEarlyLogLines() {
@@ -325,7 +325,7 @@ window.addHelpToGameFeed = function(message) {
 
 // The tutorial's room lines ("ann turned on the tutorial."): the server's
 // gameLogEntry with `tutorial` (assistHandlers; onGameLogEntry), drawn like
-// the /help notice in the cap's green. A replay draws it again from the
+// the /help notice in the /help gold. A replay draws it again from the
 // entry's tutorial (renderTable)
 window.addTutorialToGameFeed = function(message) {
   if (!message) return;
@@ -1531,7 +1531,7 @@ function initializeApp() {
     if (log && feed?.replaceMessages) {
       // a hand's fault line (server-stored, optional `fault`) is drawn red,
       // the /help room notice (optional `help`) gold and the tutorial's
-      // lines (optional `tutorial`) in the cap's green; a replayed tag only
+      // lines (optional `tutorial`) in the /help gold; a replayed tag only
       // styles its line (the snapshot's seats[] carry the badges). A chat
       // line with no seat is a spectator's (chatHandlers: a pure spectator or
       // a watching owner, isSpectator live): the spectator row, as live
@@ -2573,7 +2573,7 @@ function initializeApp() {
       }
       if (data.type === 'system') {
         // the /help room notice: gold, so the table notices it; the
-        // tutorial's lines in the cap's green (parity)
+        // tutorial's lines in the /help gold (parity)
         if (data.help) window.addHelpToGameFeed?.(data.message);
         else if (data.tutorial) window.addTutorialToGameFeed?.(data.message);
         else window.addToGameFeedFromLegacy?.(data.message, null);

@@ -534,7 +534,7 @@ describe('/help in the autocomplete (plan H3)', () => {
     expect(gameLog.container.querySelectorAll('.log-row.is-fault')).toHaveLength(1);
   });
 
-  it('a tutorial line (the server\'s gameLogEntry with tutorial): a system row marked is-tutorial (table.css: the cap\'s green); a replay marks only the entries that carry tutorial', () => {
+  it('a tutorial line (the server\'s gameLogEntry with tutorial): a system row marked is-tutorial (table.css: the /help gold); a replay marks only the entries that carry tutorial', () => {
     gameLog = createGameLog();
     gameLog.addTutorialMessage('ann turned on the tutorial.');
     const row = gameLog.container.querySelector('.log-row.is-tutorial');

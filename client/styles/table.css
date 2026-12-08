@@ -1011,16 +1011,16 @@ body > .voice-btn {
 }
 .log-row.is-help .log-row__text.is-system { color: var(--gold); font-weight: var(--weight-semibold); }
 /* the tutorial's room lines ("ann turned on the tutorial."; the server's `tutorial`
-   tag): the /help notice's chrome in the avatar cap's green (the Tutorial button's on
-   colour), for parity (owner 2026-11-23) */
+   tag): the /help notice's chrome and gold (owner 2026-12-07: both are a bot's help and can
+   make the game bot-assisted; green is the spectator rows'). Was the cap's green (2026-11-23) */
 .log-row.is-tutorial {
     padding: 2px var(--space-2);
-    border-left: 3px solid var(--primary-base);
+    border-left: 3px solid var(--gold);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    background: rgb(var(--primary-base-rgb) / 0.12);
+    background: rgb(var(--gold-rgb) / 0.14);
     font-style: normal;
 }
-.log-row.is-tutorial .log-row__text.is-system { color: var(--primary-base); font-weight: var(--weight-semibold); }
+.log-row.is-tutorial .log-row__text.is-system { color: var(--gold); font-weight: var(--weight-semibold); }
 .log-row__name { font-weight: var(--weight-bold); }
 /* a spectator's chat line (the wire's isSpectator; GameLog appendSpectatorChat): the
    fault / help / tutorial chrome in the spectator green (--success, the spectator

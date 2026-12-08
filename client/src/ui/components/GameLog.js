@@ -548,7 +548,7 @@ export function createGameLog({ onChatSubmit } = {}) {
    * playing with the tutorial.", "ann turned off the tutorial.", "This game
    * now counts as bot-assisted for ann."): the server's gameLogEntry that
    * carries `tutorial` (main.js onGameLogEntry), drawn like the /help
-   * notice in the avatar cap's green (owner 2026-11-23: "a tutorial note in
+   * notice in the /help gold (owner 2026-11-23: "a tutorial note in
    * the log for parity"); a replay (replaceMessages, an entry's
    * `tutorial`) draws it again, in place.
    */
