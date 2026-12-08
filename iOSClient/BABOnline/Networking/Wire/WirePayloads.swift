@@ -231,7 +231,7 @@ enum WirePayload {
         /// `tutorial` (additive 2026-11-23, the room variant; stored too, as the snapshot log's
         /// `tutorial`): the tutorial's room lines ("<name> turned on the tutorial." and its
         /// variants, "This game now counts as bot-assisted for <name>.": `on` true; "<name> turned
-        /// off the tutorial.": false), drawn in the cap's colour (ChatMessage.isTutorial); this live
+        /// off the tutorial.": false), drawn in the /help gold (ChatMessage.isTutorial); this live
         /// tag also moves the seat's graduation cap (SeatBadges.swift), a replayed one never.
         struct Tutorial: Decodable, Equatable { var position: Int?; var on: Bool? }
         var tutorial: Tutorial?

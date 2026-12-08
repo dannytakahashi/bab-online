@@ -39,7 +39,7 @@ final class FaultRowsUITests: XCTestCase {
                        "3: Fault: ivy (bid 3, took 1) | Fault: hal (bid 2, took 0) | Fault: hal (bid 4, took 2)")
         // the stored /help notice: a gold row, once, and never a fault row
         XCTAssertEqual(app.staticTexts.matching(identifier: "logHelpRow").allElementsBoundByIndex.map(\.label), ["ivy used /help."])
-        // the stored tutorial line: a row in the cap's colour, once, and no cap on hal's avatar (seats[] say)
+        // the stored tutorial line: a gold row, once, and no cap on hal's avatar (seats[] say)
         XCTAssertEqual(app.staticTexts.matching(identifier: "logTutorialRow").allElementsBoundByIndex.map(\.label),
                        ["hal is playing with the tutorial."])
         let badges = Fixture.probe(app, "table.badges")

@@ -152,7 +152,7 @@ final class FaultRowsTests: XCTestCase {
         XCTAssertFalse(GameLogEntryView.isHighlighted(ChatMessage(username: "System", message: "x", type: .system)))
     }
 
-    // MARK: - The tutorial's room lines (the cap's colour, 2026-11-23)
+    // MARK: - The tutorial's room lines (tagged 2026-11-23; the /help gold since 2026-12-07)
 
     func testTheTutorialLinesAreGoldRowsLiveAndInAReplay() throws {
         var s = T.dealtState()
