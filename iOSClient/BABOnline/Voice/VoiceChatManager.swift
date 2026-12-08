@@ -162,8 +162,8 @@ final class VoiceChatManager: ObservableObject {
 
     private let factory: RTCPeerConnectionFactory
 
-    /// nil (the app): WebRTC's own audio device module (the VoiceProcessingIO audio unit on
-    /// RTCAudioSession). The unit tests pass a silent `RTCAudioDevice`: under XCTest the real
+    /// nil (the app): WebRTC's own audio device module on iOS (the VoiceProcessingIO audio unit on
+    /// RTCAudioSession), `MacVoiceDevice` on macOS. The unit tests pass a silent `RTCAudioDevice`: under XCTest the real
     /// unit initialising against the simulator's audio HAL on a busy Mac aborted the whole
     /// run ("Initialize: RPC timeout. Apparently deadlocked."; docs/claude/voice.md, Tests).
     private static func makeFactory(audioDevice: RTCAudioDevice?) -> RTCPeerConnectionFactory {
@@ -177,6 +177,15 @@ final class VoiceChatManager: ObservableObject {
             // ...and before it makes its VoiceProcessingIO unit: that unit ducks the table
             // sounds as little as iOS allows (iOS 1.2.6, VoiceDucking; VoiceAudio.installDucking)
             VoiceAudio.installDucking()
+            #if os(macOS)
+            // the Mac: Apple's voice processing through the app's own audio device (owner
+            // 2026-12-07, echo from built-in speakers; MacVoiceIOPlan), unless the defaults
+            // keep WebRTC's macOS module ("macVoiceModule" = "webrtc")
+            if MacVoiceIOPlan.usesDevice() {
+                return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory,
+                                                audioDevice: MacVoiceDevice.shared)
+            }
+            #endif
             return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory)
         }
         return RTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory, audioDevice: audioDevice)
@@ -1110,6 +1119,10 @@ final class VoiceChatManager: ObservableObject {
             self.micPermissionDenied = false
             self.micGranted = true
             print("[Voice] Mic allowed")
+            #if os(macOS)
+            // the app's Mac device opens the microphone only once it is allowed
+            if self.startsUnderXCTest == false { MacVoiceDevice.shared.microphoneAllowed() }
+            #endif
             if self.unmuteAfterPrompt {
                 self.unmuteAfterPrompt = false
                 self.isSelfMuted = false
