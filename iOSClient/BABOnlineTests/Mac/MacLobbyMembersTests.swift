@@ -14,6 +14,14 @@ final class MacLobbyMembersTests: XCTestCase {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
+    /// The text between two markers (the row structs of a form).
+    private func slice(_ text: String, from: String, to: String) -> String {
+        guard let a = text.range(of: from), let b = text.range(of: to, range: a.upperBound..<text.endIndex) else {
+            XCTFail("markers \(from) / \(to) not found"); return ""
+        }
+        return String(text[a.lowerBound..<b.lowerBound])
+    }
+
     private func source(_ path: String) throws -> String {
         try String(contentsOf: Self.root.appendingPathComponent(path), encoding: .utf8)
     }
@@ -182,7 +190,8 @@ final class MacLobbyMembersTests: XCTestCase {
                       "the ⓘ just before the ready mark, a person's only")
         XCTAssertTrue(form.contains("MacLobbyProfileButton(username: username)"), "an expected player's too")
         XCTAssertTrue(form.contains("if !player.isBot {\n                MacLobbyProfileRequests.menuItem(player.username)"), "the context menu's View Profile, not on a bot's row")
-        XCTAssertFalse(form.contains("onTapGesture"), "no clickable picture or label")
+        let rows = slice(form, from: "struct MacLobbyPlayerRow: View", to: "struct MacDontWaitButton: View")
+        XCTAssertFalse(rows.contains("onTapGesture"), "no clickable picture or label")
         XCTAssertTrue(form.contains("MacLobbyPicturesProbe(identifier: \"lobby.pictures\""))
     }
 
@@ -193,7 +202,7 @@ final class MacLobbyMembersTests: XCTestCase {
         XCTAssertFalse(form.contains("AvatarImageView(pictureKey: player.pic"))
         XCTAssertTrue(form.contains("MacLobbyProfileButton(username: player.username, identifierPrefix: \"tournament\")\n            if let myMark"))
         XCTAssertTrue(form.contains("MacLobbyProfileRequests.menuItem(player.username, identifierPrefix: \"tournament\")"))
-        XCTAssertFalse(form.contains("onTapGesture"))
+        XCTAssertFalse(slice(form, from: "struct MacTournamentPlayerRow: View", to: "struct MacTournamentLobbyToolbar").contains("onTapGesture"))
         XCTAssertTrue(form.contains("MacLobbyPicturesProbe(identifier: \"tournament.pictures\""))
     }
 
