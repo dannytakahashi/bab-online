@@ -148,6 +148,11 @@ const schemas = {
     getGameDetail: Joi.object({
         gameId: Joi.string().min(1).max(100).required()
     }).required(),
+    // Game notes (2026-12-06, gameNotes.js): a note on a finished game
+    addGameNote: Joi.object({
+        gameId: Joi.string().min(1).max(100).required(),
+        text: Joi.string().min(1).max(200).required()
+    }).required(),
     getPlayerProfile: Joi.object({
         username: Joi.string().min(1).max(100).required(),
         // Stats scope (server/utils/statsScope.js). Lenient on purpose: any

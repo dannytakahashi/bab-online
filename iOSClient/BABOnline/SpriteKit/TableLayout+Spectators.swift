@@ -159,6 +159,17 @@ extension TableLayout {
     /// badge and the bottom pill, inside the safe rect below the top bar. The Mac tries the
     /// eye's own spots first (`badgeHugSpots`), clear of the card backs too.
     func spectatorBubbleCenter(badge: CGRect, bubbleSize size: CGSize, spectating: Bool, voice watcherVoice: CGRect? = nil) -> CGPoint {
+        spectatorBubblePlacement(badge: badge, bubbleSize: size, spectating: spectating, voice: watcherVoice).center
+    }
+
+    /// Where `spectatorBubbleCenter` puts a `size` bubble, and how good that spot is: `rank` is
+    /// the tier that found it (0 the best: right by the eye and clear of everything; higher ranks
+    /// cover more, the last ones whatever is left), `clear` whether that tier keeps it off the
+    /// keeps (the trick cards, the seats, ...; the Mac's may cover a seat's bid bubble). The
+    /// spectator's bubble is a seat's width only where that spot is clear
+    /// (SKChatBubbleManager.spectatorBubble; owner 2026-12-07: the narrow bubble wrapped and cut a
+    /// line a seat's showed whole).
+    func spectatorBubblePlacement(badge: CGRect, bubbleSize size: CGSize, spectating: Bool, voice watcherVoice: CGRect? = nil) -> (center: CGPoint, rank: Int, clear: Bool) {
         let G = Self.gap, M = Self.margin
         // a watcher's own voice button by the badge (watcherVoiceSpot) is never covered
         let voice: [CGRect] = spectating ? [] : watcherVoice.map { [$0] } ?? []
@@ -179,10 +190,9 @@ extension TableLayout {
             spots.append(at(badge.maxX - size.width, y))
             y += 4
         }
-        // a phone has little room by the badge: like a seat's chat bubble, a 5 s spectator line may
-        // then cover a trick slot, a bid bubble or the history, never a seat, the hand, HSI / voice,
-        // the corner buttons or (seated) the bid band
-        var macSpot: CGRect?
+        // the tiers in order, each a spot or nil, and whether its spot is clear (of the keeps; the
+        // Mac's also of the card backs, a seat's bid bubble aside): the first spot found wins
+        var tiers: [(spot: () -> CGRect?, clear: Bool)] = []
         if spectatorBubbleHugsBadge {
             // the Mac (owner 2026-12-06: the bubble showed over the right seat): its seated eye sits
             // right of my seat's row, inside the bid band and under the right seat's bid bubble, so
@@ -198,16 +208,35 @@ extension TableLayout {
             // then over a seat's bid bubble (up while bidding and the first trick), never a trick card
             let bids = [Positions.RelativePosition.top, .left, .right, .bottom].map { bubbleRect($0) }
             let overBids = soft.filter { !bids.contains($0) }
-            macSpot = hug.above.first { isClear($0, keeps: soft) } ?? hug.above.first { isClear($0, keeps: overBids) }
-                ?? hug.beside.first { isClear($0, keeps: soft) } ?? hug.beside.first { isClear($0, keeps: overBids) }
-                ?? hug.above.first { isClear($0, keeps: hardMac) } ?? hug.beside.first { isClear($0, keeps: hardMac) }
-                ?? spots.first { isClear($0, keeps: keeps + fanRects) } ?? spots.first { isClear($0, keeps: hard + fanRects) }
+            tiers += [
+                ({ hug.above.first { self.isClear($0, keeps: soft) } }, true), ({ hug.above.first { self.isClear($0, keeps: overBids) } }, true),
+                ({ hug.beside.first { self.isClear($0, keeps: soft) } }, true), ({ hug.beside.first { self.isClear($0, keeps: overBids) } }, true),
+                ({ hug.above.first { self.isClear($0, keeps: hardMac) } }, false), ({ hug.beside.first { self.isClear($0, keeps: hardMac) } }, false),
+                ({ spots.first { self.isClear($0, keeps: keeps + fanRects) } }, true), ({ spots.first { self.isClear($0, keeps: hard + fanRects) } }, false),
+            ]
         }
-        let chosen = macSpot ?? spots.first { isClear($0, keeps: keeps) }
-            ?? spots.first { isClear($0, keeps: hard) }
-            ?? nearestClearBubble(to: spots[0], size: size, keeps: hard)
-            ?? clampAboveBottomBar(spots[0])
-        return CGPoint(x: chosen.midX, y: chosen.midY)
+        // a phone has little room by the badge: like a seat's chat bubble, a 5 s spectator line may
+        // then cover a trick slot, a bid bubble or the history, never a seat, the hand, HSI / voice,
+        // the corner buttons or (seated) the bid band
+        tiers += [
+            ({ spots.first { self.isClear($0, keeps: keeps) } }, true),
+            ({ spots.first { self.isClear($0, keeps: hard) } }, false),
+            ({ self.nearestClearBubble(to: spots[0], size: size, keeps: hard) }, false),
+        ]
+        // On the Mac, whose bubble never covers the card backs (its own tiers keep it off them),
+        // `clear` (a seat-wide bubble may go there) also needs the spot off them: the shared phone
+        // tiers below the Mac's do not keep it off (review 2026-12-07), and there the narrow bubble
+        // is used. iOS keeps the phone rule (a 5 s line may cover backs, as the narrow one does).
+        // The spots themselves are unchanged.
+        let cardBacks = spectatorBubbleHugsBadge ? Array((self.fans(spectating: spectating) ?? [:]).values) : []
+        for (rank, tier) in tiers.enumerated() {
+            if let r = tier.spot() {
+                let clear = tier.clear && !cardBacks.contains { TableLayout.overlaps(r, $0) }
+                return (CGPoint(x: r.midX, y: r.midY), rank, clear)
+            }
+        }
+        let last = clampAboveBottomBar(spots[0])
+        return (CGPoint(x: last.midX, y: last.midY), tiers.count, false)
     }
 
     /// The Mac's table places the spectator bubble by the eye's own spots first

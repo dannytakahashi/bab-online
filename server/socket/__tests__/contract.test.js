@@ -46,6 +46,7 @@ const tournamentHandlers = require('../tournamentHandlers');
 const authHandlers = require('../authHandlers');
 const profileHandlers = require('../profileHandlers');
 const historyHandlers = require('../historyHandlers');
+const gameNotes = require('../gameNotes');
 const badgeAwards = require('../badgeAwards');
 const safetyHandlers = require('../safetyHandlers');
 const voiceHandlers = require('../voiceHandlers');
@@ -975,6 +976,23 @@ describe('(e) non-game handlers', () => {
         await historyHandlers.getGameHistory(c, w.io, { before: 5 });
         historyFind.mockRestore();
         expect(events(w.log, 'gameHistoryResponse').pop().data).toEqual({ success: false, message: 'Database error', before: 5 });
+        // Game notes (2026-12-06; cap `gameNotes`): a player of a game kept
+        // in Game History adds a note (answered, and the list to its live
+        // socket with the cap), then finds it in the game's detail; a game
+        // that ended more than a day ago takes none
+        const notesHello = c.data.client;
+        c.data.client = { client: 'web', version: '1', build: null, caps: ['gameNotes'] };
+        const noted = mockDb.current.gameRecords.docs.find((d) => d.gameId === 'g-plays');
+        await gameNotes.addGameNote(c, w.io, { gameId: 'g-plays', text: 'too late' });
+        noted.completedAt = new Date();
+        gameNotes.setIo(w.io);
+        gameNotes.announce(noted);
+        await gameNotes.addGameNote(c, w.io, { gameId: 'g-plays', text: 'what a game' });
+        expect(events(w.log, 'addGameNoteResponse').map((l) => l.data.success)).toEqual([false, true]);
+        expect(events(w.log, 'gameNotes').map((l) => [l.to, l.data.notes.map((n) => n.text)])).toEqual([['self:e-c', []], ['self:e-c', ['what a game']]]);
+        await historyHandlers.getGameDetail(c, w.io, { gameId: 'g-plays' });
+        expect(events(w.log, 'gameDetailResponse').pop().data.game.notes.map((n) => [n.position, n.text])).toEqual([[1, 'what a game']]);
+        c.data.client = notesHello;
         const at = mockDb.current.gameRecords.docs.findIndex((d) => d.gameId === 'g-plays');
         mockDb.current.gameRecords.docs.splice(at, 1);
         await profileHandlers.getPlayerProfile(c, w.io, { username: 'e_alice' });

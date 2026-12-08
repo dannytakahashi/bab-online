@@ -102,6 +102,8 @@ export function registerAllHandlers(socketManager, callbacks = {}) {
     onPlayerCards,
     onGameHistory,
     onGameDetail,
+    onGameNotes,
+    onGameNoteResult,
     onPlayerProfileReceived,
     onBadgesAwarded,
     // Leaderboard callbacks
@@ -214,6 +216,8 @@ export function registerAllHandlers(socketManager, callbacks = {}) {
     onPlayerCards,
     onGameHistory,
     onGameDetail,
+    onGameNotes,
+    onGameNoteResult,
     onPlayerProfileReceived,
     onBadgesAwarded,
   });

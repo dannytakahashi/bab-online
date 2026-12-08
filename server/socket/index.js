@@ -12,6 +12,7 @@ const chatHandlers = require('./chatHandlers');
 const reconnectHandlers = require('./reconnectHandlers');
 const profileHandlers = require('./profileHandlers');
 const historyHandlers = require('./historyHandlers');
+const gameNotes = require('./gameNotes');
 const tournamentHandlers = require('./tournamentHandlers');
 const voiceHandlers = require('./voiceHandlers');
 const sfuHandlers = require('./sfuHandlers');
@@ -190,6 +191,10 @@ function setupSocketHandlers(io) {
         );
         socket.on('getGameDetail', (data) =>
             asyncHandler('getGameDetail', historyHandlers.getGameDetail)(socket, io, data)
+        );
+        // Game notes (2026-12-06): a player of a finished game adds a note
+        socket.on('addGameNote', (data) =>
+            asyncHandler('addGameNote', gameNotes.addGameNote)(socket, io, data)
         );
         socket.on('getPlayerProfile', (data) =>
             asyncHandler('getPlayerProfile', profileHandlers.getPlayerProfile)(socket, io, data)

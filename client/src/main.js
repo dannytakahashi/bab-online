@@ -212,11 +212,12 @@ function withScene(fn, kind = 'table') {
 }
 
 // UI Components - Game Log
-import { showGameLog } from './ui/components/GameLog.js';
+import { showGameLog, snapshotLogPosition } from './ui/components/GameLog.js';
 import { resetAssistUses, forgetAssistUses, noteAssistUses, assistHintRoute, assistLogLine } from './state/assistHint.js';
 import { resetTutorial, forgetTutorial, noteTutorialState, resetTutorialRows, tutorialFeedRow } from './state/tutorial.js';
 import { clearChatBubbles, showSpectatorChatBubble } from './ui/components/ChatBubble.js';
-import { getTeamNames, scoreHeaderNames, formatHandCompleteMessages, formatGameEndMessages, showFinalScoreOverlay, removeFinalScoreOverlay, setScoreModalCut } from './ui/components/ScoreModal.js';
+import { getTeamNames, scoreHeaderNames, formatHandCompleteMessages, formatGameEndMessages, showFinalScoreOverlay, removeFinalScoreOverlay, setScoreModalCut, setScoreModalNotes } from './ui/components/ScoreModal.js';
+import { createGameNotes } from './ui/components/GameNotes.js';
 import { hasScorecard, openScorecardModal, closeScorecardModal, refreshScorecardModal, renderScorecard, scorecardModelFor } from './ui/components/Scorecard.js';
 
 // Bridge for GameScene (phaser/scenes/GameScene.js), its only reader: it
@@ -274,7 +275,7 @@ window.createGameFeedFromLegacy = function(isReconnection = false) {
 // started!' (flushEarlyLogLines), never dropped (ui/earlyLog.js). A replay
 // of the server's log (a rejoin) brings them itself, so they are forgotten
 // there. A line keeps its kind ('help': the /help notice's gold,
-// 'tutorial': the cap's green), so the auto-start notice is drawn like a
+// 'tutorial': the /help gold), so the auto-start notice is drawn like a
 // later tutorial line
 const earlyLog = createEarlyLog();
 function flushEarlyLogLines() {
@@ -325,7 +326,7 @@ window.addHelpToGameFeed = function(message) {
 
 // The tutorial's room lines ("ann turned on the tutorial."): the server's
 // gameLogEntry with `tutorial` (assistHandlers; onGameLogEntry), drawn like
-// the /help notice in the cap's green. A replay draws it again from the
+// the /help notice in the /help gold. A replay draws it again from the
 // entry's tutorial (renderTable)
 window.addTutorialToGameFeed = function(message) {
   if (!message) return;
@@ -1184,6 +1185,46 @@ function initializeApp() {
   // the player wants, with a strip saying the cut is on and its button
   // reading "Join cut for a buck" (the same returnToTournament)
   let scoreCutTimer = null;
+  // Game notes (owner 2026-12-06): the results screen's Notes panel. The
+  // server sends `gameNotes` to a player of a game kept in Game History
+  // once its record is written (an empty list first), then after every
+  // note; only the game whose results are up is drawn. `gameNotes` is
+  // unsequenced, so it may come before a seq-held gameEnd: kept until then
+  let resultNotes = null; // {gameId, names, panel} of the score modal that is up
+  let earlyNotes = null;
+  function showResultNotes(data) {
+    if (!resultNotes || data?.gameId !== resultNotes.gameId) {
+      earlyNotes = data?.gameId ? data : null;
+      return;
+    }
+    if (!resultNotes.panel) {
+      const gameId = resultNotes.gameId;
+      resultNotes.panel = createGameNotes({
+        names: resultNotes.names,
+        onAdd: (text) => (socket.connected ? (socket.emit('addGameNote', { gameId, text }), true) : false),
+      });
+    }
+    // no modal any more (Return was pressed): nothing to draw on
+    if (!setScoreModalNotes(resultNotes.panel.element)) {
+      resultNotes = null;
+      return;
+    }
+    resultNotes.panel.setNotes(data.notes);
+  }
+  /** The results of `gameId` just went up: its notes may now be drawn. */
+  function openResultNotes(gameId, playerStats) {
+    resultNotes = gameId ? { gameId, names: [1, 2, 3, 4].map((pos) => playerStats?.[pos]?.username ?? ''), panel: null } : null;
+    const early = earlyNotes;
+    earlyNotes = null;
+    if (resultNotes && early?.gameId === gameId) showResultNotes(early);
+  }
+  function resultNoteAnswered(data) {
+    const panel = resultNotes && data?.gameId === resultNotes.gameId ? resultNotes.panel : null;
+    if (!panel) return;
+    if (data.success) panel.sent();
+    else panel.failed(data.message === 'Game not found' ? 'Notes are not available for this game.' : data.message);
+  }
+
   function syncScoreCutStrip() {
     const tid = gameState.tournamentId;
     const st = session.screen === SCREEN.GAME_END && tid && getCutTournamentId() === tid ? getCutState() : null;
@@ -1414,6 +1455,8 @@ function initializeApp() {
     // the Game history page says a refused request itself (and the usual
     // toast still shows below)
     if (failure.handler === 'getGameHistory' || failure.handler === 'getGameDetail') gameHistoryRequestFailed(failure.handler);
+    // a refused note keeps its text in the results' Notes field
+    if (failure.handler === 'addGameNote') resultNotes?.panel?.failed();
     // ... and the Leaderboard page stops waiting for a refused one
     if (failure.handler === 'getLeaderboard') leaderboardRequestFailed();
     if (failure.handler === 'getRecords') recordsRequestFailed();
@@ -1531,9 +1574,11 @@ function initializeApp() {
     if (log && feed?.replaceMessages) {
       // a hand's fault line (server-stored, optional `fault`) is drawn red,
       // the /help room notice (optional `help`) gold and the tutorial's
-      // lines (optional `tutorial`) in the cap's green; a replayed tag only
-      // styles its line (the snapshot's seats[] carry the badges)
-      feed.replaceMessages(log.map((e) => ({ message: e.message, position: e.position ?? null, at: e.at ?? null, fault: !!e.fault, help: !!e.help, tutorial: !!e.tutorial })));
+      // lines (optional `tutorial`) in the /help gold; a replayed tag only
+      // styles its line (the snapshot's seats[] carry the badges). A chat
+      // line with no seat is a spectator's (chatHandlers: a pure spectator or
+      // a watching owner, isSpectator live): the spectator row, as live
+      feed.replaceMessages(log.map((e) => ({ message: e.message, position: snapshotLogPosition(e), at: e.at ?? null, fault: !!e.fault, help: !!e.help, tutorial: !!e.tutorial })));
     }
     if (suffix) window.addToGameFeedFromLegacy(suffix);
     if (model.live && model.handSize) {
@@ -2303,6 +2348,9 @@ function initializeApp() {
           session.exitTable(EXIT.GAME_END_RETURN);
         }
       });
+      // the game's notes (a player's own results only; the server says
+      // whether this game takes any)
+      openResultNotes(isSpectator ? null : session.endedGameId, data.playerStats);
       // Cut for a buck may already be gathering (it starts a moment after
       // the last table's result)
       if (isTournamentGame) syncScoreCutStrip();
@@ -2571,7 +2619,7 @@ function initializeApp() {
       }
       if (data.type === 'system') {
         // the /help room notice: gold, so the table notices it; the
-        // tutorial's lines in the cap's green (parity)
+        // tutorial's lines in the /help gold (parity)
         if (data.help) window.addHelpToGameFeed?.(data.message);
         else if (data.tutorial) window.addTutorialToGameFeed?.(data.message);
         else window.addToGameFeedFromLegacy?.(data.message, null);
@@ -2653,6 +2701,8 @@ function initializeApp() {
     },
     onGameHistory: (data) => updateGameHistory(data),
     onGameDetail: (data) => updateGameDetail(data),
+    onGameNotes: (data) => showResultNotes(data),
+    onGameNoteResult: (data) => resultNoteAnswered(data),
     onPlayerProfileReceived: (profile, scope, badges) => {
       if (isStaleScopeReply(scope)) return;
       if (updatePlayerProfileStats(profile, scope)) return;

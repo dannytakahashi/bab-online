@@ -42,6 +42,8 @@ enum MacTournamentRules {
 struct MacTournamentLobbyForm: View {
     @EnvironmentObject private var authState: AuthState
     @EnvironmentObject private var tournamentState: TournamentState
+    /// The members' cards (their pictures), asked for by `LobbyPictureRequests`.
+    @ObservedObject private var search = PlayerSearchState.shared
 
     let slot: TournamentLobbySlot?
     let myMark: TournamentPlayerListView.MyMarkButton?
@@ -78,6 +80,29 @@ struct MacTournamentLobbyForm: View {
             }
             Spacer(minLength: 0)
         }
+        // the members' pictures (the tournament events carry a stock number at most): asked for
+        // whenever the members change, another tournament opens, or the session comes back
+        .onChange(of: picturesWanted, initial: true) { _, wanted in
+            guard !tournamentState.tournamentId.isEmpty, !wanted.isEmpty else { return }
+            LobbyPictureRequests.shared.want(wanted, room: picturesRoom)
+        }
+        .onChange(of: canSend) { _, now in
+            guard now, !tournamentState.tournamentId.isEmpty, !picturesWanted.isEmpty else { return }
+            LobbyPictureRequests.shared.want(picturesWanted, room: picturesRoom)
+        }
+        .onDisappear {
+            if LobbyPictureRequests.shared.room == picturesRoom { LobbyPictureRequests.shared.stop() }
+        }
+    }
+
+    private var picturesRoom: String { "tournament:\(tournamentState.tournamentId)" }
+
+    private var picturesWanted: [String] {
+        MacLobbyProfileRules.people(tournamentState.players.map { ($0.username, false) })
+    }
+
+    private func pictureKey(_ player: TournamentPlayer) -> String? {
+        MacLobbyProfileRules.pictureKey(player.username, pic: player.pic, cards: search.cards)
     }
 
     // MARK: - Sections
@@ -122,9 +147,15 @@ struct MacTournamentLobbyForm: View {
                     .accessibilityIdentifier("tournament.count")
             }
         } footer: {
-            if slot != nil && !canSend {
-                MacLobbyWaitNote(text: MacTournamentRules.waitNote(rejoining: tournamentState.rejoiningTournamentId != nil),
-                                 identifier: "tournament.waitNote")
+            VStack(alignment: .leading, spacing: 0) {
+                #if DEBUG
+                MacLobbyPicturesProbe(identifier: "tournament.pictures", value: MacLobbyProfileRules.probe(
+                    tournamentState.players.map { ($0.username, false, pictureKey($0)) }))
+                #endif
+                if slot != nil && !canSend {
+                    MacLobbyWaitNote(text: MacTournamentRules.waitNote(rejoining: tournamentState.rejoiningTournamentId != nil),
+                                     identifier: "tournament.waitNote")
+                }
             }
         }
     }
@@ -137,7 +168,7 @@ struct MacTournamentLobbyForm: View {
         if let mine { player.isReady = mine.mark.isReady }
         let sitsOut = TournamentBegin.sitsOut(player, phase: tournamentState.phase,
                                               deadlinePassed: tournamentState.readyDeadlinePassed)
-        return MacTournamentPlayerRow(player: player, isMe: isMe, sitsOut: sitsOut, myMark: mine)
+        return MacTournamentPlayerRow(player: player, pictureKey: pictureKey(row), isMe: isMe, sitsOut: sitsOut, myMark: mine)
     }
 
     // MARK: - The slot
@@ -240,6 +271,8 @@ struct MacTournamentLobbyForm: View {
 /// wherever the lobby shows its slot (`tournament.myReady`, VoiceOver "Ready" / "Not ready").
 struct MacTournamentPlayerRow: View {
     let player: TournamentPlayer
+    /// The picture to draw (`MacLobbyProfileRules.pictureKey`: the member's card once known).
+    var pictureKey: String? = nil
     let isMe: Bool
     let sitsOut: Bool
     let myMark: TournamentPlayerListView.MyMarkButton?
@@ -248,7 +281,7 @@ struct MacTournamentPlayerRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.s3) {
-            AvatarImageView(pictureKey: player.pic, name: player.username)
+            AvatarImageView(pictureKey: pictureKey, name: player.username)
                 .frame(width: MacLobbyPlayerRow.avatarSize, height: MacLobbyPlayerRow.avatarSize)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
@@ -272,6 +305,7 @@ struct MacTournamentPlayerRow: View {
                 }
             }
             Spacer(minLength: Theme.Space.s2)
+            MacLobbyProfileButton(username: player.username, identifierPrefix: "tournament")
             if let myMark {
                 Button(action: myMark.action) {
                     mark(player.isReady)
@@ -292,6 +326,9 @@ struct MacTournamentPlayerRow: View {
             }
         }
         .opacity(player.connected ? 1 : 0.6)
+        .contextMenu {
+            MacLobbyProfileRequests.menuItem(player.username, identifierPrefix: "tournament")
+        }
     }
 
     /// Every row's mark in the same 28 pt square (my own is the button's whole target), so the

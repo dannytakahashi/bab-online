@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,6 +39,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -537,7 +541,7 @@ private fun GameLogRow(
     val accent: Color? = when {
         entry.fault != null -> BabPalette.DangerText
         entry.help != null -> BabPalette.Gold
-        entry.tutorial != null -> BabPalette.Primary
+        entry.tutorial != null -> BabPalette.Gold  // like /help (owner 2026-12-07; was the cap's green)
         else -> null
     }
 
@@ -554,9 +558,50 @@ private fun GameLogRow(
                 Spacer(Modifier.width(8.dp))
                 Text(entry.message, color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
+        } else if (entry.type == "chat" && entry.username != null && entry.isSpectator) {
+            // A spectator's line (also a seat owner watching): the fault/help/tutorial chrome in the
+            // spectator green, the badge's eye first, the name green and the message plain
+            // (owner 2026-12-07: spectator chat is hard to notice). The eye and the "name: message"
+            // shape keep it apart from the tutorial's near-identical green.
+            val spectatorGreen = BabPalette.Success
+            Row(
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("logSpectatorRow")
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(spectatorGreen.copy(alpha = 0.12f))
+                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                    .semantics(mergeDescendants = true) { contentDescription = "${entry.username}, watching: ${entry.message}" }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            ) {
+                Box(modifier = Modifier.width(3.dp).height(16.dp).background(spectatorGreen, RoundedCornerShape(2.dp)))
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.Default.Visibility,
+                    contentDescription = null,
+                    tint = spectatorGreen,
+                    // on the first line, so a long message wraps under it
+                    modifier = Modifier.padding(top = 2.dp).size(13.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = buildAnnotatedString {
+                        // the name in Unicode isolates (FSI ... PDI), so the paragraph's direction comes from
+                        // the message, as on the plain chat row (an RTL message beside a Latin name)
+                        append("\u2068")
+                        withStyle(SpanStyle(color = spectatorGreen, fontWeight = FontWeight.Bold)) { append(entry.username) }
+                        append("\u2069: ")
+                        append(entry.message)
+                    },
+                    color = BabPalette.TextPrimary,
+                    fontSize = 13.sp,
+                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                    modifier = Modifier.weight(1f).clearAndSetSemantics {},
+                )
+            }
         } else if (entry.type == "chat" && entry.username != null) {
             val nameColor = when {
-                entry.isSpectator -> BabPalette.Success
                 entry.position != null -> seatAccentColor(entry.position, mode)
                 else -> BabPalette.TextPrimary
             }

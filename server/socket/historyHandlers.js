@@ -10,7 +10,8 @@
  *     the asker's games with a history, newest first, HISTORY_PAGE at a
  *     time; `before` (a completedAt in ms, the last row's) pages back
  *   getGameDetail {gameId}    -> gameDetailResponse {success, gameId, game}
- *     one game: its scorecard rows and every hand's tricks
+ *     one game: its scorecard rows and every hand's tricks (and the
+ *     players' notes, gameNotes.js, when it has any)
  *
  * A game the asker did not play in answers exactly like a game that does
  * not exist ('Game not found'): no id tells a stranger anything. Names are
@@ -29,7 +30,7 @@ const LIST_PROJECTION = Object.freeze({
     _id: 0, gameId: 1, completedAt: 1, team1Score: 1, team2Score: 1,
     team1Players: 1, team2Players: 1, 'statsDeltas.names': 1,
 });
-const DETAIL_PROJECTION = Object.freeze({ ...LIST_PROJECTION, scorecard: 1, plays: 1 });
+const DETAIL_PROJECTION = Object.freeze({ ...LIST_PROJECTION, scorecard: 1, plays: 1, notes: 1 });
 
 /** The records `username` played in that kept their plays. */
 const playedBy = (username) => ({
@@ -111,19 +112,21 @@ async function getGameDetail(socket, io, data) {
         const rows = Array.isArray(rec?.scorecard) ? rec.scorecard : [];
         // Every hand needs its scorecard row (trump, dealer, bids, points)
         if (!hands || hands.length === 0 || hands.some((h) => !rows.some((r) => r && r.handNo === h.handNo))) return fail('Game not found');
-        socket.emit('gameDetailResponse', {
-            success: true,
-            gameId,
-            game: {
-                ...summary(rec, user.username),
-                scorecard: hands.map((h) => rows.find((r) => r.handNo === h.handNo)),
-                hands,
-            },
-        });
+        const detail = {
+            ...summary(rec, user.username),
+            scorecard: hands.map((h) => rows.find((r) => r.handNo === h.handNo)),
+            hands,
+        };
+        // The players' notes (gameNotes.js; owner 2026-12-06), only when
+        // there are any: a game without them answers as it always did.
+        // Required here: gameNotes requires this module
+        const notes = require('./gameNotes').notesWire(rec, socket.data?.blockedUsers);
+        if (notes.length > 0) detail.notes = notes;
+        socket.emit('gameDetailResponse', { success: true, gameId, game: detail });
     } catch (error) {
         authLogger.error('Error reading a game\'s history', { gameId, error: error.message });
         fail('Database error');
     }
 }
 
-module.exports = { getGameHistory, getGameDetail, HISTORY_PAGE, seatNames };
+module.exports = { getGameHistory, getGameDetail, HISTORY_PAGE, seatNames, playedBy, timeOf };

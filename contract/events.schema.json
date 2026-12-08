@@ -2024,6 +2024,14 @@
           },
           "minItems": 1,
           "maxItems": 13
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gameNote"
+          },
+          "minItems": 1,
+          "maxItems": 40
         }
       },
       "required": [
@@ -2036,6 +2044,32 @@
         "hands"
       ],
       "additionalProperties": false
+    },
+    "gameNote": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/position"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "position",
+        "text",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "clientCapGameNotes": {
+      "const": "gameNotes"
     },
     "gybEnd": {
       "type": "object",
@@ -5332,6 +5366,64 @@
       ],
       "notes": "New (2026-11-28, the hand history viewer; iOS from the build after 1.2.9 (58): the Account sheet's Game History): one game of the asker's history, with every hand's tricks. Answered by gameDetailResponse to this socket only; a game the asker did not play in answers exactly as one that does not exist (Game not found)."
     },
+    "addGameNote": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "gameId",
+          "text"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "addGameNote",
+      "rateLimit": "addGameNote",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {
+          "gameId": "a1b2",
+          "text": "Great comeback on the 9."
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "gameId": "a1b2"
+        },
+        {
+          "gameId": "a1b2",
+          "text": ""
+        },
+        {
+          "gameId": "",
+          "text": "x"
+        },
+        {
+          "gameId": "a1b2",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "gameId": 5,
+          "text": "x"
+        }
+      ],
+      "notes": "New (2026-12-06, game notes; server/socket/gameNotes.js; the web only): a player of a finished game adds a note to it from the results screen (the Victory / Defeat modal's Notes field). Only a game kept in Game History takes notes (a gameRecords entry with plays), only from one of its players, for 24 hours after it ended, at most 40 notes a game; the text is trimmed and profanity-filtered like chat. Answered by addGameNoteResponse to this socket; accepted, every player of the game who is online with the clientHello cap gameNotes (the sender too) then gets gameNotes with the whole list. Rate limit 10 / 30 s."
+    },
     "getPlayerProfile": {
       "payload": {
         "type": "object",
@@ -8110,7 +8202,7 @@
       "emittedFrom": [
         "server/socket/playAgain.js:openLobby"
       ],
-      "notes": "New (2026-11-16, play again; private, unsequenced, read by no shipped iOS build). Read by the web (handlers/lobbyHandlers.js -> main.js onLobbyReturn) and iOS from 1.2.2 (build 12) (LobbySocketHandler -> LobbyReturn.receive). Neither changes screen on it (owner 2026-11-16: the score screen stays exactly as it was until the player taps Return to Lobby): each remembers the lobby, follows its lobby events meanwhile, and Return shows it and sends lobbyReturnSeen (the web also joinLobby for it, which the server answers its own member with lobbyCreated). Only to a socket that sent the clientHello cap playAgain, at the end of a casual game a lobby started (never a tournament table, the ambient demo or an aborted game), in the same tick as its gameEnd and after it on that socket: the server moved it into a recreated copy of that lobby (a new lobbyId; the same name, host, settings, chat and lobby bots; nobody ready) and it is a mapped lobby member now. The lobby part is lobbyCreated's (withName) plus members / host / settings / capacity / expected, which it always carries. lastGame: the game that just ended (gameId, score and playerStats as in its gameEnd; position: this player's seat, null for a lobby extra who watched it). gameEnd is sequenced and can be held in a client's seq gate while this is not: a client applies it once it has applied gameEnd for lastGame.gameId (or after its gap timeout). Voice: the moved members' calls are kept; r_i gets voicePeerList of the moved members before it in row order (a client skips a peer it is connected to). members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else)."
+      "notes": "New (2026-11-16, play again; private, unsequenced, read by no shipped iOS build). Read by the web (handlers/lobbyHandlers.js -> main.js onLobbyReturn) and iOS from 1.2.2 (build 12) (LobbySocketHandler -> LobbyReturn.receive). Neither changes screen on it (owner 2026-11-16: the score screen stays exactly as it was until the player taps Return to Lobby): each remembers the lobby, follows its lobby events meanwhile, and Return shows it and sends lobbyReturnSeen (the web also joinLobby for it, which the server answers its own member with lobbyCreated). Only to a socket that sent the clientHello cap playAgain, at the end of a casual game a lobby started (never a tournament table, the ambient demo or an aborted game), in the same tick as its gameEnd and after it on that socket: the server moved it into a recreated copy of that lobby (a new lobbyId; the same name, host, settings, chat and lobby bots; nobody ready) and it is a mapped lobby member now. The lobby part is lobbyCreated's (withName) plus members / host / settings / capacity / expected, which it always carries. lastGame: the game that just ended (gameId, score and playerStats as in its gameEnd; position: this player's seat, null for a lobby extra or a pure spectator who watched it: since 2026-12-07 a pure spectator with the caps is moved too, up to the lobby capacity; one left out gets, on the joinMainRoom of its Return, lobbyCreated if a place opened, else mainRoomJoined and a serverError (handler joinMainRoom) \"The lobby is full, so you're in the main room.\"). gameEnd is sequenced and can be held in a client's seq gate while this is not: a client applies it once it has applied gameEnd for lastGame.gameId (or after its gap timeout). Voice: the moved members' calls are kept; r_i gets voicePeerList of the moved members before it in row order (a client skips a peer it is connected to). members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else)."
     },
     "lobbyPlayerJoined": {
       "payload": {
@@ -11719,6 +11811,97 @@
       },
       "emittedFrom": [
         "server/socket/historyHandlers.js:getGameDetail"
+      ]
+    },
+    "gameNotes": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/gameNote"
+            },
+            "maxItems": 40
+          }
+        },
+        "required": [
+          "gameId",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "status": "active",
+      "to": "socket",
+      "seq": false,
+      "clientReads": {
+        "web": [
+          "client/src/handlers/profileHandlers.js:registerProfileHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/gameNotes.js:broadcast"
+      ],
+      "notes": "New (2026-12-06, game notes; private, unsequenced): a finished game's notes so far, oldest first, ONLY to a player of that game whose live socket has the clientHello cap gameNotes ($defs.clientCapGameNotes; the web, no iOS build). Sent once the game's record is written, so shortly after gameEnd, with an empty list (it says \"this game takes notes\": only a game kept in Game History does, and the web then shows the Notes field on its results screen), and again with the whole list after every accepted addGameNote. A note whose author the receiver blocked is left out of that socket's copy. Web: handlers/profileHandlers.js -> main.js onGameNotes -> the score modal's notes (ui/components/GameNotes.js), only for the game whose results are up."
+    },
+    "addGameNoteResponse": {
+      "payload": {
+        "anyOf": [
+          {
+            "variant": "success",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": true
+              },
+              "gameId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "success",
+              "gameId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "variant": "failure",
+            "type": "object",
+            "properties": {
+              "success": {
+                "const": false
+              },
+              "message": {
+                "type": "string"
+              },
+              "gameId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "success",
+              "message",
+              "gameId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "status": "active",
+      "to": "self",
+      "notes": "New (2026-12-06, game notes): the answer to addGameNote, to the asking socket only, `gameId` echoed on both variants. Success: the note is stored (the list itself comes in gameNotes). Failure messages: Game not found (no such game, not a player of it, or a game not kept in Game History), Notes are closed for this game (more than 24 hours after it ended), This game has all the notes it can hold (40), Write a note first (blank after trimming), User not found, Database error.",
+      "clientReads": {
+        "web": [
+          "client/src/handlers/profileHandlers.js:registerProfileHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/gameNotes.js:addGameNote"
       ]
     },
     "playerProfileResponse": {

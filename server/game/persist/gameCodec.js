@@ -73,7 +73,7 @@
  * (serialize copies each entry, restoreFrom keeps them), so it keeps the
  * key on a doc it adopts, and a doc without it restores as a plain line.
  * A log entry's optional `tutorial` {position, on} (2026-11-23, the
- * tutorial's room lines, drawn in the cap's colour) joined the same way.
+ * tutorial's room lines, drawn in the /help gold) joined the same way.
  * `state.seatExact` (2026-11-20, the superlatives' My Quantitative;
  * GameState.seatExact, rules.normalizeSeatCounter: the same {hands, byPos}
  * shape) joined the same way, for the same reasons: still v3, optional both

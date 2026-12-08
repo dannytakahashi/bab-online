@@ -272,6 +272,9 @@ export function showFinalScoreOverlay({ teamScore, oppScore, playerStats, onRetu
   const returnBtn = createButton({ label: buttonText || 'Return to Lobby', variant: 'primary', size: 'lg' });
   // the Summary | Scorecard control (only with a scorecard)
   const shown = scorecard ? createResultTabs(body, scorecard) : body;
+  // the players' notes, under either tab (setScoreModalNotes; empty and
+  // hidden until the server says this game takes notes)
+  shown.push(notesSlot());
   // Cut for a buck's strip at a tournament's last table (setScoreModalCut)
   shown.push(cutStrip(returnBtn, buttonText || 'Return to Lobby'));
 
@@ -353,6 +356,33 @@ function showSoloResult({ solo, onReturnToLobby, buttonText, isSpectator, scorec
 
 /** The open score modal's Cut for a buck strip and its Return button. */
 let cutStripRefs = null;
+// the results' place for the game's notes (setScoreModalNotes)
+let notesSlotRef = null;
+
+function notesSlot() {
+  notesSlotRef = el('div', { className: 'result-notes', attrs: { id: 'resultNotes', hidden: '' } });
+  return notesSlotRef;
+}
+
+/**
+ * Game notes on the results screen (owner 2026-12-06; main.js onGameNotes):
+ * the notes panel (GameNotes.createGameNotes().element) goes below the
+ * summary / scorecard, above Return. null: none.
+ * @param {HTMLElement|null} node
+ * @returns {boolean} false when no score modal with a notes place is up
+ */
+export function setScoreModalNotes(node) {
+  const slot = notesSlotRef;
+  if (!slot || !slot.isConnected) return false;
+  if (!node) {
+    slot.hidden = true;
+    slot.replaceChildren();
+    return true;
+  }
+  if (slot.firstChild !== node) slot.replaceChildren(node);
+  slot.hidden = false;
+  return true;
+}
 
 function cutStrip(returnBtn, label) {
   const strip = el('div', { className: 'cut-strip', attrs: { id: 'cutStrip', role: 'status', hidden: '' } });
@@ -388,6 +418,7 @@ export function setScoreModalCut(info) {
  */
 export function removeFinalScoreOverlay() {
   cutStripRefs = null;
+  notesSlotRef = null;
   if (scoreModal) {
     const m = scoreModal;
     scoreModal = null;

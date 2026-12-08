@@ -407,11 +407,11 @@ describe('legacy clients keep today\'s flow', () => {
 });
 
 describe('voice at the return', () => {
-    test('a main-room voice spectator drops its calls with the returners both ways; it is not moved', async () => {
+    test('a main-room voice spectator on a client without playAgain drops its calls with the returners both ways; it is not moved', async () => {
         const w = world();
         const socks = names(4).map((n) => w.user(n));
         lobbyOf(w, socks);
-        const spec = w.user(`watcher${seq}`);
+        const spec = w.user(`watcher${seq}`, 'casual');
         let game;
         await playLobbyGame(w.io, socks, {
             before: async (g) => {
@@ -703,6 +703,8 @@ describe('no lobby', () => {
     test('a game without lobbyOrigin (tournament table, ambient demo, createGame)', () => {
         const io = makeIo([]);
         const game = gameManager.createGame(['bot:x:1', 'bot:x:2', 'bot:x:3', 'bot:x:4']);
+        // its spectators are never pulled into anything (a tournament table's included)
+        game.spectators.set('watcher-sid', { username: 'watcher', pic: 1 });
         expect(playAgain.plan(game, io, {})).toBeNull();
         expect(playAgain.open(io, null)).toBeNull();
     });
@@ -1434,5 +1436,199 @@ describe('who is watching at the next game', () => {
         if (process.env.UPDATE_WEB_FIXTURES === '1') require('fs').writeFileSync(EYE_FIXTURE, `${JSON.stringify(rec)}\n`);
         const kept = JSON.parse(require('fs').readFileSync(EYE_FIXTURE, 'utf8'));
         expect(eyeSkeleton(kept)).toEqual(eyeSkeleton(rec));
+    });
+});
+
+describe('pure spectators (Spectate from the main room) come back with the players', () => {
+    /** Players `socks` play a lobby game; `specs` spectate it from the main room first. */
+    async function watched(w, socks, specs, { table = socks.slice(0, 4), before = null } = {}) {
+        let game;
+        await playLobbyGame(w.io, table, {
+            before: async (g) => {
+                game = g;
+                for (const s of specs) mainRoomHandlers.joinAsSpectator(s, w.io, { gameId: g.gameId });
+                for (const s of specs) expect(gameManager.spectatorGames.get(s.id)).toBe(g.gameId);
+                if (before) await before(g);
+            },
+        });
+        return game;
+    }
+
+    test('a capable spectator is a row after the players (unsettled, onResults), gets lobbyReturn after gameEnd (position null), keeps its calls, and plays the next game', async () => {
+        const w = world();
+        const socks = names(4).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const spec = w.user(`watcher${seq}`);
+        const game = await watched(w, socks, [spec]);
+        const end = gameEndIndex(w);
+        const back = returnedLobby(w, socks[0]);
+        expect(returnedLobby(w, spec)).toBe(back);
+        expect(back.players.map((p) => p.socketId)).toEqual([...socks, spec].map((s) => s.id));
+        expect(back.capable.has(spec.id)).toBe(true);
+        expect(back.afterGame.unsettled.has(spec.id)).toBe(true);
+        expect(gameManager.spectatorGames.has(spec.id)).toBe(false);
+        expect(gameManager.lobbyHost(back)).toBe(socks[0].data.username);
+        const ret = w.to(spec, 'lobbyReturn');
+        expect(ret).toHaveLength(1);
+        expect(w.log.indexOf(ret[0])).toBeGreaterThan(end);
+        expect(ret[0].data).toMatchObject({ lobbyId: back.id, capacity: 8, lastGame: { gameId: game.gameId, position: null } });
+        expect(ret[0].data.members.find((m) => m.socketId === spec.id)).toMatchObject({ onResults: true, ready: false });
+        // the others' copies list it too
+        expect(w.last(socks[1], 'lobbyReturn').members.map((m) => m.socketId)).toContain(spec.id);
+        // voice: it was a voice spectator; its calls with the returners stay
+        expect(w.to(spec, 'voicePeerLeft', end)).toEqual([]);
+        for (const s of socks) expect(w.to(s, 'voicePeerLeft', end).map((l) => l.data.socketId)).not.toContain(spec.id);
+        expect(w.to(spec, 'voicePeerList', end).map((l) => l.data.peers.map((p) => p.socketId))).toEqual([socks.map((s) => s.id)]);
+        // Return to Lobby, then Ready with three of the players: the spectator plays
+        playAgain.lobbyReturnSeen(spec, w.io);
+        expect(back.afterGame.unsettled.has(spec.id)).toBe(false);
+        for (const s of socks.slice(0, 2)) playAgain.lobbyReturnSeen(s, w.io);
+        const g2 = await playLobbyGame(w.io, [spec, socks[0], socks[1], socks[2]], { keep: spec });
+        expect(g2.gameId).not.toBe(game.gameId);
+        expect(g2.seatList().map((x) => x.ownerUsername)).toContain(spec.data.username);
+        expect(returnedLobby(w, spec)).toBeTruthy();
+        expect(errorLogs).toEqual([]);
+    });
+
+    test('clients without the caps (playAgain and casualSpectators) are not moved: the main room as before', async () => {
+        const w = world();
+        const socks = names(4).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const casualOnly = w.user(`co${seq}`, 'casual');
+        const paOnly = w.user(`pa${seq}`, 'paonly');
+        const legacy = w.user(`lg${seq}`, 'legacy');
+        await watched(w, socks, [casualOnly, paOnly, legacy]);
+        const back = returnedLobby(w, socks[0]);
+        expect(back.players.map((p) => p.socketId)).toEqual(socks.map((s) => s.id));
+        for (const s of [casualOnly, paOnly, legacy]) {
+            expect(w.to(s, 'lobbyReturn')).toEqual([]);
+            expect(gameManager.playerLobbies.has(s.id)).toBe(false);
+            const from = w.log.length;
+            mainRoomHandlers.joinMainRoom(s, w.io);
+            expect(w.names(s, from)).toContain('mainRoomJoined');
+            expect(w.errors(s)).toEqual([]);
+        }
+        expect(back.afterGame.leftOut.size).toBe(0);
+    });
+
+    test('capacity: a family of 6 (2 extras) and 3 spectators: 2 come in (to 8) in the order they started watching, the third is left out; its Return is the main room with the short toast', async () => {
+        const w = world();
+        const socks = names(6).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const specs = [1, 2, 3].map((i) => w.user(`w${i}_${seq}`));
+        await watched(w, socks, specs);
+        const back = returnedLobby(w, socks[0]);
+        expect(back.players.map((p) => p.socketId)).toEqual([...socks, specs[0], specs[1]].map((s) => s.id));
+        expect(back.afterGame.leftOut.get(specs[2].id)).toBe(specs[2].data.username);
+        expect(w.to(specs[2], 'lobbyReturn')).toEqual([]);
+        const from = w.log.length;
+        mainRoomHandlers.joinMainRoom(specs[2], w.io);
+        const got = w.names(specs[2], from);
+        expect(got).toContain('mainRoomJoined');
+        expect(got).not.toContain('lobbyCreated');
+        const toast = w.to(specs[2], 'serverError', from);
+        expect(toast.map((l) => l.data)).toEqual([expect.objectContaining({ message: playAgain.SPECTATOR_FULL_MESSAGE, handler: 'joinMainRoom' })]);
+        expect(got.indexOf('serverError')).toBeGreaterThan(got.indexOf('mainRoomJoined'));
+        expect(gameManager.playerLobbies.has(specs[2].id)).toBe(false);
+        // once only: a later joinMainRoom is plain
+        const again = w.log.length;
+        mainRoomHandlers.joinMainRoom(specs[2], w.io);
+        expect(w.to(specs[2], 'serverError', again)).toEqual([]);
+        expect(errorLogs).toEqual([]);
+    });
+
+    test('a place that opened before the Return: the left-out spectator joins (lobbyCreated, no mainRoomJoined, no toast)', async () => {
+        const w = world();
+        const socks = names(6).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const specs = [1, 2, 3].map((i) => w.user(`w${i}_${seq}`));
+        await watched(w, socks, specs);
+        const back = returnedLobby(w, socks[0]);
+        // an extra leaves the lobby from its results
+        mainRoomHandlers.joinMainRoom(socks[5], w.io);
+        expect(back.players).toHaveLength(7);
+        const from = w.log.length;
+        mainRoomHandlers.joinMainRoom(specs[2], w.io);
+        const got = w.names(specs[2], from);
+        expect(got).toContain('lobbyCreated');
+        expect(got).not.toContain('mainRoomJoined');
+        expect(w.to(specs[2], 'serverError', from)).toEqual([]);
+        expect(returnedLobby(w, specs[2])).toBe(back);
+        // on the lobby screen at once: settled
+        expect(back.afterGame.unsettled.has(specs[2].id)).toBe(false);
+        expect(errorLogs).toEqual([]);
+    });
+
+    test('reservations count: 2 capable + 2 legacy players (2 reservations) leave no place for a spectator', async () => {
+        const w = world();
+        const socks = ['full', 'full', 'legacy', 'legacy'].map((k, i) => w.user(`r${i}_${seq}`, k));
+        lobbyOf(w, socks);
+        const spec = w.user(`watcher${seq}`);
+        await watched(w, socks, [spec]);
+        const back = returnedLobby(w, socks[0]);
+        expect(back.afterGame.reserved.size).toBe(2);
+        expect(back.players.map((p) => p.socketId)).toEqual([socks[0].id, socks[1].id]);
+        expect(back.afterGame.leftOut.has(spec.id)).toBe(true);
+        expect(w.to(spec, 'lobbyReturn')).toEqual([]);
+        // a reservation ends: the Return finds room
+        playAgain.dropReservations(socks[2].data.username);
+        const from = w.log.length;
+        mainRoomHandlers.joinMainRoom(spec, w.io);
+        expect(w.names(spec, from)).toContain('lobbyCreated');
+        expect(returnedLobby(w, spec)).toBe(back);
+    });
+
+    test('a capacity-4 lobby (a player without casualSpectators): no spectator once 4 are in', async () => {
+        const w = world();
+        const socks = ['full', 'full', 'full', 'paonly'].map((k, i) => w.user(`c${i}_${seq}`, k));
+        lobbyOf(w, socks);
+        const spec = w.user(`watcher${seq}`);
+        await watched(w, socks, [spec]);
+        const back = returnedLobby(w, socks[0]);
+        expect(back.players).toHaveLength(4);
+        expect(gameManager.lobbyCapacity(back)).toBe(4);
+        expect(back.afterGame.leftOut.has(spec.id)).toBe(true);
+    });
+
+    test('a spectator still on its results at the next start of a lobby of more than 4 is left out (leftLobby), as a moved member is', async () => {
+        const w = world();
+        const socks = names(4).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const spec = w.user(`watcher${seq}`);
+        await watched(w, socks, [spec]);
+        for (const s of socks) playAgain.lobbyReturnSeen(s, w.io);
+        const from = w.log.length;
+        await playLobbyGame(w.io, socks);
+        const left = w.to(spec, 'leftLobby', from);
+        expect(left).toHaveLength(1);
+        expect(w.to(spec, 'spectatorJoined', from)).toEqual([]);
+        // it watched no part of game 2, so that game's end moves it nowhere
+        expect(gameManager.playerLobbies.has(spec.id)).toBe(false);
+    });
+
+    test('a spectator that drops on its results is held like a moved member; its next capable joinMainRoom takes the place back', async () => {
+        const w = world();
+        const socks = names(4).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const spec = w.user(`watcher${seq}`);
+        await watched(w, socks, [spec]);
+        const back = returnedLobby(w, socks[0]);
+        await w.kill(spec);
+        expect(playAgain.isHold(spec.id)).toBe(true);
+        const again = w.user(spec.data.username, 'full', { join: false });
+        const from = w.log.length;
+        mainRoomHandlers.joinMainRoom(again, w.io);
+        expect(w.names(again, from)).toContain('lobbyCreated');
+        expect(returnedLobby(w, again)).toBe(back);
+    });
+
+    test('a spectator who left the game (stopped watching) before its end is not moved', async () => {
+        const w = world();
+        const socks = names(4).map((n) => w.user(n));
+        lobbyOf(w, socks);
+        const spec = w.user(`watcher${seq}`);
+        await watched(w, socks, [spec], { before: async () => { mainRoomHandlers.joinMainRoom(spec, w.io); } });
+        expect(w.to(spec, 'lobbyReturn')).toEqual([]);
+        expect(gameManager.playerLobbies.has(spec.id)).toBe(false);
     });
 });

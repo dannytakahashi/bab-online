@@ -2,7 +2,7 @@
  * Profile-related socket event handlers.
  *
  * Handles: profileResponse, profilePicUpdateResponse, badgesAwarded,
- * gameHistoryResponse, gameDetailResponse
+ * gameHistoryResponse, gameDetailResponse, gameNotes, addGameNoteResponse
  */
 
 /**
@@ -20,6 +20,8 @@
  * @param {Function} callbacks.onPlayerCards - Called with the rows of a playerCardsResponse (the Players page's online list pictures)
  * @param {Function} callbacks.onGameHistory - Called with a gameHistoryResponse (the Game history page's list)
  * @param {Function} callbacks.onGameDetail - Called with a gameDetailResponse (one game of it)
+ * @param {Function} callbacks.onGameNotes - Called with a gameNotes (a finished game's notes so far)
+ * @param {Function} callbacks.onGameNoteResult - Called with an addGameNoteResponse
  * @param {Function} callbacks.onPlayerProfileReceived - Called with (profile, scope, badges) of another player
  * @param {Function} callbacks.onBadgesAwarded - Called with the badges this player just earned ([{id, name, description}])
  * @param {Function} callbacks.onPlayerProfileError - Called when another player's profile fails (no toast today)
@@ -36,6 +38,8 @@ export function registerProfileHandlers(socketManager, callbacks = {}) {
     onPlayerCards,
     onGameHistory,
     onGameDetail,
+    onGameNotes,
+    onGameNoteResult,
     onPlayerProfileReceived,
     onPlayerProfileError,
     onBadgesAwarded,
@@ -99,6 +103,11 @@ export function registerProfileHandlers(socketManager, callbacks = {}) {
   // the page shows a failure itself (no toast)
   socketManager.on('gameHistoryResponse', (data) => onGameHistory?.(data || {}));
   socketManager.on('gameDetailResponse', (data) => onGameDetail?.(data || {}));
+
+  // Game notes (2026-12-06): a finished game's notes so far (first an
+  // empty list: the game takes notes), and the answer to my own note
+  socketManager.on('gameNotes', (data) => onGameNotes?.(data || {}));
+  socketManager.on('addGameNoteResponse', (data) => onGameNoteResult?.(data || {}));
 
   // Player profile response (viewing another player)
   socketManager.on('playerProfileResponse', (data) => {
