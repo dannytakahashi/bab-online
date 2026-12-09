@@ -21,6 +21,27 @@ const { socketLogger } = require('../utils/logger');
 /** Has `username` a currentUsers entry (getOnlineUsernames' source)? */
 const isOnline = (username) => username != null && (gameManager.currentUsers || []).some((u) => u.username === username);
 
+/**
+ * The online list off the main room (owner 2026-12-08: the Players button
+ * in the game and tournament lobbies; the web only). c2s watchOnline {on}:
+ * on joins the socket to WATCH_ROOM and answers with the private onlineList
+ * {onlineCount, onlineUsers}; every later change of the list (emitList)
+ * sends it again; off, or joining the main room, leaves. Only a signed-in
+ * socket is answered.
+ */
+const WATCH_ROOM = 'onlineWatch';
+
+function watchOnline(socket, io, data) {
+    if (data?.on !== true) {
+        socket.leave?.(WATCH_ROOM);
+        return;
+    }
+    if (!gameManager.getUserBySocketId(socket.id)) return;
+    socket.join?.(WATCH_ROOM);
+    const onlineUsers = gameManager.getOnlineUsernames();
+    socket.emit('onlineList', { onlineCount: onlineUsers.length, onlineUsers });
+}
+
 function emitList(io, event, username) {
     // A bare stub io (some unit tests) has no rooms to tell
     if (typeof io?.to !== 'function') return false;
@@ -29,6 +50,10 @@ function emitList(io, event, username) {
     try {
         const onlineUsers = gameManager.getOnlineUsernames();
         io.to('mainRoom').emit(event, { username, onlineCount: onlineUsers.length, onlineUsers });
+        // The watchers off the main room (watchOnline: a lobby's header);
+        // nothing is sent while nobody watches
+        const watchers = io.sockets?.adapter?.rooms?.get(WATCH_ROOM) ?? io.rooms?.get(WATCH_ROOM);
+        if (watchers?.size) io.to(WATCH_ROOM).emit('onlineList', { onlineCount: onlineUsers.length, onlineUsers });
         return true;
     } catch (error) {
         socketLogger.error('Online list broadcast failed', { event, error: error.message });
@@ -55,4 +80,4 @@ function announceOffline(io, username, wasOnline) {
     return emitList(io, 'mainRoomPlayerLeft', username);
 }
 
-module.exports = { isOnline, announceOnline, announceOffline };
+module.exports = { WATCH_ROOM, isOnline, announceOnline, announceOffline, watchOnline };

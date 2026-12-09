@@ -99,6 +99,10 @@ const LOBBY_EXTRA_PROPS = {
     // password in effect ('' while none is set)
     private: konst(true),
     privatePassword: str({ maxLength: 32 }),
+    // A renamed lobby (2026-12-08, server/socket/lobbyNaming.js): its name
+    // now, on every lobby event once the host renamed it; absent before.
+    // (Not `name`: lobbyCreated's own required key.)
+    renamedTo: str(),
 };
 const LOBBY_EXTRA_KEYS = Object.keys(LOBBY_EXTRA_PROPS);
 const GYB_NOTE = ' gyb (additive 2026-11-24, Get Your Bid: server/game/gameMode.js): present only at a Get Your Bid table, which only clients with the clientHello cap getYourBid ever sit at or watch (the web, and iOS from 1.2.7 (42)).';
@@ -359,7 +363,7 @@ const s2c = {
                 // additive (2026-11-24): a Get Your Bid game's result
                 gyb: ref('gybEnd'),
             }, { optional: ['gyb'] }),
-        }, { optional: ['reconnecting', 'expected', 'mode', 'rotatePartners', 'private', 'privatePassword'] }),
+        }, { optional: ['reconnecting', 'expected', 'mode', 'rotatePartners', 'private', 'privatePassword', 'renamedTo'] }),
         status: 'active', to: 'socket',
         clientReads: reads(W.lobby, I.lobby),
         emittedFrom: ['server/socket/playAgain.js:openLobby'],
@@ -1075,11 +1079,19 @@ const s2c = {
         notes: 'SFU voice (2026-12-01; VOICE_SFU=tournament only): one private, unstored system line to a member WITHOUT the clientHello cap sfuVoice entering a tournament\'s SFU voice room, once per user per tournament per process: iOS "Update BAB Online in the App Store to use voice in this tournament lobby.", web "Reload this page to use voice in this tournament lobby.", Android "Update BAB Online in Google Play to use voice in this tournament lobby.", any other client "Update the app to use voice in this tournament lobby.". Each line keeps the words "voice in this tournament lobby" (any case): the Android app knows the line by them, to keep it as the lobby\'s banner. Cut for a buck (2026-11-25; server/socket/cutForABuck.js): room system lines at the start ("Cut for a buck! Everyone still here draws a card. ..."), the begin ("Cut for a buck: 9 players." plus "al and cy were not back in time."), "Not enough players for cut for a buck.", "<host> ended cut for a buck.", "<winner> won cut for a buck." and, after a deploy, "Cut for a buck continues in 30 s after a server update."; and private (to: socket, unstored) lines to each member and spectator WITHOUT the clientHello cap cutForABuck, which shows the round in chat: "Round 2: alice 9♥, bob 3♠, carol 3♦. bob and carol are out.", "Round 4: everyone tied on 7s, so draw again.", "Reshuffling: the deck ran out." (names only, never team words; jokers "HI joker" / "LO joker"). system: true and type: \'system\' (additive, 2026-11-15) mark a server notice (spectateTournament, rollbackRound, the ready deadline, the idle-host hand-off and the server start past the deadline); a player line has neither, so a player who registered "System" before it was reserved cannot pass for one. Web styles by system; iOS 1.2.0 (ChatMessage.from reads type) shows type \'system\' as a dim line without the name and without the report/block menu. username stays \'System\'; iOS 1.2.0 filters lines by blocked username before reading type, so blocking a legacy "System" account hides notices there.',
     },
     tournamentSettingsUpdated: {
-        payload: obj({ totalRounds: int({ minimum: 1, maximum: 5 }), by: orNull(str()) }),
+        payload: obj({ totalRounds: int({ minimum: 1, maximum: 5 }), by: orNull(str()), name: str() }, { optional: ['name'] }),
         status: 'active', to: 'tournament',
+        added: ['name'],
         clientReads: reads(W.tour, []),
-        emittedFrom: ['server/socket/tournamentHandlers.js:setTournamentRounds'],
+        emittedFrom: ['server/socket/tournamentHandlers.js:setTournamentRounds', 'server/socket/lobbyNaming.js:renameTournament'],
         notes: 'New (2026-11-25): the host (by) set the number of rounds (setTournamentRounds), lobby phase only. Web redraws the scoreboard columns, the host\'s Rounds picker and the round line ("Waiting to start · 3 rounds"; ui/screens/TournamentLobby.js setTournamentTotalRounds); iOS from build 41. Shipped iOS builds ignore it and see the system tournamentMessage that follows; their empty lobby scoreboard keeps its columns until round 1\'s tournamentRoundStart (totalRounds) corrects them. Every tournament event and tournamentClientState already carries totalRounds.',
+    },
+    onlineList: {
+        payload: obj({ onlineCount: int({ minimum: 0 }), onlineUsers: arr(str()) }),
+        status: 'active', to: 'socket',
+        clientReads: reads(W.lobby, []),
+        emittedFrom: ['server/socket/onlinePresence.js:watchOnline', 'server/socket/onlinePresence.js:emitList'],
+        notes: 'New (2026-12-08; the web only): who is online, for a socket that asked with watchOnline {on: true} (the Players button in the game and tournament lobbies): once in answer, then at every change of the list (a name coming online or going offline), the same count and names the main room reads from mainRoomPlayerJoined / mainRoomPlayerLeft. Unsequenced.',
     },
     tournamentRoundStart: {
         payload: obj({ roundNumber: int({ minimum: 1 }), totalRounds: int(), assignments: arr(obj({ humanCount: int({ minimum: 0 }), botCount: int({ minimum: 0 }) })), pairings: arr(ref('roundPairings')) }, { optional: ['pairings'] }),

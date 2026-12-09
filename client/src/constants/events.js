@@ -32,6 +32,8 @@ export const CLIENT_EVENTS = {
   SET_ROTATE_PARTNERS: 'setRotatePartners',
   SET_LOBBY_PRIVATE: 'setLobbyPrivate',
   JOIN_PRIVATE_LOBBY: 'joinPrivateLobby',
+  RENAME_LOBBY: 'renameLobby',
+  WATCH_ONLINE: 'watchOnline',
   LOBBY_RETURN_SEEN: 'lobbyReturnSeen',
 
   // Game
@@ -52,6 +54,7 @@ export const CLIENT_EVENTS = {
   TOURNAMENT_READY: 'tournamentReady',
   TOURNAMENT_UNREADY: 'tournamentUnready',
   SET_TOURNAMENT_ROUNDS: 'setTournamentRounds',
+  RENAME_TOURNAMENT: 'renameTournament',
   BEGIN_TOURNAMENT: 'beginTournament',
   BEGIN_NEXT_ROUND: 'beginNextRound',
   TOURNAMENT_CHAT: 'tournamentChat',
@@ -132,6 +135,7 @@ export const SERVER_EVENTS = {
   // Lobby
   LOBBY_CREATED: 'lobbyCreated',
   JOIN_PRIVATE_LOBBY_RESPONSE: 'joinPrivateLobbyResponse',
+  ONLINE_LIST: 'onlineList',
   LOBBY_RETURN: 'lobbyReturn',
   LOBBY_MESSAGE: 'lobbyMessage',
   LOBBY_PLAYER_JOINED: 'lobbyPlayerJoined',

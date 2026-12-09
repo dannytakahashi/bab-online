@@ -52,6 +52,7 @@
  */
 
 import { generateDistinctColor } from '../../utils/colors.js';
+import { createLobbyNav, stopLobbyNav, createRenameButton, openRenameDialog } from '../components/LobbyNav.js';
 import { createChip, el, createButton, createIconButton, createPanel, createSwitch, setSwitch, createInput } from '../kit/index.js';
 import { GYB_MODE, GYB_SEATS, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
 import { SLOT, myMark } from '../../state/tournamentSlot.js';
@@ -93,6 +94,8 @@ let onResults = new Set();
 // without them, drawn as before): capacity, host, settings, and the counts
 // the Ready button reads
 let lobbyView = null;
+// The lobby's name as shown (a rename's events update it)
+let lobbyName = '';
 // Rotate partners: the lobby's option (payload rotatePartners), the socket
 // the host's switch sends on, and the send waiting for the server's list
 let rotatePartners = false;
@@ -141,6 +144,20 @@ function toggleMyReady() {
   isPlayerReady = !isPlayerReady;
   drawMembers();
   syncStatus();
+}
+
+/** The lobby's name (a renamed lobby's events carry it) and the host's pencil. */
+function syncRename(currentUsername, lobby) {
+  if (lobby && typeof lobby.renamedTo === 'string' && lobby.renamedTo && lobby.renamedTo !== lobbyName) {
+    lobbyName = lobby.renamedTo;
+    const title = document.getElementById('lobbyTitle');
+    if (title) {
+      title.textContent = lobbyName;
+      title.title = lobbyName;
+    }
+  }
+  const btn = document.getElementById('lobbyRenameBtn');
+  if (btn) btn.hidden = !(currentUsername && lobbyView && lobbyView.host === currentUsername);
 }
 
 /** The header's status line, the main button and the caption above it. */
@@ -261,6 +278,7 @@ export function updateLobbyPlayersList(container, players, currentUsername, { re
   renderVoiceSettings();
   renderRotatePartners(currentUsername);
   renderPrivate(currentUsername);
+  syncRename(currentUsername, lobby);
   const settings = document.getElementById('lobbySettings');
   if (settings) settings.hidden = [...settings.children].every((node) => node.hidden);
 }
@@ -633,7 +651,13 @@ export function showGameLobby(lobbyData, socket, username) {
   voiceSlot.append(...voiceButtons);
   const leaveBtn = createButton({ label: 'Leave', variant: 'ghost', className: 'tournament-back', onClick: () => socket.emit('leaveLobby') });
   leaveBtn.id = 'lobbyLeaveBtn';
-  const name = lobbyData.name || 'Game Lobby';
+  lobbyName = lobbyData.renamedTo || lobbyData.name || 'Game Lobby';
+  // The host's pencil beside the name (syncRename shows it to the host only)
+  const renameBtn = createRenameButton({
+    id: 'lobbyRenameBtn',
+    onClick: () => openRenameDialog({ title: 'Rename lobby', current: lobbyName, onSave: (name) => socket.emit('renameLobby', { name }) }),
+  });
+  renameBtn.hidden = true;
   container.appendChild(el('header', {
     className: 'screen-header',
     children: [
@@ -641,11 +665,15 @@ export function showGameLobby(lobbyData, socket, username) {
       el('div', {
         className: 'tournament-heading',
         children: [
-          el('h1', { className: 'screen-title', attrs: { title: name }, text: name }),
+          el('div', {
+            className: 'lobby-title-row',
+            children: [el('h1', { className: 'screen-title', attrs: { id: 'lobbyTitle', title: lobbyName }, text: lobbyName }), renameBtn],
+          }),
           el('div', { className: 'screen-subtitle', attrs: { id: 'lobbyStatus' } }),
         ],
       }),
-      voiceSlot,
+      // voice, then the pages the main room has (Leaderboard, Players, my profile)
+      el('div', { className: 'tournament-header-end lobby-header-end', children: [voiceSlot, createLobbyNav(socket, username)] }),
     ],
   }));
 
@@ -836,6 +864,8 @@ export function removeGameLobby() {
   onResults = new Set();
   expected = [];
   lobbyView = null;
+  lobbyName = '';
+  stopLobbyNav();
   rotatePartners = false;
   lobbyPrivate = false;
   lobbyPassword = null;

@@ -11,6 +11,7 @@
  */
 
 import { generateDistinctColor } from '../../utils/colors.js';
+import { createLobbyNav, stopLobbyNav, createRenameButton, openRenameDialog, closeRenameDialog } from '../components/LobbyNav.js';
 import { el, createButton, createPanel, openModal } from '../kit/index.js';
 import { createTournamentScoreboard } from '../components/TournamentScoreboard.js';
 import { chatLine, chatForm, setButtonVariant, appendChatLine, scrollChatToEnd, followChatOnResize, isChatAtEnd, formatChatTime, syncChildren } from './common.js';
@@ -31,6 +32,8 @@ import { CHOICE, CHOICE_EVENT, stillOffers, confirmWords, confirmMessage, otherM
  */
 let tournamentUserColors = {};
 let currentTournamentId = null;
+// The tournament's name as shown (a rename updates it)
+let tournamentName = '';
 let isPlayerReady = false;
 /**
  * My press the server's row does not show yet (true / false), or null: until
@@ -172,6 +175,19 @@ function syncHeader() {
   if (!end) return;
   const leave = document.getElementById('tournamentLeaveBtn');
   const over = currentPhase === 'complete';
+  // The host's pencil beside the name, lobby phase only (the server's rule)
+  const mayRename = currentPhase === 'lobby' && !lobbySpectator && iAmHost();
+  let rename = document.getElementById('tournamentRenameBtn');
+  if (mayRename && !rename) {
+    rename = createRenameButton({
+      id: 'tournamentRenameBtn',
+      onClick: () => openRenameDialog({ title: 'Rename tournament', current: tournamentName, onSave: (name) => lobbySocket?.emit('renameTournament', { name }) }),
+    });
+    document.getElementById('tournamentTitle')?.after(rename);
+  } else if (!mayRename && rename) {
+    rename.remove();
+    closeRenameDialog();
+  }
   // (the cut's view has its own Leave)
   leave.hidden = over || !!cutView;
   let back = document.getElementById('tournamentReturnBtn');
@@ -307,6 +323,7 @@ export function showTournamentLobby(data, socket, username) {
   lobbySpectator = isSpectator;
   lobbyPairings = Array.isArray(data.pairings) ? data.pairings : [];
 
+  tournamentName = data.name || 'Tournament';
   const container = createPanel({ elevation: 3, className: 'screen screen--full screen--tournament' });
   container.id = 'tournamentLobbyContainer';
   container.dataset.isCreator = String(isCreator);
@@ -337,9 +354,13 @@ export function showTournamentLobby(data, socket, username) {
       leaveBtn,
       el('div', {
         className: 'tournament-heading',
-        children: [el('h1', { className: 'screen-title', attrs: { title: data.name || 'Tournament' }, text: data.name || 'Tournament' }), roundIndicator],
+        children: [
+          el('div', { className: 'lobby-title-row', children: [el('h1', { className: 'screen-title', attrs: { id: 'tournamentTitle', title: tournamentName }, text: tournamentName })] }),
+          roundIndicator,
+        ],
       }),
-      el('div', { className: 'tournament-header-end', children: [...(voiceFullNote ? [voiceFullNote] : []), voiceSlot] }),
+      // voice, the pages the main room has, then the host's End Tournament (syncHeader)
+      el('div', { className: 'tournament-header-end', children: [...(voiceFullNote ? [voiceFullNote] : []), voiceSlot, createLobbyNav(socket, username)] }),
     ],
   }));
 
@@ -756,6 +777,17 @@ export function updateTournamentRoundIndicator(currentRound, totalRounds) {
  * The host's round count (tournamentSettingsUpdated, or my own pick): the
  * round line, the scoreboard's columns and the picker follow it.
  */
+/** A renamed tournament (tournamentSettingsUpdated.name): the header's title. */
+export function setTournamentName(name) {
+  if (typeof name !== 'string' || !name) return;
+  tournamentName = name;
+  const title = document.getElementById('tournamentTitle');
+  if (title) {
+    title.textContent = name;
+    title.title = name;
+  }
+}
+
 export function setTournamentTotalRounds(totalRounds) {
   if (!isRoundCount(totalRounds)) return;
   updateTournamentRoundIndicator(rounds.currentRound, totalRounds);
@@ -808,6 +840,8 @@ export function removeTournamentLobby() {
   // the screen went (the tournament cancelled, left, a table, a redraw):
   // an open confirm goes with it, as if kept
   closeTournamentConfirm();
+  stopLobbyNav();
+  tournamentName = '';
   stopDividers?.();
   stopDividers = null;
   stopPictures();

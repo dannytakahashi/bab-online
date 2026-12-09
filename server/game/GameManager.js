@@ -1047,6 +1047,9 @@ class GameManager {
         // Rotate partners (2026-11-28, the host's option; lobbyRotation.js):
         // present only while on, so every lobby without it is unchanged
         if (lobbyRotation().isOn(lobby)) out.rotatePartners = true;
+        // A renamed lobby (2026-12-08, socket/lobbyNaming.js): its name on
+        // every event from then on; a lobby never renamed is unchanged
+        if (lobby.renamed) out.renamedTo = lobby.name;
         // A private lobby (2026-12-08, lobbyPrivacy.js): present only while
         // on (the host's own copy also gets privatePassword: lobbyWire)
         if (lobbyPrivacy().isPrivate(lobby)) out.private = true;
