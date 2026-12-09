@@ -466,12 +466,12 @@ function noteHandScored(track, { score, delta, playerBids, bids, tricks, rainbow
  * than their own bid on a team that was NOT set, because the partner took
  * more than THEIR own bid (the fault lines' opposite: rules.handFaults is
  * the same shortfall on a set team). Decisions (documented in
- * server/CLAUDE.md, Badges): a team with a bore (either seat) never
- * counts, since its contract was the whole hand for both and a made bore
- * took every trick (as rules.seatBags treats it); a 0 bid can never be
- * short; and a team that made its bid only because the combined bid was
- * capped at the hand size, with the partner exactly on their own bid,
- * does not count (nobody took extra). Whether the bids and cards were the
+ * docs/claude/server-records.md, Life Raft): a team with a bore (either
+ * seat) never counts, since its contract was the whole hand for both and
+ * a made bore took every trick (as rules.seatBags treats it); a 0 bid
+ * can never be short; and a team that made its bid only because the
+ * combined bid was capped at the hand size, with the partner exactly on
+ * their own bid, does not count (nobody took extra). Whether the bids and cards were the
  * human's is the caller's (noteHandScored: `hh`; the backfill: the
  * record's bot marks). Pure; the backfill reads it too.
  * @param {Object} hand

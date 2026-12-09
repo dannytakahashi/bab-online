@@ -48,7 +48,7 @@ How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 
 
 - Stay signed in across a force-quit and relaunch (Keychain token restore)
 - The microphone prompt and voice on rejoining a game
-- One hand against staging for the pacing feel-check in server/CLAUDE.md, Pacing (bot cards 0.3-0.75 s apart, trick view 1.1 s, bot lead 0.6 s after the collect, next hand 1.0 s after the last trick, teams overlay readable)
+- One hand against staging for the pacing feel-check in docs/claude/server-engine.md, Manual pacing check (bot cards 0.3-0.75 s apart, trick view 1.1 s, bot lead 0.6 s after the collect, next hand 1.0 s after the last trick, teams overlay readable)
 
 ## Update gates
 

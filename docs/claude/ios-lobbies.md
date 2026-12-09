@@ -41,7 +41,7 @@ Server side: `server/CLAUDE.md` Lobby seats, `docs/claude/spectators.md`; voice:
 
 ### Play again (back to the lobby after a casual game)
 
-Server side: `server/CLAUDE.md` Lobby seats "Play again" and "Play again for pure spectators", `server/socket/playAgain.js`; voice: `docs/claude/voice.md` "Play again voice".
+Server side: `server/CLAUDE.md` Lobby seats "Play again", `docs/claude/server-lobbies.md` "Play again" and "Play again for pure spectators", `server/socket/playAgain.js`; voice: `docs/claude/voice.md` "Play again voice".
 
 - `ClientHello.caps` includes `playAgain`, so at the end of a casual game a lobby started, the server moves this socket (a seat owner, a lazy watcher, a lobby extra still watching, a pure spectator) into a recreated copy of that lobby (new id) and sends the private, unsequenced `lobbyReturn` after its `gameEnd`.
 - Owner rule (overrides the spec's results sheet): the score screen (`GameEndView`, players and spectators) stays full screen as long as the person wants; `lobbyReturn` changes no screen.
@@ -122,7 +122,7 @@ Server and wire: `server/CLAUDE.md` "Tournament partners"; the events' additive 
 
 ### Tournament scoring and liveness (client side)
 
-- Server rules live in `server/CLAUDE.md` (Tournament scoring / Tournament liveness): ready deadline, idle-host hand-off, server-started rounds (`server/socket/tournamentLiveness.js`), `rollbackRound` (`server/socket/tournamentHandlers.js`) re-sending `tournamentRoundComplete` when a start gets no table (clients go back to the between-rounds screen with Ready cleared).
+- Server rules live in `server/CLAUDE.md` (Tournament scoring / Tournament liveness; detail `docs/claude/server-tournaments.md`, Tournament liveness): ready deadline, idle-host hand-off, server-started rounds (`server/socket/tournamentLiveness.js`), `rollbackRound` (`server/socket/tournamentHandlers.js`) re-sending `tournamentRoundComplete` when a start gets no table (clients go back to the between-rounds screen with Ready cleared).
 - The server's liveness notices ("Players who are not ready will sit out the next round.", "<old> was idle, so <new> is now the host.", "<host> was idle, so the next round starts with the players who are ready.") arrive as `tournamentMessage` system lines (`type: 'system'`) and show as system lines in the lobby chat. A server-started round sends `tournamentRoundStart` and assignments as for a Begin; a member who is not ready gets no assignment and sits out.
 - Scores: `TournamentScoreEntry.from` (`Models/Tournament.swift`) reads `roundScores` / `totalScore` and the additive `roundDetails` rows into `roundFlags` (`TournamentRoundFlag`: `aborted`, `left`, `missed`: a round score that did not come from a finished table: aborted table, leaver's min(running, 0), missed round).
 - Ready deadline: `tournamentReadyUpdate` (`TournamentSocketHandler.handleReadyUpdate`) and the tournament state on join carry `readyDeadlinePassed` (`TournamentState.readyDeadlinePassed`, reset at a round start). `TournamentBegin` (`State/TournamentState.swift`, mirrors the web's TournamentLobby.js and the server's `TournamentState.canBegin`): `canBegin(phase:deadlinePassed:players:)` gates the host's Begin in `TournamentLobbySlot` (used by `TournamentLobbyView`); `label` gives "Begin Tournament" / "Begin Next Round" / "Start with ready players"; `sitsOut` marks the "Sitting out" rows (Mac id `tournament.sittingOut`) in `TournamentPlayerListView` and the Mac `TournamentLobbyForm+macOS.swift`.

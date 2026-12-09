@@ -174,7 +174,7 @@ Server and wire: docs/claude/assist.md "The tutorial". Words and rules: `State/T
 
 ### Fault rows in the game log
 
-- A room gameLogEntry (sequenced) or a snapshot log item with the optional `fault {position, bid, took}` is a red row "Fault: <name> (bid N, took M)". Server side: server/CLAUDE.md "Hand-end log lines", `rules.handFaults`.
+- A room gameLogEntry (sequenced) or a snapshot log item with the optional `fault {position, bid, took}` is a red row "Fault: <name> (bid N, took M)". Server side: `docs/claude/server-engine.md` "Hand-end log lines", `rules.handFaults`.
 - Wire: `WirePayload.GameLogEntry.fault`, lenient (a fault of the wrong shape leaves a plain row). Model: `ChatMessage.isFault`. Colour: `GameLogEntryView.systemColor` returns `Theme.error` (danger.text; the web's `.log-row.is-fault`), upright and semibold, in `HighlightRowChrome(tint: Theme.danger)` (a 3 pt red leading bar, the default 0.16 ground). Accessibility id `logFaultRow` (`GameLogEntryView.rowIdentifier`; `GameLogEntryView.chrome` picks the chrome per row).
 - Never computed on the device: the server's stored line replays in place from every snapshot (reconnect, relaunch, spectating), so each fault shows once.
 - The snapshot's `viewer.assist` also sets the /help count (docs/claude/assist.md, iOS).

@@ -1264,7 +1264,8 @@ function createLiveStore({
         }
         // The pause lines go out from an immediate, never from here: this
         // check also runs inside persistHooks.beforeRun, and hooks never
-        // emit (persist/hooks.js, server/CLAUDE.md rule 2)
+        // emit (persist/hooks.js; docs/claude/server-engine.md, Live persist
+        // store: hooks for game code)
         if (n > 0 && !pauseImmediate) {
             pauseImmediate = safeImmediate(() => {
                 pauseImmediate = null;
