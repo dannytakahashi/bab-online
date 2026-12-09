@@ -93,6 +93,12 @@ const LOBBY_EXTRA_PROPS = {
     // Rotate partners (2026-11-28): the host's option, present (true) only
     // while it is on in a base-game lobby; absent: off
     rotatePartners: konst(true),
+    // Private lobbies (2026-12-08, server/socket/lobbyPrivacy.js): private
+    // (true) only while the host has "Make lobby private" on; and, only in
+    // the host's own copy of a private lobby, privatePassword: the
+    // password in effect ('' while none is set)
+    private: konst(true),
+    privatePassword: str({ maxLength: 32 }),
 };
 const LOBBY_EXTRA_KEYS = Object.keys(LOBBY_EXTRA_PROPS);
 const GYB_NOTE = ' gyb (additive 2026-11-24, Get Your Bid: server/game/gameMode.js): present only at a Get Your Bid table, which only clients with the clientHello cap getYourBid ever sit at or watch (the web, and iOS from 1.2.7 (42)).';
@@ -353,11 +359,21 @@ const s2c = {
                 // additive (2026-11-24): a Get Your Bid game's result
                 gyb: ref('gybEnd'),
             }, { optional: ['gyb'] }),
-        }, { optional: ['reconnecting', 'expected', 'mode', 'rotatePartners'] }),
+        }, { optional: ['reconnecting', 'expected', 'mode', 'rotatePartners', 'private', 'privatePassword'] }),
         status: 'active', to: 'socket',
         clientReads: reads(W.lobby, I.lobby),
         emittedFrom: ['server/socket/playAgain.js:openLobby'],
         notes: 'New (2026-11-16, play again; private, unsequenced, read by no shipped iOS build). Read by the web (handlers/lobbyHandlers.js -> main.js onLobbyReturn) and iOS from 1.2.2 (build 12) (LobbySocketHandler -> LobbyReturn.receive). Neither changes screen on it (owner 2026-11-16: the score screen stays exactly as it was until the player taps Return to Lobby): each remembers the lobby, follows its lobby events meanwhile, and Return shows it and sends lobbyReturnSeen (the web also joinLobby for it, which the server answers its own member with lobbyCreated). Only to a socket that sent the clientHello cap playAgain, at the end of a casual game a lobby started (never a tournament table, the ambient demo or an aborted game), in the same tick as its gameEnd and after it on that socket: the server moved it into a recreated copy of that lobby (a new lobbyId; the same name, host, settings, chat and lobby bots; nobody ready) and it is a mapped lobby member now. The lobby part is lobbyCreated\'s (withName) plus members / host / settings / capacity / expected, which it always carries. lastGame: the game that just ended (gameId, score and playerStats as in its gameEnd; position: this player\'s seat, null for a lobby extra or a pure spectator who watched it: since 2026-12-07 a pure spectator with the caps is moved too, up to the lobby capacity; one left out gets, on the joinMainRoom of its Return, lobbyCreated if a place opened, else mainRoomJoined and a serverError (handler joinMainRoom) "The lobby is full, so you\'re in the main room."). gameEnd is sequenced and can be held in a client\'s seq gate while this is not: a client applies it once it has applied gameEnd for lastGame.gameId (or after its gap timeout). Voice: the moved members\' calls are kept; r_i gets voicePeerList of the moved members before it in row order (a client skips a peer it is connected to). ' + LOBBY_EXTRA_NOTE,
+    },
+    joinPrivateLobbyResponse: {
+        payload: anyOf(
+            variant('success', obj({ success: konst(true) })),
+            variant('failure', obj({ success: konst(false), message: str() }, { optional: ['message'] })),
+        ),
+        status: 'active', to: 'self',
+        notes: 'New (2026-12-08, private lobbies; server/socket/lobbyPrivacy.js; the web only): the answer to joinPrivateLobby, to the asking socket only. Success: the socket is in the private lobby with that password (its lobbyCreated went out first, the joinLobby flow) or watches the game that lobby started (the joinAsSpectator flow). Failure messages: "No private game with this password exists." (no live private lobby or game has it), the joinLobby refusals (Lobby is full, Already in a lobby, ...), User not found; a refused spectate was told by its own serverError and carries no message here.',
+        clientReads: reads(W.lobby, []),
+        emittedFrom: ['server/socket/lobbyPrivacy.js:joinPrivateLobby'],
     },
     lobbyPlayerJoined: {
         payload: obj({

@@ -79,6 +79,10 @@
  * shape) joined the same way, for the same reasons: still v3, optional both
  * ways (a doc without it restores null: that game's record has no spot-on
  * counts), pins re-taken.
+ * `state.lobbyOrigin.privacy` (2026-12-08, private lobbies:
+ * socket/lobbyPrivacy.js, {password} or null) joined SAVED the same way,
+ * still v3: the release before drops it (that game is then listed and
+ * its lobby reopens ordinary), and a doc without it restores null.
  * `state.lobbyOrigin.rotation` (2026-11-28, Rotate partners: the lobby
  * option, its pairing history and the table bots' keys,
  * socket/lobbyRotation.js) joined SAVED the same way, still v3: the release
@@ -206,7 +210,10 @@ const SAVED = deepFreeze({
         // Rotate partners (2026-11-28, still v3: header): {on, history,
         // botKeys} (socket/lobbyRotation.originRotation), botKeys as
         // [botId, key] entries
-        'rotation'],
+        'rotation',
+        // A private lobby (2026-12-08, still v3: socket/lobbyPrivacy.js):
+        // {password} or null
+        'privacy'],
     // game.assist[pos] (assistState.js), by position and owner username
     assistSeat: ASSIST_SEAT_KEYS
 });
@@ -299,8 +306,15 @@ function encodeLobbyOrigin(o) {
         playAgainUsers: list(o.playAgainUsers),
         casualUsers: list(o.casualUsers),
         extras: list(o.extras),
-        rotation: encodeRotation(o.rotation)
+        rotation: encodeRotation(o.rotation),
+        privacy: codePrivacy(o.privacy)
     };
+}
+
+/** lobbyOrigin.privacy (lobbyPrivacy.origin) both ways: {password} or null (a doc without it: an ordinary lobby). */
+function codePrivacy(p) {
+    if (!p || typeof p !== 'object') return null;
+    return { password: typeof p.password === 'string' && p.password ? p.password : null };
 }
 
 /** lobbyOrigin.rotation (lobbyRotation.originRotation) as JSON, or null. */
@@ -342,7 +356,8 @@ function decodeLobbyOrigin(d) {
         playAgainUsers: new Set(strings(d.playAgainUsers)),
         casualUsers: new Set(strings(d.casualUsers)),
         extras: new Set(strings(d.extras)),
-        rotation: decodeRotation(d.rotation)
+        rotation: decodeRotation(d.rotation),
+        privacy: codePrivacy(d.privacy)
     };
 }
 
@@ -589,6 +604,8 @@ function expectedAfterRestore(doc) {
     if (out.state.lobbyOrigin && !out.state.lobbyOrigin.rotation) {
         out.state.lobbyOrigin.rotation = { on: false, history: [], botKeys: [] };
     }
+    // A private lobby (2026-12-08): a doc without it comes back ordinary
+    if (out.state.lobbyOrigin && out.state.lobbyOrigin.privacy === undefined) out.state.lobbyOrigin.privacy = null;
     return out;
 }
 

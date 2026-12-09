@@ -29,6 +29,7 @@ const gameVoice = () => require('../voice/gameVoice');
 /** Play again (after a lobby-born casual game), loaded lazily (it requires this one). */
 const playAgain = () => require('../socket/playAgain');
 const lobbyRotation = () => require('../socket/lobbyRotation');
+const lobbyPrivacy = () => require('../socket/lobbyPrivacy');
 /**
  * The live persist store (deploy survival; persist/liveStore.js), loaded
  * lazily. With LIVE_PERSIST off every call on it is a no-op.
@@ -401,6 +402,9 @@ class GameManager {
             // A Get Your Bid lobby is listed only for a client that can
             // show one (`gyb`: the clientHello cap getYourBid)
             if (isGyb(lobby) && !gyb) continue;
+            // A private lobby is listed for nobody (lobbyPrivacy.js: people
+            // join it with its password)
+            if (lobbyPrivacy().isPrivate(lobby)) continue;
             // A shipped client reads playerCount / maxPlayers / players and
             // shows a lobby of 4 or more as Full: they stay at most 4 (the
             // frozen $defs.lobby). memberCount / capacity / memberUsernames
@@ -504,7 +508,7 @@ class GameManager {
     /**
      * Join a specific lobby by ID
      */
-    joinSpecificLobby(socketId, lobbyId, { capable = false, io = null, gyb = false } = {}) {
+    joinSpecificLobby(socketId, lobbyId, { capable = false, io = null, gyb = false, viaPassword = false } = {}) {
         if (this._mergeLockedUser(socketId)) return { success: false, error: MERGE_LOCKED };
         // A Get Your Bid lobby only takes a client that can show one
         if (isGyb(this.lobbies.get(lobbyId)) && !gyb) return { success: false, error: GYB_UNSUPPORTED };
@@ -546,6 +550,13 @@ class GameManager {
             }
             this.leaveSpectating(io, socketId);
             return this.takeOverLobbySeat(socketId, lobbyId, { capable });
+        }
+        // A private lobby (lobbyPrivacy.js) takes a new member only through
+        // its password; by id it answers as a lobby that is not there. Its
+        // own people are let in above (a held seat, a play-again hold) and
+        // here (a place reserved after the last game)
+        if (lobbyPrivacy().isPrivate(lobby) && !viaPassword && !lobby.afterGame?.reserved?.has(user.username)) {
+            return { success: false, error: 'Lobby not found' };
         }
         // 8 while every human (the joiner too) is capable, else 4: an older
         // app never sees more than 4, and a lobby with one in stays at 4
@@ -1036,6 +1047,9 @@ class GameManager {
         // Rotate partners (2026-11-28, the host's option; lobbyRotation.js):
         // present only while on, so every lobby without it is unchanged
         if (lobbyRotation().isOn(lobby)) out.rotatePartners = true;
+        // A private lobby (2026-12-08, lobbyPrivacy.js): present only while
+        // on (the host's own copy also gets privatePassword: lobbyWire)
+        if (lobbyPrivacy().isPrivate(lobby)) out.private = true;
         return out;
     }
 
@@ -1057,7 +1071,7 @@ class GameManager {
             ...(isGyb(lobby) ? { mode: MODE.GYB } : {})
         };
         return to != null && lobby.capable instanceof Set && lobby.capable.has(to)
-            ? { ...wire, ...this.lobbyExtrasWire(lobby) }
+            ? { ...wire, ...this.lobbyExtrasWire(lobby), ...lobbyPrivacy().hostWire(lobby, to) }
             : wire;
     }
 
@@ -1764,6 +1778,8 @@ class GameManager {
             if (game.isDemo && !showDemo) continue;
             // A Get Your Bid table: only for a client that can show one
             if (isGyb(game) && !gyb) continue;
+            // A private lobby's game is listed for nobody (lobbyPrivacy.js)
+            if (lobbyPrivacy().isPrivateGame(game)) continue;
 
             const players = [];
             for (let pos = 1; pos <= 4; pos++) {

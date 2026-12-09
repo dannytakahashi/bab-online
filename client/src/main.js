@@ -53,7 +53,7 @@ import { showToast, showError, showSuccess, showWarning, showInfo, showNotice, T
 import { NOTICE, serverErrorNotice } from './state/noticeText.js';
 import { showSignInScreen } from './ui/screens/SignIn.js';
 import { showRegisterScreen } from './ui/screens/Register.js';
-import { showMainRoom, addMainRoomChatMessage, updateLobbyList, removeMainRoom, updateMainRoomOnlineCount } from './ui/screens/MainRoom.js';
+import { showMainRoom, addMainRoomChatMessage, updateLobbyList, removeMainRoom, updateMainRoomOnlineCount, joinPrivateAnswered } from './ui/screens/MainRoom.js';
 import { showGameLobby, updateLobbyPlayersList, addLobbyChatMessage, removeGameLobby, focusLobbyStart, isLobbyTableFullForMe } from './ui/screens/GameLobby.js';
 import {
   showProfilePage, updateProfilePicDisplay, updateCustomProfilePicDisplay, showPlayerProfilePage, showDeleteAccountError,
@@ -1800,6 +1800,8 @@ function initializeApp() {
     onMainRoomPlayerJoined: (data) => {
       updateMainRoomOnlineCount(data.onlineCount, data.onlineUsers);
     },
+    // "Join private game": the dialog shows a refusal; an accepted join closes with the main room
+    onJoinPrivateLobbyResponse: (data) => joinPrivateAnswered(data),
     onMainRoomPlayerLeft: (data) => {
       updateMainRoomOnlineCount(data.onlineCount, data.onlineUsers);
     },

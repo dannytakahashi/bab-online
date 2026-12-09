@@ -19,10 +19,15 @@ export const LOBBY_STATE_KEYS = Object.freeze([
   'expected',
   // Rotate partners (2026-11-28): true while the host has it on
   'rotatePartners',
+  // A private lobby (2026-12-08): true while the host has it on, and for
+  // the host the password in effect
+  'private', 'privatePassword',
 ]);
 
 /** The keys present only while they stand: absent from an event means none / off. */
-const ABSENT_MEANS_NONE = new Set(['reconnecting', 'expected', 'rotatePartners']);
+const ABSENT_MEANS_NONE = new Set(['reconnecting', 'expected', 'rotatePartners', 'private', 'privatePassword']);
+/** Of those, the ones only a payload with the family keys (`members`) speaks of. */
+const FAMILY_ONLY = new Set(['rotatePartners', 'private', 'privatePassword']);
 
 /**
  * @param {Object} data - the lobby payload
@@ -42,12 +47,12 @@ export function lobbyScreenData(data, isBlocked = () => false) {
  * A lobby event onto the remembered lobby (`target`, mutated): each state
  * key it carries replaces the one kept; one present only while it stands
  * goes when the event lacks it. An event without the family keys (`members`)
- * says nothing of rotatePartners, so it is kept then.
+ * says nothing of rotatePartners or the private keys, so they are kept then.
  */
 export function followLobbyState(target, data) {
   for (const key of LOBBY_STATE_KEYS) {
     if (key in data) target[key] = data[key];
-    else if (ABSENT_MEANS_NONE.has(key) && (key !== 'rotatePartners' || Array.isArray(data.members))) delete target[key];
+    else if (ABSENT_MEANS_NONE.has(key) && (!FAMILY_ONLY.has(key) || Array.isArray(data.members))) delete target[key];
   }
   return target;
 }

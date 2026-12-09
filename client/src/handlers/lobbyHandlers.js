@@ -25,6 +25,7 @@ export function registerLobbyHandlers(socketManager, callbacks = {}) {
     onMainRoomJoined,
     onMainRoomMessage,
     onLobbiesUpdated,
+    onJoinPrivateLobbyResponse,
     onMainRoomPlayerJoined,
     onMainRoomPlayerLeft,
     // Lobby callbacks
@@ -70,6 +71,11 @@ export function registerLobbyHandlers(socketManager, callbacks = {}) {
   // 2026-11-20; before that a player who left stayed listed until the next join)
   socketManager.on(SERVER_EVENTS.MAIN_ROOM_PLAYER_LEFT, (data) => {
     onMainRoomPlayerLeft?.(data);
+  });
+
+  // "Join private game" (the main room's dialog): the answer to joinPrivateLobby
+  socketManager.on(SERVER_EVENTS.JOIN_PRIVATE_LOBBY_RESPONSE, (data) => {
+    onJoinPrivateLobbyResponse?.(data || {});
   });
 
   // ==================== LOBBY HANDLERS ====================
