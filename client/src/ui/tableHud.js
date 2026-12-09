@@ -28,7 +28,7 @@
  * <body> and keep their CSS fallbacks.
  */
 
-import { assistAskSpot, assistHandSpot, assistBidSpot } from '../phaser/layout/computeTableLayout.js';
+import { assistAskSpot, assistHandSpot, assistBidSpot, keysPillSpot } from '../phaser/layout/computeTableLayout.js';
 
 /** OpponentManager's 'bottom' slot (a spectator's view) is the self seat. */
 export const SEAT_KEYS = ['self', 'partner', 'opp1', 'opp2'];
@@ -248,6 +248,16 @@ function applyRootVars(hud, L) {
     set('--assist-ask-pad', ask.pad);
     set('--assist-ask-up', ask.up);
     set('--assist-ask-down', ask.down);
+  }
+  // the keyboard-mode pill (ui/tableKeys.js): under my cards, centred on
+  // the hand; 'none' where the table has no room for it (keysPillSpot)
+  const keys = keysPillSpot(L);
+  hud.dataset.keys = keys ? (keys.compact ? 'compact' : 'full') : 'none';
+  if (keys) {
+    set('--keys-x', keys.x);
+    set('--keys-y', keys.y);
+    set('--keys-h', keys.h);
+    set('--keys-scale', String(Math.round(keys.scale * 1000) / 1000));
   }
   const vr = L.voice.rect;
   set('--voice-x', vr.x);

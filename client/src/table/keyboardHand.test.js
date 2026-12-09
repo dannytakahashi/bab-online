@@ -164,6 +164,11 @@ describe('the hand toolbar mirrors the canvas hand', () => {
     page.socket.clearEmits();
     const dim = btns().find((b) => b.getAttribute('aria-disabled') === 'true');
     dim.focus();
+    // on my turn a focused unplayable card comes to the front, on the hand line
+    const dimSprite = sprites()[btns().indexOf(dim)];
+    expect(sprites().every((o) => o === dimSprite || o.depth < dimSprite.depth)).toBe(true);
+    expect(dimSprite.getData('liftTween') ?? null).toBe(null);
+    expect(dimSprite.y).toBe(dimSprite.getData('baseY'));
     const before = page.scene.tableCounts();
     collect();
     const lines = said.length;
@@ -197,6 +202,8 @@ describe('the hand toolbar mirrors the canvas hand', () => {
     const sprite = sprites()[i];
     const before = page.scene.tableCounts();
     btn.focus();
+    // the focused playable card is in front of the whole hand
+    expect(sprites().every((o) => o === sprite || o.depth < sprite.depth)).toBe(true);
     enter(btn);
     expect(click).toHaveBeenCalledTimes(1);
     expect(click.mock.calls[0][0]).toEqual(turn.card);
@@ -207,6 +214,12 @@ describe('the hand toolbar mirrors the canvas hand', () => {
     // focus stays in the hand, on the card now in its place; the rest dimmed
     expect(document.activeElement).toBe(btns()[Math.min(i, btns().length - 1)]);
     expect(btns().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
+    // and the card that took the focus is neither lifted nor in front
+    const depths = sprites().map((o) => o.depth);
+    expect(depths).toEqual([...depths].sort((a, b) => a - b));
+    expect(new Set(depths).size).toBe(depths.length);
+    expect(sprites().every((o) => !o.getData('liftTween'))).toBe(true);
+    expect(bar().classList.contains('is-live')).toBe(false);
     // a second Enter: nothing more goes out
     enter(document.activeElement);
     expect(page.socket.emitted('playCard')).toHaveLength(1);

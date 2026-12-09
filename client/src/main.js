@@ -46,6 +46,7 @@ import { applyTableSnapshot, snapshotSource } from './state/tableSync.js';
 import { getRestartNotice, LOSS } from './state/restartNotice.js';
 import { speakingSlotFor, spectatorSpeakerFor } from './voice/speakingSlot.js';
 import { installVoiceHotkeys } from './voice/voiceHotkeys.js';
+import { installTableKeys } from './ui/tableKeys.js';
 import { forgetSessionMute } from './voice/voiceSessionMute.js';
 
 // UI Components
@@ -73,7 +74,6 @@ import { applyCutEvent, restoreCut, clearCut, getCutState, getCutTournamentId } 
 import { STAGE as CUT_STAGE, winnerLine as cutWinnerLine } from './state/cutForABuck.js';
 import { updatePlayerSearchResults, updatePlayerCards, playerCardsRefused } from './ui/screens/PlayerSearchPage.js';
 import { updateGameHistory, updateGameDetail, gameHistoryRequestFailed } from './ui/screens/GameHistoryPage.js';
-import { showTournamentResultsOverlay } from './ui/components/TournamentScoreboard.js';
 import { showResignationDialog, dismissResignationDialog } from './ui/components/ResignationDialog.js';
 import { SCREENS, initializeUIManager } from './ui/UIManager.js';
 
@@ -1438,6 +1438,9 @@ function initializeApp() {
     // the button shows it (VoiceChatUI: icon, aria-pressed; the red look is CSS)
     toggleMute: () => { onMicToggle(); },
   });
+  // The table's bare keys: bid digits / B / Enter, arrows to my hand, the
+  // keyboard-mode pill (ui/tableKeys.js)
+  installTableKeys();
 
   // App-level server errors: `serverError {code, message, handler}`, one per
   // failure (V1_REMOVALS #1; the v1 `error` twin is gone since phase B)

@@ -54,6 +54,7 @@ import { NOTICE } from '../../state/noticeText.js';
 import { showNotice } from '../../ui/components/Toast.js';
 import { announce } from '../../ui/handA11y.js';
 import { isShoulder } from '../../state/shoulder.js';
+import { refreshTableKeys, clearKeyedBid } from '../../ui/tableKeys.js';
 import {
   bidClockNow, countdownMs, secondsToBid, sameClock, BID_CLOCK_LOW_S, BID_CLOCK_EXPIRED_GRACE_MS,
 } from '../../state/bidClock.js';
@@ -118,7 +119,8 @@ export class BidManager {
    */
   showBidUI(handSize, onBidSelect, { readOnly = false, owner = null } = {}) {
     // Remove existing if any (no animation since we're replacing it)
-    this.hideBidUI(false);
+    // (a rebuild: a bid highlighted from the keyboard is kept, ui/tableKeys.js)
+    this.hideBidUI(false, { rebuild: true });
     this.readOnly = !!readOnly;
     this.owner = readOnly ? owner || '' : null;
 
@@ -142,6 +144,7 @@ export class BidManager {
       const reveal = () => {
         if (this.bidContainer !== container || !this._myTurn()) return;
         container.classList.add('is-open');
+        refreshTableKeys();
       };
       requestAnimationFrame(reveal);
       setTimeout(reveal, 50);
@@ -239,6 +242,9 @@ export class BidManager {
     // A clock already running for my turn (a rejoin, a rebuild, /active)
     this.syncClock();
 
+    // the keyboard's highlighted bid and the keyboard-mode pill (ui/tableKeys.js)
+    refreshTableKeys();
+
     console.log('✅ BidManager: Bid UI created');
   }
 
@@ -293,8 +299,11 @@ export class BidManager {
     // the clock ran out here: the server's bid 0 for me is on its way; a
     // read-only sheet never sends (it has no buttons; belt and braces)
     if (this.expired || this.readOnly) return;
+    // a bid is going out: the keyboard's highlight is over
+    clearKeyedBid();
     this.selectButton(btn, bidValue);
     if (onBidSelect(bidValue) === false) this.clearSelection();
+    refreshTableKeys();
     // a bid on its way: no countdown (a rollback's render shows it again)
     this.syncClock();
   }
@@ -486,6 +495,7 @@ export class BidManager {
     // the class's transition pops it in or out (visibility follows the fade)
     this.bidContainer.classList.toggle('is-open', this._myTurn());
     this.syncClock();
+    refreshTableKeys();
   }
 
   // ---------- the bid clock's countdown ----------
@@ -587,6 +597,7 @@ export class BidManager {
       if (this.expired) b.setAttribute('aria-disabled', 'true');
       else b.removeAttribute('aria-disabled');
     }
+    refreshTableKeys();
   }
 
   _clearClockTimer() {
@@ -610,8 +621,11 @@ export class BidManager {
   /**
    * Hide and remove the bid UI.
    * @param {boolean} animate - Whether to animate out (default true)
+   * @param {Object} [opts]
+   * @param {boolean} [opts.rebuild] - showBidUI replacing the sheet (the
+   *   keyboard's highlighted bid stays for the new one)
    */
-  hideBidUI(animate = true) {
+  hideBidUI(animate = true, { rebuild = false } = {}) {
     this._removeClock();
     if (this.bidContainer) {
       const container = this.bidContainer;
@@ -633,6 +647,7 @@ export class BidManager {
     this.handSize = 0;
     this.readOnly = false;
     this.owner = null;
+    if (!rebuild) clearKeyedBid();
   }
 
   /**

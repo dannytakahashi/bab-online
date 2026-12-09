@@ -13,6 +13,7 @@ import { SHADOW_FRAME } from '../cards/cardFaces.js';
 import { motionMs, dealStaggerMs, EASE_EMPHASIZED } from '../../ui/motion.js';
 import { MOTION, COLOR, hex } from '../../ui/tokens.js';
 import { syncHand, offerTurnFocus, focusedHandKey } from '../../ui/handA11y.js';
+import { refreshTableKeys } from '../../ui/tableKeys.js';
 
 /**
  * An unplayable card's opaque dimming (the iOS app's: a 0.4 black blend,
@@ -161,6 +162,11 @@ export class CardManager {
 
   _syncA11yNow({ redraw = false } = {}) {
     const sprites = this._handSprites.filter((s) => s && s.active !== false && s.getData('card'));
+    // nothing playable any more (my turn ended, my card is on its way): the
+    // card the keyboard had in front goes back into the fan
+    if (this._frontSprite && (this._playSent || !sprites.some((s) => s.getData('isLegal')))) {
+      this._restoreDepth(this._frontSprite);
+    }
     const L = this.layout();
     const card = L?.hand?.card;
     if (!card && sprites.length) return;
@@ -175,7 +181,7 @@ export class CardManager {
         return {
           key,
           label: getCardDisplayName(c),
-          legal: !!s.getData('isLegal'),
+          legal: !this._playSent && !!s.getData('isLegal'),
           suggested: !!this._suggestedKey && key === this._suggestedKey,
           rect: { x: left, y: pos[i].y - card.h / 2, w: Math.max(1, right - left), h: card.h },
         };
@@ -203,12 +209,48 @@ export class CardManager {
         return sprite ? this._illegalReason?.(sprite.getData('card')) ?? null : null;
       },
     });
+    // the keyboard-mode pill follows my turn (ui/tableKeys.js)
+    refreshTableKeys();
   }
 
-  /** The keyboard's focused card rises as a hovered one does (a playable one only). */
+  /**
+   * The keyboard's focused card comes in front of the whole hand while it is
+   * my turn to play (owner 2026-12-08), and a playable one also rises as a
+   * hovered one does; an unplayable one stays on the hand line.
+   */
   _raiseFocused(key = focusedHandKey()) {
     const sprite = key ? this._spriteForKey(key) : null;
-    if (sprite && sprite.getData('isLegal') && !this._isDealing) this._raiseCard(sprite);
+    // my card is on its way (extractCard): the neighbour that takes the
+    // keyboard's focus stays as it is, though the hand is not dimmed yet
+    if (!sprite || this._playSent || this._isDealing) return;
+    // off turn and in bidding (no card playable) nothing is highlighted
+    if (!this._handSprites.some((s) => s?.active !== false && s.getData('isLegal'))) return;
+    // in front before the lift, so the shadow sits right under the card
+    this._bringToFront(sprite);
+    if (sprite.getData('isLegal')) this._raiseCard(sprite);
+  }
+
+  /** The keyboard's focused card over every other card of the hand. */
+  _bringToFront(sprite) {
+    if (this._frontSprite && this._frontSprite !== sprite) this._restoreDepth(this._frontSprite);
+    this._frontSprite = sprite;
+    sprite.setDepth?.(CARD_CONFIG.Z_INDEX.HAND + this._handSprites.length + 1);
+    // in front it would take the clicks meant for the cards to its right:
+    // its hit area shrinks to the strip the fan leaves it, so a click lands
+    // on the same card as before
+    const next = this._handSprites[this._handSprites.indexOf(sprite) + 1];
+    const area = sprite.input?.hitArea;
+    if (area && next) area.width = Math.max(1, (next.x - sprite.x) / (sprite.scaleX || 1));
+  }
+
+  /** Back to its place in the fan (only the card _bringToFront raised). */
+  _restoreDepth(sprite) {
+    if (this._frontSprite !== sprite) return;
+    this._frontSprite = null;
+    if (sprite.input?.hitArea) sprite.input.hitArea.width = sprite.width;
+    const index = this._handSprites.indexOf(sprite);
+    // a card that left the hand (played) takes its depth from the trick
+    if (index !== -1 && sprite.active !== false) sprite.setDepth?.(CARD_CONFIG.Z_INDEX.HAND + index);
   }
 
   /**
@@ -394,13 +436,13 @@ export class CardManager {
     const baseY = sprite.getData('baseY') ?? sprite.y;
     // Quick in/out hovers queued competing tweens (the card could end up
     // stuck raised): only the newest hover tween runs
-    scene.tweens?.killTweensOf?.(sprite);
-    sceneTween(scene, {
+    this._stopLift(sprite);
+    sprite.setData('liftTween', sceneTween(scene, {
       targets: sprite,
       y: baseY - this._lift(),
       duration: motionMs('fast'),
       ease: EASE_EMPHASIZED,
-    });
+    }));
     // the raised state: the lift plus a soft shadow under the card
     this._showRaise(sprite, baseY);
     // Keep index-based depth - card stays partially behind cards to its right
@@ -410,19 +452,35 @@ export class CardManager {
   _lowerCard(sprite) {
     const scene = this._scene;
     this._hideRaise(sprite);
+    this._restoreDepth(sprite);
     if (this._isDealing) return;
 
     // Always settle back to baseY: a card that turned illegal while lifted
     // must not stay up
     const baseY = sprite.getData('baseY') ?? sprite.y;
-    scene.tweens?.killTweensOf?.(sprite);
+    this._stopLift(sprite);
     if (sprite.y === baseY) return;
-    sceneTween(scene, {
+    sprite.setData('liftTween', sceneTween(scene, {
       targets: sprite,
       y: baseY,
       duration: motionMs('fast'),
       ease: EASE_EMPHASIZED,
-    });
+    }));
+  }
+
+  /**
+   * Stop a card's lift or settle, started or not: killTweensOf only finds
+   * tweens the manager has activated, and one added this frame (a lift on
+   * the keyboard's focus, then the hand dimmed in the same task) is still
+   * queued, so the held handle is stopped too.
+   */
+  _stopLift(sprite) {
+    const held = sprite.getData?.('liftTween');
+    if (held) {
+      held.stop?.();
+      sprite.setData('liftTween', null);
+    }
+    this._scene.tweens?.killTweensOf?.(sprite);
   }
 
   /**
@@ -560,6 +618,8 @@ export class CardManager {
       }
     });
     this._handSprites = [];
+    this._frontSprite = null;
+    this._playSent = false;
     if (sync) this._syncA11y({ redraw });
   }
 
@@ -614,6 +674,8 @@ export class CardManager {
    * @param {boolean} canPlay - Whether the player can currently play a card
    */
   updateCardLegality(legalityChecker, canPlay = true) {
+    // the table's own word on my turn replaces "my card is on its way"
+    this._playSent = false;
     this._handSprites.forEach((sprite) => {
       if (!sprite || !sprite.active) return;
 
@@ -669,9 +731,13 @@ export class CardManager {
   _settleIllegal(sprite) {
     const baseY = sprite.getData('baseY');
     this._hideRaise(sprite);
+    this._restoreDepth(sprite);
     if (baseY === undefined || this._isDealing) return;
+    // a lift that has only just started (the keyboard's focus moved to this
+    // card as the one beside it was played) has not moved the card yet: stop
+    // it all the same, or it carries the dimmed card up and leaves it there
+    this._stopLift(sprite);
     if (sprite.y !== baseY) {
-      this._scene.tweens?.killTweensOf?.(sprite);
       sprite.y = baseY;
       this._scene.input?.setDefaultCursor?.('default');
     }
@@ -762,7 +828,7 @@ export class CardManager {
     this._handSprites.forEach((sprite, index) => {
       if (sprite && sprite.active) {
         // a hover lift in flight would land at the old line
-        this._scene.tweens?.killTweensOf?.(sprite);
+        this._stopLift(sprite);
         sprite.x = positions[index].x;
         sprite.y = positions[index].y;
         sprite.setScale?.(scale);
@@ -812,6 +878,14 @@ export class CardManager {
     if (index !== -1) {
       const sprite = this._handSprites.splice(index, 1)[0];
       this._hideRaise(sprite);
+      if (this._frontSprite === sprite) {
+        this._frontSprite = null;
+        if (sprite.input?.hitArea) sprite.input.hitArea.width = sprite.width;
+      }
+      // my card is leaving for the trick: until the next legality update the
+      // keyboard hand has nothing playable (no ring, no lift on the card
+      // that takes the focus)
+      this._playSent = true;
       this._syncA11y();
       return sprite;
     }
