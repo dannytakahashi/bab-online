@@ -12,7 +12,7 @@
 
 import { generateDistinctColor } from '../../utils/colors.js';
 import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
-import { el, createButton, createPanel, openModal } from '../kit/index.js';
+import { el, createButton, createPanel, openModal, createInput } from '../kit/index.js';
 import { GYB_MODE, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
 import { myPicture, onMyPictureChange } from '../../state/myPicture.js';
 import { chatLine, chatForm, appendChatLine, scrollChatToEnd, followChatOnResize, setButtonVariant, formatChatTime, isChatAtEnd, syncChildren } from './common.js';
@@ -134,6 +134,84 @@ export function showCreateGameDialog(socket) {
   cancel.addEventListener('click', () => modal.close('button'));
   createDialog = modal;
   return modal;
+}
+
+// ---------- "Join private game" ----------
+
+export const JOIN_PRIVATE_LABEL = 'Join private game';
+export const JOIN_PRIVATE_PROMPT = 'Enter the password the host gave you.';
+/** What the dialog says when the server gives no reason. */
+export const JOIN_PRIVATE_FAILED = 'Could not join that game.';
+
+/** The dialog on screen: {modal, input, error, join} (closed with the main room). */
+let privateDialog = null;
+
+/**
+ * "Join private game" (owner 2026-12-08): a private lobby is in no list;
+ * the password its host gave out opens it (joinPrivateLobby {password}).
+ * The server's answer comes through joinPrivateAnswered: accepted, the
+ * lobby (or its running game) takes the screen and the dialog goes with
+ * the main room; refused, its message shows under the box and the dialog
+ * stays for another try.
+ * @param {Object} socket
+ * @returns {Object} the modal
+ */
+export function showJoinPrivateDialog(socket) {
+  privateDialog?.modal.close('api');
+  // shown as typed, as the host's box shows it
+  const input = createInput({ placeholder: 'Password', id: 'joinPrivatePassword', className: 'join-private__password' });
+  input.maxLength = 32;
+  input.setAttribute('aria-describedby', 'joinPrivateError');
+  const error = el('p', { className: 'join-private__error', attrs: { id: 'joinPrivateError', role: 'alert' } });
+  const cancel = createButton({ label: 'Cancel', variant: 'secondary' });
+  const join = createButton({ label: 'Join', variant: 'primary', attrs: { id: 'joinPrivateSubmit' } });
+  const form = el('form', {
+    className: 'join-private',
+    attrs: { novalidate: '' },
+    children: [el('label', { className: 'join-private__prompt', attrs: { for: 'joinPrivatePassword' }, text: JOIN_PRIVATE_PROMPT }), input, error],
+  });
+  const entry = { input, error, join, waiting: false };
+  const submit = (event) => {
+    event?.preventDefault();
+    const password = input.value.trim();
+    if (!password || entry.waiting) return;
+    // (the emit gate refused it, offline: nothing waits)
+    if (socket.emit('joinPrivateLobby', { password }) === false) return;
+    entry.waiting = true;
+    join.disabled = true;
+    error.textContent = '';
+  };
+  form.addEventListener('submit', submit);
+  join.addEventListener('click', submit);
+  input.addEventListener('input', () => { if (error.textContent) error.textContent = ''; });
+  const modal = openModal({
+    id: 'joinPrivateDialog',
+    title: JOIN_PRIVATE_LABEL,
+    body: [form],
+    actions: [cancel, join],
+    initialFocus: input,
+    className: 'join-private-modal',
+    onClose: () => { if (privateDialog === entry) privateDialog = null; },
+  });
+  cancel.addEventListener('click', () => modal.close('button'));
+  entry.modal = modal;
+  privateDialog = entry;
+  return modal;
+}
+
+/** A joinPrivateLobbyResponse (main.js): a refusal shows in the open dialog. */
+export function joinPrivateAnswered(data) {
+  const entry = privateDialog;
+  if (!entry) return;
+  entry.waiting = false;
+  entry.join.disabled = false;
+  if (data?.success) {
+    entry.modal.close('action');
+    return;
+  }
+  entry.error.textContent = typeof data?.message === 'string' && data.message ? data.message : JOIN_PRIVATE_FAILED;
+  entry.input.focus();
+  entry.input.select?.();
 }
 
 // ---------- the rooms: grouped rows ----------
@@ -454,6 +532,8 @@ export function showMainRoom(data, socket, username = null) {
   const existing = document.getElementById('mainRoomContainer');
   createDialog?.close('api');
   createDialog = null;
+  privateDialog?.modal.close('api');
+  privateDialog = null;
   if (!existing) removeMainRoom();
 
   // Fresh color assignments for new main room session
@@ -475,6 +555,17 @@ export function showMainRoom(data, socket, username = null) {
     // The rooms scroll inside themselves; the page never does
     lobbyList = el('div', { className: 'room-list', attrs: { id: 'mainRoomLobbyList' } });
     roomsPanel.appendChild(lobbyList);
+    // Under the rooms, always in view: a private lobby is in no list
+    roomsPanel.appendChild(el('div', {
+      className: 'room-list__foot',
+      children: [createButton({
+        label: JOIN_PRIVATE_LABEL,
+        variant: 'secondary',
+        className: 'room-list__private',
+        attrs: { id: 'joinPrivateBtn' },
+        onClick: () => showJoinPrivateDialog(currentSocket),
+      })],
+    }));
     container.append(createHeader(), roomsPanel);
     document.body.appendChild(container);
   }
@@ -563,6 +654,8 @@ export function updateLobbyList(lobbies, socket, inProgressGames = [], tournamen
 export function removeMainRoom() {
   createDialog?.close('api');
   createDialog = null;
+  privateDialog?.modal.close('api');
+  privateDialog = null;
   removeAdminPanel();
   stopDividers?.();
   stopDividers = null;

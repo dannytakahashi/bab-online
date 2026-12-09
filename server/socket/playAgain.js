@@ -156,6 +156,9 @@ function originOf(lobby, io, extras = [], onTable = null) {
         // Rotate partners (lobbyRotation.js): the option, the pairing
         // history (handleDrawComplete adds this game) and the table bots' keys
         rotation: require('./lobbyRotation').originRotation(lobby, onTable),
+        // A private lobby (lobbyPrivacy.js): its game stays hidden and the
+        // lobby reopens private, with the same password; null otherwise
+        privacy: require('./lobbyPrivacy').origin(lobby),
     };
 }
 
@@ -386,6 +389,8 @@ function openLobby(io, p) {
     const moved = rows.filter((r) => !r.isBot && !isAwayId(r.socketId));
     // Rotate partners: the option and the history come back with the lobby
     require('./lobbyRotation').reopen(lobby, origin, botIds);
+    // A private lobby reopens private
+    require('./lobbyPrivacy').reopen(lobby, origin);
 
     // One claim per username: an older reservation elsewhere goes
     for (const U of people.keys()) dropReservations(U, { notify: true });
@@ -427,6 +432,7 @@ function openLobby(io, p) {
         io.to(r.socketId).emit('lobbyReturn', {
             ...base,
             ...extras,
+            ...require('./lobbyPrivacy').hostWire(lobby, r.socketId),
             lastGame: { ...p.lastGame, position },
         });
     }

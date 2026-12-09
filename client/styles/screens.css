@@ -437,6 +437,33 @@
     font-size: var(--type-sm);
 }
 
+/* "Join private game": under the rooms, always in view */
+.room-list__foot {
+    flex: none;
+    padding: var(--space-3) var(--screen-gutter) var(--space-4) 0;
+    border-top: 1px solid var(--line-subtle);
+}
+
+.room-list__private {
+    width: 100%;
+}
+
+.join-private-modal {
+    width: min(440px, 100%);
+}
+
+.join-private {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.join-private__error {
+    margin: 0;
+    min-height: 1.4em;
+    font-size: var(--type-sm);
+}
+
 /* ---- its chat ---- */
 
 .room-chat__title {
@@ -501,6 +528,10 @@
     }
 
     .screen--main-room .room-list {
+        padding-right: 0;
+    }
+
+    .room-list__foot {
         padding-right: 0;
     }
 
@@ -908,6 +939,28 @@
 }
 
 .lobby-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* "Make lobby private": the switch, the password box beside it, its line under both */
+.lobby-private {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+}
+
+.lobby-private__password {
+    flex: 0 1 260px;
+    min-width: 0;
+}
+
+.lobby-private__hint {
+    flex-basis: 100%;
+}
+
+.lobby-private__hint.is-error,
+.join-private__error {
+    color: var(--danger-text);
+}
 
 .lobby-mode__blurb,
 .lobby-voice-hint,

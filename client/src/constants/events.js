@@ -30,6 +30,8 @@ export const CLIENT_EVENTS = {
   SET_SPECTATORS_CAN_TALK: 'setSpectatorsCanTalk',
   RELEASE_LOBBY_HOLD: 'releaseLobbyHold',
   SET_ROTATE_PARTNERS: 'setRotatePartners',
+  SET_LOBBY_PRIVATE: 'setLobbyPrivate',
+  JOIN_PRIVATE_LOBBY: 'joinPrivateLobby',
   LOBBY_RETURN_SEEN: 'lobbyReturnSeen',
 
   // Game
@@ -129,6 +131,7 @@ export const SERVER_EVENTS = {
 
   // Lobby
   LOBBY_CREATED: 'lobbyCreated',
+  JOIN_PRIVATE_LOBBY_RESPONSE: 'joinPrivateLobbyResponse',
   LOBBY_RETURN: 'lobbyReturn',
   LOBBY_MESSAGE: 'lobbyMessage',
   LOBBY_PLAYER_JOINED: 'lobbyPlayerJoined',

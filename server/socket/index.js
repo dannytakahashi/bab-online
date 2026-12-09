@@ -315,6 +315,14 @@ function setupSocketHandlers(io) {
         socket.on('setRotatePartners', (data) =>
             syncHandler('setRotatePartners', require('./lobbyRotation').setRotatePartners)(socket, io, data)
         );
+        // Private lobbies (lobbyPrivacy.js): the host's switch and password,
+        // and the main room's "Join private game"
+        socket.on('setLobbyPrivate', (data) =>
+            syncHandler('setLobbyPrivate', require('./lobbyPrivacy').setLobbyPrivate)(socket, io, data)
+        );
+        socket.on('joinPrivateLobby', (data) =>
+            syncHandler('joinPrivateLobby', require('./lobbyPrivacy').joinPrivateLobby)(socket, io, data)
+        );
         // Play again: the client left the last game's results for the lobby
         // lobbyReturn kept for it (Return to Lobby); no reply
         socket.on('lobbyReturnSeen', () =>

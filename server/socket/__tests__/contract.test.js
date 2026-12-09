@@ -615,6 +615,27 @@ describe('(f) requestSnapshot -> stateSnapshot', () => {
 
 // ==================== (f2) family lobby: extras and spectator voice ====================
 
+describe('(f1) private lobbies', () => {
+    test('setLobbyPrivate (private / privatePassword on the lobby list), joinPrivateLobby by password: refused, then in', () => {
+        const w = world('f1');
+        const caps = { client: 'web', version: '1', build: null, caps: ['casualSpectators'] };
+        const [host, guest] = ['f1_a', 'f1_b'].map((n, i) => {
+            const s = w.user(`f1-h${i}`, n);
+            s.data.client = caps;
+            return s;
+        });
+        const lobbyPrivacy = require('../lobbyPrivacy');
+        mainRoomHandlers.createLobby(host, w.io, {});
+        lobbyPrivacy.setLobbyPrivate(host, w.io, { on: true, password: 'felt42' });
+        expect(events(w.log, 'playerReadyUpdate').pop().data).toMatchObject({ private: true, privatePassword: 'felt42' });
+        lobbyPrivacy.joinPrivateLobby(guest, w.io, { password: 'nope' });
+        lobbyPrivacy.joinPrivateLobby(guest, w.io, { password: 'felt42' });
+        expect(events(w.log, 'joinPrivateLobbyResponse').map((l) => l.data)).toEqual([
+            { success: false, message: 'No private game with this password exists.' }, { success: true }]);
+        expect(events(w.log, 'lobbyCreated').pop().data.private).toBe(true);
+    });
+});
+
 describe('(f2) family lobby of 6 capable clients', () => {
     test('extras watch from CREATED, voiceSettings, the old switch ignored in the lobby and in the game, a main-room spectator', async () => {
         Math.random = mulberry32(5);

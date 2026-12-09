@@ -40,6 +40,8 @@
           "setSpectatorsCanTalk",
           "releaseLobbyHold",
           "setRotatePartners",
+          "setLobbyPrivate",
+          "joinPrivateLobby",
           "lobbyReturnSeen"
         ]
       },
@@ -177,6 +179,7 @@
         "section": "Lobby",
         "events": [
           "lobbyCreated",
+          "joinPrivateLobbyResponse",
           "lobbyReturn",
           "lobbyMessage",
           "lobbyPlayerJoined",
@@ -698,7 +701,10 @@
       "sessionSuperseded": "web only: iOS 1.1.0 never shares a saved session between live sockets (a different session gets forceLogout); the server never needs it to read this",
       "addGameNote": "web only for now (owner 2026-12-06, game notes): no iOS build writes or shows notes",
       "gameNotes": "web only for now (owner 2026-12-06, game notes): no iOS build writes or shows notes",
-      "addGameNoteResponse": "web only for now (owner 2026-12-06, game notes): no iOS build writes or shows notes"
+      "addGameNoteResponse": "web only for now (owner 2026-12-06, game notes): no iOS build writes or shows notes",
+      "setLobbyPrivate": "web only (owner 2026-12-08, private lobbies): no iOS build has the switch or the password prompt",
+      "joinPrivateLobby": "web only (owner 2026-12-08, private lobbies): no iOS build has the switch or the password prompt",
+      "joinPrivateLobbyResponse": "web only (owner 2026-12-08, private lobbies): no iOS build has the switch or the password prompt"
     }
   }
 }

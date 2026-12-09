@@ -263,6 +263,17 @@ const schemas = {
         on: Joi.boolean().strict().required()
     }).required(),
 
+    // "Make lobby private" (the lobby host's option, lobbyPrivacy.js);
+    // mirrors contract c2s.setLobbyPrivate
+    setLobbyPrivate: Joi.object({
+        on: Joi.boolean().strict().required(),
+        password: Joi.string().allow('').max(32).optional()
+    }).required(),
+    // "Join private game" (the main room); mirrors contract c2s.joinPrivateLobby
+    joinPrivateLobby: Joi.object({
+        password: Joi.string().min(1).max(32).required()
+    }).required(),
+
     // Resignation
     forceResign: Joi.object({
         position: Joi.number().integer().min(1).max(4).required()

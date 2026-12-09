@@ -30,6 +30,17 @@
  * results" in the same style, never on one's own row and with no "Don't
  * wait" (they are present and connected, and voice reaches them).
  *
+ * Private lobby (owner 2026-12-08; server/socket/lobbyPrivacy.js): under
+ * "Rotate partners" the host has a "Make lobby private" switch
+ * (setLobbyPrivate {on}); while on, a password box beside it (sent as it is
+ * typed, debounced: setLobbyPrivate {on: true, password}) and a line saying
+ * where things stand. The lobby is off the main room's list from the
+ * moment the switch is on; people join with the password ("Join private
+ * game"). The payload's `private: true` means on, and the host's copy
+ * carries `privatePassword`, the password in effect: one the server refused
+ * (another private game uses it) shows as "already in use". Everyone else
+ * sees "This lobby is private." and "Private" in the header's status.
+ *
  * Rotate partners (owner 2026-11-28; server/socket/lobbyRotation.js): in a
  * regular lobby the host has a "Rotate partners" switch under the players
  * (setRotatePartners {on}). Everyone else gets no switch (a player reported
@@ -41,7 +52,7 @@
  */
 
 import { generateDistinctColor } from '../../utils/colors.js';
-import { createChip, el, createButton, createIconButton, createPanel, createSwitch, setSwitch } from '../kit/index.js';
+import { createChip, el, createButton, createIconButton, createPanel, createSwitch, setSwitch, createInput } from '../kit/index.js';
 import { GYB_MODE, GYB_SEATS, GYB_NAME, GYB_BLURB } from '../../state/gyb.js';
 import { SLOT, myMark } from '../../state/tournamentSlot.js';
 import { lobbySlot } from '../../state/lobbySlot.js';
@@ -85,6 +96,15 @@ let lobbyView = null;
 // Rotate partners: the lobby's option (payload rotatePartners), the socket
 // the host's switch sends on, and the send waiting for the server's list
 let rotatePartners = false;
+// A private lobby: the payload's `private`, the host's password in effect
+// (null: not the host's copy), the switch's send waiting for the server's
+// list, the password box's debounce, and what it last sent (null: nothing
+// waits for an answer)
+let lobbyPrivate = false;
+let lobbyPassword = null;
+let privatePending = null;
+let passwordTimer = null;
+let passwordSent = null;
 let lobbySocket = null;
 let rotatePending = null;
 let tableFullForMe = false;
@@ -128,7 +148,7 @@ function syncStatus() {
   const status = document.getElementById('lobbyStatus');
   if (status) {
     const ready = Math.min(tableSize(), shownMembers().filter((m) => m.ready).length);
-    const text = `${lobbyMode === GYB_MODE ? `${GYB_NAME} · ` : ''}Ready ${ready}/${tableSize()}`;
+    const text = `${lobbyPrivate ? 'Private · ' : ''}${lobbyMode === GYB_MODE ? `${GYB_NAME} · ` : ''}Ready ${ready}/${tableSize()}`;
     if (status.textContent !== text) status.textContent = text;
   }
   const btn = document.getElementById('lobbyReadyBtn');
@@ -158,11 +178,15 @@ function membersOf(players, lobby) {
     expected = Array.isArray(lobby.expected) ? lobby.expected.filter((n) => typeof n === 'string' && n) : [];
     // present (true) only while the host has it on
     rotatePartners = lobby.rotatePartners === true;
+    lobbyPrivate = lobby.private === true;
+    lobbyPassword = lobbyPrivate && typeof lobby.privatePassword === 'string' ? lobby.privatePassword : null;
     return lobby.members;
   }
   lobbyView = null;
   expected = [];
   rotatePartners = false;
+  lobbyPrivate = false;
+  lobbyPassword = null;
   return Array.isArray(players) ? players : [];
 }
 
@@ -236,6 +260,7 @@ export function updateLobbyPlayersList(container, players, currentUsername, { re
   syncStatus();
   renderVoiceSettings();
   renderRotatePartners(currentUsername);
+  renderPrivate(currentUsername);
   const settings = document.getElementById('lobbySettings');
   if (settings) settings.hidden = [...settings.children].every((node) => node.hidden);
 }
@@ -436,6 +461,117 @@ function renderRotatePartners(currentUsername) {
   setSwitch(sw, { checked: rotatePartners, disabled: false, pending: false });
 }
 
+export const PRIVATE_LABEL = 'Make lobby private';
+export const PRIVATE_NOTE = 'This lobby is private.';
+export const PRIVATE_HINTS = Object.freeze({
+  none: 'Hidden from the game list. Type a password so players can join.',
+  set: 'Hidden from the game list. Players join with this password.',
+  taken: 'That password is already in use. Try another.',
+});
+/** The password box waits this long after the last key before it sends. */
+export const PRIVATE_DEBOUNCE_MS = 400;
+const PRIVATE_MAX = 32;
+
+function clearPrivateTimers() {
+  clearTimeout(privatePending);
+  privatePending = null;
+  clearTimeout(passwordTimer);
+  passwordTimer = null;
+  passwordSent = null;
+}
+
+/**
+ * Private lobby (a server that sends the family keys): the host's switch
+ * and, while on, the password box and its line; for everyone else the note
+ * while it is on, else nothing.
+ */
+function renderPrivate(currentUsername) {
+  const section = document.getElementById('lobbyPrivate');
+  if (!section) return;
+  const isHost = !!currentUsername && !!lobbyView && lobbyView.host === currentUsername;
+  if (!lobbyView || (!isHost && !lobbyPrivate)) {
+    clearPrivateTimers();
+    section.hidden = true;
+    section.replaceChildren();
+    return;
+  }
+  section.hidden = false;
+  if (!isHost) {
+    clearPrivateTimers();
+    if (!section.querySelector('#lobbyPrivateNote')) {
+      section.replaceChildren(el('p', { className: 'lobby-rotate-note', attrs: { id: 'lobbyPrivateNote' }, text: PRIVATE_NOTE }));
+    }
+    return;
+  }
+  let sw = section.querySelector('#lobbyPrivateSwitch');
+  if (!sw) {
+    sw = createSwitch({
+      label: PRIVATE_LABEL,
+      id: 'lobbyPrivateSwitch',
+      onChange: (on) => {
+        if (!lobbySocket) return;
+        clearTimeout(passwordTimer);
+        passwordTimer = null;
+        passwordSent = null;
+        lobbySocket.emit('setLobbyPrivate', { on });
+        // until the server's list answers (or 5 s), as the partners switch
+        setSwitch(sw, { checked: on, pending: true });
+        clearTimeout(privatePending);
+        privatePending = setTimeout(() => {
+          privatePending = null;
+          setSwitch(sw, { checked: lobbyPrivate, pending: false });
+        }, 5000);
+      },
+    });
+    section.replaceChildren(sw);
+  }
+  clearTimeout(privatePending);
+  privatePending = null;
+  setSwitch(sw, { checked: lobbyPrivate, disabled: false, pending: false });
+
+  let input = section.querySelector('#lobbyPrivatePassword');
+  let hint = section.querySelector('#lobbyPrivateHint');
+  if (!lobbyPrivate) {
+    clearTimeout(passwordTimer);
+    passwordTimer = null;
+    passwordSent = null;
+    input?.remove();
+    hint?.remove();
+    return;
+  }
+  const inEffect = lobbyPassword || '';
+  if (!input) {
+    // shown as typed: the host reads it out to the people they invite
+    input = createInput({ placeholder: 'Password', label: 'Lobby password', id: 'lobbyPrivatePassword', className: 'lobby-private__password', value: inEffect });
+    input.maxLength = PRIVATE_MAX;
+    input.setAttribute('aria-describedby', 'lobbyPrivateHint');
+    input.addEventListener('input', () => {
+      clearTimeout(passwordTimer);
+      passwordTimer = setTimeout(() => {
+        passwordTimer = null;
+        if (!lobbySocket || !lobbyPrivate) return;
+        passwordSent = input.value.trim();
+        lobbySocket.emit('setLobbyPrivate', { on: true, password: passwordSent });
+      }, PRIVATE_DEBOUNCE_MS);
+    });
+    hint = el('p', { className: 'lobby-rotate-note lobby-private__hint', attrs: { id: 'lobbyPrivateHint', role: 'status' } });
+    section.append(input, hint);
+  }
+  const typing = passwordTimer !== null;
+  // the answer to what the box sent: the same password in effect, else taken
+  const answered = passwordSent !== null;
+  const typed = input.value.trim();
+  if (!typing && document.activeElement !== input && !(answered && typed !== inEffect)) {
+    if (input.value !== inEffect) input.value = inEffect;
+  }
+  if (typing) return;
+  passwordSent = null;
+  const shown = input.value.trim();
+  const state = shown !== inEffect ? 'taken' : inEffect ? 'set' : 'none';
+  hint.classList.toggle('is-error', state === 'taken');
+  if (hint.textContent !== PRIVATE_HINTS[state]) hint.textContent = PRIVATE_HINTS[state];
+}
+
 /**
  * The lobby's voice line (a family-lobby payload with more members than the
  * table seats): everyone who does
@@ -572,6 +708,10 @@ export function showGameLobby(lobbyData, socket, username) {
   const rotateSection = el('div', { className: 'lobby-rotate', attrs: { id: 'lobbyRotatePartners', role: 'group', 'aria-label': 'Partners' } });
   rotateSection.hidden = true;
   settings.appendChild(rotateSection);
+  // The host's "Make lobby private" switch and password (under it)
+  const privateSection = el('div', { className: 'lobby-private', attrs: { id: 'lobbyPrivate', role: 'group', 'aria-label': 'Private lobby' } });
+  privateSection.hidden = true;
+  settings.appendChild(privateSection);
   roster.appendChild(settings);
 
   // The caption, then the main button: nothing is ever laid out below it
@@ -697,6 +837,9 @@ export function removeGameLobby() {
   expected = [];
   lobbyView = null;
   rotatePartners = false;
+  lobbyPrivate = false;
+  lobbyPassword = null;
+  clearPrivateTimers();
   lobbySocket = null;
   clearTimeout(rotatePending);
   rotatePending = null;

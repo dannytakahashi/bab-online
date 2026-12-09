@@ -57,7 +57,8 @@ function joinMainRoom(socket, io) {
     // else the main room with a short toast (playAgain.spectatorReturn)
     const spectator = playAgain.spectatorReturn(socket, io);
     if (spectator?.lobbyId) {
-        joinLobby(socket, io, { lobbyId: spectator.lobbyId });
+        // (trusted: it watched that lobby's game, a private one included)
+        joinLobby(socket, io, { lobbyId: spectator.lobbyId }, { trusted: true });
         if (gameManager.playerLobbies.get(socket.id) === spectator.lobbyId) {
             socketLogger.info('Play again: a spectator came into the reopened lobby on Return', { socketId: socket.id, lobbyId: spectator.lobbyId });
             return;
@@ -211,7 +212,7 @@ function createLobby(socket, io, data) {
 /**
  * Handle player joining a specific lobby
  */
-function joinLobby(socket, io, data) {
+function joinLobby(socket, io, data, { viaPassword = false, trusted = false } = {}) {
     const { lobbyId } = data;
 
     if (!lobbyId) {
@@ -236,10 +237,15 @@ function joinLobby(socket, io, data) {
     }
 
     const result = gameManager.joinSpecificLobby(socket.id, lobbyId, {
-        capable: isCapable(socket), io, gyb: clientInfo.hasCap(socket, GYB_CAP)
+        capable: isCapable(socket), io, gyb: clientInfo.hasCap(socket, GYB_CAP),
+        // (trusted: the server's own join for someone who belongs there)
+        viaPassword: viaPassword || trusted
     });
 
     if (!result.success) {
+        // A join by password (lobbyPrivacy.joinPrivateLobby) answers in its
+        // own reply: the refusal is returned, not sent
+        if (viaPassword) return result.error;
         emitError(socket, { message: result.error }, 'joinLobby');
         return;
     }
@@ -346,6 +352,12 @@ function joinAsSpectator(socket, io, data, { fromLobby = false, resolved = false
 
     if (!user) {
         emitError(socket, { message: 'User not found' }, 'joinAsSpectator');
+        return;
+    }
+    // A private lobby's game (lobbyPrivacy.js): only its own people and the
+    // spectators its password let in; anyone else gets an unknown game's reply
+    if (!require('./lobbyPrivacy').mayWatch(game, user.username)) {
+        emitError(socket, { message: 'Game not found' }, 'joinAsSpectator');
         return;
     }
     // A Get Your Bid table: only a client that can show one (its own

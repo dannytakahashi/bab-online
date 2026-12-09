@@ -92,6 +92,11 @@ class RateLimiter {
             releaseLobbyHold: { max: 10, windowMs: 30000 },
             // "Rotate partners": the lobby host's switch, one per tap
             setRotatePartners: { max: 10, windowMs: 30000 },
+            // "Make lobby private": the host's switch and its password box
+            // (the web sends the password as it is typed, debounced)
+            setLobbyPrivate: { max: 30, windowMs: 30000 },
+            // "Join private game": a password guess each
+            joinPrivateLobby: { max: 10, windowMs: 60000 },
             // Play again: Return to Lobby off the results (one per return)
             lobbyReturnSeen: { max: 10, windowMs: 30000 },
             spectateTournament: { max: 10, windowMs: 60000 },
