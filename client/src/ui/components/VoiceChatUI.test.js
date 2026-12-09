@@ -155,7 +155,7 @@ describe('voice buttons in the full-window game lobby (its header, clear of Send
   it('voice started in the lobby: in the lobby header\'s slot (device, then mute), not the window corner over the chat\'s Send', () => {
     openLobby();
     createMuteButton(); // startVoice resolves after the lobby is shown
-    const slot = document.querySelector('#gameLobbyContainer > .screen-header > #lobbyVoiceSlot');
+    const slot = document.querySelector('#gameLobbyContainer > .screen-header #lobbyVoiceSlot');
     expect(slot).not.toBeNull();
     expect(ids(slot)).toEqual(['voice-device-btn', 'voice-mute-btn']);
     expect(document.querySelector('body > .voice-btn')).toBeNull();

@@ -31,6 +31,8 @@ function joinMainRoom(socket, io) {
     playAgain.endLingering(io, socket.id, 'joinMainRoom');
     // Off the tournament lobby screen: out of its voice room
     tournamentVoice.leaveSocket(io, socket.id);
+    // In the main room its own events carry the online list (watchOnline)
+    socket.leave?.(require('./onlinePresence').WATCH_ROOM);
 
     // Back in the main room: a pure spectator stops watching its game
     // (never affects a seat owner's socket)

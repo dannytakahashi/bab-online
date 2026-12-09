@@ -633,6 +633,12 @@ describe('(f1) private lobbies', () => {
         expect(events(w.log, 'joinPrivateLobbyResponse').map((l) => l.data)).toEqual([
             { success: false, message: 'No private game with this password exists.' }, { success: true }]);
         expect(events(w.log, 'lobbyCreated').pop().data.private).toBe(true);
+        // A rename (lobbyNaming.js): the name on the lobby's events from then on;
+        // the online list a lobby's header asks for (onlinePresence.watchOnline)
+        require('../lobbyNaming').renameLobby(host, w.io, { name: 'Friday night' });
+        expect(events(w.log, 'playerReadyUpdate').pop().data.renamedTo).toBe('Friday night');
+        require('../onlinePresence').watchOnline(guest, w.io, { on: true });
+        expect(events(w.log, 'onlineList').pop().data.onlineUsers).toEqual(expect.arrayContaining(['f1_a', 'f1_b']));
     });
 });
 

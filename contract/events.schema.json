@@ -4444,6 +4444,86 @@
       ],
       "notes": "New (2026-12-08, private lobbies; the web only: the main room's \"Join private game\"). The password (trimmed) of a live private lobby: the sender joins it exactly as by joinLobby (lobbyCreated and the rest); of a private lobby whose game is running: the sender watches that game exactly as by joinAsSpectator, and may come back to it after a reload. Always answered with joinPrivateLobbyResponse; no match: \"No private game with this password exists.\" Wrapper limit 10 / min per socket."
     },
+    "renameLobby": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "renameLobby",
+      "rateLimit": "renameLobby",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {
+          "name": "Friday night"
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "name": ""
+        },
+        {
+          "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "name": 7
+        }
+      ],
+      "notes": "New (2026-12-08, owner; server/socket/lobbyNaming.js; the web only): the lobby host renames the game lobby (trimmed, profanity-filtered like the name typed at creation). Accepted: playerReadyUpdate (the plain variant) to every member, the capable copies carrying renamedTo (the name now) from then on, and lobbiesUpdated; the same name again: that list to the sender only. Refused with serverError: 'Not in a lobby', 'Only the host can rename the lobby', 'The name cannot be empty' (only spaces). Ready flags are kept; it counts as acting in the lobby (play again). Wrapper limit 10 / 30 s per socket."
+    },
+    "watchOnline": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "watchOnline",
+      "rateLimit": "watchOnline",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {
+          "on": true
+        },
+        {
+          "on": false
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "on": "yes"
+        },
+        {
+          "on": 1
+        }
+      ],
+      "notes": "New (2026-12-08, owner; server/socket/onlinePresence.js watchOnline; the web only): the online list for a socket that is not in the main room (the Players button in the game and tournament lobbies). on: the private onlineList now and again at every change of who is online; off (or joinMainRoom): no more. A socket that is not signed in gets nothing. Wrapper limit 30 / 30 s per socket."
+    },
     "lobbyReturnSeen": {
       "payload": {
         "type": "object",
@@ -5727,6 +5807,47 @@
         {}
       ],
       "notes": "New (2026-11-25): the host picks the number of rounds, 1 to 5 (default 4), in the tournament lobby before Begin. Accepted: tournamentSettingsUpdated {totalRounds, by} and an unstored system tournamentMessage \"<host> set the tournament to 3 rounds.\" to the room, then lobbiesUpdated; ready flags are kept; the same count again sends nothing. Refused with serverError: 'Not in a tournament', 'Only the host can change the number of rounds', 'Rounds can only change before the tournament begins'. Web sends it from the lobby's Rounds picker (ui/screens/TournamentLobby.js); iOS from build 41 (the host's Rounds picker above Begin, Views/Tournament/TournamentRoundsPicker.swift, TournamentEmitter.setTournamentRounds)."
+    },
+    "renameTournament": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": "renameTournament",
+      "rateLimit": "renameTournament",
+      "sentBy": {
+        "web": true,
+        "ios": false
+      },
+      "examples": [
+        {
+          "name": "Friday night"
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "name": ""
+        },
+        {
+          "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "name": 7
+        }
+      ],
+      "notes": "New (2026-12-08, owner; server/socket/lobbyNaming.js; the web only): the tournament host renames it, lobby phase only (trimmed, profanity-filtered). Accepted: tournamentSettingsUpdated {totalRounds, by, name} and an unstored system tournamentMessage \"<host> renamed the tournament to \"<name>\".\" to the room, then lobbiesUpdated; the same name again sends nothing. Refused with serverError: 'Not in a tournament', 'Only the host can rename the tournament', 'The name can only change before the tournament begins', 'The name cannot be empty'. Wrapper limit 10 / 30 s per socket."
     },
     "cutForABuckDraw": {
       "payload": {
@@ -8103,6 +8224,9 @@
               "privatePassword": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "renamedTo": {
+                "type": "string"
               }
             },
             "required": [
@@ -8127,7 +8251,8 @@
         "mode",
         "rotatePartners",
         "private",
-        "privatePassword"
+        "privatePassword",
+        "renamedTo"
       ],
       "reserved": [
         {
@@ -8218,6 +8343,9 @@
           "privatePassword": {
             "type": "string",
             "maxLength": 32
+          },
+          "renamedTo": {
+            "type": "string"
           },
           "lastGame": {
             "type": "object",
@@ -8435,6 +8563,9 @@
           "privatePassword": {
             "type": "string",
             "maxLength": 32
+          },
+          "renamedTo": {
+            "type": "string"
           }
         },
         "required": [
@@ -8455,7 +8586,8 @@
         "mode",
         "rotatePartners",
         "private",
-        "privatePassword"
+        "privatePassword",
+        "renamedTo"
       ],
       "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else).",
       "clientReads": {
@@ -8528,6 +8660,9 @@
           "privatePassword": {
             "type": "string",
             "maxLength": 32
+          },
+          "renamedTo": {
+            "type": "string"
           }
         },
         "required": [
@@ -8549,7 +8684,8 @@
         "mode",
         "rotatePartners",
         "private",
-        "privatePassword"
+        "privatePassword",
+        "renamedTo"
       ],
       "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else). needsMorePlayers stays \"fewer than 4 members\".",
       "clientReads": {
@@ -8654,6 +8790,9 @@
               "privatePassword": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "renamedTo": {
+                "type": "string"
               }
             },
             "required": [
@@ -8726,6 +8865,9 @@
               "privatePassword": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "renamedTo": {
+                "type": "string"
               }
             },
             "required": [
@@ -8795,6 +8937,9 @@
               "privatePassword": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "renamedTo": {
+                "type": "string"
               }
             },
             "required": [
@@ -8817,7 +8962,8 @@
         "mode",
         "rotatePartners",
         "private",
-        "privatePassword"
+        "privatePassword",
+        "renamedTo"
       ],
       "notes": "members / host / settings / capacity (additive 2026-11-16, GameManager.lobbyWire; family lobbies): members lists everyone (at most 8) with playing (seated now: in a lobby of 4 or fewer every member; in a bigger one the table bots and the first humans to ready, up to 4) and reconnecting (a held seat); host the username that sets \"Spectators can talk\" (passes to the first connected member when it leaves); settings {spectatorsCanTalk} (always true since 2026-11-18: spectators always may talk); capacity 8 while every human member sent the casualSpectators cap, else 4. players / reconnecting keep at most the first 4 (frozen maxItems). Shipped clients read players and ignore the new keys (iOS reads lobby payloads as dictionaries). Play again (additive 2026-11-16, server/socket/playAgain.js): members[].returning marks a place held for someone not back from the last game (a row whose socketId is away:<uuid>, never a socket; it also carries reconnecting, and its name is in the top-level reconnecting a legacy client reads); expected (only while one stands) lists the last game's older-app players whose place is saved without a row (a reservation: strangers and Add Bot are refused while members + expected would pass 4). members[].onResults (additive 2026-11-16) marks a member moved back at the last game's end whose app still shows that game's results (lobby.afterGame.unsettled: no lobbyReturnSeen nor any act in the lobby yet), present and connected (never on a held row: a drop makes it returning or reconnecting instead); every moved member's row carries it in lobbyReturn. When one settles (lobbyReturnSeen, a joinLobby re-entry, an act whose own reply sends no list: chat, a refused Ready / Unready / Add Bot / Remove Bot / talk setting / Don't wait) the other capable members get a playerReadyUpdate (neither) without it; a leave or drop takes it off with that event's list. Web and iOS 1.2.2 (12) and later show \"Still on the results\" on the row (never on one's own) where it would say Waiting..., in the \"Not back yet\" style, with no \"Don't wait\" (they are present). rotatePartners (additive 2026-11-28): true while the host has \"Rotate partners\" on (setRotatePartners; a base-game lobby only), absent otherwise; the web and iOS from the build after 1.2.8 (54) show the switch (the host) or its state (everyone else). The neither variant also answers a setSpectatorsCanTalk (to its sender only, settings unchanged: always on since 2026-11-18) and goes back to a member whose Ready was refused because the table filled first (\"The table is full — you'll watch this game\"). reconnecting (additive, 2026-11-11; present only while a seat is held): the usernames whose lobby seat waits for its player to come back (GameManager.suspendLobbySeat, LOBBY_SEAT_GRACE_MS 30 s after a disconnect or a newer tab taking over). Every playerReadyUpdate carries it while one is held, lobbyCreated from joinLobby too; web shows \"Reconnecting…\" on those seats, iOS from 1.2.2 (build 10) too (LobbyState.applyPlayers: the list replaces the kept set, absent means none; lobbyPlayerJoined.newPlayer and a name no longer in players drop out). iOS up to 1.2.1 reads the reply as a dictionary and ignores it.",
       "clientReads": {
@@ -12705,6 +12851,9 @@
               "string",
               "null"
             ]
+          },
+          "name": {
+            "type": "string"
           }
         },
         "required": [
@@ -12715,6 +12864,9 @@
       },
       "status": "active",
       "to": "tournament",
+      "added": [
+        "name"
+      ],
       "clientReads": {
         "web": [
           "client/src/handlers/tournamentHandlers.js:registerTournamentHandlers"
@@ -12722,9 +12874,45 @@
         "ios": []
       },
       "emittedFrom": [
-        "server/socket/tournamentHandlers.js:setTournamentRounds"
+        "server/socket/tournamentHandlers.js:setTournamentRounds",
+        "server/socket/lobbyNaming.js:renameTournament"
       ],
       "notes": "New (2026-11-25): the host (by) set the number of rounds (setTournamentRounds), lobby phase only. Web redraws the scoreboard columns, the host's Rounds picker and the round line (\"Waiting to start · 3 rounds\"; ui/screens/TournamentLobby.js setTournamentTotalRounds); iOS from build 41. Shipped iOS builds ignore it and see the system tournamentMessage that follows; their empty lobby scoreboard keeps its columns until round 1's tournamentRoundStart (totalRounds) corrects them. Every tournament event and tournamentClientState already carries totalRounds."
+    },
+    "onlineList": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "onlineCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "onlineUsers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "onlineCount",
+          "onlineUsers"
+        ],
+        "additionalProperties": false
+      },
+      "status": "active",
+      "to": "socket",
+      "clientReads": {
+        "web": [
+          "client/src/handlers/lobbyHandlers.js:registerLobbyHandlers"
+        ],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/onlinePresence.js:watchOnline",
+        "server/socket/onlinePresence.js:emitList"
+      ],
+      "notes": "New (2026-12-08; the web only): who is online, for a socket that asked with watchOnline {on: true} (the Players button in the game and tournament lobbies): once in answer, then at every change of the list (a name coming online or going offline), the same count and names the main room reads from mainRoomPlayerJoined / mainRoomPlayerLeft. Unsequenced."
     },
     "tournamentRoundStart": {
       "payload": {

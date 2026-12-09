@@ -97,6 +97,9 @@ class RateLimiter {
             setLobbyPrivate: { max: 30, windowMs: 30000 },
             // "Join private game": a password guess each
             joinPrivateLobby: { max: 10, windowMs: 60000 },
+            renameLobby: { max: 10, windowMs: 30000 },
+            renameTournament: { max: 10, windowMs: 30000 },
+            watchOnline: { max: 30, windowMs: 30000 },
             // Play again: Return to Lobby off the results (one per return)
             lobbyReturnSeen: { max: 10, windowMs: 30000 },
             spectateTournament: { max: 10, windowMs: 60000 },

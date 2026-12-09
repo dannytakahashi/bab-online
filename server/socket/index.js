@@ -323,6 +323,17 @@ function setupSocketHandlers(io) {
         socket.on('joinPrivateLobby', (data) =>
             syncHandler('joinPrivateLobby', require('./lobbyPrivacy').joinPrivateLobby)(socket, io, data)
         );
+        // Renaming a lobby or a tournament still in its lobby (lobbyNaming.js)
+        socket.on('renameLobby', (data) =>
+            syncHandler('renameLobby', require('./lobbyNaming').renameLobby)(socket, io, data)
+        );
+        socket.on('renameTournament', (data) =>
+            syncHandler('renameTournament', require('./lobbyNaming').renameTournament)(socket, io, data)
+        );
+        // The online list for a lobby's Players button (onlinePresence.js)
+        socket.on('watchOnline', (data) =>
+            syncHandler('watchOnline', require('./onlinePresence').watchOnline)(socket, io, data)
+        );
         // Play again: the client left the last game's results for the lobby
         // lobbyReturn kept for it (Return to Lobby); no reply
         socket.on('lobbyReturnSeen', () =>

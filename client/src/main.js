@@ -54,6 +54,7 @@ import { NOTICE, serverErrorNotice } from './state/noticeText.js';
 import { showSignInScreen } from './ui/screens/SignIn.js';
 import { showRegisterScreen } from './ui/screens/Register.js';
 import { showMainRoom, addMainRoomChatMessage, updateLobbyList, removeMainRoom, updateMainRoomOnlineCount, joinPrivateAnswered } from './ui/screens/MainRoom.js';
+import { setLobbyOnline } from './ui/components/LobbyNav.js';
 import { showGameLobby, updateLobbyPlayersList, addLobbyChatMessage, removeGameLobby, focusLobbyStart, isLobbyTableFullForMe } from './ui/screens/GameLobby.js';
 import {
   showProfilePage, updateProfilePicDisplay, updateCustomProfilePicDisplay, showPlayerProfilePage, showDeleteAccountError,
@@ -68,7 +69,7 @@ import { myPicture, rememberMyPicture } from './state/myPicture.js';
 import { isStaleScopeReply, getStatsScope, scopePayload } from './state/statsScope.js';
 import { setIsAdmin } from './admin/adminApi.js';
 import { updateLobbyCards, lobbyCardsRefused } from './ui/screens/lobbyRows.js';
-import { removeTournamentLobby, addTournamentChatMessage, updateTournamentPlayers, updateTournamentScoreboardUI, updateTournamentRoundIndicator, updateTournamentActiveGames, setTournamentPhase, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, configureTournamentLobby, syncTournamentCut, showTournamentFinal, setTournamentCutTalking, isTournamentCutShowing, setTournamentVoiceFull, isTournamentFinished } from './ui/screens/TournamentLobby.js';
+import { removeTournamentLobby, addTournamentChatMessage, updateTournamentPlayers, updateTournamentScoreboardUI, updateTournamentRoundIndicator, updateTournamentActiveGames, setTournamentPhase, setReadyDeadlinePassed, updateTournamentPairings, setTournamentTotalRounds, setTournamentName, configureTournamentLobby, syncTournamentCut, showTournamentFinal, setTournamentCutTalking, isTournamentCutShowing, setTournamentVoiceFull, isTournamentFinished } from './ui/screens/TournamentLobby.js';
 import { applyCutEvent, restoreCut, clearCut, getCutState, getCutTournamentId } from './ui/cut/cutStore.js';
 import { STAGE as CUT_STAGE, winnerLine as cutWinnerLine } from './state/cutForABuck.js';
 import { updatePlayerSearchResults, updatePlayerCards, playerCardsRefused } from './ui/screens/PlayerSearchPage.js';
@@ -1799,11 +1800,15 @@ function initializeApp() {
     },
     onMainRoomPlayerJoined: (data) => {
       updateMainRoomOnlineCount(data.onlineCount, data.onlineUsers);
+      setLobbyOnline(data.onlineCount, data.onlineUsers);
     },
+    // Who is online, for a lobby's header (watchOnline; ui/components/LobbyNav.js)
+    onOnlineList: (data) => setLobbyOnline(data?.onlineCount, data?.onlineUsers),
     // "Join private game": the dialog shows a refusal; an accepted join closes with the main room
     onJoinPrivateLobbyResponse: (data) => joinPrivateAnswered(data),
     onMainRoomPlayerLeft: (data) => {
       updateMainRoomOnlineCount(data.onlineCount, data.onlineUsers);
+      setLobbyOnline(data.onlineCount, data.onlineUsers);
     },
 
     // Lobby callbacks
@@ -2799,6 +2804,8 @@ function initializeApp() {
     // The host changed the number of rounds in the lobby (2026-11-25)
     onTournamentSettingsUpdated: (data) => {
       setTournamentTotalRounds(data.totalRounds);
+      // (a rename: additive)
+      setTournamentName(data.name);
     },
 
     onTournamentReadyUpdate: (data) => {

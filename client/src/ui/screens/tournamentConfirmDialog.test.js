@@ -18,7 +18,8 @@ beforeAll(() => {
 
 function fakeSocket() {
   const sent = [];
-  return { emit: vi.fn((event, data) => sent.push([event, data])), sent, emitted: (e) => sent.filter(([n]) => n === e).map(([, d]) => d) };
+  // (watchOnline: the header's pages nav asking for the online list, LobbyNav.js)
+  return { emit: vi.fn((event, data) => { if (event !== 'watchOnline') sent.push([event, data]); }), sent, emitted: (e) => sent.filter(([n]) => n === e).map(([, d]) => d) };
 }
 
 const member = (username, extra = {}) => ({ username, ready: false, isCreator: false, connected: true, ...extra });
