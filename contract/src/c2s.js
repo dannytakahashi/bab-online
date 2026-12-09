@@ -146,6 +146,18 @@ const c2s = {
         invalid: [{}, { password: '' }, { password: 'x'.repeat(33) }, { password: 7 }],
         notes: 'New (2026-12-08, private lobbies; the web only: the main room\'s "Join private game"). The password (trimmed) of a live private lobby: the sender joins it exactly as by joinLobby (lobbyCreated and the rest); of a private lobby whose game is running: the sender watches that game exactly as by joinAsSpectator, and may come back to it after a reload. Always answered with joinPrivateLobbyResponse; no match: "No private game with this password exists." Wrapper limit 10 / min per socket.',
     },
+    renameLobby: {
+        payload: open({ name: str({ minLength: 1, maxLength: 50 }) }), status: 'active', joi: 'renameLobby', rateLimit: 'renameLobby', sentBy: webOnly,
+        examples: [{ name: 'Friday night' }],
+        invalid: [{}, { name: '' }, { name: 'x'.repeat(51) }, { name: 7 }],
+        notes: 'New (2026-12-08, owner; server/socket/lobbyNaming.js; the web only): the lobby host renames the game lobby (trimmed, profanity-filtered like the name typed at creation). Accepted: playerReadyUpdate (the plain variant) to every member, the capable copies carrying renamedTo (the name now) from then on, and lobbiesUpdated; the same name again: that list to the sender only. Refused with serverError: \'Not in a lobby\', \'Only the host can rename the lobby\', \'The name cannot be empty\' (only spaces). Ready flags are kept; it counts as acting in the lobby (play again). Wrapper limit 10 / 30 s per socket.',
+    },
+    watchOnline: {
+        payload: open({ on: bool() }), status: 'active', joi: 'watchOnline', rateLimit: 'watchOnline', sentBy: webOnly,
+        examples: [{ on: true }, { on: false }],
+        invalid: [{}, { on: 'yes' }, { on: 1 }],
+        notes: 'New (2026-12-08, owner; server/socket/onlinePresence.js watchOnline; the web only): the online list for a socket that is not in the main room (the Players button in the game and tournament lobbies). on: the private onlineList now and again at every change of who is online; off (or joinMainRoom): no more. A socket that is not signed in gets nothing. Wrapper limit 30 / 30 s per socket.',
+    },
     lobbyReturnSeen: {
         ...noPayload, status: 'active', joi: null, rateLimit: 'lobbyReturnSeen', sentBy: both,
         examples: [{}],
@@ -203,6 +215,12 @@ const c2s = {
         examples: [{ totalRounds: 1 }, { totalRounds: 4 }, { totalRounds: 5 }],
         invalid: [{ totalRounds: 0 }, { totalRounds: 6 }, { totalRounds: 2.5 }, { totalRounds: '3' }, {}],
         notes: 'New (2026-11-25): the host picks the number of rounds, 1 to 5 (default 4), in the tournament lobby before Begin. Accepted: tournamentSettingsUpdated {totalRounds, by} and an unstored system tournamentMessage "<host> set the tournament to 3 rounds." to the room, then lobbiesUpdated; ready flags are kept; the same count again sends nothing. Refused with serverError: \'Not in a tournament\', \'Only the host can change the number of rounds\', \'Rounds can only change before the tournament begins\'. Web sends it from the lobby\'s Rounds picker (ui/screens/TournamentLobby.js); iOS from build 41 (the host\'s Rounds picker above Begin, Views/Tournament/TournamentRoundsPicker.swift, TournamentEmitter.setTournamentRounds).',
+    },
+    renameTournament: {
+        payload: open({ name: str({ minLength: 1, maxLength: 50 }) }), status: 'active', joi: 'renameTournament', rateLimit: 'renameTournament', sentBy: webOnly,
+        examples: [{ name: 'Friday night' }],
+        invalid: [{}, { name: '' }, { name: 'x'.repeat(51) }, { name: 7 }],
+        notes: 'New (2026-12-08, owner; server/socket/lobbyNaming.js; the web only): the tournament host renames it, lobby phase only (trimmed, profanity-filtered). Accepted: tournamentSettingsUpdated {totalRounds, by, name} and an unstored system tournamentMessage "<host> renamed the tournament to "<name>"." to the room, then lobbiesUpdated; the same name again sends nothing. Refused with serverError: \'Not in a tournament\', \'Only the host can rename the tournament\', \'The name can only change before the tournament begins\', \'The name cannot be empty\'. Wrapper limit 10 / 30 s per socket.',
     },
     cutForABuckDraw: {
         payload: open({ round: int({ minimum: 1, maximum: 10000 }), slot: { type: ['integer', 'null'], minimum: 0, maximum: 107 } }, { optional: ['slot'] }),

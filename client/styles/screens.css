@@ -606,6 +606,35 @@
     flex-shrink: 0;
 }
 
+/* a lobby's name with the host's pencil beside it */
+.lobby-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.lobby-rename-btn {
+    --icon-btn-size: 32px;
+    flex: none;
+    color: var(--text-secondary);
+}
+
+.lobby-rename-btn:hover {
+    color: var(--text-primary);
+}
+
+/* the game lobby's header end: voice, then the pages (LobbyNav.js) */
+.lobby-header-end {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+/* in a lobby the pages give way before the name does: a second line */
+.screen--full .lobby-nav {
+    flex-wrap: wrap;
+}
+
 /* the tournament lobby's header end: voice, then the host's End Tournament */
 .tournament-header-end {
     display: flex;

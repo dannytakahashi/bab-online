@@ -32,7 +32,7 @@ taps / bid overlay ──> ActionCoordinator.play / .bid ──> .local(.submitP
 
 `ScoreSlice.wonTricks` keeps the current deal's completed tricks (`WonTrick`: its number in
 the hand, the winner, its cards in play order with who played each; `State/Table/TrickReview.swift`),
-for the Mac's trick review (iOSClient/CLAUDE.md, "The Mac's trick review"); iOS stores them and
+for the Mac's trick review (docs/claude/mac-table.md, "Trick review (won-trick popover)"); iOS stores them and
 shows nothing new. No wire change: every source was already sent.
 
 - Live: `trickComplete` appends the trick in play (`keepWonTrick`, numbered by the tricks kept so far, never two under one number even when a snapshot's `trick.number` disagrees with its history; `trickNo` only while the deal's tricks are unknown),
@@ -714,7 +714,7 @@ failures arrive as `error` and/or `serverError`.
   state, tournamentJoined, the re-entry's lobbyCreated). From the next build
   after 1.2.1 build 9 a restore with no game while the game lobby is on
   screen sends joinLobby instead of going to the main room (`RestoreRoute`,
-  `iOSClient/CLAUDE.md` "Lobby re-entry after a reconnect"), so the lobby's
+  `docs/claude/ios-reconnect.md` "Lobby re-entry after a reconnect"), so the lobby's
   `lost` waits for that answer. The
   first `lost` within 2 minutes shows ONE alert ("Server restarted": "Your
   game ended because the server restarted for an update. It won't count
@@ -791,7 +791,7 @@ failures arrive as `error` and/or `serverError`.
   the button and its spacing (`.row` pips | HSI 136 x 20, the others pips
   over HSI 74 x 44), so pips and HSI sit 8 pt above my lifted hand there
   too; `SeatRow.voice` is then an empty rect at HSI's trailing edge
-  (`hasVoice` false). iOSClient/CLAUDE.md, "My seat's row without a voice
+  (`hasVoice` false). docs/claude/ios-table.md, "My seat's row without a voice
   slot"; tests `SeatRowVoiceSlotTests`.
 - **HSI in the bid panel** (build 4, owner 2026-11-12: "there's no HSI shown
   on iOS" while bidding, because the row hides then): `BidOverlayView` shows

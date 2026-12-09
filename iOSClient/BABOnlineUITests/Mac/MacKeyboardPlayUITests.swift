@@ -1,8 +1,8 @@
 #if os(macOS)
 import XCTest
 
-/// The Mac table played by the keyboard alone (iOSClient/CLAUDE.md "macOS app", Next: "a live Mac
-/// play-through by keyboard only"), against the table fixtures (no server): nothing here clicks
+/// The Mac table played by the keyboard alone (iOSClient/CLAUDE.md "macOS app"; docs/claude/mac-table.md,
+/// "Keyboard-only play"), against the table fixtures (no server): nothing here clicks
 /// or moves the pointer; every step is a key press (`typeKey` / `typeText`) on the app, as a
 /// person with no mouse would play.
 ///

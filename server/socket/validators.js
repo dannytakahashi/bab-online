@@ -269,6 +269,11 @@ const schemas = {
         on: Joi.boolean().strict().required(),
         password: Joi.string().allow('').max(32).optional()
     }).required(),
+    // Renaming (lobbyNaming.js); mirror contract c2s.renameLobby / renameTournament
+    renameLobby: Joi.object({ name: Joi.string().min(1).max(50).required() }).required(),
+    renameTournament: Joi.object({ name: Joi.string().min(1).max(50).required() }).required(),
+    // The online list off the main room (onlinePresence.watchOnline)
+    watchOnline: Joi.object({ on: Joi.boolean().strict().required() }).required(),
     // "Join private game" (the main room); mirrors contract c2s.joinPrivateLobby
     joinPrivateLobby: Joi.object({
         password: Joi.string().min(1).max(32).required()

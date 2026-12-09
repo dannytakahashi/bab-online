@@ -22,6 +22,8 @@ export const LOBBY_STATE_KEYS = Object.freeze([
   // A private lobby (2026-12-08): true while the host has it on, and for
   // the host the password in effect
   'private', 'privatePassword',
+  // A renamed lobby (2026-12-08): its name now, on every event after the rename
+  'renamedTo',
 ]);
 
 /** The keys present only while they stand: absent from an event means none / off. */

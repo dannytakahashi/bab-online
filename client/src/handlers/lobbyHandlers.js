@@ -26,6 +26,7 @@ export function registerLobbyHandlers(socketManager, callbacks = {}) {
     onMainRoomMessage,
     onLobbiesUpdated,
     onJoinPrivateLobbyResponse,
+    onOnlineList,
     onMainRoomPlayerJoined,
     onMainRoomPlayerLeft,
     // Lobby callbacks
@@ -59,6 +60,11 @@ export function registerLobbyHandlers(socketManager, callbacks = {}) {
   socketManager.on(SERVER_EVENTS.LOBBIES_UPDATED, (data) => {
     console.log('📋 Lobbies updated:', data);
     onLobbiesUpdated?.(data);
+  });
+
+  // Who is online, for a socket off the main room (watchOnline: a lobby's header)
+  socketManager.on(SERVER_EVENTS.ONLINE_LIST, (data) => {
+    onOnlineList?.(data || {});
   });
 
   socketManager.on(SERVER_EVENTS.MAIN_ROOM_PLAYER_JOINED, (data) => {

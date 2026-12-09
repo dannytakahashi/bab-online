@@ -34,7 +34,8 @@ const myMark = () => document.getElementById('tournamentMyReady');
 const row = (u) => document.querySelector(`#tournamentPlayersList .player-row[data-username="${u}"]`);
 const cancel = () => document.getElementById('tournamentCancelBtn');
 const buttonLabels = () => [...document.querySelectorAll('#tournamentButtonRow button')].map((b) => b.textContent);
-const headerLabels = () => [...document.querySelectorAll('#tournamentLobbyContainer header button')].filter((b) => !b.hidden).map((b) => b.textContent);
+// (the tournament's own buttons: the pages nav and the host's rename pencil have their own tests, lobbyNav.test.js)
+const headerLabels = () => [...document.querySelectorAll('#tournamentLobbyContainer header button')].filter((b) => !b.hidden && !b.closest('#lobbyNav') && b.id !== 'tournamentRenameBtn').map((b) => b.textContent);
 
 afterEach(() => {
   removeTournamentLobby();
@@ -533,7 +534,7 @@ describe('the header, the pictures and live updates (2026-11-28)', () => {
     expect([...header.children].map((c) => c.id || c.className)).toEqual(['tournamentLeaveBtn', 'tournament-heading', 'tournament-header-end']);
     expect(header.querySelector('h1').textContent).toBe('T');
     expect(header.querySelector('.tournament-heading #tournamentRoundIndicator').textContent).toBe('Waiting to start · 4 rounds');
-    expect([...header.querySelector('.tournament-header-end').children].map((c) => c.id)).toEqual(['lobbyVoiceSlot', 'tournamentCancelBtn']);
+    expect([...header.querySelector('.tournament-header-end').children].map((c) => c.id)).toEqual(['lobbyVoiceSlot', 'lobbyNav', 'tournamentCancelBtn']);
   });
 
   it('pictures: one playerCards for the members, initials until known, one retry after a refusal', () => {

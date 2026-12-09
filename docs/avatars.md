@@ -25,7 +25,7 @@ profiles): the same 200 px padded-circle PNG as the web. The macOS app
 (2026-12-06) sends the same PNG from an image file: Settings > Account's
 "Choose Photo…" opens a file panel, or an image dropped on the picture; its
 "Choose Avatar…" is a native sheet that sends `updateProfilePic` on Choose
-(iOSClient/CLAUDE.md, macOS app, "Native controls on the Mac").
+(docs/claude/mac-app.md, "Native controls on the Mac").
 
 **Since contract/V1_REMOVALS.md #19 (2026-11-12) no payload carries a
 picture inline, for any recipient.** A picture slot is a stock number or
