@@ -13,7 +13,7 @@ Design: `docs/ios-table-store.md`.
 
 ### Snapshots the client cannot read
 
-Detail: `docs/ios-table-store.md` "Snapshots this build cannot show".
+Detail: `docs/ios-table-store.md` "Snapshots the app cannot show".
 - A snapshot carrier whose snapshot is undecodable, has `v` other than 2 or an unknown stage is `WireError.snapshot`, not a delta failure. `TableReducer.snapshotFailed` ends the waiting resync, asks again as `snap-N` after 1 s and 3 s (`SnapshotRetryPolicy`, `.retrySnapshot`), then marks the table `.unreadable` (no more requests or buffering) until a snapshot applies.
 - `UnreadableTableView` covers the table meanwhile: "Reloading the table…", then the update message with Open the App Store (`AppStoreLink`) and Leave Game (confirmed with LeaveOutcome's hedged message; falls back to leaving locally after 3 s if no snapshot or reset landed; a late leftGame off the table does not navigate again).
 - A not_in_game reply while snapshots fail leaves the table (`GameSocketHandler.leaveTable`) unless a gameEnd landed; a refused retry (requestSnapshot error) counts as a failure.

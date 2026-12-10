@@ -2,22 +2,21 @@
 
 Loads automatically when Claude reads a file under `iOSClient/` (iOS and the native macOS app share this project). It sits outside the `BABOnline/` synchronized folder, so it is never bundled into the app; never put notes in `BABOnline/`, since every file there ships.
 
-Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.md`, Upgrade gate); the Leave / "Exit game?" alert `server/CLAUDE.md`, Seats and presence (the `/leave` bullet); voice (`Voice/`, `IceServerStore.swift`) `docs/claude/voice.md`; spectator badge, spectator chat and the over-the-shoulder view `docs/claude/spectators.md`; the table store's design `docs/ios-table-store.md`; project layout and tests `docs/ios-development.md`; release steps `docs/ios-releases.md`. Never hand-edit `Generated/Theme.swift` (`npm run tokens` from `client/tokens/tokens.json`; `docs/claude/web-table.md`, Web design system).
+Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.md`, Upgrade gate); the Leave / "Exit game?" alert `server/CLAUDE.md`, Seats and presence (the `/leave` bullet); voice (`Voice/`, `IceServerStore.swift`) `docs/claude/voice.md`; spectator badge, spectator chat and the over-the-shoulder view `docs/claude/spectators.md`; the table store's design `docs/ios-table-store.md`; project layout and tests `docs/ios-development.md`; release steps `docs/ios-releases.md`. Never hand-edit `Generated/Theme.swift`: `npm run tokens` from `client/tokens/tokens.json` (CI checks it).
 
 ## Keeping this file current
 
 - This file holds only what is true today and what every session needs before touching iOS or Mac code. Detail (identifiers, accessibility ids, constants, sizes, file and type names, tests, how a feature works) lives in the `docs/claude/ios-*.md` and `docs/claude/mac-*.md` files listed in "Where to read" at the end.
 - Do not append per-PR notes, history, owner quotes, test-run logs or build-by-build notes here or in those docs: a PR's reasoning and verification go in its PR body.
 - When behavior changes, edit the statement that describes it, in present tense; a new fact goes under its topic, not at the end.
-- CI fails if this file passes 52,000 bytes (`scripts/check-claude-md-size.js`).
 
 ## iOS project
 
 - `iOSClient/BABOnline.xcodeproj` is the single source of truth; no XcodeGen, never regenerate it. Synchronized folders: a new .swift under `BABOnline/` needs no pbxproj edit; any other file there is bundled, so keep non-app files outside. `BABOnlineTests` files are flattened into the bundle: fixture basenames must be unique.
 - One target builds iOS and macOS. The upgrade gate reads `CURRENT_PROJECT_VERSION` from the User-Agent (`MIN_IOS_BUILD`), so a Mac build number is never below the iOS app's. Freeze a contract baseline on every upload (`docs/ios-releases.md`).
-- Platform rules: every `.swift` under `BABOnline/` and the test folders compiles for iOS and macOS. UIKit, AppKit, `UI…` names and iOS-only SwiftUI appear only in a whole-file `#if os(...)` file (`Foo+iOS.swift`, `Foo+macOS.swift`) or under `Platform/`; CI's `scripts/check-apple-platform.js` enforces it.
+- Platform rules: every `.swift` under `BABOnline/` and the test folders compiles for iOS and macOS: UIKit / AppKit / iOS-only SwiftUI only in an `#if os` branch the other platform skips, or the app's `Platform/`; `import UIKit` / `AppKit`, `UIApplication` and `NSApp` only in a whole-file `#if os(...)` file (`Foo+iOS.swift`, `Foo+macOS.swift`) (`node scripts/check-apple-platform.js`).
 - Platform types and app state go through `Platform/` (`PlatformImage`, `DeviceClass`, `View+Platform`, `AppPresence`): shared code never reads `scenePhase` or `UIApplication` state for policy, it asks `AppPresence`. iOS-only features use `#if os(iOS)`, not runtime checks. Check each new `#available(iOS x, *)` against the macOS 26.0 floor; a size-class branch says what nil means.
-- Recorded fixtures: a change to server event shapes, game-log text, bot decisions or RNG use fails `iosEventLogs.test.js` until `npm run ios:fixtures` re-records; then re-run the iOS tests, since only the replay tests show whether the client still matches. Never regenerate `BABOnlineTests/Fixtures/kept/kept-bots-s12.json`; replace it only by hand with a recording that still has a B + 2B hand and an over-trump.
+- Recorded fixtures: a change to server event shapes, game-log text, bot decisions or RNG use fails `iosEventLogs.test.js` until `npm run ios:fixtures` re-records; then re-run the iOS tests, since only the replay tests show whether the client still matches. Never regenerate `BABOnlineTests/Fixtures/kept/kept-bots-s12.json` (the web's over-trump and seat-pip tests read it too); replace it only by hand with a recording that still has a B + 2B hand and an over-trump.
 - New server fields are read optionally (absent = the older behavior), so an older server still works. Additive wire fields decode leniently: a bad value becomes nil or is dropped, never a decode failure.
 - Copy and rules ported from the web (draw words `drawCopy.js`, pairings words `tournamentPairings.js`, illegal-play and reject reasons, chat name hues `generateDistinctColor`) stay word for word the web's; change both together (`DrawFirstDealTests` reads drawCopy.js).
 - Error reports (`Networking/ErrorReporter.swift`) carry event names, coding paths and enum values only, never a value, a name or chat. A new data type in `PrivacyInfo.xcprivacy` needs matching App Store Connect privacy answers before that build ships (owner).
@@ -26,13 +25,12 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 
 ## iOS reconnect after a background
 
-- Never recover by reconnecting an existing `SocketManager` (`reconnect()`, namespace leave + join): Socket.IO-Client-Swift 16.1.1 schedules backoff ticks nothing can fire or cancel and overlaps handshakes on a slow link, losing the namespace connect. Recover with `SocketService.forceReconnect`, which retires the old manager (`retire(manager:socket:)`) and builds a new one (`makeConnection`). Sign-out, a server `forceLogout` (`reopenAfterServerSignOut`) and an unanswered restore use it too.
+- Never recover by reconnecting an existing `SocketManager` (`reconnect()`, namespace leave + join): its uncancellable backoff loses the namespace connect. Recover with `SocketService.forceReconnect`, which retires the old manager (`retire(manager:socket:)`) and builds a new one (`makeConnection`). Sign-out, a server `forceLogout` (`reopenAfterServerSignOut`) and an unanswered restore use it too.
 - Session gate: `isSessionReady` is false from every `.connect` (and any non-connected `statusChange`) until sign-in / sign-up / the restore succeeds (`noteSessionEstablished`). Main room New Game / Join / Spectate, lobby Ready / Add Bot / remove bot and tournament Ready / Begin / End wait for `canSendMainRoomActions` (`isSessionReady && !isForegroundProbing`) plus any re-entry in flight. Leave never waits; during a re-entry it is `LobbyRejoin.abandon` / `TournamentRejoin.abandon`.
-- A `joinMainRoom` from a socket in a lobby runs the server's Leave flow: never send one unless leaving is meant. The restore routes by `RestoreRoute.of` (game, tournament, spectated casual game, tournament lobby on screen, game lobby on screen, then main room); the lobbies re-join with `joinTournament` / `joinLobby` once per socket and no `joinMainRoom`.
+- A `joinMainRoom` from a socket in a lobby runs the server's Leave flow: never send one unless leaving is meant. The restore routes by `RestoreRoute.of`; the lobbies re-join with `joinTournament` / `joinLobby` once per socket and no `joinMainRoom`.
 - A foreground after the keep-alive keeps a live connection: `resumeAfterKeepAlive` probes it with `requestSnapshot` (`fg-N`) and rebuilds only on a failed check. Remove probe handlers by id (`off(id:)`), never `off(event)`, which drops the router's `stateSnapshot` handler.
 - An unanswered restore rebuilds the connection after a backing-off wait (`restoreAnswerWait` 5 s doubling to `restoreAnswerWaitCap` 30 s). Never make it a fixed wait: a slow server answers later than 5 s and every client would rebuild forever (#453).
 - A `restoreSessionResponse` with `retryable: true` keeps the saved token and the screen and retries on the same socket (`RestoreRetry`); only other restore failures forget the token. A sign-in, sign-up or forceLogout stops a pending retry.
-- `blockListUpdated` with `silent: true` (only `== true`) updates `SafetyState.blockedUsers` with no alert; failures always alert.
 
 ## iOS table
 
@@ -47,7 +45,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - Tutorial: one tip card at a time; the welcome is no card on iOS (it becomes a private log row). The switch is there all game at my own seat (`GameState.showsAssistBarItem`): a corner button on iPhone / iPad, the bar's last item on the Duo with its bar. Off -> on asks first where `TutorialRules.needsConfirm` (the game would become bot-assisted); on -> off and a typed /tutorial never ask.
 - Toasts: every new toast is announced to VoiceOver once, from `SocketService.serverError`'s didSet (`ServerErrorNotice.announce`); a view must not announce a toast itself. serverError shows in the player's words (`NoticeText.serverError`), never the server's validator (Joi) text.
 - Fault, /help, tutorial and spectator rows in the game log come from the server's lines (optional `fault` / `help` / `tutorial` tags, decoded leniently: a bad shape is a plain row; a stored spectator line is rebuilt by `ChatMessage.storedSpectatorLine`). Never compute them on the device: stored lines replay from every snapshot, so each shows once.
-- Seat badges (lightbulb, graduation cap; rules in `State/Table/SeatBadges.swift`): a live gameLogEntry tag sets and pops them; a snapshot sets them from `seats[]` and never pops; stored log lines and catch-up toggle and pop nothing. Never draw one on my own seat.
+- Seat badges: rules in `State/Table/SeatBadges.swift`; never on my own seat.
 - Over-the-shoulder view: `State/Table/Shoulder.swift` is the only sender of `watchHand`. A watcher's role stays `.spectator` and `holdsSeat` never includes it; play, bid and tutorial actions (`LocalAction.submitPlay` / `.submitBid`, `ActionCoordinator.tutorialOn` / `tutorialOff`) require `viewer.role == .seat`.
 - Seat taps add no node and make none interactive (`TableInput`, `GameSKScene+Input.swift`).
 - SpriteKit VoiceOver: a node group read as one element is a `SpokenGroupNode` (its frame is its children's drawn bounds), and its labels call `hideFromAccessibility()`; otherwise VoiceOver focuses a point and reads each SKLabelNode again.
@@ -63,20 +61,19 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 
 ## iOS card art
 
-- Card backs follow the web's `backFrameForHand` (`CardBackColour.forHand`): hand 1 red, 2 blue, alternating; the draw for deal is red; iOS draws no other back.
-- Standard faces are pinned by SHA-256 (`CardArtTests.testStandardFacesAreUnchanged`); a face change must re-record the hashes deliberately.
+- Card backs follow the web's `backFrameForHand` (`CardBackColour.forHand`: hand 1 red, then alternating; `CardBackColourTests`); standard faces are pinned by SHA-256 (`CardArtTests`): re-record the hashes deliberately.
 
 ## iOS family lobbies
 
-- Lobbies hold up to 8; the first `LobbyState.seats` to Ready play (4; 3 in Get Your Bid), the rest watch and can always talk. Never bring back a spectator-voice toggle or send `setSpectatorsCanTalk` (owner). The header count ("Ready 2/4") is never truncated: `LobbyHeaderView` picks its layout by measured width, not `ViewThatFits` (its sizing passes leak frames).
+- Lobbies hold up to 8; the first `LobbyState.seats` to Ready play (4; 3 in Get Your Bid), the rest watch and can always talk (no spectator-voice toggle and no `setSpectatorsCanTalk`, owner; `FamilyLobbyTests`). The header count ("Ready 2/4") is never truncated: `LobbyHeaderView` picks its layout by measured width, not `ViewThatFits` (its sizing passes leak frames).
 - Play again: the score screen (`GameEndView`) stays until the person leaves it; `lobbyReturn` changes no screen (owner). Every lobby entry from it goes through `LobbyReturn.enter`, which sends `lobbyReturnSeen` (the server depends on it).
 - GameScreen and GameEndView read `LobbyState` through `\.lobbyStateLink`, never `@EnvironmentObject`, so lobby events behind the results do not rebuild the table.
 - Off a casual table voice survives only into the returned lobby (`LobbyReturn.keepsVoice`; mute carries as it was, owner); any other way off shuts it down.
 
 ## iOS lobbies and main room
 
-- UI rule (owner, web #436 too): a menu only when it informs (choices of one kind that need descriptions); one action = one icon; a destructive action is confirmed by a centred alert. Main room's actions are New Game (the spade `Menu`; its described "Tournament" choice is the only way to create a tournament) and the trophy (Leaderboard / Records sheet, needs no session); no bar-chart Stats icon. Both come from `MainRoomControls.items`.
-- Confirmations go through `LeaveAlertPresenter` (centred UIKit alert), never `.confirmationDialog` (renders as an anchored popover) and never SwiftUI `.alert` (close-then-reopen race with `.id`-rebuilt menus and bar-hosted toolbar content). The keep button is never a bare "Cancel"; no word the user reads says "cancel". "End Tournament" is words only: the wire event stays `cancelTournament`.
+- UI rule (owner, the web too): a menu only when it informs (choices of one kind that need descriptions); one action = one icon; a destructive action is confirmed by a centred alert. Main room: New Game (the spade `Menu`; its Tournament choice is the only way to create one) and the trophy only (`MainRoomControls.items`, `MainRoomControlsTests`).
+- The table's "Exit game?" and the tournament lobby's Leave / End Tournament / Stop Watching go through `LeaveAlertPresenter` (centred UIKit alert), never `.confirmationDialog` (renders as an anchored popover) or SwiftUI `.alert` (close-then-reopen race with `.id`-rebuilt menus and bar-hosted toolbar content). The tournament lobby's keep buttons never say "Cancel" (`TournamentLobbyMenu.keepButton`: it would read as cancelling the tournament). "End Tournament" is words only: the wire event stays `cancelTournament`.
 - Tournament lobby: ONE bottom action slot (`TournamentLobbySlot`), a fixed anchor sized to the tallest label of the phase; nothing is laid out under it and the caption sits above it. My own row's check in the player list is the button for my ready flag (owner). Never add a ready toggle under Begin.
 - Leave / Stop Watching is the game lobby's back control (`LobbyBackButton`, `chevron.left`, never mirrored, leading side); the host's End Tournament is a separate `stop.circle` icon (never an xmark) on the trailing side in `Theme.error`, in its own bar pill (never a shared `ToolbarItemGroup`) (owner). End waits for `canSendTournamentActions`; Leave never waits. Every role: one tap on the icon, then the alert.
 - Ready flips optimistically; a refused Ready must roll back (`LobbyState.readyRefusals`, `ReadyRefusal`). At regular width both lobby columns end at the keyboard's top so Ready stays above it.
@@ -84,19 +81,18 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 
 ## iOS rotate partners
 
-- Only the host gets the switch; a member never sees one, only the line "Partners rotate each game." while it is on (owner: a read-only switch confused a player). Keep `rotatePartners` in `ClientHello.caps`: the server turns the option off when the host role lands on a client without it. `DrawCopy.rotated`'s rule is never longer than `planned`'s (the draw layout is checked with that).
+- Only the host gets the switch; a member never sees one, only the line "Partners rotate each game." while it is on (owner: a read-only switch confused a player). The server turns the option off when the host role lands on a client without the `rotatePartners` cap.
 
 ## iOS Cut for a buck
 
-- The cut needs the `cutForABuck` cap (`CutForABuck.cap`) in `ClientHello.caps`; without it the server never runs the cut for this app (rules: `server/CLAUDE.md`, `contract/README.md` "Cut for a buck").
+- Without the `cutForABuck` cap (`CutForABuck.cap`) the server never runs the cut for this app (rules: `server/CLAUDE.md`, `contract/README.md` "Cut for a buck").
 - "cut for a buck" is lowercase mid-sentence, capitalised only where a line or heading starts; no "just for bragging rights" line (owner).
 - When the ring cannot fit (`CutRing.fits`) the list shows; the saved Ring/List choice is kept and the ring returns when it fits (owner).
 
 ## iOS Get Your Bid
 
-- Get Your Bid needs the `getYourBid` cap (`GybRules.cap`). Its tables have three seats and no partners: use the `seats:` overloads in `Positions` and pass `seats` to every scene manager; never assume four seats. No HSI, /help or tutorial switch there.
+- A client without the `getYourBid` cap (`GybRules.cap`) never sees Get Your Bid. Its tables have three seats and no partners: use the `seats:` overloads in `Positions` and pass `seats` to every scene manager; never assume four seats. No HSI, /help or tutorial switch there.
 - A lazy or resigned seat is named by its owner (`PlayersSlice.ownerName`) in the score bar, lines, chips and results; the avatar keeps the bot (owner, #416).
-- Gyb and scorecard wire types are lenient: a malformed field is empty or the row dropped, never a failed event.
 
 ## iOS boot splash and sign-in
 
@@ -120,7 +116,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 ## iOS badges
 
 - The app holds no badge catalog: it draws only badges the server sent for a player who earned them (unearned ones stay a surprise; owner). Which games count is the server's alone.
-- Badge art is the web's SVGs, byte-identical, in `Misc.xcassets/Badges/<id>.imageset`, written by `scripts/build-badges.py`, held by `server/game/__tests__/badges.test.js`; an id with no art shows its words in an empty frame.
+- Badge art: the web's, in `Misc.xcassets/Badges` (`scripts/build-badges.py`; `badges.test.js` checks it); an id with no art shows its words in an empty frame.
 
 ## iOS game history
 
@@ -135,8 +131,8 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 
 ### Code and project
 
-- Native SwiftUI on the iOS targets and bundle id (BABOnline, BABOnlineTests, BABOnlineUITests are multiplatform); never Catalyst, Designed for iPad or a new target (owner). Every macOS build setting is a quoted `[sdk=macosx*]` key, so iOS settings never change. Mac Debug is `com.bab-online.BABOnline.dev`.
-- Mac-only code lives in whole-file `#if os(macOS)` `+macOS.swift` files (the `Platform/` seams) or `#if os(macOS)` bodies. Mac work never changes iOS behaviour, sheets, words, accessibility ids or tests, and Mac views reuse the iOS accessibility ids wherever the shared UI tests read them. `TableChrome.maxTablePane` and `zoomCeiling` stay nil on iOS (the layout digests pin it).
+- Native SwiftUI on the iOS targets and bundle id (BABOnline, BABOnlineTests, BABOnlineUITests are multiplatform); never Catalyst, Designed for iPad or a new target (owner). Mac-only build settings are quoted `[sdk=macosx*]` keys (`MACOSX_DEPLOYMENT_TARGET` 26.0 needs none), so iOS settings never change. Mac Debug is `com.bab-online.BABOnline.dev`.
+- Mac-only code lives in whole-file `#if os(macOS)` `+macOS.swift` files (the `Platform/` seams) or `#if os(macOS)` bodies. Mac work never changes iOS behaviour, sheets, words, accessibility ids or tests, and Mac views reuse the iOS accessibility ids wherever the shared UI tests read them.
 - Mac presence never uses `scenePhase`: a minimized or hidden window keeps sound, mic and socket. Time away on `continuousNow` (counts sleep), never `systemUptime` or DispatchTime.
 - `MacAppCommands` sits on ContentView inside `.inject(graph)`: outside it the app traps at launch and no unit test sees it. Screens publish menu state with `.macCommands(...)`; disabled menu items grey, never hide.
 - Seated, Cmd-Q / Cmd-W / the close button go through the in-game Leave (`SeatedLeave`); every quit sends the SFU leave first; close or quit on the next main-queue turn, never inside the table's onDisappear. Debug probes quit with `exit(0)`, since `NSApp.terminate` at a seat asks.
@@ -146,8 +142,8 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 ### Windows, sheets and native controls
 
 - Mac must look native: system controls, forms and tables, never web or iOS chrome. System text fields with no kit fill or edge; custom-faced buttons use `bareButtonStyle()`, composer send arrows `borderlessOnMac()`.
-- Stats, Admin, Players and Game History are native `Window` scenes (`App/MacAuxWindows.swift`, `MacWindowID`) with `.restorationBehavior(.disabled)`, `.defaultLaunchBehavior(.suppressed)`, `.commandsRemoved()`: system Table / List / Form, no felt, no `Theme` colour, no Done; dark, never restored, closed on sign-out and with the main window. Players lives in the main room only (`MacAuxWindowRules.playersStaysOpen`: the server keeps the online list current only for main-room members).
-- Every Mac window asks for the dark appearance (`MacAuxWindows`; `LobbySelectionTests.testEveryMacWindowIsDark`), else unstyled text is black on `Theme.background`. Never give a Mac window a `.navigationSubtitle`: XCUITest reads it joined to the title, so title checks (`Fixture.hasStats`) fail.
+- Stats, Admin, Players and Game History are native `Window` scenes (`App/MacAuxWindows.swift`, `MacWindowID`; copy a sibling's modifiers): system Table / List / Form, no felt, no `Theme` colour, no Done; dark, never restored, closed on sign-out and with the main window. Players lives in the main room only (`MacAuxWindowRules.playersStaysOpen`: the server keeps the online list current only for main-room members).
+- Every Mac window asks for the dark appearance (`MacAuxWindows`; `LobbySelectionTests.testEveryMacWindowIsDark`), else unstyled text is black on `Theme.background`. The Stats window has no `.navigationSubtitle` (XCUITest reads it joined to the title, so `Fixture.hasStats` fails; `MacStatsWindowTests`); the main and Admin windows do use one.
 - Single-instance windows keep view state across a close: Game History resets its path and re-asks on every appearance while `GameHistoryState` is closed (`GameHistoryWindowRules.asks`).
 - Mac Game History is native: SwiftUI `Table`s in a push NavigationStack (list -> game -> hand), no felt, chips, gold or team colours (`MacGameHistoryTests` checks). A click selects; double click, Return, the row chevron, toolbar Open Game / Open Hand and the context menu open. Mac UI tests open rows by double click / `activate`, never a bare `.tap()` on a `history.game.` row (a host test enforces it).
 - Admin: open it only through `AdminState.open()`, then `openWindow` if `isPresented` (`MainRoomView.openAdmin`): window and panel state close each other. `AdminState.shownPlayers` stays the only sorter (Table `sortOrder` maps through `AdminPlayerComparator` onto `playerSort`); admin lists are SwiftUI `Table`s on the window background, never felt; never an editable field in a Table cell (AppKit focus bug); status lines sit in a bottom `safeAreaInset` so rows never move under the pointer.
@@ -186,7 +182,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - The Mac main room's list / empty state carries `.transaction { $0.animation = nil }` (else it zooms in from the window's corner). The main room chat is a `MacTray` that slides as one piece: never add an animation-blocking guard inside it.
 - Mac game and tournament lobbies are native grouped Forms (`MacGameLobbyForm`, `MacTournamentLobbyForm`); every iOS rule, id and label stays on the Mac. Lobby name = window title; Leave / End / mic sit in the window toolbar, only while that screen shows. Ready sits right under the content, never full width or at the window's bottom; Ready / Unready is ONE Button, the default action only as Ready. The ready count stays in the Players header (`lobby.count`): the window subtitle has no accessibility element.
 - Lobby events carry no pictures: Mac lobbies ask for cards (`playerCards`, `LobbyPictureRequests`). A profile opens from the row's trailing ⓘ or context menu, never from the picture or name (owner: native style).
-- Mac attention (Dock bounce, "!" badge, notifications) stands for one `AttentionNeed` (turn, game start, cut draw): a need that closes without me clears all three; a bot taking my seat posts "A bot is playing for you." Every notification goes through `TurnNotifications.post(title:)` (id `bab.turn`). Keep the keys `macBouncesOnTurn` / `macNotifiesOnTurn`. Send every c2s cut draw through `TournamentEmitter.cutForABuckDraw` (it calls `GameAttentionWatcher.cutDrawSent`, which ends my away strikes, mirroring the server's `CUT_AWAY_STRIKES`). These words are in-app only, never App Store text.
+- Mac attention (Dock bounce, "!" badge, notifications) stands for one `AttentionNeed` (turn, game start, cut draw): a need that closes without me clears all three; a bot taking my seat posts "A bot is playing for you." Every notification goes through `TurnNotifications.post(title:)` (id `bab.turn`). Keep the keys `macBouncesOnTurn` / `macNotifiesOnTurn`. Send every c2s cut draw through `TournamentEmitter.cutForABuckDraw` (it ends my away strikes: `GameAttentionWatcher.cutDrawSent`). These words are in-app only, never App Store text.
 
 ### Mac tests and agent launches
 
@@ -195,7 +191,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - Port rule: a Debug Mac build defaults to `localhost:3000` (the owner's dev server). Every agent launch passes `-serverURL http://localhost:<38xxx>` to its own server (`BAB_LIVE_PORT` / `BAB_LIVE_DB` with a private mongod, as the iOS live harnesses); never port 3000 or 27017.
 - In the VM the app and `TEST_RUNNER_BAB_LIVE_SERVER` use `http://localhost:<port>` (TCP forwarders to the host), never 192.168.64.1: the Debug app ignores a non-localhost `-serverURL`. Never type a password in the VM.
 - Launch the app in the background (`open -g`) and read it through the DEBUG probes (`-uiProbeDump`, `-uiSnapshotTo`); a fallback capture takes only its own window (`screencapture -l <id>`), never the screen. Never resize the owner's windows.
-- `.github/workflows/apple.yml` runs on app PRs and manual runs only, never on push to main (it would hold a Railway deploy). An unsigned or ad-hoc signed test host has no keychain entitlement: the app signs in without staying signed in.
+- An unsigned or ad-hoc signed test host has no keychain entitlement: the app signs in without staying signed in.
 
 ## Where to read
 

@@ -19,37 +19,16 @@ First version; each of these was left out on purpose (`server/CLAUDE.md` "Get Yo
 - **The bots are simple.** `gybStrategy.js` bids the hand's expected tricks and
   then takes or ducks trick by trick; it keeps no card memory and never plays
   to make an opponent miss.
-- **No iOS.** An app is refused with "Get Your Bid is not available in this app
-  yet"; such lobbies and tables are not listed for it.
 - **Not checked by eye:** three humans in three browsers, a spectator's and the
   over-the-shoulder view of such a table, voice, Safari / Firefox, window sizes
   other than 1600 x 900.
 
-## Tournament voice room size (owner 2026-11-25)
+## Voice mesh
 
-The room's cap is a setting (`TOURNAMENT_VOICE_MAX`, code default 20, clamped
-2..20; docs/claude/voice.md "Tournament voice"). Owner 2026-11-25: straight to
-20 on the peer-to-peer mesh, no 12 step and no SFU first. Done in its own PR
-(`MAX_ROOM_DEFAULT` 8 -> 20 in server/voice/tournamentVoice.js), merged only
-once the upgrade gate requires build 41 (iOS 1.2.7: the speaking poll fixed
-for 19 calls, the over-cap notice decoded; 1.2.6 polls every call's full stats
-10 times a second). Measured locally first: 20 peers, 190/190 pairs, 0% loss
-(`scripts/voice-mesh-measure.mjs`; docs/claude/voice.md "Measuring the mesh").
-No Railway variable; the env can still lower it.
-
-- **Not measured yet:** TURN relays, a real uplink (cellular, home Wi-Fi), iOS
-  devices in a 20-person room, WebKit, reload / network drop. Watch the first
-  large tournament's voice; if it struggles, lower `TOURNAMENT_VOICE_MAX` in
-  Railway's environment (no code change) and reopen the SFU below.
-- **An SFU** only if the mesh falls short in production or a room should pass
-  20. Cloudflare Realtime SFU is the natural fit (the same account as the TURN):
-  each client keeps one connection, so the per-pair mesh, TURN allocations and
-  signaling go away. The server maps tracks to usernames, mutes and blocks
-  (blocks enforced on subscription); both clients get a second voice
-  transport; iOS needs a release.
 - **Opus DTX** (`usedtx=1` in both clients' SDP) only after a measured run;
   muted web pages already send nothing (voice.md, Measuring the mesh).
-- **The harness** has no TURN, reload, network-drop or WebKit scenario yet.
+- **The harness** (`scripts/voice-mesh-measure.mjs`) has no TURN, reload,
+  network-drop or WebKit scenario yet.
 
 ## iOS: iPad (since 1.2.0 build 5, PR #241)
 
@@ -65,23 +44,11 @@ No Railway variable; the env can still lower it.
 
 ## iOS: other
 
-- **Web pages iOS still lacks** (after the Stats sheet's Records tab): player search
-  (web Players: search as you type, rows open a profile); other players' profiles
-  (avatar, the 12-stat grid, Report / Block; web opens them from search, seat avatars
-  and opponent plates); my own profile (the same stats, choose a stock avatar or
-  upload a picture, sign out and delete are already in Account settings). iOS also
-  never shows a custom picture sent inline to a cap-less socket (it sends the cap).
-
 - **Duo inner App Store screenshots** were last shot with build 4: the table shots
   show the old Leave icon and two exits when spectating. Re-shoot them with
   Device Hub's Open posture for the next release.
 - **The Leave alert can show stale words for up to ~1.5 s** after the other human
   leaves while it is open (`LeaveAlertFlow`, `leaveCheck`).
-- **Tournament lobby voice on iOS** (server and web 2026-11-24): the next build
-  should start voice on the tournament lobby screen and send the clientHello cap
-  `tournamentVoice` (docs/claude/voice.md "Tournament voice", the client rules;
-  docs/ios-table-store.md, Items 21 / 22). Until then iOS members are never in
-  the tournament room (table voice works already).
 - **Card sounds while voice runs on iOS** (owner report 2026-11-24, the tournament
   voice investigation): with voice's playAndRecord / voiceChat session active, table
   sounds play through it and seem quieter; tournament tables now get real calls, so
@@ -96,7 +63,7 @@ No Railway variable; the env can still lower it.
   a full history page (every tournament, its final standings, filters)
   would read the same `tournamentRecords` with paging. A record's
   standings are stored, but no screen shows a past tournament's whole
-  table yet. iOS shows none of it until its profile row lands (1.2.7).
+  table yet.
 - **Lucky Buck in a period with no game of the scope** (2026-11-25): the
   Records page shows a period as "No games yet" (null) when the scope has
   no game there, so a cut in that period is not shown there (human scope

@@ -1,4 +1,4 @@
-# Avatars over HTTP (roadmap item 10)
+# Avatars over HTTP
 
 Custom profile pictures used to travel inline in socket payloads as the
 stored data URL (up to ~683 K base64 chars each, in every gameStart of every
@@ -7,12 +7,9 @@ deal, in positionUpdate, rejoins, the leaderboard...). Now:
 - the server derives one small canonical rendition per stored picture
   (WebP, square, at most 256 px, metadata stripped; `server/avatar/image.js`,
   sharp 0.34.5) lazily, in memory (`server/avatar/avatarStore.js`);
-- clients that say `clientHello {caps: ['avatarUrl']}` get URLs
-  (`/avatar/<username>?v=<version>`, `server/routes/avatar.js`) and null
-  custom-picture slots;
-- everyone else — the App Store iOS build (cc9059f) and web bundles cached
-  before this change — still gets an inline picture in the same slot, now the
-  small rendition (~5-15 K chars instead of 40-683 K);
+- a picture slot is a stock number or null, and a custom picture travels
+  only as its URL (`/avatar/<username>?v=<version>`, `server/routes/avatar.js`),
+  for every client (V1_REMOVALS #19, below);
 - stock art is re-encoded: `client/assets/profile1..82.png` 192 px (same
   paths) and new `client/assets/avatars/v1/*.webp` 256 px for new clients.
 
@@ -95,6 +92,8 @@ normally done (5-15 ms) inside the draw-reveal hold.
 
 ## Kill switches (no deploy)
 
+The pipeline is on in production (on by default outside tests, `server/config/index.js`).
+
 - `AVATAR_LEGACY_INLINE=raw` is gone (V1_REMOVALS #19 D).
 - `AVATAR_PIPELINE=off`: no custom picture has a URL and `/avatar` answers
   404. Since #19 that also means no custom picture at all (no inline copy to
@@ -105,6 +104,9 @@ normally done (5-15 ms) inside the draw-reveal hold.
   (logged once: "avatar pipeline disabled: sharp unavailable"), with the
   same effect as `AVATAR_PIPELINE=off` above.
 - `AVATAR_CACHE_MB` (default 32): the rendition cache budget.
+- `node scripts/avatar-report.js [--list]` (owner, against production;
+  read-only, one projected find) counts the stored custom pictures, their
+  sizes and formats, and which fail to derive or decode.
 
 ## HTTP endpoint
 
@@ -156,30 +158,7 @@ deployed: new art goes into `avatars/v2`. The legacy `profileN.png` files
 are 256-colour palette PNGs (min 40.9 dB PSNR vs lossless); they keep their
 effective 1-day cache, so old 612 px copies revalidate within a day.
 
-## Before enabling in production (owner)
-
-1. `node scripts/avatar-report.js` against production (read-only: one
-   projected find, never writes): how many custom pictures, sizes, declared
-   formats, how many derive / are hostile (they will show the placeholder to
-   the App Store app and old web tabs) / undecodable (keep today's bytes).
-2. Deploy with `AVATAR_PIPELINE=off` first if you want a dry deploy; check
-   the CI step "sharp loads" passed and the server log has no "sharp
-   unavailable" line.
-3. Mandatory before merge (measurement E): build the App Store source
-   (cc9059f) for the simulator from a separate detached worktree (it talks
-   to localhost:3000 in the simulator), point it at this branch with one
-   opponent holding an old 612 px PNG picture and one holding a new WebP
-   upload, and check the avatar at the seat (positionUpdate), after
-   kill-and-relaunch (rejoin), on /lazy then /active, while spectating, and
-   that stock avatars still appear. (Done in this PR only at the decoder
-   level: the exact cc9059f decode path compiled for the iOS simulator
-   decodes the inline WebP renditions and the new palette PNGs.)
-4. After deploy: count `clientHello` log lines (capable sockets, app
-   versions), watch `/avatar` 404/429/503 rates (logged as "Request error"),
-   check the 'Sign-in client address' line once (the per-IP bucket uses the
-   same IP rules).
-
-## Measurements (this PR)
+## Measurements
 
 Wire bytes (JSON of the payload as received; harness = seeded real-handler
 games, `AVATAR_REPORT=1 npx jest avatarPayloads profilePayloads`; "today" =
