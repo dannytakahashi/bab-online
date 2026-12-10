@@ -224,8 +224,6 @@ const RULES = [
         check: (tree) => swiftMatches(tree, {
             prefixes: [APP, ...TEST_DIRS],
             re: /(?<!\bfunc\s{1,20})\boff\s*\((?!\s*id\s*:)/g,
-            // SocketService's unused off(_ event:) wrapper (its own body); delete both together
-            allow: (file, h) => file === `${APP}Networking/SocketService.swift` && h.lineText === 'socket?.off(event)',
         }).map((h) => ({ ...h, found: h.lineText })),
     },
     {

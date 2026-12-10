@@ -3,8 +3,8 @@
  * owner asks for the bid or card a Mary bot would choose in their seat, with
  * the reasons (server/game/assist: seatView -> advise -> explain). Carried
  * by chatMessage: `/help` (chatHandlers.ownerCommand) and the exact line
- * `?help` (any case, surrounding spaces ignored), the only way shipped iOS
- * builds can ask (they refuse unknown / commands on the device). Neither is
+ * `?help` (any case, surrounding spaces ignored; a compatibility path: no
+ * client past the upgrade gate (iOS 58+, Android, web) sends it). Neither is
  * ever broadcast, filtered or logged as chat; "?help me" and "help!" are
  * ordinary chat.
  *
@@ -49,8 +49,7 @@
  * spectator gets chatHandlers' line for its seat instead: a bot holds it,
  * /active first) and entrants (the draw, before seats exist) "Suggestions
  * are available once the game starts.", for /help and ?help alike. Lines
- * that tell a player to wait never name /help: shipped iOS builds can only
- * ask with ?help. At the end of a finished game each player the game counted as
+ * that tell a player to wait never name /help. At the end of a finished game each player the game counted as
  * bot-assisted for gets one private line (gameEndLines): a win went to their
  * bot-game stats, a loss or tie stayed in their human stats (owner
  * 2026-11-21; profileHandlers.buildGameEndRecord).
