@@ -89,6 +89,10 @@ The same file (owner 2026-12-01).
 
 Newest first. "Still 1.2.x" means the version did not change. The current train is here; 1.2.11 and older are in `docs/ios-release-history.md`.
 
+### 1.2.13
+
+- **1.2.13 (82)**: archived from release/1.2.13-b82 (fbd1b415, main 54fb7a32): 1.2.12 (80) was released on the Mac App Store; the repo goes to 1.2.13, for the Mac 1.2.13 review (the iOS 1.2.13 (79) and (80) uploads were TestFlight only, the version set on the archive command line); no iOS upload. Since 80: Mac: the main room chat slides in and out with its tray as one piece, its header and field no longer drawn in place while the panel slides behind them (#607); time away is timed on the continuous clock (CLOCK_MONOTONIC_RAW, which counts sleep) instead of CLOCK_MONOTONIC, which moves with clock corrections (#608); tests and comments only: #609; release 81 (#610, Mac TestFlight only); SocketService.off(_:) removed, unused (dead-code cleanup #618, no behavior change); wire: unchanged
+
 ### 1.2.12
 
 - **1.2.12 (81)**: archived from release/1.2.12-b81 (52a20a75, main 9401e335): Mac TestFlight only (the Mac 1.2.12 review keeps 80 and ships, owner 2026-12-08); no iOS upload. Since 80: Mac: the main room chat slides in and out with its tray as one piece, its header and field no longer drawn in place while the panel slides behind them (#607); time away is timed on the continuous clock (CLOCK_MONOTONIC_RAW, which counts sleep) instead of CLOCK_MONOTONIC, which moves with clock corrections (#608); tests and comments only: #609; wire: unchanged
