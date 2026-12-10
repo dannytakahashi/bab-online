@@ -197,6 +197,14 @@ describe('/delete-account', () => {
         expect(privacy).toContain('within 48 hours');
     });
 
+    test('names the Mac app now that it is on the App Store (site.MAC_APP_STORE_LIVE)', async () => {
+        expect(html).toContain('<strong>In the Mac app:</strong>');
+        const support = await page('/support');
+        expect(support).toContain('Free on iPhone, iPad, Mac and Android');
+        expect(support).toContain('The Mac app is on the Mac App Store.');
+        expect(support).not.toContain('on its way');
+    });
+
     test('keeps the policy\'s periods (accountDelete.NAME_HOLD_MS; logs; backups)', () => {
         const days = require('../admin/accountDelete').NAME_HOLD_MS / 86400000;
         for (const p of [html, privacy]) {

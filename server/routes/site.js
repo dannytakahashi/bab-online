@@ -18,13 +18,13 @@ const ISSUES_URL = 'https://github.com/dannytakahashi/bab-online/issues';
 
 // The storefront-neutral App Store link (client/src/boot/deviceGate.js), so
 // a player outside the US lands in their own store. One app record: the
-// same link opens the Mac App Store on a Mac once the Mac version is out.
+// same link opens the Mac App Store on a Mac.
 const APP_STORE_URL = 'https://apps.apple.com/app/id6759510890';
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.babonline.android';
 
-// Turn on when the Mac version is released on the App Store: the store
-// button then names the Mac, and the "coming soon" line goes
-const MAC_APP_STORE_LIVE = false;
+// The Mac version is on the App Store (1.2.12, December 2026): the download
+// line, the FAQ and /delete-account name the Mac
+const MAC_APP_STORE_LIVE = true;
 
 const NAV = [
     ['/', 'Play'],
