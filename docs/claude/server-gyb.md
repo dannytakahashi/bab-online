@@ -9,7 +9,7 @@ Never auto-loaded: open it for `server/game/gameMode.js`, the `gyb*` rules in `r
 
 ## One engine, one flag
 
-- `server/game/gameMode.js` exports `MODE` ({CLASSIC: 'classic', GYB: 'gyb'}), `GYB_CAP` ('getYourBid'), `GYB_SEATS` (3), `CLASSIC_SEATS` (4), `normalizeMode`, `isGyb`, `seatsOf`, `GYB_UNSUPPORTED` (the shared refusal wording).
+- `server/game/gameMode.js`: the mode constants (`MODE`, `GYB_CAP`, the seat counts), `normalizeMode`, `isGyb`, `seatsOf`, `GYB_UNSUPPORTED` (the shared refusal wording).
 - `lobby.mode` ('gyb', else absent) is set by `createLobby {mode}` (`GameManager.createNamedLobby`), carried by play again (`playAgain.originOf` / `openLobby`), and becomes `game.mode` (`GameManager.createGame(ids, {mode})`, `new GameState(id, {mode})`); fixed for the game's life.
 - `game.seatCount` (3 | 4) and `game.isSolo` replace every hardcoded 4 on the turn path: `rules.rotatePosition(pos, n)`, `determineWinner(trick, lead, trump, n)`, `findHighestBidder(start, bids, n)`, `isLegalPlay({..., solo})`, GameState's draw / bid / play / `_stageErrors` checks, `SeatState.validateSeats`, `tableView.openTrick(game, n)` (n is passed, never read there: `assist/seatView` may only read its own field list), and the draw paths' `drawIndex === game.seatCount`. Seat 4 never exists (`seats[4]` null; loops over 1..4 that null-check are unchanged). A new place that counts seats must use `game.seatCount`, never 4.
 
@@ -26,7 +26,7 @@ Never auto-loaded: open it for `server/game/gameMode.js`, the `gyb*` rules in `r
 
 ## Bots
 
-- `server/game/bot/gybStrategy.js` (pure; exports `decideBid`, `decideCard`, `expectedTricks`, `beats`; every personality plays it): bids the hand's expected tricks (HSI's share scaled to three seats) moved off the Forbidden Bid, takes tricks while it needs them and ducks once it has its bid.
+- `server/game/bot/gybStrategy.js` (pure; every personality plays it): bids the hand's expected tricks (HSI's share scaled to three seats) moved off the Forbidden Bid, takes tricks while it needs them and ducks once it has its bid.
 - `BotController.processBotBid` / `processBotPlay` route by `isGyb(game)`; the team quips (`sentABoyChat`, `notBeStupidChat`, `handleHandCompleteChat`, `updatePartnerHistory`) return early. Seat bots (lazy, resign, AFK) use the same path, so every seat rule of "Seats and presence" holds unchanged.
 
 ## The client cap and the lists

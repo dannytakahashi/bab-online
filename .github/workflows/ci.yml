@@ -70,10 +70,18 @@ jobs:
       - name: Apple platform rule
         run: node scripts/check-apple-platform.js
 
+      # The Apple app's source and project rules (scripts/check-apple-rules.js; --list names them)
+      - name: Apple source and project rules
+        run: node scripts/check-apple-rules.js
+
       # The CLAUDE.md files that load into every session stay small: current truth only,
       # detail in docs/claude/, a PR's reasoning in its PR body (scripts/check-claude-md-size.js)
       - name: CLAUDE.md size budgets
         run: node scripts/check-claude-md-size.js
+
+      # Every path and "Where to read" pointer in the agent docs resolves (scripts/check-doc-refs.js)
+      - name: Doc paths and pointers
+        run: node scripts/check-doc-refs.js
 
       # The web and iOS sound files against sounds-src/sounds.json (plain
       # python3: the check needs no numpy or afconvert, only the rebuild does)

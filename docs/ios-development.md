@@ -8,8 +8,8 @@ The committed `iOSClient/BABOnline.xcodeproj` is the only source of project conf
 
 - `iOSClient/BABOnline/` is a **folder synchronized with the BABOnline target** (Xcode 16 `PBXFileSystemSynchronizedRootGroup`, project format `objectVersion = 77`). To add Swift files, folders or asset catalogs, put them under that folder. They are part of the app with no project-file edit.
 - Every file in that folder becomes a target member by type. `.swift` files are compiled, and anything else (asset catalogs, JSON, images, even a stray `README.md`) is copied into the app bundle. To keep a file out of the target, put it outside `iOSClient/BABOnline/` (like `iOSClient/generate_icon.swift`), or untick its Target Membership in Xcode's File inspector. That adds it to the folder's exception set.
-- `Info.plist` is in that exception set (`membershipExceptions` of the `PBXFileSystemSynchronizedBuildFileExceptionSet`); keep it there. It is used through `INFOPLIST_FILE`. `BABOnline.entitlements` is used through `CODE_SIGN_ENTITLEMENTS`; Xcode 27 keeps a `.entitlements` file out of the bundle on its own, and removed it from the set when "Update to recommended settings" ran (build 11; that archive has no entitlements file in the app).
-- Swift packages: socket.io-client-swift (up to next major from 16.1.1) and stasel/WebRTC (exactly 140.0.0). `Package.resolved` is generated under `BABOnline.xcodeproj/project.xcworkspace/` and is not committed.
+- `Info.plist` stays in that exception set (`membershipExceptions`), used through `INFOPLIST_FILE`. `BABOnline.entitlements` is used through `CODE_SIGN_ENTITLEMENTS`; Xcode keeps a `.entitlements` file out of the bundle on its own, so it is not in the set.
+- Swift packages are pinned in `project.pbxproj`; `Package.resolved` (generated under `BABOnline.xcodeproj/project.xcworkspace/`) is not committed.
 
 ## Tests (BABOnlineTests)
 
@@ -24,14 +24,14 @@ xcodebuild -project iOSClient/BABOnline.xcodeproj -scheme BABOnline \
 - Tests reach app code with `@testable import BAB_Online` (module name from the product name "BAB Online"). Only Debug sets `ENABLE_TESTABILITY = YES`, so tests run in Debug.
 - Hosted tests launch the whole app. `AppGraph.setupSocket()` (`App/AppGraph.swift`, called from `BABOnlineApp`) returns early when `XCTestConfigurationFilePath` is set, so a test run never connects or signs in. `xcodebuild test` replaces the installed `com.bab-online.BABOnline` on the chosen simulator.
 - Fixtures: the contract snapshot fixtures are bundled through a **folder reference** to `contract/fixtures/v2` (it keeps the `v2/` subdirectory: `Bundle(for:).url(forResource:withExtension:subdirectory: "v2")`). Files under `iOSClient/BABOnlineTests/` (e.g. the recorded event logs in `Fixtures/events/`, `npm run ios:fixtures`) are flattened into the bundle root, so **every fixture basename must be unique**; a duplicate fails the build with "Multiple commands produce".
-- The UI-test bundle `BABOnlineUITests` was added the same way (a sibling synchronized folder, `TEST_TARGET_NAME = BABOnline`, a non-parallel Testable in the shared scheme). The scheme's Test action has two test plans (`iOSClient/BABOnline.xctestplan`, the default: unit tests only, so a plain `xcodebuild test` stays about 30 s; `iOSClient/BABOnlineUI.xctestplan`: the UI tests, run with `-testPlan BABOnlineUI`). A new test target goes into one of the plans.
+- The UI-test bundle `BABOnlineUITests` was added the same way (a sibling synchronized folder, `TEST_TARGET_NAME = BABOnline`, a non-parallel Testable in the shared scheme). The scheme's Test action has three test plans: `iOSClient/BABOnline.xctestplan` (the default: unit tests only, so a plain `xcodebuild test` stays about 30 s; also the macOS CI unit run), `iOSClient/BABOnlineUI.xctestplan` (the iOS UI tests, run with `-testPlan BABOnlineUI`) and `iOSClient/BABOnlineUI-macOS.xctestplan` (the Mac UI tests, VM only: `iOSClient/scripts/mac-ui-tests.sh`). A new test target goes into one of the plans.
 
 ## UI tests and screenshots (BABOnlineUITests)
 
 - Debug builds have a fixture mode: `-uiFixture <name>` (a launch argument) seeds the app from `contract/fixtures/v2/<name>.json` (bundled into the Debug app only), or from the `UI_FIXTURE_SNAPSHOT` environment JSON, and never connects (no socket, no voice, avatars show initials).
 - `game-end` adds a gameEnd (with each player's stats) to `hand-resolving`, `game-end-spectator` to `spectator-mid-hand`, `game-end-tournament` to `tournament-game` (`-uiNoEndStats YES`: a gameEnd without the stats, as from an older server); `main-room`, `game-lobby`, `game-lobby-bots` (two bots that are not ready; removeBot / addBot answered as the server would), `tournament-lobby` and `sign-in` show static screens; `-uiFold book|tabletop` simulates a Duo fold region.
 - `-uiEffect rainbow|b|2b|3b|4b|ot|all` holds the table effects on screen (screenshots of the art).
-- The main room's Stats sheet answers itself in fixture mode (`Debug/UIFixture+Stats.swift`, wire-shaped replies through the real decoding); `-uiStats ok|empty|error|rateLimited|silent|refreshFail|noPeriodGames` picks the replies (`silent` never answers: the 10 s timeout; `noPeriodGames` answers records as a server from before `periodGames`); Humans is answered as today's server does (no `scope` echo), Bots and All with their echo and their own numbers, and the Humans / Bots / All choice starts at Humans unless `-uiStatsKeepScope YES` (`-uiStatsHumanDelay <s>` answers Humans later).
+- The main room's Stats sheet answers itself in fixture mode (`Debug/UIFixture+Stats.swift`, wire-shaped replies through the real decoding; the `-uiStats` options and their meanings are in its header).
 - Release builds compile it out (`#if DEBUG`, and `EXCLUDED_SOURCE_FILE_NAMES = v2`).
 
 `FixtureScreenshotTests` launches each fixture and keeps an XCUIScreen screenshot of every display, named `<pose>-<fixture>-screen<i>-<WxH>`; the pose comes from the app's `ui.pose` probe (466x678 `closed`, 669x951 `open-portrait`, 951x669 `open-landscape` on the iPhone Duo). The Duo's pose cannot be scripted: set it by hand in Device Hub (Xcode > Open Developer Tool > Device Hub, posture control), then run with the expected pose:
@@ -48,14 +48,10 @@ iOSClient/scripts/ios-screenshots.sh --simctl <udid> /tmp/shots/raw trick-mid-le
 
 Fixture mode never opens a socket (every connect path, foreground and Settings included, checks `SocketService.connectionsDisabled`) and never starts voice or asks for the microphone (`VoiceChatManager.voiceDisabled`, also in Xcode previews), so a fresh simulator shows no permission alert.
 
-- `LobbyControlsTests` checks the main room's and the lobbies' header controls: each exists once, and on the Duo (vertical bar) they are in the side column with no content control reaching into it; it also checks that the lobby chat is right of the players on regular width (iPad, open Duo) and under them on compact.
-- `RotationTests` (iPad only) rotates mid-hand and checks the `table.layoutCheck` / `table.state` probes.
-- `DraftRotationTests` types in the main-room chat and rotates; it skips on a window that cannot rotate (a phone, the closed Duo).
-- `StatsUITests` opens the Stats sheet from `main-room` and checks the Leaderboard tab (the web's columns, sort and population row; the table on the iPad, the list on phones, the Duo and accessibility type sizes), the Records tab (the web's periods and labels; one period at a time on phones), the loading, empty, error, rate-limited and failed-refresh states, and the Humans / Bots / All control (one choice for both tabs, saved across launches, the empty Bots note, a late Humans reply staying on Humans).
-- `PoseChangeTests` is opt-in (`TEST_RUNNER_BAB_POSE_CHANGE=1`): it lifts a card or selects a bid, then waits up to 120 s for you to fold or unfold the Duo in Device Hub and checks that the state survived.
+- UI tests live in `iOSClient/BABOnlineUITests` (one file per area). `DraftRotationTests` skips on a window that cannot rotate (a phone, the closed Duo). `PoseChangeTests` is opt-in (`TEST_RUNNER_BAB_POSE_CHANGE=1`): it waits up to 120 s for a manual fold or unfold in Device Hub.
 - Screenshots are review material; keep them out of the repo.
 
-## Design tokens (item 29)
+## Design tokens
 
 - `iOSClient/BABOnline/Generated/Theme.swift` is generated from the web's `client/tokens/tokens.json` by `npm run tokens` (never hand-edit it): `Theme.Palette` (every color as a `ThemeColor` with `.color` / `.uiColor`), `TypeScale`, `Space`, `Radius`, `Weight`, `Elevation`, `Motion`, `hitTarget` and the tokens.json contrast pairs.
 - Views and SpriteKit nodes use the semantic roles in `Extensions/Theme+Roles.swift` (`Theme.background`, `Theme.buttonBackground` + `buttonForeground`, `Theme.team(_:)` (absolute: team 1 = A, as the web), `Theme.SK.*` for nodes, `themeFont` for Dynamic Type), never a color literal; the felt is the web's radial gradient (`GameSKScene.feltTexture`).

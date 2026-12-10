@@ -112,9 +112,11 @@ const blank = (c) => (c === '\n' ? '\n' : ' ');
  * """ multi-line strings, raw strings (`#"..."#`, `##"..."##`, `#"""..."""#`: no escapes,
  * the closing quote wants the same number of `#`), and interpolation: the code inside
  * `\( … )` (`\#( … )` in a raw string) is kept and read, with its own parentheses, strings
- * and interpolations at any depth.
+ * and interpolations at any depth. With `keepStrings` the string literals (their quotes and
+ * escapes too) are copied instead of blanked, and only comments go (check-apple-rules.js
+ * compares the two to read the literals alone).
  */
-function stripCommentsAndStrings(source) {
+function stripCommentsAndStrings(source, { keepStrings = false } = {}) {
     let out = '';
     let i = 0;
     let depth = 0; // block comment nesting
@@ -123,6 +125,8 @@ function stripCommentsAndStrings(source) {
     const stack = [{ code: true, interp: false, parens: 0 }];
     const hashesAt = (j) => { let h = 0; while (source[j + h] === '#') h += 1; return h; };
     const skip = (count) => { for (let k = 0; k < count && i < n; k += 1) { out += blank(source[i]); i += 1; } };
+    // a string literal's characters: blanked, or copied with keepStrings
+    const lit = (count) => { if (!keepStrings) { skip(count); return; } out += source.slice(i, i + count); i = Math.min(n, i + count); };
     while (i < n) {
         const c = source[i];
         const top = stack[stack.length - 1];
@@ -139,8 +143,8 @@ function stripCommentsAndStrings(source) {
             }
             if (source.startsWith('/*', i)) { depth = 1; skip(2); continue; }
             const h = hashesAt(i);
-            if (source.startsWith('"""', i + h)) { stack.push({ quote: '"""', hashes: h }); skip(h + 3); continue; }
-            if (source[i + h] === '"') { stack.push({ quote: '"', hashes: h }); skip(h + 1); continue; }
+            if (source.startsWith('"""', i + h)) { stack.push({ quote: '"""', hashes: h }); lit(h + 3); continue; }
+            if (source[i + h] === '"') { stack.push({ quote: '"', hashes: h }); lit(h + 1); continue; }
             if (h > 0) { out += source.slice(i, i + h); i += h; continue; } // #if, #available, #selector…
             if (top.interp) {
                 if (c === '(') top.parens += 1;
@@ -155,15 +159,15 @@ function stripCommentsAndStrings(source) {
         }
         // in a string literal
         const closer = top.quote + '#'.repeat(top.hashes);
-        if (source.startsWith(closer, i)) { stack.pop(); skip(closer.length); continue; }
+        if (source.startsWith(closer, i)) { stack.pop(); lit(closer.length); continue; }
         if (top.quote === '"' && c === '\n') { stack.pop(); skip(1); continue; } // unterminated: stop at the line's end
         if (c === '\\' && hashesAt(i + 1) >= top.hashes) {
             const after = i + 1 + top.hashes;
-            if (source[after] === '(') { skip(after + 1 - i); stack.push({ code: true, interp: true, parens: 0 }); continue; }
-            skip(after + 1 - i); // an escape: the backslash, the hashes and the escaped character
+            if (source[after] === '(') { lit(after + 1 - i); stack.push({ code: true, interp: true, parens: 0 }); continue; }
+            lit(after + 1 - i); // an escape: the backslash, the hashes and the escaped character
             continue;
         }
-        skip(1);
+        lit(1);
     }
     return out;
 }

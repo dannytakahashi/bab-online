@@ -9,6 +9,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { showPlayerSearchPage, updatePlayerSearchResults, removePlayerSearchPage, refreshPlayerSearchOnline as refreshNow, updatePlayerCards, _resetPlayerCardsForTests, PLAYER_CARDS_MAX, PLAYER_CARDS_RETRY_MS, playerCardsRefused } from './PlayerSearchPage.js';
 import { foldAvatarPayload } from '../../utils/avatar.js';
 import { registerProfileHandlers } from '../../handlers/profileHandlers.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { REPO_ROOT } from '../../testing/files.js';
 
 const row = (username) => ({ username, profilePic: 1, customProfilePic: null, gamesPlayed: 2, wins: 1 });
 const names = () => [...document.querySelectorAll('#playerSearchResults .search-result__name')].map((n) => n.textContent);
@@ -396,5 +399,20 @@ describe('the online list shows pictures (playerCards, 2026-11-27)', () => {
     handlers.get('playerCardsResponse')({ success: true, players: [card('kim', 12)] });
     handlers.get('playerCardsResponse')({ success: false, message: 'Database error' });
     expect(onPlayerCards.mock.calls).toEqual([[[card('kim', 12)]]]);
+  });
+});
+
+describe('PLAYER_CARDS_MAX is the contract\'s and the server\'s limit', () => {
+  it('equals c2s playerCards usernames maxItems (contract/events.schema.json) and profileHandlers PLAYER_CARDS_MAX', () => {
+    const schema = JSON.parse(readFileSync(resolve(REPO_ROOT, 'contract/events.schema.json'), 'utf8'));
+    const maxItems = schema.c2s.playerCards.payload.properties.usernames.maxItems;
+    const server = readFileSync(resolve(REPO_ROOT, 'server/socket/profileHandlers.js'), 'utf8');
+    const lines = server.split('\n');
+    const at = lines.findIndex((l) => /^const PLAYER_CARDS_MAX = \d+;/.test(l));
+    expect(at, 'server/socket/profileHandlers.js: no `const PLAYER_CARDS_MAX = N;` line (update this test)').toBeGreaterThan(-1);
+    const serverMax = Number(/= (\d+);/.exec(lines[at])[1]);
+    const rule = 'a playerCards request names at most PLAYER_CARDS_MAX usernames, one number in the web client, the server and the contract (docs/claude/web-client.md, Badges and the Players page)';
+    expect(PLAYER_CARDS_MAX, `client/src/ui/screens/PlayerSearchPage.js PLAYER_CARDS_MAX ${PLAYER_CARDS_MAX} != contract c2s.playerCards usernames maxItems ${maxItems}: ${rule}`).toBe(maxItems);
+    expect(serverMax, `server/socket/profileHandlers.js:${at + 1} PLAYER_CARDS_MAX ${serverMax} != contract c2s.playerCards usernames maxItems ${maxItems}: ${rule}`).toBe(maxItems);
   });
 });

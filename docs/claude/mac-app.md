@@ -50,12 +50,7 @@ Never auto-loaded: open it for the Mac's `+macOS.swift` files and `#if os(macOS)
 
 ### Menus and keys
 
-- `App/BABCommands.swift` (macOS) holds every menu:
-  - File: New Game (Cmd-N), New Get Your Bid Game, New Tournament (Opt-Cmd-N), in place of New Window.
-  - Game: Ready / Unready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/), the Tutorial switch (a Toggle titled `CommandsEnablement.tutorialTitle`: "Tutorial…" when turning it on asks first), Exit Game… (Cmd-Delete; in a lobby the same item is the lobby's Leave in its words, followed by End Tournament…).
-  - Voice: Mute / Unmute Microphone (Shift-Cmd-M), Voice Panel….
-  - View: Show Stats (Shift-Cmd-S, `openWindow(id: MacWindowID.stats)`), Show Chat / Hide Chat (Opt-Cmd-I, the toolbar toggles' words: the table's chat and log stream, the main room's and the lobbies' chat, all through `.macCommands(inspector:)`; the toolbar toggles have no key of their own), Actual Table Size / Larger Table / Smaller Table (Cmd-0 / Cmd-+ / Cmd-−).
-  - Help: BAB Online Help (the support page), Rules, Start Tutorial. Settings… (Cmd-,) is SwiftUI's, for the `Settings` scene.
+- `App/BABCommands.swift` (macOS) holds every menu (File, Game, Voice, View, Help) and each item's key; File's New Game, New Get Your Bid Game and New Tournament replace New Window. Settings… (Cmd-,) is SwiftUI's, for the `Settings` scene.
 - Screens publish state with `.macCommands(app:/lobby:/table:/inspector:)` (`App/MacCommands.swift`, `focusedSceneValue`) and `.macCommands(roomList:)` (`App/RoomListCommands.swift`). `MacAppCommands` (the `.macAppCommands()` view modifier in `BABCommands.swift`) sits on ContentView inside `.inject(graph)` and reads its environment objects. The pure `CommandsEnablement` turns that into enabled states from the screens' own predicates; disabled items are greyed, never hidden.
 - Exit Game… (and the lobbies' Leave in its place) is off while a text field has the keys (`MacKeyFocus`, the key window's first responder).
 - AppKit matches the "+" key equivalent only to a typed "+" (Shift-Cmd-= on a US layout), so `App/TableSizeKeys+macOS.swift` maps a plain Cmd-= to Larger Table under the same predicate (an app-wide local monitor).
@@ -81,7 +76,7 @@ View > Show Stats / Show Game History follow `AuthState` app-wide (`CommandsEnab
 
 Each Mac string is a `#if os(macOS)` twin; the iOS string is unchanged.
 
-- `DrawPhaseView.drawPrompt` "Click to Draw"; `CutCopy.tapToDraw` / `tapDrawButton` "Click the deck to draw" / "Click Draw a card"; `LobbyReturn.backInText` "Click Ready to play again."; `TutorialRules.hiddenWelcomeText` "or click the graduation cap"; `VoiceCopy.lobbyHint` "The first 4 to click Ready play..."; `noMicHint` / `deniedNote` (System Settings > Privacy & Security > Microphone); `panelHint` "Press and hold for the voice panel" (a felt `VoiceMuteButton`'s hint and tooltip); `VoiceCopy.menuPanelHint` "Its menu opens the voice panel" (every toolbar `VoiceBarButton`, which has no press and hold; iOS uses `panelHint`); `VoicePanelTipRule.micText` / `headphonesText` "Tip: click the arrow beside the mic / the headphones for the voice panel" (every Mac mic the tip can name is a toolbar split control; read by `VoicePanelTipUITests.testInTheLobbyItHangsUnderTheHeaderAndATapDismissesIt`); `mutedNote` "even if your Mac shows the microphone in use".
+- `Mac/MacPointerWordsTests` lists the twins ("Click to Draw", "Click the deck to draw", ...). One is not a twin: every toolbar `VoiceBarButton` (no press and hold) says `VoiceCopy.menuPanelHint` "Its menu opens the voice panel", while a felt `VoiceMuteButton` keeps `panelHint` "Press and hold for the voice panel".
 - Unit tests that pin these words expect the Mac's on macOS; UI tests branch on `Fixture.isMac`. `Mac/MacPointerWordsTests` fails if any says tap, touch and hold, double-tap, swipe, iPhone or mic dot on the Mac.
 
 ### Chat command and the chat field's cursor

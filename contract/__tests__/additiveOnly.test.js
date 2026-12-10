@@ -279,6 +279,152 @@ test('every frozen iOS build has a well-formed baseline and decode floor', () =>
     }
 });
 
+/**
+ * The release step's bookkeeping (contract/CLAUDE.md "iOS build baselines";
+ * docs/ios-releases.md "Contract baseline"): every frozen build has exactly
+ * one row in contract/baselines/README.md naming its files, every row has its
+ * files, and every build the release history (docs/ios-releases.md, the
+ * current train, and docs/ios-release-history.md, the older ones) records from
+ * MIN_IOS_BUILD up (an upload) was frozen. History builds match by number
+ * only: a build may ship under another version (80 went to iOS as 1.2.13).
+ * Returns one message per problem, each with its file:line.
+ */
+const README = 'contract/baselines/README.md';
+/** The release history's files (the current train, then the older trains once they move out). */
+const HISTORY_FILES = ['docs/ios-releases.md', 'docs/ios-release-history.md'];
+const README_ROW_RE = /^\| iOS (\d+\.\d+\.\d+) \((\d+)\) \|/;
+const HISTORY_ROW_RE = /^- \*\*(\d+\.\d+\.\d+) \((\d+)\)\*\*/;
+function releaseBookkeepingProblems(builds, readmeText, histories, minBuild) {
+    const out = [];
+    const rows = readmeText.split('\n').map((text, i) => ({ text, line: i + 1, m: README_ROW_RE.exec(text) })).filter((r) => r.m)
+        .map((r) => ({ ...r, version: r.m[1], build: Number(r.m[2]) }));
+    for (const b of builds) {
+        const stem = `ios-${b.version}-b${b.build}`;
+        const mine = rows.filter((r) => r.version === b.version && r.build === b.build);
+        if (!mine.length) {
+            out.push(`${b.file}: no row "| iOS ${b.version} (${b.build}) | \`${stem}.*\` | ..." in ${README}: every frozen build has one README row ` +
+                '(contract/CLAUDE.md "iOS build baselines"; docs/ios-releases.md "Contract baseline")');
+        } else if (mine.length > 1) {
+            out.push(`${README}:${mine[1].line}: a second row for iOS ${b.version} (${b.build}) (first at line ${mine[0].line}): one row per frozen build`);
+        } else if (!mine[0].text.includes(`\`${stem}.*\``)) {
+            out.push(`${README}:${mine[0].line}: the row for iOS ${b.version} (${b.build}) does not name its files \`${stem}.*\` in its Files column`);
+        }
+    }
+    for (const r of rows) {
+        if (!builds.some((b) => b.version === r.version && b.build === r.build)) {
+            out.push(`${README}:${r.line}: a row for iOS ${r.version} (${r.build}) with no contract/baselines/ios-${r.version}-b${r.build}.{schema,decodes}.json: ` +
+                'freeze the build (npm run contract:baseline -- --build <n>) or, for a retired build, delete the row with its files (contract/CLAUDE.md "iOS build baselines")');
+        }
+    }
+    for (const { file, text: historyText } of histories) historyText.split('\n').forEach((text, i) => {
+        const m = HISTORY_ROW_RE.exec(text);
+        if (!m || Number(m[2]) < minBuild) return;
+        const n = Number(m[2]);
+        if (!builds.some((b) => b.build === n)) {
+            out.push(`${file}:${i + 1}: build ${m[1]} (${n}) was uploaded (it is in the history) but contract/baselines has no ios-*-b${n}.schema.json / .decodes.json: ` +
+                `on every upload, freeze it from its archive commit (npm run contract:baseline -- --build ${n} --commit <sha>) and add its README row ` +
+                '(docs/ios-releases.md "Contract baseline"; contract/CLAUDE.md "iOS build baselines")');
+        }
+    });
+    return out;
+}
+
+test('every frozen build has its README row, every README row its files, and every uploaded build from MIN_IOS_BUILD up is frozen', () => {
+    const readme = fs.readFileSync(path.join(ROOT, README), 'utf8');
+    const histories = HISTORY_FILES.filter((f) => fs.existsSync(path.join(ROOT, f))).map((file) => ({ file, text: fs.readFileSync(path.join(ROOT, file), 'utf8') }));
+    // the parses still find what is there (a format change fails here, not silently)
+    expect(readme.split('\n').filter((l) => README_ROW_RE.test(l)).length).toBe(BUILDS.length);
+    expect(histories.some((h) => h.text.split('\n').some((l) => HISTORY_ROW_RE.test(l)))).toBe(true);
+    const out = releaseBookkeepingProblems(BUILDS, readme, histories, MIN_IOS_BUILD);
+    if (out.length) throw new Error(out.join('\n'));
+});
+
+test('fault injection: the release bookkeeping check names the missing row, the stray row and the unfrozen upload', () => {
+    const builds = [{ version: '1.2.9', build: 58, file: 'contract/baselines/ios-1.2.9-b58.schema.json' }, { version: '1.2.9', build: 59, file: 'contract/baselines/ios-1.2.9-b59.schema.json' }];
+    const readme = ['| Build | Files |', '| --- | --- |', '| iOS 1.2.9 (58) | `ios-1.2.9-b58.*` | x |', '| iOS 1.2.9 (59) | `ios-1.2.9-b59.*` | y |'].join('\n');
+    const H = (text) => [{ file: 'docs/ios-releases.md', text }];
+    const history = ['## History', '- **1.2.9 (59)**: a', '- **1.2.9 (58)**: b', '- **1.2.8 (57)**: gated, never checked'].join('\n');
+    expect(releaseBookkeepingProblems(builds, readme, H(history), 58)).toEqual([]);
+    // a frozen build with no row
+    expect(releaseBookkeepingProblems(builds, readme.replace(/\n\| iOS 1\.2\.9 \(59\).*$/, ''), H(history), 58))
+        .toEqual([expect.stringMatching(/^contract\/baselines\/ios-1\.2\.9-b59\.schema\.json: no row .* in contract\/baselines\/README\.md: every frozen build has one README row/)]);
+    // a row whose Files column names another build's files
+    expect(releaseBookkeepingProblems(builds, readme.replace('`ios-1.2.9-b59.*`', '`ios-1.2.9-b58.*`'), H(history), 58))
+        .toEqual([expect.stringMatching(/^contract\/baselines\/README\.md:4: the row for iOS 1\.2\.9 \(59\) does not name its files/)]);
+    // a row with no files (a retired build's row left behind)
+    expect(releaseBookkeepingProblems(builds, `${readme}\n| iOS 1.2.8 (57) | \`ios-1.2.8-b57.*\` | z |`, H(history), 58))
+        .toEqual([expect.stringMatching(/^contract\/baselines\/README\.md:5: a row for iOS 1\.2\.8 \(57\) with no contract\/baselines/)]);
+    // an uploaded build (a history row) never frozen; the version may differ (80 shipped to iOS as 1.2.13)
+    expect(releaseBookkeepingProblems(builds, readme, H(`- **1.2.10 (60)**: c\n${history}`), 58))
+        .toEqual([expect.stringMatching(/^docs\/ios-releases\.md:1: build 1\.2\.10 \(60\) was uploaded .*npm run contract:baseline -- --build 60/)]);
+    expect(releaseBookkeepingProblems(builds, readme, H(`- **1.2.13 (59)**: the same build as iOS 1.2.13\n${history}`), 58)).toEqual([]);
+});
+
+/**
+ * Snapshot keys are added as optional (contract/CLAUDE.md "Snapshot v2": the
+ * Swift generator makes a required key non-optional, so the generated
+ * TableSnapshot would refuse a snapshot without it). additiveOnly allows new
+ * required keys in general; under $defs.snapshotV2 (and the $defs it uses) a
+ * key required today must already be in every frozen baseline wherever that
+ * baseline has the parent object. A subtree the baseline lacks (a new
+ * optional object) is skipped: its own children may be required.
+ */
+function newRequiredSnapshotKeys(cur, base) {
+    const out = [];
+    const deref = (root, n) => {
+        for (let g = 0; n && n.$ref && g < 20; g += 1) n = root.$defs[n.$ref.replace('#/$defs/', '')];
+        return n;
+    };
+    const walk = (c, b, where, depth) => {
+        c = deref(cur, c);
+        b = deref(base, b);
+        if (!c || !b || typeof c !== 'object' || typeof b !== 'object' || depth > 40) return;
+        if (c.properties && b.properties) {
+            for (const k of c.required || []) if (!(k in b.properties)) out.push(`${where}.${k}`);
+            for (const [k, v] of Object.entries(c.properties)) if (b.properties[k]) walk(v, b.properties[k], `${where}.${k}`, depth + 1);
+        }
+        if (c.items && b.items) walk(c.items, b.items, `${where}[]`, depth + 1);
+        for (const [k, v] of Object.entries(c.patternProperties || {})) if (b.patternProperties && b.patternProperties[k]) walk(v, b.patternProperties[k], `${where}[${k}]`, depth + 1);
+        if (c.anyOf || b.anyOf) {
+            const cs = c.anyOf || [c];
+            const bs = b.anyOf || [b];
+            cs.forEach((cv, i) => {
+                const named = cv.variant ? bs.find((bv) => bv.variant === cv.variant) : null;
+                const match = named || (!cv.variant && cs.length === bs.length ? bs[i] : null);
+                if (match && (match !== b || cv !== c)) walk(cv, match, `${where}|${cv.variant || i}`, depth + 1);
+            });
+        }
+    };
+    walk(cur.$defs.snapshotV2, base.$defs.snapshotV2, '$defs.snapshotV2', 0);
+    return out;
+}
+
+eachBuild('no snapshot v2 key is required today that %s did not have (new snapshot keys are optional)', (_, b) => {
+    const added = newRequiredSnapshotKeys(schema, b.schema);
+    if (added.length) {
+        throw new Error(`contract/src/defs.js ($defs.snapshotV2 and the $defs it uses): required snapshot key(s) that ${b.label} (${b.file}) does not have: ${added.join(', ')}. ` +
+            'Add new snapshot keys as optional (obj(..., { optional: [...] }) in contract/src/defs.js, which the Swift generator makes Optional), never required ' +
+            '(contract/CLAUDE.md "Snapshot v2")');
+    }
+});
+
+(BUILDS.length ? test : test.skip)('fault injection: a new required snapshot key is caught; a new optional one, or a new object\'s required children, is not', () => {
+    const base = BUILDS[0].schema;
+    const mutate = (fn) => { const s = JSON.parse(JSON.stringify(schema)); fn(s); return s; };
+    expect(newRequiredSnapshotKeys(schema, base)).toEqual([]);
+    const top = mutate((x) => { x.$defs.snapshotV2.properties.brandNew = { type: 'string' }; x.$defs.snapshotV2.required.push('brandNew'); });
+    expect(newRequiredSnapshotKeys(top, base)).toEqual(['$defs.snapshotV2.brandNew']);
+    // nested through a $ref ($defs.seatV2, the seats' items)
+    const seat = mutate((x) => { x.$defs.seatV2.properties.newSeatFlag = { type: 'boolean' }; x.$defs.seatV2.required.push('newSeatFlag'); });
+    expect(newRequiredSnapshotKeys(seat, base)).toEqual([expect.stringMatching(/^\$defs\.snapshotV2\.seats.*\.newSeatFlag$/)]);
+    const optional = mutate((x) => { x.$defs.snapshotV2.properties.brandNew = { type: 'string' }; });
+    expect(newRequiredSnapshotKeys(optional, base)).toEqual([]);
+    const newObject = mutate((x) => {
+        x.$defs.snapshotV2.properties.brandNewObj = { type: 'object', properties: { inner: { type: 'string' } }, required: ['inner'], additionalProperties: false };
+    });
+    expect(newRequiredSnapshotKeys(newObject, base)).toEqual([]);
+});
+
 // SOURCES_FROM must name the first build that really read each later source: a file credited to a
 // build frozen without it (Scorecard.swift once said 51, which shipped without the scorecard) makes
 // contract:baseline --check re-derive that floor from a file its commit never had.

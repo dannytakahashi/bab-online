@@ -1,7 +1,7 @@
-# iOS table: reducer, render model, acked actions (roadmap item 23)
+# iOS table: reducer, render model, acked actions
 
-Status of roadmap items 21, 22 and 23 for the iOS app (not yet in the App
-Store; the shipped build is cc9059f). The wire is unchanged by this work.
+Design of the iOS table: reducer, render model, acked actions, layout. The
+wire is unchanged by it.
 
 ## Shape
 
@@ -67,16 +67,12 @@ shows nothing new. No wire change: every source was already sent.
   never touches handlers or io, so it has no wire to record; `--record-ios`
   runs scripted real-handler games instead (`server/testUtils/iosScenarios.js`:
   memoryDb, fake timers, seeded RNG, the exact iOS payloads) and simulates
-  nothing; the sim's own output is unchanged without the flag. Five games:
-  1 human + 3 bots (two seeds: spectator join, rejoin mid-trick), 4 humans
-  (spectator mid-draw, redeal, bore, every reject kind, rejoin mid-bid,
-  /lazy, /active, resign), presence (two resignable seats + a rejoin that
-  replays them, a lazy owner's drop / lazy rejoin / /active, two resigns) and
-  a tournament (rounds 1 and 2, a spectator via spectateTournamentGame).
+  nothing; the sim's own output is unchanged without the flag. Recorded
+  games: server/testUtils/iosScenarios.js (its header lists each scenario).
   Checkpoints are dense (every step that changed a viewer's log: draw, bot
   turns, trick resolving, presence) in the draw and in each scenario's
-  scripted hands, elsewhere at the main seat's turns and every handComplete,
-  which keeps the fixtures at ~8 MB. They use the real BotStrategy, so a bot
+  scripted hands, elsewhere at the main seat's turns and every handComplete.
+  They use the real BotStrategy, so a bot
   or RNG change needs a re-record and then `xcodebuild test`.
 - Done-when (a): reducer and handler replays (the handler one through every
   handler's table route and ActionCoordinator, the clock following the
@@ -93,7 +89,7 @@ shows nothing new. No wire change: every source was already sent.
 - The contract v2 fixtures (folder reference `v2/`): strict decode, mapping,
   idempotent render.
 
-## Table layout (roadmap item 25)
+## Table layout
 
 `SpriteKit/TableLayout.swift` is a pure function (CoreGraphics only) of the
 scene size and `TableChrome`, which GameContainerView measures:
@@ -112,9 +108,8 @@ scene size and `TableChrome`, which GameContainerView measures:
   any other occlusion joins the corner obstacle on its side with its part
   inside the top quarter.
 
-Algorithm (first written as the reference model `layout_ref.py`, a planning
-tool kept outside the repo; the golden values in TableLayoutTests are frozen
-from it and TableLayout.swift is the source of truth since item 27): the
+Algorithm (TableLayout.swift is the source of truth; the golden values in
+TableLayoutTests are pinned to it): the
 bottom bar is honoured first and dropped only when nothing fits with it
 (then the pill overlays the bottom of a read-only hand); for the hand scale
 s = 1.0, 0.95 ... 0.80 and the trick scale k = 1.0 ... 0.70 (0.60 in a
@@ -251,23 +246,17 @@ builds the item, so the Log item's identity follows the unread count. During the
 draw both items are disabled (the corner buttons sat under the draw overlay).
 
 The main room and the two lobbies use the same host (each view is a
-`VerticalBarHost` around a private `…Screen` that owns the state). In the
-vertical bar: the main room's header row is not drawn and its controls are
-toolbar items, New Game / Tournament / Stats (`.topBarLeading`, tinted like the
-header) and Online / Account settings (`.topBarTrailing`); the online count moves
-to the chat header, because the vertical bar lays out symbols only (a text or a
-custom-view label lands outside the column, seen with the 27.2 SDK) and a badge
-reads as an alert. The game and tournament lobbies' "‹ Leave" is the leading
-toolbar item and the title leads the header row; Ready, Begin, Cancel and Add Bot
-stay in the content (the tournament's Leave is disabled under the results
-overlay, which covered the header button). Elsewhere these screens are
-pixel-identical to before. Their dividers and the lobby list's rows paint their
-backgrounds only up and down (`ignoresSafeAreaEdges: .vertical`), so nothing
-runs under the status column. `LobbyControlsTests` (UI plan) checks that each
-control exists once, sits in the column when `ui.pose` reports a vertical bar
-(and that one is reported in `TEST_RUNNER_BAB_POSE` closed / open-landscape),
-that no content button reaches into the column, and that Stats opens the
-leaderboard.
+`VerticalBarHost` around a private `…Screen` that owns the state). Their bar
+items: docs/claude/ios-lobbies.md "Main room controls" and "Tournament lobby:
+Leave, Stop Watching, End Tournament". The vertical bar lays out symbols only
+(a text or a custom-view label lands outside the column, seen with the 27.2
+SDK) and a badge reads as an alert, so the online count is in the chat header.
+Ready, Begin, Cancel and Add Bot stay in the content. `LobbyControlsTests` (UI
+plan) checks that each bar control exists once and sits in the column under a
+vertical bar, and that no content button reaches into the column.
+Their dividers and the lobby list's rows paint their backgrounds only up and
+down (`ignoresSafeAreaEdges: .vertical`), so nothing runs under the status
+column.
 
 ### Lobby chat on the right (regular width)
 
@@ -346,7 +335,7 @@ iPhone 17: `xcodebuild test -testPlan BABOnlineUI -destination 'id=<iPhone 17>'
 without a software keyboard the test records a "keyboard-overlap check
 skipped" activity instead).
 
-## Fixture mode and Duo poses (roadmap items 26, 27)
+## Fixture mode and Duo poses
 
 Fixture mode (Debug only): `-uiFixture <name>` seeds the app from a v2
 snapshot (or `UI_FIXTURE_SNAPSHOT`), or shows a static screen (`main-room`,
@@ -465,15 +454,10 @@ as the home screen's icons do. The band shows the felt: the score bar's
 background stays inside the safe area on every device (owner decision 2026-11-09),
 so system zones (status band, Dynamic Island, the Duo's vertical bar) read as table.
 
-Results: the BABOnlineUI plan passes in closed, open-portrait and
-open-landscape (21 run, 0 failures; skips: the 2 opt-in PoseChangeTests,
-RotationTests (iPad only) and DraftRotationTests (see above));
-PoseChangeTests passes (open landscape -> closed mid-bid keeps the selected
-bid, closed -> open mid-trick keeps the lifted card); live on a local server:
-draft survives rotation and fold, bid selection survives rotation, a lifted
-card survives fold and unfold, the trick collects across a fold.
+PoseChangeTests (opt-in) covers a fold mid-bid (the selected bid stays) and
+mid-trick (the lifted card stays).
 
-## Card textures, effect art, avatars (roadmap item 28)
+## Card textures, effect art, avatars
 
 - Card faces (`CardTextureGenerator`): one texture per face, drawn at the largest
   on-screen card (`TableLayout.maxCardPoints`, 100 x 145 pt: the hand at s = 1;
@@ -525,21 +509,13 @@ card survives fold and unfold, the trick collects across a fold.
 
 ## iOS 1.2.0 (build 6, live 2026-11-13): the release after 1.1.0 (roadmap 29 track)
 
-Version: `MARKETING_VERSION` 1.2.0, `CURRENT_PROJECT_VERSION` 5 at the
-release source (92d0c75); the App Store build is 6 (build 5 + the new app
-icon, approved and live 2026-11-13); 1.2.1 follows (build 7 on TestFlight,
-build 8 next; Info.plist
-reads them; `ReleaseMetadataTests` pins build >= `minimumBuild`). Build 3
-was uploaded but never submitted; build 4 adds the owner's two changes from
-the screenshots (2026-11-12: my pips in my seat's row, HSI in the bid panel;
-below) and was pulled from review; build 5 keeps them, and 6, the release,
-adds only the icon. The upgrade gate gated builds < 3 (1.0.0 and 1.1.0;
-MIN_IOS_BUILD 3, the gate PR #234, once 1.2.0 was live); since 1.2.9 is live
-it gates every build < 58 (MIN_IOS_BUILD 58; 41 since 1.2.7), these 1.2.0 and 1.2.1 builds
-included (`upgradeGate.test.js` "1.2.x build %i is gated now"). It works against today's server and against
-the server after the V1 removals: `cardPlayed` is read as `trumpBroken ?? trump`, chat
-routes on `isSpectator` (`type` only for an older server), and the server's
-failures arrive as `error` and/or `serverError`.
+The app reads today's server: `cardPlayed` is read as `trumpBroken ?? trump`,
+and chat routes on `isSpectator` (`type` only for an older server). Server
+failures arrive as `serverError` (`SocketService.handleServerError`: one toast
+and, for playCard / playerBid / requestSnapshot, a table resync; the replay
+harness routes a recorded serverError the same way). The `clientEvent: .error`
+handler keeps a legacy dictionary path, but today it only ever sees
+Socket.IO-Client-Swift transport errors (a String).
 
 - **Spectators** (`contract/V1_REMOVALS.md` "iOS spectator badge"):
   `spectatorsUpdated` decodes to `ServerEvent.spectators` with seq nil, so the
@@ -584,6 +560,9 @@ failures arrive as `error` and/or `serverError`.
   before the coalesced list makes the badge appear; players' lines keep their
   seat bubble. Debug: `-uiChat "lou|text;2|text"` holds spectator / seat
   lines on a fixture table for screenshots.
+- **Known server gap**: the older socket a `watchSeat` demotes to a pure
+  spectator gets no event, so its client keeps the seat view, hand included
+  (contract/README.md, "Known gap").
 - **Replay**: the harnesses no longer skip spectatorsUpdated and the
   projection compares `watching`, except while a spectatorsUpdated reaches
   the viewer within 1 s of the checkpoint (`RecordedGame.watchingInFlight`:
@@ -711,9 +690,8 @@ failures arrive as `error` and/or `serverError`.
   no activeGameId / activeTournamentId, a failed restore, signIn to the main
   room, rejoinFailed, a `not_in_game` stateSnapshot, tournamentLeft, the
   refused lobby re-entry) or `survived` (rejoinSuccess, a spectator's full
-  state, tournamentJoined, the re-entry's lobbyCreated). From the next build
-  after 1.2.1 build 9 a restore with no game while the game lobby is on
-  screen sends joinLobby instead of going to the main room (`RestoreRoute`,
+  state, tournamentJoined, the re-entry's lobbyCreated). A restore with no
+  game while the game lobby is on screen sends joinLobby instead of going to the main room (`RestoreRoute`,
   `docs/claude/ios-reconnect.md` "Lobby re-entry after a reconnect"), so the lobby's
   `lost` waits for that answer. The
   first `lost` within 2 minutes shows ONE alert ("Server restarted": "Your
@@ -820,7 +798,7 @@ bore hand, unknown counts), `Release12FollowupTests.swift` (`MyPipsLayoutTests`
 at every listed size and Duo pose, `RestartNoticeTests`,
 `SocketLogRedactionTests`, `AccessibilityLabelSourceTests`).
 
-## Snapshots this build cannot show (next build, after 1.2.1 build 9)
+## Snapshots the app cannot show
 
 Before: an undecodable event asked for one resync (`resyncNeeded`, `gap-N`);
 when the `stateSnapshot` reply failed to decode the same way it was one more
@@ -903,10 +881,9 @@ request, but not over a gameEnd; a refused retry counts; leftGame and a gapped
 abortGame clear the retries; a late leftGame does not navigate; the Leave
 message; the pending play is dropped; delta failures still resync at once and
 debounce; a carrier field outside the snapshot is a delta failure; decode
-paths; both view states drawn). Ships with the next iOS build (after 1.2.1
-build 9).
+paths; both view states drawn).
 
-## Table sounds (next build, after 1.2.1 build 9)
+## Table sounds
 
 Owner 2026-11-15: tasteful sounds, on by default at a quiet volume, easy to
 mute; fewer and quieter is better than more and louder. The same 12 files as
@@ -1018,7 +995,7 @@ silent switch, the 48 ms AAC lead-in); with voice on the session is
 playAndRecord / voiceChat, so sounds then ignore the silent switch and go
 through voice processing.
 
-## Bid clock (next build after 1.2.3 (14))
+## Bid clock
 
 Owner 2026-11-18: a human seat idle 10 s into its bid turn gets a 30 s clock
 with music; when it runs out the server bids 0 for it (contract/README.md "Bid
@@ -1393,164 +1370,6 @@ the layout and scene tests cover its sizes, and the scene PNGs show them);
 VoiceOver itself was not run (labels are asserted through the accessibility
 tree); the idle offer and a refused action against a live server (fixture
 events in the server's shapes only).
-
-## Visible changes to review on the next build (remove a bot)
-
-Owner report 2026-11-13, "no ability to remove bots from lobby once added": in
-the game lobby a bot that is not ready has an × button (a 44 pt target, left
-of its ready circle; VoiceOver "Remove Bot 2"), as on the web: any player in
-the lobby may tap it, it sends removeBot with the bot's socket id
-(`LobbyEmitter.removeBot`), and the server's playerReadyUpdate drops the row.
-Bots turn ready only when a human readies a full lobby, and every bot stays
-ready through the start, so the button is gone before a game can start
-(`LobbyPlayer.canBeRemoved`). The server clears every ready flag on a removal
-(`removeBotFromLobby`), so the Ready button now follows my flag in the
-server's list (`LobbyPlayer.readyFlag`, as the web's `isPlayerReady`): it reads
-Ready again instead of a stale Unready. Bot names stay "Bot", "Bot 2". Tests:
-`LobbyBotRemovalTests` (unit), `LobbyRemoveBotTests` (UI, `game-lobby-bots`);
-live against a local server, opt-in: `LiveLobbyBotTests` (`TEST_RUNNER_BAB_LIVE_SERVER`,
-`_USER`, `_PASS`: registers that account, adds two bots, removes one, adds
-again, readies, waits for the table).
-Server unchanged; ships with the next iOS build.
-
-## Visible changes to review on the next build (table zoom)
-
-On an iPad the whole table is larger when the window has room: up to 1.4x
-(cards, seats, names, bid bubbles, pips, the trick history, the bid panel's
-buttons, HSI / voice spacing). iPad 13 grows 1.4x both ways, an 11-inch iPad
-1.4x in portrait and 1.1x in landscape (1.05x on the Air), the mini 1.4x in
-portrait only. The size stays the same through a game; it steps down only
-while a tall disconnect banner is up (two players away, or one with the
-"Replace with Bot" row) so the banner never covers the partner, and for a
-spectator or a lazy player (their bottom pill). Phones, the Duo and narrow
-iPad windows (Slide Over, a half split) look exactly as before.
-
-## Visible changes in 1.2.0 (live 2026-11-13)
-
-Build 4: my own trick pips moved next to my hand, as one group with HSI and
-the voice button just above the hand on the right (pips, HSI, voice; on a
-phone my pips sit over HSI with the button beside them), and HSI shows inside
-the bid panel between the bore button and Submit while I bid.
-
-An eye with the number of people watching sits by the HSI / voice buttons
-(a spectator: the bottom-right corner); tapping it lists them. A spectator's
-chat shows as "Name: text" in a green bubble by the eye instead of only in
-the log. Custom pictures load from the server's avatar URLs. Voice asks the
-server for relay (TURN) servers, so it connects behind strict NATs; a peer
-that still cannot connect after one retry shows "voice unavailable" in the
-voice panel. A server error that arrives twice (old and new event) shows one
-toast. The "Replace with Bot" banner never outlives the seat's reconnect.
-Each seat's avatar ring shows its own bid as dots and fills them with its
-own tricks (gold past the bid); a bore ring is outlined red and fills with
-the team's tricks; my own dots sit in a small box left of my trick slot once
-my bid bubble is gone. The score bar reads "Tricks: 2/7" and the trick
-history shows the bid's slots with a red border until the team makes it
-(green after), a bore counting as the whole hand. On a deploy the toast says
-"Restarting for an update…", and after the reconnect one alert says what
-ended (nothing from the main room). VoiceOver reads Send and Leave game; on
-the iPad the disconnect banner sits off the avatars.
-
-## Items 21 / 22 status
-
-All bullets are done except these, which are follow-ups:
-
-- **Tournament voice peer discovery: table done (server, 2026-11-24); the
-  tournament lobby room in iOS 1.2.6.** iOS starts voice on
-  every game entry as a seat and on rejoin (rejoin: `reconnectOwner` sends
-  `voicePeerList`). Since 2026-11-24 the server also announces a tournament
-  table's humans to each other at seating (`server/voice/tournamentVoice.js`
-  `announceTable`, right after positionUpdate), gated on the clientHello cap
-  `casualSpectators` from iOS that starts voice muted (`assist`, 1.2.3 (19)
-  and later, or build 18 and later; they clear buffered peers and offers on
-  teardown, which was the C10 stale-socket worry; 1.2.2 (12) to 1.2.3 (17)
-  start with the mic live and are left out) or the new cap
-  `tournamentVoice`, so shipped iOS 1.2.5 (39) gets table voice with no app
-  change. The tournament lobby and the time between rounds are a voice room
-  too (`tournament:<id>`), but only for sockets that send `tournamentVoice`:
-  the next iOS build must start voice on its tournament lobby screen (muted,
-  no voice alone: company = the members the server listed or announced there,
-  gone on voicePeerLeft), tear it down when it leaves that screen (seated at a
-  round's table, watching a table, the main room) and send the cap
-  (docs/claude/voice.md "Tournament voice").
-  iOS 1.2.6 (owner 2026-11-24, "nobody had voice" in a tournament) does that:
-  it sends the cap, runs tournament-room voice in the tournament lobby,
-  answers a table-mate's offer before the seating, claims voice's audio
-  session only for a call, and has a call's voice-processing unit duck the
-  table sounds only at the Min level (VoiceDucking; docs/claude/voice.md,
-  "iOS tournament voice"). Still open: how loud the sounds are during a call
-  on a device (the simulator cannot record its output).
-- **21.10b `serverError`**: listened to since 1.2.0 (deduped against the
-  `error` twin, above); the server emits it since V1_REMOVALS #1 phase A and,
-  since phase B, ONLY it (no app-level `error`). It shows a toast and, for
-  playCard / playerBid / requestSnapshot, resyncs the table; the `error`
-  dictionary path stays in 1.2.0 for older servers, and `clientEvent: .error`
-  still carries Socket.IO-Client-Swift's own transport errors (a String).
-  The replay harness (RecordedGame, ReplayHarness) routes the recorded
-  serverError the same way.
-- `spectateState` does not exist: the store routes `spectatorJoined` by its
-  `snapshot` key (V1_REMOVALS #8).
-
-Known server gaps left as they are: draw-phase rejoin is refused; the socket
-a `watchSeat` demotes gets no event (item 16).
-
-## Visible changes to review on the next build (lobby chat)
-
-On the iPad and the open Duo the game lobby and the tournament lobby show the
-chat in a right-hand column, like the main room: the players and Ready (and the
-tournament's Begin / Cancel) on the left, the scoreboard and active tables above
-the tournament chat on the right. Typing there no longer moves the left column.
-On phones and the closed Duo the tournament lobby's chat and its field are now
-always on screen under the players (the players, scoreboard and active tables
-scroll above it); with the keyboard up the field sits on the keyboard and the
-keyboard covers Ready / Begin / Cancel. The game lobby is unchanged.
-
-## Visible changes to review on the next build (items 26, 27)
-
-The open Duo turns to landscape (the closed Duo and other phones stay
-portrait); in landscape the game log is a side panel right of the table (like the
-drawer, the iPad and the web client), in book pose the right page; in tabletop pose the table sits above the fold
-and the hand and bid panel below it. The main room and tournament lobby go
-side by side on regular width (iPad, open Duo) instead of above 700 pt; the
-game lobby, sign-in and register scroll when the keyboard or a short window
-leaves no room, and are capped at 560 / 440 pt wide, the game-end card at
-460 pt; in the tournament lobby on regular width the header (Leave, title,
-round) stays pinned and only the player list scrolls, on short windows; the
-bid grid has fixed 44 pt cells (40 pt faces, 44 x 44 hit areas), the bore
-and Submit buttons are 40 pt tall with a 44 pt hit area; the capped corner
-and bid buttons show the large content viewer on a long press at
-accessibility text sizes. A chat line being typed survives a rotation or a
-fold, but not a sign-out, a forced logout, account deletion or leaving its
-lobby / game. Cards you cannot play are dimmed with an opaque gray (they were translucent, so the overlapped cards' centre pips showed through them). Debug builds only: `-uiFixture`.
-
-## Visible changes to review on the next build (item 25)
-
-The table is laid out from the screen instead of the web client's 1920 x 953
-ratios: seats, trick cards and the hand never overlap at 375-1180 pt (on
-375-393 pt phones the side seats rise above the side trick cards and the
-trick cards are 72 x 104 on the SE); cards fly in from their seat's side
-and a collected trick flies to the winner's seat; a long name is cut at
-96 pt with "…"; chat bubbles wrap to two lines and sit above (or below) the
-seat; the history moved left of my trick slot, my bid bubble left of my
-slot; HSI is "HSI 119.2" in 11 pt mono beside the voice button, right of my
-trick slot; the bid panel sits just above the lifted hand; the disconnect
-banner sits below the Leave / Log buttons; the ScoreBar, bid panel and the
-corner buttons stop growing past Dynamic Type xxLarge. Rotating an iPad or
-folding the Duo moves everything at once, cards in flight included.
-
-## Visible changes to review on the next build (item 23)
-
-The rejoin log is restored from the snapshot; bore "Nx" annotations and the
-ScoreBar bore badge work (real multipliers); the trick clears in state at
-trickComplete (no 0.7 s delay) and there is no turn glow during the trick
-hold; the bid overlay is disabled with a spinner while a bid is in flight;
-my card shows in my trick slot before the server confirms it (a reject
-flies it back); bid bubbles stay from the bid until the hand's first card,
-beside the top seat and below the side seats' names (clear of the avatar,
-glow and name); chat bubbles render for the other seats (not mine over my
-hand: the log shows it); a card lifted outside my play window is lowered
-when the window opens (two taps always play); the final table stays behind
-GameEndView; voice starts after a rejoin (a first-time mic prompt can appear
-mid-game) and stops for good if the player leaves during that prompt.
 
 ## Seat taps (iOS 1.2.2)
 
