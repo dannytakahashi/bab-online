@@ -48,10 +48,6 @@ enum MacUIGuard {
         /// max 13 · pat 0"), so a check of a drawn line's exact words cannot apply there (the
         /// spoken form is checked instead).
         case combinedCard = "macOS: a card combined for VoiceOver (children: .combine, with its own spoken label) is one element on the Mac; its drawn lines are not in the tree, only the spoken form"
-        /// Pull to refresh: SwiftUI's `.refreshable` has no gesture on the Mac (a drag down a
-        /// list does nothing, seen 2026-12-02), so a refresh cannot be started there by the
-        /// pointer; a Refresh command (Cmd-R) is PR4's menus.
-        case pullToRefresh = "macOS: no pull to refresh on the Mac (SwiftUI's .refreshable has no gesture there); a Refresh command is PR4's menus"
     }
 
     /// The macOS UI plan's switch: the plan sets `TEST_RUNNER_BAB_MAC_UI=1` in the runner's

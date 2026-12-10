@@ -702,8 +702,4 @@ final class SocketService: ObservableObject {
     func on(_ event: String, callback: @escaping ([Any], SocketAckEmitter) -> Void) {
         socket?.on(event, callback: callback)
     }
-
-    func off(_ event: String) {
-        socket?.off(event)
-    }
 }

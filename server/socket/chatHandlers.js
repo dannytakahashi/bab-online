@@ -11,8 +11,8 @@
  *              shadow demoted when a newer socket took the seat
  * Anything else that is mapped (a bot or stale socket) is ignored.
  *
- * /help and the exact line ?help (shipped iOS cannot send an unknown /
- * command) go to assistHandlers for every role and are never chat: a seat
+ * /help and the exact line ?help (a compatibility path: no client past the
+ * upgrade gate sends it) go to assistHandlers for every role and are never chat: a seat
  * owner gets a suggestion, a spectator or entrant a private line. So does
  * /tutorial (on, off, keep; no ?tutorial keyword: a typed "?tutorial" is
  * plain chat): a seat owner turns the tutorial on or off, a spectator or
@@ -259,7 +259,7 @@ function chatMessage(socket, io, data) {
     const { game, role, pos } = sender;
     const isCommand = data.message.startsWith('/');
 
-    // ?help (the exact line): /help for shipped iOS. Before the profanity
+    // ?help (the exact line, a compatibility path). Before the profanity
     // filter and the log: never broadcast, never stored as chat
     if (!isCommand && assistHandlers.isHelpKeyword(data.message)) {
         helpRequest(socket, io, sender);
