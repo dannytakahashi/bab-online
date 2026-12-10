@@ -37,8 +37,9 @@ test('profile1..82.png are 192x192 PNG with alpha; avatars/v1 holds 256x256 WebP
     expect(fs.existsSync(path.join(__dirname, '..', 'avatar', 'placeholder.js'))).toBe(false);
 });
 
-test('client/assets totals at most 2.6 MB (was 20.1 MB)', () => {
-    expect(dirBytes(ASSETS)).toBeLessThanOrEqual(2600000);
+// 2.7 MB since the public site's two screenshots (assets/site/, about 65 KB)
+test('client/assets totals at most 2.7 MB (was 20.1 MB)', () => {
+    expect(dirBytes(ASSETS)).toBeLessThanOrEqual(2700000);
 });
 
 describe('served through the app', () => {
