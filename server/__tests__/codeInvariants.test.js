@@ -331,7 +331,7 @@ describe('client/ holds only public files', () => {
 });
 
 const SECRET_SHAPES = [
-    // scheme://user:password@host, unless the host is a reserved .invalid name
+    // a URI with a user and a password of 6 or more characters before its host, unless the host is a reserved .invalid name
     ['a URI with a password', /:\/\/[^\s:/@'"`()[\]\\|<>]+:[^\s@$*{}'"`()[\]\\|<>]{6,}@(?![^\s/'"`]*\.invalid\b)/g],
     ['an OpenAI-style key', /\bsk-[A-Za-z0-9_-]{20,}/g],
     ['a GitHub token', /\bgh[pousr]_[A-Za-z0-9]{36,}/g],
