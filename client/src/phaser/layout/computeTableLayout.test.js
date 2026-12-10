@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import {
   computeTableLayout, layoutForViewport, layoutRects, drawRects, findIntersections, findOutside,
   logWidthFor, LOG_BREAKPOINTS, LOG_WIDTH_MAX, handPositions, fanPositions, historySlot, deckPosition,
-  intersects, contains, assistAskSpot, assistAskHit, assistRoomTop, SEAT_BADGE, assistBidSpot, assistHandSpot, ASSIST_SEAT_GAP, ASSIST_MIN_ROOM, ASK_MIN, ASK_HIT, BASE_SCALE, BID_SHEET, FELT, BUBBLE, BUBBLE_KEEPS, SPECTATOR_BADGE, badgeBubbleKeeps, DRAW_GROW, CARD_UNIT,
+  intersects, contains, keysPillSpot, KEYS_PILL, assistAskSpot, assistAskHit, assistRoomTop, SEAT_BADGE, assistBidSpot, assistHandSpot, ASSIST_SEAT_GAP, ASSIST_MIN_ROOM, ASK_MIN, ASK_HIT, BASE_SCALE, BID_SHEET, FELT, BUBBLE, BUBBLE_KEEPS, SPECTATOR_BADGE, badgeBubbleKeeps, DRAW_GROW, CARD_UNIT,
 } from './computeTableLayout.js';
 import { cardTextureSize } from '../cards/CardAtlas.js';
 
@@ -771,6 +771,67 @@ describe('the /help card never reaches over a seat (assistRoomTop)', () => {
     expect(hits).toEqual([]);
     expect(card.x).toBeGreaterThanOrEqual(0);
     expect(card.x + card.w).toBeLessThanOrEqual(L.w);
+  });
+});
+
+/** What the keyboard-mode pill's box overlaps or leaves (it may only sit in the hand box, under the cards). */
+function keysProblems(L) {
+  const k = keysPillSpot(L);
+  if (!k) return [];
+  const out = layoutRects(L)
+    .filter((r) => r.id !== 'hand' && r.id !== 'log' && !String(r.group).startsWith('bubble') && intersects(k.rect, r.rect))
+    .map((r) => r.id);
+  if (!contains(L.hand.rect, k.rect)) out.push('outside the hand box');
+  // under the cards: never where a card, a lifted card, the /help card or its lightbulb is
+  if (k.rect.y < L.hand.y + L.hand.card.h / 2) out.push('over the cards');
+  if (k.h < KEYS_PILL.minH - 0.01 || k.h > KEYS_PILL.h + 0.01) out.push('height');
+  return out;
+}
+
+describe('the keyboard-mode pill under my hand (keysPillSpot)', () => {
+  it('never reaches the tricks on the table, the piles, the bid sheet or a seat, 360-2560 x 360-1440', () => {
+    const bad = [];
+    let shown = 0;
+    for (let vw = 360; vw <= 2560; vw += 80) {
+      for (let vh = 360; vh <= 1440; vh += 80) {
+        const L = layoutForViewport({ vw, vh });
+        const p = keysProblems(L);
+        if (p.length) bad.push({ vw, vh, p });
+        if (keysPillSpot(L)) shown++;
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(shown).toBeGreaterThan(200);
+  });
+
+  it('nor without the log, with the tutorial button or in Get Your Bid', () => {
+    const bad = [];
+    for (const [vw, vh] of [[1920, 1080], [1440, 900], [1280, 720], [1024, 640], [800, 600], [820, 1180], [400, 800]]) {
+      for (const opts of [{ withLog: false }, { tutorial: true }, { solo: true }]) {
+        const p = keysProblems(layoutForViewport({ vw, vh, ...opts }));
+        if (p.length) bad.push({ vw, vh, opts, p });
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('sits below every trick slot and the trick zone', () => {
+    for (const [vw, vh] of [[1920, 1080], [1440, 900], [1280, 720], [1024, 640], [800, 600]]) {
+      const L = layoutForViewport({ vw, vh });
+      const k = keysPillSpot(L);
+      expect(k, `${vw}x${vh}`).not.toBe(null);
+      const z = L.trick.zone;
+      expect(k.y, `${vw}x${vh}`).toBeGreaterThan(z.y + z.h);
+      for (const slot of Object.values(L.trick.slots)) expect(k.y).toBeGreaterThan(slot.rect.y + slot.rect.h);
+      expect(k.x).toBe(L.hand.cx);
+    }
+  });
+
+  it('shows the key hints on the owner\'s sizes and the label alone where the hand box is narrow; none for a spectator', () => {
+    for (const [vw, vh] of [[1920, 1080], [1440, 900]]) expect(keysPillSpot(layoutForViewport({ vw, vh })).compact, `${vw}x${vh}`).toBe(false);
+    const narrow = keysPillSpot(layoutForViewport({ vw: 800, vh: 600 }));
+    expect(narrow.compact).toBe(true);
+    expect(keysPillSpot(layoutForViewport({ vw: 1440, vh: 900, isSpectator: true }))).toBe(null);
   });
 });
 

@@ -201,6 +201,9 @@ export function syncHand({ cards = [], cardW = 0, cardH = 0, lift = 0, redraw = 
   bar.style.setProperty('--card-h', px(cardH));
   bar.style.setProperty('--lift', px(lift));
   bar.hidden = cards.length === 0;
+  // a card of mine is playable (my turn to play): only then does a focused
+  // card show its ring (owner 2026-12-08: no highlight off turn or in bidding)
+  bar.classList.toggle('is-live', cards.some((c) => c.legal));
 
   // the focused card went: its neighbour, or the announcer (never the body;
   // it waits there through the next deal: my turn takes it from there)
@@ -252,6 +255,38 @@ export function offerTurnFocus() {
   if (!target) return false;
   focusButton(target);
   return true;
+}
+
+/**
+ * Put the keyboard on my hand from outside it (ui/tableKeys.js: an arrow
+ * key at the table with focus nowhere): 'first', 'last', or the first
+ * playable card. Never while no card is playable (not my turn, bidding:
+ * owner 2026-12-08). Returns whether focus moved.
+ */
+export function focusHand(which = 'playable') {
+  if (typeof document === 'undefined') return false;
+  const bar = handBar({ create: false });
+  if (!bar || bar.hidden) return false;
+  const list = buttons(bar);
+  if (!list.some(isPlayable)) return false;
+  const target = which === 'first' ? list[0]
+    : which === 'last' ? list[list.length - 1]
+      : list.find(isPlayable);
+  lastInput = 'keyboard';
+  focusButton(target);
+  return true;
+}
+
+/**
+ * The keyboard let go of my hand (ui/tableKeys.js: Esc, or the mouse took
+ * over): the focused card loses focus and my next turn no longer pulls
+ * focus into the hand.
+ */
+export function releaseHand() {
+  lastInput = 'pointer';
+  if (typeof document === 'undefined') return;
+  const a = document.activeElement;
+  if (a?.classList?.contains('hud-hand__card')) a.blur();
 }
 
 /** Forget the hand's focus memory (tests; a table teardown clears the nodes). */

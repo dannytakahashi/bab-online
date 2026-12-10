@@ -427,6 +427,16 @@ body > .bid-sheet {
     background: var(--surface-2);
 }
 
+/* highlighted from the keyboard, not sent yet (ui/tableKeys.js: Enter sends it) */
+.bid-button.is-keyed {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+    background: rgb(var(--text-primary-rgb) / 0.16);
+    border-color: var(--line-strong);
+}
+
+.bid-button.bore-button.is-keyed { background: var(--danger-solid-hover); }
+
 .bid-button.is-selected {
     background: var(--primary-base);
     border-color: var(--primary-hover);
@@ -1594,13 +1604,89 @@ body > .voice-btn {
     transition: transform var(--dur-fast) var(--ease-emphasized);
 }
 
-.hud-hand__card:focus-visible::before {
+/* the ring only while a card of mine is playable (.is-live: my turn to
+   play); off turn and in bidding a focused card shows nothing */
+.hud-hand.is-live .hud-hand__card:focus-visible::before {
     outline: 2px solid var(--text-primary);
     outline-offset: 2px;
 }
 
 .hud-hand__card[aria-disabled="false"]:focus-visible::before {
     transform: translateY(calc(-1 * var(--lift)));
+}
+
+/* keyboard mode (ui/tableKeys.js): the pill under my cards (the layout's
+   keysPillSpot: below the hand, never over the tricks on the table), the
+   keys that work now beside its label; decoration only, never a pointer
+   target. Its size is the layout's (--keys-h, --keys-scale); where the hand
+   box is too narrow for the hints the label stands alone, and where the
+   table has no room it is not shown */
+.hud-keys {
+    --keys-s: var(--keys-scale, 1);
+    position: absolute;
+    left: var(--keys-x, 50%);
+    top: var(--keys-y, 92%);
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: calc(10px * var(--keys-s));
+    box-sizing: border-box;
+    height: var(--keys-h, 28px);
+    padding: 0 calc(12px * var(--keys-s)) 0 calc(9px * var(--keys-s));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    background: rgb(var(--surface-1-rgb) / 0.92);
+    box-shadow: var(--elev-1);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: calc(12px * var(--keys-s));
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: var(--z-hud);
+}
+
+#table-hud[data-keys="none"] > .hud-keys { display: none; }
+#table-hud[data-keys="compact"] > .hud-keys .hud-keys__hints { display: none; }
+
+.hud-keys__label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(6px * var(--keys-s));
+    color: var(--text-primary);
+    font-weight: var(--weight-bold);
+}
+
+.hud-keys__icon {
+    width: calc(16px * var(--keys-s));
+    height: calc(16px * var(--keys-s));
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
+.hud-keys__hints {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(10px * var(--keys-s));
+    padding-left: calc(10px * var(--keys-s));
+    border-left: 1px solid var(--line-strong);
+}
+
+.hud-keys__key {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: calc(18px * var(--keys-s));
+    padding: calc(2px * var(--keys-s)) calc(5px * var(--keys-s));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: calc(11px * var(--keys-s));
+    font-weight: var(--weight-semibold);
+    text-align: center;
 }
 
 /* the announcer (turn, trump, cards played, tricks won): screen readers only */

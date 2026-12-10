@@ -371,4 +371,22 @@ describe('CardManager hover', () => {
     expect(sprite.y).toBe(sprite.getData('baseY'));
     expect(scene.input.setDefaultCursor).toHaveBeenCalledWith('default');
   });
+
+  it('turning illegal stops a lift that has not moved the card yet (keyboard focus handed over by a play)', () => {
+    sprite.setData('isLegal', true);
+    sprite.setTint = vi.fn();
+    sprite.active = true;
+    scene._sprites[1].setTint = vi.fn();
+    scene._sprites[1].active = true;
+    // the tween is queued, y is still baseY; Phaser's killTweensOf does not
+    // find a tween added this frame, so its handle must be stopped
+    const lift = { stop: vi.fn() };
+    scene.tweens.add.mockReturnValueOnce(lift);
+    manager._raiseCard(sprite);
+    scene.tweens.killTweensOf.mockClear();
+    manager.updateCardLegality(() => true, false);
+    expect(lift.stop).toHaveBeenCalled();
+    expect(scene.tweens.killTweensOf).toHaveBeenCalledWith(sprite);
+    expect(sprite.y).toBe(sprite.getData('baseY'));
+  });
 });

@@ -1343,6 +1343,45 @@ export function assistAskSpot(L) {
   return { x, y, size, pad, up, down: 2 * pad - up };
 }
 
+/**
+ * The keyboard-mode pill (ui/tableKeys.js .hud-keys): design height, the
+ * smallest it is drawn, its gap under the cards, and its design widths with
+ * the key hints and with the label alone.
+ */
+export const KEYS_PILL = Object.freeze({ h: 28, minH: 18, gap: 6, full: 430, compact: 112 });
+
+/**
+ * Where the keyboard-mode pill goes (tableHud sets --keys-* from it): under
+ * my cards, inside the hand box, centred on the hand. Everything that comes
+ * and goes above the hand (the trick zone and its four slots, the bid
+ * sheet, the /help card and its lightbulb, a lifted card) is on the other
+ * side of the cards, so the pill never reaches the tricks on the table. It
+ * shrinks to the room under the cards (never below minH), drops its key
+ * hints where the hand box is too narrow for them, and is not shown at all
+ * (null) where neither fits or anything else of the table is there.
+ * Null without a hand (a spectator).
+ * @returns {{x:number, y:number, w:number, h:number, scale:number, compact:boolean, rect:Object}|null}
+ *   x: its centre; y: its top edge
+ */
+export function keysPillSpot(L) {
+  const hand = L?.hand;
+  if (!hand?.card) return null;
+  const top = hand.y + hand.card.h / 2 + KEYS_PILL.gap;
+  const room = hand.rect.y + hand.rect.h - top;
+  const h = Math.min(KEYS_PILL.h, room);
+  if (h < KEYS_PILL.minH) return null;
+  const scale = h / KEYS_PILL.h;
+  const blockers = askBlockers(L);
+  for (const compact of [false, true]) {
+    const w = (compact ? KEYS_PILL.compact : KEYS_PILL.full) * scale;
+    if (w > hand.rect.w) continue;
+    const r = rect(hand.cx - w / 2, top, w, h);
+    if (blockers.some((b) => intersects(r, b))) continue;
+    return { x: hand.cx, y: top, w, h, scale, compact, rect: r };
+  }
+  return null;
+}
+
 /** The /help card's gap below a seat it keeps clear of (assistRoomTop). */
 export const ASSIST_SEAT_GAP = 6;
 /**
