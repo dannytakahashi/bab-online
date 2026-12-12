@@ -54,6 +54,7 @@ Never auto-loaded: open it for the Mac's `+macOS.swift` files and `#if os(macOS)
 - Screens publish state with `.macCommands(app:/lobby:/table:/inspector:)` (`App/MacCommands.swift`, `focusedSceneValue`) and `.macCommands(roomList:)` (`App/RoomListCommands.swift`). `MacAppCommands` (the `.macAppCommands()` view modifier in `BABCommands.swift`) sits on ContentView inside `.inject(graph)` and reads its environment objects. The pure `CommandsEnablement` turns that into enabled states from the screens' own predicates; disabled items are greyed, never hidden.
 - Exit Game… (and the lobbies' Leave in its place) is off while a text field has the keys (`MacKeyFocus`, the key window's first responder).
 - AppKit matches the "+" key equivalent only to a typed "+" (Shift-Cmd-= on a US layout), so `App/TableSizeKeys+macOS.swift` maps a plain Cmd-= to Larger Table under the same predicate (an app-wide local monitor).
+- Game > Take Back Control (no key) sends `/active` while a bot plays my seat, as the table's Take back control button does (`docs/claude/ios-table.md`, Take back control); greyed when it cannot send (`CommandsEnablement.takeBack`).
 - The menus also hold Join / Spectate / View Players for the main room's selected row, Review Tricks (Cmd-T) and View > Show Game History (Cmd-Y), described with those features.
 
 ### Window title and toolbar title

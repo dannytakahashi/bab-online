@@ -8,6 +8,9 @@
  *                          avatar's centre; its avatar, dealer frog and chat
  *                          or bid bubble are its children, so they follow it
  *   #spectating-indicator  the status slot (lazy / spectator pill)
+ *   .hud-takeback          "Take back control" under my name plate while a
+ *                          bot plays my seat (ui/components/TakeBackButton.js;
+ *                          --takeback-*, only where the layout has the spot)
  *   #bidContainer          the bid sheet slot
  *   .hud-voice             the voice buttons
  *   .hud-spectators        who is watching: eye + count, its list popover
@@ -94,6 +97,19 @@ export function hudVoiceSlot({ create = true } = {}) {
   if (!slot && create) {
     slot = document.createElement('div');
     slot.className = 'hud-voice';
+    hud.appendChild(slot);
+  }
+  return slot;
+}
+
+/** The "Take back control" button's slot (null without a table; ui/components/TakeBackButton.js). */
+export function hudTakeBackSlot({ create = true } = {}) {
+  const hud = getHud({ create });
+  if (!hud) return null;
+  let slot = hud.querySelector(':scope > .hud-takeback');
+  if (!slot && create) {
+    slot = document.createElement('div');
+    slot.className = 'hud-takeback';
     hud.appendChild(slot);
   }
   return slot;
@@ -258,6 +274,20 @@ function applyRootVars(hud, L) {
     set('--keys-y', keys.y);
     set('--keys-h', keys.h);
     set('--keys-scale', String(Math.round(keys.scale * 1000) / 1000));
+  }
+  // "Take back control" (ui/components/TakeBackButton.js): its box right
+  // under my name plate, only while a bot plays my seat ('none': no spot,
+  // the status pill holds the button)
+  const tb = L.takeBack;
+  hud.dataset.takeBack = tb ? String(tb.lines) : 'none';
+  if (tb) {
+    set('--takeback-x', tb.rect.x);
+    set('--takeback-y', tb.rect.y);
+    set('--takeback-w', tb.rect.w);
+    set('--takeback-h', tb.rect.h);
+    set('--takeback-font', tb.font);
+    set('--takeback-lh', tb.lh);
+    set('--takeback-pad-x', tb.padX);
   }
   const vr = L.voice.rect;
   set('--voice-x', vr.x);

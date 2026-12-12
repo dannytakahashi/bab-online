@@ -261,6 +261,42 @@
 #spectating-indicator.is-spectating { color: var(--team-a); border-color: var(--team-a); }
 #spectating-indicator.is-lazy { color: var(--success); border-color: var(--success); }
 
+/* ---------- "Take back control" (ui/components/TakeBackButton.js) ----------
+   A kit primary button right under my name plate while a bot plays my seat,
+   in the layout's box (computeTableLayout takeBack: --takeback-*); on two
+   lines at the narrowest tables (data-take-back="2"). Where the table has
+   no spot for it the lazy pill holds it (.has-action, below). */
+#table-hud > .hud-takeback {
+    position: absolute;
+    left: var(--takeback-x, 0px);
+    top: var(--takeback-y, 0px);
+    width: var(--takeback-w, 160px);
+    height: var(--takeback-h, 33px);
+    pointer-events: none;
+    z-index: var(--z-hud-badge);
+}
+
+.hud-takeback > .take-back-btn.kit-btn {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 var(--takeback-pad-x, 12px);
+    border-radius: var(--radius-md);
+    font-size: var(--takeback-font, 14px);
+    line-height: var(--takeback-lh, 17px);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    box-shadow: var(--elev-1);
+    pointer-events: auto;
+}
+
+#table-hud[data-take-back="2"] > .hud-takeback > .take-back-btn.kit-btn { white-space: normal; }
+
+.take-back-btn[aria-busy="true"] { cursor: progress; }
+.spectating-indicator__action.take-back-btn[aria-disabled="true"] { opacity: 0.6; }
+
 /* ---------- The bid sheet (BidManager): a kit panel, chip-style numbers, bores as a segmented control ---------- */
 
 .bid-sheet {
@@ -2105,11 +2141,31 @@ body > .voice-btn {
    short of room) and its Table view control, always whole (the pill itself
    lets clicks through) */
 #table-hud > #spectating-indicator.is-watching,
-body > #spectating-indicator.is-watching {
+body > #spectating-indicator.is-watching,
+#table-hud > #spectating-indicator.has-action,
+body > #spectating-indicator.has-action {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     padding-right: calc(6px * var(--s, 1));
+}
+
+/* the lazy pill holding "Take back" (a table with no spot under my seat:
+   the narrowest, whose pill has no room for words beside it): the button
+   alone, its caption kept for screen readers (the pill is a status) */
+#table-hud > #spectating-indicator.is-lazy.has-action,
+body > #spectating-indicator.is-lazy.has-action {
+    gap: 0;
+    padding: 0 calc(3px * var(--s, 1));
+}
+
+#spectating-indicator.is-lazy.has-action > .spectating-indicator__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 #spectating-indicator .spectating-indicator__text {

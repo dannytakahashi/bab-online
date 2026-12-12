@@ -85,6 +85,8 @@ fun CardTableSurface(
     onOpenVoicePanel: () -> Unit = {},
     showPlayHelpBulb: Boolean = false,
     myBidBox: TableRect = TableChromeLayout.myBidBox(layout, pillTopDp = null),
+    /** Where my dealer chip goes when not at the hand's left end ([TableChromeLayout.myDealerChipBeside]). */
+    myDealerChip: TableRect? = null,
     onEffectDone: (Long) -> Unit,
     onBubbleExpired: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -328,14 +330,16 @@ fun CardTableSurface(
         if (bottomSeatPos != null && !hideMyRowForBidOverlay && (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)) {
             val bottomSeat = table.seats[bottomSeatPos]
             if (bottomSeat != null) {
-                // Small gold "D" dealer badge at left end of my hand (respects leftSafeDp, M9)
+                // Small gold "D" dealer badge at left end of my hand (respects leftSafeDp, M9), or where
+                // "Take back control" leaves it room ([myDealerChip])
                 if (table.dealer == bottomSeatPos && displayedHand.isNotEmpty()) {
                     DealerChip(
                         modifier = Modifier
                             .offset(
-                                x = handStartX.coerceAtLeast(layout.leftSafeDp + 10f).dp,
-                                y = (handTopY - 22f).coerceAtLeast(layout.topSafeDp + 8f).dp,
+                                x = (myDealerChip?.left ?: handStartX.coerceAtLeast(layout.leftSafeDp + 10f)).dp,
+                                y = (myDealerChip?.top ?: (handTopY - 22f).coerceAtLeast(layout.topSafeDp + 8f)).dp,
                             )
+                            .testTag("my_dealer_chip")
                             .zIndex(62f),
                     )
                 }

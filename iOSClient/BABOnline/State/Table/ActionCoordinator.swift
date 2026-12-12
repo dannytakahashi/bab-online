@@ -86,6 +86,9 @@ final class ActionCoordinator: ObservableObject {
     /// The lightbulb's wait for its /help answer (AssistRules.askWait), on its own clock.
     private let askClock: AckClock
     private var askTimer: AckCancellable?
+    /// "Take back control"'s wait for my seat (TakeBackRules.wait), on its own clock.
+    private let takeBackClock: AckClock
+    private var takeBackTimer: AckCancellable?
     /// A live deal's HSI reveal (`.revealHSI`, HSIScale.revealDelay), on its own clock (the ack
     /// tests count `clock`'s timers); a redeal replaces it.
     private let hsiClock: AckClock
@@ -101,6 +104,7 @@ final class ActionCoordinator: ObservableObject {
     init(store: GameState, emitter: GameActionEmitting = LiveGameEmitter(), clock: AckClock = DispatchAckClock(),
          sounds: SoundPlaying? = nil, soundClock: AckClock = DispatchAckClock(), tunePlayer: TunePlaying? = nil,
          notifications: NotificationCenter = .default, askClock: AckClock = DispatchAckClock(),
+         takeBackClock: AckClock = DispatchAckClock(),
          hsiClock: AckClock = DispatchAckClock(), hapticClock: AckClock = DispatchAckClock(),
          haptics: (@MainActor (HapticKind) -> Void)? = nil,
          vibratesOnTurn: (@MainActor () -> Bool)? = nil, isAppActive: (@MainActor () -> Bool)? = nil,
@@ -118,6 +122,7 @@ final class ActionCoordinator: ObservableObject {
                                 },
                                 play: { output(.myTurn($0)) })
         self.askClock = askClock
+        self.takeBackClock = takeBackClock
         self.hsiClock = hsiClock
         self.emitter = emitter
         self.clock = clock
@@ -208,6 +213,28 @@ final class ActionCoordinator: ObservableObject {
             guard let self else { return }
             self.askTimer = nil
             if self.store.state.table.assistAsking { self.store.apply(.local(.assistAskLapsed)) }
+        }
+        return true
+    }
+
+    /// "Take back control" under my seat while a bot plays it (State/Table/TakeBack.swift): send
+    /// /active exactly as typed in the chat. The button waits (disabled) until my seat comes back,
+    /// a chat refusal, or TakeBackRules.wait, then may be tapped again. Offline: the reconnecting
+    /// notice instead. false when nothing was sent.
+    @discardableResult
+    func takeBack(connected: Bool) -> Bool {
+        guard TakeBackRules.canSend(store.state) else { return false }
+        guard connected else {
+            store.postNotice(AssistRules.reconnecting)
+            return false
+        }
+        emitter.chat(TakeBackRules.command)
+        store.apply(.local(.takeBackSent))
+        takeBackTimer?.cancel()
+        takeBackTimer = takeBackClock.after(TakeBackRules.wait) { [weak self] in
+            guard let self else { return }
+            self.takeBackTimer = nil
+            if self.store.state.table.takeBackSent { self.store.apply(.local(.takeBackLapsed)) }
         }
         return true
     }

@@ -261,7 +261,10 @@ object TableReducer {
             snapshotRetryCount = 0,
             chatBubbles = if (sameGame) current.chatBubbles else emptyList(),
             effects = emptyList(),
-        )
+        ).let {
+            // A /active still on its way keeps its progress while the snapshot shows the seat bot-played
+            it.copy(takingBackControl = sameGame && current.takingBackControl && it.showTakeBackControl)
+        }
 
         return ReduceResult(
             state = nextState,
