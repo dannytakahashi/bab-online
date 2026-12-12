@@ -146,6 +146,11 @@ class VoiceChatManager(
     private val savedVolumes = mutableMapOf<String, Float>()
     private val savedMutes = mutableMapOf<String, Boolean>()
 
+    // Same room (docs/claude/voice.md): people sitting in my physical room are not played here. Outlives
+    // shutdown / suspend / changeRoom (SameRoomSync's state, the server's filtered group, governs); never
+    // written into savedMutes, so leaving the group gives back the manual choice.
+    private var sameRoom: SameRoomView? = null
+
     private var graceJob: Job? = null
     private var releaseAudioJob: Job? = null
     private var speakingPollJob: Job? = null
@@ -266,12 +271,10 @@ class VoiceChatManager(
 
     override fun sfuTrackPulled(username: String, track: AudioTrack) {
         sfuTracks[username] = track
-        val key = username.lowercase()
-        val vol = savedVolumes[key] ?: 1.0f
-        val muted = savedMutes[key] ?: false
+        val vol = savedVolumes[username.lowercase()] ?: 1.0f
         runCatching {
             track.setVolume(vol.toDouble())
-            track.setEnabled(!muted && !isBackgrounded && hasAudioFocus)
+            track.setEnabled(playbackEnabled(username))
         }
         publishUi()
     }
@@ -753,6 +756,8 @@ class VoiceChatManager(
                 override fun onTrack(transceiver: org.webrtc.RtpTransceiver?) {
                     val receiver = transceiver?.receiver
                     val track = receiver?.track() as? AudioTrack ?: return
+                    // Silent until the main hop applies playbackEnabled: a muted or Same room peer never plays.
+                    runCatching { track.setEnabled(false) }
                     scope.launch {
                         if (peers[entry.socketId]?.pc !== createdPc) return@launch
                         entry.remoteReceiver = receiver
@@ -764,6 +769,7 @@ class VoiceChatManager(
 
                 override fun onAddStream(stream: MediaStream?) {
                     val track = stream?.audioTracks?.firstOrNull() ?: return
+                    runCatching { track.setEnabled(false) }
                     scope.launch {
                         if (peers[entry.socketId]?.pc !== createdPc) return@launch
                         entry.remoteAudioTrack = track
@@ -946,27 +952,37 @@ class VoiceChatManager(
         }
     }
 
+    /**
+     * Whether this person's audio plays here: not muted by hand, not in my Same room group, and the app in the
+     * foreground with audio focus. Every remote track's `setEnabled` goes through this one rule.
+     */
+    private fun playbackEnabled(username: String): Boolean =
+        !(savedMutes[username.lowercase()] ?: false) &&
+            sameRoom?.isSameRoom(username) != true &&
+            !isBackgrounded && hasAudioFocus
+
     private fun applySavedAudioPrefs(entry: PeerEntry) {
-        val key = entry.username.lowercase()
-        val vol = savedVolumes[key] ?: 1.0f
-        val muted = savedMutes[key] ?: false
+        val vol = savedVolumes[entry.username.lowercase()] ?: 1.0f
         runCatching {
             entry.remoteAudioTrack?.setVolume(vol.toDouble())
-            entry.remoteAudioTrack?.setEnabled(!muted && !isBackgrounded && hasAudioFocus)
+            entry.remoteAudioTrack?.setEnabled(playbackEnabled(entry.username))
         }
     }
 
     private fun applyOutputSuppression() {
-        val allowPlayback = !isBackgrounded && hasAudioFocus
         peers.values.forEach { entry ->
-            val muted = savedMutes[entry.username.lowercase()] ?: false
-            runCatching { entry.remoteAudioTrack?.setEnabled(!muted && allowPlayback) }
+            runCatching { entry.remoteAudioTrack?.setEnabled(playbackEnabled(entry.username)) }
         }
         sfuTracks.entries.forEach { (uname, track) ->
-            val muted = savedMutes[uname.lowercase()] ?: false
-            runCatching { track.setEnabled(!muted && allowPlayback) }
+            runCatching { track.setEnabled(playbackEnabled(uname)) }
         }
         runCatching { localAudioTrack?.setEnabled(!isSelfMuted && !isBackgrounded && hasAudioFocus) }
+    }
+
+    override fun setSameRoom(view: SameRoomView?) {
+        sameRoom = view
+        applyOutputSuppression()
+        publishUi()
     }
 
     fun toggleSelfMute() {
@@ -1060,12 +1076,12 @@ class VoiceChatManager(
         val key = username.lowercase()
         val nextMuted = !(savedMutes[key] ?: false)
         savedMutes[key] = nextMuted
-        val allowPlayback = !isBackgrounded && hasAudioFocus
+        // an unmute never plays someone in my Same room group
         peers.values.filter { it.username.equals(username, ignoreCase = true) }.forEach {
-            runCatching { it.remoteAudioTrack?.setEnabled(!nextMuted && allowPlayback) }
+            runCatching { it.remoteAudioTrack?.setEnabled(playbackEnabled(it.username)) }
         }
         sfuTracks.entries.filter { it.key.equals(username, ignoreCase = true) }.forEach {
-            runCatching { it.value.setEnabled(!nextMuted && allowPlayback) }
+            runCatching { it.value.setEnabled(playbackEnabled(it.key)) }
         }
         publishUi()
     }
@@ -1225,6 +1241,7 @@ class VoiceChatManager(
         hasAudioFocus = true
         savedVolumes.clear()
         savedMutes.clear()
+        sameRoom = null
         shutdown()
     }
 
@@ -1365,6 +1382,11 @@ class VoiceChatManager(
     }
 
     private fun publishUi(now: Long = SystemClock.elapsedRealtime()) {
+        val same = sameRoom
+        val sameRoomAvailable = same?.available == true
+        val isSame = { u: String -> same?.isSameRoom(u) == true }
+        // only for a name the server knows in my room, or someone grouped (never a "Player" fallback)
+        val sameRoomButton = { u: String -> sameRoomAvailable && (same?.inRoom(u) == true || isSame(u)) }
         val meshUi = peers.values.sortedBy { it.socketId }.map { e ->
             val key = e.username.lowercase()
             VoicePeerUi(
@@ -1375,6 +1397,9 @@ class VoiceChatManager(
                 isMuted = savedMutes[key] ?: false,
                 volume = savedVolumes[key] ?: 1.0f,
                 isUnavailable = e.isUnavailable,
+                isSameRoom = isSame(e.username),
+                sameRoomCapable = same?.capableOf(e.username),
+                sameRoomButton = sameRoomButton(e.username),
             )
         }
         val meshNames = meshUi.map { it.username.lowercase() }.toSet()
@@ -1390,6 +1415,9 @@ class VoiceChatManager(
                     isMuted = savedMutes[key] ?: false,
                     volume = savedVolumes[key] ?: 1.0f,
                     isUnavailable = false,
+                    isSameRoom = isSame(uname),
+                    sameRoomCapable = same?.capableOf(uname),
+                    sameRoomButton = sameRoomButton(uname),
                 )
             }
         } else {
@@ -1414,6 +1442,7 @@ class VoiceChatManager(
                 isSelfSpeaking = selfSpeaking,
                 isFocusLost = permanentFocusLost && !hasAudioFocus,
                 peers = peerUi,
+                sameRoomAvailable = sameRoomAvailable,
             )
         }
     }

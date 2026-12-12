@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -72,6 +74,7 @@ import com.babonline.android.model.EarnedBadge
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.platform.AvatarHelper
 import com.babonline.android.store.ConnectionUiState
+import com.babonline.android.store.SameRoomNotice
 import com.babonline.android.store.ToastNotice
 import com.babonline.android.store.UpdateRequiredNotice
 import com.babonline.android.theme.BabPalette
@@ -230,7 +233,17 @@ fun GlobalFloatingOverlays(
     badgeBatch: List<EarnedBadge>?,
     onDismissToast: (Long) -> Unit,
     onDismissBadge: () -> Unit,
+    sameRoomNotice: SameRoomNotice? = null,
+    onSameRoomAction: (id: Long, actionIndex: Int) -> Unit = { _, _ -> },
+    onSameRoomExpired: (id: Long) -> Unit = {},
 ) {
+    // Same room's notice hides by itself (note 10 s, hint 30 s); its time starts when it shows
+    LaunchedEffect(sameRoomNotice?.id) {
+        val n = sameRoomNotice ?: return@LaunchedEffect
+        delay(n.durationMs)
+        onSameRoomExpired(n.id)
+    }
+
     // Auto-dismiss error/info toast after 3s
     LaunchedEffect(toast?.id) {
         val t = toast ?: return@LaunchedEffect
@@ -323,6 +336,13 @@ fun GlobalFloatingOverlays(
                 }
             }
 
+            if (sameRoomNotice != null) {
+                SameRoomNoticePill(
+                    notice = sameRoomNotice,
+                    onAction = { index -> onSameRoomAction(sameRoomNotice.id, index) },
+                )
+            }
+
             AnimatedVisibility(
                 visible = badgeBatch != null && !connectionBannerVisible && toast == null,
                 enter = fadeIn(),
@@ -361,6 +381,70 @@ fun GlobalFloatingOverlays(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Same room's pill (docs/claude/voice.md "Same room"): the note "Mom marked you as in the same room." [Undo] or
+ * the hint "You and Dad look like you're on the same Wi-Fi. Sitting together?" [Same room] [No thanks]. Not an
+ * AlertDialog (the bid clock runs and the table stays usable) and not a toast (a toast is one action, the whole
+ * pill). A polite live region, keyed by the notice, so TalkBack reads each one once; nothing requests focus.
+ */
+@Composable
+fun SameRoomNoticePill(
+    notice: SameRoomNotice,
+    onAction: (actionIndex: Int) -> Unit,
+) {
+    key(notice.id) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = BabPalette.Surface1,
+            border = BorderStroke(1.dp, BabPalette.TeamA.copy(alpha = 0.6f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .testTag("sameRoomNotice")
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Home,
+                        contentDescription = null,
+                        tint = BabPalette.TeamA,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = notice.text,
+                        color = BabPalette.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    notice.actions.forEachIndexed { index, action ->
+                        TextButton(
+                            onClick = { onAction(index) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("sameRoomNotice.action.$index"),
+                        ) {
+                            Text(
+                                action.label,
+                                color = if (action.primary) BabPalette.Primary else BabPalette.TeamA,
+                                fontWeight = if (action.primary) FontWeight.Bold else FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }

@@ -11,6 +11,7 @@ import com.babonline.android.platform.StoredUpdateRequired
 import com.babonline.android.platform.TurnCueKey
 import com.babonline.android.store.*
 import com.babonline.android.voice.VoiceCompany
+import com.babonline.android.voice.SameRoomSync
 import com.babonline.android.voice.VoiceController
 import io.socket.client.IO
 import io.socket.client.Socket
@@ -19,6 +20,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
@@ -52,6 +56,27 @@ class SocketService(
 ) {
     var voice: VoiceController? = null
     private val isUpdateGated: Boolean get() = store.connection.value.updateRequired != null
+
+    /** Same room (docs/claude/voice.md): lives as long as the app, reset at sign-out. */
+    val sameRoom = SameRoomSync(
+        scope = scope,
+        store = store,
+        emit = { event, payload -> emit(event, payload) },
+        socketId = { socket?.id },
+        isConnected = { socket?.connected() == true && store.connection.value.isConnected && !isUpdateGated },
+        voiceRunning = { store.voice.value.isActive },
+        applyToVoice = { view -> voice?.setSameRoom(view) },
+        now = nowElapsedMs,
+    )
+
+    init {
+        // Hints wait for voice: shown once it runs, dropped when it stops.
+        scope.launch {
+            store.voice.map { it.isActive }.distinctUntilChanged().drop(1).collect { running ->
+                sameRoom.onVoiceRunningChanged(running)
+            }
+        }
+    }
     val errorReporter = ErrorReporter(
         credentialStore = credentials,
         emitError = { emit(SocketEvents.Client.CLIENT_ERROR, it) },
@@ -432,6 +457,7 @@ class SocketService(
                     it.copy(isConnected = false, isSessionReady = false, isForegroundProbing = false)
                 }
                 voice?.onSocketConnectedChanged(false)
+                sameRoom.onDisconnected()
                 failPendingAdminCalls("offline", "Connection lost")
             }
         }
@@ -878,12 +904,14 @@ class SocketService(
                 if (sid.isEmpty()) null else sid to p.optString("username", "Player")
             }
             voice?.onVoicePeerList(list, isTournamentLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY)
+            sameRoom.sync()
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_PEER_JOINED) { obj ->
             if (isUpdateGated) return@onJson
             val sid = obj.optString("socketId", "")
             if (sid.isNotEmpty()) {
                 voice?.onVoicePeerJoined(sid, obj.optString("username", "Player"), isTournamentLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY)
+                sameRoom.sync()
             }
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_PEER_LEFT) { obj ->
@@ -984,6 +1012,7 @@ class SocketService(
                 return@onJson
             }
             voice?.onSfuRoster(obj)
+            sameRoom.sync()
         }
         onJson(s, connGen, SocketEvents.Server.SFU_MEMBER) { obj ->
             val tid = obj.optString("tournamentId", "")
@@ -994,9 +1023,21 @@ class SocketService(
                 return@onJson
             }
             voice?.onSfuMember(obj)
+            if (!isUpdateGated) sameRoom.onSfuMember(obj)
         }
         onJson(s, connGen, SocketEvents.Server.SFU_REPLY) { obj ->
             voice?.onSfuReply(obj)
+        }
+
+        // Same room (private, unsequenced; cap sameRoom; docs/claude/voice.md "Same room")
+        onJson(s, connGen, SocketEvents.Server.VOICE_SAME_ROOM) { obj ->
+            if (isUpdateGated) return@onJson
+            sameRoom.onVoiceSameRoom(obj)
+        }
+        onJson(s, connGen, SocketEvents.Server.VOICE_SAME_ROOM_HINT) { obj ->
+            if (isUpdateGated) return@onJson
+            val username = obj.opt("username") as? String ?: return@onJson
+            sameRoom.onVoiceSameRoomHint(username)
         }
 
         // Admin
@@ -1054,7 +1095,7 @@ class SocketService(
         if (saved != null) {
             sendRestoreSession(saved.username, saved.sessionToken, connGen)
         } else if (store.auth.value.isSignedIn && !isUpdateGated) {
-            voice?.forgetSessionOnSignOut()
+            forgetVoiceOnSignOut()
             store.resetForSignOut()
             store.showToast("Session couldn't be restored. Please sign in again.", isError = true)
         }
@@ -1178,7 +1219,7 @@ class SocketService(
             stopRestoreRetry()
             restartNotice.lost(nowElapsedMs())?.let { store.setRestartAlert(it) }
             credentials.clearSessionToken(keepUsername = true)
-            voice?.forgetSessionOnSignOut()
+            forgetVoiceOnSignOut()
             store.resetForSignOut()
         }
     }
@@ -1292,7 +1333,7 @@ class SocketService(
     private fun handleForceLogout() {
         stopRestoreRetry()
         credentials.clearSessionToken(keepUsername = true)
-        voice?.forgetSessionOnSignOut()
+        forgetVoiceOnSignOut()
         sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
         seqGate.reset()
         store.resetForSignOut()
@@ -1314,7 +1355,7 @@ class SocketService(
         if (obj.optBoolean("success", false)) {
             stopRestoreRetry()
             credentials.clearSessionToken(keepUsername = false)
-            voice?.forgetSessionOnSignOut()
+            forgetVoiceOnSignOut()
             sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
             seqGate.reset()
             store.resetForSignOut()
@@ -2836,6 +2877,12 @@ class SocketService(
 
     // ---------- Voice Company Sync ----------
 
+    /** Signed out: voice's remembered mutes and volumes go, and so does Same room's group. */
+    private fun forgetVoiceOnSignOut() {
+        sameRoom.reset()
+        voice?.forgetSessionOnSignOut()
+    }
+
     fun refreshVoiceCompany() {
         val v = voice ?: return
         // Upgrade Gate rule 6: never start voice while gated.
@@ -2912,7 +2959,7 @@ class SocketService(
 
     fun signOut() {
         credentials.clearSessionToken(keepUsername = true)
-        voice?.forgetSessionOnSignOut()
+        forgetVoiceOnSignOut()
         sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
         seqGate.reset()
         store.resetForSignOut()

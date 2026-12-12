@@ -164,6 +164,12 @@ class SocketServiceReplayTest {
         override fun onSfuRoster(payload: JSONObject) { sfuRosters.add(payload) }
         override fun onSfuMember(payload: JSONObject) { sfuMembers.add(payload) }
         override fun onSfuReply(payload: JSONObject) {}
+        var sameRoomView: com.babonline.android.voice.SameRoomView? = null
+        var sameRoomCalls = 0
+        override fun setSameRoom(view: com.babonline.android.voice.SameRoomView?) {
+            sameRoomView = view
+            sameRoomCalls++
+        }
     }
 
     private class Harness(
@@ -1467,5 +1473,357 @@ class SocketServiceReplayTest {
         )
         runCurrent()
         assertNull("my own bid must clear activeTip", h.store.table.value.activeTip)
+    }
+
+    // ---------- Same room (docs/claude/voice.md "Same room") ----------
+
+    private fun Harness.sameRoomEmits(): List<JSONObject> =
+        latestSocket.emitted.filter { it.first == SocketEvents.Client.SET_VOICE_SAME_ROOM }.mapNotNull { it.second }
+
+    private fun Harness.asks(): Int = latestSocket.emitted.count { it.first == SocketEvents.Client.GET_VOICE_SAME_ROOM }
+
+    private fun Harness.answer(
+        bootId: String = "boot-1",
+        group: List<String> = emptyList(),
+        peers: List<Pair<String, Boolean>>? = null,
+        change: JSONObject? = null,
+        ack: JSONObject? = null,
+        refused: Boolean = false,
+    ) {
+        val o = JSONObject().put("bootId", bootId).put("group", JSONArray(group))
+        if (peers != null) o.put("peers", JSONArray(peers.map { JSONObject().put("username", it.first).put("capable", it.second) }))
+        if (change != null) o.put("change", change)
+        if (ack != null) o.put("ack", ack)
+        if (refused) o.put("refused", true)
+        latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM, o)
+        testScope.runCurrent()
+    }
+
+    private fun Harness.peerList(vararg names: String) {
+        latestSocket.fire(
+            SocketEvents.Server.VOICE_PEER_LIST,
+            JSONObject().put("peers", JSONArray(names.map { JSONObject().put("socketId", "s-$it").put("username", it) })),
+        )
+        testScope.runCurrent()
+    }
+
+    @Test
+    fun sameRoomCapIsInClientHello() = runTest {
+        val h = Harness(this)
+        h.service.connect()
+        runCurrent()
+        val hello = h.latestSocket.emitted.first { it.first == SocketEvents.Client.CLIENT_HELLO }.second!!
+        val caps = hello.getJSONArray("caps")
+        assertTrue((0 until caps.length()).any { caps.getString(it) == "sameRoom" })
+    }
+
+    @Test
+    fun sameRoomAsksAtOnceThenDebouncedAfterVoiceRoomChanges() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Dad")
+        assertEquals("the first ask goes at once", 1, h.asks())
+        h.answer(group = emptyList(), peers = listOf("Dad" to true))
+        h.latestSocket.fire(SocketEvents.Server.VOICE_PEER_JOINED, JSONObject().put("socketId", "s-Gma").put("username", "Gma"))
+        h.peerList("Dad", "Gma")
+        runCurrent()
+        assertEquals(1, h.asks())
+        advanceTimeBy(499)
+        runCurrent()
+        assertEquals(1, h.asks())
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals("later asks are debounced 500 ms into one", 2, h.asks())
+    }
+
+    @Test
+    fun sameRoomAnswerAppliesTheGroupAndTheButtonToVoice() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        assertNull(h.voice.sameRoomView)
+        h.peerList("Dad", "Gma")
+        h.answer(group = listOf("Dad"), peers = listOf("Dad" to true, "Gma" to false))
+        val view = h.voice.sameRoomView!!
+        assertTrue(view.available)
+        assertTrue(view.isSameRoom("Dad"))
+        assertTrue(view.isSameRoom("dad"))
+        assertFalse(view.isSameRoom("Gma"))
+        assertEquals(false, view.capableOf("Gma"))
+        assertTrue(view.inRoom("Gma"))
+        assertTrue("nothing new to say", h.store.sameRoomNotices.value.isEmpty())
+    }
+
+    @Test
+    fun sameRoomButtonSendsTheExactCaseAndAppliesAtOnce() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("GrandPa")
+        h.answer(group = emptyList(), peers = listOf("GrandPa" to true))
+        h.latestSocket.emitted.clear()
+        h.service.sameRoom.toggle("GrandPa")
+        runCurrent()
+        val sent = h.sameRoomEmits().single()
+        assertEquals("GrandPa", sent.getString("username"))
+        assertTrue(sent.getBoolean("on"))
+        assertFalse(sent.has("restore"))
+        assertFalse(sent.has("link"))
+        assertTrue("pending applies before the ack", h.voice.sameRoomView!!.isSameRoom("GrandPa"))
+        // the ack confirms; a later toggle unmarks
+        h.answer(group = listOf("GrandPa"), ack = JSONObject().put("username", "GrandPa").put("on", true))
+        h.latestSocket.emitted.clear()
+        h.service.sameRoom.toggle("GrandPa")
+        runCurrent()
+        assertFalse(h.sameRoomEmits().single().getBoolean("on"))
+        assertFalse(h.voice.sameRoomView!!.isSameRoom("GrandPa"))
+    }
+
+    @Test
+    fun sameRoomRefusedShowsTheWarningAndPlaysAgain() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Gma")
+        h.answer(peers = listOf("Gma" to true))
+        h.service.sameRoom.toggle("Gma")
+        runCurrent()
+        h.answer(ack = JSONObject().put("username", "Gma").put("on", true), refused = true)
+        assertFalse(h.voice.sameRoomView!!.isSameRoom("Gma"))
+        assertEquals("Same room isn't available for Gma right now.", h.store.toast.value?.message)
+        assertEquals(true, h.store.toast.value?.isError)
+    }
+
+    @Test
+    fun sameRoomNoteOffersUndoOfThatOneLink() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Dad")
+        h.peerList("Mom")
+        h.answer(group = listOf("Mom"), peers = listOf("Mom" to true), change = JSONObject().put("by", "Mom").put("on", true))
+        val note = h.store.sameRoomNotices.value.single()
+        assertEquals("Mom marked you as in the same room.", note.text)
+        assertEquals(listOf("Undo"), note.actions.map { it.label })
+        h.latestSocket.emitted.clear()
+        h.store.pressSameRoomNotice(note.id, 0)
+        runCurrent()
+        val sent = h.sameRoomEmits().single()
+        assertEquals("Mom", sent.getString("username"))
+        assertFalse(sent.getBoolean("on"))
+        assertTrue(sent.getBoolean("link"))
+        assertTrue("an Undo waits for the answer", h.voice.sameRoomView!!.isSameRoom("Mom"))
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        h.answer(group = emptyList(), ack = JSONObject().put("username", "Mom").put("on", false))
+        assertFalse(h.voice.sameRoomView!!.isSameRoom("Mom"))
+        // an indirect change or a removal is a plain info toast, never a two-button note
+        h.answer(group = emptyList(), change = JSONObject().put("by", "Mom").put("on", false))
+        assertEquals("Mom turned off Same room with you.", h.store.toast.value?.message)
+        assertEquals(false, h.store.toast.value?.isError)
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+    }
+
+    @Test
+    fun sameRoomRestoresTheOldGroupAfterANewBootId() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Dad", "Gpa")
+        h.answer(bootId = "boot-1", group = listOf("Dad", "Gpa"), peers = listOf("Dad" to true, "Gpa" to true))
+        h.latestSocket.emitted.clear()
+        // a deploy: the new process knows no groups
+        h.answer(bootId = "boot-2", group = emptyList(), peers = listOf("Dad" to true, "Gpa" to true))
+        val restores = h.sameRoomEmits()
+        assertEquals(setOf("Dad", "Gpa"), restores.map { it.getString("username") }.toSet())
+        assertTrue(restores.all { it.getBoolean("on") && it.getBoolean("restore") })
+        assertTrue("kept applied meanwhile", h.voice.sameRoomView!!.isSameRoom("Dad"))
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        assertNull(h.store.toast.value)
+        // the other ends restored too: the pairs are back
+        h.answer(bootId = "boot-2", group = listOf("Dad", "Gpa"), ack = JSONObject().put("username", "Dad").put("on", true))
+        assertTrue(h.voice.sameRoomView!!.isSameRoom("Gpa"))
+    }
+
+    @Test
+    fun sameRoomUnansweredForFiveSecondsTurnsOffButADroppedSocketDoesNot() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Dad")
+        h.answer(group = listOf("Dad"), peers = listOf("Dad" to true))
+        // the next ask goes unanswered (SAME_ROOM=off after a deploy)
+        h.peerList("Dad", "Gma")
+        advanceTimeBy(500 + 4_999)
+        runCurrent()
+        assertTrue(h.voice.sameRoomView!!.isSameRoom("Dad"))
+        advanceTimeBy(2)
+        runCurrent()
+        assertFalse("nothing applies with no answer", h.voice.sameRoomView!!.available)
+        assertFalse(h.voice.sameRoomView!!.isSameRoom("Dad"))
+
+        // a dropped socket never answers: not taken for a switched-off server
+        h.answer(group = listOf("Dad"), peers = listOf("Dad" to true))
+        h.peerList("Dad")
+        advanceTimeBy(600)
+        runCurrent()
+        h.latestSocket.simulateDrop()
+        runCurrent()
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertTrue(h.voice.sameRoomView!!.available)
+        assertTrue(h.voice.sameRoomView!!.isSameRoom("Dad"))
+    }
+
+    @Test
+    fun sameRoomHintWaitsForVoiceAndShowsOnce() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Dad")
+        h.answer(peers = listOf("Dad" to true))
+        // voice not running yet: held
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Dad"))
+        runCurrent()
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        // voice starts: a new ask, and the hint shows with its answer (Dad still in the room)
+        val asked = h.asks()
+        h.store.updateVoice { it.copy(isActive = true) }
+        runCurrent()
+        advanceTimeBy(501)
+        runCurrent()
+        assertEquals(asked + 1, h.asks())
+        h.answer(peers = listOf("Dad" to true))
+        val hint = h.store.sameRoomNotices.value.single()
+        assertEquals("You and Dad look like you're on the same Wi-Fi. Sitting together?", hint.text)
+        assertEquals(listOf("Same room", "No thanks"), hint.actions.map { it.label })
+        assertEquals(30_000L, hint.durationMs)
+        // No thanks: declined for the sign-in
+        h.store.pressSameRoomNotice(hint.id, 1)
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Dad"))
+        runCurrent()
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        assertTrue(h.sameRoomEmits().isEmpty())
+    }
+
+    @Test
+    fun sameRoomHeldHintForSomeoneGoneIsDropped() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Dad")
+        h.answer(peers = listOf("Dad" to true))
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Dad"))
+        runCurrent()
+        h.store.updateVoice { it.copy(isActive = true) }
+        runCurrent()
+        advanceTimeBy(501)
+        runCurrent()
+        // another room by now: Dad is not in it
+        h.answer(peers = listOf("Gma" to true))
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+    }
+
+    @Test
+    fun sameRoomHintAcceptedMarksAndATimeoutDeclines() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.store.updateVoice { it.copy(isActive = true) }
+        runCurrent()
+        h.peerList("Dad", "Gma")
+        h.answer(peers = listOf("Dad" to true, "Gma" to true))
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Dad"))
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Gma"))
+        runCurrent()
+        val (dad, gma) = h.store.sameRoomNotices.value
+        h.store.pressSameRoomNotice(dad.id, 0)
+        runCurrent()
+        val sent = h.sameRoomEmits().single()
+        assertEquals("Dad", sent.getString("username"))
+        assertTrue(sent.getBoolean("on"))
+        assertTrue(h.voice.sameRoomView!!.isSameRoom("Dad"))
+        // the next shows; its time runs out: declined, never asked again
+        assertEquals(gma.id, h.store.sameRoomNotices.value.single().id)
+        h.store.expireSameRoomNotice(gma.id)
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Gma"))
+        runCurrent()
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        // the other person marked me first: an open hint about them closes, the note shows
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Cat"))
+        runCurrent()
+        assertEquals(1, h.store.sameRoomNotices.value.size)
+        h.answer(group = listOf("Dad", "Cat"), change = JSONObject().put("by", "Cat").put("on", true))
+        assertEquals(listOf("note:Cat"), h.store.sameRoomNotices.value.map { it.key })
+        // voice stops: open hints go
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Eve"))
+        runCurrent()
+        h.store.updateVoice { it.copy(isActive = false) }
+        runCurrent()
+        assertEquals(listOf("note:Cat"), h.store.sameRoomNotices.value.map { it.key })
+    }
+
+    @Test
+    fun sameRoomOldClientIsToldOncePerPerson() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.peerList("Gma")
+        h.answer(peers = listOf("Gma" to false))
+        h.service.sameRoom.toggle("Gma")
+        runCurrent()
+        assertEquals("Ask Gma to mute you. Gma's app can't do this yet.", h.store.toast.value?.message)
+        h.store.clearToast()
+        h.answer(group = listOf("Gma"), ack = JSONObject().put("username", "Gma").put("on", true))
+        assertNull("once per person", h.store.toast.value)
+    }
+
+    @Test
+    fun sameRoomSfuMemberAsksOnlyForSomeoneNew() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Ann")
+        h.latestSocket.fire(SocketEvents.Server.TOURNAMENT_JOINED, JSONObject().put("tournamentId", "t-sr").put("name", "Cup"))
+        runCurrent()
+        h.latestSocket.fire(SocketEvents.Server.SFU_ROSTER, JSONObject().put("tournamentId", "t-sr"))
+        runCurrent()
+        assertEquals(1, h.asks())
+        h.answer(peers = listOf("Dad" to true))
+        fun member(event: String, name: String) {
+            h.latestSocket.fire(
+                SocketEvents.Server.SFU_MEMBER,
+                JSONObject().put("tournamentId", "t-sr").put("event", event).put("member", JSONObject().put("username", name)),
+            )
+            runCurrent()
+            advanceTimeBy(600)
+            runCurrent()
+        }
+        member("updated", "Dad")
+        member("left", "Gma")
+        assertEquals("a known member or one leaving asks nothing", 1, h.asks())
+        member("updated", "Gma")
+        assertEquals(2, h.asks())
+        member("joined", "Dad")
+        assertEquals(3, h.asks())
+    }
+
+    @Test
+    fun sameRoomSignOutForgetsTheGroupAndNotices() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Dad")
+        h.peerList("Mom")
+        h.answer(group = listOf("Mom"), change = JSONObject().put("by", "Mom").put("on", true))
+        assertEquals(1, h.store.sameRoomNotices.value.size)
+        h.service.signOut()
+        runCurrent()
+        assertNull(h.voice.sameRoomView)
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        assertFalse(h.service.sameRoom.state.isSameRoom("Mom"))
+        assertNull(h.service.sameRoom.state.bootId)
+    }
+
+    @Test
+    fun sameRoomIgnoredUnderTheUpdateScreen() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("Dad")
+        h.peerList("Mom")
+        h.latestSocket.fire(SocketEvents.Server.UPDATE_REQUIRED, JSONObject().put("message", "Update"))
+        runCurrent()
+        h.answer(group = listOf("Mom"), change = JSONObject().put("by", "Mom").put("on", true))
+        h.latestSocket.fire(SocketEvents.Server.VOICE_SAME_ROOM_HINT, JSONObject().put("username", "Mom"))
+        runCurrent()
+        assertTrue(h.store.sameRoomNotices.value.isEmpty())
+        assertFalse(h.service.sameRoom.state.available)
+        h.latestSocket.emitted.clear()
+        h.service.sameRoom.toggle("Mom")
+        runCurrent()
+        assertTrue(h.sameRoomEmits().isEmpty())
     }
 }

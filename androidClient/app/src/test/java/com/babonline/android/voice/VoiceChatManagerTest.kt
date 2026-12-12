@@ -32,6 +32,7 @@ import org.robolectric.util.ReflectionHelpers
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
@@ -529,16 +530,151 @@ class VoiceChatManagerTest {
         runCurrent()
         assertEquals(listOf("sfu: simulated send failure"), reports)
     }
+
+    // ---------- Same room (docs/claude/voice.md "Same room") ----------
+
+    /** A remote track whose enabled state the test reads (the native one does nothing under Robolectric). */
+    private class RecordingTrack : AudioTrack(1L) {
+        var on: Boolean = true
+        override fun setEnabled(enable: Boolean): Boolean {
+            on = enable
+            return true
+        }
+        override fun enabled(): Boolean = on
+        override fun setVolume(volume: Double) {}
+    }
+
+    private class FakeSameRoom(
+        override var available: Boolean = true,
+        val group: MutableSet<String> = mutableSetOf(),
+        val capable: MutableMap<String, Boolean> = mutableMapOf(),
+        val room: MutableSet<String> = mutableSetOf(),
+    ) : SameRoomView {
+        override fun isSameRoom(username: String) = group.any { it.equals(username, true) }
+        override fun capableOf(username: String): Boolean? = capable[username.lowercase()]
+        override fun inRoom(username: String) = room.any { it.equals(username, true) }
+    }
+
+    /** Bo's call delivers its audio track (as libwebrtc's onAddStream does). */
+    private fun Harness.boTrack(): RecordingTrack {
+        val track = RecordingTrack()
+        FakeWebRtcObservers.last().onAddStream(MediaStream(1L).apply { audioTracks.add(track) })
+        advance(10)
+        return track
+    }
+
+    @Test
+    fun sameRoomTurnsAMeshPeerDownWithoutTouchingTheManualMute() = runTest {
+        val h = Harness(this)
+        h.openTable()
+        val bo = h.boTrack()
+        assertTrue(bo.on)
+        val boRow = { h.store.voice.value.peers.single { it.username == "bo" } }
+        assertFalse(boRow().sameRoomButton)
+        assertFalse(h.store.voice.value.sameRoomAvailable)
+
+        // the server answered for this room, Bo in it: the button shows, nothing turned down yet
+        val same = FakeSameRoom(room = mutableSetOf("bo"), capable = mutableMapOf("bo" to false))
+        h.voice.setSameRoom(same)
+        assertTrue(h.store.voice.value.sameRoomAvailable)
+        assertTrue(boRow().sameRoomButton)
+        assertFalse(boRow().isSameRoom)
+        assertTrue(bo.on)
+
+        // grouped: not played, the speaking dot and the call untouched, the manual mute still off
+        same.group.add("BO")
+        h.voice.setSameRoom(same)
+        assertFalse(bo.on)
+        assertTrue(boRow().isSameRoom)
+        assertEquals(false, boRow().sameRoomCapable)
+        assertFalse(boRow().isMuted)
+
+        // a manual mute and unmute meanwhile never plays a Same room peer
+        h.voice.togglePeerMute("bo")
+        h.voice.togglePeerMute("bo")
+        assertFalse(bo.on)
+        assertFalse(boRow().isMuted)
+
+        // out of the group: the manual choice comes back (unmuted: plays)
+        same.group.clear()
+        h.voice.setSameRoom(same)
+        assertTrue(bo.on)
+
+        // muted by hand, grouped, ungrouped: stays muted
+        h.voice.togglePeerMute("bo")
+        same.group.add("bo")
+        h.voice.setSameRoom(same)
+        same.group.clear()
+        h.voice.setSameRoom(same)
+        assertFalse(bo.on)
+        assertTrue(boRow().isMuted)
+    }
+
+    @Test
+    fun sameRoomOutlivesTheVoiceSessionAndANewCallStartsSilent() = runTest {
+        val h = Harness(this)
+        h.openTable()
+        h.voice.setSameRoom(FakeSameRoom(group = mutableSetOf("bo"), room = mutableSetOf("bo")))
+        // voice ends (no voice alone, play again) and comes back: a new call to Bo is never played
+        h.voice.shutdown()
+        h.advance(100)
+        h.openTable()
+        val bo = h.boTrack()
+        assertFalse(bo.on)
+        assertTrue(h.store.voice.value.peers.single { it.username == "bo" }.isSameRoom)
+        // sign-out forgets it
+        h.voice.forgetSessionOnSignOut()
+        h.advance(100)
+        h.openTable()
+        val bo2 = h.boTrack()
+        assertTrue(bo2.on)
+        assertFalse(h.store.voice.value.sameRoomAvailable)
+    }
+
+    @Test
+    fun sameRoomTurnsAnSfuPullDown() = runTest {
+        val h = Harness(this)
+        h.store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+        h.voice.ensureStarted()
+        h.advance(4_100)
+        h.voice.onSfuRoster(
+            JSONObject(
+                """{"tournamentId":"T1","bootId":"b1","rev":1,"status":"admitted","cap":100,"graceMs":38000,
+                "self":{"sessionId":null,"trackName":null,"state":"live"},
+                "members":[{"username":"Ann","sessionId":"pub-ann","trackName":"mic","state":"live"}]}""",
+            ),
+        )
+        h.advance(10)
+        val same = FakeSameRoom(group = mutableSetOf("ann"), room = mutableSetOf("ann"))
+        h.voice.setSameRoom(same)
+        val ann = RecordingTrack()
+        h.voice.sfuTrackPulled("Ann", ann)
+        assertFalse("a pulled track of a Same room member starts silent", ann.on)
+        val row = h.store.voice.value.peers.single { it.username == "Ann" }
+        assertTrue(row.isSameRoom)
+        assertTrue(row.sameRoomButton)
+        same.group.clear()
+        h.voice.setSameRoom(same)
+        assertTrue(ann.on)
+    }
+}
+
+/** The PeerConnection observers the fake factory handed out, newest last (Same room tests feed tracks through them). */
+internal object FakeWebRtcObservers {
+    val list = mutableListOf<PeerConnection.Observer>()
+    fun last(): PeerConnection.Observer = list.last()
 }
 
 @Implements(PeerConnectionFactory::class)
 internal class FakePeerConnectionFactory {
     @Implementation
-    fun createPeerConnection(config: PeerConnection.RTCConfiguration, observer: PeerConnection.Observer): PeerConnection =
-        ReflectionHelpers.callConstructor(
+    fun createPeerConnection(config: PeerConnection.RTCConfiguration, observer: PeerConnection.Observer): PeerConnection {
+        FakeWebRtcObservers.list.add(observer)
+        return ReflectionHelpers.callConstructor(
             PeerConnection::class.java,
             ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType, 1L),
         )
+    }
 
     @Implementation
     fun createAudioSource(constraints: MediaConstraints): AudioSource = AudioSource(1L)

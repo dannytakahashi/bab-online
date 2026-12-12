@@ -213,6 +213,7 @@ private fun BabAppRoot(
     val gameHistory by store.gameHistory.state.collectAsState()
     val toast by store.toast.collectAsState()
     val badgeQueue by store.badgeQueue.collectAsState()
+    val sameRoomNotices by store.sameRoomNotices.collectAsState()
     val restartAlert by store.restartAlert.collectAsState()
 
     var splashDone by remember { mutableStateOf(skipSplash) }
@@ -458,6 +459,9 @@ private fun BabAppRoot(
             badgeBatch = badgeQueue.firstOrNull(),
             onDismissToast = { store.clearToast(it) },
             onDismissBadge = { store.dismissCurrentBadgeToast() },
+            sameRoomNotice = sameRoomNotices.firstOrNull(),
+            onSameRoomAction = { id, index -> store.pressSameRoomNotice(id, index) },
+            onSameRoomExpired = { id -> store.expireSameRoomNotice(id) },
         )
 
         // In-window Game History sheet (lives in the Activity window so BackHandler steps back on Android 16 / API 36)
@@ -567,6 +571,7 @@ private fun BabAppRoot(
             onResumeAudioFocus = { voiceManager.resumeAudioFocus() },
             onTogglePeerMute = { voiceManager.togglePeerMute(it) },
             onSetPeerVolume = { u, v -> voiceManager.setPeerVolume(u, v) },
+            onToggleSameRoom = { socketService.sameRoom.toggle(it) },
         )
     }
 
