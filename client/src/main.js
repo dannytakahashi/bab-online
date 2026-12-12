@@ -219,6 +219,8 @@ import { resetTutorial, forgetTutorial, noteTutorialState, resetTutorialRows, tu
 import { clearChatBubbles, showSpectatorChatBubble } from './ui/components/ChatBubble.js';
 import { getTeamNames, scoreHeaderNames, formatHandCompleteMessages, formatGameEndMessages, showFinalScoreOverlay, removeFinalScoreOverlay, setScoreModalCut, setScoreModalNotes } from './ui/components/ScoreModal.js';
 import { createGameNotes } from './ui/components/GameNotes.js';
+import { syncTakeBackButton, takeBackRefused, resetTakeBackButton } from './ui/components/TakeBackButton.js';
+import { TAKE_BACK_CAPTION } from './state/takeBack.js';
 import { hasScorecard, openScorecardModal, closeScorecardModal, refreshScorecardModal, renderScorecard, scorecardModelFor } from './ui/components/Scorecard.js';
 
 // Bridge for GameScene (phaser/scenes/GameScene.js), its only reader: it
@@ -1123,6 +1125,7 @@ function initializeApp() {
     // Game-owned DOM outside the scene (a rebuild in place keeps the
     // table's open 'Replace with Bot?' offer: the server does not resend it)
     document.getElementById('spectating-indicator')?.remove();
+    resetTakeBackButton();
     dismissResignationDialog();
     clearChatBubbles();
     document.querySelectorAll('.chat-bubble').forEach((el) => el.remove());
@@ -1318,6 +1321,7 @@ function initializeApp() {
         // The game is over: /active and 'Replace with Bot?' mean nothing now
         enter: () => {
           document.getElementById('spectating-indicator')?.remove();
+          syncTakeBackButton(gameState);
           dismissResignationDialog();
         },
       },
@@ -1464,6 +1468,8 @@ function initializeApp() {
     // ... and the Leaderboard page stops waiting for a refused one
     if (failure.handler === 'getLeaderboard') leaderboardRequestFailed();
     if (failure.handler === 'getRecords') recordsRequestFailed();
+    // a refused chat line: "Take back control" waiting on its /active is live again
+    if (failure.handler === 'chatMessage') takeBackRefused();
     routeTableError(failure);
     // A restore finding its place gone (e.g. after a server restart) is
     // expected: logged, not reported as an error
@@ -1488,8 +1494,10 @@ function initializeApp() {
   }
 
   /**
-   * The spectating pill: 'lazy' (my seat is played by a bot), 'spectator',
-   * or null (none).
+   * The spectating pill: 'lazy' (my seat is played by a bot: "A bot is
+   * playing for you.", and where the table has no spot for "Take back
+   * control" under my seat, that button: ui/components/TakeBackButton.js),
+   * 'spectator', or null (none).
    */
   function setSpectatingIndicator(kind) {
     let indicator = document.getElementById('spectating-indicator');
@@ -1503,7 +1511,7 @@ function initializeApp() {
     else if (kind === 'watching' && !isShoulder(gameState)) kind = 'spectator';
     const text = kind === 'watching'
       ? watchingPillText(gameState.getSeatOwnerName(gameState.shoulder.position), { paused: !!gameState.shoulder.paused }) + spectatorVoiceNote('spectator')
-      : (kind === 'lazy' ? 'Spectating — type /active to take back control' : 'Spectating — type /leave to exit') + spectatorVoiceNote(kind);
+      : (kind === 'lazy' ? TAKE_BACK_CAPTION : 'Spectating — type /leave to exit') + spectatorVoiceNote(kind);
     // The HUD's status slot (top centre of the table, from the layout:
     // ui-18), else the top of the page
     const root = hudRoot();
@@ -1518,6 +1526,16 @@ function initializeApp() {
     indicator.classList.toggle('is-watching', kind === 'watching');
     indicator.setAttribute('role', 'status');
     indicator.dataset.kind = kind;
+    if (kind === 'lazy') {
+      const caption = document.createElement('span');
+      caption.className = 'spectating-indicator__text';
+      caption.textContent = text;
+      indicator.replaceChildren(caption);
+      indicator.classList.remove('has-action');
+      syncTakeBackButton(gameState);
+      return;
+    }
+    indicator.classList.remove('has-action');
     if (kind !== 'watching') {
       indicator.textContent = text;
       return;

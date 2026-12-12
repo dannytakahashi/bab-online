@@ -3,9 +3,9 @@
  * (owner 2026-11-21: one more round control in my seat's row, only while I
  * play my own seat). The recorded live table events-bots-s12, seat 1,
  * stopped on my open turn: my row is 4 buttons wide with the button after
- * the sound toggle; /lazy (a bot plays my seat) relays the table out exactly
- * as before the button existed (no slot, no button); /active brings both
- * back. Also when the scene's handler runs late (the director's queue: a
+ * the sound toggle; /lazy (a bot plays my seat) relays the table out as a
+ * lazy seat's (no slot, no button: "Take back control" under my plate
+ * instead, table/takeBackButton.test.js); /active brings both back. Also when the scene's handler runs late (the director's queue: a
  * sprite in flight) and a getLayout() in the gap already rebuilt the
  * cached layout without applying it to the HUD.
  */
@@ -44,7 +44,8 @@ afterAll(() => vi.useRealTimers());
 const seq = () => seqGate().lastSeq + 1;
 const btn = () => document.getElementById('tutorial-toggle-btn');
 const row = () => [...document.querySelectorAll('#table-hud > .hud-voice > button')].map((b) => b.id || b.className);
-const without = (L) => computeTableLayout({ w: L.w, h: L.h, dpr: L.dpr, isSpectator: false, logW: L.logW });
+// a lazy seat's table: no Tutorial slot, the "Take back control" spot under my plate
+const without = (L) => computeTableLayout({ w: L.w, h: L.h, dpr: L.dpr, isSpectator: false, logW: L.logW, takeBack: true });
 
 describe('the Tutorial button\'s slot follows my role', () => {
   it('my own seat: a 4-button row, the button right after the sound toggle', () => {
@@ -55,7 +56,7 @@ describe('the Tutorial button\'s slot follows my role', () => {
     expect(btn().getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('/lazy: today\'s table exactly (no slot), and no button', () => {
+  it('/lazy: a lazy seat\'s table exactly (no slot), and no button', () => {
     page.socket.fire('playerLazyMode', { position: 1, botUsername: '🤖 Zach', botPic: 7, originalUsername: ME, seq: seq() });
     replay.advance(500);
     const L = page.scene.getLayout();
