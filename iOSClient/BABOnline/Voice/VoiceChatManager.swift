@@ -1218,6 +1218,13 @@ final class VoiceChatManager: ObservableObject {
     func meshProbeCalls() -> [(socketId: String, username: String, connection: RTCPeerConnection)] {
         peers.map { (socketId: $0.key, username: $0.value.username, connection: $0.value.connection) }
     }
+    /// The live probe's view of playback: each remote track (mesh call or SFU pull) by player,
+    /// whether it plays (`isEnabled`; nil: no track yet) and whether I muted that row by hand.
+    func meshProbePlayback() -> [String: (enabled: Bool?, handMuted: Bool)] {
+        var out: [String: (enabled: Bool?, handMuted: Bool)] = [:]
+        for (id, info) in peerInfos { out[info.username] = (remoteAudioTrack(id)?.isEnabled, info.isMuted) }
+        return out
+    }
     #endif
     /// For tests: the call with this peer carries the local track on its audio sender.
     func sendsMic(to socketId: String) -> Bool {

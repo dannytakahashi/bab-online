@@ -242,8 +242,12 @@ final class AuthSocketHandler {
 
                 let route = RestoreRoute.of(data, screen: self.appState.screen, lobbyId: self.lobbyState.lobbyId,
                                             tournamentId: TournamentRejoin.rememberedId(self.tournamentState),
-                                            spectatingGameId: SpectateRejoin.rememberedId(self.gameState, screen: self.appState.screen))
+                                            spectatingGameId: SpectateRejoin.rememberedId(self.gameState, screen: self.appState.screen),
+                                            seatGameId: SeatRejoin.rememberedId(self.gameState, screen: self.appState.screen))
                 if case .spectate = route {} else { SpectateRejoin.pendingGameId = nil }
+                // a rejoin by the table's own id (no server pointer): its refusal leaves the table
+                let pointed = !((data["activeGameId"] as? String) ?? "").isEmpty
+                if case .rejoinGame(let gameId) = route, !pointed { SeatRejoin.pendingGameId = gameId } else { SeatRejoin.pendingGameId = nil }
                 if case .tournamentLobby = route {} else { self.tournamentState.rejoiningTournamentId = nil }
                 switch route {
                 case .rejoinGame(let gameId):

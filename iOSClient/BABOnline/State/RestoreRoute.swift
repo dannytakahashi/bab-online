@@ -24,11 +24,15 @@ enum RestoreRoute: Equatable {
     /// `tournamentId`: the tournament lobby the screen shows (`TournamentRejoin.rememberedId`).
     /// `spectatingGameId`: the casual game the table shows to a pure spectator
     /// (`SpectateRejoin.rememberedId`).
+    /// `seatGameId`: the casual table my seat is being dealt into (`SeatRejoin.rememberedId`).
     static func of(_ data: [String: Any], screen: AppState.Screen, lobbyId: String,
-                   tournamentId: String = "", spectatingGameId: String = "") -> RestoreRoute {
+                   tournamentId: String = "", spectatingGameId: String = "", seatGameId: String = "") -> RestoreRoute {
         if let id = data["activeGameId"] as? String, !id.isEmpty { return .rejoinGame(gameId: id) }
         if let id = data["activeTournamentId"] as? String, !id.isEmpty { return .tournament(tournamentId: id) }
         if screen == .game, !spectatingGameId.isEmpty { return .spectate(gameId: spectatingGameId) }
+        // the server writes a seat's game pointer only at seating: a restore during the draw
+        // has none, so go back by the table's own id (web: sessionStorage gameId)
+        if screen == .game, !seatGameId.isEmpty { return .rejoinGame(gameId: seatGameId) }
         // the server records activeTournamentId only at beginTournament, and a disconnect in
         // the lobby phase removes the member at once: join again (web: sessionStorage tournamentId)
         if screen == .tournamentLobby, !tournamentId.isEmpty { return .tournamentLobby(tournamentId: tournamentId) }
@@ -75,6 +79,26 @@ enum SpectateRejoin {
     }
 
     static let refusedMessage = "The game ended while you were offline"
+}
+
+/// Back to my seat after a reconnect before the seating (`RestoreRoute.rejoinGame` from the
+/// table's own id): the server writes a seat's `activeGameId` only once the draw seats the
+/// table, so a socket that drops during the draw gets a restore with no pointer. The table stays
+/// on screen and `rejoinGame` goes out (the server's `reconnectEntrant` takes the entrant over,
+/// with its voice); `rejoinFailed` to it (the game ended meanwhile) leaves the table for the
+/// main room, which a refusal to a server-pointed rejoin at the table does not (a duplicate).
+@MainActor
+enum SeatRejoin {
+    /// The game whose rejoin by the table's own id is unanswered.
+    static var pendingGameId: String?
+
+    /// The casual game my table shows while I hold, or am about to hold, a seat there (never a
+    /// pure spectator's, a tournament table's (its tournament pointer routes it) or an ended one).
+    static func rememberedId(_ store: GameState, screen: AppState.Screen) -> String {
+        guard screen == .game, !store.isSpectator, store.tournamentId == nil,
+              store.phase != .none, store.phase != .ended, let id = store.gameId else { return "" }
+        return id
+    }
 }
 
 /// Leaving a lobby whose re-entry is still unanswered: Leave, or the answer never came (the
