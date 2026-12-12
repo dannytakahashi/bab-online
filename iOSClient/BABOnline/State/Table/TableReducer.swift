@@ -43,6 +43,13 @@ enum LocalAction: Equatable {
     case assistAskLapsed
     /// The card's close button: my /help answer goes (the suggestion's glow and ring too).
     case assistDismissed
+    /// "Take back control" sent /active (State/Table/TakeBack.swift): it waits for my seat.
+    case takeBackSent
+    /// No change within TakeBackRules.wait: the button may be tapped again.
+    case takeBackLapsed
+    /// The server refused a chat line of mine (serverError handler "chatMessage", not the paused
+    /// table's hold: TakeBackRules.endsWait): a waiting "Take back control" may be tapped again.
+    case chatRefused
     /// A rule tip's close button (local: the server is not told).
     case tutorialTipDismissed
     /// The switch turned it off (ActionCoordinator sent /tutorial off).
@@ -279,6 +286,10 @@ enum TableReducer {
             s.table.assistAsking = false
         case .assistDismissed:
             clearAssist(&s)
+        case .takeBackSent:
+            s.table.takeBackSent = true
+        case .takeBackLapsed, .chatRefused:
+            s.table.takeBackSent = false
         case .tutorialTipDismissed:
             clearTip(&s)
         case .tutorialOffSent:

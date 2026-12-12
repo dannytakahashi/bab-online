@@ -99,6 +99,11 @@ final class SocketService: ObservableObject {
         if let handler = dict["handler"] as? String, ["playCard", "playerBid", "requestSnapshot"].contains(handler) {
             store.apply(.local(.transportError(handler: handler)))
         }
+        // a refused chat line ends a "Take back control" wait (TakeBackRules.endsWait)
+        if store.state.table.takeBackSent,
+           TakeBackRules.endsWait(handler: dict["handler"] as? String, message: dict["message"] as? String) {
+            store.apply(.local(.chatRefused))
+        }
     }
     /// The table store (set by BABOnlineApp) for transport errors of game actions.
     weak var gameState: GameState?

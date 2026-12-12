@@ -854,6 +854,13 @@ private struct GameScreen: View {
                 .onChange(of: UIFixture.shoulderMode == nil ? "-" : shoulderProbe(layout), initial: true) { _, text in
                     if UIFixture.isActive { TableDebugProbe.shared.tableShoulder = text }
                 }
+                // what "Take back control" keeps clear of (probe "table.takeBack"), in the pane's points
+                .onChange(of: gameState.isLazy ? takeBackKeeps(layout, full: full) : [:], initial: true) { _, keeps in
+                    if UIFixture.isActive { TableDebugProbe.shared.takeBackKeeps = keeps }
+                }
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { r in
+                    if UIFixture.isActive { TableDebugProbe.shared.takeBackPane = r }
+                }
                 .onChange(of: bidClockKeeps(layout), initial: true) { _, keeps in
                     guard UIFixture.isActive else { return }
                     TableDebugProbe.shared.tableKeeps = keeps
@@ -884,6 +891,25 @@ private struct GameScreen: View {
     private func clusterCheck(_ layout: TableLayout) -> String {
         let p = layout.watcherClusterProblems(bidding: watchBidding)
         return p.isEmpty ? "ok" : "over:" + p.joined(separator: ",")
+    }
+
+    /// What "Take back control" keeps off (fixture probe "table.takeBack"), in the pane's points:
+    /// my hand (as drawn, lifted cards included), my seat's row (pips, HSI, the voice button), the
+    /// bid band, the other seats and their fans, and ("safe") the pane's safe area it stays inside.
+    private func takeBackKeeps(_ layout: TableLayout, full: CGSize) -> [String: CGRect] {
+        var out: [String: CGRect] = [:]
+        let model = TableRenderModel(gameState.state)
+        if !gameState.myCards.isEmpty { out["hand"] = handBox(layout) }
+        out["seatRow"] = layout.window(layout.seatRow.content)
+        out["bidBand"] = layout.window(layout.bidBand)
+        let fans = layout.fans(spectating: model.hand == nil) ?? [:]
+        for o in model.opponents {
+            out["seat\(o.position)"] = layout.window(layout.seatFootprint(o.rel))
+            if let fan = fans[o.rel] { out["fan\(o.position)"] = layout.window(fan) }
+        }
+        out["safe"] = CGRect(x: paneSafeArea.left, y: paneSafeArea.top, width: full.width - paneSafeArea.left - paneSafeArea.right,
+                             height: full.height - paneSafeArea.top - paneSafeArea.bottom)
+        return out
     }
 
     /// The table the bidder's countdown keeps off (fixture probe "table.bidClock"), in the pane's points.
@@ -1333,7 +1359,8 @@ private struct GameScreen: View {
                           #if os(macOS)
                           scene.openTrickReview(toggles: true)
                           #endif
-                      })
+                      },
+                      takeBack: takeBack)
     }
 
     private var logIsOpen: Bool {
@@ -1524,6 +1551,16 @@ private struct GameScreen: View {
             }
             .onDisappear { if UIFixture.isActive && !gameState.showsAssistAsk { TableDebugProbe.shared.assistAsk = nil } }
             #endif
+    }
+
+    /// "Take back control": /active, as typed (ActionCoordinator.takeBack).
+    private func takeBack() {
+        #if DEBUG
+        let connected = SocketService.shared.isConnected || UIFixture.isActive
+        #else
+        let connected = SocketService.shared.isConnected
+        #endif
+        if actions.takeBack(connected: connected) { HapticManager.selection() }
     }
 
     private func askHelp() {
@@ -1908,17 +1945,22 @@ private struct GameScreen: View {
                 .padding(.bottom, Theme.Space.s3)
             }
         } else if gameState.isLazy {
+            // a bot plays my seat: "Take back control" right under my hand, in the bottom pill's
+            // slot (TableLayout keeps my hand, my seat's row and the bid band above it)
             VStack {
                 Spacer()
-                Text("Spectating \u{2014} type /active to take back control")
-                    .font(.caption.bold())
-                    .foregroundColor(Theme.success)
-                    .padding(.horizontal, Theme.Space.s4)
-                    .padding(.vertical, Theme.Space.s2)
-                    .background(Theme.surface.opacity(0.95))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.success, lineWidth: 1))
-                    .cornerRadius(Theme.Radius.md)
+                TakeBackPill(showsButton: gameState.showsTakeBack, waiting: gameState.takeBackSent, action: takeBack)
+                    .padding(.horizontal, Theme.Space.s3 + max(paneSafeArea.left, paneSafeArea.right))
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pillHeight = $0 }
+                    #if DEBUG
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { r in
+                        if UIFixture.isActive { TableDebugProbe.shared.takeBackFrame = r }
+                    }
+                    .onChange(of: "button=\(gameState.showsTakeBack ? 1 : 0) waiting=\(gameState.takeBackSent ? 1 : 0)", initial: true) { _, t in
+                        if UIFixture.isActive { TableDebugProbe.shared.takeBackState = t }
+                    }
+                    .onDisappear { if UIFixture.isActive { TableDebugProbe.shared.takeBackState = "-" } }
+                    #endif
                     .padding(.bottom, Theme.Space.s3)
             }
         }

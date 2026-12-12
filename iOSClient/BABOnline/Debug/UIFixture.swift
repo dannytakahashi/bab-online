@@ -224,6 +224,7 @@ enum UIFixture {
         }
         // Get Your Bid (UIFixture+GetYourBid.swift): its table, lobby and main-room fixtures
         if seedGyb(name, store, appState, mainRoom: mainRoom, lobby: lobby, auth: auth) {
+            if gybTables.contains(name) { seedTakeBack(store, auth: auth) }  // -uiTakeBackLazy on the three-seat table
             print("[UIFixture] seeded Get Your Bid \(name)")
             return
         }
@@ -327,6 +328,7 @@ enum UIFixture {
             }
             seedTableExtras(store, snap, auth: auth)
             seedAssist(store, auth: auth)
+            seedTakeBack(store, auth: auth)  // -uiTakeBack (UIFixture+TakeBack.swift)
             seedTrickReview(store)
             seedTutorial(store, auth: auth)
             seedWatchedHint(store, auth: auth)
@@ -540,6 +542,8 @@ enum UIFixture {
             message = m
             // -uiAssist YES: the server's private answer to /help (UIFixture+Assist)
             if m == AssistRules.command { answerHelpLater() }
+            // -uiTakeBack answer|refuse|held: the server's answer to /active (UIFixture+TakeBack)
+            if m == TakeBackRules.command { answerTakeBackLater() }
             // -uiTutorial YES: the server's answer to /tutorial (UIFixture+Tutorial)
             if m == TutorialRules.command || m.hasPrefix(TutorialRules.command + " ") { answerTutorialLater(m) }
         case SocketEvents.Client.removeBot where name == "game-lobby-bots":
@@ -1279,6 +1283,26 @@ final class TableDebugProbe: ObservableObject {
         let text = "\(assistParts) frame=\(frame) clear=\(clear) keeps=\(kept.isEmpty ? "-" : kept) seats=\(seats)"
         if text != tableAssist { tableAssist = text }
     }
+    /// "Take back control" (TakeBackPill, a bot playing my seat): "button=0|1 waiting=0|1 frame=<x y
+    /// w h> clear=ok|over:<what>": the pill's frame in the full pane's points (the scene's, as
+    /// TableLayout.window) against my hand, my seat's row, the bid band, the other seats and their
+    /// fans, and the pane's safe area ("safe" when it leaves it); "-" with no pill.
+    @Published var tableTakeBack = "-"
+    var takeBackFrame: CGRect? { didSet { updateTakeBack() } }
+    var takeBackPane: CGRect = .zero { didSet { updateTakeBack() } }
+    var takeBackKeeps: [String: CGRect] = [:] { didSet { updateTakeBack() } }
+    var takeBackState = "-" { didSet { updateTakeBack() } }
+    private func updateTakeBack() {
+        var text = "-"
+        if let g = takeBackFrame, takeBackState != "-" {
+            let f = g.offsetBy(dx: -takeBackPane.minX, dy: -takeBackPane.minY)
+            var over = takeBackKeeps.filter { $0.key != "safe" && $0.value.intersection(f.insetBy(dx: 0.5, dy: 0.5)).isNull == false }.keys.sorted()
+            if let safe = takeBackKeeps["safe"], !safe.insetBy(dx: -0.5, dy: -0.5).contains(f) { over.append("safe") }
+            text = takeBackState + String(format: " frame=%.1f %.1f %.1f %.1f", f.minX, f.minY, f.width, f.height)
+                + " clear=" + (over.isEmpty ? "ok" : "over:" + over.joined(separator: ","))
+        }
+        if text != tableTakeBack { tableTakeBack = text }
+    }
     /// The lightbulb on my play turn (AssistLayout.askFrame): "frame=<x y w h> clear=ok|over:<what>
     /// keeps=<pips,hsi,voice,spectators>|-" (its tap square in the pane's points, what it covers,
     /// what of my seat's row it keeps clear of); "-": no lightbulb on the table.
@@ -1485,6 +1509,7 @@ struct FixtureProbes: View {
             dot("table.bidClock", probe.bidClock)
             dot("table.assist", probe.tableAssist)
             dot("table.assistAsk", probe.tableAssistAsk)
+            dot("table.takeBack", probe.tableTakeBack)
             dot("table.tutorial", probe.tableTutorial)
             dot("table.shoulder", probe.tableShoulder)
             dot("table.shoulderBadge", probe.shoulderBadge)

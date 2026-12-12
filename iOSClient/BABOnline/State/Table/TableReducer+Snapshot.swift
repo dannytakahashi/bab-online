@@ -37,6 +37,8 @@ extension TableReducer {
             next.table.parkedAssist = s.table.parkedAssist
             next.table.assistUses = next.table.assistUses ?? s.table.assistUses
             next.table.assistAsking = s.table.assistAsking
+            // "Take back control": still waiting only while a bot still plays my seat
+            next.table.takeBackSent = s.table.takeBackSent && next.table.viewer.role == .lazyWatcher
             // the tutorial: its tips stay up; on / off is the snapshot's word when it says
             // (viewer.assist), else what this game had (an older server, a spectator's view)
             next.table.tip = s.table.tip

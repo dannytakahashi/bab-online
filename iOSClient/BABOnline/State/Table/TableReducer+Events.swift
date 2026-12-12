@@ -221,6 +221,8 @@ extension TableReducer {
                 s.table.viewer.role = .seat
                 s.table.viewer.ownerView = "seat"
             }
+            // my seat is mine again (or another's /active): a "Take back control" wait is over
+            if pos == s.table.viewer.position { s.table.takeBackSent = false }
 
         // MARK: log / chat / spectators
         case .gameLogEntry(let p):

@@ -36,6 +36,9 @@ struct TableSlice: Equatable {
     /// The lightbulb sent /help and waits for the answer (hidden meanwhile; `assistAskLapsed`
     /// after AssistRules.askWait shows it again).
     var assistAsking = false
+    /// "Take back control" sent /active and waits for my seat (State/Table/TakeBack.swift): the
+    /// button is disabled until playerActiveMode, a chat refusal or TakeBackRules.wait.
+    var takeBackSent = false
     /// The tutorial (State/Table/Tutorial.swift): on / auto as the server last said (assistState,
     /// the snapshot's viewer.assist); off for a new game.
     var tutorial = TutorialStatus()
