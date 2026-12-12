@@ -172,6 +172,8 @@ final class TournamentSocketHandler {
             return
         }
         voice().applySfuRoster(roster)
+        // Same room: the room's people may have changed
+        VoiceSocketHandler.sameRoomSync()
         switch roster.status {
         case .waiting:
             guard appState.screen == .tournamentLobby else { return }

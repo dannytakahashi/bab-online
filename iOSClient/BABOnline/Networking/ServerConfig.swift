@@ -99,9 +99,14 @@ enum ClientHello {
     /// $defs.clientCapRotatePartners): this build shows the game lobby's "Rotate partners" switch,
     /// so the option stays on when the host role lands here (the server turns it off under a host
     /// without the switch: server/socket/lobbyRotation.js settleHost).
+    /// `sameRoom` (the build after 1.2.13 (82); `SameRoomState.cap`, $defs.clientCapSameRoom):
+    /// this build turns down the people marked as sitting in my room and shows Same room's
+    /// button, note and hint (`SameRoomSync`), so the server answers its getVoiceSameRoom /
+    /// setVoiceSameRoom and sends it voiceSameRoom / voiceSameRoomHint; without it the person
+    /// is `capable: false` to the others (they show the old-app line).
     static let caps = ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", ShoulderRules.cap,
                        TournamentVoice.cap, TournamentPairingRules.cap, TournamentVoice.statusCap, Badges.cap, CutForABuck.cap,
-                       GybRules.cap, SfuPolicy.cap, RotatePartnersCopy.cap]
+                       GybRules.cap, SfuPolicy.cap, RotatePartnersCopy.cap, SameRoomState.cap]
 
     /// The client's name (Mac PR3: the macOS app says "macos", with every cap of the iOS
     /// app; the server reads caps and logs the name, and its upgrade gate reads the iOS build

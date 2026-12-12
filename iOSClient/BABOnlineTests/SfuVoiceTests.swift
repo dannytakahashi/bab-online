@@ -303,6 +303,35 @@ final class SfuVoiceTests: XCTestCase {
         XCTAssertEqual(manager.savedMute(for: "cy"), true)
     }
 
+    /// Same room (docs/claude/voice.md "Same room"): a pulled track of someone sitting in my room
+    /// is off, whatever my per-person mute says; leaving the group gives back the manual choice
+    /// (cy stays muted by hand), and a member who never unmuted is listed for the panel.
+    func testSameRoomTurnsPulledTracksOffAndGivesBackTheManualChoice() async throws {
+        manager.setSameRoom(["bo"])
+        try await startIn(publishers(["ann", "bo", "cy"]) + [Self.member("dee", session: nil)])
+        await pulledAll(["ann", "bo", "cy"])
+        XCTAssertEqual(manager.remoteTrackEnabled("sfu:bo"), false, "pulled while grouped: off from the start")
+        XCTAssertEqual(manager.remoteTrackEnabled("sfu:ann"), true)
+        XCTAssertEqual(manager.peerInfos["sfu:bo"]?.isMuted, false, "never written into the manual mute")
+        manager.togglePeerMute("sfu:cy")
+        manager.setSameRoom(["bo", "cy"])
+        XCTAssertEqual(manager.remoteTrackEnabled("sfu:cy"), false)
+        manager.unmutePeer("sfu:bo")
+        XCTAssertEqual(manager.remoteTrackEnabled("sfu:bo"), false, "an unmute by hand never plays a same-room member")
+        manager.setSameRoom([])
+        XCTAssertEqual(manager.remoteTrackEnabled("sfu:bo"), true, "back to the manual choice: unmuted")
+        XCTAssertEqual(manager.remoteTrackEnabled("sfu:cy"), false, "still muted by hand")
+        XCTAssertEqual(manager.savedMute(for: "cy"), true)
+        XCTAssertEqual(manager.savedMute(for: "bo"), false, "only my unmute by hand is saved: Same room writes none")
+        XCTAssertEqual(manager.sfuMembersWithoutTrack, ["dee"], "a member with no track gets a Same room row")
+        // kept through a suspend (no voice alone) and cleared at sign-out
+        manager.setSameRoom(["ann"])
+        manager.suspend()
+        XCTAssertEqual(manager.sameRoom, ["ann"])
+        manager.forgetVolumes()
+        XCTAssertEqual(manager.sameRoom, [])
+    }
+
     func testMoreThan64TracksGoInTwoPulls() async throws {
         let names = (0..<70).map { String(format: "p%02d", $0) }
         try await startIn(publishers(names))

@@ -8,9 +8,13 @@ import SwiftUI
 /// watchers' rows. The rules, words, accessibility labels and identifiers are the iOS sheet's
 /// (VoicePanelSheet): "voice.panel.listenOnly", "voice.panel.note", "voice.volume.<name>",
 /// "Mute <name>" / "Unmute <name>", "Mute microphone" / "Unmute microphone". No Done button: a
-/// popover closes on Esc or a click outside.
+/// popover closes on Esc or a click outside. Once the server answered for this room, each row
+/// also has Same room's house (`SameRoomSync`; "Same room as <name>", its tooltip the same), the
+/// caption "Same room" while on, and the old-app line under a grouped person whose app cannot
+/// turn me down; an SFU member with no track gets a row with only its name and the house.
 struct VoicePanelPopoverContent: View {
     @ObservedObject var voiceManager = VoiceChatManager.shared
+    @ObservedObject var sameRoom = SameRoomSync.shared
     var watching: Set<String> = []
     var forceListenOnly = false
     /// Esc (`onExitCommand`) where the system has not closed the popover itself.
@@ -26,6 +30,8 @@ struct VoicePanelPopoverContent: View {
 
     private var listenOnly: Bool { forceListenOnly || voiceManager.isListenOnly }
     private var peerIds: [String] { voiceManager.peerInfos.keys.sorted() }
+    /// The SFU room's members with no track, listed for Same room only.
+    private var tracklessIds: [String] { sameRoom.available ? voiceManager.sfuMembersWithoutTrack.sorted() : [] }
     private func isWatcher(_ id: String) -> Bool { voiceManager.peerInfos[id].map { watching.contains($0.username) } ?? false }
 
     var body: some View {
@@ -47,9 +53,9 @@ struct VoicePanelPopoverContent: View {
                     .padding(.top, 2)
                     .padding(.bottom, 4)
             }
-            if !peerIds.isEmpty {
+            if !peerIds.isEmpty || !tracklessIds.isEmpty {
                 Divider().padding(.vertical, 6)
-                if peerIds.count + (watchers.isEmpty ? 0 : 1) > Self.rowsBeforeScrolling {
+                if peerIds.count + tracklessIds.count + (watchers.isEmpty ? 0 : 1) > Self.rowsBeforeScrolling {
                     ScrollView { peerList(players, watchers) }
                         .frame(height: Self.scrollHeight)
                 } else {
@@ -68,6 +74,7 @@ struct VoicePanelPopoverContent: View {
     private func peerList(_ players: [String], _ watchers: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(players, id: \.self) { peerRow($0) }
+            ForEach(tracklessIds, id: \.self) { tracklessRow($0) }
             if !watchers.isEmpty {
                 Text("Watching")
                     .font(.caption.weight(.semibold))
@@ -114,15 +121,16 @@ struct VoicePanelPopoverContent: View {
     @ViewBuilder
     private func peerRow(_ socketId: String, watcher: Bool = false) -> some View {
         if let info = voiceManager.peerInfos[socketId] {
+            VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 speakingDot(voiceManager.speakingPeers.contains(socketId))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(info.username)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if watcher || info.isUnavailable {
-                        // "(watching)" and "voice unavailable" as the sheet says them
-                        Text(info.isUnavailable ? "voice unavailable" : "(watching)")
+                    if let caption = caption(info, watcher: watcher) {
+                        // "(watching)", "voice unavailable" and "Same room" as the sheet says them
+                        Text(caption)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -147,8 +155,76 @@ struct VoicePanelPopoverContent: View {
                            label: info.isMuted ? "Unmute \(info.username)" : "Mute \(info.username)") {
                     voiceManager.togglePeerMute(socketId)
                 }
+                sameRoomButton(info.username)
             }
             .frame(minHeight: 24)
+            oldClientLine(info.username)
+            }
+        }
+    }
+
+    /// The row's second line: "(watching)" or "voice unavailable", and "Same room" while on.
+    private func caption(_ info: VoiceChatManager.PeerInfo, watcher: Bool) -> String? {
+        var parts: [String] = []
+        if info.isUnavailable { parts.append("voice unavailable") } else if watcher { parts.append("(watching)") }
+        if showsSameRoom(info.username), sameRoom.isSameRoom(info.username) { parts.append(SameRoomCopy.tag) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// An SFU member with no pulled track: the name and Same room's house only.
+    private func tracklessRow(_ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                speakingDot(false)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if sameRoom.isSameRoom(name) {
+                        Text(SameRoomCopy.tag)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                sameRoomButton(name)
+            }
+            .frame(minHeight: 24)
+            oldClientLine(name)
+        }
+    }
+
+    // MARK: - Same room
+
+    private func showsSameRoom(_ name: String) -> Bool {
+        sameRoom.available && SameRoomState.isRowName(name)
+    }
+
+    /// Same room's house, the speaker's borderless look; filled while on.
+    @ViewBuilder
+    private func sameRoomButton(_ name: String) -> some View {
+        if showsSameRoom(name) {
+            let on = sameRoom.isSameRoom(name)
+            iconButton(on ? "house.fill" : "house", tint: on ? .accentColor : nil, label: SameRoomCopy.label(name)) {
+                sameRoom.toggle(name)
+            }
+            .accessibilityValue(on ? "On" : "Off")
+            .accessibilityAddTraits(on ? .isSelected : [])
+            .accessibilityIdentifier("voiceSameRoom.\(name)")
+        }
+    }
+
+    /// A grouped person whose app cannot turn me down: ask them by hand (the row's full width).
+    @ViewBuilder
+    private func oldClientLine(_ name: String) -> some View {
+        if showsSameRoom(name), sameRoom.isSameRoom(name), sameRoom.capableOf(name) == false {
+            Text(SameRoomCopy.oldClient(name))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 16)  // under the name, past the speaking dot
+                .accessibilityIdentifier("voiceSameRoom.oldClient.\(name)")
         }
     }
 

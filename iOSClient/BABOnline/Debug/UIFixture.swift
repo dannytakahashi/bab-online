@@ -89,6 +89,13 @@ enum UIFixture {
 
     /// `-uiVoicePanel YES`: the game lobby opens the voice panel (fixture mode never starts voice).
     static let showsVoicePanel: Bool = isActive && UserDefaults.standard.bool(forKey: "uiVoicePanel")
+    /// `-uiSameRoom YES` with `-uiVoicePanel YES`: Same room answered for the room, kim grouped
+    /// (her app has the cap) and ned grouped with an app that lacks it (the old-app line), hal
+    /// not; `-uiSameRoomNotice note|hint` raises the note (from kim) or the hint (about hal).
+    static let showsSameRoom: Bool = isActive && UserDefaults.standard.bool(forKey: "uiSameRoom")
+    /// `-uiSameRoomTrackless YES` with `-uiSameRoom YES`: an SFU room member, dee, with no pulled
+    /// track (never unmuted), grouped with an app that lacks the cap: the trackless row's old-app line.
+    static let showsSameRoomTrackless: Bool = showsSameRoom && UserDefaults.standard.bool(forKey: "uiSameRoomTrackless")
 
     /// `-uiSpectatorVoice muted|denied|full` on a spectator table (`draw-spectator`,
     /// `spectator-mid-hand`, `game-end-spectator`): the pill's voice button as a spectator joins
@@ -214,6 +221,32 @@ enum UIFixture {
                 "sid-kim": VoiceChatManager.PeerInfo(username: "kim"),
                 "sid-hal": VoiceChatManager.PeerInfo(username: "hal", isMuted: true, volume: 1.5),
             ]
+            if showsSameRoom {
+                VoiceChatManager.shared.peerInfos["sid-ned"] = VoiceChatManager.PeerInfo(username: "ned")
+                if showsSameRoomTrackless {
+                    VoiceChatManager.shared.seedSfuMembersFixture(["dee"])
+                    SameRoomSync.shared.seedFixture(group: ["kim", "ned", "dee"],
+                                                    capable: ["kim": true, "hal": true, "ned": false, "dee": false])
+                } else {
+                    SameRoomSync.shared.seedFixture(group: ["kim", "ned"], capable: ["kim": true, "hal": true, "ned": false])
+                }
+            }
+        }
+        switch UserDefaults.standard.string(forKey: "uiSameRoomNotice") {
+        case "note":
+            auth.isAuthenticated = true
+            SameRoomNotices.noteSeconds = 60
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                MainActor.assumeIsolated { SameRoomNotices.shared.enqueue(.note(by: "kim"), text: SameRoomCopy.change(.init(by: "kim", on: true)) ?? "") }
+            }
+        case "hint":
+            auth.isAuthenticated = true
+            SameRoomNotices.hintSeconds = 60
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                MainActor.assumeIsolated { SameRoomNotices.shared.enqueue(.hint(username: "hal"), text: SameRoomCopy.hint("hal")) }
+            }
+        default:
+            break
         }
         if showsSpectatorVoiceButton {
             // a player and a watcher in the panel (the watcher's name is on the badge's list)
