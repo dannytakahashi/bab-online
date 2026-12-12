@@ -343,6 +343,20 @@ describe('an offer from a player I still have a call with on an old socket id', 
     vm.shutdown();
   });
 
+  it('same room follows the player, not the socket id: the moved call stays turned down', async () => {
+    const { vm, sm, pc } = await withCallToBob();
+    vm.setSameRoom(new Set(['bob']));
+    expect(vm.isPeerSameRoom('b1')).toBe(true);
+    sm.id = 'a2';
+    const p = vm.connectToPeer('b2', 'bob');
+    await vi.advanceTimersByTimeAsync(FLOW_SAMPLE_MS);
+    await p;
+    expect(livePcs()).toEqual([pc]);
+    expect(vm.isPeerSameRoom('b2')).toBe(true);
+    expect(vm.isPeerMuted('b2')).toBe(false);
+    vm.shutdown();
+  });
+
   it('an offer naming nobody (no username) replaces nothing', async () => {
     const { vm, pc } = await withCallToBob();
     await vm.handleOffer('x9', OFFER, undefined);

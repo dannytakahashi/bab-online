@@ -22,8 +22,16 @@ import { getVoiceChatManager } from '../voice/VoiceChatManager.js';
  *   {admitted, cap} (private, unsequenced; only to a socket that sent the cap
  *   tournamentVoiceStatus): waiting in line for a full tournament voice room,
  *   or let in (main.js, Tournament voice: "Voice is full (N people)")
+ * @param {Function} [callbacks.onVoiceSameRoom] - voiceSameRoom {bootId, group,
+ *   peers?, change?, ack?, refused?} (private, unsequenced; cap sameRoom):
+ *   who sits in my physical room (main.js, Same room; voice/sameRoom.js)
+ * @param {Function} [callbacks.onVoiceSameRoomHint] - voiceSameRoomHint
+ *   {username}: that person seems to be on my network (the prompt)
+ * @param {Function} [callbacks.onSameRoomSync] - (reason, data) after a
+ *   voicePeerList, voicePeerJoined, sfuRoster or sfuMember: the page asks
+ *   getVoiceSameRoom again (debounced there)
  */
-export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoicePeers, onTournamentVoiceStatus } = {}) {
+export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoicePeers, onTournamentVoiceStatus, onVoiceSameRoom, onVoiceSameRoomHint, onSameRoomSync } = {}) {
   const voiceManager = getVoiceChatManager();
   // The SFU room's roster comes before voice starts (no voice alone): the
   // transport sends and listens on this socket from the start
@@ -37,9 +45,11 @@ export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoiceP
     // end (a deploy that turned the flag on keeps the calls of a live
     // lobby). Never a table's: off the lobby screen onRoster says false
     if (voiceManager.sfu?.onRoster(data)) voiceManager.closeMeshCalls?.();
+    onSameRoomSync?.('sfuRoster', data);
   });
   socketManager.on(SERVER_EVENTS.SFU_MEMBER, (data) => {
     voiceManager.sfu?.onMember(data);
+    onSameRoomSync?.('sfuMember', data);
   });
   socketManager.on(SERVER_EVENTS.SFU_REPLY, (data) => {
     voiceManager.sfu?.onReply(data);
@@ -51,6 +61,17 @@ export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoiceP
   socketManager.on(SERVER_EVENTS.VOICE_SETTINGS, (data) => {
     if (!data || typeof data !== 'object') return;
     onVoiceSettings?.(data);
+  });
+
+  // Same room (private, unsequenced; this page's cap sameRoom): the group
+  // and the people of my voice room, and the same-network prompt
+  socketManager.on(SERVER_EVENTS.VOICE_SAME_ROOM, (data) => {
+    if (!data || typeof data !== 'object') return;
+    onVoiceSameRoom?.(data);
+  });
+  socketManager.on(SERVER_EVENTS.VOICE_SAME_ROOM_HINT, (data) => {
+    if (!data || typeof data.username !== 'string') return;
+    onVoiceSameRoomHint?.(data);
   });
 
   // The tournament voice room's over-cap notice: the page shows it on the
@@ -70,6 +91,7 @@ export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoiceP
       voiceManager.connectToPeer(peer.socketId, peer.username);
     });
     onVoicePeers?.('list', data);
+    onSameRoomSync?.('voicePeerList', data);
   });
 
   socketManager.on(SERVER_EVENTS.VOICE_PEER_JOINED, (data) => {
@@ -81,6 +103,7 @@ export function registerVoiceHandlers(socketManager, { onVoiceSettings, onVoiceP
     // this one (still flowing) or closes (docs/claude/voice.md)
     voiceManager.peerJoined?.(data.socketId, data.username);
     onVoicePeers?.('joined', data);
+    onSameRoomSync?.('voicePeerJoined', data);
   });
 
   socketManager.on(SERVER_EVENTS.VOICE_PEER_LEFT, (data) => {

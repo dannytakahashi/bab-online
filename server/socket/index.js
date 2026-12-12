@@ -276,6 +276,14 @@ function setupSocketHandlers(io) {
         socket.on('getVoiceIceServers', (data) =>
             asyncHandler('getVoiceIceServers', voiceHandlers.getVoiceIceServers)(socket, io, data)
         );
+        // Same room (server/voice/sameRoom.js): the switch, the cap, the limit
+        // and Joi are checked inside voiceHandlers (a refused one is dropped)
+        socket.on('getVoiceSameRoom', (data) =>
+            safeHandler(voiceHandlers.getVoiceSameRoom)(socket, io, data)
+        );
+        socket.on('setVoiceSameRoom', (data) =>
+            safeHandler(voiceHandlers.setVoiceSameRoom)(socket, io, data)
+        );
         // Cloudflare SFU voice, a tournament's SFU room (VOICE_SFU=tournament):
         // the relayed API. Limit, Joi, membership and session checks run
         // inside sfuHandlers, and every refusal is an sfuReply (no serverError)

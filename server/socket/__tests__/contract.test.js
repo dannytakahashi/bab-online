@@ -197,7 +197,7 @@ describe('(a) client -> server events', () => {
         // reports), and only with no wrapper schema
         const inHandler = contract.c2sNames().filter((n) => contract.schema.c2s[n].joiInHandler);
         const SFU = ['sfuClose', 'sfuIceRestart', 'sfuLeave', 'sfuPull', 'sfuPush', 'sfuRenegotiate', 'sfuResume', 'sfuSession'];
-        expect(inHandler.sort()).toEqual(['clientError', ...SFU, 'voiceAnswer', 'voiceIceCandidate', 'voiceOffer'].sort());
+        expect(inHandler.sort()).toEqual(['clientError', ...SFU, 'getVoiceSameRoom', 'setVoiceSameRoom', 'voiceAnswer', 'voiceIceCandidate', 'voiceOffer'].sort());
         const sfuHandlers = require('../sfuHandlers');
         for (const n of inHandler) {
             expect({ n, joi: contract.schema.c2s[n].joi }).toEqual({ n, joi: null });
@@ -1120,6 +1120,20 @@ describe('(e) non-game handlers', () => {
         // ICE servers (no TURN env here: the STUN answer; TURN shape in voiceIceServers.test.js)
         await voiceHandlers.getVoiceIceServers(e, w.io, { requestId: 'ice-1' });
         await voiceHandlers.getVoiceIceServers(e, w.io, undefined);
+        // Same room (cap sameRoom): the reply with peers, the same-network
+        // hint (TEST-NET address), a mark with its change note, an Undo
+        require('../../voice/sameRoom')._resetForTests();
+        for (const x of [d, e]) {
+            require('../clientInfo').handle(x, w.io, { client: 'web', version: '1', caps: ['avatarUrl', 'sameRoom'] });
+            x.data.clientIp = '203.0.113.7';
+        }
+        voiceHandlers.getVoiceSameRoom(d, w.io, undefined);
+        voiceHandlers.setVoiceSameRoom(d, w.io, { username: 'e_eve', on: true });
+        voiceHandlers.setVoiceSameRoom(e, w.io, { username: 'e_dora', on: false, link: true });
+        voiceHandlers.setVoiceSameRoom(e, w.io, { username: 'e_eve', on: true }); // self: refused
+        expect(events(w.log, 'voiceSameRoomHint').map((l) => l.data)).toEqual([{ username: 'e_eve' }, { username: 'e_dora' }]);
+        expect(events(w.log, 'voiceSameRoom').some((l) => l.data.change?.by === 'e_dora')).toBe(true);
+        require('../../voice/sameRoom')._resetForTests();
         lobbyHandlers.leaveLobby(e, w.io);
         lobbyHandlers.leaveLobby(d, w.io);
         lobbyHandlers.leaveLobby(d, w.io); // not in a lobby: error

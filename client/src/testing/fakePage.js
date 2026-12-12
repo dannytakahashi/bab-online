@@ -168,10 +168,23 @@ export function createFakeVoice() {
     getPeers: vi.fn(() => []),
     isSpeaking: vi.fn(() => false),
     isPeerMuted: vi.fn(() => false),
+    getPeerVolume: vi.fn(() => 1),
+    setPeerVolume: vi.fn(),
+    mutePeer: vi.fn(),
+    unmutePeer: vi.fn(),
     peerUsername: vi.fn(function peerUsername(id) {
       return this.peers.get(id)?.username || (typeof id === 'string' && id.startsWith('sfu:') ? id.slice(4) : null);
     }),
     setSignalSocket: vi.fn(),
+    // Same room (VoiceChatManager.setSameRoom): who is turned down, by username
+    sameRoom: null,
+    setSameRoom: vi.fn(function setSameRoom(who) {
+      this.sameRoom = who instanceof Set ? (u) => who.has(u) : (typeof who === 'function' ? who : null);
+    }),
+    isPeerSameRoom: vi.fn(function isPeerSameRoom(id) {
+      const u = this.peerUsername(id);
+      return !!u && !!this.sameRoom?.(u);
+    }),
     sfu: createFakeSfu(),
   };
 }

@@ -249,8 +249,12 @@ export function foldAvatarPayload(event, data) {
  * And gameNotes (2026-12-06, ui/components/GameNotes.js): this page shows
  * a finished game's notes, so the server sends it gameNotes after a game
  * kept in Game History (the results screen's Notes field).
+ * And sameRoom (voice/sameRoom.js, the voice overlay's "Same room" button):
+ * this page turns down the people marked as in the same physical room, so
+ * the server answers getVoiceSameRoom / setVoiceSameRoom and may send the
+ * same-network hint (docs/claude/voice.md "Same room").
  */
-const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes'];
+const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes', 'sameRoom'];
 
 export function clientHello(version, build, capable = true) {
   return {

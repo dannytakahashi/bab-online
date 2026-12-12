@@ -893,12 +893,14 @@ body > .voice-btn {
     .chat-bubble.is-spectator.tail-left::after { border-right-color: color-mix(in srgb, var(--success) 16%, var(--text-primary)); }
 }
 
-.voice-overlay .kit-modal { min-width: 280px; max-width: 400px; }
+.voice-overlay .kit-modal { min-width: 280px; max-width: 460px; }
 .voice-overlay__hint { margin: var(--space-4) 0 0; color: var(--text-dim); text-align: center; font-size: var(--type-xs); }
 
 .voice-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    row-gap: var(--space-1);
     margin-bottom: var(--space-1);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
@@ -923,6 +925,47 @@ body > .voice-btn {
 /* voice: "(watching)" / "listening only" (my row, a refused microphone) after a name */
 .voice-row__tags { margin-left: var(--space-2); color: var(--text-dim); font-size: var(--type-xs); }
 .voice-row__tags:empty { display: none; }
+/* Same room (voice/sameRoom.js): the toggle before Mute, and the line for a
+   person whose app cannot turn me down (a whole row of its own) */
+.voice-row .voice-row__same-room { margin-right: var(--space-2); }
+.voice-row__same-room[aria-pressed="true"] { border-color: var(--success); }
+.voice-row__old-client { flex-basis: 100%; margin: var(--space-1) 0 0 20px; color: var(--text-secondary); font-size: var(--type-xs); }
+
+/* Same room's two-button notices (ui/components/SameRoomNotice.js): a pill
+   in the kit toast column (.kit-toast-region: top centre, under the
+   connection banner), after any toast, never over a toast or the hand */
+.same-room-notice-region {
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
+    pointer-events: none;
+}
+.same-room-notice-region:not(:empty) { margin-top: var(--space-2); }
+.same-room-notice {
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2) var(--space-3);
+    max-width: 520px;
+    padding: 10px var(--space-4);
+    border: 1px solid var(--line-subtle);
+    border-radius: 22px;
+    background: var(--surface-1);
+    color: var(--text-primary);
+    box-shadow: var(--elev-2);
+    font-family: var(--font-ui);
+    font-size: var(--type-sm);
+    font-weight: var(--weight-bold);
+    line-height: 1.35;
+    pointer-events: auto;
+}
+.same-room-notice__text { min-width: 0; overflow-wrap: anywhere; }
+.same-room-notice__actions { display: inline-flex; gap: var(--space-2); }
+.same-room-notice .kit-btn { min-height: var(--hit-target); }
 
 /* listen-only (a refused microphone): the headphones (aria-disabled, still clickable); green rim: a tap asks again */
 .voice-btn.kit-icon-btn.is-listen-only { color: var(--text-secondary); }

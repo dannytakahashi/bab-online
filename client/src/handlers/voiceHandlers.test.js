@@ -51,3 +51,33 @@ describe('registerVoiceHandlers: voicePeerJoined', () => {
     delete voice.peerJoined;
   });
 });
+
+// Same room (docs/claude/voice.md "Same room"): the state and the hint go to
+// the page; every change of a voice room's people asks again
+describe('registerVoiceHandlers: Same room', () => {
+  it('passes voiceSameRoom and voiceSameRoomHint on; drops malformed ones', () => {
+    const handlers = {};
+    const onVoiceSameRoom = vi.fn();
+    const onVoiceSameRoomHint = vi.fn();
+    registerVoiceHandlers({ on: (event, fn) => { handlers[event] = fn; } }, { onVoiceSameRoom, onVoiceSameRoomHint });
+    handlers.voiceSameRoom({ bootId: 'b', group: ['dad'] });
+    handlers.voiceSameRoom(null);
+    handlers.voiceSameRoomHint({ username: 'dad' });
+    for (const bad of [null, {}, { username: 3 }]) handlers.voiceSameRoomHint(bad);
+    expect(onVoiceSameRoom.mock.calls).toEqual([[{ bootId: 'b', group: ['dad'] }]]);
+    expect(onVoiceSameRoomHint.mock.calls).toEqual([[{ username: 'dad' }]]);
+  });
+
+  it('voicePeerList, voicePeerJoined, sfuRoster and sfuMember each ask the page to sync', () => {
+    const handlers = {};
+    Object.assign(voice, { connectToPeer: vi.fn(), peerJoined: vi.fn(), sfu: { onRoster: vi.fn(() => false), onMember: vi.fn(), onMeshEvent: vi.fn() } });
+    const onSameRoomSync = vi.fn();
+    registerVoiceHandlers({ on: (event, fn) => { handlers[event] = fn; } }, { onSameRoomSync });
+    handlers.voicePeerList({ peers: [] });
+    handlers.voicePeerJoined({ socketId: 'b2', username: 'bob' });
+    handlers.sfuRoster({ members: [] });
+    handlers.sfuMember({ tournamentId: 't1', bootId: 'b', rev: 2, event: 'published', member: { username: 'cat' } });
+    expect(onSameRoomSync.mock.calls.map((c) => c[0])).toEqual(['voicePeerList', 'voicePeerJoined', 'sfuRoster', 'sfuMember']);
+    for (const k of ['connectToPeer', 'peerJoined', 'sfu']) delete voice[k];
+  });
+});

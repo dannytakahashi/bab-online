@@ -94,6 +94,8 @@ export const CLIENT_EVENTS = {
   SFU_ICE_RESTART: 'sfuIceRestart',
   SFU_RESUME: 'sfuResume',
   SFU_LEAVE: 'sfuLeave',
+  GET_VOICE_SAME_ROOM: 'getVoiceSameRoom',
+  SET_VOICE_SAME_ROOM: 'setVoiceSameRoom',
 
   // Account management
   DELETE_ACCOUNT: 'deleteAccount',
@@ -256,6 +258,8 @@ export const SERVER_EVENTS = {
   SFU_REPLY: 'sfuReply',
   SFU_ROSTER: 'sfuRoster',
   SFU_MEMBER: 'sfuMember',
+  VOICE_SAME_ROOM: 'voiceSameRoom',
+  VOICE_SAME_ROOM_HINT: 'voiceSameRoomHint',
 
   // Admin
   ADMIN_RESPONSE: 'adminResponse',

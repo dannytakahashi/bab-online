@@ -88,6 +88,8 @@ enum SocketEvents {
         static let voiceAnswer = "voiceAnswer"
         static let voiceIceCandidate = "voiceIceCandidate"
         static let getVoiceIceServers = "getVoiceIceServers"
+        static let getVoiceSameRoom = "getVoiceSameRoom"
+        static let setVoiceSameRoom = "setVoiceSameRoom"
 
         // Voice SFU (tournament room)
         static let sfuSession = "sfuSession"
@@ -234,6 +236,8 @@ enum SocketEvents {
         static let voiceIceServers = "voiceIceServers"
         static let voiceSettings = "voiceSettings"
         static let tournamentVoiceStatus = "tournamentVoiceStatus"
+        static let voiceSameRoom = "voiceSameRoom"
+        static let voiceSameRoomHint = "voiceSameRoomHint"
 
         // Voice SFU (tournament room)
         static let sfuReply = "sfuReply"

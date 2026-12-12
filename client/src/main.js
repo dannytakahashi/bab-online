@@ -89,6 +89,8 @@ import { registerAllHandlers } from './handlers/index.js';
 
 // Voice Chat
 import { getVoiceChatManager } from './voice/VoiceChatManager.js';
+import { createSameRoomState, changeText, sameRoomStrings, SAME_ROOM_ACK_MS, SAME_ROOM_ANSWER_MS, SAME_ROOM_RESTORE_MS } from './voice/sameRoom.js';
+import { showSameRoomNotice, dropSameRoomNotices, prepareSameRoomNotices, HINT_MS } from './ui/components/SameRoomNotice.js';
 import { createMuteButton, removeMuteButton, showVoiceOverlay, removeVoiceOverlay, setMuteButtonState, setVoiceTalkView, resetVoiceTalkView, setMicSpeaking, setMicNotice } from './ui/components/VoiceChatUI.js';
 import { setTableChrome, clearHud, hudRoot } from './ui/tableHud.js';
 import { renderSpectatorBadge as drawSpectatorBadge, removeSpectatorBadge, setSpeaking as setWatcherSpeaking, setUnnamedSpeaking as setUnnamedWatcherSpeaking, clearSpeaking as clearWatcherSpeaking } from './ui/components/SpectatorBadge.js';
@@ -934,12 +936,244 @@ function initializeApp() {
     return (gameState.watching?.spectators || []).some((s) => s.username === username);
   }
 
-  /** The voice controls' view (VoiceChatUI): a refused microphone, the mute action, who watches. */
+  // ---------- Same room (docs/claude/voice.md "Same room") ----------
+  // The people marked as in my physical room: their voice is turned down
+  // here (it already reaches me through the air). The state outlives the
+  // voice session (a stop, a suspend, play again, a new table) and goes at
+  // sign-out; the server's voiceSameRoom is the truth, my own marks apply
+  // at once until their ack (voice/sameRoom.js)
+  const sameRoom = createSameRoomState();
+  let sameRoomSyncTimer = null;
+  let sameRoomAnswerTimer = null;
+  // the socket an unanswered ask went out on (a dropped socket never answers)
+  let sameRoomAskSid = null;
+  // an answer came on this page: later asks are debounced, the first is not
+  let sameRoomAnswered = false;
+  const sameRoomTimers = new Set();
+  // hints that came while voice was not running: shown when it starts
+  let heldSameRoomHints = [];
+  // the signed-in user whose group this is: the tab keeps a copy for a
+  // reload (sessionStorage), so a reloaded page never plays the people
+  // sitting with it while it waits for its first answer
+  let sameRoomOwner = null;
+  const sameRoomKey = (username) => `bab.sameRoom.${username}`;
+  prepareSameRoomNotices();
+
+  /** The tab's copy of this user's group, read once per signed-in user. */
+  function loadSameRoom() {
+    const username = gameState.username;
+    if (!username || sameRoomOwner === username) return;
+    if (sameRoomOwner) resetSameRoom();
+    sameRoomOwner = username;
+    try {
+      const raw = safeSessionStorage().getItem(sameRoomKey(username));
+      if (raw) sameRoom.load(JSON.parse(raw));
+    } catch {
+      // an unreadable copy: the first answer decides
+    }
+  }
+
+  function saveSameRoom() {
+    if (!sameRoomOwner) return;
+    const snap = sameRoom.snapshot();
+    if (snap.bootId && snap.group.length) safeSessionStorage().setItem(sameRoomKey(sameRoomOwner), JSON.stringify(snap));
+    else safeSessionStorage().removeItem(sameRoomKey(sameRoomOwner));
+  }
+
+  /** Playback and the overlay follow the state. */
+  function applySameRoom() {
+    loadSameRoom();
+    voiceManager.setSameRoom((u) => sameRoom.isSameRoom(u));
+    refreshTalkView();
+  }
+
+  /** Apply again once a pending mark or a restored person may have lapsed. */
+  function applySameRoomAfter(ms) {
+    const t = setTimeout(() => {
+      sameRoomTimers.delete(t);
+      applySameRoom();
+    }, ms + 50);
+    sameRoomTimers.add(t);
+  }
+
+  /** Ask for my group and my room's people; unanswered in 5 s on a live socket: nothing applies. */
+  function askSameRoom() {
+    if (!gameState.username || !socket.connected) return;
+    socket.emit('getVoiceSameRoom', {});
+    if (sameRoomAnswerTimer && sameRoomAskSid === socket.id) return;
+    clearTimeout(sameRoomAnswerTimer);
+    const sid = socket.id;
+    sameRoomAskSid = sid;
+    sameRoomAnswerTimer = setTimeout(() => {
+      sameRoomAnswerTimer = null;
+      // the socket dropped since: no answer could come (the reconnect asks again)
+      if (!socket.connected || socket.id !== sid) return;
+      sameRoom.noAnswer();
+      saveSameRoom();
+      applySameRoom();
+    }, SAME_ROOM_ANSWER_MS);
+  }
+
+  /** Ask again (debounced 500 ms; a page's first ask goes at once). */
+  function syncSameRoom() {
+    loadSameRoom();
+    if (sameRoomSyncTimer) clearTimeout(sameRoomSyncTimer);
+    sameRoomSyncTimer = null;
+    if (!sameRoomAnswered && !sameRoomAnswerTimer) {
+      askSameRoom();
+      return;
+    }
+    sameRoomSyncTimer = setTimeout(() => {
+      sameRoomSyncTimer = null;
+      askSameRoom();
+    }, 500);
+  }
+
+  // a dropped socket's ask is never answered: not a switched-off server
+  socket.on('disconnect', () => {
+    clearTimeout(sameRoomAnswerTimer);
+    sameRoomAnswerTimer = null;
+  });
+
+  /** The hints (shown, queued or held) for people now in my group: answered already. */
+  function closeSameRoomHints(names) {
+    const done = new Set(names);
+    if (done.size === 0) return;
+    heldSameRoomHints = heldSameRoomHints.filter((u) => !done.has(u));
+    dropSameRoomNotices((n) => typeof n.key === 'string' && n.key.startsWith('hint:') && done.has(n.key.slice(5)));
+  }
+
+  /** Mark or unmark someone (the overlay's button, the hint, the note's Undo). */
+  function sendSameRoom(username, on, { link = false } = {}) {
+    if (!sameRoom.available || !socket.connected) return;
+    socket.emit('setVoiceSameRoom', sameRoom.mark(username, on, { link }));
+    applySameRoomAfter(SAME_ROOM_ACK_MS);
+    if (on) {
+      warnOldClient(username);
+      closeSameRoomHints([username]);
+    }
+    applySameRoom();
+  }
+
+  /** A grouped person whose app cannot turn me down: say so once. */
+  function warnOldClient(username) {
+    if (sameRoom.capableOf(username) === false && sameRoom.takeOldClientWarning(username)) {
+      showInfo(sameRoomStrings.oldClient(username));
+    }
+  }
+
+  function onVoiceSameRoom(data) {
+    loadSameRoom();
+    clearTimeout(sameRoomAnswerTimer);
+    sameRoomAnswerTimer = null;
+    const r = sameRoom.apply(data);
+    if (!r) return;
+    sameRoomAnswered = true;
+    saveSameRoom();
+    // an answer names my room's people: held hints for others are stale, the
+    // rest show once voice runs
+    if (Array.isArray(data.peers)) {
+      heldSameRoomHints = heldSameRoomHints.filter((u) => sameRoom.inRoom(u));
+      if (voiceManager.active) {
+        const held = heldSameRoomHints;
+        heldSameRoomHints = [];
+        for (const username of held) showSameRoomHint(username);
+      }
+    }
+    // a server restart: my old group is marked again (no notes, no refusals)
+    for (const username of r.restore) socket.emit('setVoiceSameRoom', { username, on: true, restore: true });
+    if (r.restore.length) applySameRoomAfter(SAME_ROOM_RESTORE_MS);
+    if (r.refused) showWarning(sameRoomStrings.refused(r.refused));
+    // a prompt about someone now in my group is answered (the note may follow)
+    closeSameRoomHints(sameRoom.members());
+    const text = changeText(r.note);
+    if (text && r.note.on && !r.note.with) {
+      const by = r.note.by;
+      showSameRoomNotice({
+        key: `note:${by}`,
+        text,
+        actions: [{ label: 'Undo', onClick: () => sendSameRoom(by, false, { link: true }) }],
+      });
+    } else if (text) {
+      showInfo(text);
+    }
+    for (const username of sameRoom.members()) warnOldClient(username);
+    applySameRoom();
+  }
+
+  function showSameRoomHint(username) {
+    if (!sameRoom.takeHint(username)) return;
+    showSameRoomNotice({
+      key: `hint:${username}`,
+      text: sameRoomStrings.hint(username),
+      duration: HINT_MS,
+      actions: [
+        { label: 'Same room', variant: 'primary', onClick: () => sendSameRoom(username, true) },
+        { label: 'No thanks', onClick: () => sameRoom.declineHint(username) },
+      ],
+      onTimeout: () => sameRoom.declineHint(username),
+    });
+  }
+
+  function onVoiceSameRoomHint(data) {
+    if (voiceManager.active) showSameRoomHint(data.username);
+    else if (!heldSameRoomHints.includes(data.username)) heldSameRoomHints.push(data.username);
+  }
+
+  /**
+   * Voice started: the hints that waited for it show with the next answer,
+   * which names this room's people (one held from an earlier room is not
+   * shown), so ask for it.
+   */
+  function flushSameRoomHints() {
+    if (heldSameRoomHints.length) syncSameRoom();
+  }
+
+  /** Voice stopped (or another room): a hint for this room no longer applies. */
+  function dropSameRoomHints() {
+    heldSameRoomHints = [];
+    dropSameRoomNotices((n) => typeof n.key === 'string' && n.key.startsWith('hint:'));
+  }
+
+  /**
+   * A voice room's people changed: ask again. An SFU member already known
+   * needs no ask (its mic, a reconnect), nor one that left; one that joins
+   * again does (another app may have come).
+   */
+  function onSameRoomSync(reason, data) {
+    if (reason === 'sfuMember') {
+      if (data?.event === 'left') return;
+      const username = data?.member?.username;
+      if (data?.event !== 'joined' && typeof username === 'string' && sameRoom.capableOf(username) !== undefined) return;
+    }
+    syncSameRoom();
+  }
+
+  /** Signed out: no one is in my room any more. */
+  function resetSameRoom() {
+    for (const t of [sameRoomSyncTimer, sameRoomAnswerTimer, ...sameRoomTimers]) if (t) clearTimeout(t);
+    sameRoomSyncTimer = null;
+    sameRoomAnswerTimer = null;
+    sameRoomAnswered = false;
+    sameRoomTimers.clear();
+    heldSameRoomHints = [];
+    dropSameRoomNotices();
+    sameRoom.reset();
+    if (sameRoomOwner) safeSessionStorage().removeItem(sameRoomKey(sameRoomOwner));
+    sameRoomOwner = null;
+    voiceManager.setSameRoom(null);
+  }
+
+  /** The voice controls' view (VoiceChatUI): a refused microphone, the mute action, who watches, Same room. */
   function refreshTalkView() {
     setVoiceTalkView({
       micDenied: !!voiceManager.micDenied,
       onToggleMute: () => onMicToggle(),
       isWatcher,
+      sameRoomAvailable: sameRoom.available,
+      isSameRoom: (u) => sameRoom.isSameRoom(u),
+      sameRoomCapable: (u) => sameRoom.capableOf(u),
+      onSameRoom: (u) => sendSameRoom(u, !sameRoom.isSameRoom(u)),
     });
   }
 
@@ -1025,6 +1259,9 @@ function initializeApp() {
     if (voiceManager.micDenied) showWarning('Microphone access denied. You can still listen to voice chat.');
     refreshTalkView();
     refreshSpectatingIndicator();
+    // Same room: the group applies to the new calls; waiting hints show
+    applySameRoom();
+    flushSameRoomHints();
     // Register speaking indicator callback
     voiceManager.onSpeakingChange((id, isSpeaking) => {
       // Cut for a buck's ring (the tournament lobby's voice room)
@@ -1258,7 +1495,10 @@ function initializeApp() {
     teardownTable: (reason) => teardownTableUI(reason),
     screens: {
       [SCREEN.SIGN_IN]: {
-        enter: () => renderSignIn(),
+        enter: () => {
+          resetSameRoom();
+          renderSignIn();
+        },
         exit: () => clearAuthScreens(),
       },
       [SCREEN.MAIN_ROOM]: {
@@ -1421,6 +1661,8 @@ function initializeApp() {
 
   function teardownVoice() {
     voiceManager.shutdown();
+    // Same room's group stays (the next session plays by it); its hints go
+    dropSameRoomHints();
     removeMuteButton();
     removeVoiceOverlay();
     // This table's voice settings go with it (a new table sends its own)
@@ -2604,6 +2846,10 @@ function initializeApp() {
     onVoiceSettings: (data) => onVoiceSettings(data),
     onVoicePeers: (kind, data) => onVoicePeers(kind, data),
     onTournamentVoiceStatus: (data) => onTournamentVoiceStatus(data),
+    // Same room (docs/claude/voice.md "Same room")
+    onVoiceSameRoom: (data) => onVoiceSameRoom(data),
+    onVoiceSameRoomHint: (data) => onVoiceSameRoomHint(data),
+    onSameRoomSync: (reason, data) => onSameRoomSync(reason, data),
     // The reply to requestSnapshot: a seq gap, an ack timeout, the liveness
     // ping. Any snapshot of this table is applied (R3); not_in_game applies
     // what the gap buffer holds (no snapshot is coming)

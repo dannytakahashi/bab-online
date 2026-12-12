@@ -321,6 +321,69 @@ describe('mute and volume across a re-created call', () => {
   });
 });
 
+describe('same room (voice/sameRoom.js): by username, on top of my own mute and volume', () => {
+  it('a grouped peer\'s element is muted and at 0; ungrouped it is back to my manual choice; a manual mute stays', async () => {
+    const vm = new VoiceChatManager();
+    const sm = fakeSocketManager();
+    await start(vm, sm, { talk: true });
+    await vm.handleOffer('sock-b', OFFER, 'bob');
+    await vm.handleOffer('sock-c', OFFER, 'cat');
+    const b = track(vm, 'sock-b');
+    const c = track(vm, 'sock-c');
+    vm.setPeerVolume('sock-b', 0.6);
+    vm.mutePeer('sock-c');
+    vm.setSameRoom(new Set(['bob', 'cat']));
+    expect(vm.isPeerSameRoom('sock-b')).toBe(true);
+    // iOS WebKit ignores volume: muted too
+    expect([b.volume, b.muted]).toEqual([0, true]);
+    expect([c.volume, c.muted]).toEqual([0, true]);
+    // never a manual mute
+    expect(vm.isPeerMuted('sock-b')).toBe(false);
+    vm.setSameRoom(null);
+    expect([b.volume, b.muted]).toEqual([0.6, false]);
+    expect([c.volume, c.muted]).toEqual([0, true]);
+    expect(vm.isPeerMuted('sock-c')).toBe(true);
+    // a predicate works as well; a re-created call (replacement offer) follows it
+    vm.setSameRoom((u) => u === 'bob');
+    await vm.handleOffer('sock-b', OFFER, 'bob');
+    const b2 = track(vm, 'sock-b');
+    expect([b2.volume, b2.muted]).toEqual([0, true]);
+    vm.shutdown();
+  });
+
+  it('un-grouped without a gesture: a paused element is played again (WebKit may pause one un-muted by script)', async () => {
+    const vm = new VoiceChatManager();
+    await start(vm, fakeSocketManager(), { talk: true });
+    await vm.handleOffer('sock-b', OFFER, 'bob');
+    const b = track(vm, 'sock-b');
+    vm.setSameRoom(new Set(['bob']));
+    const play = vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+    play.mockClear();
+    // jsdom's element is paused (no media playback): as WebKit leaves it
+    expect(b.paused).toBe(true);
+    vm.setSameRoom(null);
+    expect(play.mock.contexts).toContain(b);
+    // a write that keeps it un-muted plays nothing again
+    play.mockClear();
+    vm.setPeerVolume('sock-b', 0.5);
+    expect(play).not.toHaveBeenCalled();
+    vm.shutdown();
+  });
+
+  it('kept through shutdown: the next session plays by it', async () => {
+    const vm = new VoiceChatManager();
+    vm.setSameRoom(new Set(['bob']));
+    await start(vm, fakeSocketManager());
+    vm.shutdown();
+    const sm = fakeSocketManager();
+    await start(vm, sm, { talk: true });
+    await vm.handleOffer('sock-b', OFFER, 'bob');
+    const el = track(vm, 'sock-b');
+    expect([el.volume, el.muted]).toEqual([0, true]);
+    vm.shutdown();
+  });
+});
+
 describe('autoplay blocked (a page that receives voice before any gesture)', () => {
   it('tells once, plays every call on the next gesture, and re-arms for a re-created call', async () => {
     let allow = false;

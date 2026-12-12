@@ -93,6 +93,9 @@ export function registerAllHandlers(socketManager, callbacks = {}) {
     onVoiceSettings,
     onVoicePeers,
     onTournamentVoiceStatus,
+    onVoiceSameRoom,
+    onVoiceSameRoomHint,
+    onSameRoomSync,
     // Profile callbacks
     onProfileReceived,
     onProfileError,
@@ -240,7 +243,7 @@ export function registerAllHandlers(socketManager, callbacks = {}) {
 
   // Register voice handlers (signaling is self-contained; voiceSettings
   // goes to the page: the spectator talk mode, the switch, the pill)
-  registerVoiceHandlers(socketManager, { onVoiceSettings, onVoicePeers, onTournamentVoiceStatus });
+  registerVoiceHandlers(socketManager, { onVoiceSettings, onVoicePeers, onTournamentVoiceStatus, onVoiceSameRoom, onVoiceSameRoomHint, onSameRoomSync });
 
   // Register tournament handlers
   registerTournamentHandlers(socketManager, {

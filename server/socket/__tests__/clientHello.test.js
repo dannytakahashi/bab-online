@@ -44,7 +44,12 @@ test('Joi and the contract agree on the examples and the rejected payloads', () 
     }
     expect(contract.schema.$defs.clientCap).toEqual({ enum: ['avatarUrl'] });
     expect(() => validators.validate('clientHello', { ...HELLO, build: '' })).not.toThrow();
-    expect(() => validators.validate('clientHello', { ...HELLO, caps: Array(17).fill('x') })).toThrow();
+    // 32 caps at most (16 until Same room, 2026-12-11): 17 pass, 33 do not
+    expect(() => validators.validate('clientHello', { ...HELLO, caps: Array(17).fill('x') })).not.toThrow();
+    expect(contract.validateC2S('clientHello', { ...HELLO, caps: Array(17).fill('x') }).ok).toBe(true);
+    expect(() => validators.validate('clientHello', { ...HELLO, caps: Array(32).fill('x') })).not.toThrow();
+    expect(() => validators.validate('clientHello', { ...HELLO, caps: Array(33).fill('x') })).toThrow();
+    expect(contract.validateC2S('clientHello', { ...HELLO, caps: Array(33).fill('x') }).ok).toBe(false);
 });
 
 test('a hello sets socket.data.client (known caps only), logs it, and sends no reply', () => {
@@ -95,4 +100,17 @@ test('socketHasCap: live sockets only; bots, null and unknown ids are legacy', (
     expect(clientInfo.socketHasCap(io, null, 'avatarUrl')).toBe(false);
     expect(clientInfo.socketHasCap(io, 'bot:Mary:1', 'avatarUrl')).toBe(false);
     expect(clientInfo.hasCap(null, 'avatarUrl')).toBe(false);
+});
+
+test('a hello with 17 caps (every known cap plus an unknown one) is accepted; sameRoom is known', () => {
+    const { socket, emitted, send } = wiredSocket('hello-17');
+    const caps = [...clientInfo.KNOWN_CAPS, 'futureThing'];
+    expect(caps.length).toBeGreaterThanOrEqual(17);
+    expect(clientInfo.KNOWN_CAPS).toContain('sameRoom');
+    send('clientHello', { client: 'web', version: '1', caps });
+    expect(emitted).toEqual([]);
+    expect(socket.data.client.caps).toEqual(clientInfo.KNOWN_CAPS);
+    expect(clientInfo.hasCap(socket, 'sameRoom')).toBe(true);
+    expect(contract.schema.$defs.clientCapSameRoom).toEqual({ const: 'sameRoom' });
+    rateLimiter.clearSocket('hello-17');
 });

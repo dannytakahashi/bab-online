@@ -193,6 +193,24 @@ describe('step 14: every pull mixed in ONE AudioContext', () => {
     vm.shutdown();
   });
 
+  it('same room turns a pull\'s GainNode to 0 by username; ungrouped it is my volume again, a manual mute stays', async () => {
+    const { vm, sm, server } = setup();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B]));
+    await startVoice(vm, sm);
+    await settle();
+    const [ga, gb] = contexts[0].gains;
+    vm.setPeerVolume('sfu:alice', 1.5);
+    vm.mutePeer('sfu:bob');
+    vm.setSameRoom(new Set(['alice', 'bob']));
+    expect(vm.isPeerSameRoom('sfu:alice')).toBe(true);
+    expect([ga.gain.value, gb.gain.value]).toEqual([0, 0]);
+    vm.setSameRoom(new Set());
+    expect(ga.gain.value).toBeCloseTo(1.5);
+    expect(gb.gain.value).toBe(0);
+    expect(vm.isPeerMuted('sfu:alice')).toBe(false);
+    vm.shutdown();
+  });
+
   it('the speaking indicator and the noise gate per pull; a member leaving stops its ring and its nodes', async () => {
     const { vm, sm, server } = setup();
     sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A]));

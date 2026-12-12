@@ -41,6 +41,9 @@ const { rateLimiter } = require('./errorHandler');
 const { validate } = require('./validators');
 const turnCredentials = require('../voice/turnCredentials');
 const gameVoice = require('../voice/gameVoice');
+const sameRoom = require('../voice/sameRoom');
+const clientInfo = require('./clientInfo');
+const { sameRoomEnabled } = require('../utils/sameRoomSwitch');
 
 /**
  * Has `sock`'s user blocked `username`? Each side is checked against its
@@ -226,6 +229,47 @@ function setSpectatorsCanTalk(socket, io, data) {
     gameVoice.answerSpectatorsCanTalk(io, game, socket.id);
 }
 
+/**
+ * May this socket use Same room now? The switch is not off (SAME_ROOM), it
+ * sent the clientHello cap sameRoom, and it is inside `event`'s per-socket
+ * limit (rateLimiter getVoiceSameRoom / setVoiceSameRoom, checked here like
+ * the relays'). Anything else is dropped silently: never serverError.
+ */
+function sameRoomAllowed(socket, event) {
+    const sid = socket.id;
+    if (!sameRoomEnabled()) return false;
+    if (!clientInfo.hasCap(socket, sameRoom.CAP)) return false;
+    if (!rateLimiter.check(sid, event)) {
+        socketLogger.debug('Voice same room dropped', { event, from: sid, reason: 'rate_limited' });
+        return false;
+    }
+    return true;
+}
+
+/**
+ * getVoiceSameRoom (no payload) -> voiceSameRoom {bootId, group, peers} to
+ * this socket, and the same-network hint (server/voice/sameRoom.js answer).
+ * Clients send it (debounced) after every voicePeerList, voicePeerJoined,
+ * sfuRoster and an sfuMember naming someone new.
+ */
+function getVoiceSameRoom(socket, io, data) {
+    if (!sameRoomAllowed(socket, 'getVoiceSameRoom')) return;
+    // no payload at all is valid (checked answers undefined then; null = invalid)
+    if (checked(socket, 'getVoiceSameRoom', data) === null) return;
+    sameRoom.answer(socket, io);
+}
+
+/**
+ * setVoiceSameRoom {username, on, restore?, link?}: mark or unmark a person
+ * of my voice room as in my room (server/voice/sameRoom.js setState).
+ */
+function setVoiceSameRoom(socket, io, data) {
+    if (!sameRoomAllowed(socket, 'setVoiceSameRoom')) return;
+    const value = checked(socket, 'setVoiceSameRoom', data);
+    if (!value) return;
+    sameRoom.setState(socket, io, value);
+}
+
 /** Remember the signed-in user's block list on the socket (voice checks it per message). */
 function rememberBlockList(socket, blockedUsers) {
     if (!socket || !socket.data) return;
@@ -238,6 +282,12 @@ function rememberBlockList(socket, blockedUsers) {
     } catch (error) {
         socketLogger.error('Voice SFU: block list update failed', { error: error?.message });
     }
+    // Same room: an edge between this user and anyone now on the list goes
+    try {
+        sameRoom.blockListChanged(socket, socket.data.blockedUsers);
+    } catch (error) {
+        socketLogger.error('Voice same room: block list update failed', { error: error?.message });
+    }
 }
 
 module.exports = {
@@ -246,5 +296,8 @@ module.exports = {
     voiceIceCandidate,
     getVoiceIceServers,
     setSpectatorsCanTalk,
-    rememberBlockList
+    getVoiceSameRoom,
+    setVoiceSameRoom,
+    rememberBlockList,
+    blockedBy
 };

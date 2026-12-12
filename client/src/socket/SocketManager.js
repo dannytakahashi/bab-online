@@ -36,6 +36,8 @@ export const SESSIONLESS_EVENTS = new Set([
   // the SFU room's requests (voice/sfu/): live only, each times out on its own
   CLIENT_EVENTS.SFU_SESSION, CLIENT_EVENTS.SFU_PUSH, CLIENT_EVENTS.SFU_PULL, CLIENT_EVENTS.SFU_RENEGOTIATE,
   CLIENT_EVENTS.SFU_CLOSE, CLIENT_EVENTS.SFU_ICE_RESTART, CLIENT_EVENTS.SFU_RESUME, CLIENT_EVENTS.SFU_LEAVE,
+  // Same room (voice/sameRoom.js): live only, a held mark would land late
+  CLIENT_EVENTS.GET_VOICE_SAME_ROOM, CLIENT_EVENTS.SET_VOICE_SAME_ROOM,
 ]);
 
 /**

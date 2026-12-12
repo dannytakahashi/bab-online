@@ -1318,6 +1318,35 @@ const s2c = {
         notes: 'The reply to getVoiceIceServers. iceServers is an RTCPeerConnection iceServers list: turn true = Cloudflare TURN (username / credential on the turn: / turns: entry, valid expiresInSec more seconds; port-53 URLs dropped), false = the public STUN servers both clients used before (expiresInSec null). requestId echoes the request\'s. Never the API token.',
     },
 
+    // ==================== Same room voice (2026-12-11) ====================
+    // server/voice/sameRoom.js, docs/claude/voice.md "Same room". Only to a
+    // socket with the cap sameRoom: a socket without it never gets either
+    voiceSameRoom: {
+        payload: obj({
+            bootId: str({ description: 'the server process (utils/instanceId.bootId, as sfuRoster): a new one means the groups were lost; re-send yours with restore: true' }),
+            group: arr(str(), { maxItems: 20, description: 'the other members of my group (in their apart-grace too), never one either side blocks; [] = none' }),
+            peers: arr(ref('voiceSameRoomPeer'), { description: 'only in the reply to getVoiceSameRoom: the other signed-in people of my voice room (blocked pairs left out), capable = every socket of theirs in the room has the cap sameRoom' }),
+            change: obj({
+                by: str(),
+                on: bool(),
+                with: arr(str(), { minItems: 1, description: 'absent: by marked or unmarked me myself; present: the people who joined (on) or left (off) my group by that act' }),
+            }, { optional: ['with'] }),
+            ack: obj({ username: str(), on: bool() }),
+            refused: konst(true),
+        }, { optional: ['peers', 'change', 'ack', 'refused'] }),
+        status: 'active', to: 'socket', seq: false,
+        clientReads: reads(W.voice, []),
+        emittedFrom: ['server/voice/sameRoom.js:emitState'],
+        notes: 'New (2026-12-11, Same room; private, unsequenced; only to a socket that sent the clientHello cap sameRoom, never a capless one, so their wire is byte-identical). The client stops playing every username in group (its manual mutes and saved volumes untouched), shows the Same room button only once one arrived for its room, and keeps applying its last group after a new bootId until its restore marks are answered. Sent: in reply to getVoiceSameRoom (with peers; [] outside voice), in reply to setVoiceSameRoom (with ack {username, on}, the request\'s; refused: true when refused; no ack while a restore waits for the other end\'s), to every capable socket of everyone whose group a setVoiceSameRoom changed (change {by, on, with?} only on sockets in the sender\'s voice context, never for a restore both ends made, a no-op, or across a block), and when the sweep drops a pair (apart for max(90 s, VOICE_SFU_GRACE_MS + 10 s), or a new block) to everyone whose group changed. iOS reads it from its Same room PR (listed for Swift now).',
+    },
+    voiceSameRoomHint: {
+        payload: obj({ username: str() }),
+        status: 'active', to: 'socket', seq: false,
+        clientReads: reads(W.voice, []),
+        emittedFrom: ['server/voice/sameRoom.js:hint'],
+        notes: 'New (2026-12-11, Same room; private, unsequenced; cap sameRoom only): username may be on the same network as me (the same public IPv4 address, or the same IPv6 /64). It carries no address and nothing derived from one, and never mutes anything: the client asks "You and <name> look like you\'re on the same Wi-Fi. Sitting together?" [Same room] [No thanks]. Sent during a getVoiceSameRoom of either side, to both sides\' capable sockets in that voice room, once per pair per 12 h per server process; only in a lobby, a casual game (its voice spectators too) or a tournament\'s voice of at most 8 people; never to a grouped or blocked pair or with SAME_ROOM=nohint.',
+    },
+
     // ==================== Cloudflare SFU voice (2026-11-26) ====================
     // server/socket/sfuHandlers.js, server/voice/sfu/sfuRoom.js; the client
     // protocol is docs/claude/voice.md "SFU voice (server)". Nothing reads
