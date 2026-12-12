@@ -896,16 +896,17 @@ body > .voice-btn {
 .voice-row__old-client { flex-basis: 100%; margin: var(--space-1) 0 0 20px; color: var(--text-secondary); font-size: var(--type-xs); }
 
 /* Same room's two-button notices (ui/components/SameRoomNotice.js): a pill
-   at the top centre, below where a toast shows, never over the hand */
+   in the kit toast column (.kit-toast-region: top centre, under the
+   connection banner), after any toast, never over a toast or the hand */
 .same-room-notice-region {
-    position: fixed;
-    left: 50%;
-    top: calc(env(safe-area-inset-top, 0px) + var(--space-3) + 56px);
-    transform: translateX(-50%);
-    max-width: calc(100vw - 2 * var(--space-4));
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
     pointer-events: none;
-    z-index: var(--z-toast);
 }
+.same-room-notice-region:not(:empty) { margin-top: var(--space-2); }
 .same-room-notice {
     box-sizing: border-box;
     display: flex;

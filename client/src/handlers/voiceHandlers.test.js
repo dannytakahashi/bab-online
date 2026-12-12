@@ -76,7 +76,7 @@ describe('registerVoiceHandlers: Same room', () => {
     handlers.voicePeerList({ peers: [] });
     handlers.voicePeerJoined({ socketId: 'b2', username: 'bob' });
     handlers.sfuRoster({ members: [] });
-    handlers.sfuMember({ username: 'cat' });
+    handlers.sfuMember({ tournamentId: 't1', bootId: 'b', rev: 2, event: 'published', member: { username: 'cat' } });
     expect(onSameRoomSync.mock.calls.map((c) => c[0])).toEqual(['voicePeerList', 'voicePeerJoined', 'sfuRoster', 'sfuMember']);
     for (const k of ['connectToPeer', 'peerJoined', 'sfu']) delete voice[k];
   });

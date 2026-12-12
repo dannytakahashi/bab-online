@@ -78,6 +78,11 @@ function region() {
   return r;
 }
 
+/** The toast column (top centre, under the connection banner while it shows): other notices stack in it after the toasts. */
+export function toastRegion() {
+  return region();
+}
+
 /** The region's announcers: { polite, assertive }. */
 export function toastAnnouncers() {
   const r = region();

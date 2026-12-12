@@ -90,7 +90,7 @@ import { registerAllHandlers } from './handlers/index.js';
 // Voice Chat
 import { getVoiceChatManager } from './voice/VoiceChatManager.js';
 import { createSameRoomState, changeText, sameRoomStrings, SAME_ROOM_ACK_MS, SAME_ROOM_ANSWER_MS, SAME_ROOM_RESTORE_MS } from './voice/sameRoom.js';
-import { showSameRoomNotice, dropSameRoomNotices, HINT_MS } from './ui/components/SameRoomNotice.js';
+import { showSameRoomNotice, dropSameRoomNotices, prepareSameRoomNotices, HINT_MS } from './ui/components/SameRoomNotice.js';
 import { createMuteButton, removeMuteButton, showVoiceOverlay, removeVoiceOverlay, setMuteButtonState, setVoiceTalkView, resetVoiceTalkView, setMicSpeaking, setMicNotice } from './ui/components/VoiceChatUI.js';
 import { setTableChrome, clearHud, hudRoot } from './ui/tableHud.js';
 import { renderSpectatorBadge as drawSpectatorBadge, removeSpectatorBadge, setSpeaking as setWatcherSpeaking, setUnnamedSpeaking as setUnnamedWatcherSpeaking, clearSpeaking as clearWatcherSpeaking } from './ui/components/SpectatorBadge.js';
@@ -941,12 +941,44 @@ function initializeApp() {
   const sameRoom = createSameRoomState();
   let sameRoomSyncTimer = null;
   let sameRoomAnswerTimer = null;
+  // the socket an unanswered ask went out on (a dropped socket never answers)
+  let sameRoomAskSid = null;
+  // an answer came on this page: later asks are debounced, the first is not
+  let sameRoomAnswered = false;
   const sameRoomTimers = new Set();
   // hints that came while voice was not running: shown when it starts
   let heldSameRoomHints = [];
+  // the signed-in user whose group this is: the tab keeps a copy for a
+  // reload (sessionStorage), so a reloaded page never plays the people
+  // sitting with it while it waits for its first answer
+  let sameRoomOwner = null;
+  const sameRoomKey = (username) => `bab.sameRoom.${username}`;
+  prepareSameRoomNotices();
+
+  /** The tab's copy of this user's group, read once per signed-in user. */
+  function loadSameRoom() {
+    const username = gameState.username;
+    if (!username || sameRoomOwner === username) return;
+    if (sameRoomOwner) resetSameRoom();
+    sameRoomOwner = username;
+    try {
+      const raw = safeSessionStorage().getItem(sameRoomKey(username));
+      if (raw) sameRoom.load(JSON.parse(raw));
+    } catch {
+      // an unreadable copy: the first answer decides
+    }
+  }
+
+  function saveSameRoom() {
+    if (!sameRoomOwner) return;
+    const snap = sameRoom.snapshot();
+    if (snap.bootId && snap.group.length) safeSessionStorage().setItem(sameRoomKey(sameRoomOwner), JSON.stringify(snap));
+    else safeSessionStorage().removeItem(sameRoomKey(sameRoomOwner));
+  }
 
   /** Playback and the overlay follow the state. */
   function applySameRoom() {
+    loadSameRoom();
     voiceManager.setSameRoom((u) => sameRoom.isSameRoom(u));
     refreshTalkView();
   }
@@ -960,21 +992,51 @@ function initializeApp() {
     sameRoomTimers.add(t);
   }
 
-  /** Ask for my group and my room's people (debounced; unanswered in 5 s: nothing applies). */
+  /** Ask for my group and my room's people; unanswered in 5 s on a live socket: nothing applies. */
+  function askSameRoom() {
+    if (!gameState.username || !socket.connected) return;
+    socket.emit('getVoiceSameRoom', {});
+    if (sameRoomAnswerTimer && sameRoomAskSid === socket.id) return;
+    clearTimeout(sameRoomAnswerTimer);
+    const sid = socket.id;
+    sameRoomAskSid = sid;
+    sameRoomAnswerTimer = setTimeout(() => {
+      sameRoomAnswerTimer = null;
+      // the socket dropped since: no answer could come (the reconnect asks again)
+      if (!socket.connected || socket.id !== sid) return;
+      sameRoom.noAnswer();
+      saveSameRoom();
+      applySameRoom();
+    }, SAME_ROOM_ANSWER_MS);
+  }
+
+  /** Ask again (debounced 500 ms; a page's first ask goes at once). */
   function syncSameRoom() {
+    loadSameRoom();
     if (sameRoomSyncTimer) clearTimeout(sameRoomSyncTimer);
+    sameRoomSyncTimer = null;
+    if (!sameRoomAnswered && !sameRoomAnswerTimer) {
+      askSameRoom();
+      return;
+    }
     sameRoomSyncTimer = setTimeout(() => {
       sameRoomSyncTimer = null;
-      if (!gameState.username || !socket.connected) return;
-      socket.emit('getVoiceSameRoom', {});
-      if (!sameRoomAnswerTimer) {
-        sameRoomAnswerTimer = setTimeout(() => {
-          sameRoomAnswerTimer = null;
-          sameRoom.noAnswer();
-          applySameRoom();
-        }, SAME_ROOM_ANSWER_MS);
-      }
+      askSameRoom();
     }, 500);
+  }
+
+  // a dropped socket's ask is never answered: not a switched-off server
+  socket.on('disconnect', () => {
+    clearTimeout(sameRoomAnswerTimer);
+    sameRoomAnswerTimer = null;
+  });
+
+  /** The hints (shown, queued or held) for people now in my group: answered already. */
+  function closeSameRoomHints(names) {
+    const done = new Set(names);
+    if (done.size === 0) return;
+    heldSameRoomHints = heldSameRoomHints.filter((u) => !done.has(u));
+    dropSameRoomNotices((n) => typeof n.key === 'string' && n.key.startsWith('hint:') && done.has(n.key.slice(5)));
   }
 
   /** Mark or unmark someone (the overlay's button, the hint, the note's Undo). */
@@ -982,7 +1044,10 @@ function initializeApp() {
     if (!sameRoom.available || !socket.connected) return;
     socket.emit('setVoiceSameRoom', sameRoom.mark(username, on, { link }));
     applySameRoomAfter(SAME_ROOM_ACK_MS);
-    if (on) warnOldClient(username);
+    if (on) {
+      warnOldClient(username);
+      closeSameRoomHints([username]);
+    }
     applySameRoom();
   }
 
@@ -994,16 +1059,29 @@ function initializeApp() {
   }
 
   function onVoiceSameRoom(data) {
-    if (sameRoomAnswerTimer) {
-      clearTimeout(sameRoomAnswerTimer);
-      sameRoomAnswerTimer = null;
-    }
+    loadSameRoom();
+    clearTimeout(sameRoomAnswerTimer);
+    sameRoomAnswerTimer = null;
     const r = sameRoom.apply(data);
     if (!r) return;
+    sameRoomAnswered = true;
+    saveSameRoom();
+    // an answer names my room's people: held hints for others are stale, the
+    // rest show once voice runs
+    if (Array.isArray(data.peers)) {
+      heldSameRoomHints = heldSameRoomHints.filter((u) => sameRoom.inRoom(u));
+      if (voiceManager.active) {
+        const held = heldSameRoomHints;
+        heldSameRoomHints = [];
+        for (const username of held) showSameRoomHint(username);
+      }
+    }
     // a server restart: my old group is marked again (no notes, no refusals)
     for (const username of r.restore) socket.emit('setVoiceSameRoom', { username, on: true, restore: true });
     if (r.restore.length) applySameRoomAfter(SAME_ROOM_RESTORE_MS);
     if (r.refused) showWarning(sameRoomStrings.refused(r.refused));
+    // a prompt about someone now in my group is answered (the note may follow)
+    closeSameRoomHints(sameRoom.members());
     const text = changeText(r.note);
     if (text && r.note.on && !r.note.with) {
       const by = r.note.by;
@@ -1038,11 +1116,13 @@ function initializeApp() {
     else if (!heldSameRoomHints.includes(data.username)) heldSameRoomHints.push(data.username);
   }
 
-  /** Voice started: the hints that waited for it. */
+  /**
+   * Voice started: the hints that waited for it show with the next answer,
+   * which names this room's people (one held from an earlier room is not
+   * shown), so ask for it.
+   */
   function flushSameRoomHints() {
-    const held = heldSameRoomHints;
-    heldSameRoomHints = [];
-    for (const username of held) showSameRoomHint(username);
+    if (heldSameRoomHints.length) syncSameRoom();
   }
 
   /** Voice stopped (or another room): a hint for this room no longer applies. */
@@ -1051,9 +1131,17 @@ function initializeApp() {
     dropSameRoomNotices((n) => typeof n.key === 'string' && n.key.startsWith('hint:'));
   }
 
-  /** A voice room's people changed: ask again (an SFU member already known needs no ask). */
+  /**
+   * A voice room's people changed: ask again. An SFU member already known
+   * needs no ask (its mic, a reconnect), nor one that left; one that joins
+   * again does (another app may have come).
+   */
   function onSameRoomSync(reason, data) {
-    if (reason === 'sfuMember' && typeof data?.username === 'string' && sameRoom.capableOf(data.username) !== undefined) return;
+    if (reason === 'sfuMember') {
+      if (data?.event === 'left') return;
+      const username = data?.member?.username;
+      if (data?.event !== 'joined' && typeof username === 'string' && sameRoom.capableOf(username) !== undefined) return;
+    }
     syncSameRoom();
   }
 
@@ -1062,10 +1150,13 @@ function initializeApp() {
     for (const t of [sameRoomSyncTimer, sameRoomAnswerTimer, ...sameRoomTimers]) if (t) clearTimeout(t);
     sameRoomSyncTimer = null;
     sameRoomAnswerTimer = null;
+    sameRoomAnswered = false;
     sameRoomTimers.clear();
     heldSameRoomHints = [];
     dropSameRoomNotices();
     sameRoom.reset();
+    if (sameRoomOwner) safeSessionStorage().removeItem(sameRoomKey(sameRoomOwner));
+    sameRoomOwner = null;
     voiceManager.setSameRoom(null);
   }
 

@@ -351,6 +351,25 @@ describe('same room (voice/sameRoom.js): by username, on top of my own mute and 
     vm.shutdown();
   });
 
+  it('un-grouped without a gesture: a paused element is played again (WebKit may pause one un-muted by script)', async () => {
+    const vm = new VoiceChatManager();
+    await start(vm, fakeSocketManager(), { talk: true });
+    await vm.handleOffer('sock-b', OFFER, 'bob');
+    const b = track(vm, 'sock-b');
+    vm.setSameRoom(new Set(['bob']));
+    const play = vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+    play.mockClear();
+    // jsdom's element is paused (no media playback): as WebKit leaves it
+    expect(b.paused).toBe(true);
+    vm.setSameRoom(null);
+    expect(play.mock.contexts).toContain(b);
+    // a write that keeps it un-muted plays nothing again
+    play.mockClear();
+    vm.setPeerVolume('sock-b', 0.5);
+    expect(play).not.toHaveBeenCalled();
+    vm.shutdown();
+  });
+
   it('kept through shutdown: the next session plays by it', async () => {
     const vm = new VoiceChatManager();
     vm.setSameRoom(new Set(['bob']));

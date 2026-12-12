@@ -7,10 +7,16 @@
  * sign-out; VoiceChatManager.setSameRoom reads `isSameRoom`.
  *
  *   group      the server's last word (voiceSameRoom.group)
- *   pending    my own marks until their ack (or ACK_MS)
- *   restoring  the old group after a server restart (a new bootId), kept
- *              applied until an answer names the person or RESTORE_MS
+ *   pending    my own marks until their ack (or ACK_MS); a note's Undo
+ *              (link) waits for its answer instead (the person may stay
+ *              in my group through someone else)
+ *   restoring  the old group after a server restart (a new bootId), or as
+ *              saved before a reload (load), kept applied until an answer
+ *              names the person or RESTORE_MS
+ *   dormant    the group as it was when an ask went unanswered (nothing
+ *              applies then); a later answer from a new process restores it
  *   capable    peers[].capable: does that person's app turn me down too
+ *   roomPeers  the people of my voice room in the last answer
  *   available  a voiceSameRoom came for this room (the button shows)
  *   declined / shown hints: once per person per sign-in
  */
@@ -33,8 +39,12 @@ export function createSameRoomState({ now = () => Date.now() } = {}) {
     group: new Set(),
     pending: new Map(), // username -> {on, at}
     restoring: new Map(), // username -> since
+    dormant: new Set(),
     capable: new Map(), // username -> boolean
+    roomPeers: new Set(),
     available: false,
+    // restoring came from a saved copy (load), not from a restart seen here
+    loaded: false,
     declinedHints: new Set(),
     shownHints: new Set(),
     oldClientWarned: new Set(),
@@ -66,10 +76,11 @@ export function createSameRoomState({ now = () => Date.now() } = {}) {
     return out;
   }
 
-  /** My button: apply at once, return what to send. */
+  /** My button: apply at once (an Undo of one link waits for the answer), return what to send. */
   function mark(username, on, { link = false } = {}) {
+    if (link) return { username, on: !!on, link: true };
     st.pending.set(username, { on: !!on, at: now() });
-    return link ? { username, on: !!on, link: true } : { username, on: !!on };
+    return { username, on: !!on };
   }
 
   /**
@@ -82,16 +93,22 @@ export function createSameRoomState({ now = () => Date.now() } = {}) {
     prune();
     const restore = [];
     if (st.bootId && payload.bootId !== st.bootId) {
-      const old = new Set([...st.group, ...st.restoring.keys()]);
+      const old = new Set([...st.group, ...st.restoring.keys(), ...st.dormant]);
       for (const u of old) {
         if (!st.restoring.has(u)) st.restoring.set(u, now());
         restore.push(u);
       }
+    } else if (st.loaded) {
+      // the same process as before the reload: its group is the truth
+      st.restoring.clear();
     }
+    st.loaded = false;
+    st.dormant = new Set();
     st.bootId = payload.bootId;
     st.group = new Set(payload.group.filter(isName));
     for (const u of st.group) st.restoring.delete(u);
     if (Array.isArray(payload.peers)) {
+      st.roomPeers = new Set(payload.peers.map((p) => p?.username).filter(isName));
       for (const p of payload.peers) {
         if (p && isName(p.username) && typeof p.capable === 'boolean') st.capable.set(p.username, p.capable);
       }
@@ -117,13 +134,43 @@ export function createSameRoomState({ now = () => Date.now() } = {}) {
     return { restore, note, refused };
   }
 
-  /** getVoiceSameRoom went unanswered: nothing applies, no button. */
+  /**
+   * getVoiceSameRoom went unanswered (SAME_ROOM=off): nothing applies, no
+   * button. The bootId and the group are kept aside, so a later answer from
+   * a new process still restores the group.
+   */
   function noAnswer() {
+    st.dormant = new Set([...st.dormant, ...st.group, ...st.restoring.keys()]);
     st.group = new Set();
     st.pending.clear();
     st.restoring.clear();
+    st.roomPeers = new Set();
     st.available = false;
-    st.bootId = null;
+    st.loaded = false;
+  }
+
+  /** What a reload needs (saved by the page per username): the process and everyone applied. */
+  function snapshot() {
+    prune();
+    return { bootId: st.bootId, group: [...new Set([...st.group, ...st.restoring.keys(), ...st.dormant])].sort() };
+  }
+
+  /**
+   * A reloaded page's saved snapshot: its group applies at once (restoring)
+   * until the first answer, which keeps it (same process: the server's
+   * group) or restores it (a new one). Only into a state with no answer yet.
+   */
+  function load(saved) {
+    if (st.bootId || !saved || !isName(saved.bootId) || !Array.isArray(saved.group)) return false;
+    st.bootId = saved.bootId;
+    for (const u of saved.group) if (isName(u)) st.restoring.set(u, now());
+    st.loaded = true;
+    return true;
+  }
+
+  /** Was this person in my voice room at the last answer? */
+  function inRoom(username) {
+    return st.roomPeers.has(username);
   }
 
   /** A hint for this person: show it (true, remembered) or not. */
@@ -153,6 +200,8 @@ export function createSameRoomState({ now = () => Date.now() } = {}) {
   /** Signed out (or another account): forget everything. */
   function reset() {
     noAnswer();
+    st.dormant = new Set();
+    st.bootId = null;
     st.capable.clear();
     st.declinedHints.clear();
     st.shownHints.clear();
@@ -167,6 +216,9 @@ export function createSameRoomState({ now = () => Date.now() } = {}) {
     mark,
     apply,
     noAnswer,
+    snapshot,
+    load,
+    inRoom,
     takeHint,
     declineHint,
     takeOldClientWarning,
@@ -207,7 +259,7 @@ export function listNames(names) {
 
 export const sameRoomStrings = {
   hint: (name) => `You and ${name} look like you're on the same Wi-Fi. Sitting together?`,
-  oldClient: (name) => `Ask ${name} to mute you. Their app can't do this yet.`,
+  oldClient: (name) => `Ask ${name} to mute you. ${name}'s app can't do this yet.`,
   refused: (name) => `Same room isn't available for ${name} right now.`,
   label: (name) => `Same room as ${name}`,
 };

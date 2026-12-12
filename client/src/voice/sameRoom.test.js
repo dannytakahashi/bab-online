@@ -44,10 +44,16 @@ describe('the group', () => {
     st.apply({ bootId: 'b1', group: ['dad'], ack: { username: 'dad', on: true } });
     expect(st.isSameRoom('dad')).toBe(true);
     // the off mark, never acked
-    expect(st.mark('dad', false, { link: true })).toEqual({ username: 'dad', on: false, link: true });
+    expect(st.mark('dad', false)).toEqual({ username: 'dad', on: false });
     expect(st.isSameRoom('dad')).toBe(false);
     c.pass(SAME_ROOM_ACK_MS);
     expect(st.isSameRoom('dad')).toBe(true);
+    // a note's Undo (one link): dad may stay in my group through someone
+    // else, so nothing changes until the answer
+    expect(st.mark('dad', false, { link: true })).toEqual({ username: 'dad', on: false, link: true });
+    expect(st.isSameRoom('dad')).toBe(true);
+    st.apply({ bootId: 'b1', group: [], ack: { username: 'dad', on: false } });
+    expect(st.isSameRoom('dad')).toBe(false);
   });
 
   it('a refused mark: pending dropped at once, the name given back for the toast', () => {
@@ -110,6 +116,52 @@ describe('no answer, sign-out, hints', () => {
     expect(st.takeHint('cat')).toBe(true);
   });
 
+  it('no answer keeps the bootId and the group aside: the same process\'s next answer is the truth, a new one restores it', () => {
+    const st = createSameRoomState();
+    st.apply({ bootId: 'b1', group: ['dad'] });
+    st.noAnswer();
+    expect(st.bootId).toBe('b1');
+    expect(st.apply({ bootId: 'b1', group: [] }).restore).toEqual([]);
+    expect(st.isSameRoom('dad')).toBe(false);
+    st.apply({ bootId: 'b1', group: ['dad'] });
+    st.noAnswer();
+    const r = st.apply({ bootId: 'b2', group: [] });
+    expect(r.restore).toEqual(['dad']);
+    expect(st.isSameRoom('dad')).toBe(true);
+    st.reset();
+    expect(st.bootId).toBeNull();
+  });
+
+  it('a reload: snapshot then load applies the old group at once; the same process\'s answer clears it, a new one restores', () => {
+    const a = createSameRoomState();
+    a.apply({ bootId: 'b1', group: ['dad', 'gma'] });
+    const saved = a.snapshot();
+    expect(saved).toEqual({ bootId: 'b1', group: ['dad', 'gma'] });
+    const b = createSameRoomState();
+    expect(b.load(saved)).toBe(true);
+    expect(b.isSameRoom('dad')).toBe(true);
+    expect(b.apply({ bootId: 'b1', group: ['gma'] }).restore).toEqual([]);
+    expect(b.isSameRoom('dad')).toBe(false);
+    expect(b.isSameRoom('gma')).toBe(true);
+    const c = createSameRoomState();
+    c.load(saved);
+    expect(c.apply({ bootId: 'b2', group: [] }).restore).toEqual(['dad', 'gma']);
+    expect(c.isSameRoom('dad')).toBe(true);
+    // never over an answer already applied, never a malformed copy
+    expect(c.load(saved)).toBe(false);
+    expect(createSameRoomState().load({ bootId: 3, group: [] })).toBe(false);
+  });
+
+  it('inRoom: the people of the last answer with peers', () => {
+    const st = createSameRoomState();
+    st.apply({ bootId: 'b1', group: [], peers: [{ username: 'dad', capable: true }] });
+    expect(st.inRoom('dad')).toBe(true);
+    st.apply({ bootId: 'b1', group: [] });
+    expect(st.inRoom('dad')).toBe(true);
+    st.apply({ bootId: 'b1', group: [], peers: [] });
+    expect(st.inRoom('dad')).toBe(false);
+  });
+
   it('a hint shows once per person, never for someone declined or already grouped', () => {
     const st = createSameRoomState();
     st.apply({ bootId: 'b1', group: ['dad'] });
@@ -136,7 +188,7 @@ describe('the words (names only, never a pronoun)', () => {
     expect(changeText(null)).toBeNull();
     expect(listNames(['A'])).toBe('A');
     expect(sameRoomStrings.hint('Dad')).toBe("You and Dad look like you're on the same Wi-Fi. Sitting together?");
-    expect(sameRoomStrings.oldClient('Dad')).toBe("Ask Dad to mute you. Their app can't do this yet.");
+    expect(sameRoomStrings.oldClient('Dad')).toBe("Ask Dad to mute you. Dad's app can't do this yet.");
     expect(sameRoomStrings.refused('Dad')).toBe("Same room isn't available for Dad right now.");
     expect(sameRoomStrings.label('Dad')).toBe('Same room as Dad');
     const all = [

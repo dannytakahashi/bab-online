@@ -177,6 +177,13 @@ const lastState = (s, from = 0) => states(s, from).pop();
 const hints = (s, from = 0) => ctx.log.slice(from).filter((l) => l.event === 'voiceSameRoomHint' && to(l) === s.id).map((l) => l.data.username);
 const get = (s) => voice.getVoiceSameRoom(s, ctx.io, undefined);
 const set = (s, data) => voice.setVoiceSameRoom(s, ctx.io, data);
+/** The tournament voice on the fake Cloudflare SFU (VOICE_SFU=tournament): rooms of up to 100. */
+function sfuOn() {
+    fake = createFakeCloudflare();
+    cf._setFetchForTests(fake.fetch);
+    Object.assign(process.env, fake.env());
+    sfuConfig._resetWarningsForTests();
+}
 const groupOf = (s) => {
     const from = mark();
     get(s);
@@ -284,24 +291,30 @@ describe('2. groups are connected components', () => {
 });
 
 describe('the 20-person ceiling', () => {
-    test('19 restores make a group of 20; a mark that makes 21 is refused, and a restore to a 21st is a silent no-op', async () => {
-        const socks = names(21).map((n) => person(n));
-        const t = await tournamentOf(socks.slice(0, 2));
-        expect(t).toBeTruthy();
-        const [a, b] = socks;
-        // a's group through restores (no presence check): 19 others
-        for (const s of socks.slice(2, 20)) set(a, { username: s.username, on: true, restore: true });
-        set(a, { username: b.username, on: true });
+    test('a group of 20; a mark that makes 21 is refused, and a mutual restore that would is a silent no-op', async () => {
+        sfuOn();
+        const socks = names(21).map((n) => person(n, { caps: CAPS.sfu }));
+        await tournamentOf(socks);
+        const [a] = socks;
+        for (const s of socks.slice(1, 20)) set(a, { username: s.username, on: true });
         expect(groupOf(a)).toHaveLength(19);
-        const m = mark();
-        set(a, { username: socks[20].username, on: true, restore: true });
-        expect(lastState(a, m)).toEqual({ bootId, group: expect.any(Array), ack: { username: socks[20].username, on: true } });
+        let m = mark();
+        set(a, { username: socks[20].username, on: true });
+        expect(lastState(a, m)).toEqual({ bootId, group: expect.any(Array), ack: { username: socks[20].username, on: true }, refused: true });
         expect(lastState(a, m).group).toHaveLength(19);
-        // b (in the room) marking someone in another 2-group would make 21: refused
-        await tournamentHandlers.joinTournament(socks[20], ctx.io, { tournamentId: t.tournamentId });
-        const n = mark();
-        set(socks[20], { username: b.username, on: true });
-        expect(lastState(socks[20], n)).toEqual({ bootId, group: [], ack: { username: b.username, on: true }, refused: true });
+        // both ends restore each other: the pair would make 21, so it is let go (ack, no refused)
+        sameRoom._resetForTests();
+        for (const x of socks) rateLimiter.clearSocket(x.id);
+        for (const s of socks.slice(1, 20)) {
+            set(a, { username: s.username, on: true, restore: true });
+            set(s, { username: a.username, on: true, restore: true });
+        }
+        expect(groupOf(a)).toHaveLength(19);
+        set(a, { username: socks[20].username, on: true, restore: true });
+        m = mark();
+        set(socks[20], { username: a.username, on: true, restore: true });
+        expect(lastState(socks[20], m)).toEqual({ bootId, group: [], ack: { username: a.username, on: true } });
+        expect(edges()).toHaveLength(19);
     });
 });
 
@@ -323,23 +336,69 @@ describe('3. undo', () => {
         expect(edges()).toEqual([[dad.username, gpa.username].sort().join('+')]);
     });
 
-    test('a panel tap on X removes all of X\'s edges; "I am not in this room" removes mine; a 2-group dissolves', () => {
+    test('a panel tap on X: X leaves, the rest stay one group; "I am not in this room" the same; a 2-group dissolves', () => {
         const [a, b, c] = names(3).map((n) => person(n));
         lobbyOf([a, b, c]);
         set(a, { username: b.username, on: true });
         set(b, { username: c.username, on: true });
         let m = mark();
-        // c removes b from the group (b's two edges)
+        // c removes b from the group (b's two edges): a and c stay together
         set(c, { username: b.username, on: false });
-        expect(edges()).toEqual([]);
+        expect(edges()).toEqual([[a.username, c.username].sort().join('+')]);
+        expect(lastState(c, m)).toEqual({ bootId, group: [a.username], ack: { username: b.username, on: false } });
         expect(lastState(b, m)).toEqual({ bootId, group: [], change: { by: c.username, on: false } });
-        expect(lastState(a, m)).toEqual({ bootId, group: [], change: { by: c.username, on: false, with: [b.username, c.username].sort() } });
+        expect(lastState(a, m)).toEqual({ bootId, group: [c.username], change: { by: c.username, on: false, with: [b.username] } });
+        // b back in; then b says "I am not in this room": a and c stay
         set(a, { username: b.username, on: true });
         m = mark();
         set(b, { username: b.username, on: false });
-        expect(edges()).toEqual([]);
+        expect(edges()).toEqual([[a.username, c.username].sort().join('+')]);
         expect(lastState(b, m)).toEqual({ bootId, group: [], ack: { username: b.username, on: false } });
-        expect(lastState(a, m)).toEqual({ bootId, group: [], change: { by: b.username, on: false, with: [b.username] } });
+        expect(lastState(a, m)).toEqual({ bootId, group: [c.username], change: { by: b.username, on: false, with: [b.username] } });
+        expect(lastState(c, m)).toEqual({ bootId, group: [a.username], change: { by: b.username, on: false, with: [b.username] } });
+        // a 2-group dissolves
+        m = mark();
+        set(c, { username: a.username, on: false });
+        expect(edges()).toEqual([]);
+        expect(lastState(a, m)).toEqual({ bootId, group: [], change: { by: c.username, on: false } });
+    });
+
+    test('the hub leaves (Mom marked Dad and Grandpa): a panel tap on Mom, or Mom unmarking herself, keeps Dad and Grandpa together', () => {
+        const [mom, dad, gpa] = names(3).map((n) => person(n));
+        lobbyOf([mom, dad, gpa]);
+        set(mom, { username: dad.username, on: true });
+        set(mom, { username: gpa.username, on: true });
+        let m = mark();
+        set(dad, { username: mom.username, on: false });
+        expect(edges()).toEqual([[dad.username, gpa.username].sort().join('+')]);
+        expect(lastState(dad, m)).toEqual({ bootId, group: [gpa.username], ack: { username: mom.username, on: false } });
+        expect(lastState(gpa, m)).toEqual({ bootId, group: [dad.username], change: { by: dad.username, on: false, with: [mom.username] } });
+        expect(lastState(mom, m)).toEqual({ bootId, group: [], change: { by: dad.username, on: false } });
+        sameRoom._resetForTests();
+        set(mom, { username: dad.username, on: true });
+        set(mom, { username: gpa.username, on: true });
+        m = mark();
+        set(mom, { username: mom.username, on: false });
+        expect(edges()).toEqual([[dad.username, gpa.username].sort().join('+')]);
+        expect(lastState(gpa, m)).toEqual({ bootId, group: [dad.username], change: { by: mom.username, on: false, with: [mom.username] } });
+    });
+
+    test('a relink never joins a blocked pair, and prefers people who share a room', async () => {
+        // Mom marked Dad, Grandma and Uncle; Dad blocked Grandma afterwards
+        const [mom, dad, gma, unc] = names(4);
+        const sm = person(mom);
+        const sd = person(dad);
+        const sg = person(gma);
+        const su = person(unc);
+        lobbyOf([sm, sd, sg, su]);
+        for (const x of [dad, gma, unc]) set(sm, { username: x, on: true });
+        await safety.blockUser(sd, ctx.io, { username: gma });
+        set(sm, { username: mom, on: false });
+        // one group still (through Uncle), never a Dad-Grandma edge
+        expect(edges()).not.toContain([dad, gma].sort().join('+'));
+        expect(edges()).toHaveLength(2);
+        expect(groupOf(su)).toEqual([dad, gma].sort());
+        expect(groupOf(sd)).toEqual([unc]);
     });
 
     test('undoing someone not in my group is a no-op (ack, never refused, nobody else told)', () => {
@@ -414,6 +473,39 @@ describe('5. refusals: refused: true to the sender only', () => {
         expect(states(sg, m)).toEqual([]);
     });
 
+    test('an unmark of someone hidden by a block is a no-op, and no note ever names a blocked person', async () => {
+        // Mom grouped Dad and Grandma; Dad blocked Grandma afterwards (the group stays, the pair hidden)
+        const [mom, dad, gma] = names(3).map((n) => person(n));
+        lobbyOf([mom, dad, gma]);
+        set(mom, { username: dad.username, on: true });
+        set(mom, { username: gma.username, on: true });
+        await safety.blockUser(dad, ctx.io, { username: gma.username });
+        let m = mark();
+        set(dad, { username: gma.username, on: false });
+        expect(edges()).toHaveLength(2);
+        expect(states(gma, m)).toEqual([]);
+        expect(lastState(dad, m)).toEqual({ bootId, group: [mom.username], ack: { username: gma.username, on: false } });
+        // Dad leaving the group himself: Grandma never saw Dad in it, so she gets nothing
+        m = mark();
+        set(dad, { username: dad.username, on: false });
+        expect(states(gma, m)).toEqual([]);
+        expect(lastState(mom, m).change).toEqual({ by: dad.username, on: false, with: [dad.username] });
+    });
+
+    test('a note never names someone either side blocks: Dad taps Mom out, Grandma (blocked by Dad) gets only her group', async () => {
+        const [mom, dad, gma] = names(3).map((n) => person(n));
+        lobbyOf([mom, dad, gma]);
+        set(mom, { username: dad.username, on: true });
+        set(mom, { username: gma.username, on: true });
+        await safety.blockUser(dad, ctx.io, { username: gma.username });
+        const m = mark();
+        set(dad, { username: mom.username, on: false });
+        // Dad and Grandma cannot be linked again (the block): three apart
+        expect(edges()).toEqual([]);
+        expect(states(gma, m)).toEqual([{ bootId, group: [] }]);
+        expect(lastState(mom, m)).toEqual({ bootId, group: [], change: { by: dad.username, on: false } });
+    });
+
     test('a block made after grouping drops the pair at once', async () => {
         const [a, b] = names(2).map((n) => person(n));
         lobbyOf([a, b]);
@@ -444,10 +536,21 @@ describe('6. silent drops: nothing sent', () => {
         get(anon);
         set(anon, { username: a.username, on: true });
         const lone = person('lone');
-        get(lone);
         set(lone, { username: a.username, on: true, restore: true });
         expect(ctx.log.slice(m).filter((l) => SAME_EVENTS.has(l.event))).toEqual([]);
         expect(edges()).toEqual([]);
+    });
+
+    test('a signed-in socket outside voice still gets an answer (its group, peers []): no answer means switched off', () => {
+        const [a, b] = names(2).map((n) => person(n));
+        lobbyOf([a, b]);
+        set(a, { username: b.username, on: true });
+        mainRoomHandlers.joinMainRoom(b, ctx.io);
+        expect(gameVoice.voiceRoomOf(b.id)).toBeNull();
+        const m = mark();
+        get(b);
+        expect(states(b, m)).toEqual([{ bootId, group: [a.username], peers: [] }]);
+        expect(hints(b, m)).toEqual([]);
     });
 
     test('over the limits: getVoiceSameRoom 30 / 10 s, setVoiceSameRoom 20 / 30 s, never serverError', () => {
@@ -604,10 +707,43 @@ describe('8. lifetime: the apart-grace', () => {
     });
 });
 
+describe('8b. the hub leaves', () => {
+    test('Mom marked Dad and Grandpa, then left: after the grace Dad and Grandpa (still together) stay one group, told nothing but the group', async () => {
+        const [mom, dad, gpa] = names(3).map((n) => person(n));
+        lobbyOf([mom, dad, gpa]);
+        set(mom, { username: dad.username, on: true });
+        set(mom, { username: gpa.username, on: true });
+        await lobbyHandlers.leaveLobby(mom, ctx.io);
+        const m = mark();
+        await pass(sameRoom.graceMs() + 20000);
+        expect(edges()).toEqual([[dad.username, gpa.username].sort().join('+')]);
+        expect(lastState(dad, m)).toEqual({ bootId, group: [gpa.username] });
+        expect(lastState(gpa, m)).toEqual({ bootId, group: [dad.username] });
+        expect(lastState(mom, m)).toEqual({ bootId, group: [] });
+        expect(sameRoom._edges()[0].apartSince).toBeNull();
+    });
+
+    test('a chain split across two rooms ends as one group per room', async () => {
+        // a-b-c-d marked in one lobby; a and c move to one new lobby, b and d to another
+        const [a, b, c, d] = names(4).map((n) => person(n));
+        lobbyOf([a, b, c, d]);
+        set(a, { username: b.username, on: true });
+        set(b, { username: c.username, on: true });
+        set(c, { username: d.username, on: true });
+        for (const s of [a, b, c, d]) await lobbyHandlers.leaveLobby(s, ctx.io);
+        lobbyOf([a, c]);
+        lobbyOf([b, d]);
+        await pass(sameRoom.graceMs() + 20000);
+        expect(edges()).toEqual([[a.username, c.username].sort().join('+'), [b.username, d.username].sort().join('+')].sort());
+        expect(groupOf(a)).toEqual([c.username]);
+        expect(groupOf(d)).toEqual([b.username]);
+    });
+});
+
 // ==================== 9. bootId and restore ====================
 
 describe('9. bootId and restore', () => {
-    test('every payload carries bootId; after a restart (state lost) restore marks re-create the group with no note', () => {
+    test('every payload carries bootId; after a restart (state lost) both ends\' restore marks re-create the group with no note', () => {
         const [a, b] = names(2).map((n) => person(n));
         lobbyOf([a, b]);
         set(a, { username: b.username, on: true });
@@ -615,34 +751,101 @@ describe('9. bootId and restore', () => {
         expect(groupOf(a)).toEqual([]);
         const m = mark();
         set(a, { username: b.username, on: true, restore: true });
+        // one end only: it waits, unseen (no ack: a's app keeps b applied; b is told nothing)
+        expect(states(a, m)).toEqual([{ bootId, group: [] }]);
+        expect(states(b, m)).toEqual([]);
+        expect(edges()).toEqual([]);
         set(b, { username: a.username, on: true, restore: true });
-        expect(lastState(a, m)).toEqual({ bootId, group: [b.username], ack: { username: b.username, on: true } });
-        expect(states(b, m).some((p) => p.change)).toBe(false);
+        expect(lastState(b, m)).toEqual({ bootId, group: [a.username], ack: { username: a.username, on: true } });
+        expect(lastState(a, m)).toEqual({ bootId, group: [b.username] });
+        expect([...states(a, m), ...states(b, m)].some((p) => p.change)).toBe(false);
         expect(edges()).toHaveLength(1);
+        expect(sameRoom._restores()).toEqual([]);
         expect(ctx.log.filter((l) => l.event === 'voiceSameRoom').every((l) => l.data.bootId === bootId)).toBe(true);
     });
 
-    test('a restore to someone not back yet: not refused, the edge waits in its grace, then goes', async () => {
+    test('a restore to someone not back yet waits; their restore within the grace makes the pair; else it goes', async () => {
         const [a, b, c] = names(3).map((n) => person(n));
         lobbyOf([a, b]);
-        const m = mark();
         set(a, { username: c.username, on: true, restore: true });
-        expect(lastState(a, m)).toEqual({ bootId, group: [c.username], ack: { username: c.username, on: true } });
-        expect(sameRoom._edges()[0].apartSince).not.toBeNull();
-        // c comes back into the room within the grace: kept
+        expect(sameRoom._restores()).toEqual([`${a.username}>${c.username}`]);
+        // c comes back into the room and restores a
         mainRoomHandlers.joinLobby(c, ctx.io, { lobbyId: gameManager.getPlayerLobby(a.id).id });
+        await pass(30000);
+        set(c, { username: a.username, on: true, restore: true });
+        expect(edges()).toEqual([[a.username, c.username].sort().join('+')]);
         await pass(sameRoom.graceMs() + 20000);
         expect(edges()).toHaveLength(1);
-        // a restore for someone who never comes: dropped
-        set(a, { username: 'never_back', on: true, restore: true });
+        // b restores someone who never restores back: gone after the grace, nothing made
+        sameRoom._resetForTests();
+        set(b, { username: a.username, on: true, restore: true });
         await pass(sameRoom.graceMs() + 20000);
-        expect(edges()).toHaveLength(1);
+        expect(sameRoom._restores()).toEqual([]);
+        expect(edges()).toEqual([]);
         // a blocked restore is a silent no-op (no refused)
         const n = mark();
-        set(b, { username: a.username, on: true });
         await safety.blockUser(a, ctx.io, { username: b.username });
         set(b, { username: a.username, on: true, restore: true });
         expect(states(b, n).some((p) => p.refused)).toBe(false);
+        expect(lastState(b, n).ack).toEqual({ username: a.username, on: true });
+    });
+
+    test('a restore toward an app without the cap is one-sided: made at once when it is in my room, or when it turns up', async () => {
+        const [a, b, o] = names(3);
+        const sa = person(a);
+        const sb = person(b);
+        const so = person(o, { caps: CAPS.old });
+        lobbyOf([sa, so, sb]);
+        let m = mark();
+        set(sa, { username: o, on: true, restore: true });
+        expect(lastState(sa, m)).toEqual({ bootId, group: [o], ack: { username: o, on: true } });
+        // b's restore while the old app is away: it waits, then the sweep makes it when it is back
+        sameRoom._resetForTests();
+        await lobbyHandlers.leaveLobby(so, ctx.io);
+        m = mark();
+        set(sb, { username: o, on: true, restore: true });
+        expect(states(sb, m)).toEqual([{ bootId, group: [] }]);
+        mainRoomHandlers.joinLobby(so, ctx.io, { lobbyId: gameManager.getPlayerLobby(sa.id).id });
+        await pass(sameRoom.SWEEP_MS);
+        expect(edges()).toEqual([[b, o].sort().join('+')]);
+        expect(lastState(sb, m)).toEqual({ bootId, group: [o] });
+    });
+
+    test('griefing: one user restoring a room full of others groups nobody, and nobody hears of it', async () => {
+        const socks = names(6).map((n) => person(n));
+        await tournamentOf(socks);
+        const [g, ...victims] = socks;
+        const m = mark();
+        for (const v of victims) set(g, { username: v.username, on: true, restore: true });
+        expect(edges()).toEqual([]);
+        for (const v of victims) expect(states(v, m)).toEqual([]);
+        await pass(sameRoom.graceMs() * 3);
+        expect(edges()).toEqual([]);
+        expect(sameRoom._restores()).toEqual([]);
+        for (const v of victims) expect(groupOf(v)).toEqual([]);
+        // and once the restart's window is over, even a mutual restore is let go
+        set(victims[0], { username: victims[1].username, on: true, restore: true });
+        set(victims[1], { username: victims[0].username, on: true, restore: true });
+        expect(edges()).toEqual([]);
+        expect(logs.filter((l) => l.msg === 'Voice same room: refused').map((l) => l.meta.reason)).toContain('late');
+    });
+
+    test('a restore never reaches into another room: someone in another voice context, or two people elsewhere', () => {
+        const [a, b, c] = names(3).map((n) => person(n));
+        lobbyOf([a]);
+        lobbyOf([b]);
+        const m = mark();
+        set(a, { username: b.username, on: true, restore: true });
+        set(a, { username: c.username, on: true, restore: true });
+        // b (in another lobby) is refused outright; c (not in voice) waits for a restore c can never send
+        expect(states(b, m)).toEqual([]);
+        expect(states(c, m)).toEqual([]);
+        expect(sameRoom._restores()).toEqual([`${a.username}>${c.username}`]);
+        expect(lastState(a, m)).toEqual({ bootId, group: [] });
+        expect(logs.some((l) => l.msg === 'Voice same room: refused' && l.meta.reason === 'elsewhere')).toBe(true);
+        // b restoring a back from its own lobby: refused the same way
+        set(b, { username: a.username, on: true, restore: true });
+        expect(edges()).toEqual([]);
     });
 });
 

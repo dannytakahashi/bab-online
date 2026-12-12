@@ -1281,7 +1281,11 @@ export class VoiceChatManager {
     if (!peer?.audioEl) return;
     // iOS / iPadOS WebKit ignores an element's volume: muted silences it there
     const muted = this._effectiveMuted(socketId);
+    const wasMuted = peer.audioEl.muted;
     peer.audioEl.muted = muted;
+    // WebKit may pause an element un-muted without a gesture (a server push
+    // un-grouping someone): play it again (a refusal arms the gesture path)
+    if (wasMuted && !muted && peer.audioEl.srcObject && peer.audioEl.paused) this._play(peer.audioEl);
     if (muted) {
       peer.audioEl.volume = 0;
       return;

@@ -4,15 +4,19 @@
  * Dad look like you're on the same Wi-Fi. Sitting together?" [Same room]
  * [No thanks]. Not a kit modal (the table's bid clock keeps running and
  * the table stays usable) and not a toast (a toast is one action, the
- * whole pill): a pill at the top centre, under where toasts show.
+ * whole pill): a pill in the kit toast column (top centre, under the
+ * connection banner while it shows), after any toast there.
  *
  * One at a time, the rest queued. It never takes focus (a Space typed in
  * chat never presses one of its buttons); a screen reader hears each one
- * once through its polite live region. Each hides by itself after
- * `duration` (onTimeout runs then) or after one of its buttons.
+ * once through its polite live region, which exists, empty, from the app's
+ * start (prepareSameRoomNotices): one made with its first words is often
+ * not read. Each hides by itself after `duration` (onTimeout runs then) or
+ * after one of its buttons.
  */
 
 import { createButton } from '../kit/elements.js';
+import { toastRegion } from '../kit/toast.js';
 
 export const NOTE_MS = 10000;
 export const HINT_MS = 30000;
@@ -27,8 +31,13 @@ function ensureRegion() {
   region.className = 'same-room-notice-region';
   region.setAttribute('role', 'status');
   region.setAttribute('aria-live', 'polite');
-  document.body.appendChild(region);
+  toastRegion().appendChild(region);
   return region;
+}
+
+/** The empty live region, made at the app's start so the first notice is announced. */
+export function prepareSameRoomNotices() {
+  ensureRegion();
 }
 
 function finish(run) {

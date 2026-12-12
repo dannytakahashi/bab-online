@@ -342,7 +342,7 @@ describe('Same room in the voice panel (voice/sameRoom.js)', () => {
     expect(gma.classList.contains('is-same-room')).toBe(true);
     const line = gma.querySelector('.voice-row__old-client');
     expect(line.hidden).toBe(false);
-    expect(line.textContent).toBe("Ask Gma to mute you. Their app can't do this yet.");
+    expect(line.textContent).toBe("Ask Gma to mute you. Gma's app can't do this yet.");
     expect(dad.querySelector('.voice-row__old-client').hidden).toBe(true);
     expect(dad.querySelector('.voice-row__tags').textContent).toBe('');
     dad.querySelector('.voice-row__same-room').click();
