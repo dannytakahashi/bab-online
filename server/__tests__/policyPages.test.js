@@ -179,6 +179,21 @@ describe('/support', () => {
         // owner 2026-11-21: only a win moves it to the bot-game statistics
         expect(html).toContain('if you win, it goes in your bot-game statistics instead of your human ones and is listed with the bot games in Records; a loss or a tie stays in your human statistics.');
     });
+
+    test('the feature suits use the four-colour deck (tokens.json card.*, as the web, iOS and Android cards)', async () => {
+        const html = await page('/support');
+        const { card } = require('../../client/tokens/tokens.json').color;
+        const ink = { spades: card.black, hearts: card.red, diamonds: card.blue, clubs: card.green };
+        const symbol = { spades: '♠︎', hearts: '♥︎', diamonds: '♦︎', clubs: '♣︎' };
+        for (const [suit, hex] of Object.entries(ink)) {
+            expect(html).toContain(`.suit--${suit} { color: ${hex}; }`);
+            expect(html).toContain(`<span class="suit suit--${suit}" aria-hidden="true">${symbol[suit]}</span>`);
+        }
+        expect(new Set(Object.values(ink)).size).toBe(4);
+        // every feature suit names its suit; no two-colour red class is left
+        expect(html).not.toContain('suit--red');
+        expect(html).not.toContain('<span class="suit" aria-hidden="true">');
+    });
 });
 
 // Google Play's account deletion URL: read signed out, names the app, says how
