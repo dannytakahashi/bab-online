@@ -1,6 +1,7 @@
 package com.babonline.android.ui.game
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -13,8 +14,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,14 +25,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.babonline.android.store.SameRoomNotice
 import com.babonline.android.store.VoicePeerUi
 import com.babonline.android.store.VoiceUiState
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
+import com.babonline.android.ui.components.SameRoomNoticePill
+import com.babonline.android.voice.SameRoomText
 import kotlin.math.roundToInt
 
 /**
@@ -106,6 +116,9 @@ fun VoicePanelSheet(
     onResumeAudioFocus: () -> Unit = onToggleSelfMute,
     onTogglePeerMute: (String) -> Unit,
     onSetPeerVolume: (String, Float) -> Unit,
+    onToggleSameRoom: (String) -> Unit = {},
+    sameRoomNotice: SameRoomNotice? = null,
+    onSameRoomAction: (id: Long, actionIndex: Int) -> Unit = { _, _ -> },
 ) {
     val players = voice.peers.filterNot { it.isSpectator }
     val spectators = voice.peers.filter { it.isSpectator }
@@ -129,6 +142,17 @@ fun VoicePanelSheet(
             ) {
                 Text("Voice Chat", style = MaterialTheme.typography.titleLarge, color = BabPalette.TextPrimary, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Done", color = BabPalette.Primary, fontWeight = FontWeight.SemiBold) }
+            }
+
+            // The sheet is its own window above the app's overlays: while it is open, Same room's pill shows here
+            // (MainActivity hides the overlay copy; the notice's timer still runs there).
+            if (sameRoomNotice != null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    SameRoomNoticePill(
+                        notice = sameRoomNotice,
+                        onAction = { index -> onSameRoomAction(sameRoomNotice.id, index) },
+                    )
+                }
             }
 
             // Self row
@@ -203,6 +227,7 @@ fun VoicePanelSheet(
                             peer = peer,
                             onToggleMute = { onTogglePeerMute(peer.username) },
                             onVolumeChange = { onSetPeerVolume(peer.username, it) },
+                            onToggleSameRoom = { onToggleSameRoom(peer.username) },
                         )
                     }
                     if (spectators.isNotEmpty()) {
@@ -220,6 +245,7 @@ fun VoicePanelSheet(
                                 peer = peer,
                                 onToggleMute = { onTogglePeerMute(peer.username) },
                                 onVolumeChange = { onSetPeerVolume(peer.username, it) },
+                                onToggleSameRoom = { onToggleSameRoom(peer.username) },
                             )
                         }
                     }
@@ -230,11 +256,17 @@ fun VoicePanelSheet(
     }
 }
 
+/**
+ * One person in the voice panel: speaking dot, name, "(watching)" and "Same room" tags, the per-person mute and
+ * (once the server answered for this room, for a name it knows) the Same room toggle, then the volume slider.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VoicePeerRow(
+internal fun VoicePeerRow(
     peer: VoicePeerUi,
     onToggleMute: () -> Unit,
     onVolumeChange: (Float) -> Unit,
+    onToggleSameRoom: () -> Unit = {},
 ) {
     Surface(
         color = BabPalette.Surface2,
@@ -246,14 +278,48 @@ private fun VoicePeerRow(
                 SpeakingDot(active = peer.isSpeaking)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(peer.username, color = BabPalette.TextPrimary, fontWeight = FontWeight.Medium)
+                    // a flow row: on a phone a long name pushes the tags to the next line whole, never one letter a line
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            peer.username,
+                            color = BabPalette.TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("voicePeerName.${peer.username}"),
+                        )
                         if (peer.isSpectator) {
-                            Text("(watching)", color = BabPalette.TextDim, fontSize = 12.sp)
+                            Text(
+                                "(watching)",
+                                color = BabPalette.TextDim,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("voiceWatchingTag.${peer.username}"),
+                            )
+                        }
+                        if (peer.isSameRoom) {
+                            Text(
+                                SameRoomText.BUTTON,
+                                color = BabPalette.TeamA,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("voiceSameRoomTag.${peer.username}"),
+                            )
                         }
                     }
                     if (peer.isUnavailable) {
                         Text("voice unavailable", color = BabPalette.Warning, fontSize = 12.sp, fontStyle = FontStyle.Italic)
+                    }
+                    if (peer.isSameRoom && peer.sameRoomCapable == false) {
+                        Text(
+                            SameRoomText.oldClient(peer.username),
+                            color = BabPalette.Warning,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("voiceSameRoomOldClient.${peer.username}"),
+                        )
                     }
                 }
                 IconButton(enabled = !peer.isUnavailable, onClick = onToggleMute) {
@@ -262,6 +328,24 @@ private fun VoicePeerRow(
                         contentDescription = if (peer.isMuted) "Unmute ${peer.username}" else "Mute ${peer.username}",
                         tint = if (peer.isMuted) BabPalette.DangerText else BabPalette.TextPrimary,
                     )
+                }
+                if (peer.sameRoomButton) {
+                    val on = peer.isSameRoom
+                    IconButton(
+                        onClick = onToggleSameRoom,
+                        modifier = Modifier
+                            .testTag("voiceSameRoom.${peer.username}")
+                            .semantics {
+                                selected = on
+                                stateDescription = if (on) "On" else "Off"
+                            },
+                    ) {
+                        Icon(
+                            imageVector = if (on) Icons.Filled.Home else Icons.Outlined.Home,
+                            contentDescription = SameRoomText.label(peer.username),
+                            tint = if (on) BabPalette.TeamA else BabPalette.TextPrimary,
+                        )
+                    }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

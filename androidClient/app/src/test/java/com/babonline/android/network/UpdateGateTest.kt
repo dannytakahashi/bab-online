@@ -134,6 +134,7 @@ class UpdateGateTest {
         override fun onSfuRoster(payload: JSONObject) { sfuRosterCalls++ }
         override fun onSfuMember(payload: JSONObject) {}
         override fun onSfuReply(payload: JSONObject) {}
+        override fun setSameRoom(view: com.babonline.android.voice.SameRoomView?) {}
     }
 
     private class Harness(

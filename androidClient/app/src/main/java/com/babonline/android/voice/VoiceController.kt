@@ -31,4 +31,11 @@ interface VoiceController {
     fun onSfuRoster(payload: JSONObject)
     fun onSfuMember(payload: JSONObject)
     fun onSfuReply(payload: JSONObject)
+
+    /**
+     * Same room (docs/claude/voice.md): the people to turn down as sitting in my physical room, and what the
+     * panel shows ([SameRoomSync] passes its state after every change; null = nobody). Kept across a shutdown,
+     * a suspend and a room change; never written into the per-person mutes.
+     */
+    fun setSameRoom(view: SameRoomView?)
 }

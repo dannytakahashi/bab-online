@@ -87,6 +87,10 @@ object SocketEvents {
         const val VOICE_ICE_CANDIDATE = "voiceIceCandidate"
         const val GET_VOICE_ICE_SERVERS = "getVoiceIceServers"
 
+        // Voice: Same room (cap sameRoom; docs/claude/voice.md "Same room")
+        const val GET_VOICE_SAME_ROOM = "getVoiceSameRoom"
+        const val SET_VOICE_SAME_ROOM = "setVoiceSameRoom"
+
         // Voice SFU (Cloudflare Calls, tournament room)
         const val SFU_SESSION = "sfuSession"
         const val SFU_PUSH = "sfuPush"
@@ -223,6 +227,10 @@ object SocketEvents {
         const val VOICE_ICE_SERVERS = "voiceIceServers"
         const val TOURNAMENT_VOICE_STATUS = "tournamentVoiceStatus"
 
+        // Voice: Same room (private, unsequenced; cap sameRoom)
+        const val VOICE_SAME_ROOM = "voiceSameRoom"
+        const val VOICE_SAME_ROOM_HINT = "voiceSameRoomHint"
+
         // Voice SFU (Cloudflare Calls, tournament room)
         const val SFU_REPLY = "sfuReply"
         const val SFU_ROSTER = "sfuRoster"
@@ -283,6 +291,7 @@ object SocketEvents {
         "getYourBid",
         "rotatePartners",
         "sfuVoice",
+        "sameRoom",
     )
 
     fun buildClientHelloPayload(

@@ -147,6 +147,12 @@ data class VoicePeerUi(
     val isMuted: Boolean = false,
     val volume: Float = 1.0f,
     val isUnavailable: Boolean = false,
+    /** Same room: this person is turned down here as sitting in my physical room (docs/claude/voice.md). */
+    val isSameRoom: Boolean = false,
+    /** false: their app cannot turn me down (the old-client line); null: not known. */
+    val sameRoomCapable: Boolean? = null,
+    /** The row shows the Same room button (the server answered for this room and knows this person). */
+    val sameRoomButton: Boolean = false,
 )
 
 data class VoiceUiState(
@@ -159,8 +165,36 @@ data class VoiceUiState(
     val voiceFullNotice: String? = null,
     val voiceFullHint: String? = null,
     val tournamentSfuNotice: String? = null,
+    /** A voiceSameRoom came for this room: the panel's rows get the Same room button. */
+    val sameRoomAvailable: Boolean = false,
 ) {
     val anySpectatorSpeaking: Boolean get() = peers.any { it.isSpectator && it.isSpeaking }
+}
+
+/** A button on a Same room notice. */
+data class SameRoomNoticeAction(
+    val label: String,
+    val primary: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
+ * Same room's two-button pill (the note "Mom marked you as in the same room." [Undo], the hint "You and Dad look
+ * like you're on the same Wi-Fi. Sitting together?" [Same room] [No thanks]): global, one at a time, the rest
+ * queued; it hides by itself after [durationMs] ([onTimeout] runs then) or after one of its buttons.
+ */
+data class SameRoomNotice(
+    val id: Long,
+    val key: String,
+    val text: String,
+    val actions: List<SameRoomNoticeAction>,
+    val durationMs: Long = NOTE_MS,
+    val onTimeout: (() -> Unit)? = null,
+) {
+    companion object {
+        const val NOTE_MS = 10_000L
+        const val HINT_MS = 30_000L
+    }
 }
 
 data class SoundPrefsState(
@@ -220,6 +254,11 @@ class BabAppStore {
     val badgeQueue: StateFlow<List<List<EarnedBadge>>> = _badgeQueue.asStateFlow()
     private val seenBadgeIds = mutableSetOf<String>()
 
+    private val _sameRoomNotices = MutableStateFlow<List<SameRoomNotice>>(emptyList())
+
+    /** Same room's notices: the first shows (GlobalFloatingOverlays), the rest wait. */
+    val sameRoomNotices: StateFlow<List<SameRoomNotice>> = _sameRoomNotices.asStateFlow()
+
     private val _restartAlert = MutableStateFlow<String?>(null)
     val restartAlert: StateFlow<String?> = _restartAlert.asStateFlow()
 
@@ -276,6 +315,38 @@ class BabAppStore {
         _badgeQueue.update { q -> if (q.isEmpty()) q else q.drop(1) }
     }
 
+    /** Queue a Same room notice (never under the update screen). */
+    fun showSameRoomNotice(
+        key: String,
+        text: String,
+        actions: List<SameRoomNoticeAction>,
+        durationMs: Long = SameRoomNotice.NOTE_MS,
+        onTimeout: (() -> Unit)? = null,
+    ) {
+        if (_connection.value.updateRequired != null) return
+        val notice = SameRoomNotice(toastIdGen.getAndIncrement(), key, text, actions, durationMs, onTimeout)
+        _sameRoomNotices.update { q -> (q + notice).takeLast(8) }
+    }
+
+    /** Drop the notices (shown and queued) a predicate picks; no onTimeout. */
+    fun dropSameRoomNotices(pick: (SameRoomNotice) -> Boolean = { true }) {
+        _sameRoomNotices.update { q -> q.filterNot(pick) }
+    }
+
+    /** One of the notice's buttons: the notice goes, then its action runs once. */
+    fun pressSameRoomNotice(id: Long, actionIndex: Int) {
+        val notice = _sameRoomNotices.value.firstOrNull { it.id == id } ?: return
+        _sameRoomNotices.update { q -> q.filterNot { it.id == id } }
+        notice.actions.getOrNull(actionIndex)?.onClick?.invoke()
+    }
+
+    /** The shown notice's time ran out: it goes, and its onTimeout runs. */
+    fun expireSameRoomNotice(id: Long) {
+        val notice = _sameRoomNotices.value.firstOrNull { it.id == id } ?: return
+        _sameRoomNotices.update { q -> q.filterNot { it.id == id } }
+        notice.onTimeout?.invoke()
+    }
+
     fun setRestartAlert(message: String?) {
         if (message != null && _connection.value.updateRequired != null) return
         _restartAlert.value = message
@@ -285,6 +356,7 @@ class BabAppStore {
     fun clearNonUpdateAlerts() {
         _toast.value = null
         _badgeQueue.value = emptyList()
+        _sameRoomNotices.value = emptyList()
         _restartAlert.value = null
         _safety.update { it.copy(feedbackMessage = null) }
         _auth.update { it.copy(isLoading = false, errorMessage = null, passwordResetNotice = null, restoreRetrying = false) }
@@ -315,6 +387,7 @@ class BabAppStore {
             )
         }
         _voice.value = VoiceUiState()
+        _sameRoomNotices.value = emptyList()
         gameHistory.close()
         _screen.value = AppScreen.SIGN_IN
     }
