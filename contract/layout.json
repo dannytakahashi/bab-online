@@ -121,7 +121,9 @@
           "sfuClose",
           "sfuIceRestart",
           "sfuResume",
-          "sfuLeave"
+          "sfuLeave",
+          "getVoiceSameRoom",
+          "setVoiceSameRoom"
         ]
       },
       {
@@ -339,7 +341,9 @@
           "tournamentVoiceStatus",
           "sfuReply",
           "sfuRoster",
-          "sfuMember"
+          "sfuMember",
+          "voiceSameRoom",
+          "voiceSameRoomHint"
         ]
       },
       {
@@ -473,7 +477,9 @@
           "voiceOffer",
           "voiceAnswer",
           "voiceIceCandidate",
-          "getVoiceIceServers"
+          "getVoiceIceServers",
+          "getVoiceSameRoom",
+          "setVoiceSameRoom"
         ]
       },
       {
@@ -665,7 +671,9 @@
           "voicePeerLeft",
           "voiceIceServers",
           "voiceSettings",
-          "tournamentVoiceStatus"
+          "tournamentVoiceStatus",
+          "voiceSameRoom",
+          "voiceSameRoomHint"
         ]
       },
       {

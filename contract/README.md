@@ -599,6 +599,13 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   `unsent` and listed for no platform until the web (PR 2) and iOS (PR 3)
   send them (`contract/layout.json` excludes them). docs/claude/voice.md
   "SFU voice (server)" is the client protocol.
+- `sameRoom` (`$defs.clientCapSameRoom`): the client turns down the people
+  marked as in its physical room ("Same room", docs/claude/voice.md). Only
+  such a socket's c2s `getVoiceSameRoom` / `setVoiceSameRoom` are answered
+  (anything else is dropped silently), and only such sockets get s2c
+  `voiceSameRoom` / `voiceSameRoomHint` (private, unsequenced); a peer whose
+  sockets in my voice room lack it is `capable: false` in `peers`. New
+  events only. The web sends it; clientHello `caps` take at most 32 entries.
 - `getYourBid` (`$defs.clientCapGetYourBid`, its own const for the same
   reason; 2026-11-24, Get Your Bid: `server/game/gameMode.js`,
   `server/CLAUDE.md` "Get Your Bid"): the client can show a Get Your Bid

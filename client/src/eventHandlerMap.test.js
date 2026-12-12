@@ -132,6 +132,17 @@ describe('server event -> handler map', () => {
     }
   });
 
+  it('voiceSameRoom and voiceSameRoomHint (Same room) have one handler each, in the voice module, outside the seq gate (private, unsequenced)', () => {
+    const root = existsSync(resolve(process.cwd(), 'contract')) ? process.cwd() : resolve(process.cwd(), '..');
+    const schema = JSON.parse(readFileSync(resolve(root, 'contract/events.schema.json'), 'utf8'));
+    for (const e of ['voiceSameRoom', 'voiceSameRoomHint']) {
+      expect(managed.get(e), e).toBe(1);
+      expect((listeners.get(e) || []).length, e).toBe(1);
+      expect(schema.s2c[e].seq, e).toBeFalsy();
+      expect(schema.s2c[e].clientReads.web, e).toEqual(['client/src/handlers/voiceHandlers.js:registerVoiceHandlers']);
+    }
+  });
+
   it('bidClock (the bid clock, 2026-11-18) has one handler, in the game module, outside the seq gate (unsequenced room event)', () => {
     expect(managed.get('bidClock')).toBe(1);
     expect((listeners.get('bidClock') || []).length).toBe(1);

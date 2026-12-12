@@ -200,6 +200,13 @@ class RateLimiter {
             // asks once per voice start and refreshes before expiry; the
             // credentials are cached per user (server/voice/turnCredentials.js)
             getVoiceIceServers: { max: 20, windowMs: 60000 },
+            // Same room (server/voice/sameRoom.js; checked inside voiceHandlers:
+            // over the limit dropped silently). getVoiceSameRoom: clients ask
+            // (debounced 500 ms) after every voice roster change, so a busy
+            // room's churn; setVoiceSameRoom: one per tap, and after a server
+            // restart one restore per member of the last group (at most 19)
+            getVoiceSameRoom: { max: 30, windowMs: 10000 },
+            setVoiceSameRoom: { max: 20, windowMs: 30000 },
 
             // Safety / moderation
             reportUser: { max: 5, windowMs: 300000 },     // 5 per 5 minutes

@@ -70,7 +70,7 @@ const schemas = {
         client: Joi.string().min(1).max(16).pattern(/^[a-z0-9-]+$/).required(),
         version: Joi.string().min(1).max(32).required(),
         build: Joi.string().max(64).allow('').optional(),
-        caps: Joi.array().items(Joi.string().min(1).max(32)).max(16).required()
+        caps: Joi.array().items(Joi.string().min(1).max(32)).max(32).required()
     }),
 
     // Client error reports (socket/clientErrorHandlers.js, checked in the
@@ -247,6 +247,15 @@ const schemas = {
     getVoiceIceServers: Joi.object({
         requestId: Joi.string().min(1).max(64).optional()
     }).allow(null),
+    // Same room (voiceHandlers.getVoiceSameRoom / setVoiceSameRoom, checked in
+    // the handler: a bad one is dropped silently); mirrors contract c2s
+    getVoiceSameRoom: Joi.object({}).allow(null),
+    setVoiceSameRoom: Joi.object({
+        username: Joi.string().min(1).max(50).required(),
+        on: Joi.boolean().strict().required(),
+        restore: Joi.boolean().strict().optional(),
+        link: Joi.boolean().strict().optional()
+    }).required(),
     // "Spectators can talk" (voiceHandlers.setSpectatorsCanTalk); mirrors
     // contract c2s.setSpectatorsCanTalk
     setSpectatorsCanTalk: Joi.object({

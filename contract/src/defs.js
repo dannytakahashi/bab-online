@@ -548,6 +548,15 @@ const defs = {
     // on a connected member without it, the option turns off (that host
     // could neither see nor change it; socket/lobbyRotation.js settleHost)
     clientCapRotatePartners: konst('rotatePartners'),
+    // Another, its own const (2026-12-11, Same room voice): the client stops
+    // playing the people it is grouped with as sitting in one room, and
+    // shows the Same room button, notes and hint; only such a socket sends
+    // getVoiceSameRoom / setVoiceSameRoom and gets voiceSameRoom /
+    // voiceSameRoomHint (server/voice/sameRoom.js)
+    clientCapSameRoom: konst('sameRoom'),
+    // voiceSameRoom.peers[]: another signed-in person of my voice room;
+    // capable = every socket of theirs in the room has the cap sameRoom
+    voiceSameRoomPeer: obj({ username: str(), capable: bool() }),
     // ---------- Cloudflare SFU voice (2026-11-26; server/voice/sfu/) ----------
     // Ids as Cloudflare hands them out (session ids 64 hex chars live, mids decimal)
     sfuSessionId: str({ pattern: '^[A-Za-z0-9_-]{1,128}$' }),

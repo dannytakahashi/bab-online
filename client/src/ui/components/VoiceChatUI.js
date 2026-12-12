@@ -29,6 +29,7 @@
  * panel" opens the overlay by click (a Close button; it stays until closed).
  */
 
+import { sameRoomStrings } from '../../voice/sameRoom.js';
 import { getVoiceChatManager } from '../../voice/VoiceChatManager.js';
 import { getSocketManager } from '../../socket/SocketManager.js';
 import { getGameState } from '../../state/GameState.js';
@@ -50,12 +51,25 @@ import { showWarning, showToast } from './Toast.js';
  *   micDenied    - the microphone was refused: the listen-only button ("no mic access")
  *   onToggleMute - () => Promise<boolean>: mute / unmute (the first unmute asks for the mic)
  *   isWatcher    - (username) => is a watcher, not a player ("(watching)")
+ *   sameRoomAvailable - the server answered Same room for this room: the button shows
+ *   isSameRoom   - (username) => in my physical room (the button pressed, the tag)
+ *   sameRoomCapable - (username) => false when that person's app cannot turn me down
+ *   onSameRoom   - (username) => toggle Same room with that person
  */
 const DEFAULT_TALK_VIEW = Object.freeze({
   micDenied: false,
   onToggleMute: null,
   isWatcher: null,
+  sameRoomAvailable: false,
+  isSameRoom: null,
+  sameRoomCapable: null,
+  onSameRoom: null,
 });
+
+/** A row's name Same room can use (a mesh peer's may be null or 'Unknown'). */
+function sameRoomName(username) {
+  return typeof username === 'string' && username.length > 0 && username !== 'Unknown';
+}
 let talkView = { ...DEFAULT_TALK_VIEW };
 
 /** My mute as the manager has it (muted, or no microphone held). */
@@ -661,6 +675,24 @@ function updateOverlayPlayers() {
         row.appendChild(el('div', { className: 'voice-row__volume', children: [slider, volLabel] }));
       }
 
+      // Same room (voice/sameRoom.js): this person sits by me; never my own row
+      let sameRoomBtn = null;
+      let oldClientLine = null;
+      if (!isSelf) {
+        sameRoomBtn = createButton({ label: 'Same room', variant: 'secondary', size: 'sm', className: 'voice-row__same-room' });
+        sameRoomBtn.setAttribute('aria-pressed', 'false');
+        sameRoomBtn.hidden = true;
+        sameRoomBtn.addEventListener('click', () => {
+          const who = _overlayRows.get(entryId)?.username;
+          if (!sameRoomName(who)) return;
+          talkView.onSameRoom?.(who);
+          updateOverlayPlayers();
+        });
+        row.appendChild(sameRoomBtn);
+        oldClientLine = el('span', { className: 'voice-row__old-client' });
+        oldClientLine.hidden = true;
+      }
+
       const muteBtn = createButton({ label: 'Mute', variant: 'secondary', size: 'sm' });
       muteBtn.addEventListener('click', () => {
         if (isSelf) {
@@ -672,9 +704,10 @@ function updateOverlayPlayers() {
         }
       });
       row.appendChild(muteBtn);
+      if (oldClientLine) row.appendChild(oldClientLine);
 
       container.appendChild(row);
-      _overlayRows.set(entry.id, { row, muteBtn, slider, unavailableBadge, tags, isSelf });
+      _overlayRows.set(entry.id, { row, muteBtn, slider, unavailableBadge, tags, isSelf, sameRoomBtn, oldClientLine });
     }
 
     // Update dynamic state (speaking, muted) on existing elements
@@ -696,7 +729,21 @@ function updateOverlayPlayers() {
     // own row while the microphone is refused
     const watcher = !!talkView.isWatcher?.(entry.username);
     const listening = entry.isSelf && isListenOnlyView();
-    const tagText = [watcher ? '(watching)' : '', listening ? 'listening only' : ''].filter(Boolean).join(' · ');
+    const canSameRoom = !entry.isSelf && !!talkView.sameRoomAvailable && sameRoomName(entry.username);
+    const sameRoom = canSameRoom && !!talkView.isSameRoom?.(entry.username);
+    if (els.sameRoomBtn) {
+      if (els.username !== entry.username) {
+        els.username = entry.username;
+        els.sameRoomBtn.setAttribute('aria-label', sameRoomStrings.label(entry.username));
+        els.oldClientLine.textContent = sameRoomStrings.oldClient(entry.username);
+      }
+      els.sameRoomBtn.hidden = !canSameRoom;
+      els.sameRoomBtn.setAttribute('aria-pressed', String(sameRoom));
+      els.sameRoomBtn.classList.toggle('is-on', sameRoom);
+    }
+    if (els.oldClientLine) els.oldClientLine.hidden = !(sameRoom && talkView.sameRoomCapable?.(entry.username) === false);
+    els.row.classList.toggle('is-same-room', sameRoom);
+    const tagText = [watcher ? '(watching)' : '', listening ? 'listening only' : '', sameRoom ? 'Same room' : ''].filter(Boolean).join(' · ');
     if (els.tags.textContent !== tagText) els.tags.textContent = tagText;
     els.row.classList.toggle('is-watcher', watcher);
     els.row.classList.toggle('is-listening', listening);

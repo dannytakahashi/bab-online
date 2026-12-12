@@ -121,8 +121,16 @@ const { socketLogger } = require('../utils/logger');
  *   gameNotes       - the client shows a finished game's notes (2026-12-06;
  *                     the web): it gets the private s2c gameNotes after a
  *                     game kept in Game History (socket/gameNotes.js)
+ *   sameRoom          "Same room" voice (2026-12-11): the client stops
+ *                     playing the people it is grouped with (same physical
+ *                     room: no howl) and shows the Same room button, the
+ *                     notes and the same-network hint. Only such a socket
+ *                     may send getVoiceSameRoom / setVoiceSameRoom and gets
+ *                     voiceSameRoom / voiceSameRoomHint; a peer is
+ *                     `capable` only when every socket of theirs in the
+ *                     voice room has it (server/voice/sameRoom.js)
  */
-const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes'];
+const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes', 'sameRoom'];
 
 /** clientHello (Joi-validated by syncHandler('clientHello')). */
 function handle(socket, io, data) {

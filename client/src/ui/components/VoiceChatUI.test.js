@@ -299,6 +299,62 @@ describe('the mic button: muted at the start, a click unmutes (owner 2026-11-18)
   });
 });
 
+describe('Same room in the voice panel (voice/sameRoom.js)', () => {
+  const realPeers = fakeVoice.getPeers;
+  afterEach(() => {
+    removeVoiceOverlay();
+    resetVoiceTalkView();
+    fakeVoice.getPeers = realPeers;
+  });
+
+  function openWith(peers, view) {
+    fakeVoice.getPeers = () => peers;
+    setVoiceTalkView(view);
+    showVoiceOverlay({ byClick: true });
+    return [...document.querySelectorAll('#voice-overlay-players .voice-row')];
+  }
+
+  it('hidden until the server answered; then on other people\'s rows with a real name only, never mine', () => {
+    let rows = openWith([{ socketId: 'b', username: 'Dad' }, { socketId: 'u', username: null }], { sameRoomAvailable: false });
+    expect(rows.map((r) => r.querySelector('.voice-row__same-room')?.hidden ?? 'none')).toEqual(['none', true, true]);
+    setVoiceTalkView({ sameRoomAvailable: true, isSameRoom: () => false });
+    rows = [...document.querySelectorAll('#voice-overlay-players .voice-row')];
+    expect(rows.map((r) => r.querySelector('.voice-row__same-room')?.hidden ?? 'none')).toEqual(['none', false, true]);
+    const btn = rows[1].querySelector('.voice-row__same-room');
+    expect(btn.textContent).toBe('Same room');
+    expect(btn.getAttribute('aria-label')).toBe('Same room as Dad');
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(btn.classList.contains('kit-btn')).toBe(true);
+  });
+
+  it('pressed, the tag and the old-client line; a click asks main.js with the name', () => {
+    const onSameRoom = vi.fn();
+    const grouped = new Set(['Gma']);
+    const rows = openWith([{ socketId: 'b', username: 'Dad' }, { socketId: 'g', username: 'Gma' }], {
+      sameRoomAvailable: true,
+      isSameRoom: (u) => grouped.has(u),
+      sameRoomCapable: (u) => u !== 'Gma',
+      onSameRoom,
+    });
+    const [dad, gma] = [rows[1], rows[2]];
+    expect(gma.querySelector('.voice-row__same-room').getAttribute('aria-pressed')).toBe('true');
+    expect(gma.querySelector('.voice-row__tags').textContent).toBe('Same room');
+    expect(gma.classList.contains('is-same-room')).toBe(true);
+    const line = gma.querySelector('.voice-row__old-client');
+    expect(line.hidden).toBe(false);
+    expect(line.textContent).toBe("Ask Gma to mute you. Their app can't do this yet.");
+    expect(dad.querySelector('.voice-row__old-client').hidden).toBe(true);
+    expect(dad.querySelector('.voice-row__tags').textContent).toBe('');
+    dad.querySelector('.voice-row__same-room').click();
+    expect(onSameRoom).toHaveBeenCalledWith('Dad');
+    grouped.add('Dad');
+    setVoiceTalkView({});
+    expect(dad.querySelector('.voice-row__same-room').getAttribute('aria-pressed')).toBe('true');
+    // the manual Mute is a separate button, untouched
+    expect(dad.querySelector('.kit-btn:not(.voice-row__same-room)').textContent).toBe('Mute');
+  });
+});
+
 describe('the gear menu before the first unmute (review 2026-11-18)', () => {
   const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
   const realDevices = fakeVoice.getAudioDevices;

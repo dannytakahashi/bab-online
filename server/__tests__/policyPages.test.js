@@ -37,7 +37,7 @@ describe('/privacy', () => {
     beforeAll(async () => { html = await page('/privacy'); });
 
     test('shows the effective date', () => {
-        expect(html).toContain('<strong>Last updated:</strong> December 1, 2026');
+        expect(html).toContain('<strong>Last updated:</strong> December 11, 2026');
     });
 
     test('says the /help counts are kept with the game and in its record (server/socket/assistHandlers.js, buildGameEndRecord)', () => {
@@ -87,6 +87,12 @@ describe('/privacy', () => {
         expect(html).toContain('the people in that voice chat can see your IP address');
         expect(html).toContain('In casual games, people watching can listen and, if allowed, talk.');
         expect(html).not.toContain('the players you talk with can see your IP address');
+    });
+
+    test('says what Same room compares and keeps: addresses in memory only, never shown or logged (server/voice/sameRoom.js)', () => {
+        expect(html).toContain('People in one physical room can mark each other as in the same room');
+        expect(html).toContain('The server compares the addresses in memory only: it never shows them to anyone and never writes them to its logs.');
+        expect(html).toContain('Who is marked is kept in memory only, never in our database; our logs note a mark by username, without any address.');
     });
 
     test('says how a tournament lobby\'s voice travels, true with VOICE_SFU off, on or fallen back (server/voice/sfu/)', () => {

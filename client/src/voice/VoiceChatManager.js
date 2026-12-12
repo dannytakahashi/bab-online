@@ -165,6 +165,10 @@ export class VoiceChatManager {
 
     // Per-peer mute state
     this._peerMuted = new Map(); // socketId → boolean
+    // Same room (voice/sameRoom.js, main.js): username → true while that
+    // person sits in my physical room; set by the page, by username so it
+    // follows every call id, kept through shutdown (never a manual mute)
+    this._sameRoom = null;
 
     // Talk mode: the desired one (the microphone; read by every new
     // connection), whether the microphone was refused, the mode changes in
@@ -1233,9 +1237,30 @@ export class VoiceChatManager {
     this._applyVolume(socketId, { speaking: true });
   }
 
-  /** My mute of this peer: what every volume write checks. */
+  /** My mute of this peer, or the same room: what every volume write checks. */
   _effectiveMuted(socketId) {
-    return !!this._peerMuted.get(socketId);
+    return !!this._peerMuted.get(socketId) || this.isPeerSameRoom(socketId);
+  }
+
+  /**
+   * Same room (voice/sameRoom.js): who sits in my physical room, as a
+   * predicate on usernames or a Set of them (null: nobody). Their voice
+   * is turned down (mesh element and SFU gain alike); my manual mutes and
+   * volumes stay as they were, so leaving the group gives them back.
+   * Mics, calls and speaking detection are untouched.
+   * @param {((username: string) => boolean) | Set<string> | null} who
+   */
+  setSameRoom(who) {
+    if (who instanceof Set) this._sameRoom = (u) => who.has(u);
+    else this._sameRoom = typeof who === 'function' ? who : null;
+    for (const { socketId } of this.getPeers()) this._applyVolume(socketId);
+  }
+
+  /** Is this peer (a call id or `sfu:<username>`) someone in my physical room? */
+  isPeerSameRoom(socketId) {
+    if (!this._sameRoom) return false;
+    const username = this.peerUsername(socketId);
+    return !!username && !!this._sameRoom(username);
   }
 
   /**
@@ -1254,7 +1279,10 @@ export class VoiceChatManager {
     }
     const peer = this.peers.get(socketId);
     if (!peer?.audioEl) return;
-    if (this._effectiveMuted(socketId)) {
+    // iOS / iPadOS WebKit ignores an element's volume: muted silences it there
+    const muted = this._effectiveMuted(socketId);
+    peer.audioEl.muted = muted;
+    if (muted) {
       peer.audioEl.volume = 0;
       return;
     }
@@ -2070,6 +2098,8 @@ export class VoiceChatManager {
    */
   _releaseAudioEl(el) {
     el.srcObject = null;
+    // a pooled element plays the next call: it starts unmuted
+    el.muted = false;
     if (el._voiceUnlocked && this.active) {
       el.removeAttribute('id');
       this._audioPool.push(el);
