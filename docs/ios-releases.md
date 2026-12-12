@@ -91,7 +91,7 @@ Newest first. "Still 1.2.x" means the version did not change. The current train 
 
 ### 1.2.14
 
-- **1.2.14 (84)**: archived from release/1.2.14-b84 (the version and build commit, main f93f8b37), for the iOS 1.2.14 review (the first iOS version since 1.2.12 (78): iOS 1.2.13 was TestFlight only) and the Mac 1.2.14 review. Since 83: Nothing in the apps since 83 (#628 is Android only); 83's changes, never uploaded, ship here: Same room voice (#627, server and web #626), the rejoin after a drop during the draw (#627), Take back control with Game > Take Back Control on the Mac (#624); wire: unchanged since 83
+- **1.2.14 (84)**: archived from release/1.2.14-b84 (a994ec21, main f93f8b37), for the iOS 1.2.14 review (the first iOS version since 1.2.12 (78): iOS 1.2.13 was TestFlight only) and the Mac 1.2.14 review. Since 83: nothing in the apps (#628 is Android only); 83's changes, never uploaded, ship here: Same room voice (#627, server and web #626), the rejoin after a drop during the draw (#627), Take back control with Game > Take Back Control on the Mac (#624); wire: unchanged since 83
 
 ### 1.2.13
 
