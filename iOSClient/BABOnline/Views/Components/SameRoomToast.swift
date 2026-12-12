@@ -61,22 +61,24 @@ struct SameRoomToast: View {
     }
 
     private func pill(_ notice: SameRoomNotices.Notice) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s2) {
-            Text(notice.text)
-                .font(.callout.bold())
-                .foregroundColor(Theme.textPrimary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("sameRoomNotice.text")
-            HStack(spacing: Theme.Space.s2) {
-                Spacer(minLength: 0)
-                if let secondary = notice.secondary {
-                    button(secondary, primary: false) { notices.choose(.secondary) }
-                        .accessibilityIdentifier("sameRoomNotice.secondary")
+        Group {
+            if let secondary = notice.secondary {
+                // the hint: its two buttons on their own line under the question
+                VStack(alignment: .leading, spacing: Theme.Space.s2) {
+                    noticeText(notice)
+                    HStack(spacing: Theme.Space.s2) {
+                        Spacer(minLength: 0)
+                        button(secondary, primary: false) { notices.choose(.secondary) }
+                            .accessibilityIdentifier("sameRoomNotice.secondary")
+                        primaryButton(notice)
+                    }
                 }
-                button(notice.primary, primary: true) { notices.choose(.primary) }
-                    .accessibilityIdentifier("sameRoomNotice.primary")
+            } else {
+                // the note: its one Undo at the end of the text, one row
+                HStack(spacing: Theme.Space.s3) {
+                    noticeText(notice)
+                    primaryButton(notice)
+                }
             }
         }
         .padding(.horizontal, Theme.Space.s4)
@@ -87,6 +89,22 @@ struct SameRoomToast: View {
         .elevation(Theme.Elevation.e2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sameRoomNotice")
+    }
+
+    private func noticeText(_ notice: SameRoomNotices.Notice) -> some View {
+        Text(notice.text)
+            .font(.callout.bold())
+            .foregroundColor(Theme.textPrimary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("sameRoomNotice.text")
+    }
+
+    private func primaryButton(_ notice: SameRoomNotices.Notice) -> some View {
+        button(notice.primary, primary: true) { notices.choose(.primary) }
+            .fixedSize()
+            .accessibilityIdentifier("sameRoomNotice.primary")
     }
 
     @ViewBuilder

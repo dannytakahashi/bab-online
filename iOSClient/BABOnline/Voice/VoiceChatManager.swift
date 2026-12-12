@@ -1212,6 +1212,8 @@ final class VoiceChatManager: ObservableObject {
     /// For tests: the local track: nil (voice off), or whether it sends.
     var localTrackEnabled: Bool? { localAudioTrack?.isEnabled }
     #if DEBUG
+    /// UI fixtures (`-uiSameRoomTrackless YES`): SFU room members with no pulled track.
+    func seedSfuMembersFixture(_ names: [String]) { sfuMemberNames = names.sorted() }
     /// The live probe's view of the mesh (`Debug/MeshProbe.swift`): every call, keyed as stored.
     func meshProbeCalls() -> [(socketId: String, username: String, connection: RTCPeerConnection)] {
         peers.map { (socketId: $0.key, username: $0.value.username, connection: $0.value.connection) }
@@ -1692,7 +1694,8 @@ final class VoiceChatManager: ObservableObject {
             track.isEnabled = plays(info)
             track.source.volume = info.volume
         } else {
-            track.isEnabled = true
+            // no row yet (createPeerConnection sets both together): Same room still applies
+            track.isEnabled = !sameRoom.contains(peers[socketId]?.username ?? "")
         }
     }
 

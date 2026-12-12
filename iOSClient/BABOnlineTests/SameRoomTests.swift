@@ -44,7 +44,7 @@ final class SameRoomTests: XCTestCase {
             "ack": ["username": "kim", "on": "yes"],
             "refused": 1,
         ] as [String: Any]))
-        XCTAssertEqual(p.group, ["kim"])
+        XCTAssertEqual(p.group, ["kim", "Unknown"], "\"Unknown\" is a legal account name; only empty and non-strings drop")
         XCTAssertEqual(p.peers?.map(\.username), ["kim"], "a number is not a boolean")
         XCTAssertEqual(p.change, .init(by: "kim", on: true, with: ["ned"]))
         XCTAssertNil(p.ack)
@@ -52,6 +52,29 @@ final class SameRoomTests: XCTestCase {
     }
 
     // MARK: - The state
+
+    /// "Unknown" is a legal account name (server/utils/usernameRules.js reserves no such name):
+    /// a grouped "Unknown" is turned down like anyone (the web's `isName`); only the panel keeps
+    /// its house and tag off a row named "Unknown", a mesh row's placeholder for no name.
+    func testAPlayerNamedUnknownIsTurnedDown() throws {
+        XCTAssertTrue(SameRoomState.isName("Unknown"))
+        XCTAssertFalse(SameRoomState.isName(""))
+        XCTAssertFalse(SameRoomState.isName(nil))
+        XCTAssertFalse(SameRoomState.isRowName("Unknown"), "the panel's placeholder row")
+        XCTAssertTrue(SameRoomState.isRowName("kim"))
+        var s = SameRoomState()
+        let p = try XCTUnwrap(SameRoomState.Payload.from(payload(group: ["Unknown"], peers: [peer("Unknown", false)],
+                                                               change: ["by": "Unknown", "on": true],
+                                                               ack: ["username": "Unknown", "on": true])))
+        XCTAssertEqual(p.peers?.map(\.username), ["Unknown"])
+        XCTAssertEqual(p.change, .init(by: "Unknown", on: true))
+        XCTAssertEqual(p.ack?.username, "Unknown")
+        _ = s.apply(p, now: t0)
+        XCTAssertTrue(s.isSameRoom("Unknown", now: t0))
+        XCTAssertEqual(s.members(now: t0), ["Unknown"])
+        XCTAssertEqual(s.capableOf("Unknown"), false)
+        XCTAssertTrue(s.takeOldClientWarning("Unknown"))
+    }
 
     func testTheGroupPeersAckAndRefusal() {
         var s = SameRoomState()
@@ -131,7 +154,7 @@ final class SameRoomTests: XCTestCase {
         XCTAssertFalse(s.takeHint("hal", now: t0), "shown once")
         s.declineHint("ned")
         XCTAssertFalse(s.takeHint("ned", now: t0), "declined")
-        XCTAssertFalse(s.takeHint("Unknown", now: t0))
+        XCTAssertFalse(s.takeHint("", now: t0))
         XCTAssertTrue(s.takeOldClientWarning("ned"))
         XCTAssertFalse(s.takeOldClientWarning("ned"))
         s.reset()

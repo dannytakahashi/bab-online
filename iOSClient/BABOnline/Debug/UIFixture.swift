@@ -93,6 +93,9 @@ enum UIFixture {
     /// (her app has the cap) and ned grouped with an app that lacks it (the old-app line), hal
     /// not; `-uiSameRoomNotice note|hint` raises the note (from kim) or the hint (about hal).
     static let showsSameRoom: Bool = isActive && UserDefaults.standard.bool(forKey: "uiSameRoom")
+    /// `-uiSameRoomTrackless YES` with `-uiSameRoom YES`: an SFU room member, dee, with no pulled
+    /// track (never unmuted), grouped with an app that lacks the cap: the trackless row's old-app line.
+    static let showsSameRoomTrackless: Bool = showsSameRoom && UserDefaults.standard.bool(forKey: "uiSameRoomTrackless")
 
     /// `-uiSpectatorVoice muted|denied|full` on a spectator table (`draw-spectator`,
     /// `spectator-mid-hand`, `game-end-spectator`): the pill's voice button as a spectator joins
@@ -220,7 +223,13 @@ enum UIFixture {
             ]
             if showsSameRoom {
                 VoiceChatManager.shared.peerInfos["sid-ned"] = VoiceChatManager.PeerInfo(username: "ned")
-                SameRoomSync.shared.seedFixture(group: ["kim", "ned"], capable: ["kim": true, "hal": true, "ned": false])
+                if showsSameRoomTrackless {
+                    VoiceChatManager.shared.seedSfuMembersFixture(["dee"])
+                    SameRoomSync.shared.seedFixture(group: ["kim", "ned", "dee"],
+                                                    capable: ["kim": true, "hal": true, "ned": false, "dee": false])
+                } else {
+                    SameRoomSync.shared.seedFixture(group: ["kim", "ned"], capable: ["kim": true, "hal": true, "ned": false])
+                }
             }
         }
         switch UserDefaults.standard.string(forKey: "uiSameRoomNotice") {

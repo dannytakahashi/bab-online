@@ -92,13 +92,14 @@ struct VoicePanelSheet: View {
             // the SFU room's members with no track (never unmuted): name and Same room only
             if sameRoom.available {
                 ForEach(voiceManager.sfuMembersWithoutTrack.sorted(), id: \.self) { name in
-                    HStack(spacing: Theme.Space.s3) {
-                        speakingDot(isSpeaking: false)
-                        Text(name)
-                            .foregroundColor(Theme.textPrimary)
-                        sameRoomTag(name)
-                        Spacer()
-                        sameRoomButton(name)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: Theme.Space.s3) {
+                            speakingDot(isSpeaking: false)
+                            nameWithTag(name)
+                            Spacer()
+                            sameRoomButton(name)
+                        }
+                        oldClientLine(name)
                     }
                     .listRowBackground(Theme.surface)
                 }
@@ -131,16 +132,13 @@ struct VoicePanelSheet: View {
                         HStack(spacing: Theme.Space.s3) {
                             speakingDot(isSpeaking: voiceManager.speakingPeers.contains(socketId))
 
-                            Text(info.username)
-                                .foregroundColor(Theme.textPrimary)
+                            nameWithTag(info.username)
 
                             if watcher {
                                 Text("(watching)")
                                     .font(.caption)
                                     .foregroundColor(Theme.textSecondary)
                             }
-
-                            sameRoomTag(info.username)
 
                             if info.isUnavailable {
                                 // the connection failed after its one restart (VoiceRecovery)
@@ -215,17 +213,22 @@ struct VoicePanelSheet: View {
     // MARK: - Same room
 
     private func showsSameRoom(_ name: String) -> Bool {
-        sameRoom.available && SameRoomState.isName(name)
+        sameRoom.available && SameRoomState.isRowName(name)
     }
 
-    /// The person sits in my room: their voice is turned down here (the dot still lights).
-    @ViewBuilder
-    private func sameRoomTag(_ name: String) -> some View {
-        if showsSameRoom(name), sameRoom.isSameRoom(name) {
-            Text(SameRoomCopy.tag)
-                .font(.caption)
-                .foregroundColor(Theme.textSecondary)
-                .accessibilityIdentifier("voiceSameRoom.tag.\(name)")
+    /// The row's name, with "Same room" on a caption line under it while on (the person sits in
+    /// my room: their voice is turned down here; the dot still lights). Under the name, as the
+    /// Mac's caption, so a large text size never breaks the tag or squeezes the name.
+    private func nameWithTag(_ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name)
+                .foregroundColor(Theme.textPrimary)
+            if showsSameRoom(name), sameRoom.isSameRoom(name) {
+                Text(SameRoomCopy.tag)
+                    .font(.caption)
+                    .foregroundColor(Theme.textSecondary)
+                    .accessibilityIdentifier("voiceSameRoom.tag.\(name)")
+            }
         }
     }
 
@@ -262,6 +265,7 @@ struct VoicePanelSheet: View {
                 .foregroundColor(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 10 + Theme.Space.s3)  // under the name, past the speaking dot
+                .padding(.bottom, Theme.Space.s1)  // clear of the volume slider under it
                 .accessibilityIdentifier("voiceSameRoom.oldClient.\(name)")
         }
     }

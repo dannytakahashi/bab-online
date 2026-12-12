@@ -47,10 +47,17 @@ struct SameRoomState: Equatable {
             && a.pending.mapValues(\.on) == b.pending.mapValues(\.on) && a.pending.mapValues(\.at) == b.pending.mapValues(\.at)
     }
 
-    /// A name the server could mean (web mesh rows can be "Unknown" or empty).
+    /// A name the server could mean: any non-empty string, as the web's `isName` ("Unknown" is
+    /// a legal account name, so a grouped "Unknown" is turned down too).
     static func isName(_ u: String?) -> Bool {
-        guard let u, !u.isEmpty, u != "Unknown" else { return false }
+        guard let u, !u.isEmpty else { return false }
         return true
+    }
+
+    /// A panel row's name Same room's tag and house can use: a mesh row's name is the
+    /// "Unknown" placeholder when the offer carried none (the web's `VoiceChatUI` rule).
+    static func isRowName(_ u: String?) -> Bool {
+        isName(u) && u != "Unknown"
     }
 
     /// One answer this process made (a voiceSameRoom), as `apply` reads it.

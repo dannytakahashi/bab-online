@@ -198,7 +198,7 @@ struct VoicePanelPopoverContent: View {
     // MARK: - Same room
 
     private func showsSameRoom(_ name: String) -> Bool {
-        sameRoom.available && SameRoomState.isName(name)
+        sameRoom.available && SameRoomState.isRowName(name)
     }
 
     /// Same room's house, the speaker's borderless look; filled while on.
