@@ -462,6 +462,7 @@ private fun BabAppRoot(
             sameRoomNotice = sameRoomNotices.firstOrNull(),
             onSameRoomAction = { id, index -> store.pressSameRoomNotice(id, index) },
             onSameRoomExpired = { id -> store.expireSameRoomNotice(id) },
+            sameRoomNoticeInVoicePanel = voicePanelOpen,
         )
 
         // In-window Game History sheet (lives in the Activity window so BackHandler steps back on Android 16 / API 36)
@@ -572,6 +573,8 @@ private fun BabAppRoot(
             onTogglePeerMute = { voiceManager.togglePeerMute(it) },
             onSetPeerVolume = { u, v -> voiceManager.setPeerVolume(u, v) },
             onToggleSameRoom = { socketService.sameRoom.toggle(it) },
+            sameRoomNotice = sameRoomNotices.firstOrNull(),
+            onSameRoomAction = { id, index -> store.pressSameRoomNotice(id, index) },
         )
     }
 

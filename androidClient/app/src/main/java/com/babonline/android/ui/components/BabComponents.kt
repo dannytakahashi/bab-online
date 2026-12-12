@@ -236,8 +236,10 @@ fun GlobalFloatingOverlays(
     sameRoomNotice: SameRoomNotice? = null,
     onSameRoomAction: (id: Long, actionIndex: Int) -> Unit = { _, _ -> },
     onSameRoomExpired: (id: Long) -> Unit = {},
+    sameRoomNoticeInVoicePanel: Boolean = false,
 ) {
-    // Same room's notice hides by itself (note 10 s, hint 30 s); its time starts when it shows
+    // Same room's notice hides by itself (note 10 s, hint 30 s); its time starts when it shows, here or in the
+    // voice panel
     LaunchedEffect(sameRoomNotice?.id) {
         val n = sameRoomNotice ?: return@LaunchedEffect
         delay(n.durationMs)
@@ -336,7 +338,8 @@ fun GlobalFloatingOverlays(
                 }
             }
 
-            if (sameRoomNotice != null) {
+            // the voice panel (a sheet in its own window) draws the pill itself while it is open
+            if (sameRoomNotice != null && !sameRoomNoticeInVoicePanel) {
                 SameRoomNoticePill(
                     notice = sameRoomNotice,
                     onAction = { index -> onSameRoomAction(sameRoomNotice.id, index) },

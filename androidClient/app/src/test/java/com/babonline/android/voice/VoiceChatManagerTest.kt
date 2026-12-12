@@ -653,6 +653,11 @@ class VoiceChatManagerTest {
         val row = h.store.voice.value.peers.single { it.username == "Ann" }
         assertTrue(row.isSameRoom)
         assertTrue(row.sameRoomButton)
+        // a manual mute then unmute never plays a grouped SFU member
+        h.voice.togglePeerMute("Ann")
+        assertFalse(ann.on)
+        h.voice.togglePeerMute("Ann")
+        assertFalse("unmuting a grouped SFU member keeps them silent", ann.on)
         same.group.clear()
         h.voice.setSameRoom(same)
         assertTrue(ann.on)
