@@ -2251,7 +2251,12 @@ body > #spectating-indicator.is-watching {
 .scorecard td { padding: 6px 2px; border-top: 1px solid var(--line-subtle); text-align: center; vertical-align: middle; }
 .scorecard td.scorecard__hand { color: var(--text-dim); white-space: nowrap; }
 .scorecard__suit { margin-left: 4px; color: var(--text-primary); }
-.scorecard__suit.is-red { color: var(--danger-text); }
+/* the trump in the four-colour deck's inks on dark (kit.css --suit-*); the HI joker red, the LO joker the text colour */
+.scorecard__suit.is-spades { color: var(--suit-spades); }
+.scorecard__suit.is-hearts { color: var(--suit-hearts); }
+.scorecard__suit.is-diamonds { color: var(--suit-diamonds); }
+.scorecard__suit.is-clubs { color: var(--suit-clubs); }
+.scorecard__suit.is-joker.is-hi { color: var(--suit-hearts); }
 .scorecard__suit.is-joker { font-size: var(--type-xs); font-weight: var(--weight-bold); }
 .scorecard td.scorecard__dealer { overflow: hidden; color: var(--text-secondary); font-size: var(--type-xs); white-space: nowrap; text-overflow: ellipsis; }
 .scorecard__cell { display: inline-flex; align-items: baseline; gap: 2px; padding: 1px 5px; border: 1.5px solid transparent; border-radius: 7px; white-space: nowrap; }

@@ -183,6 +183,10 @@ describe('the rooms', () => {
   it('only the groups with rooms; nothing at all says how to start one', () => {
     show();
     expect(document.querySelector('#mainRoomLobbyList .room-list__note').textContent).toBe('No games yet. Start one with New Game.');
+    // the four suits over it, each in its four-colour deck ink class (screens.css .room-list__suits .is-<suit>)
+    expect([...document.querySelectorAll('.room-list__suits span')].map((n) => [n.textContent, n.className])).toEqual([
+      ['\u2660\uFE0E', 'is-spades'], ['\u2665\uFE0E', 'is-hearts'], ['\u2666\uFE0E', 'is-diamonds'], ['\u2663\uFE0E', 'is-clubs'],
+    ]);
     update([lobby('a', ['kim'])], [], [tournament()]);
     expect([...document.querySelectorAll('.room-group__title')].map((n) => n.textContent)).toEqual(['Lobbies', 'Tournaments']);
     expect(document.querySelector('.room-list__empty')).toBeNull();

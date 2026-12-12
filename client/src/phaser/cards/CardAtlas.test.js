@@ -41,7 +41,8 @@ describe('card faces (the iOS CardTextureGenerator, on a 300 x 435 canvas)', () 
   it('every face renders: a white rounded face, ONE corner index (top left) and a centre pip, in the suit color', () => {
     for (const card of ALL_CARDS.filter((c) => c.suit !== 'joker')) {
       const ctx = draw(card);
-      const color = ['hearts', 'diamonds'].includes(card.suit) ? C.red : C.black;
+      // the four-colour deck: spades black, hearts red, diamonds blue, clubs green
+      const color = { spades: C.black, hearts: C.red, diamonds: C.blue, clubs: C.green }[card.suit];
       expect(fills(ctx, C.face), `${card.rank} ${card.suit} face`).toHaveLength(1);
       // the grey 3-unit border, clipped to the card
       const border = ctx.calls.find((c) => c.op === 'stroke' && c.strokeStyle === C.border);

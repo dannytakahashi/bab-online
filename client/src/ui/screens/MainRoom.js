@@ -356,10 +356,14 @@ function focusList(list) {
   list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
 }
 
-/** No games at all: the four suits over a line, as on iOS (red and, on the dark ground, white). */
+/**
+ * No games at all: the four suits over a line, as on iOS, in the four-colour
+ * deck's inks on dark (screens.css .room-list__suits .is-<suit>: spades white,
+ * hearts red, diamonds blue, clubs green).
+ */
 function createEmptyNote() {
   // U+FE0E: text, never the emoji
-  const suits = [['\u2660', ''], ['\u2665', 'is-red'], ['\u2666', 'is-red'], ['\u2663', '']];
+  const suits = [['\u2660', 'is-spades'], ['\u2665', 'is-hearts'], ['\u2666', 'is-diamonds'], ['\u2663', 'is-clubs']];
   return el('div', {
     className: 'muted-note room-list__empty',
     children: [

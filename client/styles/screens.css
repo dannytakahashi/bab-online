@@ -669,7 +669,7 @@
     border-radius: 9px;
 }
 
-/* the main room without a game: the four suits, as on iOS */
+/* the main room without a game: the four suits in the four-colour deck's inks, as on iOS */
 .room-list__empty {
     margin-top: 48px;
     text-align: center;
@@ -687,9 +687,10 @@
     opacity: 0.8;
 }
 
-.room-list__suits .is-red {
-    color: var(--danger-text);
-}
+.room-list__suits .is-spades { color: var(--suit-spades); }
+.room-list__suits .is-hearts { color: var(--suit-hearts); }
+.room-list__suits .is-diamonds { color: var(--suit-diamonds); }
+.room-list__suits .is-clubs { color: var(--suit-clubs); }
 
 .room-list__note {
     margin: 0;
@@ -1973,11 +1974,12 @@ button.ready-mark:focus-visible {
 
 .history-card.is-joker .history-card__rank { font-size: var(--type-xs); }
 
-/* a four-colour deck (owner 2026-11-28): spades and the jokers keep the
-   text colour, hearts red, diamonds blue, clubs green */
-.history-card.is-hearts { color: var(--danger-text); }
-.history-card.is-diamonds { color: var(--team-a); }
-.history-card.is-clubs { color: var(--primary-base); }
+/* the four-colour deck's inks on dark (kit.css --suit-*): spades and the
+   jokers the text colour, hearts red, diamonds blue, clubs green */
+.history-card.is-spades { color: var(--suit-spades); }
+.history-card.is-hearts { color: var(--suit-hearts); }
+.history-card.is-diamonds { color: var(--suit-diamonds); }
+.history-card.is-clubs { color: var(--suit-clubs); }
 
 /* the four hands as dealt */
 .history-dealt {

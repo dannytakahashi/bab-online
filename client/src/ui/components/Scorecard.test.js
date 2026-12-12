@@ -103,9 +103,19 @@ describe('the table', () => {
     expect(kim.textContent).toBe('3→1');
     expect(rows[2].querySelector('.scorecard__cell').className).toBe('scorecard__cell is-bore');
     expect(rows[3].querySelectorAll('.scorecard__seat')[2].firstChild.className).toBe('scorecard__cell is-bore is-fault');
-    // the hand column: size + suit, red for hearts
-    expect(rows[0].querySelector('.scorecard__suit').className).toContain('is-red');
-    expect(rows[1].querySelector('.scorecard__suit').className).not.toContain('is-red');
+    // the hand column: size + suit, in the four-colour deck's ink (its suit's class)
+    expect([...rows].map((r) => r.querySelector('.scorecard__suit').className)).toEqual([
+      'scorecard__suit is-hearts', 'scorecard__suit is-spades', 'scorecard__suit is-hearts', 'scorecard__suit is-diamonds',
+    ]);
+  });
+
+  it('the trump of each suit and the jokers carry their ink class (the four-colour deck; the HI joker red)', () => {
+    const suitOf = (trump) => renderScorecard(buildScorecard({ rows: [{ ...ROWS[0], trump }], me: 1, name: (p) => NAMES[p] }))
+      .querySelector('.scorecard__suit').className;
+    expect(suitOf(H('clubs'))).toBe('scorecard__suit is-clubs');
+    expect(suitOf(H('diamonds'))).toBe('scorecard__suit is-diamonds');
+    expect(suitOf({ suit: 'joker', rank: 'HI' })).toBe('scorecard__suit is-joker is-hi');
+    expect(suitOf({ suit: 'joker', rank: 'LO' })).toBe('scorecard__suit is-joker');
   });
 
   it('screen readers get one sentence per row; the drawn cells are hidden', () => {

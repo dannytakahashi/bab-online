@@ -18,8 +18,9 @@
  * read it (the server answers anyone else "Game not found").
  *
  * A plain page, never the felt table (owner). Teams are always named by
- * their players. Cards are a four-colour deck (owner 2026-11-28): spades
- * light, hearts red, diamonds blue, clubs green, the jokers light. Colours by meaning, as the
+ * their players. Cards are the four-colour deck's inks on dark (kit.css
+ * --suit-*, as the table's faces): spades light, hearts red, diamonds blue,
+ * clubs green, the jokers light. Colours by meaning, as the
  * scorecard: red for a fault or a set, green outline for a bore, gold for
  * the trick's winner. Names are text, never markup. Each row carries one
  * spoken sentence; the drawn cells are hidden from screen readers.

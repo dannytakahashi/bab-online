@@ -11,12 +11,12 @@ import { historyGame, historyRow } from '../testing/historyGame.js';
 const C = (rank, suit) => ({ rank, suit });
 
 describe('cards', () => {
-  it('draws an index and a suit mark, red for hearts and diamonds, the jokers by name', () => {
-    expect(cardFace(C('10', 'hearts'))).toEqual({ rank: '10', symbol: '♥', suit: 'hearts', red: true, joker: false, spoken: '10 of hearts' });
+  it('draws an index and a suit mark, coloured by suit, the jokers by name', () => {
+    expect(cardFace(C('10', 'hearts'))).toEqual({ rank: '10', symbol: '♥', suit: 'hearts', joker: false, spoken: '10 of hearts' });
     // a four-colour deck: every suit its own colour key, the jokers theirs
     expect(['spades', 'hearts', 'diamonds', 'clubs'].map((s) => cardFace(C('5', s)).suit)).toEqual(['spades', 'hearts', 'diamonds', 'clubs']);
     expect(cardFace(C('HI', 'joker')).suit).toBe('joker');
-    expect(cardFace(C('K', 'spades'))).toMatchObject({ rank: 'K', symbol: '♠', red: false, spoken: 'king of spades' });
+    expect(cardFace(C('K', 'spades'))).toMatchObject({ rank: 'K', symbol: '♠', suit: 'spades', spoken: 'king of spades' });
     expect(cardFace(C('HI', 'joker'))).toMatchObject({ rank: 'HI', joker: true, spoken: 'high joker' });
     expect(cardFace(C('LO', 'joker'))).toMatchObject({ rank: 'LO', joker: true, spoken: 'low joker' });
     expect(cardFace(null).spoken).toBe('unknown card');

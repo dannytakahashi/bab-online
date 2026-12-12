@@ -41,11 +41,13 @@ describe('the wire rows', () => {
     expect([signed(41), signed(-50), signed(0)]).toEqual(['+41', '−50', '0']);
   });
 
-  it('the Hand column: the size and the suit, red for hearts and diamonds; a turned joker is HI / LO', () => {
-    expect(handLabel(12, H('hearts'))).toMatchObject({ symbol: '♥', red: true, spoken: 'Hand 12, hearts' });
-    expect(handLabel(10, H('spades'))).toMatchObject({ symbol: '♠', red: false });
-    expect(handLabel(1, { suit: 'joker', rank: 'HI' })).toMatchObject({ symbol: 'HI', joker: true, spoken: 'Hand 1, no trump, high joker' });
-    expect(handLabel(3, { suit: 'joker', rank: 'LO' })).toMatchObject({ symbol: 'LO', red: false });
+  it('the Hand column: the size and the suit (its four-colour ink); a turned joker is HI (red) / LO', () => {
+    expect(handLabel(12, H('hearts'))).toMatchObject({ symbol: '♥', suit: 'hearts', hi: false, spoken: 'Hand 12, hearts' });
+    expect(handLabel(10, H('spades'))).toMatchObject({ symbol: '♠', suit: 'spades' });
+    expect(handLabel(8, H('diamonds'))).toMatchObject({ symbol: '♦', suit: 'diamonds' });
+    expect(handLabel(6, H('clubs'))).toMatchObject({ symbol: '♣', suit: 'clubs' });
+    expect(handLabel(1, { suit: 'joker', rank: 'HI' })).toMatchObject({ symbol: 'HI', suit: 'joker', hi: true, joker: true, spoken: 'Hand 1, no trump, high joker' });
+    expect(handLabel(3, { suit: 'joker', rank: 'LO' })).toMatchObject({ symbol: 'LO', suit: 'joker', hi: false });
   });
 });
 

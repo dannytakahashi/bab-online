@@ -35,17 +35,16 @@ const isCard = (c) => !!c && typeof c === 'object'
 
 /** A card as the page draws it: its index, its suit mark, its suit (the four-colour deck's colour) and its words. */
 export function cardFace(card) {
-  if (!isCard(card)) return { rank: '?', symbol: '', suit: '', red: false, joker: false, spoken: 'unknown card' };
+  if (!isCard(card)) return { rank: '?', symbol: '', suit: '', joker: false, spoken: 'unknown card' };
   if (card.suit === 'joker') {
     const hi = card.rank === 'HI';
-    return { rank: hi ? 'HI' : 'LO', symbol: '★', suit: 'joker', red: false, joker: true, spoken: hi ? 'high joker' : 'low joker' };
+    return { rank: hi ? 'HI' : 'LO', symbol: '★', suit: 'joker', joker: true, spoken: hi ? 'high joker' : 'low joker' };
   }
   return {
     rank: card.rank,
     symbol: SUITS[card.suit],
-    // the page draws a four-colour deck by suit (owner 2026-11-28)
+    // the page draws the four-colour deck by suit (screens.css .history-card.is-<suit>)
     suit: card.suit,
-    red: card.suit === 'hearts' || card.suit === 'diamonds',
     joker: false,
     spoken: `${RANK_WORDS[card.rank] || card.rank} of ${SUIT_WORDS[card.suit]}`,
   };

@@ -5,6 +5,8 @@
  *
  *   - a white face, corner radius 24, a grey 3-unit border (stroked on the
  *     edge and clipped to the card, as UIBezierPath.stroke into the bitmap);
+ *   - the four-colour deck, as iOS (Theme.CardInk) and Android: spades
+ *     black, hearts red, diamonds blue, clubs green (CARD_INK), always on;
  *   - web only (2026-11): ONE jumbo corner index, top left (a 70-unit cap
  *     rank in Arvo Bold, the "10" a sans I and the slab 0, never condensed,
  *     a 54-unit suit under it; INDEX, TEN), no rotated index at the bottom
@@ -43,7 +45,14 @@ export const BACK_FRAMES = Object.freeze({ red: 'back-red', blue: 'back-blue' })
 export const SHADOW_FRAME = 'shadow';
 
 const C = COLOR.card;
-const SUIT_COLOR = { hearts: C.red, diamonds: C.red, spades: C.black, clubs: C.black };
+
+/**
+ * The four-colour deck (owner 2026-11-20 on iOS, the web since 2026-12:
+ * older players mix up spades and clubs): each suit's pips and index ink on
+ * the white face, as iOS Theme.CardInk.ink. Always on, no setting. The
+ * jokers keep their own words (HI card red, LO card black: drawJokerFace).
+ */
+export const CARD_INK = Object.freeze({ spades: C.black, hearts: C.red, diamonds: C.blue, clubs: C.green });
 
 /** Every face the game deals: 52 + HI / LO jokers, as {suit, rank}. */
 export const ALL_CARDS = Object.freeze([
@@ -135,7 +144,7 @@ const SUIT_PATHS = {
 export const SUIT_WIDTH = { hearts: 0.96, diamonds: 0.72, spades: 0.96, clubs: 0.92 };
 
 /** Fill a suit shape whose box is centred on (cx, cy), `size` units tall. */
-export function drawSuit(ctx, suit, cx, cy, size, color = SUIT_COLOR[suit]) {
+export function drawSuit(ctx, suit, cx, cy, size, color = CARD_INK[suit]) {
   const path = SUIT_PATHS[suit];
   if (!path) throw new Error(`no suit path for ${suit}`);
   const k = size / 100;
@@ -334,7 +343,7 @@ function drawIndex(ctx, rankStr, suit, color) {
 /** Draw a standard face (design units): the corner index and the centre pip. */
 export function drawStandardFace(ctx, card) {
   cardBase(ctx, C.face, C.border, 3);
-  const color = SUIT_COLOR[card.suit];
+  const color = CARD_INK[card.suit];
   drawIndex(ctx, rankLabel(card.rank), card.suit, color);
   drawSuit(ctx, card.suit, PIP.cx, PIP.cy, PIP.size, color);
 }

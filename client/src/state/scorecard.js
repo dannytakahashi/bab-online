@@ -61,19 +61,21 @@ const SUITS = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' };
 const SUIT_WORDS = { spades: 'spades', hearts: 'hearts', diamonds: 'diamonds', clubs: 'clubs' };
 
 /**
- * The Hand column: the hand size and the trump's suit; a turned joker (the
- * no-trump hand) shows the joker's own index, HI or LO, as the card does.
+ * The Hand column: the hand size and the trump's suit (`suit`, drawn in the
+ * four-colour deck's ink: Scorecard.js `.is-<suit>`); a turned joker (the
+ * no-trump hand) shows the joker's own index, HI (`hi`, red) or LO, as the
+ * card does.
  */
 export function handLabel(handSize, trump) {
   const suit = trump?.suit;
   if (suit === 'joker') {
     const hi = trump.rank === 'HI';
-    return { size: handSize, symbol: hi ? 'HI' : 'LO', red: hi, joker: true, spoken: `Hand ${handSize}, no trump, ${hi ? 'high' : 'low'} joker` };
+    return { size: handSize, symbol: hi ? 'HI' : 'LO', suit: 'joker', hi, joker: true, spoken: `Hand ${handSize}, no trump, ${hi ? 'high' : 'low'} joker` };
   }
   if (SUITS[suit]) {
-    return { size: handSize, symbol: SUITS[suit], red: suit === 'hearts' || suit === 'diamonds', joker: false, spoken: `Hand ${handSize}, ${SUIT_WORDS[suit]}` };
+    return { size: handSize, symbol: SUITS[suit], suit, hi: false, joker: false, spoken: `Hand ${handSize}, ${SUIT_WORDS[suit]}` };
   }
-  return { size: handSize, symbol: '', red: false, joker: false, spoken: `Hand ${handSize}` };
+  return { size: handSize, symbol: '', suit: '', hi: false, joker: false, spoken: `Hand ${handSize}` };
 }
 
 const isBore = (b) => String(b).includes('B');
