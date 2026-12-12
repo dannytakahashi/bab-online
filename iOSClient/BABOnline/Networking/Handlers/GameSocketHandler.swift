@@ -71,16 +71,22 @@ final class GameSocketHandler {
             appState.screen = .game
         case .rejoinSuccess:
             appState.screen = .game
+            SeatRejoin.pendingGameId = nil
             // 21.14: a seat owner (or its lazy watcher) talks again after a rejoin;
-            // reconnectOwner sends the peer list, buffered while voice starts
-            if gameState.table.viewer.holdsSeat { VoiceChatManager.shared.ensureStarted() }
+            // reconnectOwner sends the peer list, buffered while voice starts. An entrant (a
+            // rejoin during the draw) too: reconnectEntrant announces its voice
+            let viewer = gameState.table.viewer
+            if viewer.holdsSeat || viewer.role == .entrant { VoiceChatManager.shared.ensureStarted() }
             RestartNotices.shared.survived()
             print("[Game] Rejoin success")
         case .rejoinFailed(let p):
             print("[Game] Rejoin failed: \(p.reason ?? "Rejoin failed")")
             RestartNotices.shared.lost()  // after a serverShutdown: the game ended with the restart
-            // Don't navigate away if we're already in a game (a duplicate rejoin whose first succeeded)
-            if appState.screen != .game {
+            // Don't navigate away if we're already in a game (a duplicate rejoin whose first
+            // succeeded), unless this was the rejoin by the table's own id (SeatRejoin)
+            let byTableId = SeatRejoin.pendingGameId != nil
+            SeatRejoin.pendingGameId = nil
+            if appState.screen != .game || byTableId {
                 appState.screen = .mainRoom
                 LobbyEmitter.joinMainRoom()
             }

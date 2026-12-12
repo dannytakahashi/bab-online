@@ -83,6 +83,10 @@ struct ContentView: View {
                         BadgeToast()
                             .opacity(showSplash ? 0 : 1)
                             .onDisappear { BadgeAwards.shared.reset() }
+                        // Same room's note and hint (SameRoomNotices), in the same spot; it waits
+                        // while those toasts are up
+                        SameRoomToast()
+                            .opacity(showSplash ? 0 : 1)
                     } else {
                         // signed out (the sign-in, register): the toasts alone, no connection pill
                         // (those screens say "Connecting to server..." themselves), so a

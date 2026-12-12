@@ -56,7 +56,7 @@ final class VoicePanelTip: ObservableObject {
     static let showDelay: TimeInterval = 1
 
     /// What can cover the tip (`cover`).
-    enum Cover: Hashable { case table, notice, connection }
+    enum Cover: Hashable { case table, notice, connection, sameRoom }
 
     static let shared: VoicePanelTip = {
         #if DEBUG

@@ -329,4 +329,53 @@ final class OneCallPerPlayerTests: XCTestCase {
         XCTAssertEqual(amyPc.signalingState, .stable, "kept, not closed")
         XCTAssertEqual(c.relay.offers.count, 1, "no new offer")
     }
+
+    // MARK: - Same room (docs/claude/voice.md "Same room")
+
+    /// amy marks bob as sitting in her room: she stops hearing him (his call and mic go on: he
+    /// still hears her), across a hand-off that moves the call to his new socket; ungrouped, she
+    /// hears him again.
+    func testSameRoomSilencesThePlayerAcrossAHandOff() async throws {
+        let c = try await call()
+        c.amy.setSameRoom(["bob"])
+        XCTAssertEqual(c.amy.remoteTrackEnabled("B1"), false)
+        let silenced = try await hears(c.da)
+        XCTAssertFalse(silenced, "amy no longer plays bob")
+        let bobStillHears = try await hears(c.db)
+        XCTAssertTrue(bobStillHears, "only amy's playback changed")
+        XCTAssertEqual(c.amy.peerInfos["B1"]?.isMuted, false, "never a manual mute")
+
+        c.sa.id = "A2"
+        c.sb.id = "B2"
+        c.relay.byId = ["A2": c.amy, "B2": c.bob]
+        c.relay.names = ["A2": "amy", "B2": "bob"]
+        c.amy.connectToPeer("B2", username: "bob")
+        c.bob.peerJoined("A2", username: "amy")
+        try await waitUntil("both moved") { c.amy.callIds == ["B2"] && c.bob.callIds == ["A2"] }
+        XCTAssertEqual(c.amy.remoteTrackEnabled("B2"), false, "the moved call stays off (by name)")
+        let afterMove = try await hears(c.da)
+        XCTAssertFalse(afterMove)
+
+        c.amy.setSameRoom([])
+        try await waitUntil("bob plays again") { c.amy.remoteTrackEnabled("B2") == true }
+        let back = try await hears(c.da)
+        XCTAssertTrue(back, "ungrouped: amy hears bob again")
+    }
+
+    /// bob reloads (a new call, a new remote track): the new track arrives off for amy, who has
+    /// him in her room, and never plays.
+    func testANewCallFromAPlayerInMyRoomArrivesSilent() async throws {
+        let c = try await call()
+        c.amy.setSameRoom(["bob"])
+        let sb2 = Sid("B2")
+        let bob2 = make(c.relay, sb2, "bob", ToneAudioDevice())
+        try await bob2.initialize()
+        bob2.unmute()
+        try await waitUntil("bob2 unmuted") { !bob2.isSelfMuted }
+        bob2.connectToPeer("A1", username: "amy")
+        try await waitUntil("amy answers bob's new call") { c.amy.callIds == ["B2"] && c.amy.hasRemoteTrack("B2") }
+        XCTAssertEqual(c.amy.remoteTrackEnabled("B2"), false, "the new track takes Same room")
+        let heard = try await hears(c.da)
+        XCTAssertFalse(heard)
+    }
 }

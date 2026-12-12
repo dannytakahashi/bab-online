@@ -143,7 +143,7 @@ final class ShellSeamTests: XCTestCase {
         XCTAssertEqual(payload["client"] as? String, "ios")
         #endif
         XCTAssertEqual(payload["caps"] as? [String], ClientHello.caps)
-        XCTAssertEqual(ClientHello.caps.count, 14)
+        XCTAssertEqual(ClientHello.caps.count, 15)
         XCTAssertNotNil((payload["client"] as? String)?.range(of: "^[a-z0-9-]{1,16}$", options: .regularExpression),
                         "the contract's client pattern")
     }

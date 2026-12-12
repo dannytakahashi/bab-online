@@ -415,6 +415,30 @@ final class VoicePanelPopoverTests: XCTestCase {
         XCTAssertGreaterThan(size.height, 120, "every row is there: \(size)")
     }
 
+    /// Same room's house, "Same room" caption and old-app line keep the popover at Control
+    /// Center's width (MacVoicePopoverUITests: at most 360, every row hittable), names of the
+    /// username limit included.
+    func testSameRoomKeepsTheContentCompact() {
+        let manager = VoiceChatManager.shared
+        let saved = manager.peerInfos
+        defer { manager.peerInfos = saved }
+        let long = String(repeating: "w", count: 20)
+        manager.peerInfos = [
+            "sid-kim": VoiceChatManager.PeerInfo(username: "kim"),
+            "sid-hal": VoiceChatManager.PeerInfo(username: "hal", isMuted: true, volume: 1.5),
+            "sid-long": VoiceChatManager.PeerInfo(username: long),
+        ]
+        let sync = SameRoomSync(hooks: .init(ask: {}, set: { _ in }, canAsk: { false }, socketId: { nil }, play: { _ in },
+                                             voiceRunning: { false }, info: { _ in }, warning: { _ in }),
+                                notices: SameRoomNotices())
+        sync.seedFixture(group: ["kim", long], capable: ["kim": true, "hal": true, long: false])
+        let view = NSHostingView(rootView: VoicePanelPopoverContent(sameRoom: sync, forceListenOnly: true))
+        view.layoutSubtreeIfNeeded()
+        let size = view.fittingSize
+        XCTAssertEqual(size.width, VoicePanelPopoverContent.width, accuracy: 0.5, "Control Center's module width")
+        XCTAssertLessThan(size.height, 420, "compact rows with the old-app line: \(size)")
+    }
+
     func testManyRowsScrollInsideAFixedHeight() {
         let manager = VoiceChatManager.shared
         let saved = manager.peerInfos
