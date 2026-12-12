@@ -222,11 +222,26 @@ data class TableState(
     val snapshotRetryCount: Int = 0,
     val chatBubbles: List<SeatChatBubble> = emptyList(),
     val effects: List<TableVisualEffect> = emptyList(),
+    /** "Take back control" was tapped (or /active typed) and no answer came yet: the button shows progress. */
+    val takingBackControl: Boolean = false,
 ) {
     val seatCount: Int get() = mode.seatCount
     val isSpectator: Boolean get() = viewerRole == "spectator"
     val isLazy: Boolean get() = viewerRole == "lazyWatcher" || (myPosition != null && seats[myPosition]?.isLazy == true)
     val isPureSpectator: Boolean get() = isSpectator && !isLazy
+
+    /**
+     * The "Take back control" button at my seat: I own this seat and a bot plays it. The server's
+     * `/active` turns exactly that seat human again (lazyBot or resignBot, owner connected:
+     * docs/claude/server-seats.md, "Rejoin as a lazy or resigned owner, and /active"); a seat that
+     * was left for good (`gone`) cannot come back, and nothing is offered once the game is over.
+     */
+    val showTakeBackControl: Boolean
+        get() = isLazy &&
+            myPosition != null &&
+            seats[myPosition]?.presence != "gone" &&
+            phase != GamePhase.ENDED &&
+            abortedReason == null
     val effectiveViewerPosition: Int get() = myPosition ?: shoulderPosition ?: 1
     val displayedHand: List<Card>
         get() = if (isPureSpectator && shoulderPosition != null) shoulderHand else hand

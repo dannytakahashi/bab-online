@@ -4,39 +4,50 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import com.babonline.android.model.*
 import com.babonline.android.rules.PlayedCardEntry
 import com.babonline.android.store.VoiceUiState
 import com.babonline.android.table.AnimatedSpritePopup
+import com.babonline.android.table.TableChromeLayout
 import com.babonline.android.table.TablePoint
 import com.babonline.android.theme.BabTheme
 import com.babonline.android.ui.game.BidOverlay
 import com.babonline.android.ui.game.GameEndOverlay
 import com.babonline.android.ui.game.GameScreen
+import com.babonline.android.ui.game.TAKE_BACK_CAPTION
 import com.babonline.android.ui.game.UnreadableTableOverlay
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -296,7 +307,7 @@ class TableComponentsAndroidTest {
     }
 
     @Composable
-    private fun TestGameScreen(table: TableState) {
+    private fun TestGameScreen(table: TableState, onTakeBackControl: () -> Unit = {}) {
         GameScreen(
             table = table,
             myUsername = "ann",
@@ -313,6 +324,7 @@ class TableComponentsAndroidTest {
             onDismissHint = {},
             onDismissTip = {},
             onSendChat = {},
+            onTakeBackControl = onTakeBackControl,
             onLeaveGame = {},
             onReturnFromGameEnd = {},
             onForceResign = {},
@@ -420,9 +432,9 @@ class TableComponentsAndroidTest {
         assertTrue("bid $bid right of the avatar and name of $plate", bid.left > plate.left + 60.dp)
     }
 
-    // Split screen: the trick ends above the /lazy pill, also once my last card is played.
+    // Split screen: the trick ends above "Take back control", also once my last card is played.
     @Test
-    fun splitScreenLazyPillIsBelowTheTrickToTheLastCard() {
+    fun splitScreenTakeBackBarIsBelowTheTrickToTheLastCard() {
         var table by mutableStateOf(
             playing().copy(
                 viewerRole = "lazyWatcher",
@@ -435,11 +447,101 @@ class TableComponentsAndroidTest {
         composeRule.mainClock.advanceTimeBy(1_000L)
         fun card() = composeRule.onNodeWithContentDescription("played by ann", substring = true).getUnclippedBoundsInRoot()
         val before = card()
-        val pill = composeRule.onNodeWithText("tap to play", substring = true).getUnclippedBoundsInRoot()
+        val pill = composeRule.onNodeWithTag("take_back_bar").getUnclippedBoundsInRoot()
         assertTrue("card $before above the pill $pill", !before.overlaps(pill))
         composeRule.runOnIdle { table = table.copy(hand = emptyList()) }
         composeRule.mainClock.advanceTimeBy(1_000L)
         assertEquals(before, card())
+    }
+
+    // A bot plays my seat: "Take back control" is a real button right above my row (portrait) or just left of
+    // it (wide landscape), clear of the hand and the trick, and a tap asks for my seat back.
+    @Test
+    fun takeBackControlSitsAtMySeatAndTaps() {
+        var taps = 0
+        var size by mutableStateOf(411 to 891)
+        val table = playing().copy(
+            viewerRole = "lazyWatcher",
+            currentTrick = listOf(PlayedCardEntry(2, Card(Suit.HEARTS, Rank.ACE))),
+        )
+        composeRule.setContent {
+            BabTheme {
+                Box(modifier = Modifier.requiredSize(width = size.first.dp, height = size.second.dp)) {
+                    TestGameScreen(table, onTakeBackControl = { taps++ })
+                }
+            }
+        }
+        for ((i, wh) in listOf(411 to 891, 891 to 411, 800 to 1280).withIndex()) {
+            composeRule.runOnIdle { size = wh }
+            composeRule.mainClock.advanceTimeBy(1_000L)
+            val button = composeRule.onNodeWithTag("take_back_button", useUnmergedTree = true)
+            button.assertIsDisplayed().assertHasClickAction().assertIsEnabled()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            val bar = composeRule.onNodeWithTag("take_back_bar").getUnclippedBoundsInRoot()
+            val card = composeRule.onNodeWithContentDescription("played by bob", substring = true).getUnclippedBoundsInRoot()
+            assertTrue("$wh: trick card $card clear of the bar $bar", !bar.overlaps(card))
+            button.performClick()
+            composeRule.runOnIdle { assertEquals("$wh", i + 1, taps) }
+        }
+    }
+
+    // Landscape phones with a big font: the score bar's lines push the trick down onto the bar's line. The bar
+    // goes past the trick cards and my dealer chip, stays one button high, and (the button alone, sent: its widest) is no wider
+    // than TableChromeLayout.takeBackButtonWidth, which places it.
+    @Test
+    fun takeBackControlClearsALowTrickAtABigFont() {
+        var case by mutableStateOf(Triple(891, 411, 2f))
+        val table = playing().copy(
+            viewerRole = "lazyWatcher",
+            takingBackControl = true,
+            currentTrick = listOf(PlayedCardEntry(2, Card(Suit.HEARTS, Rank.ACE)), PlayedCardEntry(3, Card(Suit.HEARTS, Rank.KING))),
+        )
+        composeRule.setContent {
+            val (w, h, font) = case
+            val cfg = LocalConfiguration.current
+            // The whole pane on screen: a smaller density, the same dp layout
+            val k = minOf(1f, cfg.screenWidthDp / w.toFloat(), (cfg.screenHeightDp - 40f) / h)
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density * k, font)) {
+                BabTheme {
+                    Box(modifier = Modifier.requiredSize(width = w.dp, height = h.dp).testTag("pane")) { TestGameScreen(table) }
+                }
+            }
+        }
+        for (c in listOf(Triple(891, 411, 2f), Triple(914, 411, 1.5f), Triple(640, 360, 1f))) {
+            composeRule.runOnIdle { case = c }
+            composeRule.mainClock.advanceTimeBy(1_000L)
+            val pane = composeRule.onNodeWithTag("pane").getUnclippedBoundsInRoot()
+            val k = (pane.right - pane.left) / c.first.dp
+            val bar = composeRule.onNodeWithTag("take_back_bar").getUnclippedBoundsInRoot()
+            for (who in listOf("bob", "cat")) {
+                val card = composeRule.onNodeWithContentDescription("played by $who", substring = true).getUnclippedBoundsInRoot()
+                assertTrue("$c: $who's card $card clear of the bar $bar", !bar.overlaps(card))
+            }
+            // I dealt: my "D" chip is clear of the bar (at the hand's right end when the bar takes the left)
+            val chip = composeRule.onNodeWithTag("my_dealer_chip", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue("$c: my dealer chip $chip clear of the bar $bar", !bar.overlaps(chip))
+            assertTrue("$c: one button high: $bar", (bar.bottom - bar.top) / k <= 52.dp)
+            val alone = composeRule.onAllNodesWithText(TAKE_BACK_CAPTION, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            if (alone) {
+                val width = ((bar.right - bar.left) / k).value
+                assertTrue("$c: $width dp within ${TableChromeLayout.takeBackButtonWidth(c.third)}", width <= TableChromeLayout.takeBackButtonWidth(c.third))
+            }
+        }
+    }
+
+    // Sent: the button waits (disabled, "Sending") until the seat turns human or the wait ends.
+    @Test
+    fun takeBackControlShowsProgressWhileSent() {
+        composeRule.setContent {
+            BabTheme {
+                Box(modifier = Modifier.requiredSize(width = 411.dp, height = 891.dp)) {
+                    TestGameScreen(playing().copy(viewerRole = "lazyWatcher", takingBackControl = true))
+                }
+            }
+        }
+        composeRule.onNodeWithTag("take_back_button", useUnmergedTree = true)
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Sending"))
     }
 
     @Test
