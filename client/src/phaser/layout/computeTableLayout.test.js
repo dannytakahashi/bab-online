@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import {
   computeTableLayout, layoutForViewport, layoutRects, drawRects, findIntersections, findOutside,
   logWidthFor, LOG_BREAKPOINTS, LOG_WIDTH_MAX, handPositions, fanPositions, historySlot, deckPosition,
-  intersects, contains, keysPillSpot, KEYS_PILL, assistAskSpot, assistAskHit, assistRoomTop, SEAT_BADGE, assistBidSpot, assistHandSpot, ASSIST_SEAT_GAP, ASSIST_MIN_ROOM, ASK_MIN, ASK_HIT, BASE_SCALE, BID_SHEET, FELT, BUBBLE, BUBBLE_KEEPS, SPECTATOR_BADGE, badgeBubbleKeeps, DRAW_GROW, CARD_UNIT,
+  intersects, contains, keysPillSpot, KEYS_PILL, takeBackSize, TAKE_BACK, assistAskSpot, assistAskHit, assistRoomTop, SEAT_BADGE, assistBidSpot, assistHandSpot, ASSIST_SEAT_GAP, ASSIST_MIN_ROOM, ASK_MIN, ASK_HIT, BASE_SCALE, BID_SHEET, FELT, BUBBLE, BUBBLE_KEEPS, SPECTATOR_BADGE, badgeBubbleKeeps, DRAW_GROW, CARD_UNIT,
 } from './computeTableLayout.js';
 import { cardTextureSize } from '../cards/CardAtlas.js';
 
@@ -951,6 +951,123 @@ describe('the Tutorial button\'s slot in my voice row (owner 2026-11-21: with my
     expect(smaller).toEqual([]);
     // only the narrowest phones (360 px; the phone gate sends phones to the app) go without it
     expect(noSlot.every((k) => k.startsWith('360x'))).toBe(true);
+  });
+});
+
+describe('"Take back control" under my plate (owner 2026-12-11: a button, not a typed /active)', () => {
+  // the button's own box against the rest of my box (one seat group, so
+  // the solver's check lets them touch: checked here) and the rest of the table
+  function takeBackProblems(L) {
+    const out = [];
+    const tb = L.takeBack?.rect;
+    if (!tb) return ['no spot'];
+    const self = L.seats.self;
+    if (L.seats.self.takeBack !== L.takeBack) out.push('not the seat\'s');
+    for (const [id, r] of [['avatar', self.avatar.rect], ['plate', self.plate], ['frog', self.dealer.rect], ['seatBadge', self.seatBadge.rect],
+      ['hsi', self.hsi.rect], ['voice', L.voice.rect], ['hand', L.hand.rect], ['bidSheet', L.bidSheet.rect], ['status', L.status.rect]]) {
+      if (intersects(tb, r)) out.push(`over ${id}`);
+    }
+    // right under the plate, centred on my seat, the HSI and voice row below it
+    if (tb.y < self.plate.y + self.plate.h) out.push('above the plate\'s foot');
+    if (Math.abs(tb.x + tb.w / 2 - self.avatar.x) > 1) out.push('off my seat\'s centre');
+    if (self.hsi.rect.y < tb.y + tb.h) out.push('HSI not below it');
+    if (L.voice.rect.y < self.hsi.rect.y + self.hsi.rect.h) out.push('voice row not below the HSI');
+    if (!contains(self.block, tb, 1)) out.push('outside my box');
+    return out;
+  }
+
+  it('without it (a seat I play, a spectator, a watcher) the layout is exactly today\'s', () => {
+    for (const [vw, vh] of [[1920, 1080], [1440, 900], [1024, 700], [768, 1024], [390, 844]]) {
+      expect(layoutForViewport({ vw, vh, takeBack: false })).toEqual(layoutForViewport({ vw, vh }));
+      expect(layoutForViewport({ vw, vh, isSpectator: true, takeBack: true })).toEqual(layoutForViewport({ vw, vh, isSpectator: true }));
+      expect(layoutForViewport({ vw, vh, watcher: true, takeBack: true })).toEqual(layoutForViewport({ vw, vh, watcher: true }));
+    }
+  });
+
+  it('right under my name plate, above my HSI and voice row, at the named sizes and both table shapes', () => {
+    for (const solo of [false, true]) {
+      for (const [vw, vh] of [[1920, 1080], [1440, 790], [1280, 620], [1024, 668], [1024, 768], [768, 1024]]) {
+        const L = layoutForViewport({ vw, vh, takeBack: true, solo });
+        const label = `${solo ? 'three seats ' : ''}${vw}x${vh}`;
+        checkClean(L, label);
+        expect(takeBackProblems(L), label).toEqual([]);
+        expect(L.takeBack.lines, label).toBe(1);
+        // the type and box are the tokens at s
+        expect(L.takeBack.font, label).toBeCloseTo(Math.max(TAKE_BACK.minFont, TAKE_BACK.font * L.s), 5);
+        expect(L.takeBack.rect.w, label).toBe(takeBackSize(L.s).w);
+      }
+    }
+    const L = layoutForViewport({ vw: 1920, vh: 1080, takeBack: true });
+    expect(L.takeBack.font).toBe(14);
+  });
+
+  it('its box holds its longest label ("Take back control") on one line, or its longer half on two', () => {
+    for (const s of [1, 0.71, 0.5, 0.3, 0.15]) {
+      const one = takeBackSize(s);
+      const two = takeBackSize(s, { lines: 2 });
+      expect(one.w - 2 * one.padX - 2).toBeGreaterThanOrEqual(0.56 * one.font * 'Take back control'.length);
+      expect(two.w - 2 * two.padX - 2).toBeGreaterThanOrEqual(0.56 * two.font * 'Take back'.length);
+      expect(two.w).toBeLessThan(one.w);
+      expect(two.h).toBeGreaterThan(one.h);
+    }
+  });
+
+  it('desktop tables (800-2560 x 500-1440, both shapes): clean, one line, at the same scale as without it', () => {
+    const bad = [];
+    const smaller = [];
+    for (const solo of [false, true]) {
+      for (let vw = 800; vw <= 2560; vw += 80) {
+        for (let vh = 500; vh <= 1440; vh += 80) {
+          const L = layoutForViewport({ vw, vh, takeBack: true, solo });
+          const label = `${solo ? 's' : ''}${vw}x${vh}`;
+          // (the bubble and badge sweeps know the four-seat table)
+          const more = [...takeBackProblems(L), ...feltProblems(L), ...(solo ? [] : [...bubbleProblems(L), ...badgeProblems(L), ...badgeBubbleProblems(L)])];
+          if (L.degraded || findIntersections(L).length || findOutside(L).length || more.length || L.takeBack.lines !== 1) bad.push(`${label} ${more.join(',')}`);
+          if (L.s < layoutForViewport({ vw, vh, solo }).s - 1e-9) smaller.push(label);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(smaller).toEqual([]);
+  });
+
+  it('the keyboard-mode pill under my hand never reaches it', () => {
+    for (const [vw, vh] of [[1920, 1080], [1280, 800], [1024, 700], [768, 1024]]) {
+      const L = layoutForViewport({ vw, vh, takeBack: true });
+      const k = keysPillSpot(L);
+      if (k) expect(intersects(k.rect, L.takeBack.rect), `${vw}x${vh}`).toBe(false);
+    }
+  });
+
+  it('narrow and phone-size tables (360-760 x 360-900, both shapes): a clean spot, on two lines where one would cost the scale; no room at all only below about 270 x 440, where the table is today\'s and the pill holds the button', () => {
+    const bad = [];
+    const noRoom = [];
+    const twoLines = [];
+    for (const solo of [false, true]) {
+      for (let vw = 360; vw <= 760; vw += 40) {
+        for (let vh = 360; vh <= 900; vh += 60) {
+          const L = layoutForViewport({ vw, vh, takeBack: true, solo });
+          const base = layoutForViewport({ vw, vh, solo });
+          const label = `${solo ? 's' : ''}${vw}x${vh}`;
+          if (L.takeBack === null) {
+            noRoom.push(label);
+            expect(L, label).toEqual({ ...base, takeBack: null });
+            continue;
+          }
+          if (L.takeBack.lines === 2) twoLines.push(label);
+          const more = takeBackProblems(L);
+          if (L.degraded || findIntersections(L).length || findOutside(L).length || more.length) bad.push(`${label} ${more.join(',')}`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+    // only windows 400 px wide or less (a 270 px canvas beside the log) and 440 px tall or less
+    expect(noRoom.length).toBeGreaterThan(0);
+    for (const k of noRoom) {
+      const [w, h] = k.replace('s', '').split('x').map(Number);
+      expect(w <= 400 && h <= 440, k).toBe(true);
+    }
+    expect(twoLines.length).toBeGreaterThan(0);
   });
 });
 

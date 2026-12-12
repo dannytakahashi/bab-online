@@ -68,6 +68,8 @@ import {
   tutorialButtonVisible, tutorialButtonDisabled, TUTORIAL_CLOSE_COMMAND, TUTORIAL_OFF_COMMAND, TUTORIAL_ON_COMMAND,
 } from '../../state/tutorial.js';
 import { syncTutorialButton, showTutorialConfirm, closeTutorialConfirm, tutorialConfirmOpen } from '../../ui/components/TutorialButton.js';
+import { takeBackSlot } from '../../state/takeBack.js';
+import { syncTakeBackButton, takeBackSeatChanged, resetTakeBackButton } from '../../ui/components/TakeBackButton.js';
 
 /** A pointer press this soon after my own play is a double-click's second: no refusal toast. */
 export const DOUBLE_CLICK_QUIET_MS = 400;
@@ -77,6 +79,13 @@ export const ASSIST_ASK_WAIT_MS = 10000;
 export const TUTORIAL_OFF_WAIT_MS = 10000;
 /** After the Tutorial button's on, the button waits this long at most for the server's assistState. */
 export const TUTORIAL_ON_WAIT_MS = 10000;
+
+/**
+ * What each cached layout was asked for (getLayout): `takeBack`, so a lazy /
+ * active flip of my seat can tell that the HUD's layout no longer fits (a
+ * table too small for the button's spot has none, asked or not).
+ */
+const layoutAsks = new WeakMap();
 
 /**
  * Main game scene class.
@@ -124,6 +133,8 @@ export class GameScene extends Phaser.Scene {
     // my voice row reserves the Tutorial button's slot while I play my own
     // seat (not lazy): a lazy watcher's table is as before
     const tutorial = this._tutorialSlot();
+    // a bot plays my seat: "Take back control" right under my name plate
+    const takeBack = !spectator && this._takeBackSlot();
     // a watcher: its own voice row in the corner, above the spectator badge
     const watcher = !spectator && isShoulder(state);
     const vw = typeof window !== 'undefined' ? window.innerWidth : w;
@@ -133,9 +144,10 @@ export class GameScene extends Phaser.Scene {
     // a tournament table's draw for first deal: its teams line (my team first)
     // (only while the draw is up: the rest of the game keeps the table's own layout)
     const drawTeams = !solo && state?.phase === PHASE.DRAW && state?.draw?.teams ? teamsLine(state.draw.teams, spectator ? null : state.username) : '';
-    const key = `${w}x${h}:${spectator ? 'spec' : (watcher ? 'watch' : 'seat')}${tutorial ? '+tut' : ''}${solo ? '+solo' : ''}:${logW}:${dpr}${drawTeams ? `:teams=${drawTeams}` : ''}`;
+    const key = `${w}x${h}:${spectator ? 'spec' : (watcher ? 'watch' : 'seat')}${tutorial ? '+tut' : ''}${takeBack ? '+tb' : ''}${solo ? '+solo' : ''}:${logW}:${dpr}${drawTeams ? `:teams=${drawTeams}` : ''}`;
     if (!this._layout || this._layout.key !== key) {
-      const layout = computeTableLayout({ w, h, dpr, isSpectator: spectator, logW, tutorial, ...(watcher && { watcher: true }), ...(solo && { solo: true }), ...(drawTeams && { drawTeams }) });
+      const layout = computeTableLayout({ w, h, dpr, isSpectator: spectator, logW, tutorial, ...(takeBack && { takeBack: true }), ...(watcher && { watcher: true }), ...(solo && { solo: true }), ...(drawTeams && { drawTeams }) });
+      layoutAsks.set(layout, { takeBack });
       this._layout = { key, layout };
       // the atlas always matches the layout its sprite scales are for
       this.ensureCardTextures(layout);
@@ -149,6 +161,19 @@ export class GameScene extends Phaser.Scene {
     const spectator = this._spectatorView ?? isPureSpectator(state);
     // (no tutorial at a Get Your Bid table: no button, no slot)
     return !spectator && !state?.isLazy && !isShoulder(state) && !state?.isSolo;
+  }
+
+  /** Does my table reserve the "Take back control" spot under my plate (a bot plays my own seat; state/takeBack.js)? */
+  _takeBackSlot() {
+    const state = this.state;
+    if (this._spectatorView ?? isPureSpectator(state)) return false;
+    return !isShoulder(state) && takeBackSlot(state);
+  }
+
+  /** The controls of my seat's box: the Tutorial button in my row, "Take back control" under my plate. */
+  _syncSeatButtons() {
+    this._syncTutorialButton();
+    syncTakeBackButton(this.state || getGameState());
   }
 
   /** A sprite scale of the current layout ('hand', 'trick', 'back', 'trump', ...). */
@@ -292,7 +317,7 @@ export class GameScene extends Phaser.Scene {
     this.effectsManager?.relayout?.();
     reattachMuteButton();
     placeSoundToggle();
-    this._syncTutorialButton();
+    this._syncSeatButtons();
     return layout;
   }
 
@@ -1351,15 +1376,21 @@ export class GameScene extends Phaser.Scene {
     if (data.position === this.state?.position) {
       this.clearAssist();
       this.clearTips({ all: true });
+      // (relays my box out with the "Take back control" spot under my plate)
       this.syncTutorial();
+      takeBackSeatChanged(this.state);
     }
     this.showSeatDisplay(data.position);
   }
 
   handlePlayerActiveMode(data) {
     this.showSeatDisplay(data.position);
-    // my own seat back: my row takes the Tutorial button's slot again
-    if (data.position === this.state?.position) this.syncTutorial();
+    // my own seat back: my row takes the Tutorial button's slot again, and
+    // "Take back control" goes
+    if (data.position === this.state?.position) {
+      this.syncTutorial();
+      takeBackSeatChanged(this.state);
+    }
   }
 
   /**
@@ -2049,7 +2080,9 @@ export class GameScene extends Phaser.Scene {
     // during the director's queue) rebuilds the cache with the new key but
     // never applies it to the HUD
     const hud = hudLayout();
-    if (this._layout && hud && !!hud.voice?.tutorial !== this._tutorialSlot()) this.relayout();
+    // (so does the "Take back control" spot under my plate)
+    const asked = hud ? layoutAsks.get(hud) : null;
+    if (this._layout && hud && (!!hud.voice?.tutorial !== this._tutorialSlot() || (asked && asked.takeBack !== this._takeBackSlot()))) this.relayout();
     const s = this.state || getGameState();
     const on = tutorialIsOn(s?.gameId || null);
     if (!on) {
@@ -2069,7 +2102,7 @@ export class GameScene extends Phaser.Scene {
       this._tutorialOnTimer = null;
       this._tutorialOnSent = false;
     }
-    this._syncTutorialButton();
+    this._syncSeatButtons();
     if (this._tips?.length && this._tipPlace() !== this._tipPlaceDrawn) this.drawTips();
   }
 
@@ -2175,7 +2208,7 @@ export class GameScene extends Phaser.Scene {
     // the voice buttons' slot moves with the role (my box, or the corner)
     reattachMuteButton();
     placeSoundToggle();
-    this._syncTutorialButton();
+    this._syncSeatButtons();
     this.renders = (this.renders || 0) + 1;
 
     if (!m.live) {
@@ -2330,7 +2363,7 @@ export class GameScene extends Phaser.Scene {
     // Move voice mute button into avatar container if voice is active
     reattachMuteButton();
     placeSoundToggle();
-    this._syncTutorialButton();
+    this._syncSeatButtons();
 
     this._playerInfo = { avatarContainer, avatarImg, nameLabel, hsiBox, position: myPosition };
     return this._playerInfo;
@@ -2362,7 +2395,7 @@ export class GameScene extends Phaser.Scene {
     applyHudLayout(this.getLayout());
     reattachMuteButton();
     placeSoundToggle();
-    this._syncTutorialButton();
+    this._syncSeatButtons();
   }
 
   /**
@@ -2425,6 +2458,7 @@ export class GameScene extends Phaser.Scene {
     this._tutorialOnSent = false;
     closeTutorialConfirm();
     syncTutorialButton({ visible: false });
+    resetTakeBackButton();
     this.cardManager?.clearAll();
     this.opponentManager?.clearAll();
     this.trickManager?.clearAll();

@@ -99,6 +99,16 @@ final class SocketService: ObservableObject {
         if let handler = dict["handler"] as? String, ["playCard", "playerBid", "requestSnapshot"].contains(handler) {
             store.apply(.local(.transportError(handler: handler)))
         }
+        // "Take back control" waiting: the paused table's hold keeps it waiting to the resume
+        // (TakeBackRules.holds); a refused /active ends the wait (TakeBackRules.endsWait)
+        if store.state.table.takeBackSent {
+            let handler = dict["handler"] as? String, message = dict["message"] as? String
+            if TakeBackRules.holds(handler: handler, message: message) {
+                store.apply(.local(.takeBackHeld))
+            } else if TakeBackRules.endsWait(handler: handler, message: message) {
+                store.apply(.local(.chatRefused))
+            }
+        }
     }
     /// The table store (set by BABOnlineApp) for transport errors of game actions.
     weak var gameState: GameState?
