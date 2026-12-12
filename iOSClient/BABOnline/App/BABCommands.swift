@@ -12,7 +12,8 @@ import SwiftUI
 /// - Game: Join (Rejoin) / Spectate / View Players for the main room's selected row, Ready (Cmd-R), Add Bot (Cmd-B), Ask a Bot for Advice (Cmd-/),
 ///   Review Won Tricks (Cmd-T: the trick review's popover on my latest won trick, Left / Right
 ///   step, Esc closes; GameSKScene+TrickReview+macOS.swift), Tutorial (the switch,
-///   with its question), Exit Game… (Cmd-Delete; the screen's own words: Leave Lobby in the game
+///   with its question), Take Back Control (the pill's button while a bot plays my seat: /active),
+///   Exit Game… (Cmd-Delete; the screen's own words: Leave Lobby in the game
 ///   lobby, Leave Tournament… / Stop Watching… in the tournament lobby, Return to Main Room on its
 ///   results; under a table's results it reads and runs their Return to Lobby / Return to
 ///   Tournament; off while a text field has the keys, where Cmd-Delete deletes to the line's start),
@@ -90,6 +91,9 @@ struct BABCommands: Commands {
                 .disabled(!e.reviewTricks)
             Toggle(e.tutorialTitle, isOn: Binding(get: { e.tutorialOn }, set: { _ in table?.toggleTutorial() }))
                 .disabled(!e.tutorial)
+            // the pill's "Take back control" under my seat while a bot plays it (/active)
+            Button(TakeBackRules.menuTitle) { table?.takeBack() }
+                .disabled(!e.takeBack)
             Divider()
             Button(e.leaveTitle) { leave(e.leaveFrom) }
                 .keyboardShortcut(.delete, modifiers: .command)

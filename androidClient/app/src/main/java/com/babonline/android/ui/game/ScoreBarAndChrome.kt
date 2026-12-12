@@ -18,13 +18,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
 import com.babonline.android.store.VoiceUiState
+import com.babonline.android.table.TakeBackStyle
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
 import com.babonline.android.theme.seatAccentColor
@@ -387,34 +393,101 @@ fun SpectatorBadgeChip(
     }
 }
 
+const val TAKE_BACK_LABEL = "Take back control"
+const val TAKE_BACK_CAPTION = "A bot is playing for you."
+
+/**
+ * At my seat while a bot plays it ([TableState.showTakeBackControl]): a real button that sends `/active`,
+ * exactly as typing it. [busy]: sent, waiting for the seat to turn human (disabled, with a spinner).
+ * [style]: the line "A bot is playing for you." over or beside the button, or the button alone, which then
+ * says the line to TalkBack. Placed by [com.babonline.android.table.TableChromeLayout.takeBackSlot].
+ */
 @Composable
-fun BottomSpectatorOrLazyPill(
+fun TakeBackControlBar(
+    busy: Boolean,
+    style: TakeBackStyle,
+    onTakeBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val caption: @Composable (Modifier) -> Unit = { m ->
+        Text(
+            text = TAKE_BACK_CAPTION,
+            color = BabPalette.TextPrimary,
+            fontSize = 12.sp,
+            lineHeight = 14.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = m,
+        )
+    }
+    val button: @Composable () -> Unit = {
+        Button(
+            onClick = onTakeBack,
+            enabled = !busy,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = BabPalette.Success,
+                contentColor = BabPalette.FeltEdge,
+                disabledContainerColor = BabPalette.Success.copy(alpha = 0.55f),
+                disabledContentColor = BabPalette.FeltEdge,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            modifier = Modifier
+                .testTag("take_back_button")
+                .semantics {
+                    if (style == TakeBackStyle.BUTTON) contentDescription = "$TAKE_BACK_LABEL. $TAKE_BACK_CAPTION"
+                    if (busy) stateDescription = "Sending"
+                },
+        ) {
+            if (busy) {
+                CircularProgressIndicator(
+                    color = BabPalette.FeltEdge,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(TAKE_BACK_LABEL, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+    }
+    Surface(
+        color = BabPalette.Surface1.copy(alpha = 0.94f),
+        shape = RoundedCornerShape(if (style == TakeBackStyle.STACKED) BabRadius.lg else BabRadius.pill),
+        border = BorderStroke(1.dp, BabPalette.Success),
+        modifier = modifier.testTag("take_back_bar"),
+    ) {
+        when (style) {
+            TakeBackStyle.STACKED -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp),
+            ) {
+                caption(Modifier.padding(horizontal = 6.dp))
+                button()
+            }
+            TakeBackStyle.INLINE -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 12.dp, end = 2.dp),
+            ) {
+                caption(Modifier.weight(1f, fill = false))
+                button()
+            }
+            TakeBackStyle.BUTTON -> Box(modifier = Modifier.padding(horizontal = 2.dp)) { button() }
+        }
+    }
+}
+
+/** The pure spectator's pill: whose hand they watch, with Table view, or how to watch one. */
+@Composable
+fun BottomSpectatorPill(
     table: TableState,
     voice: VoiceUiState,
     onTableView: () -> Unit,
-    onGoActive: () -> Unit,
     onInspectUser: (String) -> Unit,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     when {
-        table.isLazy -> {
-            Surface(
-                onClick = onGoActive,
-                color = BabPalette.Surface1.copy(alpha = 0.94f),
-                shape = RoundedCornerShape(BabRadius.pill),
-                border = BorderStroke(1.dp, BabPalette.Success),
-                modifier = modifier,
-            ) {
-                Text(
-                    text = if (compact) "Lazy — tap to play" else "Lazy mode — tap to take back control (/active)",
-                    color = BabPalette.Success,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-        }
         table.isPureSpectator && table.shoulderPosition != null -> {
             val watchedSeat = table.seats[table.shoulderPosition]
             Surface(
