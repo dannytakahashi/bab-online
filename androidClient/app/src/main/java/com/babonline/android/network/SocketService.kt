@@ -101,6 +101,7 @@ class SocketService(
     private var acceptGateJob: Job? = null
     private var connectionAccepted: Boolean = false
     private var ackTimeoutJob: Job? = null
+    private var takeBackTimeoutJob: Job? = null
     private var ackCounter = AtomicInteger(0)
     private var lobbyRejoinTimeoutJob: Job? = null
     private var tournamentRejoinTimeoutJob: Job? = null
@@ -284,6 +285,7 @@ class SocketService(
         rejoinWatchdogJob?.cancel()
         fgProbeJob?.cancel()
         ackTimeoutJob?.cancel()
+        takeBackTimeoutJob?.cancel()
         lobbyRejoinTimeoutJob?.cancel()
         tournamentRejoinTimeoutJob?.cancel()
         lobbyReturnFallbackJob?.cancel()
@@ -1472,6 +1474,9 @@ class SocketService(
             return
         }
 
+        // A refused /active (or any chat refusal while it is pending): the button can be tapped again
+        if (handler == SocketEvents.Client.CHAT_MESSAGE) clearTakeBack()
+
         // Table action error -> resync snapshot
         if (handler == SocketEvents.Client.PLAY_CARD || handler == SocketEvents.Client.PLAYER_BID) {
             ackTimeoutJob?.cancel()
@@ -2318,8 +2323,14 @@ class SocketService(
                         isLazy = false,
                     )
                 }
-                val newRole = if (current.myPosition == pos) "seat" else current.viewerRole
-                val next = current.copy(seats = seats, viewerRole = newRole)
+                val mine = current.myPosition == pos
+                val newRole = if (mine) "seat" else current.viewerRole
+                if (mine) takeBackTimeoutJob?.cancel()
+                val next = current.copy(
+                    seats = seats,
+                    viewerRole = newRole,
+                    takingBackControl = current.takingBackControl && !mine,
+                )
                 val cues = mutableListOf<TableCue>()
                 val wasMyTurn = current.myTurnToBid || current.myTurnToPlay
                 val isMyTurn = next.myTurnToBid || next.myTurnToPlay
@@ -3061,7 +3072,43 @@ class SocketService(
         emitRequestSnapshot("leave-verify")
     }
 
-    fun sendGameChat(message: String) = emit(SocketEvents.Client.CHAT_MESSAGE, JSONObject().put("message", message.trim()))
+    fun sendGameChat(message: String): Boolean {
+        val sent = emit(SocketEvents.Client.CHAT_MESSAGE, JSONObject().put("message", message.trim()))
+        if (message.trim().equals("/active", ignoreCase = true)) noteTakeBackSent(sent)
+        return sent
+    }
+
+    /** The "Take back control" button at my seat: exactly a typed `/active` (no event of its own). */
+    fun takeBackControl() {
+        if (store.table.value.takingBackControl) return
+        sendGameChat("/active")
+    }
+
+    /**
+     * `/active` is on its way: the button shows progress until my seat turns human (playerActiveMode or a
+     * snapshot), the server refuses it (serverError for chatMessage) or [TAKE_BACK_TIMEOUT_MS] pass,
+     * then it can be tapped again. Not sent (offline): nothing to wait for.
+     */
+    private fun noteTakeBackSent(sent: Boolean) {
+        takeBackTimeoutJob?.cancel()
+        if (!sent) {
+            store.updateTable { it.copy(takingBackControl = false) }
+            if (store.table.value.showTakeBackControl) store.showToast(OFFLINE_RECONNECT_MSG, isError = true)
+            return
+        }
+        if (!store.table.value.showTakeBackControl) return
+        store.updateTable { it.copy(takingBackControl = true) }
+        takeBackTimeoutJob = scope.launch {
+            delay(TAKE_BACK_TIMEOUT_MS)
+            store.updateTable { it.copy(takingBackControl = false) }
+        }
+    }
+
+    private fun clearTakeBack() {
+        takeBackTimeoutJob?.cancel()
+        takeBackTimeoutJob = null
+        if (store.table.value.takingBackControl) store.updateTable { it.copy(takingBackControl = false) }
+    }
     fun askHelp() = sendGameChat("/help")
     fun toggleTutorial(on: Boolean) = sendGameChat(if (on) "/tutorial on" else "/tutorial off")
     fun leaveGame() = sendGameChat("/leave")
@@ -3367,6 +3414,9 @@ class SocketService(
 
     companion object {
         const val OFFLINE_RECONNECT_MSG = "Not connected. Reconnecting\u2026"
+
+        /** How long "Take back control" waits for the seat to turn human before it can be tapped again. */
+        const val TAKE_BACK_TIMEOUT_MS = 5_000L
 
         /**
          * Filters out expected network-loss / deploy-gap `connect_error` causes (`gap-deploy-6`)

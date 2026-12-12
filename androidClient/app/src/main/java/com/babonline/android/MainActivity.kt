@@ -417,6 +417,7 @@ private fun BabAppRoot(
                     onDismissHint = { store.updateTable { it.copy(activeHint = null) } },
                     onDismissTip = { store.updateTable { it.copy(activeTip = null) } },
                     onSendChat = { socketService.sendGameChat(it) },
+                    onTakeBackControl = { socketService.takeBackControl() },
                     onLeaveGame = { socketService.leaveGame() },
                     onReturnFromGameEnd = { socketService.returnFromGameEnd() },
                     onForceResign = { socketService.forceResign(it) },

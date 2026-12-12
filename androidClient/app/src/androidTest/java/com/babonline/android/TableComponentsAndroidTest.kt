@@ -16,7 +16,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -296,7 +300,7 @@ class TableComponentsAndroidTest {
     }
 
     @Composable
-    private fun TestGameScreen(table: TableState) {
+    private fun TestGameScreen(table: TableState, onTakeBackControl: () -> Unit = {}) {
         GameScreen(
             table = table,
             myUsername = "ann",
@@ -313,6 +317,7 @@ class TableComponentsAndroidTest {
             onDismissHint = {},
             onDismissTip = {},
             onSendChat = {},
+            onTakeBackControl = onTakeBackControl,
             onLeaveGame = {},
             onReturnFromGameEnd = {},
             onForceResign = {},
@@ -420,9 +425,9 @@ class TableComponentsAndroidTest {
         assertTrue("bid $bid right of the avatar and name of $plate", bid.left > plate.left + 60.dp)
     }
 
-    // Split screen: the trick ends above the /lazy pill, also once my last card is played.
+    // Split screen: the trick ends above "Take back control", also once my last card is played.
     @Test
-    fun splitScreenLazyPillIsBelowTheTrickToTheLastCard() {
+    fun splitScreenTakeBackBarIsBelowTheTrickToTheLastCard() {
         var table by mutableStateOf(
             playing().copy(
                 viewerRole = "lazyWatcher",
@@ -435,11 +440,57 @@ class TableComponentsAndroidTest {
         composeRule.mainClock.advanceTimeBy(1_000L)
         fun card() = composeRule.onNodeWithContentDescription("played by ann", substring = true).getUnclippedBoundsInRoot()
         val before = card()
-        val pill = composeRule.onNodeWithText("tap to play", substring = true).getUnclippedBoundsInRoot()
+        val pill = composeRule.onNodeWithTag("take_back_bar").getUnclippedBoundsInRoot()
         assertTrue("card $before above the pill $pill", !before.overlaps(pill))
         composeRule.runOnIdle { table = table.copy(hand = emptyList()) }
         composeRule.mainClock.advanceTimeBy(1_000L)
         assertEquals(before, card())
+    }
+
+    // A bot plays my seat: "Take back control" is a real button right above my row (portrait) or just left of
+    // it (wide landscape), clear of the hand and the trick, and a tap asks for my seat back.
+    @Test
+    fun takeBackControlSitsAtMySeatAndTaps() {
+        var taps = 0
+        var size by mutableStateOf(411 to 891)
+        val table = playing().copy(
+            viewerRole = "lazyWatcher",
+            currentTrick = listOf(PlayedCardEntry(2, Card(Suit.HEARTS, Rank.ACE))),
+        )
+        composeRule.setContent {
+            BabTheme {
+                Box(modifier = Modifier.requiredSize(width = size.first.dp, height = size.second.dp)) {
+                    TestGameScreen(table, onTakeBackControl = { taps++ })
+                }
+            }
+        }
+        for ((i, wh) in listOf(411 to 891, 891 to 411, 800 to 1280).withIndex()) {
+            composeRule.runOnIdle { size = wh }
+            composeRule.mainClock.advanceTimeBy(1_000L)
+            val button = composeRule.onNodeWithTag("take_back_button", useUnmergedTree = true)
+            button.assertIsDisplayed().assertHasClickAction().assertIsEnabled()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            val bar = composeRule.onNodeWithTag("take_back_bar").getUnclippedBoundsInRoot()
+            val card = composeRule.onNodeWithContentDescription("played by bob", substring = true).getUnclippedBoundsInRoot()
+            assertTrue("$wh: trick card $card clear of the bar $bar", !bar.overlaps(card))
+            button.performClick()
+            composeRule.runOnIdle { assertEquals("$wh", i + 1, taps) }
+        }
+    }
+
+    // Sent: the button waits (disabled, "Sending") until the seat turns human or the wait ends.
+    @Test
+    fun takeBackControlShowsProgressWhileSent() {
+        composeRule.setContent {
+            BabTheme {
+                Box(modifier = Modifier.requiredSize(width = 411.dp, height = 891.dp)) {
+                    TestGameScreen(playing().copy(viewerRole = "lazyWatcher", takingBackControl = true))
+                }
+            }
+        }
+        composeRule.onNodeWithTag("take_back_button", useUnmergedTree = true)
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Sending"))
     }
 
     @Test

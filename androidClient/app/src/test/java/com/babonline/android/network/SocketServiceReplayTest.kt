@@ -339,6 +339,122 @@ class SocketServiceReplayTest {
         return JSONObject(File(dir, "spectator-mid-hand.json").readText()).getJSONObject("snapshot")
     }
 
+    /** Back at my seat (position 1) while a lazy bot plays it: contract fixture lazy-at-seat (viewer role lazyWatcher). */
+    private fun TestScope.lazyAtSeat(h: Harness): JSONObject {
+        h.connectAndSignIn("ann")
+        val dir = listOf(File("../contract/fixtures/v2"), File("../../contract/fixtures/v2"), File("../../../contract/fixtures/v2"))
+            .firstOrNull { it.isDirectory } ?: error("Could not locate contract/fixtures/v2")
+        val snap = JSONObject(File(dir, "lazy-at-seat.json").readText()).getJSONObject("snapshot")
+        h.latestSocket.fire(SocketEvents.Server.REJOIN_SUCCESS, JSONObject().put("snapshot", snap))
+        runCurrent()
+        assertEquals(AppScreen.GAME, h.store.screen.value)
+        assertTrue("a bot plays my seat", h.store.table.value.showTakeBackControl)
+        h.latestSocket.emitted.clear()
+        return snap
+    }
+
+    private fun Harness.sentChat(): List<String> = latestSocket.emitted
+        .filter { it.first == SocketEvents.Client.CHAT_MESSAGE }
+        .map { it.second?.optString("message").orEmpty() }
+
+    /** "Take back control" is exactly a typed /active: one chatMessage, then progress until my seat is human again. */
+    @Test
+    fun takeBackControlSendsActiveOnceAndEndsWhenTheSeatIsMineAgain() = runTest {
+        val h = Harness(this)
+        val snap = lazyAtSeat(h)
+        h.service.takeBackControl()
+        runCurrent()
+        assertEquals(listOf("/active"), h.sentChat())
+        assertTrue(h.store.table.value.takingBackControl)
+        // A second tap while it is on its way sends nothing
+        h.service.takeBackControl()
+        runCurrent()
+        assertEquals(listOf("/active"), h.sentChat())
+
+        h.latestSocket.fire(
+            SocketEvents.Server.PLAYER_ACTIVE_MODE,
+            JSONObject().put("seq", snap.getInt("seq") + 1).put("position", 1).put("username", "ann"),
+        )
+        runCurrent()
+        val t = h.store.table.value
+        assertFalse(t.isLazy)
+        assertFalse(t.showTakeBackControl)
+        assertFalse(t.takingBackControl)
+        assertEquals("seat", t.viewerRole)
+    }
+
+    /** Nothing changed within a few seconds: the button can be tapped again. */
+    @Test
+    fun takeBackControlRecoversWhenNothingHappens() = runTest {
+        val h = Harness(this)
+        lazyAtSeat(h)
+        h.service.takeBackControl()
+        runCurrent()
+        assertTrue(h.store.table.value.takingBackControl)
+        advanceTimeBy(SocketService.TAKE_BACK_TIMEOUT_MS - 100L)
+        runCurrent()
+        assertTrue("still waiting", h.store.table.value.takingBackControl)
+        advanceTimeBy(200L)
+        runCurrent()
+        assertFalse(h.store.table.value.takingBackControl)
+        assertTrue(h.store.table.value.showTakeBackControl)
+        h.service.takeBackControl()
+        runCurrent()
+        assertEquals(listOf("/active", "/active"), h.sentChat())
+    }
+
+    /** The server refuses (a chatMessage serverError): the button comes back at once, with the server's words. */
+    @Test
+    fun takeBackControlRecoversWhenTheServerRefuses() = runTest {
+        val h = Harness(this)
+        lazyAtSeat(h)
+        h.service.takeBackControl()
+        runCurrent()
+        h.latestSocket.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("code", "rejected").put("message", "Not in lazy mode.").put("handler", "chatMessage"),
+        )
+        runCurrent()
+        assertFalse(h.store.table.value.takingBackControl)
+        assertEquals("Not in lazy mode.", h.store.toast.value?.message)
+    }
+
+    /** Typing /active in the chat shows the same progress on the button. */
+    @Test
+    fun typedActiveShowsTheSameProgress() = runTest {
+        val h = Harness(this)
+        lazyAtSeat(h)
+        h.service.sendGameChat(" /Active ")
+        runCurrent()
+        assertEquals(listOf("/Active"), h.sentChat())
+        assertTrue(h.store.table.value.takingBackControl)
+    }
+
+    /** Offline: nothing is sent, so the button does not wait; the player is told the app is reconnecting. */
+    @Test
+    fun takeBackControlOfflineDoesNotWait() = runTest {
+        val h = Harness(this)
+        lazyAtSeat(h)
+        h.latestSocket.isConnected = false
+        h.service.takeBackControl()
+        runCurrent()
+        assertTrue(h.sentChat().isEmpty())
+        assertFalse(h.store.table.value.takingBackControl)
+        assertEquals(SocketService.OFFLINE_RECONNECT_MSG, h.store.toast.value?.message)
+    }
+
+    /** A resync while /active is on its way and the seat is still bot-played keeps the progress. */
+    @Test
+    fun snapshotWhileTakingBackKeepsProgress() = runTest {
+        val h = Harness(this)
+        val snap = lazyAtSeat(h)
+        h.service.takeBackControl()
+        runCurrent()
+        h.latestSocket.fire(SocketEvents.Server.STATE_SNAPSHOT, JSONObject().put("snapshot", snap))
+        runCurrent()
+        assertTrue(h.store.table.value.takingBackControl)
+    }
+
     /** Signed in as zed, watching a game from the main room (Spectate), then its gameEnd. */
     private fun TestScope.spectateToGameEnd(h: Harness): String {
         h.connectAndSignIn("zed")

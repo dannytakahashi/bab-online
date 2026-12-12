@@ -66,6 +66,7 @@ fun GameScreen(
     onDismissHint: () -> Unit,
     onDismissTip: () -> Unit,
     onSendChat: (String) -> Unit,
+    onTakeBackControl: () -> Unit,
     onLeaveGame: () -> Unit,
     onReturnFromGameEnd: () -> Unit,
     onForceResign: (Int) -> Unit,
@@ -140,7 +141,9 @@ fun GameScreen(
         // By the phase, not the cards left: the trick must not move when the last card is played
         val pillHasRowBelow = (table.myPosition ?: table.shoulderPosition) != null &&
             (table.phase == GamePhase.BIDDING || table.phase == GamePhase.PLAYING)
-        val bottomPillUp = table.isPureSpectator || table.isLazy
+        // My seat while a bot plays it: "Take back control" in the pill's place, against my row
+        val showTakeBack = table.showTakeBackControl
+        val bottomPillUp = table.isPureSpectator || showTakeBack
         var measuredPillHeightDp by remember { mutableFloatStateOf(58f) }
         val pillOverRowDp = if (bottomPillUp && pillHasRowBelow) measuredPillHeightDp else 0f
         val layout = remember(tableWidthDp, totalHeightDp, table.mode, effectiveScoreBarDp, statusTopDp, navBottomDp, leftSafeDp, rightSafeDp, isPlainSpectator, pillOverRowDp) {
@@ -159,9 +162,17 @@ fun GameScreen(
         }
         val fontScale = density.fontScale
         val seatHasMic = voice.isActive && !table.isPureSpectator
-        val pillSlot = TableChromeLayout.pillSlot(
-            layout, table.mode, table.isPureSpectator, pillHasRowBelow, seatHasMic, navBottomDp, fontScale,
-        )
+        val pillSlot = if (showTakeBack) {
+            val handCount = table.displayedHandForRender.size
+            val dealerChip = if (pillHasRowBelow && table.dealer == table.myPosition && handCount > 0) {
+                TableChromeLayout.myDealerChip(layout, handCount)
+            } else null
+            TableChromeLayout.takeBackSlot(layout, table.mode, pillHasRowBelow, seatHasMic, navBottomDp, fontScale, dealerChip)
+        } else {
+            TableChromeLayout.pillSlot(
+                layout, table.mode, table.isPureSpectator, pillHasRowBelow, seatHasMic, navBottomDp, fontScale,
+            )
+        }
         val pillRect = if (bottomPillUp) {
             val top = layout.paneHeight - pillSlot.bottomPad - measuredPillHeightDp
             TableRect(pillSlot.left, top, pillSlot.right - pillSlot.left, measuredPillHeightDp)
@@ -553,27 +564,37 @@ fun GameScreen(
                     }
                 }
 
-                // 9. Spectator / Lazy bottom pill: never over the mic or my seat row (TableChromeLayout.pillSlot)
+                // 9. Spectator pill, or "Take back control" at my seat: never over the mic or my seat row
+                // (TableChromeLayout.pillSlot / takeBackSlot)
                 if (bottomPillUp) {
                     Box(
-                        contentAlignment = Alignment.BottomCenter,
+                        contentAlignment = if (pillSlot.alignEnd) Alignment.BottomEnd else Alignment.BottomCenter,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = pillSlot.left.dp, bottom = pillSlot.bottomPad.dp)
                             .width((pillSlot.right - pillSlot.left).coerceAtLeast(48f).dp)
                             .zIndex(345f),
                     ) {
-                        BottomSpectatorOrLazyPill(
-                            table = table,
-                            voice = voice,
-                            onTableView = { onWatchHand(null) },
-                            onGoActive = { onSendChat("/active") },
-                            onInspectUser = onInspectUser,
-                            compact = layout.isCompactHeight && pillHasRowBelow,
-                            modifier = Modifier.onSizeChanged { size ->
-                                measuredPillHeightDp = with(density) { size.height.toDp().value }
-                            },
-                        )
+                        val measurePill = Modifier.onSizeChanged { size ->
+                            measuredPillHeightDp = with(density) { size.height.toDp().value }
+                        }
+                        if (showTakeBack) {
+                            TakeBackControlBar(
+                                busy = table.takingBackControl,
+                                style = TableChromeLayout.takeBackStyle(layout, pillSlot, fontScale),
+                                onTakeBack = onTakeBackControl,
+                                modifier = measurePill,
+                            )
+                        } else {
+                            BottomSpectatorPill(
+                                table = table,
+                                voice = voice,
+                                onTableView = { onWatchHand(null) },
+                                onInspectUser = onInspectUser,
+                                compact = layout.isCompactHeight && pillHasRowBelow,
+                                modifier = measurePill,
+                            )
+                        }
                     }
                 }
 
