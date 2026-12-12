@@ -78,6 +78,7 @@ the test and the release step alike:
 | iOS 1.2.12 (80) | `ios-1.2.12-b80.*` | c2959f5b (branch release/1.2.12-b80, cut from main cecdfced; iOS and the Mac from one commit; frozen 2026-12-08; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the Mac 1.2.12 review in place of 79; iOS TestFlight only, as 1.2.13 (80) |
 | iOS 1.2.12 (81) | `ios-1.2.12-b81.*` | 52a20a75 (branch release/1.2.12-b81, cut from main 9401e335; frozen 2026-12-08; the `stateSnapshot.requestId` waiver's reason holds as for 60) | Mac TestFlight only; no iOS upload |
 | iOS 1.2.13 (82) | `ios-1.2.13-b82.*` | fbd1b415 (branch release/1.2.13-b82, cut from main 54fb7a32; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the Mac 1.2.13 review; no iOS upload |
+| iOS 1.2.13 (83) | `ios-1.2.13-b83.*` | 87911a52 (branch release/1.2.13-b83, cut from main 3f1f48d1; the `stateSnapshot.requestId` waiver's reason holds as for 60) | swapped into the Mac 1.2.13 review; no iOS upload |
 
 Retired 2026-12-01 (PR "Upgrade gate: require iOS build 58 (1.2.9)", merged
 once 1.2.9 (60) was live; owner decision 2026-11-30: everyone on 1.2.9 before
