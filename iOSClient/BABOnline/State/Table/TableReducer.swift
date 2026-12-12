@@ -47,6 +47,9 @@ enum LocalAction: Equatable {
     case takeBackSent
     /// No change within TakeBackRules.wait: the button may be tapped again.
     case takeBackLapsed
+    /// The paused table holds the /active to its resume (TakeBackRules.holds): the wait goes on
+    /// with no lapse, until my seat comes back, a refusal, or my socket drops.
+    case takeBackHeld
     /// The server refused a chat line of mine (serverError handler "chatMessage", not the paused
     /// table's hold: TakeBackRules.endsWait): a waiting "Take back control" may be tapped again.
     case chatRefused
@@ -215,6 +218,10 @@ enum TableReducer {
             if live { fx.append(.bidClock(.stop(.hard))) }
         case .connectionLost:
             stopBidClock(&s, .hard, &fx)
+            // a "Take back control" wait ends: a held /active dies with its socket, and the
+            // rejoin's snapshot says whether my seat came back
+            s.table.takeBackSent = false
+            s.table.takeBackHeld = false
         case .setMode(let mode):
             setMode(&s, mode)
         case .enterLobby(let lobbyId):
@@ -288,8 +295,14 @@ enum TableReducer {
             clearAssist(&s)
         case .takeBackSent:
             s.table.takeBackSent = true
-        case .takeBackLapsed, .chatRefused:
+            s.table.takeBackHeld = false
+        case .takeBackHeld:
+            if s.table.takeBackSent { s.table.takeBackHeld = true }
+        case .takeBackLapsed:
+            if !s.table.takeBackHeld { s.table.takeBackSent = false }
+        case .chatRefused:
             s.table.takeBackSent = false
+            s.table.takeBackHeld = false
         case .tutorialTipDismissed:
             clearTip(&s)
         case .tutorialOffSent:

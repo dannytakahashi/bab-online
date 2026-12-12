@@ -5,11 +5,13 @@ import SwiftUI
 /// "A bot is playing for you." and the "Take back control" button (State/Table/TakeBack.swift).
 /// On one line where it fits, else the button under the line (large text, a narrow pane). The
 /// button is the app's primary button on iOS (a 44 pt tap target inside the pill) and the
-/// system's prominent push button on the Mac; while its tap waits it is disabled with a spinner.
+/// system's prominent push button on the Mac; while its tap waits it is disabled with a spinner
+/// (`held`: a paused table holds it to the resume, which VoiceOver hears as the button's value).
 /// `showsButton` false (under the results): the line alone.
 struct TakeBackPill: View {
     let showsButton: Bool
     let waiting: Bool
+    var held = false
     let action: () -> Void
 
     var body: some View {
@@ -43,6 +45,12 @@ struct TakeBackPill: View {
         #endif
     }
 
+    /// VoiceOver's value while the tap waits (none otherwise).
+    private var waitingValue: String {
+        guard waiting else { return "" }
+        return held ? TakeBackRules.heldValue : TakeBackRules.waitingValue
+    }
+
     private var caption: some View {
         Text(TakeBackRules.caption).latinLines()
             .font(.caption.bold())
@@ -67,7 +75,7 @@ struct TakeBackPill: View {
             .buttonStyle(.borderedProminent)
             .disabled(waiting)
             .accessibilityIdentifier("takeBack")
-            .accessibilityValue(waiting ? TakeBackRules.waitingValue : "")
+            .accessibilityValue(waitingValue)
         }
         #else
         Button(action: action) {
@@ -95,7 +103,7 @@ struct TakeBackPill: View {
         .disabled(waiting)
         .accessibilityIdentifier("takeBack")
         .accessibilityLabel(TakeBackRules.buttonTitle)
-        .accessibilityValue(waiting ? TakeBackRules.waitingValue : "")
+        .accessibilityValue(waitingValue)
         .accessibilityShowsLargeContentViewer()
         #endif
     }

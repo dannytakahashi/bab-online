@@ -277,6 +277,8 @@ final class GameState: ObservableObject {
     var showsTakeBack: Bool { TakeBackRules.shows(state) }
     /// Its tap sent /active and waits for my seat (the button disabled, a spinner).
     var takeBackSent: Bool { table.takeBackSent }
+    /// A paused table holds that /active to its resume (the button waits with no lapse).
+    var takeBackHeld: Bool { table.takeBackHeld }
     var isReadOnly: Bool { state.isReadOnly }
     var hasPlayedCard: Bool { if case .submitted(.play, _) = table.myTurn { return true } else { return false } }
 

@@ -13,9 +13,13 @@ import Foundation
 /// end), never under the draw or the results.
 ///
 /// The tap waits (`TableSlice.takeBackSent`: the button disabled, a spinner) until my seat comes
-/// back (playerActiveMode, restorePlayerState's snapshot), a chat refusal arrives
+/// back (playerActiveMode, restorePlayerState's snapshot), a refusal of the /active arrives
 /// (`LocalAction.chatRefused`: its toast says why), or `wait` passes with no change
-/// (`takeBackLapsed`): then it may be tapped again.
+/// (`takeBackLapsed`): then it may be tapped again. On a paused table the server holds the
+/// /active to the resume (`heldLine`, `LocalAction.takeBackHeld`): the button then waits with no
+/// lapse, since a second tap would be held too and answered "Not in lazy mode." after the first
+/// one runs. My socket dropping (`connectionLost`) ends a held wait: the server drops a held
+/// command whose socket is gone.
 enum TakeBackRules {
     /// The chat command the button sends (the server's own; still in the chat's command list).
     static let command = "/active"
@@ -27,6 +31,8 @@ enum TakeBackRules {
     static let caption = "A bot is playing for you."
     /// VoiceOver's value while the tap waits for the server.
     static let waitingValue = "Taking back control"
+    /// VoiceOver's value while a paused table holds the tap to its resume.
+    static let heldValue = "Waits for the game to resume"
     /// How long a tap waits for the seat to come back before the button may be tapped again.
     static let wait: TimeInterval = 5
     /// The server's answer to a seat command on a paused table (seatLifecycle HELD_LINE): the
@@ -41,9 +47,20 @@ enum TakeBackRules {
     /// A tap may send now (shown, and no earlier tap still waiting).
     static func canSend(_ s: TableState) -> Bool { shows(s) && !s.table.takeBackSent }
 
+    /// The refusals the server sends for a chat line other than /active from my bot-played seat
+    /// (chatHandlers.ownerCommand): a typed unknown command, a typed /lazy. They leave the wait.
+    static let otherLinePrefixes = ["Unknown command:", "Already in lazy mode."]
+
+    /// The paused table's answer to my chat: the /active runs at the resume (the wait goes on).
+    static func holds(handler: String?, message: String?) -> Bool {
+        handler == "chatMessage" && message == heldLine
+    }
+
     /// A failure the server sent for my chat (serverError / error with handler "chatMessage")
-    /// ends the wait, except the paused table's hold (the command still runs at the resume).
+    /// ends the wait, except the paused table's hold (the command still runs at the resume) and
+    /// a refusal of another line I typed meanwhile (`otherLinePrefixes`).
     static func endsWait(handler: String?, message: String?) -> Bool {
-        handler == "chatMessage" && message != heldLine
+        guard handler == "chatMessage", message != heldLine else { return false }
+        return !otherLinePrefixes.contains { message?.hasPrefix($0) == true }
     }
 }

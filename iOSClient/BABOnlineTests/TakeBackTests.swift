@@ -148,18 +148,88 @@ final class TakeBackTests: XCTestCase {
         let actions = coordinator(store, emitter, clock)
         XCTAssertTrue(actions.takeBack(connected: true))
         // a paused table holds the command to its resume: still waiting
-        SocketService.routeTableError(["code": "rejected", "handler": "chatMessage", "message": TakeBackRules.heldLine], to: store)
+        SocketService.routeTableError(chatError(TakeBackRules.heldLine), to: store)
         XCTAssertTrue(store.takeBackSent)
+        XCTAssertTrue(store.takeBackHeld)
         // another handler's failure is not my chat's
         SocketService.routeTableError(["code": "rejected", "handler": "requestSnapshot", "message": "Too many requests"], to: store)
         XCTAssertTrue(store.takeBackSent)
         // the server refused the chat line: tap again at once (its toast says why)
-        SocketService.routeTableError(["code": "rejected", "handler": "chatMessage", "message": "Not in lazy mode."], to: store)
+        SocketService.routeTableError(chatError("Not in lazy mode."), to: store)
         XCTAssertFalse(store.takeBackSent)
+        XCTAssertFalse(store.takeBackHeld)
         XCTAssertTrue(actions.takeBack(connected: true))
         XCTAssertTrue(TakeBackRules.endsWait(handler: "chatMessage", message: "Reconnect to take your seat back."))
         XCTAssertFalse(TakeBackRules.endsWait(handler: "chatMessage", message: TakeBackRules.heldLine))
         XCTAssertFalse(TakeBackRules.endsWait(handler: nil, message: "Not in lazy mode."))
+    }
+
+    private func chatError(_ message: String) -> [String: Any] {
+        ["code": "rejected", "handler": "chatMessage", "message": message]
+    }
+
+    func testAPausedTablesHoldWaitsPastTheLapseForTheResume() throws {
+        let emitter = FakeEmitter(), clock = ManualClock()
+        let store = try lazyStore()
+        let actions = coordinator(store, emitter, clock)
+        XCTAssertTrue(actions.takeBack(connected: true))
+        SocketService.routeTableError(chatError(TakeBackRules.heldLine), to: store)
+        XCTAssertTrue(store.takeBackHeld)
+        // a pause outlasts the wait: no second /active (it would be held too, then refused
+        // "Not in lazy mode." once the first one took the seat back)
+        clock.advance(TakeBackRules.wait * 4)
+        XCTAssertTrue(store.takeBackSent, "held to the resume: still waiting")
+        XCTAssertFalse(actions.takeBack(connected: true))
+        XCTAssertEqual(emitter.sent, [.chat("/active")])
+        // a resync while paused (a bot still at my seat) keeps the hold
+        store.apply(.snapshot(try T.snapshot("lazy-at-seat"), .requested("gap-1"), hints: nil))
+        XCTAssertTrue(store.takeBackSent)
+        XCTAssertTrue(store.takeBackHeld)
+        // the resume runs it: my seat comes back
+        store.apply(T.ev("playerActiveMode", ["position": 1, "username": "ora", "pic": 5, "seq": 17]))
+        XCTAssertFalse(store.takeBackSent)
+        XCTAssertFalse(store.takeBackHeld)
+        XCTAssertFalse(store.showsTakeBack)
+    }
+
+    func testMySocketDroppingEndsAHeldWait() throws {
+        // the server drops a held command whose socket is gone: after the rejoin it may be tapped again
+        let emitter = FakeEmitter(), clock = ManualClock()
+        let store = try lazyStore()
+        let actions = coordinator(store, emitter, clock)
+        XCTAssertTrue(actions.takeBack(connected: true))
+        SocketService.routeTableError(chatError(TakeBackRules.heldLine), to: store)
+        store.apply(.local(.connectionLost))
+        XCTAssertFalse(store.takeBackSent)
+        XCTAssertFalse(store.takeBackHeld)
+        store.apply(.snapshot(try T.snapshot("lazy-at-seat"), .rejoin, hints: nil))
+        XCTAssertTrue(store.showsTakeBack)
+        XCTAssertTrue(actions.takeBack(connected: true))
+        XCTAssertEqual(emitter.sent, [.chat("/active"), .chat("/active")])
+        // a fresh tap is not held: it lapses as usual
+        XCTAssertFalse(store.takeBackHeld)
+        clock.advance(TakeBackRules.wait + 0.1)
+        XCTAssertFalse(store.takeBackSent)
+    }
+
+    func testARefusalOfAnotherTypedLineKeepsTheWait() throws {
+        let emitter = FakeEmitter(), clock = ManualClock()
+        let store = try lazyStore()
+        let actions = coordinator(store, emitter, clock)
+        XCTAssertTrue(actions.takeBack(connected: true))
+        // lines the server answers for a command other than /active (chatHandlers.ownerCommand)
+        SocketService.routeTableError(chatError("Unknown command: /foo"), to: store)
+        XCTAssertTrue(store.takeBackSent, "a typo is not the /active's answer")
+        SocketService.routeTableError(chatError("Already in lazy mode. Use /active to take back control."), to: store)
+        XCTAssertTrue(store.takeBackSent, "a typed /lazy is not the /active's answer")
+        XCTAssertFalse(actions.takeBack(connected: true))
+        // the hold line arriving late (after the lapse) changes nothing
+        clock.advance(TakeBackRules.wait + 0.1)
+        XCTAssertFalse(store.takeBackSent)
+        SocketService.routeTableError(chatError(TakeBackRules.heldLine), to: store)
+        XCTAssertFalse(store.takeBackHeld)
+        XCTAssertTrue(TakeBackRules.holds(handler: "chatMessage", message: TakeBackRules.heldLine))
+        XCTAssertFalse(TakeBackRules.holds(handler: "playCard", message: TakeBackRules.heldLine))
     }
 
     // MARK: - The Mac's Game menu
@@ -183,6 +253,10 @@ final class TakeBackTests: XCTestCase {
         XCTAssertFalse(enabled(table(store)), "greyed while a tap waits")
         store.apply(.local(.takeBackLapsed))
         XCTAssertTrue(enabled(table(store)))
+        store.apply(.local(.takeBackSent))
+        store.apply(.local(.takeBackHeld))
+        store.apply(.local(.takeBackLapsed))
+        XCTAssertFalse(enabled(table(store)), "a paused table's hold: greyed to the resume")
         let seated = GameState()
         seated.apply(.snapshot(try T.snapshot("bidding-mid"), .rejoin, hints: nil))
         XCTAssertFalse(enabled(table(seated)), "at my own seat: greyed, never hidden")

@@ -39,6 +39,9 @@ struct TableSlice: Equatable {
     /// "Take back control" sent /active and waits for my seat (State/Table/TakeBack.swift): the
     /// button is disabled until playerActiveMode, a chat refusal or TakeBackRules.wait.
     var takeBackSent = false
+    /// The paused table holds that /active to its resume (TakeBackRules.holds): no lapse; it
+    /// waits for my seat, a refusal, or my socket dropping (`connectionLost`).
+    var takeBackHeld = false
     /// The tutorial (State/Table/Tutorial.swift): on / auto as the server last said (assistState,
     /// the snapshot's viewer.assist); off for a new game.
     var tutorial = TutorialStatus()

@@ -1283,8 +1283,8 @@ final class TableDebugProbe: ObservableObject {
         let text = "\(assistParts) frame=\(frame) clear=\(clear) keeps=\(kept.isEmpty ? "-" : kept) seats=\(seats)"
         if text != tableAssist { tableAssist = text }
     }
-    /// "Take back control" (TakeBackPill, a bot playing my seat): "button=0|1 waiting=0|1 frame=<x y
-    /// w h> clear=ok|over:<what>": the pill's frame in the full pane's points (the scene's, as
+    /// "Take back control" (TakeBackPill, a bot playing my seat): "button=0|1 waiting=0|1 held=0|1
+    /// frame=<x y w h> clear=ok|over:<what>": the pill's frame in the full pane's points (the scene's, as
     /// TableLayout.window) against my hand, my seat's row, the bid band, the other seats and their
     /// fans, and the pane's safe area ("safe" when it leaves it); "-" with no pill.
     @Published var tableTakeBack = "-"

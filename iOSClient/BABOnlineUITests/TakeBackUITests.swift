@@ -3,7 +3,7 @@ import XCTest
 /// "Take back control" under my seat while a bot plays it (Views/Game/TakeBackPill.swift): where
 /// it sits (probe "table.takeBack": clear of my hand, my seat's row, the bid band, the other seats
 /// and their fans, inside the safe area), what a tap sends (/active, in "fixture.sent") and how
-/// the button waits and recovers (`-uiTakeBack answer|refuse`, UIFixture+TakeBack.swift).
+/// the button waits and recovers (`-uiTakeBack answer|refuse|held`, UIFixture+TakeBack.swift).
 final class TakeBackUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require(.table)
@@ -145,6 +145,25 @@ final class TakeBackUITests: XCTestCase {
         XCTAssertTrue(back.contains("waiting=0"), back)
         XCTAssertLessThan(Date().timeIntervalSince(tapped), 4.5, "well before the wait runs out")
         XCTAssertTrue(button(app).isEnabled)
+        app.terminate()
+    }
+
+    /// A paused table holds the /active to its resume: the button keeps waiting past the lapse
+    /// (a second tap would be held too, then refused "Not in lazy mode."), and says so.
+    func testAPausedTablesHoldKeepsWaitingPastTheLapse() {
+        let app = Fixture.launch("lazy-at-seat", extra: ["-uiTakeBack", "held"])
+        XCTAssertTrue(button(app).waitForExistence(timeout: 20))
+        _ = Fixture.settledState(app)
+        press(button(app))
+        let held = waitFor(app, probe: "table.takeBack", timeout: 4) { $0.contains("held=1") }
+        XCTAssertTrue(held.contains("waiting=1 held=1"), held)
+        XCTAssertEqual(button(app).value as? String, "Waits for the game to resume")
+        Thread.sleep(forTimeInterval: 7)  // past TakeBackRules.wait (5 s)
+        let still = Fixture.probe(app, "table.takeBack")
+        XCTAssertTrue(still.contains("waiting=1 held=1"), still)
+        XCTAssertFalse(button(app).isEnabled, "held to the resume: no second /active")
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "/active")
+        keepScreenshot(app, "held")
         app.terminate()
     }
 }

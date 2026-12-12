@@ -5,8 +5,8 @@ import Foundation
 /// in "fixture.sent", and `-uiTakeBack answer|refuse|held` answers it 0.6 s later as the server
 /// would: `answer` with the room's playerActiveMode for my seat (the seat is mine again: the pill
 /// goes), `refuse` with serverError {handler: chatMessage} ("Not in lazy mode.": the button may be
-/// tapped again at once), `held` with the paused table's hold line (the tap keeps waiting until
-/// TakeBackRules.wait). Without it nothing answers: the tap lapses after TakeBackRules.wait.
+/// tapped again at once), `held` with the paused table's hold line (the tap keeps waiting, with no
+/// lapse, as it does until the resume). Without it nothing answers: the tap lapses after TakeBackRules.wait.
 /// `-uiTakeBackLazy YES`: 1.5 s after launch a bot takes my seat as the AFK takeover does (the
 /// room's playerLazyMode for it), on any seated table fixture: `bidding-mid` (my bid sheet goes),
 /// `gyb-playing` (the three-seat table).

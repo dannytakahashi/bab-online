@@ -1949,14 +1949,15 @@ private struct GameScreen: View {
             // slot (TableLayout keeps my hand, my seat's row and the bid band above it)
             VStack {
                 Spacer()
-                TakeBackPill(showsButton: gameState.showsTakeBack, waiting: gameState.takeBackSent, action: takeBack)
+                TakeBackPill(showsButton: gameState.showsTakeBack, waiting: gameState.takeBackSent,
+                             held: gameState.takeBackHeld, action: takeBack)
                     .padding(.horizontal, Theme.Space.s3 + max(paneSafeArea.left, paneSafeArea.right))
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pillHeight = $0 }
                     #if DEBUG
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { r in
                         if UIFixture.isActive { TableDebugProbe.shared.takeBackFrame = r }
                     }
-                    .onChange(of: "button=\(gameState.showsTakeBack ? 1 : 0) waiting=\(gameState.takeBackSent ? 1 : 0)", initial: true) { _, t in
+                    .onChange(of: "button=\(gameState.showsTakeBack ? 1 : 0) waiting=\(gameState.takeBackSent ? 1 : 0) held=\(gameState.takeBackHeld ? 1 : 0)", initial: true) { _, t in
                         if UIFixture.isActive { TableDebugProbe.shared.takeBackState = t }
                     }
                     .onDisappear { if UIFixture.isActive { TableDebugProbe.shared.takeBackState = "-" } }
