@@ -61,7 +61,8 @@ Words follow the web's client/src/state/noticeText.js.
 - forceLogout: "You were signed out. Sign in again to keep playing." on the sign-in. The abort reason and forceLogout lines are iOS's own (the web shows no toast for them); both are posted with a screen change, so they are `urgent` and announced `ServerErrorNotice.screenChangeDelay` (`SocketService`, 0.6 s) later, as the play-again line.
 - The toast layer is mounted signed out too (ContentView: `ServerErrorToast` without the connection pill; `ServerErrorToast.fresh` shows a notice under 1.5 s old in a layer that just mounted; `Views/Components/ConnectionStatusToast.swift`).
 - Other toasts: the mic-denied toast ("Microphone access denied. You can still listen."), the table refusals ("Not your turn.", "Bid first.", the illegal-card reasons).
-- Tests: `ToastRoutingTests`, `PlayAgainTests`.
+- Same room's note ("<name> marked you as in the same room." [Undo]) and hint ("You and <name> look like you're on the same Wi-Fi. Sitting together?" [Same room] [No thanks]) are not serverError toasts: `State/SameRoomNotices.swift` queues them (one at a time, 8 s / 30 s, a timeout declines a hint) and `Views/Components/SameRoomToast.swift` draws a pill with two real buttons in the toast spot (ids `sameRoomNotice`, `.text`, `.primary`, `.secondary`), waiting while the connection pill, a ServerErrorToast or a badge toast shows (`SameRoomNotices.cover`); each is announced once (`SameRoomNotices.announce`). Same room's plain lines (removals, indirect changes, the old-app line, the refusal as a warning) are serverError toasts. Rules: docs/claude/voice.md, Same room.
+- Tests: `ToastRoutingTests`, `PlayAgainTests`, `SameRoomTests` (the notices).
 
 ### Silent block-list refresh
 

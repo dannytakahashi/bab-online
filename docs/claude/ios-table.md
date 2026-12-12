@@ -118,6 +118,11 @@ Detail: `docs/ios-table-store.md` "Bid clock", contract/README.md "Bid clock".
 - Consumers that read `content`: the spectator badge, my chat bubble and rainbow (`clearOfSeatRow`), the watched seat's chat and the lightbulb's keeps (`askKeeps` takes the voice button only when the row draws it).
 - Tests: `SeatRowVoiceSlotTests` (unit: sizes and parts per form, every `SeatRowFixtures` device (SeatRowTests.swift) plus the Duo's bar panes and a fuzz with the 8 pt clearances, pips and HSI exactly 8 pt above the lifted cards, the consumers, the cache key, the zoom and tutorial paths, and the flag against every `MicSpot.of` case); `SeatRowUITests.testMySeatRowIsOneGroupJustAboveMyHand` (the bar-mic case asserts the 8 pt gap and a row no larger than pips and HSI).
 
+### Same room in the voice panel
+
+- Each other person's row in `VoicePanelSheet` has a house button after the mute (`voiceSameRoom.<name>`, label "Same room as <name>", value On / Off) once the server answered for the room (`SameRoomSync.available`), the tag "Same room" while on, and the old-app line under a grouped person whose app lacks the cap. The house is `.buttonStyle(.borderless)` with its own 44 pt content shape: a second default-style button in a List row would fire with the row's tap. An SFU member with no track gets a name-and-house row. Turning down is the remote track's `isEnabled`, never the manual mute (`VoiceChatManager.plays`). Rules and wire: docs/claude/voice.md, Same room.
+- Tests: `SameRoomTests`, `SameRoomVoiceTests`, `LobbyParityUITests.testTheVoicePanelsSameRoomButtonsAndOldAppLine` (`-uiSameRoom YES`).
+
 ### Voice panel sheet heights
 
 - The voice panel (VoicePanelSheet) offers `.presentationDetents([.medium, .large])` with `.presentationDragIndicator(.visible)` in all three places (the table, `GameContainerView`; the game lobby, `GameLobbyView`; the tournament lobby, `TournamentLobbyView`), on every device: it opens at medium and a drag grows it to large (on the open Duo in landscape, medium hides the watchers' section). macOS sheets ignore both.

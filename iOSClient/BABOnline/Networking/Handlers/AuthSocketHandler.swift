@@ -190,6 +190,7 @@ final class AuthSocketHandler {
             self.stopRestoreRetry()
             self.authState.clearCredentials()
             VoiceChatManager.shared.forgetSessionMute()
+            SameRoomSync.shared.reset()  // Same room's group and hints are this account's
             self.gameState.reset()
             self.safetyState.reset()
             self.appState.screen = .signIn
@@ -307,6 +308,7 @@ final class AuthSocketHandler {
                 self.authState.sessionToken = ""
                 self.authState.saveCredentials()
                 VoiceChatManager.shared.forgetSessionMute()
+                SameRoomSync.shared.reset()  // Same room's group and hints are this account's
                 self.appState.screen = .signIn
             }
         }
@@ -391,6 +393,7 @@ final class AuthSocketHandler {
                 print("[Auth] Account deleted")
                 self.authState.clearCredentials()
                 VoiceChatManager.shared.forgetSessionMute()
+                SameRoomSync.shared.reset()  // Same room's group and hints are this account's
                 self.gameState.reset()
                 self.safetyState.reset()
                 self.appState.screen = .signIn

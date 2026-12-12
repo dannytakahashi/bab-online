@@ -21,12 +21,44 @@ final class VoiceSocketHandler {
         store.apply(serverEvent: SocketEvents.Server.voicePeerLeft, payload: data)
     }
 
+    /// Same room (docs/claude/voice.md "Same room"; also driven by the unit tests): s2c
+    /// voiceSameRoom and voiceSameRoomHint, private and unsequenced, only to this app's cap.
+    @MainActor
+    static func routeSameRoom(_ event: String, _ data: [Any], to sync: SameRoomSync) {
+        switch event {
+        case SocketEvents.Server.voiceSameRoom:
+            sync.receive(data.first)
+        case SocketEvents.Server.voiceSameRoomHint:
+            guard let dict = data.first as? [String: Any], let username = dict["username"] as? String else { return }
+            sync.receiveHint(username)
+        default:
+            break
+        }
+    }
+
+    /// The voice room's people changed: Same room asks for its group again (voicePeerList,
+    /// voicePeerJoined, sfuRoster; sfuMember through `SameRoomSync.sfuMember`).
+    @MainActor
+    static func sameRoomSync() {
+        SameRoomSync.shared.sync()
+    }
+
     func register() {
+        DispatchQueue.main.async { SameRoomSync.shared.observeVoice(.shared) }
+        for event in [SocketEvents.Server.voiceSameRoom, SocketEvents.Server.voiceSameRoomHint] {
+            socket.on(event) { data, _ in
+                DispatchQueue.main.async { Self.routeSameRoom(event, data, to: .shared) }
+            }
+        }
+
         // Peer list — server tells us which humans are already in voice
         socket.on(SocketEvents.Server.voicePeerList) { data, _ in
             // only a mesh room lists peers: a held SFU session ends first (SFU step 1: a deploy
             // onto a process with the flag off), before the mesh's calls
-            DispatchQueue.main.async { VoiceChatManager.shared.meshRoomSeen() }
+            DispatchQueue.main.async {
+                VoiceChatManager.shared.meshRoomSeen()
+                Self.sameRoomSync()
+            }
             guard let dict = data.first as? [String: Any],
                   let peers = dict["peers"] as? [[String: Any]] else { return }
 
@@ -52,6 +84,7 @@ final class VoiceSocketHandler {
                 VoiceChatManager.shared.noteAnnounced(socketId, username: username)
                 // one call per player: a call to them on an older socket id moves here or closes
                 VoiceChatManager.shared.peerJoined(socketId, username: username)
+                Self.sameRoomSync()
             }
         }
 
@@ -117,7 +150,10 @@ final class VoiceSocketHandler {
         // TournamentSocketHandler's (the waiting note); a member's record and the replies here
         socket.on(SocketEvents.Server.sfuMember) { data, _ in
             guard let event = SfuMemberEvent.from(data.first) else { return }
-            DispatchQueue.main.async { VoiceChatManager.shared.applySfuMember(event) }
+            DispatchQueue.main.async {
+                VoiceChatManager.shared.applySfuMember(event)
+                SameRoomSync.shared.sfuMember(event: event.event, username: event.member.username)
+            }
         }
         socket.on(SocketEvents.Server.sfuReply) { data, _ in
             guard let dict = data.first as? [String: Any] else { return }

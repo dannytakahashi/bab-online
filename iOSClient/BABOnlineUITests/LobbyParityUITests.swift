@@ -673,6 +673,62 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Mute kim"].exists)
         XCTAssertTrue(app.buttons["Unmute hal"].exists)
     }
+
+    /// Same room (docs/claude/voice.md "Same room"; `-uiSameRoom`: the server answered, kim and
+    /// ned sit in my room, ned's app lacks the cap): every player's row has the house, filled
+    /// and selected for kim, the mute stays its own button, and ned's row says to ask him by
+    /// hand. No slider is added.
+    func testTheVoicePanelsSameRoomButtonsAndOldAppLine() {
+        let app = launch("game-lobby", extra: ["-uiVoicePanel", "YES", "-uiSameRoom", "YES"])
+        let kim = app.buttons["voiceSameRoom.kim"]
+        XCTAssertTrue(kim.waitForExistence(timeout: 8), "kim's house")
+        let hal = app.buttons["voiceSameRoom.hal"]
+        XCTAssertTrue(hal.exists)
+        XCTAssertTrue(app.buttons["voiceSameRoom.ned"].exists)
+        XCTAssertEqual(kim.label, "Same room as kim")
+        #if os(iOS)
+        XCTAssertEqual(kim.value as? String, "On")
+        XCTAssertEqual(hal.value as? String, "Off")
+        XCTAssertTrue(kim.isSelected)
+        XCTAssertFalse(hal.isSelected)
+        // the house's own 44 pt square (not the glyph's ~19 pt); the floating medium-detent sheet
+        // is drawn a few percent smaller, so its frame reads about 42 pt
+        XCTAssertGreaterThanOrEqual(kim.frame.width, 44 * 0.9, "the hit target \(kim.frame)")
+        XCTAssertEqual(kim.frame.width, kim.frame.height, accuracy: 0.5, "\(kim.frame)")
+        #endif
+        XCTAssertTrue(app.buttons["Mute kim"].exists, "mute stays its own button")
+        let old = any(app, "voiceSameRoom.oldClient.ned")
+        XCTAssertTrue(old.exists)
+        XCTAssertEqual(old.shownText, "Ask ned to mute you. ned's app can't do this yet.")
+        XCTAssertFalse(any(app, "voiceSameRoom.oldClient.kim").exists, "kim's app turns me down itself")
+        XCTAssertEqual(app.sliders.count, 3, "kim, hal and ned: the house adds no slider")
+        XCTAssertTrue(hal.isHittable, "every row's house can be reached")
+        keep("voice-panel-same-room")
+        // the house and the mute are separate targets in one row: each changes only itself
+        // (a fixture has no connection, so the house's mark itself goes nowhere: SameRoomTests)
+        hal.tap()
+        XCTAssertTrue(app.buttons["Unmute hal"].exists, "the house never toggles the mute")
+        app.buttons["Mute kim"].tap()
+        XCTAssertTrue(app.buttons["Unmute kim"].waitForExistence(timeout: 3))
+        #if os(iOS)
+        XCTAssertEqual(kim.value as? String, "On", "the mute never toggles the house")
+        #endif
+    }
+
+    /// The same-network hint is a pill with two real buttons over the screen (no modal); No
+    /// thanks closes it.
+    func testTheSameRoomHintIsAPillWithTwoButtons() {
+        let app = launch("game-lobby", extra: ["-uiSameRoomNotice", "hint"])
+        let pill = any(app, "sameRoomNotice")
+        XCTAssertTrue(pill.waitForExistence(timeout: 8), "the hint's pill")
+        XCTAssertEqual(any(app, "sameRoomNotice.text").shownText, "You and hal look like you're on the same Wi-Fi. Sitting together?")
+        let no = app.buttons["sameRoomNotice.secondary"]
+        XCTAssertEqual(no.shownText, "No thanks")
+        XCTAssertEqual(app.buttons["sameRoomNotice.primary"].shownText, "Same room")
+        keep("same-room-hint")
+        no.tap()
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 5), "No thanks closes it")
+    }
 }
 
 extension LobbyParityUITests {

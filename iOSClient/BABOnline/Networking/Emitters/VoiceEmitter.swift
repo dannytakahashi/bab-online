@@ -24,6 +24,18 @@ enum VoiceEmitter {
         socket.emit(SocketEvents.Client.getVoiceIceServers, payload)
     }
 
+    /// getVoiceSameRoom (no payload; Same room, `SameRoomSync`): answered by voiceSameRoom
+    /// {bootId, group, peers} when the server runs Same room; live only.
+    static func getVoiceSameRoom() {
+        socket.emit(SocketEvents.Client.getVoiceSameRoom, [:])
+    }
+
+    /// setVoiceSameRoom {username, on, restore?, link?}: answered by voiceSameRoom with an ack
+    /// (refused: true when refused); live only.
+    static func setVoiceSameRoom(_ payload: [String: Any]) {
+        socket.emit(SocketEvents.Client.setVoiceSameRoom, payload)
+    }
+
     static func sendIceCandidate(targetSocketId: String, candidate: RTCIceCandidate) {
         socket.emit(SocketEvents.Client.voiceIceCandidate, [
             "targetSocketId": targetSocketId,

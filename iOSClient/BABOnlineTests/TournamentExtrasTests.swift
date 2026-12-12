@@ -99,7 +99,7 @@ final class TournamentExtrasTests: XCTestCase {
         let caps = ClientHello.payload(version: "1.2.7", build: "41")["caps"] as? [String]
         XCTAssertEqual(caps?.filter { $0 == "tournamentVoiceStatus" }.count, 1, "only a socket with the cap is told")
         XCTAssertEqual(TournamentVoice.statusCap, "tournamentVoiceStatus")
-        XCTAssertLessThanOrEqual(caps?.count ?? 99, 16, "the contract's maxItems")
+        XCTAssertLessThanOrEqual(caps?.count ?? 99, 32, "the contract's maxItems")
     }
 
     func testTheNoticeWords() {

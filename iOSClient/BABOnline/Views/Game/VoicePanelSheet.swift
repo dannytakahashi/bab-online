@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Bottom sheet showing voice chat participants with mute controls.
+/// Bottom sheet showing voice chat participants with mute controls, and Same room's button
+/// once the server answered for this room (`SameRoomSync`; docs/claude/voice.md "Same room").
 struct VoicePanelSheet: View {
     @ObservedObject var voiceManager = VoiceChatManager.shared
+    @ObservedObject var sameRoom = SameRoomSync.shared
     @Environment(\.dismiss) private var dismiss
     /// The table's spectators (the spectator badge's names): their rows go under "Watching"
     /// with "(watching)" (1.2.2 (12), spectator voice). Empty in a lobby.
@@ -87,6 +89,20 @@ struct VoicePanelSheet: View {
             ForEach(peerIds.filter { !isWatcher($0) }, id: \.self) { socketId in
                 peerRow(socketId)
             }
+            // the SFU room's members with no track (never unmuted): name and Same room only
+            if sameRoom.available {
+                ForEach(voiceManager.sfuMembersWithoutTrack.sorted(), id: \.self) { name in
+                    HStack(spacing: Theme.Space.s3) {
+                        speakingDot(isSpeaking: false)
+                        Text(name)
+                            .foregroundColor(Theme.textPrimary)
+                        sameRoomTag(name)
+                        Spacer()
+                        sameRoomButton(name)
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            }
             let watchers = peerIds.filter { isWatcher($0) }
             if !watchers.isEmpty {
                 Section(header: Text("Watching").foregroundColor(Theme.textSecondary)) {
@@ -124,6 +140,8 @@ struct VoicePanelSheet: View {
                                     .foregroundColor(Theme.textSecondary)
                             }
 
+                            sameRoomTag(info.username)
+
                             if info.isUnavailable {
                                 // the connection failed after its one restart (VoiceRecovery)
                                 Text("voice unavailable")
@@ -143,7 +161,10 @@ struct VoicePanelSheet: View {
                             }
                             .borderlessOnMac()
                             .accessibilityLabel(info.isMuted ? "Unmute \(info.username)" : "Mute \(info.username)")
+
+                            sameRoomButton(info.username)
                         }
+                        oldClientLine(info.username)
                         volumeRow(socketId, info)
                         }
                         .listRowBackground(Theme.surface)
@@ -189,6 +210,60 @@ struct VoicePanelSheet: View {
     private func volumeBinding(_ socketId: String) -> Binding<Double> {
         Binding(get: { voiceManager.peerInfos[socketId]?.volume ?? VoiceVolume.normal },
                 set: { voiceManager.setPeerVolume(socketId, $0) })
+    }
+
+    // MARK: - Same room
+
+    private func showsSameRoom(_ name: String) -> Bool {
+        sameRoom.available && SameRoomState.isName(name)
+    }
+
+    /// The person sits in my room: their voice is turned down here (the dot still lights).
+    @ViewBuilder
+    private func sameRoomTag(_ name: String) -> some View {
+        if showsSameRoom(name), sameRoom.isSameRoom(name) {
+            Text(SameRoomCopy.tag)
+                .font(.caption)
+                .foregroundColor(Theme.textSecondary)
+                .accessibilityIdentifier("voiceSameRoom.tag.\(name)")
+        }
+    }
+
+    /// Mark or let go of this person (one action, one icon: the house, filled while on).
+    @ViewBuilder
+    private func sameRoomButton(_ name: String) -> some View {
+        if showsSameRoom(name) {
+            let on = sameRoom.isSameRoom(name)
+            Button(action: {
+                sameRoom.toggle(name)
+                HapticManager.lightImpact()
+            }) {
+                Image(systemName: on ? "house.fill" : "house")
+                    .foregroundColor(on ? Theme.teamA : Theme.textSecondary)
+                    .frame(width: Theme.hitTarget, height: Theme.hitTarget)
+                    .contentShape(Rectangle())
+            }
+            // its own hit area: a second default-style button in a List row fires with the
+            // row's tap (the mute button keeps the row's tap, as before)
+            .buttonStyle(.borderless)
+            .accessibilityLabel(SameRoomCopy.label(name))
+            .accessibilityValue(on ? "On" : "Off")
+            .accessibilityAddTraits(on ? .isSelected : [])
+            .accessibilityIdentifier("voiceSameRoom.\(name)")
+        }
+    }
+
+    /// A grouped person whose app cannot turn me down: ask them by hand.
+    @ViewBuilder
+    private func oldClientLine(_ name: String) -> some View {
+        if showsSameRoom(name), sameRoom.isSameRoom(name), sameRoom.capableOf(name) == false {
+            Text(SameRoomCopy.oldClient(name))
+                .font(.caption)
+                .foregroundColor(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 10 + Theme.Space.s3)  // under the name, past the speaking dot
+                .accessibilityIdentifier("voiceSameRoom.oldClient.\(name)")
+        }
     }
 
     private func speakingDot(isSpeaking: Bool) -> some View {

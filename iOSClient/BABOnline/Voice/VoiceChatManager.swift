@@ -61,6 +61,12 @@ final class VoiceChatManager: ObservableObject {
     /// The per-person mutes, by username (1.2.2 (12)): kept across any re-created call (a
     /// restart, a reconnect on a new socket) while the app runs.
     private var savedMutes: [String: Bool] = [:]
+    /// Same room (docs/claude/voice.md "Same room"; `SameRoomSync`): the people sitting in my
+    /// physical room, by username, whose tracks are turned off here (their voice reaches me
+    /// through the air). Never written into `savedMutes` or a row's `isMuted`, so leaving the
+    /// group gives back what I set by hand. Kept across `suspend()`, `changeRoom` and
+    /// `shutdown()` (SameRoomSync's group governs); cleared at sign-out (`forgetVolumes`).
+    @Published private(set) var sameRoom: Set<String> = []
 
     // MARK: - Muted start (build 16; docs/claude/voice.md "Spectator voice", iOS client)
 
@@ -333,6 +339,9 @@ final class VoiceChatManager: ObservableObject {
     /// The SFU room's members (company for the tournament lobby, step 2), republished on every
     /// roster change so the lobby's onChange sees it.
     @Published private(set) var sfuMemberNames: [String] = []
+    /// The SFU room's members with no pulled track (they never unmuted): the voice panel lists
+    /// them too, with only their name and Same room.
+    var sfuMembersWithoutTrack: [String] { sfuMemberNames.filter { peerInfos[Self.sfuId($0)] == nil } }
     /// The SFU room's line ("Voice is full (N people)"): the server's cap while waiting (0 when it
     /// sent none), else nil.
     @Published private(set) var sfuWaitingCap: Int?
@@ -1140,6 +1149,28 @@ final class VoiceChatManager: ObservableObject {
         remoteAudioTrack(socketId)?.isEnabled = false
     }
 
+    /// Does this row's track play: not muted by hand and not sitting in my room.
+    private func plays(_ info: PeerInfo) -> Bool {
+        !(info.isMuted || sameRoom.contains(info.username))
+    }
+
+    /// Same room's people (`SameRoomSync`): every call's and pulled track's playback follows.
+    func setSameRoom(_ names: Set<String>) {
+        guard names != sameRoom else { return }
+        sameRoom = names
+        applySameRoom()
+    }
+
+    /// Every remote track (mesh calls and SFU pulls) plays by `plays`.
+    private func applySameRoom() {
+        for (id, info) in peerInfos {
+            remoteAudioTrack(id)?.isEnabled = plays(info)
+        }
+    }
+
+    /// For tests and the panel: is this person turned down as sitting in my room?
+    func isSameRoom(_ username: String) -> Bool { sameRoom.contains(username) }
+
     /// A row's remote track: a mesh call's, or a track the SFU session pulls.
     private func remoteAudioTrack(_ id: String) -> RTCAudioTrack? {
         peers[id]?.remoteTrack ?? sfuTracks[id]
@@ -1149,7 +1180,8 @@ final class VoiceChatManager: ObservableObject {
     func unmutePeer(_ socketId: String) {
         peerInfos[socketId]?.isMuted = false
         if let name = peerInfos[socketId]?.username { savedMutes[name] = false }
-        remoteAudioTrack(socketId)?.isEnabled = true
+        // a person sitting in my room stays off (Same room)
+        if let info = peerInfos[socketId] { remoteAudioTrack(socketId)?.isEnabled = plays(info) }
     }
 
     /// The app drops its identity (Sign Out, forceLogout, a deleted account, a failed session
@@ -1164,6 +1196,7 @@ final class VoiceChatManager: ObservableObject {
     func forgetVolumes() {
         savedVolumes.removeAll()
         savedMutes.removeAll()
+        setSameRoom([])
     }
 
     /// For tests: the volume a new track for this player would take.
@@ -1654,10 +1687,12 @@ final class VoiceChatManager: ObservableObject {
     func setRemoteTrack(_ track: RTCAudioTrack, for socketId: String) {
         peers[socketId]?.remoteTrack = track
         // a new track (first connect, a restart, a replacement offer) takes this player's
-        // mute and volume
+        // mute, Same room and volume (it arrives off: PeerConnectionDelegate)
         if let info = peerInfos[socketId] {
-            track.isEnabled = !info.isMuted
+            track.isEnabled = plays(info)
             track.source.volume = info.volume
+        } else {
+            track.isEnabled = true
         }
     }
 
@@ -1709,7 +1744,10 @@ private class PeerConnectionDelegate: NSObject, RTCPeerConnectionDelegate {
     func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {
         print("[Voice] Peer \(socketId) added stream with \(stream.audioTracks.count) audio tracks")
         if let audioTrack = stream.audioTracks.first {
-            audioTrack.isEnabled = true
+            // off until the main actor applies this player's mute and Same room
+            // (setRemoteTrack): enabled here, a muted or same-room player's every (re)connect
+            // played a few milliseconds
+            audioTrack.isEnabled = false
             DispatchQueue.main.async { [weak self] in
                 guard let self, let manager = self.manager else { return }
                 manager.setRemoteTrack(audioTrack, for: self.socketId)
@@ -1771,8 +1809,9 @@ extension VoiceChatManager: SfuVoiceOwner {
         sfuTracks[id] = track
         let muted = peerInfos[id]?.isMuted ?? savedMutes[username] ?? false
         let volume = peerInfos[id]?.volume ?? savedVolumes[username] ?? VoiceVolume.normal
-        peerInfos[id] = PeerInfo(username: username, isMuted: muted, volume: volume)
-        track.isEnabled = !muted
+        let info = PeerInfo(username: username, isMuted: muted, volume: volume)
+        peerInfos[id] = info
+        track.isEnabled = plays(info)
         track.source.volume = volume
     }
 
