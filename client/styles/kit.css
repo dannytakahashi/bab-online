@@ -6,6 +6,19 @@
  * Follows Apple's HIG: 44 pt hit targets, visible focus, reduced motion.
  */
 
+/* ---------- Suit inks on a dark surface ---------- */
+
+/* The four-colour deck (spades black, hearts red, diamonds blue, clubs
+   green; the card faces: cardFaces.js CARD_INK) in its lighter inks for a
+   suit mark on the dark UI, as iOS Theme.suitOnDark: the main room's empty
+   state, the scorecard's trump, Game History's cards. Always on. */
+:root {
+    --suit-spades: var(--text-primary);
+    --suit-hearts: var(--danger-text);
+    --suit-diamonds: var(--card-blue-on-dark);
+    --suit-clubs: var(--card-green-on-dark);
+}
+
 /* ---------- Focus ---------- */
 
 .kit-btn:focus-visible,

@@ -55,22 +55,22 @@ router.get('/support', (req, res) => {
             <p>Everything you need for a game night, without the shuffling.</p>
         </div>
         <div class="features">
-            <article class="feature"><span class="suit" aria-hidden="true">♠︎</span>
+            <article class="feature"><span class="suit suit--spades" aria-hidden="true">♠︎</span>
                 <h3>Friends or bots</h3>
                 <p>Open a table in the main room and your friends can join. Any empty seat takes a bot: there are five, each with its own style. Or play solo against three of them.</p></article>
-            <article class="feature"><span class="suit suit--red" aria-hidden="true">♥︎</span>
+            <article class="feature"><span class="suit suit--hearts" aria-hidden="true">♥︎</span>
                 <h3>Talk at the table</h3>
                 <p>Voice and text chat at the table, so it feels like the kitchen table. Block or report anyone with a tap.</p></article>
-            <article class="feature"><span class="suit suit--red" aria-hidden="true">♦︎</span>
+            <article class="feature"><span class="suit suit--diamonds" aria-hidden="true">♦︎</span>
                 <h3>Tournaments</h3>
                 <p>Run a tournament of one to five rounds for the whole group. Partners rotate every round, and the best total score wins.</p></article>
-            <article class="feature"><span class="suit" aria-hidden="true">♣︎</span>
+            <article class="feature"><span class="suit suit--clubs" aria-hidden="true">♣︎</span>
                 <h3>Learn as you play</h3>
                 <p>Your first game starts with a tutorial that walks you through it. Stuck later? Tap the light bulb to see what our best bot would do, and why.</p></article>
-            <article class="feature"><span class="suit" aria-hidden="true">♠︎</span>
+            <article class="feature"><span class="suit suit--spades" aria-hidden="true">♠︎</span>
                 <h3>Stats, records and badges</h3>
                 <p>A leaderboard, the Records page, every game's history hand by hand, and badges you earn at the table.</p></article>
-            <article class="feature"><span class="suit suit--red" aria-hidden="true">♥︎</span>
+            <article class="feature"><span class="suit suit--hearts" aria-hidden="true">♥︎</span>
                 <h3>Free, for real</h3>
                 <p>No ads, no in-app purchases and no tracking. An account is just a username and a password.</p></article>
         </div>

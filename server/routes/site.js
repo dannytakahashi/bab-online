@@ -154,7 +154,8 @@ h1, h2, h3 { color: var(--text); font-family: var(--serif); font-weight: 700; li
 .feature h3 { font-size: 19px; margin: 12px 0 6px; }
 .feature p { margin: 0; font-size: 15.5px; }
 .suit { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--paper); color: var(--felt-base); font: 22px/1 var(--serif); font-variant-emoji: text; box-shadow: inset 0 0 0 1px rgb(197 160 77 / 0.6); }
-.suit--red { color: #b3261e; }
+/* The four-colour deck (client/tokens/tokens.json card.*, client cardFaces.js CARD_INK): spades black, hearts red, diamonds blue, clubs green. */
+.suit--spades { color: #1a1a1a; } .suit--hearts { color: #d91a1a; } .suit--diamonds { color: #1f5bd8; } .suit--clubs { color: #0f7a33; }
 @media (max-width: 900px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .features { grid-template-columns: 1fr; } }
 .rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; list-style: none; padding: 0; margin: 0; counter-reset: rule; }

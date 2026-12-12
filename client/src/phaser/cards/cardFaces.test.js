@@ -28,7 +28,9 @@ import { COLOR, FONT_UI } from '../../ui/tokens.js';
 const C = COLOR.card;
 const STANDARD = ALL_CARDS.filter((c) => c.suit !== 'joker');
 const JOKERS = ALL_CARDS.filter((c) => c.suit === 'joker');
-const colorOf = (suit) => (suit === 'hearts' || suit === 'diamonds' ? C.red : C.black);
+/** The four-colour deck: spades black, hearts red, diamonds blue, clubs green. */
+const INK = { spades: C.black, hearts: C.red, diamonds: C.blue, clubs: C.green };
+const colorOf = (suit) => INK[suit];
 const UPEM = CARD_FONT_METRICS.unitsPerEm;
 const G = CARD_FONT_METRICS.glyphs;
 /** Arvo's flat cap ("K") per px of font size, and the size for a 70-unit cap. */
@@ -64,7 +66,7 @@ function drawn(card, opts = { cardFont: true }, ctx = cardFontContext(opts)) {
   return { ctx, texts, suits, inks, ink };
 }
 /** Any text, or suit / word-colored fill, drawn turned 180 degrees (a bottom-right index copy). */
-const turned = (ctx) => ctx.calls.filter((c) => (c.op === 'fillText' || (c.op === 'fill' && [C.red, C.black].includes(c.fillStyle)))
+const turned = (ctx) => ctx.calls.filter((c) => (c.op === 'fillText' || (c.op === 'fill' && [C.red, C.black, C.blue, C.green].includes(c.fillStyle)))
   && c.m.a < 0 && c.m.d < 0);
 const cardFontAt = (size) => `700 ${size}px ${CARD_FONT}`;
 

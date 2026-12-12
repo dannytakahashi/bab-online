@@ -142,8 +142,9 @@ extension Theme {
 
     // MARK: Cards (the drawn faces of CardTextureGenerator and the draw phase)
 
-    /// A four-colour deck on iOS (owner, 2026-11-20: older players mix up spades and clubs):
-    /// spades black, hearts red, diamonds blue, clubs green. The web keeps two colours.
+    /// A four-colour deck (owner, 2026-11-20: older players mix up spades and clubs):
+    /// spades black, hearts red, diamonds blue, clubs green. The web draws the same deck
+    /// (cardFaces.js CARD_INK) and Android too; always on, no setting.
     enum CardInk {
         static let red = Palette.Card.red
         static let black = Palette.Card.black

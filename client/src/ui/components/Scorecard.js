@@ -18,7 +18,10 @@
  * tint), a green outline for a bore (--primary-base), red pill + red
  * outline for a bore that was set; the pairs' names and scores in their
  * team's colour (the score header's, by seat: 1 and 3 blue, 2 and 4 coral),
- * the player cells neutral. Nothing else uses those colours here.
+ * the player cells neutral; the Hand column's trump in the four-colour
+ * deck's inks on dark (kit.css --suit-*: spades the text colour, hearts
+ * red, diamonds blue, clubs green; the HI joker red, the LO the text
+ * colour). Nothing else uses those colours here.
  *
  * Screen readers: the table is presentational; each row is one sentence
  * ("Hand 12, hearts. Dealer kim. ivy bid 3, took 3. ...") in a visually
@@ -173,7 +176,8 @@ export function renderScorecard(model, { onOpenHand = null } = {}) {
     const handCell = el('td', { className: 'scorecard__hand' });
     const label = el('span', { attrs: hidden, children: [el('span', { text: String(r.hand.size) })] });
     if (r.hand.symbol) {
-      label.appendChild(el('span', { className: `scorecard__suit${r.hand.red ? ' is-red' : ''}${r.hand.joker ? ' is-joker' : ''}`, text: r.hand.symbol }));
+      // the four-colour deck's ink (table.css .scorecard__suit.is-<suit>; the HI joker red)
+      label.appendChild(el('span', { className: `scorecard__suit${r.hand.suit ? ` is-${r.hand.suit}` : ''}${r.hand.hi ? ' is-hi' : ''}`, text: r.hand.symbol }));
     }
     if (onOpenHand) {
       const open = el('button', { className: 'scorecard__open', attrs: { type: 'button', 'aria-label': `${r.spoken} Open hand` }, children: [label] });
