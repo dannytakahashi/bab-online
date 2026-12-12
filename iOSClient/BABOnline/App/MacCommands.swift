@@ -81,6 +81,10 @@ struct TableCommands {
     /// Tricks (Cmd-T) opens it on the latest, or closes the one it opened.
     var canReviewTricks = false
     var reviewTricks: @MainActor () -> Void = {}
+    /// "Take back control" may send now (TakeBackRules.canSend: a bot plays my seat, no tap still
+    /// waiting): Game > Take Back Control runs the pill's button.
+    var canTakeBack = false
+    var takeBack: @MainActor () -> Void = {}
 }
 
 extension TableCommands {
@@ -90,7 +94,7 @@ extension TableCommands {
     init(gameState g: GameState, inGame: Bool, zoom: CGFloat?,
          ask: @escaping @MainActor () -> Void, toggleTutorial: @escaping @MainActor () -> Void,
          leave: @escaping @MainActor () -> Void, voicePanel: (@MainActor () -> Void)?,
-         reviewTricks: @escaping @MainActor () -> Void = {}) {
+         reviewTricks: @escaping @MainActor () -> Void = {}, takeBack: @escaping @MainActor () -> Void = {}) {
         let resultsUp = GameEndPlacement.resultsUp(phase: g.phase, hasResults: g.gameEndData != nil)
         self.init(inGame: inGame, drawing: g.phase == .draw,
                   resultsReturnTitle: GameEndPlacement.exitReturns(resultsUp: resultsUp)
@@ -101,7 +105,8 @@ extension TableCommands {
                   tutorialWaits: g.tutorialOffSent || g.tutorialOnSent,
                   tutorialNeedsConfirm: TutorialRules.needsConfirm(g.state), zoom: zoom,
                   ask: ask, toggleTutorial: toggleTutorial, leave: leave, voicePanel: voicePanel,
-                  canReviewTricks: !TrickReview.reviewable(g.state).isEmpty, reviewTricks: reviewTricks)
+                  canReviewTricks: !TrickReview.reviewable(g.state).isEmpty, reviewTricks: reviewTricks,
+                  canTakeBack: TakeBackRules.canSend(g.state), takeBack: takeBack)
     }
 }
 
@@ -208,6 +213,8 @@ struct CommandsEnablement: Equatable {
     /// Review Won Tricks (Cmd-T): a won trick I may look at, at the table (never under the draw
     /// or the results).
     var reviewTricks = false
+    /// Take Back Control: a bot plays my seat and no tap is still waiting (the pill's button).
+    var takeBack = false
     var tutorialTitle = "Tutorial"
     /// Exit Game… at the table, Leave Lobby / Leave Tournament… / Stop Watching… in a lobby: one
     /// item, the screen's own words (`leaveTitle`), Cmd-Delete.
@@ -290,6 +297,7 @@ struct CommandsEnablement: Equatable {
             e.leaveFrom = .table
             if let title = t.resultsReturnTitle { e.leaveTitle = title }
             e.reviewTricks = t.canReviewTricks && !t.drawing && t.resultsReturnTitle == nil
+            e.takeBack = t.canTakeBack && !t.drawing && t.resultsReturnTitle == nil
             e.voicePanel = i.voiceActive && t.voicePanel != nil
         } else if let lobby = i.lobby, lobbyScreen {
             e.voicePanel = i.voiceActive && lobby.voicePanel != nil

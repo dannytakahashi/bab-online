@@ -38,6 +38,21 @@ describe('reply texts iOS matches on', () => {
         expect(profile).toContain(`message: '${text}'`);
     });
 
+    test('Take back control: the paused table\'s hold, and refusals of other typed lines', () => {
+        const takeBack = read('iOSClient/BABOnline/State/Table/TakeBack.swift');
+        const held = swiftString(takeBack, 'heldLine');
+        expect(held).toBeTruthy();
+        expect(read('server/socket/seatLifecycle.js')).toContain(`const HELD_LINE = '${held}';`);
+        const chat = read('server/socket/chatHandlers.js');
+        const m = takeBack.match(/static let otherLinePrefixes = \[([^\]]*)\]/);
+        expect(m).toBeTruthy();
+        const prefixes = [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+        expect(prefixes.length).toBeGreaterThan(0);
+        for (const prefix of prefixes) {
+            expect(chat).toMatch(new RegExp(`sendError\\(io, game, socket, [\`']${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+        }
+    });
+
     test('gameDetailResponse: no such game, or not the asker\'s', () => {
         const text = swiftString(read('iOSClient/BABOnline/State/GameHistoryState.swift'), 'gameNotFound');
         expect(text).toBe('Game not found');
