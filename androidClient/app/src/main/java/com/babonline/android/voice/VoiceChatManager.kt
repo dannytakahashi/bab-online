@@ -7,7 +7,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
+import com.babonline.android.BuildConfig
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
 import com.babonline.android.store.VoicePeerUi
@@ -1445,6 +1447,37 @@ class VoiceChatManager(
                 sameRoomAvailable = sameRoomAvailable,
             )
         }
+        if (BuildConfig.DEBUG) logPlaybackProbe()
+    }
+
+    private var lastPlaybackProbe: String? = null
+
+    /**
+     * Debug builds only: one logcat line (tag `BabVoiceProbe`) each time what plays here changes, so a live check
+     * reads playback from state, never by listening: per call its ICE state and whether the remote track is
+     * enabled, per SFU pull the same, plus the Same room group as applied.
+     */
+    private fun logPlaybackProbe() {
+        runCatching {
+            if (!Log.isLoggable(PROBE_TAG, Log.INFO)) return
+            val same = sameRoom
+            val mesh = peers.values.sortedBy { it.username.lowercase() }.joinToString(",") { e ->
+                val track = e.remoteAudioTrack
+                val on = track?.let { t -> runCatching { t.enabled() }.getOrNull() }
+                "{\"u\":${JSONObject.quote(e.username)},\"ice\":\"${e.pc?.iceConnectionState()}\",\"track\":${track != null}," +
+                    "\"enabled\":$on,\"same\":${same?.isSameRoom(e.username) == true}}"
+            }
+            val pulls = sfuTracks.entries.sortedBy { it.key.lowercase() }.joinToString(",") { (u, t) ->
+                "{\"u\":${JSONObject.quote(u)},\"enabled\":${runCatching { t.enabled() }.getOrNull()}," +
+                    "\"same\":${same?.isSameRoom(u) == true}}"
+            }
+            val line = "{\"mesh\":[$mesh],\"sfu\":[$pulls],\"available\":${same?.available == true}," +
+                "\"focus\":$hasAudioFocus,\"bg\":$isBackgrounded}"
+            if (line != lastPlaybackProbe) {
+                lastPlaybackProbe = line
+                Log.i(PROBE_TAG, line)
+            }
+        }
     }
 
     private class SimpleSdpObserver(
@@ -1464,6 +1497,7 @@ class VoiceChatManager(
     companion object {
         private const val SPEAKING_THRESHOLD = 0.005
         private const val SPEAKING_HOLD_MS = 400L
+        private const val PROBE_TAG = "BabVoiceProbe"
         private val ROOM_SCREENS = setOf(AppScreen.GAME_LOBBY, AppScreen.TOURNAMENT_LOBBY, AppScreen.GAME)
     }
 }
