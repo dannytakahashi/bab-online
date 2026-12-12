@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 82 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 84 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -89,9 +89,13 @@ The same file (owner 2026-12-01).
 
 Newest first. "Still 1.2.x" means the version did not change. The current train is here; 1.2.11 and older are in `docs/ios-release-history.md`.
 
+### 1.2.14
+
+- **1.2.14 (84)**: archived from release/1.2.14-b84 (a994ec21, main f93f8b37), for the iOS 1.2.14 review (the first iOS version since 1.2.12 (78): iOS 1.2.13 was TestFlight only) and the Mac 1.2.14 review. Since 83: nothing in the apps (#628 is Android only); 83's changes, never uploaded, ship here: Same room voice (#627, server and web #626), the rejoin after a drop during the draw (#627), Take back control with Game > Take Back Control on the Mac (#624); wire: unchanged since 83
+
 ### 1.2.13
 
-- **1.2.13 (83)**: archived from release/1.2.13-b83 (87911a52, main 3f1f48d1), swapped into the Mac 1.2.13 review in place of 82; no iOS upload. Since 82: Same room voice on iOS and the Mac (#627, the server and web in #626): a house button in the voice panel / Mac popover marks a person as in the same room, so the two devices stop playing each other; the note with Undo, the same-network hint, the old-app line; the app rejoins the table on screen after a drop during the draw (SeatRejoin, #627); Take back control button while a bot plays my seat, with Game > Take Back Control on the Mac (#624); web-only: the four-colour deck (#622, generated Theme.swift tokens only on iOS) and the web Take back control (#623); wire: additive (cap sameRoom; c2s getVoiceSameRoom, setVoiceSameRoom; s2c voiceSameRoom, voiceSameRoomHint)
+- **1.2.13 (83)**: archived from release/1.2.13-b83 (87911a52, main 3f1f48d1), for the Mac 1.2.13 review in place of 82, but never uploaded: 1.2.13 (82) had already been approved and released on the Mac App Store, so App Store Connect refused 83 (the 1.2.13 train was closed); its changes ship in 1.2.14 (84). Since 82: Same room voice on iOS and the Mac (#627, the server and web in #626): a house button in the voice panel / Mac popover marks a person as in the same room, so the two devices stop playing each other; the note with Undo, the same-network hint, the old-app line; the app rejoins the table on screen after a drop during the draw (SeatRejoin, #627); Take back control button while a bot plays my seat, with Game > Take Back Control on the Mac (#624); web-only: the four-colour deck (#622, generated Theme.swift tokens only on iOS) and the web Take back control (#623); wire: additive (cap sameRoom; c2s getVoiceSameRoom, setVoiceSameRoom; s2c voiceSameRoom, voiceSameRoomHint)
 - **1.2.13 (82)**: archived from release/1.2.13-b82 (fbd1b415, main 54fb7a32): 1.2.12 (80) was released on the Mac App Store; the repo goes to 1.2.13, for the Mac 1.2.13 review (the iOS 1.2.13 (79) and (80) uploads were TestFlight only, the version set on the archive command line); no iOS upload. Since 80: Mac: the main room chat slides in and out with its tray as one piece, its header and field no longer drawn in place while the panel slides behind them (#607); time away is timed on the continuous clock (CLOCK_MONOTONIC_RAW, which counts sleep) instead of CLOCK_MONOTONIC, which moves with clock corrections (#608); tests and comments only: #609; release 81 (#610, Mac TestFlight only); SocketService.off(_:) removed, unused (dead-code cleanup #618, no behavior change); wire: unchanged
 
 ### 1.2.12
