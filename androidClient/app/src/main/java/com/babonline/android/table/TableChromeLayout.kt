@@ -182,20 +182,24 @@ object TableChromeLayout {
     ): PillSlot {
         val slot = pillSlot(layout, mode, false, hasRow, hasMic, navBottomDp, fontScale)
         if (!hasRow) return slot
-        // Beside the row: its bottom on the hand's top edge, never over the cards nor my dealer chip
-        // (at the hand's left end, on the bar's line): right of the chip when the button fits there, else left of it
+        // Beside the row: its bottom on the hand's top edge, never over the cards, the trick (low when a tall
+        // score bar squeezes the felt) nor my dealer chip (at the hand's left end): of the gaps they leave on
+        // the bar's line, the one nearest the row where the button fits. Where none fits, a trick card matters
+        // more than the chip: a gap past the trick alone; where the trick leaves no room either (a small phone
+        // under a tall score bar), past the chip only, so the button keeps its one line
         if (isWideLandscape(layout)) {
             val beside = slot.copy(bottomPad = maxOf(slot.bottomPad, layout.paneHeight - handTop(layout)), alignEnd = true)
-            val chip = dealerChip ?: return beside
             val barTop = layout.paneHeight - beside.bottomPad - TAKE_BACK_BUTTON_H
-            if (chip.bottom <= barTop || chip.right + GAP <= beside.left || chip.left - GAP >= beside.right) return beside
-            val rightOfChip = beside.right - (chip.right + GAP)
-            val leftOfChip = chip.left - GAP - beside.left
-            return if (rightOfChip >= TAKE_BACK_BUTTON_W * fontScale || rightOfChip >= leftOfChip) {
-                beside.copy(left = chip.right + GAP)
-            } else {
-                beside.copy(right = chip.left - GAP)
-            }
+            val trick = trickRect(layout)
+            if (listOfNotNull(trick, dealerChip).none { onBarLine(it, beside, barTop) }) return beside
+            val fits = { gap: Pair<Float, Float> -> gap.second - gap.first >= takeBackButtonWidth(fontScale) }
+            val pastChip = gapsBetween(beside, barTop, listOfNotNull(dealerChip))
+            val (left, right) = gapsBetween(beside, barTop, listOfNotNull(trick, dealerChip)).lastOrNull(fits)
+                ?: gapsBetween(beside, barTop, listOf(trick)).takeIf { onBarLine(trick, beside, barTop) }?.lastOrNull(fits)
+                ?: pastChip.lastOrNull(fits)
+                ?: pastChip.maxByOrNull { it.second - it.first }
+                ?: return beside
+            return beside.copy(left = left, right = right)
         }
         val rowRight = myRow(layout, mode, false, hasMic, fontScale).right
         var left = slot.left
@@ -206,6 +210,21 @@ object TableChromeLayout {
             right = minOf(right, avatarCenterX(layout, RelativeSeat.RIGHT) - BID_BOX_W / 2f - GAP)
         }
         return slot.copy(left = left, right = right.coerceAtLeast(left + 96f), alignEnd = true)
+    }
+
+    private fun onBarLine(r: TableRect, slot: PillSlot, barTop: Float): Boolean =
+        r.bottom > barTop && r.right + GAP > slot.left && r.left - GAP < slot.right
+
+    /** The free stretches (left to right) of [slot] on the bar's line, past whatever of [rects] reaches it. */
+    private fun gapsBetween(slot: PillSlot, barTop: Float, rects: List<TableRect>): List<Pair<Float, Float>> {
+        val gaps = mutableListOf<Pair<Float, Float>>()
+        var from = slot.left
+        for (r in rects.filter { onBarLine(it, slot, barTop) }.sortedBy { it.left }) {
+            if (r.left - GAP > from) gaps += from to r.left - GAP
+            from = maxOf(from, r.right + GAP)
+        }
+        if (slot.right > from) gaps += from to slot.right
+        return gaps
     }
 
     /** The lowest edge of the side seats' bid boxes (below their avatars). */
@@ -231,8 +250,12 @@ object TableChromeLayout {
     /** The button's touch height, which is the one-line bar's height. */
     const val TAKE_BACK_BUTTON_H = 48f
 
-    /** About the width of the button alone, at font scale 1. */
-    const val TAKE_BACK_BUTTON_W = 160f
+    /**
+     * The bar with the button alone, at its widest (sent: with the spinner): about 151 dp at font scale 1
+     * and 207 dp at 1.5 as drawn, the label growing with the font and the padding not. The on-device test
+     * (TableComponentsAndroidTest) holds the drawn bar to it.
+     */
+    fun takeBackButtonWidth(fontScale: Float): Float = 42f + 112f * fontScale
 
     /** My dealer chip, drawn at the left end of my hand ([CardTableSurface]'s "D"). */
     fun myDealerChip(layout: ComputedTableLayout, handCount: Int): TableRect = TableRect(
@@ -241,6 +264,21 @@ object TableChromeLayout {
         18f,
         18f,
     )
+
+    /**
+     * My dealer chip while "Take back control" is up: at the hand's left end ([myDealerChip]), or at its right
+     * end where the bar's slot takes the left end (wide landscape, a low trick leaving no gap past both) and
+     * the right end is clear of the slot and of my row ([row]).
+     */
+    fun myDealerChipBeside(layout: ComputedTableLayout, handCount: Int, takeBack: PillSlot, row: TableRect): TableRect {
+        val left = myDealerChip(layout, handCount)
+        if (!isWideLandscape(layout)) return left
+        val barTop = layout.paneHeight - takeBack.bottomPad - TAKE_BACK_BUTTON_H
+        if (!onBarLine(left, takeBack, barTop)) return left
+        val right = left.copy(left = (handRect(layout, handCount).right - left.width).coerceAtLeast(left.left))
+        val clearOfRow = right.right + GAP <= row.left || right.top >= row.bottom || right.bottom <= row.top
+        return if (!onBarLine(right, takeBack, barTop) && clearOfRow) right else left
+    }
 
     /** About the width of the bar with its line (two short lines) beside the button, at font scale 1. */
     const val TAKE_BACK_INLINE_W = 280f

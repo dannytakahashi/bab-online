@@ -419,6 +419,68 @@ class SocketServiceReplayTest {
         assertEquals("Not in lazy mode.", h.store.toast.value?.message)
     }
 
+    /**
+     * A paused table holds the /active to its resume (seatLifecycle HELD_LINE): the button keeps waiting past
+     * the time limit, so a second tap queues no second /active; the resume's answer ends the wait.
+     */
+    @Test
+    fun takeBackControlKeepsWaitingOnAPausedTable() = runTest {
+        val h = Harness(this)
+        val snap = lazyAtSeat(h)
+        h.service.takeBackControl()
+        runCurrent()
+        h.latestSocket.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("code", "rejected").put("message", SocketService.TAKE_BACK_HELD_LINE).put("handler", "chatMessage"),
+        )
+        runCurrent()
+        assertEquals(SocketService.TAKE_BACK_HELD_LINE, h.store.toast.value?.message)
+        advanceTimeBy(SocketService.TAKE_BACK_TIMEOUT_MS * 4)
+        runCurrent()
+        assertTrue("still waiting for the resume", h.store.table.value.takingBackControl)
+        h.service.takeBackControl()
+        runCurrent()
+        assertEquals(listOf("/active"), h.sentChat())
+        // The resume runs it
+        h.latestSocket.fire(
+            SocketEvents.Server.PLAYER_ACTIVE_MODE,
+            JSONObject().put("seq", snap.getInt("seq") + 1).put("position", 1).put("username", "ann"),
+        )
+        runCurrent()
+        assertFalse(h.store.table.value.takingBackControl)
+        assertFalse(h.store.table.value.showTakeBackControl)
+    }
+
+    /** A held /active ends with the connection: the button is live again (the reconnect's snapshot keeps it so). */
+    @Test
+    fun takeBackControlHeldEndsWhenTheConnectionDrops() = runTest {
+        val h = Harness(this)
+        val snap = lazyAtSeat(h)
+        h.service.takeBackControl()
+        runCurrent()
+        h.latestSocket.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("code", "rejected").put("message", SocketService.TAKE_BACK_HELD_LINE).put("handler", "chatMessage"),
+        )
+        runCurrent()
+        h.latestSocket.simulateDrop()
+        runCurrent()
+        assertFalse(h.store.table.value.takingBackControl)
+        h.latestSocket.simulateAutoReconnect()
+        h.latestSocket.fire(SocketEvents.Server.STATE_SNAPSHOT, JSONObject().put("snapshot", snap))
+        runCurrent()
+        assertFalse(h.store.table.value.takingBackControl)
+        assertTrue(h.store.table.value.showTakeBackControl)
+    }
+
+    /** The held line is the server's own (seatLifecycle.js HELD_LINE). */
+    @Test
+    fun takeBackHeldLineIsTheServers() {
+        val file = listOf(File("../server/socket/seatLifecycle.js"), File("../../server/socket/seatLifecycle.js"), File("../../../server/socket/seatLifecycle.js"))
+            .firstOrNull { it.isFile } ?: error("Could not locate server/socket/seatLifecycle.js")
+        assertTrue(file.readText().contains("const HELD_LINE = '${SocketService.TAKE_BACK_HELD_LINE}';"))
+    }
+
     /** Typing /active in the chat shows the same progress on the button. */
     @Test
     fun typedActiveShowsTheSameProgress() = runTest {

@@ -162,11 +162,10 @@ fun GameScreen(
         }
         val fontScale = density.fontScale
         val seatHasMic = voice.isActive && !table.isPureSpectator
+        val handCount = table.displayedHandForRender.size
+        val iDealtThisHand = pillHasRowBelow && table.dealer == table.myPosition && handCount > 0
         val pillSlot = if (showTakeBack) {
-            val handCount = table.displayedHandForRender.size
-            val dealerChip = if (pillHasRowBelow && table.dealer == table.myPosition && handCount > 0) {
-                TableChromeLayout.myDealerChip(layout, handCount)
-            } else null
+            val dealerChip = if (iDealtThisHand) TableChromeLayout.myDealerChip(layout, handCount) else null
             TableChromeLayout.takeBackSlot(layout, table.mode, pillHasRowBelow, seatHasMic, navBottomDp, fontScale, dealerChip)
         } else {
             TableChromeLayout.pillSlot(
@@ -178,6 +177,12 @@ fun GameScreen(
             TableRect(pillSlot.left, top, pillSlot.right - pillSlot.left, measuredPillHeightDp)
         } else null
         val myBidBox = TableChromeLayout.myBidBox(layout, pillRect?.top)
+        // My dealer chip moves to the hand's right end where "Take back control" takes its place
+        val myDealerChip = if (showTakeBack && iDealtThisHand) {
+            TableChromeLayout.myDealerChipBeside(
+                layout, handCount, pillSlot, TableChromeLayout.myRow(layout, table.mode, false, seatHasMic, fontScale),
+            )
+        } else null
 
         val fullModalCoveringTable = (table.phase == GamePhase.ENDED && table.gameEnd != null) || table.unreadableReason != null
 
@@ -209,6 +214,7 @@ fun GameScreen(
                     onOpenVoicePanel = onOpenVoicePanel,
                     showPlayHelpBulb = showPlayHelpBulb,
                     myBidBox = myBidBox,
+                    myDealerChip = myDealerChip,
                     onEffectDone = onEffectDone,
                     onBubbleExpired = onBubbleExpired,
                 )

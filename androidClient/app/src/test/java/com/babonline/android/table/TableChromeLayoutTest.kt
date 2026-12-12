@@ -250,7 +250,7 @@ class TableChromeLayoutTest {
         val w = when (TableChromeLayout.takeBackStyle(l, slot, p.font)) {
             TakeBackStyle.STACKED -> 170f * p.font
             TakeBackStyle.INLINE -> 290f * p.font
-            TakeBackStyle.BUTTON -> 160f * p.font
+            TakeBackStyle.BUTTON -> TableChromeLayout.takeBackButtonWidth(p.font)
         }.coerceAtMost(slot.right - slot.left)
         return TableRect(slot.right - w, l.paneHeight - slot.bottomPad - h, w, h)
     }
@@ -265,7 +265,17 @@ class TableChromeLayoutTest {
             assertTrue("${p.name} has width: $slot", slot.right - slot.left >= 96f)
             val bottom = l.paneHeight - slot.bottomPad
             if (TableChromeLayout.isWideLandscape(l)) {
-                assertEquals("${p.name} just left of the row", row.left - 6f, slot.right, 0.01f)
+                // Just left of the row, unless a low trick (a tall score bar) is on the bar's line: then past it
+                // (or where a side of it holds the button: else it stays by the row, the smallest phones' limit)
+                val trick = TableChromeLayout.trickRect(l)
+                val button = TableChromeLayout.takeBackButtonWidth(p.font)
+                val pill = TableChromeLayout.pillSlot(l, p.mode, false, true, true, p.nav, p.font)
+                val trickHasRoom = trick.left - 6f - pill.left >= button || pill.right - (trick.right + 6f) >= button
+                if (trick.bottom > bottom - TableChromeLayout.TAKE_BACK_BUTTON_H && trickHasRoom) {
+                    assertTrue("${p.name} beside the trick: $slot $trick", slot.left >= trick.right || slot.right <= trick.left)
+                } else {
+                    assertEquals("${p.name} just left of the row", row.left - 6f, slot.right, 0.01f)
+                }
                 assertTrue("${p.name} on the row's line: $bottom in $row", bottom > row.top && bottom <= row.bottom + 0.01f)
             } else {
                 val pill = TableChromeLayout.pillSlot(l, p.mode, false, true, true, p.nav, p.font)
@@ -325,6 +335,85 @@ class TableChromeLayoutTest {
         }
     }
 
+    /**
+     * Wide landscape with a tall score bar (a big font): the trick sits low, on the bar's line. The bar goes
+     * past it, right of it while the button fits there, else left of it; never over a trick card while either
+     * side holds the button. My dealer chip gives way first only where no gap holds the button past both.
+     */
+    @Test
+    fun takeBackNeverCoversALowTrick() {
+        val tall = sizes.flatMap { (w, h) ->
+            listOf(1f, 1.5f, 2f).flatMap { font ->
+                listOf(30f, 55f, 80f).flatMap { extra ->
+                    listOf(Pane(w, h, GameMode.CLASSIC, font, extra), Pane(w, h, GameMode.GYB, font, extra, rightInset = 48f, leftInset = 36f))
+                }
+            }
+        } + panes()
+        var low = 0
+        val overTrick = mutableSetOf<String>()
+        val chipStays = mutableListOf<String>()
+        for (p in tall) for (count in listOf(0, 1, 7, 13)) {
+            val l = p.layout(TableChromeLayout.TAKE_BACK_BUTTON_H)
+            if (!TableChromeLayout.isWideLandscape(l)) continue
+            val chip = if (count > 0) TableChromeLayout.myDealerChip(l, count) else null
+            val slot = TableChromeLayout.takeBackSlot(l, p.mode, true, true, p.nav, p.font, chip)
+            val bar = takeBackBar(p, l, slot, TableChromeLayout.TAKE_BACK_BUTTON_H)
+            val trick = TableChromeLayout.trickRect(l)
+            val what = "${p.name} $count cards: $bar"
+            if (trick.bottom > bar.top) low++
+            assertClear("$what row", bar, TableChromeLayout.myRow(l, p.mode, false, true, p.font))
+            assertTrue("$what over the hand", bar.bottom <= TableChromeLayout.handTop(l) + 0.01f)
+            for (seat in sideSeats(p)) {
+                assertClear("$what $seat bid box", bar, TableChromeLayout.seatBidBox(l, seat))
+                if (seat != RelativeSeat.TOP) assertClear("$what $seat avatar", bar, avatarRing(l, seat))
+            }
+            // The room either side of the trick on the bar's line, within the pill's slot
+            val line = TableChromeLayout.pillSlot(l, p.mode, false, true, true, p.nav, p.font)
+            val button = TableChromeLayout.takeBackButtonWidth(p.font)
+            val trickHasRoom = trick.left - 6f - line.left >= button || line.right - (trick.right + 6f) >= button
+            if (overlaps(bar, trick)) {
+                assertTrue("$what over the trick though a side holds the button", !trickHasRoom)
+                overTrick += p.name
+            } else if (!p.name.startsWith("640x360")) {
+                assertTrue("$what has width", slot.right - slot.left >= 96f)
+            }
+            if (chip != null && overlaps(bar, chip)) {
+                assertTrue("$what over the chip, not the trick", !overlaps(bar, trick))
+                // The chip then moves to the hand's right end, clear of the bar and my row
+                val row = TableChromeLayout.myRow(l, p.mode, false, true, p.font)
+                val moved = TableChromeLayout.myDealerChipBeside(l, count, slot, row)
+                if (moved == chip) chipStays += what else {
+                    assertClear("$what moved chip", bar, moved)
+                    assertClear("$what moved chip row", moved, row)
+                    val hand = TableChromeLayout.handRect(l, count)
+                    assertTrue("$what moved chip at the hand's right end: $moved $hand", moved.right <= hand.right + 0.01f && moved.left > chip.left)
+                }
+            }
+            // At font 1 only the smallest phone gives the chip away
+            if (chip != null && p.font == 1f && !p.name.startsWith("640x360")) assertClear("$what chip", bar, chip)
+        }
+        assertTrue("some panes put the trick on the bar's line", low > 0)
+        // Only the smallest phone, under the tallest bars, has no room at all
+        assertTrue("over the trick: $overTrick", overTrick.all { it.startsWith("640x360") })
+        // ...or a whole hand reaches my row (font 2 with insets): the chip then stays, under the bar
+        assertTrue("the chip stays under the bar: $chipStays", chipStays.all { it.startsWith("640x360") || "font 2.0" in it && "13 cards" in it })
+        // 891 x 411 at font 2 under a 215 dp score bar (the verifier's render): left of the trick, where the button fits
+        val p = Pane(891f, 411f, GameMode.CLASSIC, 2f, 55f)
+        val l = p.layout(TableChromeLayout.TAKE_BACK_BUTTON_H)
+        val slot = TableChromeLayout.takeBackSlot(l, p.mode, true, true, p.nav, 2f)
+        val trick = TableChromeLayout.trickRect(l)
+        assertTrue("trick on the bar's line: $trick", trick.bottom > l.paneHeight - slot.bottomPad - TableChromeLayout.TAKE_BACK_BUTTON_H)
+        assertTrue("left of the trick: $slot $trick", slot.right <= trick.left)
+        assertTrue("the button fits: $slot", slot.right - slot.left >= TableChromeLayout.takeBackButtonWidth(2f))
+        // 640 x 360 at font 1 (the verifier's other render): past the trick and the chip of a whole hand
+        val q = Pane(640f, 360f, GameMode.CLASSIC, 1f, 0f)
+        val m = q.layout(TableChromeLayout.TAKE_BACK_BUTTON_H)
+        val chip = TableChromeLayout.myDealerChip(m, 13)
+        val bar = takeBackBar(q, m, TableChromeLayout.takeBackSlot(m, q.mode, true, true, q.nav, 1f, chip), TableChromeLayout.TAKE_BACK_BUTTON_H)
+        assertClear("640x360 trick", bar, TableChromeLayout.trickRect(m))
+        assertClear("640x360 chip", bar, chip)
+    }
+
     /** Wide landscape: the bar is on my dealer chip's line; it goes right of the chip (or left when only that has room). */
     @Test
     fun takeBackNeverCoversMyDealerChip() {
@@ -334,7 +423,13 @@ class TableChromeLayoutTest {
             val chip = TableChromeLayout.myDealerChip(l, count)
             val slot = TableChromeLayout.takeBackSlot(l, p.mode, true, true, p.nav, p.font, chip)
             val bar = takeBackBar(p, l, slot, TableChromeLayout.TAKE_BACK_BUTTON_H)
-            assertClear("${p.name} $count cards: chip", bar, chip)
+            // Where no gap on the line holds the button past both a low trick and the chip (a big font, the
+            // smallest phone), the chip gives way, never a trick card
+            if (overlaps(bar, chip)) {
+                val trick = TableChromeLayout.trickRect(l)
+                assertTrue("${p.name} $count cards: over the chip, but clear of a low trick $bar", trick.bottom > bar.top && !overlaps(bar, trick))
+                assertTrue("${p.name} $count cards: over the chip", p.font > 1f || p.name.startsWith("640x360"))
+            }
             assertTrue("${p.name} $count cards: over the hand", bar.bottom <= TableChromeLayout.handTop(l) + 0.01f)
             assertClear("${p.name} $count cards: row", bar, TableChromeLayout.myRow(l, p.mode, false, true, p.font))
         }

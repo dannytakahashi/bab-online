@@ -285,7 +285,7 @@ class SocketService(
         rejoinWatchdogJob?.cancel()
         fgProbeJob?.cancel()
         ackTimeoutJob?.cancel()
-        takeBackTimeoutJob?.cancel()
+        clearTakeBack()
         lobbyRejoinTimeoutJob?.cancel()
         tournamentRejoinTimeoutJob?.cancel()
         lobbyReturnFallbackJob?.cancel()
@@ -429,6 +429,8 @@ class SocketService(
                 rejoinWatchdogJob?.cancel()
                 rejoinWatchdogJob = null
                 stopRestoreRetry()
+                // A held /active is gone with the socket: the button is live again after the reconnect
+                clearTakeBack()
                 sound?.syncBidClock(null, "disconnect")
                 store.updateConnection {
                     it.copy(isConnected = false, isSessionReady = false, isForegroundProbing = false)
@@ -1474,8 +1476,11 @@ class SocketService(
             return
         }
 
-        // A refused /active (or any chat refusal while it is pending): the button can be tapped again
-        if (handler == SocketEvents.Client.CHAT_MESSAGE) clearTakeBack()
+        // A refused /active (or any chat refusal while it is pending): the button can be tapped again.
+        // A paused table holds it to the resume instead (HELD_LINE): keep waiting, with no time limit
+        if (handler == SocketEvents.Client.CHAT_MESSAGE) {
+            if (rawMessage == TAKE_BACK_HELD_LINE) holdTakeBack() else clearTakeBack()
+        }
 
         // Table action error -> resync snapshot
         if (handler == SocketEvents.Client.PLAY_CARD || handler == SocketEvents.Client.PLAYER_BID) {
@@ -3104,6 +3109,17 @@ class SocketService(
         }
     }
 
+    /**
+     * The server holds the `/active` until the paused table resumes ([TAKE_BACK_HELD_LINE]): keep the
+     * progress past [TAKE_BACK_TIMEOUT_MS], so no second `/active` queues behind it. It ends when my seat
+     * turns human, the thaw's refusal arrives, the connection drops or the table goes.
+     */
+    private fun holdTakeBack() {
+        if (!store.table.value.takingBackControl) return
+        takeBackTimeoutJob?.cancel()
+        takeBackTimeoutJob = null
+    }
+
     private fun clearTakeBack() {
         takeBackTimeoutJob?.cancel()
         takeBackTimeoutJob = null
@@ -3417,6 +3433,9 @@ class SocketService(
 
         /** How long "Take back control" waits for the seat to turn human before it can be tapped again. */
         const val TAKE_BACK_TIMEOUT_MS = 5_000L
+
+        /** server/socket/seatLifecycle.js HELD_LINE: a paused table runs the seat command at its resume. */
+        const val TAKE_BACK_HELD_LINE = "The game is paused. This will happen when it resumes."
 
         /**
          * Filters out expected network-loss / deploy-gap `connect_error` causes (`gap-deploy-6`)
