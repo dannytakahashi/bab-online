@@ -5,9 +5,11 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  takeBackSlot, takeBackVisible, createTakeBack, TAKE_BACK_COMMAND, TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL,
-  TAKE_BACK_CAPTION, TAKE_BACK_WAIT_MS, TAKE_BACK_LONGEST, TAKE_BACK_LONGEST_WORDS,
+  takeBackSlot, takeBackVisible, takeBackAnswered, createTakeBack, TAKE_BACK_COMMAND, TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL,
+  TAKE_BACK_SHORT_LABEL, TAKE_BACK_CAPTION, TAKE_BACK_WAIT_MS, TAKE_BACK_LONGEST, TAKE_BACK_LONGEST_WORDS, TAKE_BACK_HELD_LINE,
 } from './takeBack.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const lazySeat = (over = {}) => ({ isLazy: true, isSpectator: false, position: 2, phase: 'playing', ...over });
 
@@ -35,10 +37,35 @@ describe('when the button is up', () => {
   it('its words: a plain label, no slash command to type', () => {
     expect(TAKE_BACK_COMMAND).toBe('/active');
     expect(TAKE_BACK_LABEL).toBe('Take back control');
-    for (const t of [TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL, TAKE_BACK_CAPTION]) expect(t).not.toMatch(/\//);
+    for (const t of [TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL, TAKE_BACK_SHORT_LABEL, TAKE_BACK_CAPTION]) expect(t).not.toMatch(/\//);
+    expect(TAKE_BACK_LABEL.startsWith(TAKE_BACK_SHORT_LABEL)).toBe(true);
     expect(TAKE_BACK_LONGEST).toBe(TAKE_BACK_LABEL);
     // two lines: "Take back" / "control"
     expect(TAKE_BACK_LONGEST_WORDS).toBe('Take back'.length);
+  });
+});
+
+describe('a press answered', () => {
+  it('my seat is mine again while the game runs', () => {
+    expect(takeBackAnswered(lazySeat({ isLazy: false }))).toBe(true);
+    expect(takeBackAnswered(lazySeat({ isLazy: false, phase: 'bidding' }))).toBe(true);
+  });
+
+  it('never while a bot still plays it, once the game ended, off the table or for a spectator', () => {
+    expect(takeBackAnswered(lazySeat())).toBe(false);
+    expect(takeBackAnswered(lazySeat({ isLazy: false, phase: 'ended' }))).toBe(false);
+    expect(takeBackAnswered(lazySeat({ isLazy: false, phase: 'none' }))).toBe(false);
+    expect(takeBackAnswered(lazySeat({ isLazy: false, isSpectator: true }))).toBe(false);
+    expect(takeBackAnswered(lazySeat({ isLazy: false, position: null }))).toBe(false);
+    expect(takeBackAnswered(null)).toBe(false);
+  });
+});
+
+describe('a paused table\'s held line', () => {
+  it('is the server\'s own words (seatLifecycle HELD_LINE)', () => {
+    const src = readFileSync(resolve(__dirname, '../../../server/socket/seatLifecycle.js'), 'utf8');
+    const m = /const HELD_LINE = '([^']+)';/.exec(src);
+    expect(m?.[1]).toBe(TAKE_BACK_HELD_LINE);
   });
 });
 
@@ -103,6 +130,24 @@ describe('a press', () => {
     expect(sent).toEqual(['/active']);
     expect(t.pending).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('held by a paused table: waits past TAKE_BACK_WAIT_MS until my seat changes or a refusal', () => {
+    const { t, sent, onChange } = make();
+    t.press();
+    t.held();
+    vi.advanceTimersByTime(TAKE_BACK_WAIT_MS * 20);
+    expect(t.pending).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(t.press()).toBe(false);
+    expect(sent).toEqual(['/active']);
+    // the thaw refuses it (e.g. "Not in lazy mode."): live again
+    t.refused();
+    expect(t.pending).toBe(false);
+    // held with nothing waiting changes nothing
+    t.held();
+    expect(t.pending).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it('reset forgets the wait without a redraw', () => {

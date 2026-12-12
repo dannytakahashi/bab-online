@@ -17,16 +17,24 @@
  * After a press it waits: aria-disabled (still focusable) and aria-busy,
  * "Taking back…", until my seat changes (takeBackSeatChanged) or the server
  * refuses a chat line (takeBackRefused); with neither in TAKE_BACK_WAIT_MS it
- * is live again. Offline (or while the session is restored) a press only
+ * is live again. A paused table's held line (takeBackHeld) waits for the
+ * resume with no time limit; a lost connection (takeBackConnectionLost)
+ * ends any wait. Offline (or while the session is restored) a press only
  * says so (the reconnecting notice), as the /help lightbulb's does.
+ *
+ * Back in control after a press: "You are back in control." is said once,
+ * when the button goes. A button that goes while focused hands focus to the
+ * table's announcer (my hand, on my turn to play), never to the page's body.
  */
 import { createButton } from '../kit/index.js';
 import { hudLayout, hudTakeBackSlot } from '../tableHud.js';
-import { announce } from '../handA11y.js';
+import { announce, announcer, offerTurnFocus } from '../handA11y.js';
 import { showNotice } from './Toast.js';
 import { NOTICE } from '../../state/noticeText.js';
 import { getSocketManager } from '../../socket/SocketManager.js';
-import { createTakeBack, takeBackVisible, TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL } from '../../state/takeBack.js';
+import {
+  createTakeBack, takeBackVisible, takeBackAnswered, TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL, TAKE_BACK_SHORT_LABEL, TAKE_BACK_HELD_LINE,
+} from '../../state/takeBack.js';
 
 export const TAKE_BACK_BUTTON_ID = 'take-back-btn';
 /** The tooltip (the words a screen reader gets from the label itself). */
@@ -81,6 +89,26 @@ function host() {
   return null;
 }
 
+/** The button leaves the pill: the pill is a caption again. */
+function leavePill() {
+  const parent = btn?.parentElement;
+  if (parent?.id === 'spectating-indicator') parent.classList.remove('has-action');
+}
+
+const hasFocus = (el) => !!el && typeof document !== 'undefined' && el.contains(document.activeElement);
+
+/** The button goes: a focused one hands focus to the table (never the body). */
+function removeButton() {
+  if (!btn) return;
+  const focused = hasFocus(btn);
+  leavePill();
+  btn.remove();
+  btn = null;
+  if (!focused) return;
+  announcer().focus({ preventScroll: true });
+  offerTurnFocus();
+}
+
 /**
  * Show, update or hide the button from the table state.
  * @param {Object} state - GameState
@@ -91,23 +119,43 @@ export function syncTakeBackButton(state) {
   lastState = state || null;
   if (btn && !btn.isConnected) btn = null;
   const visible = takeBackVisible(state);
-  if (!visible) controller().reset();
-  const where = visible ? host() : null;
+  if (!visible) {
+    // a waiting press answered (my seat is mine again): said once, decided
+    // before the wait is forgotten (any redraw may get here first)
+    const answered = !!take?.pending && takeBackAnswered(state);
+    take?.reset();
+    removeButton();
+    if (answered) announce(TAKE_BACK_DONE);
+    return null;
+  }
+  const where = host();
   if (!where) {
-    btn?.remove();
-    btn = null;
+    removeButton();
     return null;
   }
   if (!btn) btn = document.getElementById(TAKE_BACK_BUTTON_ID) || build();
-  if (btn.parentElement !== where) where.appendChild(btn);
-  // in the pill: drawn as its action control
+  if (btn.parentElement !== where) {
+    // (a move between the HUD slot and the pill keeps a keyboard user's focus)
+    const focused = hasFocus(btn);
+    leavePill();
+    where.appendChild(btn);
+    if (focused) btn.focus({ preventScroll: true });
+  }
+  // in the pill: drawn as its action control, with the short label (the
+  // pill is narrow there; its name stays the whole label)
   const inPill = where.id === 'spectating-indicator';
   btn.classList.toggle('spectating-indicator__action', inPill);
   btn.classList.toggle('kit-btn', !inPill);
   btn.classList.toggle('kit-btn--primary', !inPill);
   where.classList.toggle('has-action', inPill);
   const pending = controller().pending;
-  btn.textContent = pending ? TAKE_BACK_PENDING_LABEL : TAKE_BACK_LABEL;
+  if (inPill) {
+    btn.textContent = TAKE_BACK_SHORT_LABEL;
+    btn.setAttribute('aria-label', TAKE_BACK_LABEL);
+  } else {
+    btn.textContent = pending ? TAKE_BACK_PENDING_LABEL : TAKE_BACK_LABEL;
+    btn.removeAttribute('aria-label');
+  }
   if (pending) {
     btn.setAttribute('aria-disabled', 'true');
     btn.setAttribute('aria-busy', 'true');
@@ -120,19 +168,31 @@ export function syncTakeBackButton(state) {
 
 /**
  * My seat changed hands (playerLazyMode / playerActiveMode for my seat): a
- * press is answered. Back in control after one: said once.
+ * press is answered. Back in control after one: the button goes and says so
+ * (syncTakeBackButton); still a bot's: live again.
  * @param {Object} state - GameState
  */
 export function takeBackSeatChanged(state) {
-  const answered = controller().pending && !state?.isLazy;
-  controller().reset();
   syncTakeBackButton(state);
-  if (answered) announce(TAKE_BACK_DONE);
+  if (!take?.pending) return;
+  take.reset();
+  syncTakeBackButton(state);
 }
 
-/** The server refused a chat line (serverError for chatMessage): a waiting press is live again. */
-export function takeBackRefused() {
-  controller().refused();
+/**
+ * The server answered a chat line with a serverError: a refusal makes a
+ * waiting press live again; a paused table's acknowledgement (it holds the
+ * /active until it resumes: TAKE_BACK_HELD_LINE) keeps it waiting.
+ * @param {{message?: string}} [failure]
+ */
+export function takeBackRefused(failure = {}) {
+  if (failure?.message === TAKE_BACK_HELD_LINE) controller().held();
+  else controller().refused();
+}
+
+/** The connection dropped: the server drops a held line then; a waiting press is live again. */
+export function takeBackConnectionLost() {
+  take?.settle();
 }
 
 /** Is a press waiting for the server? */

@@ -116,14 +116,33 @@ describe('"Take back control" under my seat', () => {
     expect(sentLines()).toEqual(['/active', '/active']);
   });
 
-  it('back in control (playerActiveMode): the button, its spot and the pill go', () => {
+  it('a paused table holds the line ("This will happen when it resumes."): it keeps waiting, past the wait', () => {
+    page.socket.clearEmits();
+    btn().focus();
     btn().click();
+    page.socket.fire('serverError', { code: 'rejected', message: 'The game is paused. This will happen when it resumes.', handler: 'chatMessage' });
+    replay.advance(TAKE_BACK_WAIT_MS * 3);
+    expect(btn().getAttribute('aria-disabled')).toBe('true');
+    expect(btn().textContent).toBe('Taking back…');
+    btn().click();
+    expect(sentLines()).toEqual(['/active']);
+  });
+
+  it('back in control (playerActiveMode, here the resume running the held line): the button, its spot and the pill go, and that is said', () => {
+    const said = () => [...document.querySelectorAll('.hud-announcer > p')].map((p) => p.textContent);
+    expect(said()).not.toContain('You are back in control.');
+    expect(document.activeElement).toBe(btn());
     page.socket.fire('playerActiveMode', { position: 1, username: ME, pic: 3, seq: seq() });
     replay.advance(500);
     expect(btn()).toBeNull();
     expect(pill()).toBeNull();
     expect(hudLayout().takeBack).toBeUndefined();
     expect(page.scene.getLayout().voice.tutorial).toBe(true);
+    // the screen reader's line, once
+    expect(said().filter((t) => t === 'You are back in control.')).toHaveLength(1);
+    // the focused button went: focus stays on the table, never the page's body
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement.closest('.hud-announcer, .hud-hand')).not.toBeNull();
   });
 
   it('idle again (an AFK takeover): the button comes back, live (no wait left over)', () => {

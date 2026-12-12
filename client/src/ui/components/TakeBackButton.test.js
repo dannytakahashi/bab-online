@@ -8,16 +8,29 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('../../socket/SocketManager.js', () => ({ getSocketManager: () => ({ canSend: () => globalThis.__canSend !== false }) }));
 vi.mock('./Toast.js', () => ({ showNotice: vi.fn() }));
-vi.mock('../handA11y.js', () => ({ announce: vi.fn() }));
+vi.mock('../handA11y.js', () => {
+  const announcer = () => {
+    let log = document.querySelector('.hud-announcer');
+    if (!log) {
+      log = document.createElement('div');
+      log.className = 'hud-announcer';
+      log.tabIndex = -1;
+      document.body.appendChild(log);
+    }
+    return log;
+  };
+  return { announce: vi.fn(), announcer, offerTurnFocus: vi.fn(() => false) };
+});
 
 import {
-  syncTakeBackButton, takeBackSeatChanged, takeBackRefused, takeBackPending, resetTakeBackButton, TAKE_BACK_BUTTON_ID, TAKE_BACK_DONE,
+  syncTakeBackButton, takeBackSeatChanged, takeBackRefused, takeBackConnectionLost, takeBackPending, resetTakeBackButton,
+  TAKE_BACK_BUTTON_ID, TAKE_BACK_DONE,
 } from './TakeBackButton.js';
 import { showNotice } from './Toast.js';
-import { announce } from '../handA11y.js';
+import { announce, offerTurnFocus } from '../handA11y.js';
 import { applyHudLayout, clearHud } from '../tableHud.js';
 import { layoutForViewport } from '../../phaser/layout/computeTableLayout.js';
-import { TAKE_BACK_WAIT_MS, TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL } from '../../state/takeBack.js';
+import { TAKE_BACK_WAIT_MS, TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL, TAKE_BACK_SHORT_LABEL, TAKE_BACK_HELD_LINE } from '../../state/takeBack.js';
 import { NOTICE } from '../../state/noticeText.js';
 
 const lazy = (over = {}) => ({ isLazy: true, isSpectator: false, position: 1, phase: 'playing', ...over });
@@ -36,6 +49,7 @@ beforeEach(() => {
   window.socket = { connected: true, emit: (event, data) => { sent.push([event, data]); return window.socket; } };
   showNotice.mockClear();
   announce.mockClear();
+  offerTurnFocus.mockClear();
 });
 afterEach(() => {
   resetTakeBackButton();
@@ -101,6 +115,25 @@ describe('the button', () => {
     expect(pill.classList.contains('has-action')).toBe(true);
     expect(btn().classList.contains('spectating-indicator__action')).toBe(true);
     expect(btn().classList.contains('kit-btn')).toBe(false);
+    // the pill is narrow: the short label, the whole one as its name
+    expect(btn().textContent).toBe(TAKE_BACK_SHORT_LABEL);
+    expect(btn().getAttribute('aria-label')).toBe(TAKE_BACK_LABEL);
+    // waiting there: dimmed and busy, same words
+    btn().click();
+    expect(btn().textContent).toBe(TAKE_BACK_SHORT_LABEL);
+    expect(btn().getAttribute('aria-disabled')).toBe('true');
+    expect(btn().getAttribute('aria-busy')).toBe('true');
+    // room again (a resize): back under my plate, the whole label, its own name
+    takeBackRefused();
+    applyHudLayout(layoutForViewport({ vw: 1280, vh: 800, takeBack: true }));
+    btn().focus();
+    syncTakeBackButton(lazy());
+    expect(btn().parentElement.classList.contains('hud-takeback')).toBe(true);
+    expect(btn().textContent).toBe(TAKE_BACK_LABEL);
+    expect(btn().getAttribute('aria-label')).toBeNull();
+    expect(pill.classList.contains('has-action')).toBe(false);
+    // a keyboard user's focus moves with it
+    expect(document.activeElement).toBe(btn());
   });
 });
 
@@ -141,6 +174,89 @@ describe('a press', () => {
     takeBackSeatChanged(s);
     expect(btn().getAttribute('aria-disabled')).toBeNull();
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('said even when a redraw (the relayout of my seat\'s box) hides it before the seat change is handled', () => {
+    // GameScene.handlePlayerActiveMode: syncTutorial relays out (and syncs the
+    // button) before takeBackSeatChanged
+    const s = lazy();
+    syncTakeBackButton(s);
+    btn().click();
+    s.isLazy = false;
+    syncTakeBackButton(s);
+    expect(btn()).toBeNull();
+    expect(announce).toHaveBeenCalledWith(TAKE_BACK_DONE);
+    takeBackSeatChanged(s);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('never said when no press waited, or when the game ended under a waiting press', () => {
+    const s = lazy();
+    syncTakeBackButton(s);
+    s.isLazy = false;
+    takeBackSeatChanged(s);
+    expect(announce).not.toHaveBeenCalled();
+    s.isLazy = true;
+    syncTakeBackButton(s);
+    btn().click();
+    syncTakeBackButton({ ...s, isLazy: false, phase: 'ended' });
+    expect(btn()).toBeNull();
+    expect(takeBackPending()).toBe(false);
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('it goes while focused (a keyboard press answered): focus goes to the table, never the body', () => {
+    const s = lazy();
+    syncTakeBackButton(s);
+    btn().focus();
+    btn().click();
+    s.isLazy = false;
+    takeBackSeatChanged(s);
+    expect(btn()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('.hud-announcer'));
+    // (and on to my hand when it is my turn to play)
+    expect(offerTurnFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('it goes unfocused: focus is left where it is', () => {
+    const s = lazy();
+    syncTakeBackButton(s);
+    const other = document.createElement('button');
+    document.body.appendChild(other);
+    other.focus();
+    s.isLazy = false;
+    takeBackSeatChanged(s);
+    expect(document.activeElement).toBe(other);
+    expect(offerTurnFocus).not.toHaveBeenCalled();
+  });
+
+  it('a paused table holds the line ("This will happen when it resumes."): it keeps waiting, past the wait', () => {
+    const s = lazy();
+    syncTakeBackButton(s);
+    btn().click();
+    takeBackRefused({ message: TAKE_BACK_HELD_LINE });
+    vi.advanceTimersByTime(TAKE_BACK_WAIT_MS * 10);
+    expect(btn().getAttribute('aria-disabled')).toBe('true');
+    btn().click();
+    expect(sent).toHaveLength(1);
+    // the resume runs it: back in control
+    s.isLazy = false;
+    takeBackSeatChanged(s);
+    expect(btn()).toBeNull();
+    expect(announce).toHaveBeenCalledWith(TAKE_BACK_DONE);
+  });
+
+  it('a held line whose connection dropped (the server drops it): live again', () => {
+    syncTakeBackButton(lazy());
+    btn().click();
+    takeBackRefused({ message: TAKE_BACK_HELD_LINE });
+    takeBackConnectionLost();
+    expect(takeBackPending()).toBe(false);
+    expect(btn().getAttribute('aria-disabled')).toBeNull();
+    expect(btn().textContent).toBe(TAKE_BACK_LABEL);
+    // with nothing waiting: nothing to do
+    takeBackConnectionLost();
+    expect(btn().textContent).toBe(TAKE_BACK_LABEL);
   });
 
   it('nothing changes within the wait: live again', () => {

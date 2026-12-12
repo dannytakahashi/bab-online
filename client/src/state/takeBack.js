@@ -19,7 +19,10 @@
  *    '/active' (no new c2s event). The button then waits (disabled, "Taking
  *    back…") until my seat changes (playerActiveMode / a snapshot), and comes
  *    back if nothing changed in TAKE_BACK_WAIT_MS or the server refused the
- *    line (a serverError for chatMessage).
+ *    line (a serverError for chatMessage). A paused table (the server's
+ *    self-fence) holds the line and acknowledges it with TAKE_BACK_HELD_LINE:
+ *    the button then waits, with no time limit, for the resume (my seat
+ *    changes, or the thaw's refusal), a lost connection or the table's end.
  *  - The status pill says only TAKE_BACK_CAPTION; the /active command stays
  *    in the chat's command list.
  */
@@ -30,10 +33,21 @@ export const TAKE_BACK_COMMAND = '/active';
 export const TAKE_BACK_LABEL = 'Take back control';
 /** Its label while the line waits for the server. */
 export const TAKE_BACK_PENDING_LABEL = 'Taking back…';
+/**
+ * Its label in the status pill (the table had no spot under my seat): the
+ * pill is narrow there. Its accessible name stays TAKE_BACK_LABEL.
+ */
+export const TAKE_BACK_SHORT_LABEL = 'Take back';
 /** The status pill's words while a bot plays my seat. */
 export const TAKE_BACK_CAPTION = 'A bot is playing for you.';
 /** How long a press waits for my seat to change before the button is live again. */
 export const TAKE_BACK_WAIT_MS = 5000;
+/**
+ * The server's acknowledgement of a seat command a paused table holds until
+ * it resumes (a serverError for chatMessage: server/socket/seatLifecycle.js
+ * HELD_LINE). Not a refusal: the /active runs at the resume.
+ */
+export const TAKE_BACK_HELD_LINE = 'The game is paused. This will happen when it resumes.';
 
 /** The longest text the button shows (the layout sizes the button for it). */
 export const TAKE_BACK_LONGEST = [TAKE_BACK_LABEL, TAKE_BACK_PENDING_LABEL].reduce((a, b) => (b.length > a.length ? b : a));
@@ -69,6 +83,16 @@ export function takeBackSlot(gs) {
  */
 export function takeBackVisible(gs) {
   if (!takeBackSlot(gs)) return false;
+  return gs.phase !== 'ended' && gs.phase !== 'none' && gs.phase !== 'lobby';
+}
+
+/**
+ * Was a waiting press answered by this state: the game runs and my seat is
+ * mine again (not a game that ended, a table left or a spectator's view)?
+ * @param {Object} gs - GameState
+ */
+export function takeBackAnswered(gs) {
+  if (!gs || gs.isLazy || gs.isSpectator || !gs.position) return false;
   return gs.phase !== 'ended' && gs.phase !== 'none' && gs.phase !== 'lobby';
 }
 
@@ -121,6 +145,14 @@ export function createTakeBack({ send, onChange = () => {}, waitMs = TAKE_BACK_W
     /** The server refused a chat line while one waited: live again. */
     refused() {
       if (pending) settle();
+    },
+    /**
+     * The server holds the line until a paused table resumes: keep waiting,
+     * with no time limit (my seat changes, the thaw refuses it, or settle /
+     * reset: a lost connection, the table's end).
+     */
+    held() {
+      if (pending) stop();
     },
     /** The table went: forget it (no redraw). */
     reset() {

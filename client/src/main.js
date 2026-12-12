@@ -219,7 +219,7 @@ import { resetTutorial, forgetTutorial, noteTutorialState, resetTutorialRows, tu
 import { clearChatBubbles, showSpectatorChatBubble } from './ui/components/ChatBubble.js';
 import { getTeamNames, scoreHeaderNames, formatHandCompleteMessages, formatGameEndMessages, showFinalScoreOverlay, removeFinalScoreOverlay, setScoreModalCut, setScoreModalNotes } from './ui/components/ScoreModal.js';
 import { createGameNotes } from './ui/components/GameNotes.js';
-import { syncTakeBackButton, takeBackRefused, resetTakeBackButton } from './ui/components/TakeBackButton.js';
+import { syncTakeBackButton, takeBackRefused, takeBackConnectionLost, resetTakeBackButton } from './ui/components/TakeBackButton.js';
 import { TAKE_BACK_CAPTION } from './state/takeBack.js';
 import { hasScorecard, openScorecardModal, closeScorecardModal, refreshScorecardModal, renderScorecard, scorecardModelFor } from './ui/components/Scorecard.js';
 
@@ -426,6 +426,8 @@ socket.on('connect', () => {
 
 socket.on('disconnect', (reason) => {
   console.log('Disconnected from server:', reason);
+  // the server drops a held /active with its socket: "Take back control" is live again
+  takeBackConnectionLost();
   document.dispatchEvent(new CustomEvent('connectionLost', { detail: { reason } }));
 });
 
@@ -1468,8 +1470,9 @@ function initializeApp() {
     // ... and the Leaderboard page stops waiting for a refused one
     if (failure.handler === 'getLeaderboard') leaderboardRequestFailed();
     if (failure.handler === 'getRecords') recordsRequestFailed();
-    // a refused chat line: "Take back control" waiting on its /active is live again
-    if (failure.handler === 'chatMessage') takeBackRefused();
+    // a refused chat line: "Take back control" waiting on its /active is live
+    // again (a paused table's "This will happen when it resumes." keeps it waiting)
+    if (failure.handler === 'chatMessage') takeBackRefused(failure);
     routeTableError(failure);
     // A restore finding its place gone (e.g. after a server restart) is
     // expected: logged, not reported as an error
@@ -1527,11 +1530,18 @@ function initializeApp() {
     indicator.setAttribute('role', 'status');
     indicator.dataset.kind = kind;
     if (kind === 'lazy') {
-      const caption = document.createElement('span');
-      caption.className = 'spectating-indicator__text';
+      // the caption, and "Take back control" where the pill holds it, kept in
+      // place on a redraw (a focused button keeps its focus)
+      const action = indicator.querySelector(':scope > .take-back-btn');
+      let caption = indicator.querySelector(':scope > .spectating-indicator__text');
+      if (!caption) {
+        caption = document.createElement('span');
+        caption.className = 'spectating-indicator__text';
+      }
       caption.textContent = text;
-      indicator.replaceChildren(caption);
-      indicator.classList.remove('has-action');
+      for (const n of [...indicator.childNodes]) if (n !== caption && n !== action) n.remove();
+      if (indicator.firstChild !== caption) indicator.prepend(caption);
+      indicator.classList.toggle('has-action', !!action);
       syncTakeBackButton(gameState);
       return;
     }

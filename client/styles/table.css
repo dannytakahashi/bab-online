@@ -2107,6 +2107,24 @@ body > #spectating-indicator.has-action {
     padding-right: calc(6px * var(--s, 1));
 }
 
+/* the lazy pill holding "Take back" (a table with no spot under my seat:
+   the narrowest, whose pill has no room for words beside it): the button
+   alone, its caption kept for screen readers (the pill is a status) */
+#table-hud > #spectating-indicator.is-lazy.has-action,
+body > #spectating-indicator.is-lazy.has-action {
+    gap: 0;
+    padding: 0 calc(3px * var(--s, 1));
+}
+
+#spectating-indicator.is-lazy.has-action > .spectating-indicator__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 #spectating-indicator .spectating-indicator__text {
     flex: 1 1 auto;
     min-width: 0;
