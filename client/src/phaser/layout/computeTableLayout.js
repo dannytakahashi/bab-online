@@ -45,6 +45,7 @@ import { CARD_CONFIG } from '../config.js';
 import { cardTextureSize } from '../cards/CardAtlas.js';
 import { TYPE, SPACE } from '../../ui/tokens.js';
 import * as drawCopy from '../../ui/drawCopy.js';
+import { TAKE_BACK_LONGEST, TAKE_BACK_LONGEST_WORDS } from '../../state/takeBack.js';
 
 /**
  * A card at design scale 1 (CSS px; item 18a: the hi-res faces have the iOS
@@ -94,6 +95,20 @@ export const STATUS_TEXT_W = 380;
  * a longer one ellipsizes, the aria-label has it).
  */
 export const SPECTATOR_BADGE = { wPerH: 2 };
+/**
+ * The "Take back control" button (ui/components/TakeBackButton.js; words in
+ * state/takeBack.js) right under my name plate while a bot plays my seat:
+ * the type's size at s = 1 and its floor, the padding each side (at s = 1
+ * and its floor) and above and below the text (at s = 1 and its floor), the
+ * gap above it (at s = 1, floor 4) and `em` per character of its longest
+ * label (semibold UI font, a little over its own so the box is never
+ * narrower than the text). `narrow` holds the floors of the two-line button
+ * (the narrowest tables, whose name plates are at their own 9 px floor).
+ */
+export const TAKE_BACK = Object.freeze({
+  font: TYPE.sm, minFont: 11, padX: 12, minPadX: 8, padY: 7, minPadY: 4, gap: 6, em: 0.58,
+  narrow: Object.freeze({ minFont: 9, minPadX: 4, minPadY: 3 }),
+});
 
 /**
  * The play zone (the green felt, LayoutManager's #playZoneDom). Before item
@@ -427,10 +442,30 @@ function placeDraw({ cw, ch, s, M, G, q, dpr, deckCard, drawn: handCard, n = 4, 
 }
 
 /**
+ * The "Take back control" button's box at s (TAKE_BACK): its type, the
+ * padding, the gap above it and a width that holds its longest label on one
+ * line, or (`lines` 2: a narrow table, where one line would cost the table
+ * its scale) on two, as wide as the label's longest half ("Take back" /
+ * "control").
+ */
+export function takeBackSize(s, { lines = 1 } = {}) {
+  const floor = lines === 2 ? TAKE_BACK.narrow : TAKE_BACK;
+  const font = Math.max(floor.minFont, TAKE_BACK.font * s);
+  const padX = Math.max(floor.minPadX, TAKE_BACK.padX * s);
+  const padY = Math.max(floor.minPadY, TAKE_BACK.padY * s);
+  const chars = lines === 2 ? TAKE_BACK_LONGEST_WORDS : TAKE_BACK_LONGEST.length;
+  // (2: the 1 px border, both sides)
+  const w = Math.ceil(TAKE_BACK.em * font * chars + 2 * padX + 2);
+  const lh = Math.round(font * 1.2);
+  const h = lines * lh + 2 * padY + 2;
+  return { font, lh, lines, padX, w, h, gap: Math.max(4, TAKE_BACK.gap * s) };
+}
+
+/**
  * Place everything at size scale s. Returns the layout; whether it is clean
  * is for findIntersections / findOutside to say.
  */
-function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k = 1, felt = 0, histInset = false, tutorial = false, solo = false, drawTeams = '' }) {
+function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k = 1, felt = 0, histInset = false, tutorial = false, takeBack: wantsTakeBack = false, solo = false, drawTeams = '' }) {
   const q = (v) => Math.round(v * dpr) / dpr;
   const M = MARGIN;
   const G = Math.max(4, 8 * s);
@@ -603,6 +638,7 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
   let bottom;
   let voice;
   let hsi = null;
+  let takeBack = null;
 
   if (!isSpectator) {
     // a watcher (the over-the-shoulder view, owner 2026-11-21): the watched
@@ -610,9 +646,13 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
     // sound / voice buttons are the corner's, stacked above the spectator
     // badge, so they never read as the watched player's controls
     const ownVoice = !watcher;
-    const selfW = Math.max(blockW, hsiW, ownVoice ? voiceRowW : 0);
+    // a bot plays my seat: "Take back control" right under my name plate,
+    // above the HSI (TAKE_BACK); every other layout is as without it
+    const tb = wantsTakeBack && ownVoice ? takeBackSize(s, { lines: wantsTakeBack === 'lines' ? 2 : 1 }) : null;
+    const selfW = Math.max(blockW, hsiW, ownVoice ? voiceRowW : 0, tb ? tb.w : 0);
     // (the same sum, in the same order, as before for a seat: byte-identical layouts)
-    const selfH = ownVoice ? D + plateGap + plateH + 4 * s + hsiH + voiceGap + voiceBtn : D + plateGap + plateH + 4 * s + hsiH;
+    let selfH = ownVoice ? D + plateGap + plateH + 4 * s + hsiH + voiceGap + voiceBtn : D + plateGap + plateH + 4 * s + hsiH;
+    if (tb) selfH += tb.gap + tb.h;
     const handBottom = ch - Math.max(M, 23 * s);
     const handTop = handBottom - handBoxH;
     // widest hand box that clears the team history (left) and my box (right)
@@ -646,7 +686,12 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
     if (watcher && selfX + selfW / 2 + G > stackLeft) selfTop = Math.min(selfTop, stackTop - G - selfH);
     const ay = selfTop + D / 2;
     seats.self = seatAt(selfX, ay, { frogSide: -1 });
-    const hsiY = seats.self.plate.y + plateH + 4 * s;
+    let hsiY = seats.self.plate.y + plateH + 4 * s;
+    if (tb) {
+      const tbY = seats.self.plate.y + plateH + tb.gap;
+      takeBack = { rect: rect(q(selfX - tb.w / 2), q(tbY), tb.w, tb.h), font: tb.font, lh: tb.lh, lines: tb.lines, padX: tb.padX };
+      hsiY = tbY + tb.h + 4 * s;
+    }
     hsi = { rect: rect(q(selfX - hsiW / 2), q(hsiY), hsiW, hsiH), font: hsiFont };
     voice = watcher
       ? { rect: rect(q(cw - M - voiceRowW), q(stackTop), voiceRowW, voiceBtn), button: voiceBtn, gap: voiceGap }
@@ -655,6 +700,7 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
     if (voiceSlots === 4) voice.tutorial = true;
     seats.self.hsi = hsi;
     if (ownVoice) seats.self.voice = voice;
+    if (takeBack) seats.self.takeBack = takeBack;
     seats.self.block = rect(q(selfX - selfW / 2), q(selfTop), selfW, selfH);
     // the trick may sit beside my box: only the hand bounds it from below
     bottom = handTop - G;
@@ -823,6 +869,7 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
     badgeAvoid.push(seat.avatar.rect, seat.plate, seat.dealer.rect);
     if (seat.cards) badgeAvoid.push(seat.cards.rect);
     if (seat.hsi) badgeAvoid.push(seat.hsi.rect);
+    if (seat.takeBack) badgeAvoid.push(seat.takeBack.rect);
   }
   const onCanvas = (r) => contains(rect(0, 0, cw, ch), r);
   const badgeClean = badgeCandidates.filter((r) => onCanvas(r) && !badgeAvoid.some((o) => intersects(o, r)));
@@ -929,7 +976,7 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
     }
     return out.map((o) => ({ ...o, w: bw }));
   };
-  const seatRects = (seat) => [seat.avatar.rect, seat.plate, seat.dealer.rect, seat.cards?.rect, seat.hsi?.rect, seat.voice?.rect].filter(Boolean);
+  const seatRects = (seat) => [seat.avatar.rect, seat.plate, seat.dealer.rect, seat.cards?.rect, seat.hsi?.rect, seat.voice?.rect, seat.takeBack?.rect].filter(Boolean);
   const pickBadgeBubble = (b, picks) => {
     const keep = [...keepBase, ...Object.values(picks).map((p) => p.rect), status.rect, bidSheet.rect, voice.rect, b];
     if (!isSpectator) keep.push(...seatRects(seats.self));
@@ -1060,6 +1107,8 @@ function place(cw, ch, s, { isSpectator, watcher = false, compact, logW, dpr, k 
     bidSheet,
     status,
     voice,
+    // (only while a bot plays my seat: every other layout is as without it)
+    ...(takeBack && { takeBack }),
     spectators,
     draw,
     teams,
@@ -1101,6 +1150,7 @@ export function layoutRects(L) {
     if (seat.cards) add(`${key}.cards`, g, seat.cards.rect);
     if (seat.hsi) add(`${key}.hsi`, g, seat.hsi.rect);
     if (seat.voice) add(`${key}.voice`, g, seat.voice.rect);
+    if (seat.takeBack) add(`${key}.takeBack`, g, seat.takeBack.rect);
   }
   if (L.isSpectator || L.watcher) add('voice', 'voice', L.voice.rect);
   for (const [key, slot] of Object.entries(L.trick.slots)) add(`trick.${key}`, `trick:${key}`, slot.rect, ['zone', 'bidSheet']);
@@ -1171,6 +1221,12 @@ export function findOutside(L, rects = null) {
  * @param {boolean} [opts.tutorial=false] - I play my own seat (not a spectator,
  *   not lazy): my voice row reserves a 4th button, the Tutorial button's
  *   (every other layout is as without it)
+ * @param {boolean} [opts.takeBack=false] - a bot plays my own seat (not a
+ *   spectator, not a watcher): the "Take back control" button's spot right
+ *   under my name plate, my HSI and voice row below it (`L.takeBack`, also
+ *   `L.seats.self.takeBack`; on two lines where one would cost the table
+ *   its scale; `L.takeBack` null where the table has no room for either:
+ *   the status pill holds the button; every other layout is as without it)
  * @param {boolean} [opts.watcher=false] - a spectator watching a seat (the
  *   over-the-shoulder view): the seated layout of the watched seat, but my
  *   voice row in the corner above the spectator badge, never under the
@@ -1179,13 +1235,34 @@ export function findOutside(L, rects = null) {
  *   no partner seat, the other two raised to the upper corners, a triangular
  *   trick, three draw slots (every other layout as without it)
  */
-export function computeTableLayout({ w, h, dpr = 1, isSpectator = false, logW = 0, tutorial = false, watcher = false, solo = false, drawTeams = '' } = {}) {
+export function computeTableLayout({ w, h, dpr = 1, isSpectator = false, logW = 0, tutorial = false, takeBack = false, watcher = false, solo = false, drawTeams = '' } = {}) {
+  const watch = !!watcher && !isSpectator;
+  const teamsLine = typeof drawTeams === 'string' ? drawTeams : '';
+  const args = { w, h, dpr, isSpectator, logW, tutorial, watcher, solo, drawTeams: teamsLine };
+  if (!takeBack || isSpectator || watch) return solveLayout(args);
+  // "Take back control" under my plate: on one line where it costs the
+  // table nothing (every desktop table but the shortest), else whichever of
+  // one line or two keeps the larger scale (narrow, phone-size tables).
+  // Where neither is clean (a canvas about 270 x 440 or smaller) the table
+  // is today's with `takeBack: null` (asked, no spot): the status pill holds
+  // the button instead (ui/components/TakeBackButton.js)
+  const one = solveLayout({ ...args, takeBack: 'line' });
+  const base = solveLayout(args);
+  if (!one.degraded && one.s >= base.s - 1e-9) return one;
+  const two = solveLayout({ ...args, takeBack: 'lines' });
+  const fits = [one, two].filter((L) => !L.degraded);
+  if (!fits.length) return base.degraded ? one : { ...base, takeBack: null };
+  return fits.reduce((a, b) => (b.s > a.s + 1e-9 ? b : a));
+}
+
+/** computeTableLayout's search for one set of options (`takeBack`: 'line' | 'lines' | false). */
+function solveLayout({ w, h, dpr = 1, isSpectator = false, logW = 0, tutorial = false, takeBack = false, watcher = false, solo = false, drawTeams = '' }) {
   const cw = Math.max(1, Number(w) || 1);
   const ch = Math.max(1, Number(h) || 1);
   const d = dpr > 0 ? dpr : 1;
   const watch = !!watcher && !isSpectator;
-  const teamsLine = typeof drawTeams === 'string' ? drawTeams : '';
-  const opts = { isSpectator: !!isSpectator, logW: logW || 0, dpr: d, tutorial: !!tutorial && !isSpectator && !watch, ...(watch && { watcher: true }), ...(solo && { solo: true }), ...(teamsLine && { drawTeams: teamsLine }) };
+  const teamsLine = drawTeams;
+  const opts = { isSpectator: !!isSpectator, logW: logW || 0, dpr: d, tutorial: !!tutorial && !isSpectator && !watch, ...(takeBack && { takeBack }), ...(watch && { watcher: true }), ...(solo && { solo: true }), ...(teamsLine && { drawTeams: teamsLine }) };
   // first pass: a hand box that shows a 13-card hand at 2/3 of its spacing;
   // second pass: any hand box that fits
   const clean = (L) => findIntersections(L).length === 0 && findOutside(L).length === 0;
@@ -1214,16 +1291,16 @@ export function computeTableLayout({ w, h, dpr = 1, isSpectator = false, logW = 
   }
   // the Tutorial button's slot never costs a clean table (the narrowest
   // phones, 360 px, which the phone gate sends to the app): without it there
-  if (opts.tutorial) return computeTableLayout({ w, h, dpr, isSpectator, logW, solo, drawTeams: teamsLine });
+  if (opts.tutorial) return solveLayout({ w, h, dpr, isSpectator, logW, takeBack, solo, drawTeams: teamsLine });
   const L = place(cw, ch, S_MIN, { ...opts, compact: true, k: HISTORY_SCALES[HISTORY_SCALES.length - 1] });
   L.degraded = true;
   return L;
 }
 
 /** The layout of a whole viewport: the log column (logWidthFor) comes off the right. */
-export function layoutForViewport({ vw, vh, dpr = 1, isSpectator = false, withLog = true, tutorial = false, watcher = false, solo = false, drawTeams = '' } = {}) {
+export function layoutForViewport({ vw, vh, dpr = 1, isSpectator = false, withLog = true, tutorial = false, takeBack = false, watcher = false, solo = false, drawTeams = '' } = {}) {
   const logW = withLog ? logWidthFor(vw) : 0;
-  return computeTableLayout({ w: vw - logW, h: vh, dpr, isSpectator, logW, tutorial, watcher, solo, drawTeams });
+  return computeTableLayout({ w: vw - logW, h: vh, dpr, isSpectator, logW, tutorial, takeBack, watcher, solo, drawTeams });
 }
 
 /** Hand card centres for n cards (left to right), spaced to fit the hand box. */
