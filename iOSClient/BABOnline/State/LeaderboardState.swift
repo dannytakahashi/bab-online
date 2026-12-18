@@ -41,7 +41,9 @@ enum StatsScope: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The segment's label (short enough for three segments on the narrowest iPhone).
+    /// The profile's Statistics segment label (Humans / Bots / All, short enough for three segments
+    /// on the narrowest iPhone; VoiceOver and the Stats sheet's menu use spokenTitle, the Mac's
+    /// Stats menus macTitle).
     var title: String {
         switch self {
         case .human: return "Humans"
@@ -50,7 +52,7 @@ enum StatsScope: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What VoiceOver says for the segment.
+    /// The choice's full words: the Stats sheet's menu items, and VoiceOver's for the profile's segments.
     var spokenTitle: String {
         switch self {
         case .human: return "Human games"
@@ -90,7 +92,7 @@ enum StatsScope: String, CaseIterable, Identifiable {
 /// that scope's page and never shows under the selected one, and switching back shows
 /// that scope's last numbers while they refresh. Main thread only (the socket handlers hop to it).
 class StatsLoader<Value: Equatable>: ObservableObject {
-    /// The games counted (the Stats sheet's Humans / Bots / All, shared by both tabs).
+    /// The games counted (Human games / Bot games / All games, shared by both tabs).
     @Published private(set) var scope: StatsScope
     @Published private var loads: [StatsScope: StatsLoad<Value>] = [:]
 

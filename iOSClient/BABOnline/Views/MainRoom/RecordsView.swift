@@ -140,6 +140,9 @@ private struct PeriodCard: View {
                     if let games {
                         GamesPlayedLine(count: games)
                             .accessibilityAddTraits(titled ? [] : .isHeader)
+                            // untitled, the card's one heading still names its period: "6 games
+                            // played, All Time, heading" (the label stays the count)
+                            .accessibilityValue(titled ? "" : period.title)
                             .accessibilityIdentifier(titled ? "records.count.\(period.rawValue)" : "records.total")
                     }
                 }

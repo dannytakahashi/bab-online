@@ -17,12 +17,19 @@ struct StatsView: View {
     @EnvironmentObject var recordsState: RecordsState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// VoiceOver on the bar's filter: set when Human games takes the "Showing ..." line, and its
+    /// Change with it, away.
+    @AccessibilityFocusState private var filterFocused: Bool
 
     /// The scope both tabs show (each state keeps its own copy for its requests).
     private var scope: Binding<StatsScope> {
         Binding(get: { leaderboardState.scope }, set: { s in
+            let lineGoes = s == .human && leaderboardState.scope != .human
             leaderboardState.select(s)
             recordsState.select(s)
+            // Change may have held VoiceOver's focus: move it to the filter, which now reads
+            // "Games counted, Human games", not wherever the system puts it (the sheet's top)
+            if lineGoes { DispatchQueue.main.async { filterFocused = true } }
         })
     }
 
@@ -56,7 +63,9 @@ struct StatsView: View {
             .overlay(alignment: .topLeading) { LeaderboardAvatarProbe.Dot() }
             #endif
             // the tab on screen (review of PR #438: "Stats" was the name the header no longer uses);
-            // the bar shows the tabs in its place, VoiceOver and the UI tests still read it
+            // the bar shows the tabs in its place, and the title view is still a header named
+            // for the tab with the segments inside it (the accessibility tree, iPhone 17,
+            // 2026-12-18), which the UI tests read too
             .navigationTitle(leaderboardState.tab.title)
             .inlineNavigationTitle()
             .toolbar {
@@ -64,7 +73,7 @@ struct StatsView: View {
                 if tabsInBar {
                     ToolbarItem(placement: .principal) { tabs.fixedSize() }
                 }
-                ToolbarItem(placement: .primaryAction) { StatsScopeMenu(scope: scope) }
+                ToolbarItem(placement: .primaryAction) { StatsScopeMenu(scope: scope).accessibilityFocused($filterFocused) }
             }
         }
         .sensoryFeedback(.selection, trigger: leaderboardState.tab)

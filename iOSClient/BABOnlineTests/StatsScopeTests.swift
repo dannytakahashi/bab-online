@@ -1,7 +1,8 @@
 import XCTest
+import SwiftUI
 @testable import BAB_Online
 
-/// The Stats sheet's Humans / Bots / All choice (StatsScope, StatsLoader): the default and
+/// The games counted (Human games / Bot games / All games: StatsScope, StatsLoader): the default and
 /// its persistence, the request payloads, and which page a reply lands on (its `scope` echo,
 /// or the selected scope for an older server that sends none).
 final class StatsScopeTests: XCTestCase {
@@ -54,6 +55,11 @@ final class StatsScopeTests: XCTestCase {
         XCTAssertEqual(StatsScope.allCases.map(\.macTitle), ["Human Games", "Bot Games", "All Games"])
         XCTAssertEqual(StatsScope.macMenuTitle, "Games Counted")
         XCTAssertEqual(StatsTab.allCases.map(StatsTab.menuKey), ["1", "2"])
+        // greyed (no Stats window key) the submenu checks the saved choice, never Human Games
+        XCTAssertEqual(StatsMenuItems.checkedScope(nil, saved: { .bots }), .bots)
+        var shown = StatsScope.all, tab = StatsTab.records
+        let key = StatsCommands(tab: Binding(get: { tab }, set: { tab = $0 }), scope: Binding(get: { shown }, set: { shown = $0 }))
+        XCTAssertEqual(StatsMenuItems.checkedScope(key, saved: { .bots }), .all, "the key window's choice")
         #endif
     }
 

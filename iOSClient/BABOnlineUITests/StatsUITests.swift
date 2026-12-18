@@ -377,11 +377,14 @@ final class StatsUITests: XCTestCase {
         let allTime = element(app, "records.period.allTime")
         // one card at a time: the control names the period and the card opens with its count;
         // side by side each card keeps its title over its count
-        XCTAssertEqual(allTime.staticTexts["All Time"].exists, !oneAcross, "the card's title only beside the others")
+        // by label: untitled, the count's accessibility value is the period's name
+        XCTAssertEqual(allTime.staticTexts.matching(Fixture.predicate("label == %@", "All Time")).firstMatch.exists, !oneAcross,
+                       "the card's title only beside the others")
         if oneAcross {
             let total = element(app, "records.total")
             XCTAssertTrue(total.exists && total.frame.minY >= allTime.frame.minY && total.frame.maxY <= allTime.frame.maxY,
                           "the count is the card's header line")
+            XCTAssertEqual(total.value as? String, "All Time", "the card's one heading names its period to VoiceOver")
         }
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Highest Score"].shownText, "Highest Score, 610 pts, kim & ora")
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Lowest Score"].shownText, "Lowest Score, -240 pts, jon & pat")
@@ -423,7 +426,8 @@ final class StatsUITests: XCTestCase {
         showPeriod(app, "This Month")
         let thisMonth = element(app, "records.period.thisMonth")
         XCTAssertFalse(thisMonth.descendants(matching: .any)["records.superlatives"].exists, "no games: no Superlatives section")
-        XCTAssertEqual(thisMonth.staticTexts["This Month"].exists, !picker.exists, "titled only beside the others")
+        XCTAssertEqual(thisMonth.staticTexts.matching(Fixture.predicate("label == %@", "This Month")).firstMatch.exists, !picker.exists,
+                       "titled only beside the others")
         XCTAssertTrue(thisMonth.staticTexts["No games yet"].exists, "a period without games")
         if picker.exists { keepScreenshot(app, "stats-records-this-month") }
         // the tab (and the period) is kept for the session
@@ -561,6 +565,78 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(element(app, "leaderboard.row.ivy").exists)
         app.terminate()
     }
+
+    #if os(macOS)
+    /// View > Leaderboard (Cmd-1) / Records (Cmd-2) / Games Counted while the Stats window is key
+    /// (StatsCommands+macOS.swift): each moves the window's toolbar with it, and with another
+    /// window key the three are greyed, never hidden (the submenu's check is StatsScopeTests').
+    func testTheViewMenuSwitchesThePageAndTheGamesCounted() {
+        let app = openStats()
+        let view = app.menuBars.menuBarItems["View"]
+        func item(_ title: String) -> XCUIElement { view.menuItems[title].firstMatch }
+        func waitFor(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) {
+            let end = Date().addingTimeInterval(timeout)
+            while !condition() && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+            XCTAssertTrue(condition(), what)
+        }
+
+        view.click()
+        XCTAssertTrue(item("Records").waitForExistence(timeout: 3), "View > Records")
+        XCTAssertTrue(item("Records").isEnabled && item("Leaderboard").isEnabled && item("Games Counted").isEnabled,
+                      "enabled while the Stats window is key")
+        keepScreenshot(app, "stats-view-menu")
+        item("Records").click()
+        waitFor("View > Records shows Records (shows \(pickedTab(app)))") { isPickedTab(app, "Records") }
+        XCTAssertTrue(waitForRecords(app))
+        XCTAssertTrue(Fixture.hasStats(app, "Records", within: 2), "the window's title follows")
+
+        app.typeKey("1", modifierFlags: .command)
+        waitFor("Cmd-1 shows the Leaderboard (shows \(pickedTab(app)))") { isPickedTab(app, "Leaderboard") }
+        XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5))
+
+        view.click()
+        item("Games Counted").hover()
+        XCTAssertTrue(item("Bot Games").waitForExistence(timeout: 3), "View > Games Counted > Bot Games")
+        item("Bot Games").click()
+        waitFor("the menu's Bot Games is the toolbar's (shows \(Self.pickedScope(app)))") { Self.pickedScope(app) == "Bot games" }
+        XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
+        XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "no human-game row")
+
+        app.typeKey("2", modifierFlags: .command)
+        waitFor("Cmd-2 shows Records (shows \(pickedTab(app)))") { isPickedTab(app, "Records") }
+        XCTAssertTrue(waitForAllTimeCount(app, "6 games played"), "Records counts bot games too: one choice for both pages")
+
+        // the main window key (a click on its toolbar's empty middle, between the trophy and
+        // "online", unless the Stats window covers it; the Window menu lists no windows here):
+        // the items stay, greyed
+        let statsFrame = Fixture.statsPanel(app).frame
+        let trophy = app.buttons["mainRoom.leaderboard"].firstMatch.frame, online = app.buttons["mainRoom.online"].firstMatch.frame
+        let spot = CGPoint(x: (trophy.maxX + online.minX) / 2, y: trophy.midY)
+        if online.minX > trophy.maxX + 40, !statsFrame.insetBy(dx: -4, dy: -4).contains(spot) {
+            let main = Fixture.mainWindow(app), origin = main.frame.origin
+            main.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: spot.x - origin.x, dy: spot.y - origin.y)).click()
+        } else {
+            app.typeKey("`", modifierFlags: .command)  // cycle the windows
+        }
+        waitFor("the Stats items grey out with the main window key") {
+            view.click()
+            defer { app.typeKey(.escape, modifierFlags: []) }
+            return item("Records").waitForExistence(timeout: 2) && !item("Records").isEnabled
+        }
+        view.click()
+        XCTAssertFalse(item("Leaderboard").isEnabled, "Leaderboard greyed")
+        // AppKit keeps a submenu's own item enabled: its choices are the ones greyed (the saved
+        // Bot Games checked, StatsMenuItems.checkedScope; the screenshot shows it)
+        item("Games Counted").hover()
+        XCTAssertTrue(item("Bot Games").waitForExistence(timeout: 3), "Games Counted's choices")
+        for choice in ["Human Games", "Bot Games", "All Games"] {
+            XCTAssertFalse(item(choice).isEnabled, "\(choice) greyed")
+        }
+        keepScreenshot(app, "stats-view-menu-greyed")
+        app.typeKey(.escape, modifierFlags: [])
+        app.terminate()
+    }
+    #endif
 
     /// A slow Humans reply (no echo, as the scoped server answers a request without a payload)
     /// that lands after the switch to Bots stays on Humans: Bots keeps its own rows, and Humans

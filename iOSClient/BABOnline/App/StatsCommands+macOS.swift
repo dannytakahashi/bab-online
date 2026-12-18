@@ -33,11 +33,17 @@ struct StatsMenuItems: View {
                 .keyboardShortcut(StatsTab.menuKey(tab), modifiers: .command)
         }
         .disabled(stats == nil)
-        Picker(StatsScope.macMenuTitle, selection: Binding(get: { stats?.scope.wrappedValue ?? .human },
+        Picker(StatsScope.macMenuTitle, selection: Binding(get: { Self.checkedScope(stats) },
                                                            set: { stats?.scope.wrappedValue = $0 })) {
             ForEach(StatsScope.allCases) { Text($0.macTitle).tag($0) }
         }
         .disabled(stats == nil)
+    }
+
+    /// The Games Counted choice the submenu checks: the window's while it is key, else the saved
+    /// one (greyed, it still says what the window will show).
+    static func checkedScope(_ stats: StatsCommands?, saved: () -> StatsScope = { StatsScope.saved() }) -> StatsScope {
+        stats?.scope.wrappedValue ?? saved()
     }
 }
 
