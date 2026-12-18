@@ -155,7 +155,7 @@ describe('unknown limit keys', () => {
         // The SFU requests share keys (sfuHandlers.OPS: sfuSession, sfuCall), answered sfuReply rate_limited
         const SFU_KEYS = Object.fromEntries(Object.values(require('../sfuHandlers').OPS).map((o) => [o.event, o.limitKey]));
         // Same room drops over-limit requests silently (voiceHandlers.sameRoomAllowed)
-        const IN_HANDLER = ['clientHello', 'clientError', 'getProfile', 'getLeaderboard', 'getRecords', 'voiceOffer', 'voiceAnswer', 'voiceIceCandidate', 'getVoiceSameRoom', 'setVoiceSameRoom', ...Object.keys(SFU_KEYS)];
+        const IN_HANDLER = ['clientHello', 'clientError', 'getProfile', 'getLeaderboard', 'getRecords', 'voiceOffer', 'voiceAnswer', 'voiceIceCandidate', 'getVoiceSameRoom', 'setVoiceSameRoom', 'testPush', ...Object.keys(SFU_KEYS)];
         const regs = [...src.matchAll(/socket\.on\('([a-zA-Z]+)',[^\n]*\n\s*([^\n]*)/g)].map((m) => [m[1], m[2]]);
         expect(regs.length).toBeGreaterThan(50);
         const unlimitedNow = [];
