@@ -286,9 +286,10 @@ struct AdminResetLinkSheet: View {
             .navigationTitle("Reset link")
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .cancellationAction) {
                     // the sheet's only way out: an icon, so the closed Duo's vertical bar holds it
-                    // (a text Done stayed in the sheet's own navigation bar)
+                    // (a text Done stayed in the sheet's own navigation bar); the cancellation
+                    // slot, as every sheet's close: a confirmation slot fills the xmark blue
                     SheetCloseButton(identifier: "admin.resetLink.done") { dismiss() }
                 }
             }
