@@ -371,6 +371,15 @@ class UpdateGateAppTest {
         frames()
     }
 
+    private fun pressTag(activity: MainActivity, tag: String) {
+        var node: SemanticsNode? = nodes(activity).firstOrNull {
+            it.config.getOrNull(SemanticsProperties.TestTag) == tag
+        }
+        while (node != null && SemanticsActions.OnClick !in node.config) node = node.parent
+        checkNotNull(node) { "no tag '$tag' in ${texts(activity)}" }.config[SemanticsActions.OnClick].action!!()
+        frames()
+    }
+
     private fun signIn() {
         app.store.updateAuth { it.copy(username = "Ann", isSignedIn = true, isAdmin = true) }
         goTo(AppScreen.MAIN_ROOM)
@@ -402,12 +411,21 @@ class UpdateGateAppTest {
         }
         check("Leaderboard") { press(activity, "Leaderboard & Records") }
         check("Players") { press(activity, "0 online") }
-        check("Account & Settings") { press(activity, "Account Settings") }
+        check("Settings") { press(activity, "Account Settings") }
+        check("Current password") {
+            press(activity, "Account Settings")
+            pressTag(activity, "settingsChangePasswordRow")
+        }
+        check("Sign out?") {
+            press(activity, "Account Settings")
+            pressTag(activity, "settingsSignOutRow")
+        }
         check("Game History") {
             press(activity, "Account Settings")
             press(activity, "Game History")
         }
         assertFalse(app.store.gameHistory.state.value.isOpen)
+        assertFalse("Settings came back after Game History gate", "Settings" in texts(activity))
         check("Admin Panel") { app.store.updateAdmin { it.copy(isOpen = true) } }
         check("Bob") { viewBob() }
         check("Report Bob") {
@@ -435,6 +453,7 @@ class UpdateGateAppTest {
         val activity = launch()
         signIn()
         press(activity, "Account Settings")
+        pressTag(activity, "settingsProfileRow")
         val upload = action(activity, "Upload Photo")
         val photo = Intent().setData(Uri.parse("content://nowhere/1"))
 

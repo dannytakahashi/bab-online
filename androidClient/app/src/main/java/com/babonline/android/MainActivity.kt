@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -51,10 +52,10 @@ import com.babonline.android.ui.game.GameScreen
 import com.babonline.android.ui.game.VoicePanelSheet
 import com.babonline.android.ui.lobby.GameLobbyScreen
 import com.babonline.android.ui.mainroom.MainRoomScreen
-import com.babonline.android.ui.profile.AccountSettingsSheet
 import com.babonline.android.ui.profile.GameHistorySheet
 import com.babonline.android.ui.profile.PlayerProfileSheet
 import com.babonline.android.ui.profile.PlayersSheet
+import com.babonline.android.ui.profile.SettingsScreen
 import com.babonline.android.ui.profile.StatsSheet
 import com.babonline.android.ui.tournament.TournamentLobbyScreen
 import com.babonline.android.voice.VoiceChatManager
@@ -279,7 +280,7 @@ private fun BabAppRoot(
     var splashDone by remember { mutableStateOf(skipSplash) }
     var statsSheetOpen by remember { mutableStateOf(false) }
     var playersSheetOpen by remember { mutableStateOf(false) }
-    var settingsSheetOpen by remember { mutableStateOf(false) }
+    var settingsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var gameHistorySheetOpen by remember { mutableStateOf(false) }
     var voicePanelOpen by remember { mutableStateOf(false) }
     var reportTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
@@ -349,8 +350,8 @@ private fun BabAppRoot(
             targetState = screen,
             animationSpec = tween(260),
             label = "screenSwap",
-            // Clear all descendant semantics & block hardware-keyboard focus behind Game History sheet (r4-ui-3, r6-rest-2).
-            modifier = if (gameHistorySheetOpen) {
+            // Clear all descendant semantics & block hardware-keyboard focus behind full-screen Settings or Game History sheet (r4-ui-3, r6-rest-2).
+            modifier = if (settingsSheetOpen || gameHistorySheetOpen) {
                 Modifier
                     .clearAndSetSemantics {}
                     .focusProperties {
@@ -511,6 +512,56 @@ private fun BabAppRoot(
             }
         }
 
+        // Full-screen in-window Settings screen (composed before GameHistorySheet so Game History's BackHandler wins when open)
+        if (settingsSheetOpen) {
+            SettingsScreen(
+                auth = auth,
+                profileState = profile,
+                soundPrefs = soundPrefs,
+                pushState = pushState,
+                blockedUsers = safety.blockedUsers,
+                onSelectScope = { socketService.setStatsScope(it) },
+                onPickPhoto = onPickPhoto,
+                onSelectStockAvatar = { socketService.updateStockAvatar(it) },
+                onUpdateSoundEnabled = { enabled ->
+                    credentials.saveSoundEnabled(enabled)
+                    store.updateSoundPrefs { it.copy(soundEnabled = enabled) }
+                    sound.onPrefsUpdated(enabled, soundPrefs.volume, table.bidClock)
+                },
+                onUpdateVolume = { vol ->
+                    credentials.saveSoundVolume(vol)
+                    store.updateSoundPrefs { it.copy(volume = vol) }
+                    sound.onPrefsUpdated(soundPrefs.soundEnabled, vol, table.bidClock)
+                },
+                onUpdateVibrateOnTurn = { vib ->
+                    credentials.saveVibrateOnTurn(vib)
+                    haptics.vibrateOnTurn = vib
+                    store.updateSoundPrefs { it.copy(vibrateOnTurn = vib) }
+                },
+                onToggleNewGamePush = onToggleNewGamePush,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onChangePassword = { cur, next -> socketService.changePassword(cur, next) },
+                onUnblockUser = { socketService.unblockUser(it) },
+                onDeleteAccount = { socketService.deleteAccount(it) },
+                onSignOut = { socketService.signOut() },
+                onOpenGameHistory = {
+                    gameHistorySheetOpen = true
+                    store.gameHistory.open()
+                },
+                onDismiss = { settingsSheetOpen = false },
+                modifier = if (gameHistorySheetOpen) {
+                    Modifier
+                        .clearAndSetSemantics {}
+                        .focusProperties {
+                            canFocus = false
+                            onEnter = { cancelFocusChange() }
+                        }
+                } else {
+                    Modifier
+                },
+            )
+        }
+
         // Global Toasts, Reconnection Pill, Badge Earned Toast, Update Required
         GlobalFloatingOverlays(
             connection = connection,
@@ -570,46 +621,6 @@ private fun BabAppRoot(
             onSearch = { socketService.searchPlayers(it) },
             onInspectUser = { socketService.fetchPlayerProfile(it) },
             onDismiss = { playersSheetOpen = false },
-        )
-    }
-
-    if (settingsSheetOpen) {
-        AccountSettingsSheet(
-            auth = auth,
-            profileState = profile,
-            soundPrefs = soundPrefs,
-            pushState = pushState,
-            blockedUsers = safety.blockedUsers,
-            onSelectScope = { socketService.setStatsScope(it) },
-            onPickPhoto = onPickPhoto,
-            onSelectStockAvatar = { socketService.updateStockAvatar(it) },
-            onUpdateSoundEnabled = { enabled ->
-                credentials.saveSoundEnabled(enabled)
-                store.updateSoundPrefs { it.copy(soundEnabled = enabled) }
-                sound.onPrefsUpdated(enabled, soundPrefs.volume, table.bidClock)
-            },
-            onUpdateVolume = { vol ->
-                credentials.saveSoundVolume(vol)
-                store.updateSoundPrefs { it.copy(volume = vol) }
-                sound.onPrefsUpdated(soundPrefs.soundEnabled, vol, table.bidClock)
-            },
-            onUpdateVibrateOnTurn = { vib ->
-                credentials.saveVibrateOnTurn(vib)
-                haptics.vibrateOnTurn = vib
-                store.updateSoundPrefs { it.copy(vibrateOnTurn = vib) }
-            },
-            onToggleNewGamePush = onToggleNewGamePush,
-            onOpenNotificationSettings = onOpenNotificationSettings,
-            onChangePassword = { cur, next -> socketService.changePassword(cur, next) },
-            onUnblockUser = { socketService.unblockUser(it) },
-            onDeleteAccount = { socketService.deleteAccount(it) },
-            onSignOut = { socketService.signOut() },
-            onOpenGameHistory = {
-                gameHistorySheetOpen = true
-                store.gameHistory.open()
-            },
-            onOpenAdmin = { store.updateAdmin { it.copy(isOpen = true) } },
-            onDismiss = { settingsSheetOpen = false },
         )
     }
 

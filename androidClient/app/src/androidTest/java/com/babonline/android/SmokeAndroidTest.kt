@@ -64,7 +64,11 @@ class SmokeAndroidTest {
             fields[0].performTextInput(user)
             fields[1].performTextInput("TestPass123!")
             fields[2].performTextInput("TestPass123!")
-            rule.onNodeWithText("Register").performClick()
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodes(hasText("Register") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Register").performScrollTo().performClick()
 
             // 3. Main Room
             rule.waitUntil(15_000L) {
@@ -96,13 +100,19 @@ class SmokeAndroidTest {
             rule.onNodeWithText("Done").performClick()
             Thread.sleep(300L)
 
-            // 3c. Open Account Settings, Avatar Picker & Game History
+            // 3c. Open full-screen Settings, Profile, Avatar Picker, sub-screens & Game History
             rule.onNodeWithContentDescription("Account Settings").performClick()
             rule.waitUntil(8_000L) {
-                rule.onAllNodesWithText("Choose Avatar").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithTag("settingsProfileRow").fetchSemanticsNodes().isNotEmpty()
             }
             Thread.sleep(600L)
             saveScreenshot("13_account_settings")
+            rule.onNodeWithTag("settingsProfileRow").performClick()
+            rule.waitUntil(8_000L) {
+                rule.onAllNodesWithText("Choose Avatar").fetchSemanticsNodes().isNotEmpty()
+            }
+            Thread.sleep(400L)
+            saveScreenshot("13b_settings_profile")
             rule.onNodeWithText("Choose Avatar").performClick()
             rule.waitUntil(5_000L) {
                 rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty()
@@ -111,13 +121,51 @@ class SmokeAndroidTest {
             saveScreenshot("14_avatar_picker")
             rule.onNodeWithText("Cancel").performClick()
             Thread.sleep(300L)
-            rule.onNodeWithText("Game History").performClick()
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("settingsChangePasswordRow").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("settingsChangePasswordRow").performScrollTo().performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("changePasswordSubmit").fetchSemanticsNodes().isNotEmpty()
+            }
+            Thread.sleep(300L)
+            saveScreenshot("13c_settings_change_password")
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("settingsBlockedUsersRow").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("settingsBlockedUsersRow").performScrollTo().performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithText("No blocked users").fetchSemanticsNodes().isNotEmpty()
+            }
+            Thread.sleep(300L)
+            saveScreenshot("13d_settings_blocked_users")
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("settingsDeleteAccountRow").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("settingsDeleteAccountRow").performScrollTo().performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("deleteAccountSubmit").fetchSemanticsNodes().isNotEmpty()
+            }
+            Thread.sleep(300L)
+            saveScreenshot("13e_settings_delete_account")
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("settingsGameHistoryRow").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("settingsGameHistoryRow").performScrollTo().performClick()
             rule.waitUntil(8_000L) {
                 rule.onAllNodesWithText("No games here yet", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             Thread.sleep(400L)
             saveScreenshot("16_game_history")
             rule.onNodeWithText("Done").performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("settingsScreen").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithContentDescription("Back").performClick()
             Thread.sleep(300L)
 
             // 4. Create Back Alley Bridge lobby & add 3 bots
