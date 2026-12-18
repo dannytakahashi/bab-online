@@ -12,6 +12,8 @@ enum NewGamePush {
     static let cap = "newGamePush"
     /// The payload's `kind` for a new game.
     static let kind = "newGame"
+    /// The payload's `kind` for the Settings button's test notification (shown while in front).
+    static let testKind = "test"
     /// The alert's words after the host's name (the server's text).
     static let bodySuffix = " is starting a game!"
 }

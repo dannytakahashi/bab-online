@@ -33,6 +33,16 @@ final class NewGamePushTests: XCTestCase {
         XCTAssertEqual(NewGameNotificationRouting.presentation(for: content), [])
     }
 
+    func testATestNotificationShowsInFront() {
+        let content = UNMutableNotificationContent()
+        content.title = "BAB Online"
+        content.body = "Test notification: game notifications work on this device."
+        content.userInfo = ["kind": "test"]
+        XCTAssertEqual(NewGameNotificationRouting.presentation(for: content), [.banner, .list, .sound])
+        // a tap only opens the app
+        XCTAssertNil(NewGameTap.from(userInfo: content.userInfo, body: content.body))
+    }
+
     func testTheAppAdvertisesTheCap() {
         XCTAssertTrue(ClientHello.caps.contains("newGamePush"))
         XCTAssertEqual(NewGamePush.cap, "newGamePush")
@@ -290,6 +300,116 @@ final class NewGamePushTests: XCTestCase {
     }
 
     private func ons() -> [Bool] { sent.compactMap { $0["on"] as? Bool } }
+
+    // MARK: - The test notification
+
+    /// The switch on with a token, on a server that answers testPush; `tests` gets every testPush.
+    private func testable(tests: @escaping ([String: Any]) -> Void = { _ in }) async -> (GamePushSettings, [String]) {
+        let s = settings()
+        var said: [String] = []
+        s.announce = { said.append($0) }
+        s.sendTest = tests
+        await s.set(true)
+        s.registered(hexToken: "ab01ff")
+        s.acknowledged(["on": true, "caps": ["testPush"]])
+        return (s, said)
+    }
+
+    func testTheButtonNeedsTheSwitchAndTheServerCap() async {
+        let s = settings()
+        XCTAssertFalse(s.showsTestButton)
+        await s.set(true)
+        s.registered(hexToken: "ab01ff")
+        s.acknowledged(["on": true])
+        XCTAssertFalse(s.showsTestButton, "an older server: no cap, no button")
+        s.acknowledged(["on": true, "caps": ["testPush"]])
+        XCTAssertTrue(s.showsTestButton)
+        s.turnOff()
+        XCTAssertFalse(s.showsTestButton, "only while the switch is on")
+    }
+
+    func testATestSendsThisDevicesTokenAndShowsTheAnswer() async {
+        var tests: [[String: Any]] = []
+        let s = settings()
+        var said: [String] = []
+        s.announce = { said.append($0) }
+        s.sendTest = { tests.append($0) }
+        await s.set(true)
+        s.registered(hexToken: "ab01ff")
+        s.acknowledged(["on": true, "caps": ["testPush"]])
+        center.status = .authorized
+        await s.sendTestNotification()
+        XCTAssertTrue(s.testing)
+        XCTAssertEqual(tests.count, 1)
+        XCTAssertEqual(tests[0] as? [String: String], ["token": "ab01ff"])
+        // a second press while one is on its way sends nothing
+        await s.sendTestNotification()
+        XCTAssertEqual(tests.count, 1)
+        s.testAnswered(["result": "tried", "devices": [["platform": "ios", "environment": "sandbox", "outcome": "sent"]]])
+        XCTAssertFalse(s.testing)
+        XCTAssertEqual(s.testResult, .sent)
+        XCTAssertEqual(said, ["Sent. It should arrive in a few seconds."], "spoken for VoiceOver")
+        // an answer nobody waits for changes nothing
+        s.testAnswered(["result": "off"])
+        XCTAssertEqual(s.testResult, .sent)
+        // turning the switch off clears the line
+        s.turnOff()
+        XCTAssertNil(s.testResult)
+    }
+
+    func testATestChecksTheSystemPermissionFirst() async {
+        var tests = 0
+        let (s, _) = await testable { _ in tests += 1 }
+        center.status = .denied
+        await s.sendTestNotification()
+        XCTAssertEqual(s.testResult, .systemOff)
+        XCTAssertFalse(s.testing)
+        XCTAssertEqual(tests, 0, "nothing sent")
+    }
+
+    func testATestWithoutATokenOrASessionSendsNothing() async {
+        var tests = 0
+        let s = settings()
+        s.sendTest = { _ in tests += 1 }
+        s.announce = { _ in }
+        await s.set(true)
+        s.acknowledged(["on": false, "caps": ["testPush"]])
+        center.status = .authorized
+        await s.sendTestNotification()
+        XCTAssertEqual(s.testResult, .notRegistered, "no token here yet")
+        s.registered(hexToken: "ab01ff")
+        ready = false
+        await s.sendTestNotification()
+        XCTAssertEqual(s.testResult, .unavailable, "not signed in")
+        XCTAssertEqual(tests, 0)
+    }
+
+    func testATestNobodyAnswersTimesOut() async {
+        let (s, _) = await testable()
+        s.testTimeout = 0.05
+        center.status = .authorized
+        await s.sendTestNotification()
+        XCTAssertTrue(s.testing)
+        let deadline = Date().addingTimeInterval(2)
+        while s.testing, Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(s.testResult, .noReply)
+    }
+
+    func testTheServersAnswers() {
+        func r(_ d: [String: Any]) -> GamePushTestResult { GamePushTestResult.from(d) }
+        func tried(_ device: [String: Any]) -> [String: Any] { ["result": "tried", "devices": [device]] }
+        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "sent"])), .sent)
+        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "rejected", "reason": "BadDeviceToken", "removed": true])), .refused("BadDeviceToken"))
+        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "rejected", "reason": "DeviceTokenNotForTopic"])), .refused("DeviceTokenNotForTopic"))
+        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "failed", "reason": "timeout"])), .serviceSilent)
+        XCTAssertEqual(r(tried(["platform": "macos", "outcome": "noSender"])), .notConfigured)
+        XCTAssertEqual(r(["result": "noDevice"]), .notRegistered)
+        XCTAssertEqual(r(["result": "off"]), .serverOff)
+        XCTAssertEqual(r(["result": "notConfigured"]), .notConfigured)
+        XCTAssertEqual(r(["result": "refused", "refused": "Try again in a minute"]), .tooSoon)
+        XCTAssertEqual(r(["result": "refused", "refused": "Sign in first"]), .unavailable)
+        XCTAssertEqual(r(["result": "something new"]), .unavailable)
+    }
 
     func testOffByDefaultAndNothingAsked() {
         let s = settings()

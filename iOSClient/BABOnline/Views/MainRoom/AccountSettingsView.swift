@@ -298,6 +298,9 @@ struct DeviceSettingsSection: View {
             .tint(Theme.primary)
             .disabled(push.asking)
             .accessibilityIdentifier("settings.newGamePush")
+            if push.showsTestButton {
+                GamePushTestRow(push: push, device: device)
+            }
             if push.denied {
                 Text(GamePushCopy.denied)
                     .font(.caption)
@@ -322,6 +325,46 @@ struct DeviceSettingsSection: View {
         // back from Settings: the line goes once notifications are allowed
         .onReceive(NotificationCenter.default.publisher(for: AppPresence.becomeActiveNotification)) { _ in
             Task { @MainActor in await push.recheckPermission() }
+        }
+    }
+}
+
+/// "Send a test notification" under the game notifications switch (while it is on, on a server
+/// that answers it: `GamePushSettings.showsTestButton`): progress while it is on its way, then
+/// the answer in one line under the button; notifications off in Settings adds Open Settings.
+struct GamePushTestRow: View {
+    @ObservedObject var push: GamePushSettings
+    let device: DeviceClass
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s1) {
+            Button {
+                Task { @MainActor in await push.sendTestNotification() }
+            } label: {
+                HStack {
+                    Text(GamePushCopy.testButton)
+                        .foregroundColor(push.testing ? Theme.textSecondary : Theme.primary)
+                    Spacer()
+                    if push.testing { ProgressView().accessibilityLabel(GamePushCopy.testSending) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(push.testing)
+            .accessibilityIdentifier("settings.testPush")
+            if let result = push.testResult, !push.testing {
+                Text(GamePushCopy.result(result, device: device))
+                    .font(.caption)
+                    .foregroundColor(result.isSent ? Theme.textSecondary : Theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.testPushResult")
+            }
+        }
+        if push.testResult == .systemOff, !push.testing, let url = SystemPushCenter.settingsURL {
+            Button("Open Settings") { openURL(url) }
+                .foregroundColor(Theme.primary)
+                .accessibilityIdentifier("settings.testPushOpenSettings")
         }
     }
 }

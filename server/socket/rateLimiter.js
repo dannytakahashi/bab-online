@@ -69,6 +69,9 @@ class RateLimiter {
             // Game notifications: one setPushDevice per connect while the
             // switch is on, plus a tap on the switch
             setPushDevice: { max: 10, windowMs: 60000 },
+            // "Send a test notification" (pushHandlers.testPush, checked in
+            // the handler: over it the answer is "Try again in a minute")
+            testPush: { max: 3, windowMs: 60000 },
             // Custom picture uploads (each one is decoded + re-encoded)
             uploadProfilePic: { max: 5, windowMs: 60000 },
 

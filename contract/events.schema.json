@@ -6384,6 +6384,46 @@
       ],
       "notes": "New (2026-12-17, game notifications: the per-device Settings switch \"Notify me when someone starts a game\", off by default; the clientHello cap newGamePush, $defs.clientCapNewGamePush). Sent by the iOS / iPadOS app (platform ios) and the Mac app (macos) when the switch turns on (after the OS permission is granted), again on every signed-in connect while it is on (tokens change), and with on false for the current token before the switch turns off, a sign-out or an account switch; Android (platform android, an FCM registration token) is accepted for the Android app to come; the web never sends it. token: an APNs device token as hex for ios / macos (refused otherwise), an opaque FCM registration token for android. environment (Apple only, ignored for android): sandbox from Debug builds, production from Release builds; absent on an Apple platform = production. Only from a signed-in socket. on true: the device is stored for this account (a token belongs to one username: one already stored for another account moves here; the switch stays per device); on false: the device row with this token is removed if it belongs to this account (otherwise nothing happens; still acked on false). Always answered by pushDevice to this socket only: {on} = whether the device is now registered for this account; {on: false, refused} when not signed in (refused \"Sign in first\"), the payload is invalid (schema, or an Apple token that is not hex: refused \"Invalid device\") or the database cannot take it now (refused \"Try again later\"). An Apple token is stored lowercase. An account keeps its 10 most recently registered devices. Over rateLimiter.setPushDevice (10 / 60 s): serverError rateLimit, as the wrapped events. With NEW_GAME_PUSH=false the server still stores and acks (it only stops sending notifications)."
     },
+    "testPush": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "additionalProperties": true
+      },
+      "optionalPayload": true,
+      "status": "active",
+      "joi": null,
+      "joiInHandler": "testPush",
+      "rateLimit": null,
+      "sentBy": {
+        "web": false,
+        "ios": true
+      },
+      "examples": [
+        {
+          "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        {}
+      ],
+      "invalid": [
+        {
+          "token": ""
+        },
+        {
+          "token": 7
+        },
+        {
+          "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "notes": "New (2026-12-18, the Settings button \"Send a test notification\" under \"Notify me when someone starts a game\"): one test notification to the signing-in account's own registered devices, so a player can see that game notifications reach a device without a second account. With token (this device's push token; an Apple token in either case), only that device's row of this account; without, every device of the account. The press is the opt-in: no online rule, no 5-minute gap, no block or Get Your Bid check; it still needs NEW_GAME_PUSH on and APNs / FCM credentials. Always answered by testPushResult to this socket only. A client offers the button only when pushDevice.caps carries testPush (the server cap; an older server never answers). The iOS / iPadOS and Mac apps send it; the web never does; Android later. Joi in the handler (a bad payload is answered refused \"Invalid device\"); rateLimiter.testPush (3 / 60 s) is checked in the handler, so an extra press is answered refused \"Try again in a minute\", never serverError. Payload on the device: title \"BAB Online\", body \"Test notification: game notifications work on this device.\", kind \"test\" (contract/README.md \"Game notifications (push)\")."
+    },
     "voiceOffer": {
       "payload": {
         "type": "object",
@@ -16111,6 +16151,16 @@
           "refused": {
             "type": "string",
             "description": "a short reason the request was not applied: \"Sign in first\", \"Invalid device\", \"Try again later\"; clients need not show it"
+          },
+          "caps": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "testPush"
+              ]
+            },
+            "maxItems": 16,
+            "description": "the server's game-notification features (additive 2026-12-18): testPush = it answers c2s testPush"
           }
         },
         "required": [
@@ -16127,7 +16177,85 @@
       "emittedFrom": [
         "server/socket/pushHandlers.js:setPushDevice"
       ],
-      "notes": "New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account's); {on: false, refused}: nothing was changed (not signed in, an invalid payload, the database unavailable). The notification itself goes through APNs / FCM, never the socket: \"<host> is starting a game!\" with kind \"newGame\" and lobbyId (both payloads: contract/README.md \"Game notifications\"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now)."
+      "notes": "New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account's); {on: false, refused}: nothing was changed (not signed in, an invalid payload, the database unavailable). The notification itself goes through APNs / FCM, never the socket: \"<host> is starting a game!\" with kind \"newGame\" and lobbyId (both payloads: contract/README.md \"Game notifications\"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now). caps (additive 2026-12-18, on every answer): the server's game-notification features; testPush says the server answers c2s testPush, so the apps show \"Send a test notification\" only then (builds before it ignore the key)."
+    },
+    "testPushResult": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "enum": [
+              "tried",
+              "noDevice",
+              "off",
+              "notConfigured",
+              "refused"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "enum": [
+                    "ios",
+                    "macos",
+                    "android"
+                  ]
+                },
+                "environment": {
+                  "enum": [
+                    "sandbox",
+                    "production"
+                  ]
+                },
+                "outcome": {
+                  "enum": [
+                    "sent",
+                    "rejected",
+                    "failed",
+                    "noSender"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9 _.:-]*$"
+                },
+                "removed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "platform",
+                "outcome"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "refused": {
+            "type": "string",
+            "description": "\"Sign in first\", \"Invalid device\", \"Try again in a minute\", \"Try again later\""
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "status": "active",
+      "to": "self",
+      "clientReads": {
+        "web": [],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/pushHandlers.js:testPush"
+      ],
+      "notes": "New (2026-12-18, the Settings button \"Send a test notification\"; private, unsequenced): the answer to every testPush, to the sending socket only (server/push/testPush.js). result tried carries devices, one entry per device tried (never a token): outcome sent (APNs / FCM took it), rejected (the service said no; reason is its code: BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED, or HTTP <status>; removed: true when that token was dead and its row deleted, as for a new-game notification), failed (no answer: reason timeout or a connection error) or noSender (no credentials for that platform). environment: the Apple row's APNs environment. Nothing secret is ever in it. Read by the iOS / iPadOS and Mac apps (GamePushSettings.testAnswered); not the web."
     },
     "serverShutdown": {
       "payload": {

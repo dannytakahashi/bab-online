@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 /// The system side of game notifications (`SystemPushCenter`, Platform/PushCenter*.swift; tests
 /// use a fake).
@@ -32,8 +33,13 @@ enum PushAuthorization: Equatable { case notDetermined, denied, authorized }
 ///   `signedOutByServer`) goes at the next signed-in connect, before anything else. The server
 ///   removes a token only for the account that holds it, so another account's connect changes
 ///   nothing; one that turns the switch on for the same token needs none (`on: true` keeps it).
-/// The server answers each with `pushDevice {on, refused?}` (`acknowledged`): a plain `on: false`
-/// settles what was owed.
+/// The server answers each with `pushDevice {on, refused?, caps?}` (`acknowledged`): a plain
+/// `on: false` settles what was owed; `caps` containing `testPush` shows "Send a test
+/// notification" (`showsTestButton`).
+/// - The test (`sendTestNotification`): the system's permission first (`systemOff`), then c2s
+///   `testPush {token}` for this device's token; the server's `testPushResult` (`testAnswered`)
+///   becomes one line under the row (`GamePushTestResult`, `GamePushCopy.result`), also spoken
+///   for VoiceOver. No answer within `testTimeout` says so.
 @MainActor
 final class GamePushSettings: ObservableObject {
     static let shared = GamePushSettings()
@@ -65,6 +71,22 @@ final class GamePushSettings: ObservableObject {
     private(set) var lastAck: (on: Bool, refused: String?)?
     /// A token whose `on: false` is owed (persisted): sent at the next signed-in connect.
     var pendingOff: String? { defaults.string(forKey: Key.pendingOff) }
+
+    /// The server answers c2s testPush (`pushDevice.caps` has `testPush`).
+    @Published private(set) var serverCanTest = false
+    /// A test is on its way (the row shows progress).
+    @Published private(set) var testing = false
+    /// The last test's answer (the line under the row); cleared when the switch turns off.
+    @Published private(set) var testResult: GamePushTestResult?
+    /// "Send a test notification" shows: the switch on, on a server that answers it.
+    var showsTestButton: Bool { isOn && serverCanTest }
+    /// Sends testPush (`SocketService.emit`).
+    var sendTest: ([String: Any]) -> Void = { SocketService.shared.emit(SocketEvents.Client.testPush, $0) }
+    /// Says the answer to VoiceOver.
+    var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
+    /// How long a test waits for the server's answer.
+    var testTimeout: TimeInterval = 20
+    private var testSerial = 0
 
     var center: PushCenter
     /// Sends setPushDevice (`SocketService.emit`).
@@ -140,6 +162,7 @@ final class GamePushSettings: ObservableObject {
     }
 
     func turnOff() {
+        testResult = nil
         if let token { sendOff(token) }
         sentOn = nil
         denied = false
@@ -230,8 +253,45 @@ final class GamePushSettings: ObservableObject {
         let on = dict["on"] as? Bool ?? false
         let refused = dict["refused"] as? String
         lastAck = (on, refused)
+        serverCanTest = (dict["caps"] as? [String])?.contains(GamePushTestResult.serverCap) ?? false
         if !on, refused == nil, pendingOff != nil { defaults.removeObject(forKey: Key.pendingOff) }
         print("[Push] pushDevice on: \(on)\(refused.map { ", refused: \($0)" } ?? "")")
+    }
+
+    // MARK: - The test notification
+
+    /// "Send a test notification": the system's permission first, then testPush for this device's
+    /// token. The answer arrives through `testAnswered` (or `testTimeout` passes).
+    func sendTestNotification() async {
+        guard isOn, !testing else { return }
+        testing = true
+        testResult = nil
+        if await center.authorization() == .denied {
+            return finishTest(.systemOff)
+        }
+        guard sessionReady() else { return finishTest(.unavailable) }
+        guard let token else { return finishTest(.notRegistered) }
+        testSerial += 1
+        let serial = testSerial
+        print("[Push] testPush (\(Self.platform), \(Self.environment))")
+        sendTest(["token": token])
+        DispatchQueue.main.asyncAfter(deadline: .now() + testTimeout) { [weak self] in
+            guard let self, self.testing, self.testSerial == serial else { return }
+            self.finishTest(.noReply)
+        }
+    }
+
+    /// The server's `testPushResult`.
+    func testAnswered(_ dict: [String: Any]) {
+        guard testing else { return }
+        finishTest(GamePushTestResult.from(dict))
+    }
+
+    private func finishTest(_ result: GamePushTestResult) {
+        testing = false
+        testResult = result
+        print("[Push] testPushResult: \(result)")
+        announce(GamePushCopy.result(result, device: .current))
     }
 
     private func register() {
@@ -295,6 +355,14 @@ final class GamePushSettings: ObservableObject {
     }
     static var fakeTokenWait: TimeInterval = 3
 
+    /// UI fixtures (`-uiTestPush`, UIFixture+TestPush): the switch on for this launch only (never
+    /// written to UserDefaults), with `token`, on a server that answers testPush.
+    func seedForFixture(token: String) {
+        isOn = true
+        self.token = token
+        serverCanTest = true
+    }
+
     private func useFakeToken() {
         guard let fake = Self.fakeToken else { return }
         print("[Push] Using -fakePushToken")
@@ -303,12 +371,90 @@ final class GamePushSettings: ObservableObject {
     #endif
 }
 
+/// The answer to "Send a test notification" (contract s2c testPushResult; this device's own row,
+/// so `tried` has one device).
+enum GamePushTestResult: Equatable {
+    /// APNs took it.
+    case sent
+    /// No row for this device on the server (or no token here yet).
+    case notRegistered
+    /// Notifications are off for BAB Online in the system's settings (checked first).
+    case systemOff
+    /// Apple (or FCM) said no, with its reason code.
+    case refused(String)
+    /// The service gave no answer (a timeout, a connection error).
+    case serviceSilent
+    /// The server never answered (`testTimeout`).
+    case noReply
+    /// NEW_GAME_PUSH is off on the server.
+    case serverOff
+    /// The server has no credentials for this device's service.
+    case notConfigured
+    /// Over the server's limit (3 a minute).
+    case tooSoon
+    /// Not signed in or connected, or the server could not read its devices.
+    case unavailable
+
+    /// The server cap in `pushDevice.caps`.
+    static let serverCap = "testPush"
+
+    var isSent: Bool { self == .sent }
+
+    static func from(_ dict: [String: Any]) -> GamePushTestResult {
+        switch dict["result"] as? String {
+        case "tried":
+            let devices = dict["devices"] as? [[String: Any]] ?? []
+            if devices.contains(where: { $0["outcome"] as? String == "sent" }) { return .sent }
+            guard let first = devices.first else { return .notRegistered }
+            switch first["outcome"] as? String {
+            case "rejected": return .refused(first["reason"] as? String ?? "no reason given")
+            case "noSender": return .notConfigured
+            default: return .serviceSilent
+            }
+        case "noDevice": return .notRegistered
+        case "off": return .serverOff
+        case "notConfigured": return .notConfigured
+        case "refused": return dict["refused"] as? String == "Try again in a minute" ? .tooSoon : .unavailable
+        default: return .unavailable
+        }
+    }
+}
+
 /// The switch's words (the iOS Settings sheet's device group, the Mac's Settings > Notifications).
 enum GamePushCopy {
     static let toggle = "Notify me when someone starts a game"
     /// The switch's second line in the iOS sheet (its group has one footer for every row).
     static let when = "While you're not in BAB Online"
     static let footer = "Sent when another player starts a game while you're not in BAB Online."
+    /// The test button (under the switch, while it is on).
+    static let testButton = "Send a test notification"
+    static let testSending = "Sending a test notification\u{2026}"
+
+    /// Where the system's notification switch for the app lives.
+    static func systemSettings(_ device: DeviceClass) -> String {
+        switch device {
+        case .phone: return "iOS Settings"
+        case .pad: return "iPadOS Settings"
+        case .mac: return "System Settings"
+        }
+    }
+
+    /// The line under the test button.
+    static func result(_ result: GamePushTestResult, device: DeviceClass) -> String {
+        switch result {
+        case .sent: return "Sent. It should arrive in a few seconds."
+        case .notRegistered:
+            return "This \(DeviceSettingsCopy.name(device)) isn't registered for notifications yet: turn the switch off and on again."
+        case .systemOff: return "Notifications are off for BAB Online in \(systemSettings(device))."
+        case .refused(let reason): return "Apple refused it (\(reason))."
+        case .serviceSilent: return "Apple didn't answer. Try again in a moment."
+        case .noReply: return "The server didn't answer. Try again in a moment."
+        case .serverOff: return "Game notifications are off on the server."
+        case .notConfigured: return "The server can't send notifications to this \(DeviceSettingsCopy.name(device)) yet."
+        case .tooSoon: return "Wait a minute before sending another test."
+        case .unavailable: return "Couldn't send a test right now. Try again in a moment."
+        }
+    }
     #if os(iOS)
     /// The refusal's line under the iOS switch (the Mac's pane has one line for both of its
     /// notification switches, NotificationSettingsCopy.denied).

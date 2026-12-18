@@ -414,6 +414,92 @@ final class MacSettingsWindowTests: XCTestCase {
         }
     }
 
+    /// "Send Test Notification" in the New games section: a native button under the switch, only
+    /// while the switch is on on a server that answers testPush; a press sends this Mac's token and
+    /// the answer is the row's secondary text. Every state in the pane's own size (PNGs as above).
+    func testTheTestNotificationRowInTheNotificationsPane() throws {
+        let graph = AppGraph()
+        let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let suite = "MacTestPushRow-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let size = MacSettingsView.Pane.notifications.size
+        func buttons(in root: NSView) -> [NSButton] {
+            func walk(_ v: NSView) -> [NSButton] {
+                ((v as? NSButton).map { $0 is NSSwitch ? [] : [$0] } ?? []) + v.subviews.flatMap(walk)
+            }
+            return walk(root).filter { $0.title == NotificationSettingsCopy.testButton }
+        }
+        func spin(until done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(5)
+            while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+
+        for state in ["oldServer", "ready", "sent", "refused"] {
+            defaults.removePersistentDomain(forName: suite)
+            let push = GamePushSettings(defaults: defaults, center: PushCenterStub(grants: true))
+            var tests: [[String: Any]] = []
+            push.send = { _ in }
+            push.sendTest = { tests.append($0) }
+            push.announce = { _ in }
+            push.sessionReady = { true }
+            var on = false
+            Task { @MainActor in
+                await push.set(true)
+                on = true
+            }
+            spin { on }
+            push.registered(hexToken: "ab01ff")
+            push.acknowledged(state == "oldServer" ? ["on": true] : ["on": true, "caps": ["testPush"]])
+            XCTAssertEqual(push.showsTestButton, state != "oldServer", state)
+            if state == "sent" || state == "refused" {
+                var pressed = false
+                Task { @MainActor in
+                    await push.sendTestNotification()
+                    pressed = true
+                }
+                spin { pressed }
+                XCTAssertEqual(tests.count, 1, state)
+                XCTAssertEqual(tests.first?["token"] as? String, "ab01ff", state)
+                push.testAnswered(state == "sent"
+                    ? ["result": "tried", "devices": [["platform": "macos", "environment": "sandbox", "outcome": "sent"]]]
+                    : ["result": "tried", "devices": [["platform": "macos", "outcome": "rejected", "reason": "BadDeviceToken", "removed": true]]])
+                XCTAssertEqual(push.testResult, state == "sent" ? .sent : .refused("BadDeviceToken"), state)
+            }
+
+            let window = TestWindow(size: size)
+            defer { window.hide() }
+            let root = window.host(NotificationsSettingsTab(push: push).frame(width: size.width, height: size.height)
+                .inject(graph).preferredColorScheme(.dark))
+            window.show()
+            window.layout()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            window.layout()
+            let image = window.snapshot()
+            let png = try XCTUnwrap(PlatformImage(cgImage: image, scale: window.scale).pngData())
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-settings-notifications-testPush-\(state).png")
+            try png.write(to: url)
+            print("[Settings] notifications test row \(state) -> \(url.path)")
+
+            let found = buttons(in: root)
+            let toggles = switches(in: root)
+            XCTAssertEqual(toggles.count, 3, "\(state): the pane's switches")
+            if state == "oldServer" {
+                XCTAssertTrue(found.isEmpty, "an older server: no test button")
+                continue
+            }
+            let button = try XCTUnwrap(found.first, "\(state): the native button")
+            XCTAssertEqual(found.count, 1)
+            XCTAssertTrue(button.isEnabled, state)
+            let content = root.window?.contentView ?? root
+            var frame = button.convert(button.bounds, to: content)
+            if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame), "\(state): the button at \(frame) is outside the pane")
+            XCTAssertGreaterThan(frame.minY, try XCTUnwrap(toggles.last).frame.minY, "\(state): under the New games switch")
+        }
+    }
+
     // MARK: Account: leaving only through the Leave flow
 
     /// Cmd-, opens Settings on any screen: Sign Out and Delete Account work only from the main

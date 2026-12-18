@@ -5,7 +5,8 @@
  * iss = team id, kid = key id) is cached for 50 minutes (Apple refuses one
  * older than an hour and also one refreshed more than once in 20 minutes).
  *
- * send(device, {body, lobbyId, host?}) resolves (never rejects) to
+ * send(device, {body, lobbyId, host?} | {kind: 'test', title, body}) resolves
+ * (never rejects) to
  *   {ok, status, reason, remove}
  * where `remove` says the device token is dead: 410 Unregistered, or 400
  * BadDeviceToken / DeviceTokenNotForTopic (a token of another app or of the
@@ -40,14 +41,19 @@ const STALE_JWT = new Set(['ExpiredProviderToken', 'InvalidProviderToken']);
 // Apple refuses a provider token refreshed more often than this
 const MIN_REFRESH_MS = 20 * 60 * 1000;
 const MAC_DEBUG_SUFFIX = '.dev';
+// The Settings button's test notification (server/push/testPush.js)
+const TEST_KIND = 'test';
 
 /** The apns-topic for a device row (a Debug Mac build has the .dev bundle id). */
 function topicFor(topic, device) {
     return device?.platform === 'macos' && device?.environment === 'sandbox' ? `${topic}${MAC_DEBUG_SUFFIX}` : topic;
 }
 
-/** The APNs JSON body for a new-game notification. */
-function payload({ body, lobbyId, host }) {
+/** The APNs JSON body: a new-game notification, or the Settings button's test (kind 'test'). */
+function payload({ kind, title, body, lobbyId, host }) {
+    if (kind === TEST_KIND) {
+        return { aps: { alert: { title, body }, sound: 'default', 'thread-id': 'test' }, kind: TEST_KIND };
+    }
     return {
         aps: { alert: { body }, sound: 'default', 'thread-id': 'new-games' },
         kind: 'newGame',
@@ -104,7 +110,7 @@ function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_
             'apns-priority': '10',
             'apns-topic': topicFor(topic, device),
             'apns-expiration': String(Math.floor(now() / 1000) + EXPIRATION_S),
-            'apns-collapse-id': 'new-game',
+            'apns-collapse-id': notification.kind === TEST_KIND ? 'test-push' : 'new-game',
             'content-type': 'application/json'
         };
         return new Promise((resolve) => {

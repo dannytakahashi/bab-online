@@ -27,11 +27,16 @@ final class SystemPushCenter: PushCenter {
 
 /// What the app's notification delegate does with a notification (the iOS AppDelegate, the Mac's
 /// MacNotificationClicks): a newGame notification shown while the app is in front shows nothing
-/// (the main room lists the lobby); a tapped one goes to `NewGameTaps`.
+/// (the main room lists the lobby); a tapped one goes to `NewGameTaps`. The Settings button's test
+/// (kind `test`) shows as a banner while the app is in front (the player is in Settings when it
+/// arrives); a tap on it only opens the app.
 enum NewGameNotificationRouting {
-    /// `willPresent`: nothing for a newGame notification (and for the Mac's turn notifications,
-    /// which never showed while the app was in front: the delegate had no `willPresent`).
-    static func presentation(for content: UNNotificationContent) -> UNNotificationPresentationOptions { [] }
+    /// `willPresent`: a banner (with its sound, kept in Notification Center) for the test; nothing
+    /// for a newGame notification (and for the Mac's turn notifications, which never showed while
+    /// the app was in front: the delegate had no `willPresent`).
+    static func presentation(for content: UNNotificationContent) -> UNNotificationPresentationOptions {
+        content.userInfo["kind"] as? String == NewGamePush.testKind ? [.banner, .list, .sound] : []
+    }
 
     /// `didReceive`: true when it was a newGame notification (handed to `NewGameTaps`).
     @MainActor

@@ -50,7 +50,7 @@ struct MacSettingsView: View {
             case .account: return CGSize(width: 560, height: 370)
             case .table: return CGSize(width: 560, height: 180)
             case .sound: return CGSize(width: 560, height: 556)
-            case .notifications: return CGSize(width: 560, height: 380)
+            case .notifications: return CGSize(width: 560, height: 450)
             #if DEBUG
             case .advanced: return CGSize(width: 560, height: 320)
             #endif

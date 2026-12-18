@@ -1411,11 +1411,33 @@ const s2c = {
         payload: obj({
             on: bool({ description: 'whether this device is registered for this account now (false whenever refused)' }),
             refused: str({ description: 'a short reason the request was not applied: "Sign in first", "Invalid device", "Try again later"; clients need not show it' }),
-        }, { optional: ['refused'] }),
+            caps: arr(enm('testPush'), { maxItems: 16, description: 'the server\'s game-notification features (additive 2026-12-18): testPush = it answers c2s testPush' }),
+        }, { optional: ['refused', 'caps'] }),
         status: 'active', to: 'self',
         clientReads: reads([], []),
         emittedFrom: ['server/socket/pushHandlers.js:setPushDevice'],
-        notes: 'New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account\'s); {on: false, refused}: nothing was changed (not signed in, an invalid payload, the database unavailable). The notification itself goes through APNs / FCM, never the socket: "<host> is starting a game!" with kind "newGame" and lobbyId (both payloads: contract/README.md "Game notifications"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now).',
+        notes: 'New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account\'s); {on: false, refused}: nothing was changed (not signed in, an invalid payload, the database unavailable). The notification itself goes through APNs / FCM, never the socket: "<host> is starting a game!" with kind "newGame" and lobbyId (both payloads: contract/README.md "Game notifications"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now). caps (additive 2026-12-18, on every answer): the server\'s game-notification features; testPush says the server answers c2s testPush, so the apps show "Send a test notification" only then (builds before it ignore the key).',
+    },
+    testPushResult: {
+        payload: obj({
+            // tried: devices says what each service answered; noDevice: no
+            // device of this account (or none with that token); off:
+            // NEW_GAME_PUSH is false; notConfigured: no APNs and no FCM
+            // credentials; refused: see refused
+            result: enm('tried', 'noDevice', 'off', 'notConfigured', 'refused'),
+            devices: arr(obj({
+                platform: enm('ios', 'macos', 'android'),
+                environment: enm('sandbox', 'production'),
+                outcome: enm('sent', 'rejected', 'failed', 'noSender'),
+                reason: str({ maxLength: 64, pattern: '^[A-Za-z0-9 _.:-]*$' }),
+                removed: konst(true),
+            }, { optional: ['environment', 'reason', 'removed'] }), { minItems: 1, maxItems: 10 }),
+            refused: str({ description: '"Sign in first", "Invalid device", "Try again in a minute", "Try again later"' }),
+        }, { optional: ['devices', 'refused'] }),
+        status: 'active', to: 'self',
+        clientReads: reads([], []),
+        emittedFrom: ['server/socket/pushHandlers.js:testPush'],
+        notes: 'New (2026-12-18, the Settings button "Send a test notification"; private, unsequenced): the answer to every testPush, to the sending socket only (server/push/testPush.js). result tried carries devices, one entry per device tried (never a token): outcome sent (APNs / FCM took it), rejected (the service said no; reason is its code: BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED, or HTTP <status>; removed: true when that token was dead and its row deleted, as for a new-game notification), failed (no answer: reason timeout or a connection error) or noSender (no credentials for that platform). environment: the Apple row\'s APNs environment. Nothing secret is ever in it. Read by the iOS / iPadOS and Mac apps (GamePushSettings.testAnswered); not the web.',
     },
 
     // ==================== Connection ====================

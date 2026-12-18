@@ -109,6 +109,7 @@ enum SocketEvents {
 
         // Game notifications
         static let setPushDevice = "setPushDevice"
+        static let testPush = "testPush"
     }
 
     // MARK: - Server → Client
@@ -261,5 +262,6 @@ enum SocketEvents {
 
         // Game notifications
         static let pushDevice = "pushDevice"
+        static let testPushResult = "testPushResult"
     }
 }
