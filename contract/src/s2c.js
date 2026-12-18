@@ -1405,6 +1405,19 @@ const s2c = {
         notes: 'New (2026-11-26; private, unsequenced): one member\'s new record to every other admitted member of the SFU room (a blocked pair never hears of each other; a block mid-call sends each a left for the other and the server force-closes any pull still open between them 5 s later). member is the whole record, so applying it is an upsert (left: remove), and a record for a member I do not know is a join. What to do: a new (sessionId, trackName) pair: pull it (after closing a pull of the same member\'s older track); trackName null or a new sessionId: close my pull of the old one; reconnecting: keep its pull (it may come back on the same session within graceMs); left: close its pull. rev grows per room; within one socket the events arrive in order after its sfuRoster.',
     },
 
+    // ==================== Game notifications (2026-12-17) ====================
+    // server/socket/pushHandlers.js: the answer to setPushDevice
+    pushDevice: {
+        payload: obj({
+            on: bool({ description: 'whether this device is registered for this account now (false whenever refused)' }),
+            refused: str({ description: 'a short reason the request was not applied: "Sign in first", "Invalid device"; clients need not show it' }),
+        }, { optional: ['refused'] }),
+        status: 'active', to: 'self',
+        clientReads: reads([], []),
+        emittedFrom: ['server/socket/pushHandlers.js:setPushDevice'],
+        notes: 'New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account\'s); {on: false, refused}: nothing was changed (not signed in, an invalid payload). The notification itself goes through APNs / FCM, never the socket: "<host> is starting a game!" with kind "newGame" and lobbyId (both payloads: contract/README.md "Game notifications"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now).',
+    },
+
     // ==================== Connection ====================
     serverShutdown: {
         payload: obj({ message: str() }),

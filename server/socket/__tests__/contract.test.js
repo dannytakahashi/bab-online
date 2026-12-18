@@ -194,15 +194,22 @@ describe('(a) client -> server events', () => {
             contract.schema.c2s[n].payload && Object.keys(contract.schema.c2s[n].payload.properties || {}).length > 0);
         expect(noJoi).toEqual([]);
         // joiInHandler only where the handler drops a bad payload silently (voice, client error
-        // reports), and only with no wrapper schema
+        // reports) or answers it with its own reply (SFU: sfuReply; setPushDevice: pushDevice),
+        // and only with no wrapper schema
         const inHandler = contract.c2sNames().filter((n) => contract.schema.c2s[n].joiInHandler);
         const SFU = ['sfuClose', 'sfuIceRestart', 'sfuLeave', 'sfuPull', 'sfuPush', 'sfuRenegotiate', 'sfuResume', 'sfuSession'];
-        expect(inHandler.sort()).toEqual(['clientError', ...SFU, 'getVoiceSameRoom', 'setVoiceSameRoom', 'voiceAnswer', 'voiceIceCandidate', 'voiceOffer'].sort());
+        expect(inHandler.sort()).toEqual(['clientError', ...SFU, 'getVoiceSameRoom', 'setPushDevice', 'setVoiceSameRoom', 'voiceAnswer', 'voiceIceCandidate', 'voiceOffer'].sort());
         const sfuHandlers = require('../sfuHandlers');
         for (const n of inHandler) {
             expect({ n, joi: contract.schema.c2s[n].joi }).toEqual({ n, joi: null });
             if (n === 'clientError') {
                 expect({ n, src: /validate\('clientError', data\)/.test(clientErrorSrc) }).toEqual({ n, src: true });
+                continue;
+            }
+            // Game notifications: a bad payload is answered pushDevice {on: false, refused}
+            if (n === 'setPushDevice') {
+                const pushSrc = fs.readFileSync(path.join(__dirname, '..', 'pushHandlers.js'), 'utf8');
+                expect({ n, src: /validate\('setPushDevice', data\)/.test(pushSrc) }).toEqual({ n, src: true });
                 continue;
             }
             // The SFU requests: one table of ops, each validated by its own event's schema
@@ -1134,6 +1141,14 @@ describe('(e) non-game handlers', () => {
         expect(events(w.log, 'voiceSameRoomHint').map((l) => l.data)).toEqual([{ username: 'e_eve' }, { username: 'e_dora' }]);
         expect(events(w.log, 'voiceSameRoom').some((l) => l.data.change?.by === 'e_dora')).toBe(true);
         require('../../voice/sameRoom')._resetForTests();
+        // Game notifications: pushDevice answers a signed-in device, an
+        // invalid payload and an unsigned socket
+        const pushHandlers = require('../pushHandlers');
+        const pushFrom = w.log.length;
+        pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), environment: 'sandbox', on: true });
+        pushHandlers.setPushDevice(d, w.io, { platform: 'macos', token: 'not-hex', on: true });
+        pushHandlers.setPushDevice(w.socket('e-push'), w.io, { platform: 'android', token: 'fcm-device-token-example', on: true });
+        expect(events(w.log.slice(pushFrom), 'pushDevice').map((l) => l.data.refused)).toEqual(['Not available yet', 'Invalid device', 'Sign in first']);
         lobbyHandlers.leaveLobby(e, w.io);
         lobbyHandlers.leaveLobby(d, w.io);
         lobbyHandlers.leaveLobby(d, w.io); // not in a lobby: error

@@ -106,6 +106,9 @@ enum SocketEvents {
 
         // Admin panel
         static let adminRequest = "adminRequest"
+
+        // Game notifications
+        static let setPushDevice = "setPushDevice"
     }
 
     // MARK: - Server → Client
@@ -255,5 +258,8 @@ enum SocketEvents {
 
         // Admin panel
         static let adminResponse = "adminResponse"
+
+        // Game notifications
+        static let pushDevice = "pushDevice"
     }
 }

@@ -66,6 +66,9 @@ class RateLimiter {
             getGameHistory: { max: 20, windowMs: 10000 },
             getGameDetail: { max: 20, windowMs: 10000 },
             addGameNote: { max: 10, windowMs: 30000 },
+            // Game notifications: one setPushDevice per connect while the
+            // switch is on, plus a tap on the switch
+            setPushDevice: { max: 10, windowMs: 60000 },
             // Custom picture uploads (each one is decoded + re-encoded)
             uploadProfilePic: { max: 5, windowMs: 60000 },
 

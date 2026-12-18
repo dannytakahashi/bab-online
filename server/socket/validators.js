@@ -256,6 +256,15 @@ const schemas = {
         restore: Joi.boolean().strict().optional(),
         link: Joi.boolean().strict().optional()
     }).required(),
+    // Game notifications (pushHandlers.setPushDevice, checked in the handler:
+    // a bad one is answered pushDevice {on: false, refused}); mirrors
+    // contract c2s.setPushDevice. An Apple token must also be hex (the handler)
+    setPushDevice: Joi.object({
+        platform: Joi.string().valid('ios', 'macos', 'android').required(),
+        token: Joi.string().min(1).max(512).required(),
+        environment: Joi.string().valid('sandbox', 'production').optional(),
+        on: Joi.boolean().strict().required()
+    }).required(),
     // "Spectators can talk" (voiceHandlers.setSpectatorsCanTalk); mirrors
     // contract c2s.setSpectatorsCanTalk
     setSpectatorsCanTalk: Joi.object({

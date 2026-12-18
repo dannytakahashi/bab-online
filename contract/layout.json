@@ -506,6 +506,12 @@
         "events": [
           "adminRequest"
         ]
+      },
+      {
+        "section": "Game notifications",
+        "events": [
+          "setPushDevice"
+        ]
       }
     ],
     "Server": [
@@ -704,11 +710,20 @@
         "events": [
           "adminResponse"
         ]
+      },
+      {
+        "section": "Game notifications",
+        "events": [
+          "pushDevice"
+        ]
       }
     ]
   },
   "exclude": {
-    "web": {},
+    "web": {
+      "setPushDevice": "native apps only (owner 2026-12-17, game notifications): the web has no push notifications",
+      "pushDevice": "native apps only (owner 2026-12-17, game notifications): the web has no push notifications"
+    },
     "swift": {
       "sessionSuperseded": "web only: iOS 1.1.0 never shares a saved session between live sockets (a different session gets forceLogout); the server never needs it to read this",
       "addGameNote": "web only for now (owner 2026-12-06, game notes): no iOS build writes or shows notes",
