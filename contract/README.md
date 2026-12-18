@@ -729,7 +729,7 @@ come; nothing on the web.
 - s2c `pushDevice {on, refused?}`: the answer to every `setPushDevice`, to
   the sender only. `on` = whether this device is now registered for this
   account (false whenever refused); `refused` = a short reason ("Sign in
-  first", "Invalid device") that clients need not show.
+  first", "Invalid device", "Try again later") that clients need not show.
 
 **Off the socket.** When a signed-in player creates a lobby, about 5 s
 later the server sends "<host> is starting a game!" to the opted-in

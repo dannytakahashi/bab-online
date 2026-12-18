@@ -125,7 +125,8 @@ function adminDb() {
         reports: database.getReportsCollection(),
         passwordResets: database.getPasswordResetsCollection?.(),
         adminAudit: database.getAdminAuditCollection?.(),
-        tournamentRecords: database.getTournamentRecordsCollection?.()
+        tournamentRecords: database.getTournamentRecordsCollection?.(),
+        pushDevices: database.getPushDevicesCollection?.()
     };
 }
 

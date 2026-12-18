@@ -1410,12 +1410,12 @@ const s2c = {
     pushDevice: {
         payload: obj({
             on: bool({ description: 'whether this device is registered for this account now (false whenever refused)' }),
-            refused: str({ description: 'a short reason the request was not applied: "Sign in first", "Invalid device"; clients need not show it' }),
+            refused: str({ description: 'a short reason the request was not applied: "Sign in first", "Invalid device", "Try again later"; clients need not show it' }),
         }, { optional: ['refused'] }),
         status: 'active', to: 'self',
         clientReads: reads([], []),
         emittedFrom: ['server/socket/pushHandlers.js:setPushDevice'],
-        notes: 'New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account\'s); {on: false, refused}: nothing was changed (not signed in, an invalid payload). The notification itself goes through APNs / FCM, never the socket: "<host> is starting a game!" with kind "newGame" and lobbyId (both payloads: contract/README.md "Game notifications"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now).',
+        notes: 'New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account\'s); {on: false, refused}: nothing was changed (not signed in, an invalid payload, the database unavailable). The notification itself goes through APNs / FCM, never the socket: "<host> is starting a game!" with kind "newGame" and lobbyId (both payloads: contract/README.md "Game notifications"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now).',
     },
 
     // ==================== Connection ====================

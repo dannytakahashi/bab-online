@@ -116,6 +116,9 @@ function start() {
             const sfu = require('./voice/sfu/config');
             logger.info('Voice SFU', { flag: sfu.mode(), appConfigured: !!sfu.appConfig(), roomMax: sfu.roomMax(), graceMs: sfu.graceMs() });
         }
+        // Game notifications (server/push/): one line saying whether APNs
+        // and FCM are configured and NEW_GAME_PUSH, never a key or token
+        require('./push/newGamePush').logStatus();
         console.log('Server started successfully on port 3000');
         // The deploy healthcheck probes PORT (the service sets PORT=3000,
         // .railway/railway.ts); if they ever differ, every deploy fails it

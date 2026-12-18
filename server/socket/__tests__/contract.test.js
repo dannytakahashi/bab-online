@@ -31,6 +31,7 @@ jest.mock('../../database', () => ({
     getReportsCollection: () => mockDb.current.reports,
     getPasswordResetsCollection: () => mockDb.current.passwordResets,
     getAdminAuditCollection: () => mockDb.current.adminAudit,
+    getPushDevicesCollection: () => mockDb.current.pushDevices,
 }));
 
 const contract = require('../../../contract');
@@ -1141,14 +1142,15 @@ describe('(e) non-game handlers', () => {
         expect(events(w.log, 'voiceSameRoomHint').map((l) => l.data)).toEqual([{ username: 'e_eve' }, { username: 'e_dora' }]);
         expect(events(w.log, 'voiceSameRoom').some((l) => l.data.change?.by === 'e_dora')).toBe(true);
         require('../../voice/sameRoom')._resetForTests();
-        // Game notifications: pushDevice answers a signed-in device, an
-        // invalid payload and an unsigned socket
+        // Game notifications: pushDevice answers a stored device, a removed
+        // one, an invalid payload and an unsigned socket
         const pushHandlers = require('../pushHandlers');
         const pushFrom = w.log.length;
-        pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), environment: 'sandbox', on: true });
-        pushHandlers.setPushDevice(d, w.io, { platform: 'macos', token: 'not-hex', on: true });
-        pushHandlers.setPushDevice(w.socket('e-push'), w.io, { platform: 'android', token: 'fcm-device-token-example', on: true });
-        expect(events(w.log.slice(pushFrom), 'pushDevice').map((l) => l.data.refused)).toEqual(['Not available yet', 'Invalid device', 'Sign in first']);
+        await pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), environment: 'sandbox', on: true });
+        await pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), on: false });
+        await pushHandlers.setPushDevice(d, w.io, { platform: 'macos', token: 'not-hex', on: true });
+        await pushHandlers.setPushDevice(w.socket('e-push'), w.io, { platform: 'android', token: 'fcm-device-token-example', on: true });
+        expect(events(w.log.slice(pushFrom), 'pushDevice').map((l) => l.data)).toEqual([{ on: true }, { on: false }, { on: false, refused: 'Invalid device' }, { on: false, refused: 'Sign in first' }]);
         lobbyHandlers.leaveLobby(e, w.io);
         lobbyHandlers.leaveLobby(d, w.io);
         lobbyHandlers.leaveLobby(d, w.io); // not in a lobby: error
