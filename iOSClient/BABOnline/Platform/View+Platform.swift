@@ -10,7 +10,8 @@ extension ToolbarItemPlacement {
     static var barLeading: ToolbarItemPlacement { .topBarLeading }
     /// The bar's trailing edge (iOS: `.topBarTrailing`).
     static var barTrailing: ToolbarItemPlacement { .topBarTrailing }
-    /// A sheet's Done (iOS: the bar's trailing edge, `.topBarTrailing`, as `barTrailing`).
+    /// The Mac's sheet Done (`.confirmationAction` there). iOS sheets close by `SheetCloseButton`
+    /// (an icon) in `.cancellationAction` instead; here the bar's trailing edge, as `barTrailing`.
     static var sheetDone: ToolbarItemPlacement { .topBarTrailing }
 }
 

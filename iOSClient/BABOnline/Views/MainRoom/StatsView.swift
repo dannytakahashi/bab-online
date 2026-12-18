@@ -61,7 +61,7 @@ struct StatsView: View {
             .navigationTitle(leaderboardState.tab.title)
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "stats.close") { dismiss() } }
             }
         }
         .sensoryFeedback(.selection, trigger: leaderboardState.tab)
@@ -74,21 +74,6 @@ struct StatsView: View {
 extension StatsScope {
     /// Under an empty Bots or All page: the server counts games with bots from its update on.
     static let botsFromNowNote = "Games with bots count from this update on."
-}
-
-/// The system close button (an xmark) where the SDK has it, else "Done".
-private struct CloseButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            Button(role: .close, action: action)
-                .accessibilityIdentifier("stats.close")
-        } else {
-            Button("Done", action: action)
-                .accessibilityIdentifier("stats.close")
-        }
-    }
 }
 
 // MARK: - Shared states

@@ -65,7 +65,7 @@ struct AdminTypedConfirmSheet: View {
                     }
                     .disabled(!spec.isReady(typed) || busy)
                     .accessibilityIdentifier("admin.confirm.submit")
-                    // also here: with the keyboard up a short window (the closed Duo) hides the bar's Cancel
+                    // also here, in words beside the action (the toolbar's is the xmark)
                     Button("Cancel") { dismiss() }
                         .frame(maxWidth: .infinity)
                         .foregroundStyle(Theme.textSecondary)
@@ -79,9 +79,11 @@ struct AdminTypedConfirmSheet: View {
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    // an icon, so the closed Duo's vertical bar holds it (AdminPanelView's Close)
+                    SheetCloseButton(identifier: "admin.confirm.close", fallbackTitle: "Cancel") { dismiss() }
                         .disabled(busy)
-                        .accessibilityIdentifier("admin.confirm.close")
+                        // VoiceOver says what it does here (the xmark alone reads "Close")
+                        .accessibilityLabel("Cancel")
                 }
             }
         }
@@ -187,9 +189,11 @@ struct AdminRenameSheet: View {
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    // an icon, so the closed Duo's vertical bar holds it (AdminPanelView's Close)
+                    SheetCloseButton(identifier: "admin.rename.close", fallbackTitle: "Cancel") { dismiss() }
                         .disabled(busy)
-                        .accessibilityIdentifier("admin.rename.close")
+                        // VoiceOver says what it does here (the xmark alone reads "Close")
+                        .accessibilityLabel("Cancel")
                 }
             }
         }
@@ -214,7 +218,7 @@ struct AdminRenameSheet: View {
     }
 }
 
-/// A one-time reset link, shown once and closed only by Done: Copy (this device only, gone from the clipboard when
+/// A one-time reset link, shown once and closed only by its close button (the xmark; Done on the Mac): Copy (this device only, gone from the clipboard when
 /// the link expires) or the system share sheet (Messages). The link is a bearer secret: it
 /// lives only in `AdminState.resetLink` while this sheet is up, is never logged or spoken
 /// (VoiceOver names the row, not the link), and is covered while the app is not in front
@@ -286,9 +290,11 @@ struct AdminResetLinkSheet: View {
             .navigationTitle("Reset link")
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("admin.resetLink.done")
+                ToolbarItem(placement: .cancellationAction) {
+                    // the sheet's only way out: an icon, so the closed Duo's vertical bar holds it
+                    // (a text Done stayed in the sheet's own navigation bar); the cancellation
+                    // slot, as every sheet's close: a confirmation slot fills the xmark blue
+                    SheetCloseButton(identifier: "admin.resetLink.done") { dismiss() }
                 }
             }
         }

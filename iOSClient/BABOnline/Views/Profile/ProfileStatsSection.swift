@@ -148,10 +148,16 @@ struct ProfileAvatarView: View {
     }
 }
 
-/// The sheet's close button: the system's (an xmark, which also sits in the Duo's vertical
-/// bar) where the SDK has it, else "Done".
+/// A sheet's close button: the system's (an xmark) where the SDK has it (iOS 26+), else the
+/// words `fallbackTitle`, the ones the sheet had before (iOS 17-25 has no vertical bar): "Done",
+/// "Close", or "Cancel" where it backs out of a change. Every iOS sheet closes or cancels by
+/// this one, in `.cancellationAction`: the closed Duo's vertical bar takes only icon items, so a
+/// text Close / Cancel / Done stays in the sheet's own navigation bar, the top left or right
+/// (owner 2026-12-18; check-apple-rules `sheet-close-in-the-bar`). Not for an action that
+/// commits (save, apply): that is `Button(role: .confirm)`, the system's checkmark.
 struct SheetCloseButton: View {
     let identifier: String
+    var fallbackTitle: LocalizedStringKey = "Done"
     let action: () -> Void
 
     var body: some View {
@@ -159,7 +165,7 @@ struct SheetCloseButton: View {
             Button(role: .close, action: action)
                 .accessibilityIdentifier(identifier)
         } else {
-            Button("Done", action: action)
+            Button(fallbackTitle, action: action)
                 .accessibilityIdentifier(identifier)
         }
     }

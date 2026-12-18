@@ -199,9 +199,15 @@ final class LiveSameRoomTests: XCTestCase {
     }
 
     private func closePanel() {
-        let done = app.buttons["Done"]
+        let done = app.buttons["voice.panel.close"]
         #if os(iOS)
-        if done.exists { done.tap() } else { app.swipeDown() }
+        // the panel's icon; a panel up without it fails (a panel that never opened has none)
+        if done.waitForExistence(timeout: 3) {
+            done.tap()
+        } else {
+            XCTAssertFalse(Fixture.voicePanel(app).exists, "the voice panel is up without its close icon")
+            app.swipeDown()
+        }
         #else
         app.typeKey(.escape, modifierFlags: [])
         #endif

@@ -89,8 +89,7 @@ final class LiveMutedVoiceTests: XCTestCase {
         XCTAssertFalse(micAlert.exists, "a call that plays out asked for the microphone")
         XCTAssertFalse(app.alerts.firstMatch.exists)
         shot("2-panel-call-muted")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.closeVoicePanel(app))
 
         // the first unmute asks; allowed, the mic is live
         app.buttons["Unmute microphone"].tap()

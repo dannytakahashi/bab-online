@@ -139,6 +139,126 @@ function swiftMatches(tree, { prefixes, re, view = 'code', allow, macOSOnly = fa
     });
 }
 
+// ---------------------------------------------------------------- Swift toolbars
+
+/** The index of the bracket that closes the one at `open` in `code` (strings and comments blanked), or -1. */
+function closingBracket(code, open) {
+    const pair = { '(': ')', '{': '}', '[': ']' }[code[open]];
+    let depth = 0;
+    for (let i = open; i < code.length; i += 1) {
+        if (code[i] === code[open]) depth += 1;
+        else if (code[i] === pair && (depth -= 1) === 0) return i;
+    }
+    return -1;
+}
+
+/** The first non-space index at or after `i`. */
+const skipSpace = (text, i) => { while (i < text.length && /\s/.test(text[i])) i += 1; return i; };
+
+/** Toolbar placements whose items are a sheet's bar buttons (the keyboard's, the bottom bar's and the title's are not). */
+const BAR_PLACEMENTS = new Set(['cancellationAction', 'confirmationAction', 'destructiveAction', 'sheetDone', 'topBarLeading', 'topBarTrailing',
+    'barLeading', 'barTrailing', 'navigationBarLeading', 'navigationBarTrailing', 'primaryAction', 'navigation', 'automatic']);
+/** A dismiss or finish word as a toolbar button's title. */
+const CLOSE_WORD = /"(Close|Cancel|Done|Back|Dismiss|OK)"/;
+
+/**
+ * The toolbar Buttons titled by a word (CLOSE_WORD) in one Swift file's views: [{ line, word,
+ * placement }]. Reads every `.toolbar { … }` body: the items placed in it directly
+ * (`automatic`) and each `ToolbarItem(…)` / `ToolbarItemGroup(…)` body with its placement (any
+ * argument order). In a body, every Button: its title argument (`Button("Done")`,
+ * `Button(String(localized: "Done"))`) or its label closure (`label: { Text("Close") }`,
+ * `Button(action: x) { Text("Done") }`). A label with an image (`systemImage:`, `Image(`,
+ * `Label(`) is an icon. Buttons in a Menu, or in an alert / dialog / sheet / popover a toolbar
+ * item presents, are not bar items.
+ */
+function toolbarTextButtons(v) {
+    const { code, kept } = v;
+    const hits = [];
+    const seen = new Set();
+    // where Buttons are not bar items: a Menu's content and label, a presented surface's closures
+    const nested = [];
+    const nestedRe = /\bMenu\b|\.(?:alert|confirmationDialog|sheet|popover|fullScreenCover)\b/g;
+    let n;
+    while ((n = nestedRe.exec(code))) {
+        let i = skipSpace(code, n.index + n[0].length);
+        if (code[i] === '(') i = skipSpace(code, closingBracket(code, i) + 1);
+        // the trailing closures: `{ … }`, then any `name: { … }`
+        while (i > 0 && i < code.length) {
+            const label = /^\w+\s*:\s*\{/.exec(code.slice(i, i + 40));
+            if (label) i += label[0].length - 1;
+            if (code[i] !== '{') break;
+            const end = closingBracket(code, i);
+            if (end < 0) break;
+            nested.push([i, end]);
+            i = skipSpace(code, end + 1);
+        }
+    }
+    const inNested = (at) => nested.some(([a, b]) => at > a && at < b);
+
+    /** The Buttons in code[from, to) outside `skip` ranges. */
+    const buttons = (from, to, placement, skip) => {
+        const re = /\bButton\b/g;
+        re.lastIndex = from;
+        let m;
+        while ((m = re.exec(code)) && m.index < to) {
+            if (seen.has(m.index) || inNested(m.index) || skip.some(([a, b]) => m.index > a && m.index < b)) continue;
+            let i = skipSpace(code, m.index + m[0].length);
+            let args = '';
+            let hasAction = false;
+            if (code[i] === '(') {
+                const end = closingBracket(code, i);
+                if (end < 0) continue;
+                args = kept.slice(i + 1, end);
+                hasAction = /\baction\s*:/.test(code.slice(i + 1, end));
+                i = skipSpace(code, end + 1);
+            } else if (code[i] !== '{') continue;
+            const closures = [];
+            while (i < code.length) {
+                const name = /^(\w+)\s*:\s*\{/.exec(code.slice(i, i + 40));
+                if (name) i += name[0].length - 1;
+                if (code[i] !== '{') break;
+                const end = closingBracket(code, i);
+                if (end < 0) break;
+                closures.push({ name: name ? name[1] : null, text: kept.slice(i + 1, end) });
+                i = skipSpace(code, end + 1);
+                if (!name && hasAction) break;
+            }
+            const labelClosure = closures.find((c) => c.name === 'label') || (hasAction ? closures[0] : null);
+            const label = `${args} ${labelClosure ? labelClosure.text : ''}`;
+            if (/systemImage\s*:|\bImage\s*\(|\bLabel\s*\(|\bimage\s*:/.test(label)) continue;
+            // the title argument's own literal, or a Text in the label
+            const titled = CLOSE_WORD.exec(args.split(/\b(?:role|action)\s*:/)[0])
+                || (labelClosure && new RegExp(`\\bText\\s*\\(\\s*(?:verbatim\\s*:\\s*)?${CLOSE_WORD.source}`).exec(labelClosure.text));
+            if (!titled) continue;
+            seen.add(m.index);
+            hits.push({ line: lineAt(code, m.index), word: titled[1], placement });
+        }
+    };
+
+    const items = [];
+    const itemRe = /\bToolbarItem(?:Group)?\s*\(/g;
+    let m;
+    while ((m = itemRe.exec(code))) {
+        const open = m.index + m[0].length - 1;
+        const close = closingBracket(code, open);
+        if (close < 0) continue;
+        const placement = (/\bplacement\s*:\s*\.(\w+)/.exec(code.slice(open, close)) || [null, 'automatic'])[1];
+        const body = skipSpace(code, close + 1);
+        if (code[body] !== '{') continue;
+        const end = closingBracket(code, body);
+        if (end < 0) continue;
+        items.push([body, end]);
+        if (BAR_PLACEMENTS.has(placement)) buttons(body, end, placement, []);
+    }
+    const barRe = /\.toolbar\s*(?:\(\s*content\s*:\s*)?\{/g;
+    while ((m = barRe.exec(code))) {
+        const open = m.index + m[0].length - 1;
+        const end = closingBracket(code, open);
+        if (end >= 0) buttons(open, end, 'automatic', items);
+    }
+    return hits;
+}
+
 /** A file a rule names that is gone: the rule must be updated with it. */
 const missing = (file) => [{ file, line: 1, found: 'file not found (moved or renamed? update scripts/check-apple-rules.js)' }];
 
@@ -270,6 +390,22 @@ const RULES = [
         doc: `${IOS}, "iOS lobbies and main room"`,
         check: (tree) => swiftMatches(tree, { prefixes: [APP], re: /\bconfirmationDialog\b/g })
             .map((h) => ({ ...h, found: h.text })),
+    },
+    {
+        id: 'sheet-close-in-the-bar',
+        rule: 'An iOS sheet\'s close or cancel is SheetCloseButton (the system xmark) in .cancellationAction, and a committing action (save, apply) is Button(role: .confirm) (the system checkmark) or an icon Button with a title; never a text Close / Cancel / Done / Back / OK in the toolbar: the closed Duo\'s vertical bar takes only icons, so a text item stays at the sheet\'s top left or right.',
+        doc: `${IOS}, "iOS project"`,
+        check: (tree) => swiftUnder(tree, [APP]).flatMap((file) => {
+            const v = views(tree, file);
+            if (!v.iosExcluded) v.iosExcluded = excludedLines(v.code, 'iOS');
+            return toolbarTextButtons(v).filter((h) => !v.iosExcluded[h.line - 1]).map((h) => ({
+                file,
+                line: h.line,
+                found: `a text "${h.word}" in a .${h.placement} toolbar item (${h.placement === 'confirmationAction'
+                    ? 'if it commits, Button(role: .confirm); if it only closes, SheetCloseButton in .cancellationAction'
+                    : 'SheetCloseButton'})`,
+            }));
+        }),
     },
     {
         id: 'navigation-stack-on-mac',

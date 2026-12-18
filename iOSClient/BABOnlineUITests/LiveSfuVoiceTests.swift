@@ -283,7 +283,7 @@ final class LiveSfuVoiceTests: XCTestCase {
             until("unmuted row", timeout: 5) { $0.pulls[self.pages[0]]?.on == "on" }
         }
         let volumeProbe = probe().raw
-        app.buttons["Done"].tap()
+        XCTAssertTrue(Fixture.closeVoicePanel(app), "the panel closes by its icon")
         save("4-volume", ["probe": volumeProbe])
 
         // a page leaves the room and comes back (a new session there)

@@ -157,6 +157,25 @@ final class PlayersSearchUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The sheet closes by the system's icon (`players.done`, `SheetCloseButton`), which the
+    /// closed Duo's vertical bar holds; a text Done stayed in the sheet's own navigation bar
+    /// (owner 2026-12-18). iOS only: the Mac's Players window has its close button.
+    func testTheSheetClosesByTheIcon() throws {
+        try MacUIGuard.skipOnMac(.device)
+        // the pose before the sheet covers the probe (TEST_RUNNER_BAB_POSE, as GameHistoryUITests)
+        if let expected = ProcessInfo.processInfo.environment["BAB_POSE"] {
+            let probe = Fixture.launch("main-room")
+            XCTAssertTrue(Fixture.readyElement(probe, "main-room").waitForExistence(timeout: 20))
+            XCTAssertEqual(Fixture.poseName(Fixture.probe(probe, "ui.pose")), expected, "the simulator is not in the expected pose")
+            probe.terminate()
+        }
+        let app = openPlayers()
+        shot("players-close")
+        Fixture.assertSheetCloseIsTheIcon(app, "players.done").tap()
+        XCTAssertTrue(app.navigationBars["Players"].waitForNonExistence(timeout: 5), "the icon closes the sheet")
+        app.terminate()
+    }
+
     // MARK: - The online list's pictures (playerCards, 2026-11-27)
 
     private func probe(_ app: XCUIApplication, _ id: String) -> String {
