@@ -89,6 +89,10 @@ Loads automatically when Claude reads a file under `server/`; the root `CLAUDE.m
 - Rotate partners never rigs the draw's cards (owner): it plans the teams and the draw only picks the dealer. It runs only when every human at the table has the cap `tournamentPairings`; a host whose live socket lacks `rotatePartners` turns it off (`lobbyRotation.settleHost`).
 - Private lobbies (web only): the password is never logged; passwords are unique among live private lobbies and the games they started (owner). A private lobby / its game is in no list and is 'Lobby not found' / 'Game not found' by id unless `lobbyPrivacy.mayWatch` or a re-entry path.
 
+## Game notifications
+
+- Game notifications (`server/push/`, `socket/pushHandlers.js`; detail `docs/claude/server-push.md`): `createLobby` arms one decision 5 s later (`pacing().NEW_GAME_PUSH_DELAY_MS`); it never changes createLobby's emits. Never a token or key in a log. The per-player gap (5 min) is in memory and resets on a deploy.
+
 ## Get Your Bid
 
 - Get Your Bid (`server/game/gameMode.js`; rules `docs/RULES.md` "Get Your Bid"; details `docs/claude/server-gyb.md`): a lobby-only second mode (the web; iOS from 1.2.7 (41)), never a tournament table. One engine, one flag: `lobby.mode` 'gyb' becomes `game.mode`, fixed for the game's life. Code that counts seats uses `game.seatCount` (3 | 4), never a literal 4; seat 4 never exists there (`seats[4]` null). The team fields keep their classic shape and carry no meaning; per-seat state is `game.gyb` and `game.handTricks`.
@@ -172,6 +176,7 @@ The `docs/claude/server-*.md` files below never load on their own: open the one 
 | Tournament liveness | `docs/claude/server-tournaments.md`, Tournament liveness |
 | Tournament server notices | `docs/claude/server-tournaments.md`, Tournament server notices |
 | Tournament voice, deploy survival | `docs/claude/server-tournaments.md`, Voice and deploy survival (pointers) |
+| Game notifications (push) | `docs/claude/server-push.md` |
 | Get Your Bid: the mode and its rules (three seats, exact-bid scoring, the Forbidden Bid, all zeros played) | `docs/claude/server-gyb.md`, The mode and its rules |
 | Get Your Bid: one engine, one flag | `docs/claude/server-gyb.md`, One engine, one flag |
 | Get Your Bid: rules functions and state | `docs/claude/server-gyb.md`, Rules functions and state |
