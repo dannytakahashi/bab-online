@@ -7,6 +7,7 @@
 	<key>com.apple.security.network.server</key><true/>
 	<key>com.apple.security.device.audio-input</key><true/>
 	<key>com.apple.security.files.user-selected.read-only</key><true/>
+	<key>com.apple.developer.aps-environment</key><string>production</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array><string>webcredentials:babonline.io</string></array>
 </dict>
