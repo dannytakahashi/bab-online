@@ -91,7 +91,7 @@ Newest first. "Still 1.2.x" means the version did not change. The current train 
 
 ### 1.2.15
 
-- **1.2.15 (85)**: archived from release/1.2.15-b85 (the version and build commit, main f140a304), for the iOS and Mac 1.2.15 reviews. Since 84: game notifications on iOS and the Mac (#633, the server in #632): an opt-in, per-device "Notify me when someone starts a game" switch (Account sheet > Notifications; the Mac's Settings > Table > New games), the permission prompt only when it is turned on, APNs registration over setPushDevice, and a tap on "<player> is starting a game!" opens that lobby (toasts for a closed or started game, with Watch); push entitlements (iOS aps-environment, the Mac's own BABOnline-macOS.entitlements, production in mac-appstore.entitlements); wire: additive (cap newGamePush; c2s setPushDevice; s2c pushDevice)
+- **1.2.15 (85)**: archived from release/1.2.15-b85 (8ab5a047, main f140a304), for the iOS and Mac 1.2.15 reviews. Since 84: game notifications on iOS and the Mac (#633, the server in #632): an opt-in, per-device "Notify me when someone starts a game" switch (Account sheet > Notifications; the Mac's Settings > Table > New games), the permission prompt only when it is turned on, APNs registration over setPushDevice, and a tap on "<player> is starting a game!" opens that lobby (toasts for a closed or started game, with Watch); push entitlements (iOS aps-environment, the Mac's own BABOnline-macOS.entitlements, production in mac-appstore.entitlements); wire: additive (cap newGamePush; c2s setPushDevice; s2c pushDevice)
 
 ### 1.2.14
 
