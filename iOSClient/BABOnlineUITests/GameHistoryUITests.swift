@@ -1,7 +1,7 @@
 import XCTest
 
 /// Game History in fixture mode (owner 2026-11-28; the replies come from UIFixture+GameHistory,
-/// `-uiGameHistory` picks them): the Account sheet's row, the list (20 a page, more on scroll), a
+/// `-uiGameHistory` picks them): the Settings sheet's row, the list (20 a page, more on scroll), a
 /// game's scorecard with its hands to open, a hand's dealt cards and tricks, every failure with
 /// Try again. Run on the iPhone Duo closed, open portrait and open landscape
 /// (`TEST_RUNNER_BAB_POSE=<closed|open-portrait|open-landscape>` makes the run assert the pose),
@@ -637,7 +637,7 @@ final class GameHistoryUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The iPad's Account sheet is a page sheet: every hand of a game is on screen, unscrolled.
+    /// The iPad's Settings sheet is a page sheet: every hand of a game is on screen, unscrolled.
     func testTheIPadShowsEveryHand() throws {
         try MacUIGuard.skipOnMac(.pageSheet)
         try XCTSkipUnless(Fixture.isPad, "an iPad's page sheet")

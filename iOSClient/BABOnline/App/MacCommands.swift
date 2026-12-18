@@ -305,7 +305,7 @@ struct CommandsEnablement: Equatable {
         e.mute = i.voiceActive && screen != nil && screen != .signIn && screen != .register
         e.muteTitle = i.muted ? "Unmute Microphone" : "Mute Microphone"
         // the leaderboard and records need no session (the trophy never waits); both open their
-        // own window, so they follow the sign-in from any key window (Settings > Account's Show
+        // own window, so they follow the sign-in from any key window (Settings > Profile's Show
         // Game History is beside them), not only the main one
         let signedInAnywhere = i.authenticated ?? signedIn
         e.showStats = signedInAnywhere

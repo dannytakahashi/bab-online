@@ -277,7 +277,7 @@ final class MacSettingsWindowTests: XCTestCase {
     }
 
     /// The words that moved keep their wording: the sound switch has one name on every client,
-    /// the Voice section's footer is the old Devices footer and Muting paragraph, and both
+    /// the Voice chat section's footer is the old Devices footer and Muting paragraph, and both
     /// notification switches share one refused line.
     func testThePanesWords() throws {
         XCTAssertEqual(SoundCopy.switchName, "Table sounds")
@@ -285,6 +285,12 @@ final class MacSettingsWindowTests: XCTestCase {
         XCTAssertTrue(SoundSettingsCopy.footer.hasSuffix("The Mac's sleep and screen lock always silence them."))
         XCTAssertEqual(VoiceSettingsCopy.devices, "Voice uses the devices chosen in System Settings > Sound, and follows a change during a call.")
         XCTAssertTrue(VoiceSettingsCopy.muting.hasPrefix("Voice starts muted."))
+        let soundVoice = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/VoiceSettingsTab+macOS.swift"), encoding: .utf8)
+        XCTAssertTrue(soundVoice.contains("Text(\"Sound\")") && soundVoice.contains("Text(\"Voice chat\")"), "the pane's two headings")
+        // the Profile header's drop ring follows the system accent, as the rest of the window
+        let drop = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/OwnPictureImport+macOS.swift"), encoding: .utf8)
+        XCTAssertTrue(drop.contains(".strokeBorder(Color.accentColor, lineWidth: 2)"))
+        XCTAssertFalse(drop.contains("Theme.primary"))
         XCTAssertEqual(NotificationSettingsCopy.denied, "Notifications are off for BAB Online.")
         XCTAssertFalse(NotificationSettingsCopy.showsDenied(turn: false, newGames: false))
         XCTAssertTrue(NotificationSettingsCopy.showsDenied(turn: true, newGames: false))

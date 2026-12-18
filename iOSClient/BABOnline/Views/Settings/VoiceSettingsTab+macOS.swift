@@ -9,7 +9,7 @@ import AVFAudio
 /// switch as the speaker in the game's inspector), and whether they play while another app is in
 /// front (MacSoundPolicy).
 ///
-/// Voice: nothing to set, so it is status. The microphone permission (with a link to its page in
+/// Voice chat: nothing to set, so it is status. The microphone permission (with a link to its page in
 /// System Settings), then the default input and output devices as CoreAudio has them (read-only:
 /// WebRTC's macOS audio module uses the system's defaults and follows a change mid-call,
 /// MacVoiceAudio). How voice starts muted (`VoiceChatManager.sessionUnmuted`) is the section's
@@ -50,7 +50,7 @@ struct SoundVoiceSettingsTab: View {
                         .accessibilityIdentifier("settings.voiceOutput")
                 }
             } header: {
-                Text("Voice")
+                Text("Voice chat")
             } footer: {
                 VStack(alignment: .leading, spacing: Theme.Space.s2) {
                     Text(VoiceSettingsCopy.devices)

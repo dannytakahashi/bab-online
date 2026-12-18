@@ -309,9 +309,9 @@ enum GamePushCopy {
     /// The switch's second line in the iOS sheet (its group has one footer for every row).
     static let when = "While you're not in BAB Online"
     static let footer = "Sent when another player starts a game while you're not in BAB Online."
-    #if os(macOS)
-    static let denied = "Allow notifications for BAB Online in System Settings."
-    #else
+    #if os(iOS)
+    /// The refusal's line under the iOS switch (the Mac's pane has one line for both of its
+    /// notification switches, NotificationSettingsCopy.denied).
     static let denied = "Allow notifications for BAB Online in Settings."
     #endif
 }

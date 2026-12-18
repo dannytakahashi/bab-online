@@ -383,7 +383,7 @@ The server always listens on port 3000 (`http://localhost:3000`); the `PORT` var
 - **Voice chat** works in game lobbies, at the table and in tournament lobbies whenever another person is there. You start muted until you first tap the mic.
 - **Advice**: on your turn, tap the lightbulb or type `/help` to see what our strongest bot would do. You get 3 free uses a game (unlimited if bots were added to the game). From the 4th use, or with the tutorial on, a win counts as a bot game for you.
 - **Tutorial**: tips and advice on your turns; after the 2-card hand, only for the trickier choices. It starts by itself in a new account's first game (not at a tournament table); the tutorial button or `/tutorial` turns it on or off. Get Your Bid has no advice or tutorial.
-- **Game History** (in your account page; on the Mac its own window, from View > Show Game History, ⌘Y, or Settings > Account): read back your finished games card by card, if they started with four people (games from before this feature are not listed).
+- **Game History** (in your account page; on the Mac its own window, from View > Show Game History, ⌘Y, or Settings > Profile): read back your finished games card by card, if they started with four people (games from before this feature are not listed).
 - **Game notes** (web): the players of a game kept in Game History can leave short notes on its results screen; the others see them as they are added, and Game History shows them below the game's scorecard.
 
 ### Mid-Game Commands

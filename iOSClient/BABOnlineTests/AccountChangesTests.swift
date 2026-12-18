@@ -4,7 +4,7 @@ import SocketIO
 
 /// Account changes of 2026-11-15 (ship with the next iOS build, after 1.2.1 build 9):
 /// a restoreSessionResponse marked `retryable` keeps the saved token and asks again with
-/// backoff (1.2.0 forgets the token on any failure); Change Password in the Account sheet
+/// backoff (1.2.0 forgets the token on any failure); Change Password in the Settings sheet
 /// (changePassword -> changePasswordResponse); the one-time passwordReset notice; the
 /// 8-character rule for new passwords. A real SocketManager and the app's router against
 /// FakeSocketIOServer for the wire parts.

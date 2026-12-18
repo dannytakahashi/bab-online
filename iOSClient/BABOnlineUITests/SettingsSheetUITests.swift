@@ -147,7 +147,7 @@ final class SettingsSheetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You don't see their chat, and they can't see yours."].exists)
         shot("settings-blocked-users")
         app.buttons["account.unblock.kim"].tap()
-        // the answer shows over the page (its Safety alert)
+        // the answer shows over the page (the sheet's Safety alert)
         let safety = Fixture.alert(app, "Safety")
         XCTAssertTrue(safety.waitForExistence(timeout: 5), "the unblock's answer")
         safety.buttons["OK"].tap()

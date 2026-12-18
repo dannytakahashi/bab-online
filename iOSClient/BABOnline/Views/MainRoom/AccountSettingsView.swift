@@ -32,6 +32,10 @@ struct AccountSettingsView: View {
     /// The pages pushed over the list: this sheet's own (SettingsPage) and Game History's.
     @State private var path = NavigationPath()
     @State private var confirmsSignOut = false
+    /// Change Password was left with its request still out (the page sets it), and the answer
+    /// that then arrived: it shows as an alert, since the page's own row is gone.
+    @State private var passwordLeftPending = false
+    @State private var latePasswordAnswer: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,7 +55,7 @@ struct AccountSettingsView: View {
             .navigationDestination(for: SettingsPage.self) { page in
                 switch page {
                 case .profile: OwnProfilePage(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker)
-                case .changePassword: ChangePasswordPage()
+                case .changePassword: ChangePasswordPage(leftPending: $passwordLeftPending)
                 case .blockedUsers: BlockedUsersPage()
                 case .deleteAccount: DeleteAccountPage()
                 }
@@ -73,14 +77,47 @@ struct AccountSettingsView: View {
         // on the stack, alive under every page: the first `getProfile` (the top row's picture, the
         // Profile page's numbers), the picked photo's upload and the avatar picker sheet
         .modifier(OwnProfileHost(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker))
+        // An unblock's answer, on the stack so it shows over the Blocked Users page and over
+        // wherever Back led before it arrived. The chat surfaces under the sheet hold their copy
+        // back while it is up (ProfileSheets), and closing the sheet clears the message.
+        .alert(
+            "Safety",
+            isPresented: Binding(
+                get: { safetyState.feedbackMessage != nil },
+                set: { if !$0 { safetyState.feedbackMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                safetyState.feedbackMessage = nil
+            }
+        } message: {
+            Text(safetyState.feedbackMessage ?? "")
+        }
+        // Change Password's answer when the player left its page before it came
+        .onChange(of: authState.changePasswordResult) { _, result in
+            guard passwordLeftPending, let result else { return }
+            passwordLeftPending = false
+            latePasswordAnswer = result.message
+        }
+        .alert(
+            "Change Password",
+            isPresented: Binding(
+                get: { latePasswordAnswer != nil },
+                set: { if !$0 { latePasswordAnswer = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(latePasswordAnswer ?? "")
+        }
         // a reconnect while Game History is up: what its old socket never answered is asked again
         // (a publisher, so SocketService's other changes never redraw the sheet for it)
         .onReceive(SocketService.shared.$isSessionReady.removeDuplicates().dropFirst()) { ready in
             if ready { DispatchQueue.main.async { GameHistoryState.shared.sessionRestored() } }
         }
         // The sheet counts as up for the alert hosts under it (the main room chat's): one that
-        // presented an unblock's answer while this sheet is up would take the sheet down. The
-        // Blocked Users page shows that answer.
+        // presented an unblock's answer while this sheet is up would take the sheet down. This
+        // sheet's own Safety alert (above) shows that answer.
         .onAppear { ProfileSheets.shared.opened(sheetId) }
         // the whole sheet's, not a page's: Game History's state lives until the sheet closes
         .onDisappear {
@@ -316,9 +353,10 @@ enum DeviceSettingsCopy {
 
     static func heading(_ device: DeviceClass) -> String { "This \(name(device))" }
 
+    /// The silent switch's sentence is a phone's only: an iPad has no such switch.
     static func footer(_ device: DeviceClass) -> String {
-        "These stay on this \(name(device)). Your other devices keep their own. "
-            + "The silent switch mutes sounds, except during voice chat."
+        let stays = "These stay on this \(name(device)). Your other devices keep their own."
+        return device == .phone ? stays + " The silent switch mutes sounds, except during voice chat." : stays
     }
 }
 

@@ -52,7 +52,8 @@ struct OwnPictureDrop: ViewModifier {
         content
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.Space.s2)
-                    .strokeBorder(Theme.primary, lineWidth: 2)
+                    // the system accent, as the rest of the Settings window (no felt green here)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
                     .opacity(targeted && enabled ? 1 : 0)
                     .allowsHitTesting(false)
             }

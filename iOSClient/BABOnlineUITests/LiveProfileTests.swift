@@ -2,7 +2,7 @@ import XCTest
 
 /// Opt-in live check of the profile wire against a local server (never production): register
 /// a throwaway account with a space typed after the password (sent trimmed, as the web sends
-/// it), open the Account sheet (getProfile), choose a stock avatar (updateProfilePic), upload
+/// it), open the Settings sheet (getProfile), choose a stock avatar (updateProfilePic), upload
 /// a photo (uploadProfilePic: the server's image pipeline takes the PNG this build makes), then
 /// open another player's profile from their chat line (getPlayerProfile) and block / unblock
 /// them. Account is read through the Fixture helpers (the iOS sheet, or on the Mac that sheet or

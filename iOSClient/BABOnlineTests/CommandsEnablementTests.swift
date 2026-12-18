@@ -222,7 +222,7 @@ final class CommandsEnablementTests: XCTestCase {
         XCTAssertTrue(CommandsEnablement.of(inputs(screen: .game)).showGameHistory)
         XCTAssertFalse(CommandsEnablement.of(inputs(screen: .signIn, signedIn: false)).showGameHistory)
         // the Settings, Stats or Game History window key: no main-window scene publishes `app`,
-        // so both follow the app-wide sign-in (Settings > Account's Show Game History beside them)
+        // so both follow the app-wide sign-in (Settings > Profile's Show Game History beside them)
         var other = inputs(screen: nil)
         other.authenticated = true
         XCTAssertTrue(CommandsEnablement.of(other).showStats, "Show Stats from the Settings window")

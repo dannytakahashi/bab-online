@@ -23,10 +23,13 @@ struct OwnProfilePage: View {
 }
 
 /// Change Password (changePassword -> changePasswordResponse): the three fields, the rule's
-/// problem or the server's answer, then the button.
+/// problem or the server's answer, then the button. Left with its request still out, it says so
+/// (`leftPending`), and the sheet shows the answer over wherever the player went.
 struct ChangePasswordPage: View {
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var socketService: SocketService
+    /// The sheet's: true while a request sent from this page is unanswered and the page is gone.
+    @Binding var leftPending: Bool
 
     @State private var currentPassword = ""
     @State private var newPassword = ""
@@ -86,7 +89,11 @@ struct ChangePasswordPage: View {
             .listRowBackground(Theme.surface)
         }
         .settingsPage("Change Password")
-        .onAppear { authState.changePasswordResult = nil }
+        .onAppear {
+            // back on the page: an answer still on its way shows in the row again
+            leftPending = false
+            authState.changePasswordResult = nil
+        }
         .onChange(of: authState.changePasswordResult) { _, result in
             guard let result else { return }
             if !result.success, let again = asTypedRetry.resend(afterRefusal: result.message, wrongPassword: PasswordEntry.wrongCurrentPassword) {
@@ -107,6 +114,9 @@ struct ChangePasswordPage: View {
             A11y.announce(result.message)
         }
         .onDisappear {
+            // Back with the request still out: its answer is the sheet's to show
+            leftPending = isChangingPassword
+            isChangingPassword = false
             authState.changePasswordResult = nil
             asTypedRetry.clear()
         }
@@ -132,7 +142,8 @@ struct ChangePasswordPage: View {
     }
 }
 
-/// Blocked Users: each name with Unblock, or none. An unblock's answer is this page's Safety alert.
+/// Blocked Users: each name with Unblock, or none. An unblock's answer is the sheet's Safety
+/// alert (on its stack, so it shows here and after Back).
 struct BlockedUsersPage: View {
     @EnvironmentObject var safetyState: SafetyState
 
@@ -165,21 +176,6 @@ struct BlockedUsersPage: View {
             .listRowBackground(Theme.surface)
         }
         .settingsPage("Blocked Users")
-        // The unblock's answer shows here: the chat surfaces' alert hosts are covered while the
-        // sheet is up and can't present, which would defer the alert until the sheet closes.
-        .alert(
-            "Safety",
-            isPresented: Binding(
-                get: { safetyState.feedbackMessage != nil },
-                set: { if !$0 { safetyState.feedbackMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {
-                safetyState.feedbackMessage = nil
-            }
-        } message: {
-            Text(safetyState.feedbackMessage ?? "")
-        }
     }
 }
 

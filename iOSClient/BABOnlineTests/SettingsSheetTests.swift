@@ -30,7 +30,12 @@ final class SettingsSheetTests: XCTestCase {
         XCTAssertEqual(DeviceSettingsCopy.heading(.pad), "This iPad")
         XCTAssertEqual(DeviceSettingsCopy.footer(.phone),
                        "These stay on this iPhone. Your other devices keep their own. The silent switch mutes sounds, except during voice chat.")
-        XCTAssertTrue(DeviceSettingsCopy.footer(.pad).hasPrefix("These stay on this iPad. "))
+        // an iPad has no silent switch, so its footer never names one
+        XCTAssertEqual(DeviceSettingsCopy.footer(.pad), "These stay on this iPad. Your other devices keep their own.")
+        #if os(iOS)
+        // the refused line under the switch (iOS only; the Mac's pane has its one shared line)
+        XCTAssertEqual(GamePushCopy.denied, "Allow notifications for BAB Online in Settings.")
+        #endif
         // Vibrate on my turn: a phone only, as before
         XCTAssertTrue(HapticSettings.isOffered(on: .phone))
         XCTAssertFalse(HapticSettings.isOffered(on: .pad))
@@ -122,7 +127,7 @@ final class SettingsSheetTests: XCTestCase {
     /// had; Back is each form's Cancel, and a page clears its result when it goes.
     func testThePushedPagesKeepTheirFormsAndRules() throws {
         let sheet = try source("BABOnline/Views/MainRoom/AccountSettingsView.swift")
-        for page in ["case .profile: OwnProfilePage(", "case .changePassword: ChangePasswordPage()", "case .blockedUsers: BlockedUsersPage()",
+        for page in ["case .profile: OwnProfilePage(", "case .changePassword: ChangePasswordPage(leftPending: $passwordLeftPending)", "case .blockedUsers: BlockedUsersPage()",
                      "case .deleteAccount: DeleteAccountPage()"] {
             XCTAssertTrue(sheet.contains(page), page)
         }
@@ -153,9 +158,22 @@ final class SettingsSheetTests: XCTestCase {
             XCTAssertTrue(pages.contains(kept), kept)
         }
         XCTAssertFalse(pages.contains("Button(\"Cancel\")"), "Back is the Cancel")
-        // an unblock's answer is the Blocked Users page's alert; the sheet has none of its own
-        XCTAssertEqual(pages.components(separatedBy: "\"Safety\",").count - 1, 1)
-        XCTAssertFalse(sheet.contains("\"Safety\""))
+        // an unblock's answer is the sheet's alert, on its stack (after the stack's closing brace),
+        // so it shows over any page and after Back; no page has one of its own
+        XCTAssertEqual(sheet.components(separatedBy: "\"Safety\",").count - 1, 1)
+        XCTAssertFalse(pages.contains("\"Safety\""))
+        let onStack = try XCTUnwrap(sheet.components(separatedBy: "        // on the stack, alive under every page").dropFirst().first?
+            .components(separatedBy: "\n    // MARK: - Groups").first)
+        XCTAssertTrue(onStack.contains("\"Safety\","))
+        XCTAssertTrue(onStack.contains("get: { safetyState.feedbackMessage != nil }"))
+        // Change Password left with its request out: the page says so, and the sheet shows the
+        // answer that the page's row no longer can
+        XCTAssertTrue(pages.contains("leftPending = isChangingPassword"))
+        XCTAssertTrue(pages.contains("leftPending = false\n            authState.changePasswordResult = nil"))
+        XCTAssertTrue(onStack.contains("guard passwordLeftPending, let result else { return }\n"
+                                       + "            passwordLeftPending = false\n"
+                                       + "            latePasswordAnswer = result.message"))
+        XCTAssertTrue(onStack.contains("\"Change Password\",\n            isPresented: Binding(\n                get: { latePasswordAnswer != nil }"))
         // and the surfaces under the sheet hold theirs back while it is up (one that presented
         // would take the sheet down)
         XCTAssertTrue(sheet.contains(".onAppear { ProfileSheets.shared.opened(sheetId) }"))
