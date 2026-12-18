@@ -293,10 +293,14 @@ final class MacStatsWindowTests: XCTestCase {
             XCTAssertFalse(window.contains(gone), "no \(gone): the window is native")
         }
         for kept in ["LeaderboardTable(showsProfile: $showsProfile)", "RecordsTable()", "\"stats.tabs\"", "\"stats.scope\"", "\"stats.refresh\"",
-                     ".pickerStyle(.segmented)", ".playerProfileHost()", "statsStaysOpen",
+                     ".pickerStyle(.segmented)", ".pickerStyle(.menu)", ".macCommands(stats:", ".playerProfileHost()", "statsStaysOpen",
                      "MacProfileInspectorToggle(isPresented: $showsProfile)"] {
             XCTAssertTrue(window.contains(kept), kept)
         }
+        // the page switch is the toolbar's one segmented control; the games counted a pop-up button
+        XCTAssertEqual(window.components(separatedBy: ".pickerStyle(.segmented)").count - 1, 1, "one segmented control")
+        let commands = try source("BABOnline/App/BABCommands.swift")
+        XCTAssertTrue(commands.contains("StatsMenuItems(stats: stats)"), "View > Leaderboard / Records / Games Counted")
         let table = try source("BABOnline/Views/Stats/LeaderboardTable+macOS.swift")
         for kept in ["Table(rows, selection: $selection, sortOrder: sortOrder)", "contextMenu(forSelectionType:", "primaryAction:",
                      ".macTray(isPresented: $showsProfile, width: MacProfileLayout.inspectorIdeal)", "MacProfileInspector(subject: LeaderboardRowMenu.inspected(selection: selection), entry: .leaderboard)",

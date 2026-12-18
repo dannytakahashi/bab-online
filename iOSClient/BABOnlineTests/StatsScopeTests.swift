@@ -1,7 +1,8 @@
 import XCTest
+import SwiftUI
 @testable import BAB_Online
 
-/// The Stats sheet's Humans / Bots / All choice (StatsScope, StatsLoader): the default and
+/// The games counted (Human games / Bot games / All games: StatsScope, StatsLoader): the default and
 /// its persistence, the request payloads, and which page a reply lands on (its `scope` echo,
 /// or the selected scope for an older server that sends none).
 final class StatsScopeTests: XCTestCase {
@@ -36,6 +37,30 @@ final class StatsScopeTests: XCTestCase {
         XCTAssertNil(StatsScope.human.payload, "Humans sends today's request: no payload")
         XCTAssertEqual(StatsScope.bots.payload as? [String: String], ["scope": "bots"])
         XCTAssertEqual(StatsScope.all.payload as? [String: String], ["scope": "all"])
+    }
+
+    /// The Stats sheet's bar: the filter menu's words, its symbol filled off the default, the
+    /// line over the page, and the tabs in the bar's centre except at accessibility sizes.
+    func testTheFilterMenuAndItsLine() {
+        XCTAssertEqual(StatsScope.menuTitle, "Games counted")
+        XCTAssertEqual(StatsScope.bots.spokenMenuLabel, "Games counted, Bot games", "the bar's VoiceOver label carries the choice")
+        XCTAssertFalse(StatsScope.human.filterSymbol.hasSuffix(".fill"), "unfilled at the default")
+        XCTAssertTrue(StatsScope.bots.filterSymbol.hasSuffix(".fill"))
+        XCTAssertTrue(StatsScope.all.filterSymbol.hasSuffix(".fill"))
+        XCTAssertEqual(StatsScope.allCases.map(\.showingLine), ["", "Showing bot games", "Showing all games"])
+        XCTAssertTrue(StatsLayout.tabsInBar(.large))
+        XCTAssertTrue(StatsLayout.tabsInBar(.xxxLarge))
+        XCTAssertFalse(StatsLayout.tabsInBar(.accessibility1), "a segmented control in the bar does not grow")
+        #if os(macOS)
+        XCTAssertEqual(StatsScope.allCases.map(\.macTitle), ["Human Games", "Bot Games", "All Games"])
+        XCTAssertEqual(StatsScope.macMenuTitle, "Games Counted")
+        XCTAssertEqual(StatsTab.allCases.map(StatsTab.menuKey), ["1", "2"])
+        // greyed (no Stats window key) the submenu checks the saved choice, never Human Games
+        XCTAssertEqual(StatsMenuItems.checkedScope(nil, saved: { .bots }), .bots)
+        var shown = StatsScope.all, tab = StatsTab.records
+        let key = StatsCommands(tab: Binding(get: { tab }, set: { tab = $0 }), scope: Binding(get: { shown }, set: { shown = $0 }))
+        XCTAssertEqual(StatsMenuItems.checkedScope(key, saved: { .bots }), .all, "the key window's choice")
+        #endif
     }
 
     func testDefaultIsHumansAndTheChoiceIsSaved() {

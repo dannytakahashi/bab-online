@@ -200,9 +200,8 @@ final class ProfileUITests: XCTestCase {
         // (the Mac's Settings window can cover the main room's trophy: closed first)
         XCTAssertTrue(Fixture.closeAccount(app), "Settings closed")
         StatsUITests.trophy(app).tap()
-        let all = StatsUITests.segments(StatsUITests.scopeControl(app))["All games"]
-        XCTAssertTrue(all.waitForExistence(timeout: 5))
-        XCTAssertTrue(all.isPickedSegment)
+        XCTAssertTrue(StatsUITests.scopeControl(app).waitForExistence(timeout: 5))
+        XCTAssertEqual(StatsUITests.pickedScope(app), "All games")
         app.terminate()
     }
 

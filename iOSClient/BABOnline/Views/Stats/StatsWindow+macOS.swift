@@ -5,10 +5,12 @@ import AppKit
 /// The Mac's Stats window (plan §3.1; native since 2026-12-04, owner: "it'd also be nice to have
 /// standard macOS parts for leaderboard stats/records too"): the page fills the window on its own
 /// background (no felt, no sidebar), the Leaderboard a sortable Table (LeaderboardTable) and Records
-/// a grouped Table (RecordsTable). The toolbar holds the switches as the system's segmented
-/// controls: Leaderboard | Records in its centre (`stats.tabs`), the games counted (Humans / Bots /
-/// All, `StatsScope`, `stats.scope`) and Refresh (`stats.refresh`, the spinner while a request
-/// waits) at its trailing end. The window's title is the page's name alone, no subtitle: a
+/// a grouped Table (RecordsTable). The toolbar holds Leaderboard | Records as the system's
+/// segmented control in its centre (`stats.tabs`), and at its trailing end the games counted as a
+/// pop-up button (Human Games / Bot Games / All Games, `StatsScope`, `stats.scope`: a setting, so
+/// it no longer looks like the page switch) and Refresh (`stats.refresh`, the spinner while a
+/// request waits). The View menu has the same choices while this window is key (Leaderboard
+/// Cmd-1, Records Cmd-2, Games Counted: `StatsCommands`). The window's title is the page's name alone, no subtitle: a
 /// subtitle joins the window's title as the system reads it, and the sheet's rule (and its UI
 /// tests, `Fixture.hasStats`) is a window titled by its tab. The tab, the scope and the sort
 /// stay on the states as on iOS, so the sheet's choices and the window's are one. It closes on
@@ -57,12 +59,11 @@ struct StatsWindowView: View {
                 .help("The leaderboard, or the records")
             }
             ToolbarItem(placement: .primaryAction) {
-                Picker("Games", selection: scope) {
-                    ForEach(StatsScope.allCases) { s in
-                        Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
-                    }
+                Picker(StatsScope.macMenuTitle, selection: scope) {
+                    ForEach(StatsScope.allCases) { Text($0.macTitle).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
+                .labelsHidden()
                 .accessibilityIdentifier("stats.scope")
                 .help("Which games count: against people, against bots, or all")
             }
@@ -95,6 +96,8 @@ struct StatsWindowView: View {
         // the Leaderboard's View Profile opens its inspector; this hosts anything else that asks
         .playerProfileHost()
         // View > Show Profile / Hide Profile (Option-Command-I) while this window is key, on the leaderboard
+        // View > Leaderboard (Cmd-1) / Records (Cmd-2) / Games Counted while this window is key
+        .macCommands(stats: StatsCommands(tab: $leaderboardState.tab, scope: scope))
         .macCommands(inspector: InspectorCommand(isOpen: showsProfile && tab == .leaderboard, enabled: tab == .leaderboard,
                                                  titles: MacProfileInspectorRules.menuTitles, toggle: { showsProfile.toggle() }))
         .onAppear { if !MacAuxWindowRules.statsStaysOpen(screen: appState.screen) { dismissWindow(id: MacWindowID.stats) } }

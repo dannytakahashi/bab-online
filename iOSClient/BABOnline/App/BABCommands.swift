@@ -20,7 +20,8 @@ import SwiftUI
 ///   End Tournament… (the host's).
 /// - Voice: Mute / Unmute Microphone (Shift-Cmd-M; bare M at the table), Voice Panel… (no
 ///   shortcut: Cmd-` cycles the windows; hold bare `` ` `` at the table).
-/// - View: Show Stats (Shift-Cmd-S), Show Game History (Cmd-Y), Show Chat / Hide Chat (Opt-Cmd-I: the
+/// - View: Show Stats (Shift-Cmd-S); while the Stats window is key, Leaderboard (Cmd-1), Records
+///   (Cmd-2) and Games Counted (its toolbar's choices: StatsCommands+macOS.swift); Show Game History (Cmd-Y), Show Chat / Hide Chat (Opt-Cmd-I: the
 ///   toolbar toggle's words; the table's one chat and log stream too), Actual Table Size /
 ///   Larger / Smaller (Cmd-0 / Cmd-+ / Cmd-−: TableZoomCeiling); Enter Full Screen is the system's.
 /// - Help: BAB Online Help (the support page's FAQ), Rules, Start Tutorial.
@@ -38,6 +39,7 @@ struct BABCommands: Commands {
     @FocusedValue(\.babTable) private var table
     @FocusedValue(\.babInspector) private var inspector
     @FocusedValue(\.babRoomList) private var roomList
+    @FocusedValue(\.babStats) private var stats
     @ObservedObject private var socket = SocketService.shared
     @ObservedObject private var voice = VoiceChatManager.shared
     @ObservedObject private var keyFocus = MacKeyFocus.shared
@@ -114,6 +116,8 @@ struct BABCommands: Commands {
             Button("Show Stats") { openWindow(id: Self.statsWindowID) }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(!e.showStats)
+            StatsMenuItems(stats: stats)
+            Divider()
             Button("Show Game History") { openWindow(id: MacWindowID.gameHistory) }
                 .keyboardShortcut("y", modifiers: .command)
                 .disabled(!e.showGameHistory)
