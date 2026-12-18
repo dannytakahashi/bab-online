@@ -112,6 +112,10 @@ class SpectatorGybHistoryAndroidTest {
             saveScreenshot("22_history_hand_replay")
 
             rule.onNodeWithText("Done").performClick()
+            rule.waitUntil(5_000L) {
+                rule.onAllNodesWithTag("settingsScreen").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithContentDescription("Back").performClick()
             Thread.sleep(400L)
 
             // 3. Join the live hosted game as a Spectator -> MUST auto-start Over-the-Shoulder (`gap-parity-1`)!
