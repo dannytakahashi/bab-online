@@ -305,7 +305,7 @@ describe('every dialog is a kit Modal', () => {
     expect(document.activeElement).toBe(opener);
 
     openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0);
-    expect(document.querySelector('#leaderboardPageModal .kit-modal__close').getAttribute('aria-label')).toBe('Close leaderboard');
+    expect(document.querySelector('#leaderboardPageModal .kit-modal__close').getAttribute('aria-label')).toBe('Close stats');
     document.dispatchEvent(key('Escape'));
     expect(document.getElementById('leaderboardPageOverlay')).toBeNull();
 

@@ -123,14 +123,14 @@ describe('the leaderboard avatar button', () => {
     expect(button('kim')).not.toBe(before);
   });
 
-  it('a late reply keeps focus on the avatar and points it at the new picture; a player gone leaves it to the scope control', () => {
+  it('a late reply keeps focus on the avatar and points it at the new picture; a player gone leaves it to the filter button', () => {
     open();
     button('hal').focus();
     updateLeaderboardPage([row('hal', 90, { profilePic: 7 }), row('kim', 10)], 'human');
     expect(document.activeElement).toBe(button('hal'));
     expect(button('hal').querySelector('img').getAttribute('src')).toBe('assets/avatars/v1/profile7.webp');
     updateLeaderboardPage([row('kim', 10)], 'human');
-    expect(document.activeElement).toBe(document.querySelector('#leaderboardPageModal [role="radio"][data-scope="human"]'));
+    expect(document.activeElement).toBe(document.querySelector('#leaderboardPageModal .stats-scope-btn'));
   });
 
   it('a redraw under the open profile: focus returns to the avatar, or into the page when that player left', () => {
@@ -160,7 +160,8 @@ describe('the leaderboard avatar button', () => {
     expect(sent).toContainEqual(['getPlayerProfile', { username: 'kim', scope: 'bots' }]);
     expect(sent).toContainEqual(['getLeaderboard', { scope: 'bots' }]);
     expect(sent).toHaveLength(2);
-    expect(document.querySelector('#leaderboardPageModal [role="radio"][data-scope][aria-checked="true"]').dataset.scope).toBe('bots');
+    expect(document.querySelector('#leaderboardPageModal [role="menuitemradio"][aria-checked="true"]').dataset.scope).toBe('bots');
+    expect(document.querySelector('#leaderboardPageModal .scope-filter-line').hidden).toBe(false);
     // closed, it hears nothing more
     removePlayerProfilePage();
     removeLeaderboardPage();

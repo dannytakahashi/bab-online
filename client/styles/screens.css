@@ -2360,23 +2360,142 @@ a.action-row {
     color: var(--text-primary);
 }
 
-/* ---------- The Leaderboard page's two views (components/ViewTabs.js) ---------- */
+/* ---------- The Stats page (LeaderboardPage.js): its header is one row at
+   every width, the Leaderboard | Records tabs (components/ViewTabs.js) in
+   place of a title, then the games-counted filter button
+   (components/StatsScopeMenu.js) and the close button ---------- */
 
-.stats-bar {
+.kit-modal__header-main {
     display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.stats-modal .kit-modal__header-main {
     flex-wrap: wrap;
+}
+
+/* the tabs never clip their labels (no size containment here, options at
+   least their text): with large text the filter button wraps under them */
+.stats-modal .kit-modal__header-main > .view-tabs {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: 320px;
+    min-width: min-content;
+    margin: 0;
+    container-type: normal;
+}
+
+.stats-modal .view-tabs .scope-control__option {
+    flex: 1 0 auto;
+}
+
+/* a phone-width window: tighter padding and gaps, the two icon buttons
+   drawn at 36 px (their hit target stays 44), so the header stays one row */
+@media (max-width: 479px) {
+    .kit-modal.stats-modal {
+        padding: var(--space-4);
+    }
+
+    .stats-modal .kit-modal__header,
+    .stats-modal .kit-modal__header-main {
+        gap: var(--space-2);
+    }
+
+    .stats-modal .kit-modal__header .kit-icon-btn {
+        --icon-btn-size: 36px;
+    }
+}
+
+.stats-scope {
+    position: relative;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+/* not Human games: the button is filled */
+.kit-icon-btn.stats-scope-btn.is-filtered {
+    background: var(--primary-base);
+    border-color: var(--primary-base);
+    color: var(--text-on-primary);
+}
+
+.stats-scope-btn.is-filtered svg path {
+    fill: currentColor;
+}
+
+.stats-scope-btn svg path {
+    fill: none;
+}
+
+.stats-scope-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + var(--space-1));
+    z-index: var(--z-menu);
+    min-width: 200px;
+    padding: var(--space-1) 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.stats-scope-menu[hidden] {
+    display: none;
+}
+
+.stats-scope-menu__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--hit-target);
+    padding: 0 var(--space-4) 0 var(--space-3);
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--type-sm);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.stats-scope-menu__item:hover,
+.stats-scope-menu__item:focus-visible {
+    background: rgb(var(--text-primary-rgb) / 0.08);
+    outline: none;
+}
+
+.stats-scope-menu__check {
+    width: 1em;
+    color: var(--primary-base);
+    visibility: hidden;
+}
+
+.stats-scope-menu__item[aria-checked="true"] .stats-scope-menu__check {
+    visibility: visible;
+}
+
+/* the line under the header while the choice is not Human games */
+.scope-filter-line {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    margin-bottom: var(--space-4);
+    margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
 }
 
-.stats-bar > .scope-control {
-    flex: 1 1 280px;
-    margin: 0;
+.scope-filter-line[hidden] {
+    display: none;
 }
 
-.stats-bar > .view-tabs {
-    max-width: 320px;
+.kit-btn.scope-filter-line__change {
+    color: var(--primary-base);
 }
 
 .view-panel--leaderboard {

@@ -3,7 +3,9 @@
  * room asks with the device's choice, the control re-asks with the new
  * scope (saved per device, shared by every view), the view waits
  * (aria-busy) and is updated in place by the reply (the modal stays,
- * focus stays on the control), an empty Bot games view says why.
+ * focus stays on the control), an empty Bot games view says why. The
+ * Stats page's control is the header's filter menu (StatsScopeMenu.js,
+ * 2026-12-18); the profile keeps its segmented control.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { showMainRoom, removeMainRoom } from './MainRoom.js';
@@ -33,6 +35,15 @@ function fakeSocket() {
 
 const radio = (root, scope) => root.querySelector(`[role="radio"][data-scope="${scope}"]`);
 const checkedIn = (root) => [...root.querySelectorAll('[role="radio"][data-scope][aria-checked="true"]')].map((r) => r.dataset.scope);
+// the Stats page's filter menu
+const scopeButton = () => document.querySelector('#leaderboardPageModal .stats-scope-btn');
+const scopeItem = (scope) => document.querySelector(`#leaderboardPageModal [role="menuitemradio"][data-scope="${scope}"]`);
+const pageScope = () => [...document.querySelectorAll('#leaderboardPageModal [role="menuitemradio"][aria-checked="true"]')].map((r) => r.dataset.scope);
+const pick = (scope) => {
+  scopeButton().click();
+  scopeItem(scope).click();
+};
+const scopeLine = () => document.querySelector('#leaderboardPageModal .scope-filter-line');
 
 const row = (username, gamesPlayed, extra = {}) => ({
   username, profilePic: 1, customProfilePic: null, gamesPlayed, winRate: 50, pointsPerGame: 100, bidsPerGame: 3,
@@ -97,17 +108,17 @@ describe('Leaderboard', () => {
     expect(document.getElementById('leaderboardRegion').contains(note)).toBe(false);
   });
 
-  it('the control on top (Human games checked); a switch saves, waits, re-asks once and updates in place', () => {
+  it('the filter menu in the header (Human games checked); a choice saves, waits, re-asks once and updates in place', () => {
     showLeaderboardPage([row('ann', 4), row('Population', 4, { isPopulation: true })], socket, 'human');
     const dialog = document.getElementById('leaderboardPageModal');
-    const group = dialog.querySelector('[role="radiogroup"]:not(.view-tabs)');
-    expect(group).not.toBeNull();
-    expect(checkedIn(dialog)).toEqual(['human']);
+    expect(dialog.querySelector('[role="radiogroup"]:not(.view-tabs)')).toBeNull();
+    expect(pageScope()).toEqual(['human']);
     const region = document.getElementById('leaderboardRegion');
-    expect(group.getAttribute('aria-controls')).toBe('leaderboardRegion');
+    const menu = dialog.querySelector('[role="menu"]');
+    expect(menu.getAttribute('aria-controls')).toBe('leaderboardRegion');
 
-    radio(dialog, 'bots').focus();
-    radio(dialog, 'bots').click();
+    scopeButton().click();
+    scopeItem('bots').click();
     expect(localStorage.getItem(STATS_SCOPE_KEY)).toBe('bots');
     expect(region.getAttribute('aria-busy')).toBe('true');
     expect(socket.sent).toEqual([]);
@@ -118,13 +129,13 @@ describe('Leaderboard', () => {
     expect(document.getElementById('leaderboardPageModal')).toBe(dialog);
     expect(region.hasAttribute('aria-busy')).toBe(false);
     expect([...dialog.querySelectorAll('.lb-player span')].map((s) => s.textContent)).toEqual(['cat']);
-    expect(document.activeElement).toBe(radio(dialog, 'bots'));
+    expect(document.activeElement).toBe(scopeButton());
   });
 
   it('an empty Bot games view says bot games count from now on; Human games keeps its message', () => {
     showLeaderboardPage([], socket, 'bots');
     expect(document.querySelector('.lb-empty').textContent).toBe(BOT_STATS_EMPTY_NOTE);
-    radio(document, 'human').click();
+    pick('human');
     updateLeaderboardPage([], 'human');
     expect(document.querySelector('.lb-empty').textContent).toBe('No players have completed games yet.');
   });
@@ -134,12 +145,12 @@ describe('Leaderboard', () => {
     document.querySelector('.lb-col--gamesPlayed .lb-sort').click();
     updateLeaderboardPage([row('cat', 1), row('dan', 3)], 'all');
     expect([...document.querySelectorAll('.lb-player span')].map((s) => s.textContent)).toEqual(['dan', 'cat']);
-    expect(checkedIn(document)).toEqual(['all']);
+    expect(pageScope()).toEqual(['all']);
   });
 
   it('a failed request stops the wait; with no page open an update does nothing', () => {
     showLeaderboardPage([], socket, 'human');
-    radio(document, 'all').click();
+    pick('all');
     const region = document.getElementById('leaderboardRegion');
     expect(region.getAttribute('aria-busy')).toBe('true');
     leaderboardRequestFailed();
@@ -151,15 +162,59 @@ describe('Leaderboard', () => {
     expect(socket.sent).toEqual([]);
   });
 
-  it('arrow keys through the options send one request for the last one', () => {
+  it('arrow keys move through the menu without choosing; Enter on one sends one request', () => {
     showLeaderboardPage([], socket, 'human');
-    const first = radio(document, 'human');
-    first.focus();
-    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    scopeButton().focus();
+    press('ArrowDown');
+    expect(document.activeElement).toBe(scopeItem('human'));
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(document.activeElement).toBe(scopeItem('all'));
+    vi.advanceTimersByTime(500);
+    expect(socket.sent).toEqual([]);
+    document.activeElement.click(); // Enter / Space on a button
     vi.advanceTimersByTime(200);
     expect(socket.sent).toEqual([['getLeaderboard', { scope: 'all' }]]);
     expect(getStatsScope()).toBe('all');
+  });
+
+  it('Human games shows no line and an outlined button; another choice fills it and says what is shown, Change opens the menu', () => {
+    showLeaderboardPage([], socket, 'human');
+    expect(scopeLine().hidden).toBe(true);
+    expect(scopeButton().classList.contains('is-filtered')).toBe(false);
+    expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: Human games');
+    pick('bots');
+    expect(scopeLine().hidden).toBe(false);
+    expect(scopeLine().textContent).toBe('Showing bot gamesChange');
+    expect(scopeButton().classList.contains('is-filtered')).toBe(true);
+    expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: Bot games');
+    const change = scopeLine().querySelector('button');
+    expect(change.getAttribute('aria-label')).toBe('Change games counted');
+    change.click();
+    expect(scopeButton().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(scopeItem('bots'));
+    scopeItem('all').click();
+    expect(scopeLine().querySelector('.scope-filter-line__text').textContent).toBe('Showing all games');
+    // a reply for another scope (a profile's switch) moves the line too
+    updateLeaderboardPage([], 'human');
+    expect(scopeLine().hidden).toBe(true);
+    // opened on a saved choice: the line is there from the start
+    removeLeaderboardPage();
+    showLeaderboardPage([], socket, 'all');
+    expect(scopeLine().hidden).toBe(false);
+    expect(scopeButton().classList.contains('is-filtered')).toBe(true);
+  });
+
+  it('Escape with the menu open closes the menu, not the page', () => {
+    showLeaderboardPage([], socket, 'human');
+    scopeButton().click();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.getElementById('leaderboardPageModal')).not.toBeNull();
+    expect(scopeButton().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(scopeButton());
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.getElementById('leaderboardPageModal')).toBeNull();
   });
 });
 
@@ -167,11 +222,11 @@ describe('Records', () => {
   const rec = { score: 900, players: ['Cat', '🤖 Mary'] };
   const period = { highestScore: rec, lowestScore: rec, biggestWin: null, mostBags: null, leastBags: null };
 
-  it('the control on top; a switch re-asks and swaps the body in place; bot names show as text', () => {
+  it('the filter menu in the header; a choice re-asks and swaps the body in place; bot names show as text', () => {
     openRecords({ allTime: null, thisYear: null, thisMonth: null }, 3, socket, 'human');
     const dialog = document.getElementById('leaderboardPageModal');
-    expect(checkedIn(dialog)).toEqual(['human']);
-    radio(dialog, 'bots').click();
+    expect(pageScope()).toEqual(['human']);
+    pick('bots');
     vi.advanceTimersByTime(200);
     expect(socket.emitted('getRecords')).toEqual([{ scope: 'human' }, { scope: 'bots' }]); // the view's first request, then the switch
     const region = document.getElementById('recordsRegion');
@@ -190,7 +245,7 @@ describe('Records', () => {
   it('an empty Bot games view says bot games count from now on', () => {
     openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'bots');
     expect(document.querySelector('#recordsRegion .scope-note').textContent).toBe(BOT_STATS_EMPTY_NOTE);
-    radio(document, 'human').click();
+    pick('human');
     updateRecordsPage({ allTime: null, thisYear: null, thisMonth: null }, 0, 'human');
     expect(document.querySelector('#recordsRegion .scope-note')).toBeNull();
   });
@@ -208,7 +263,7 @@ describe('Records', () => {
     // the count is the bold number, then the words
     expect(document.querySelector('#recordsRegion .records-box__count strong').textContent).toBe('101');
     // a scope switch swaps in that scope's counts
-    radio(document, 'all').click();
+    pick('all');
     vi.advanceTimersByTime(200);
     updateRecordsPage({ allTime: period, thisYear: period, thisMonth: null }, 1234, 'all', { allTime: 1234, thisYear: 3, thisMonth: 0 });
     expect(counts()).toEqual([['All Time', `${(1234).toLocaleString()} games played`], ['This Year', '3 games played'], ['This Month', '0 games played']]);
@@ -244,11 +299,11 @@ describe('Records', () => {
 
   it('the choice is shared: switching in Records opens the Leaderboard on the same scope', () => {
     openRecords({ allTime: null, thisYear: null, thisMonth: null }, 0, socket, 'human');
-    radio(document, 'all').click();
+    pick('all');
     recordsRequestFailed();
     closeRecords();
     showLeaderboardPage([], socket);
-    expect(checkedIn(document)).toEqual(['all']);
+    expect(pageScope()).toEqual(['all']);
   });
 });
 
@@ -259,6 +314,25 @@ describe('the Leaderboard page\'s two views (2026-11-28)', () => {
   const region = () => document.getElementById('recordsRegion');
   const retry = () => document.getElementById('recordsRetryButton');
   const open = () => showLeaderboardPage([row('ann', 5)], socket, 'human');
+
+  it('the tabs are the header, in place of a title (the dialog is named Stats), one row with the filter and Close', () => {
+    open();
+    const dialog = document.getElementById('leaderboardPageModal');
+    expect(dialog.querySelector('.kit-modal__title')).toBeNull();
+    expect(dialog.hasAttribute('aria-labelledby')).toBe(false);
+    expect(dialog.getAttribute('aria-label')).toBe('Stats');
+    const header = dialog.querySelector('.kit-modal__header');
+    expect(header.querySelector('.view-tabs')).not.toBeNull();
+    expect(header.querySelector('.stats-scope-btn')).not.toBeNull();
+    expect(header.querySelector('.kit-modal__close').getAttribute('aria-label')).toBe('Close stats');
+    // the order a keyboard meets them: Leaderboard, the filter, Close
+    expect([...header.querySelectorAll('button')].filter((b) => b.tabIndex === 0).map((b) => b.dataset.tab || b.getAttribute('aria-label')))
+      .toEqual(['leaderboard', 'Games counted: Human games', 'Close stats']);
+    // focus starts on the tabs
+    expect(document.activeElement).toBe(leaderboardTab());
+    recordsTab().click();
+    expect(dialog.getAttribute('aria-label')).toBe('Stats');
+  });
 
   it('Leaderboard first; Records asks once, the first time it is chosen, with the shared scope', () => {
     open();
@@ -288,9 +362,9 @@ describe('the Leaderboard page\'s two views (2026-11-28)', () => {
     expect(document.querySelector('.lb-player span').textContent).toBe('ann');
   });
 
-  it('the arrow keys, Home and End move and choose, as the results tabs; the scope control points at the view on screen', () => {
+  it('the arrow keys, Home and End move and choose, as the results tabs; the scope menu points at the view on screen', () => {
     open();
-    const scope = document.querySelector('#leaderboardPageModal [role="radiogroup"]:not(.view-tabs)');
+    const scope = document.querySelector('#leaderboardPageModal [role="menu"]');
     const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     leaderboardTab().focus();
     press('ArrowRight');
@@ -310,7 +384,7 @@ describe('the Leaderboard page\'s two views (2026-11-28)', () => {
     recordsTab().click();
     updateRecordsPage(all, 7, 'human');
     socket.sent.length = 0;
-    radio(document, 'bots').click();
+    pick('bots');
     vi.advanceTimersByTime(200);
     expect(socket.sent).toEqual([['getRecords', { scope: 'bots' }]]);
     updateRecordsPage(all, 2, 'bots');
@@ -350,7 +424,7 @@ describe('the Leaderboard page\'s two views (2026-11-28)', () => {
     expect(retry()).not.toBeNull();
     retry().click();
     updateRecordsPage(all, 7, 'human');
-    radio(document, 'all').click();
+    pick('all');
     vi.advanceTimersByTime(200 + STATS_REQUEST_TIMEOUT_MS);
     expect(region().hasAttribute('aria-busy')).toBe(false);
     expect(region().querySelector('.record__value').textContent).toBe('900 pts');
