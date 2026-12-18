@@ -38,6 +38,25 @@ final class StatsScopeTests: XCTestCase {
         XCTAssertEqual(StatsScope.all.payload as? [String: String], ["scope": "all"])
     }
 
+    /// The Stats sheet's bar: the filter menu's words, its symbol filled off the default, the
+    /// line over the page, and the tabs in the bar's centre except at accessibility sizes.
+    func testTheFilterMenuAndItsLine() {
+        XCTAssertEqual(StatsScope.menuTitle, "Games counted")
+        XCTAssertEqual(StatsScope.bots.spokenMenuLabel, "Games counted, Bot games", "the bar's VoiceOver label carries the choice")
+        XCTAssertFalse(StatsScope.human.filterSymbol.hasSuffix(".fill"), "unfilled at the default")
+        XCTAssertTrue(StatsScope.bots.filterSymbol.hasSuffix(".fill"))
+        XCTAssertTrue(StatsScope.all.filterSymbol.hasSuffix(".fill"))
+        XCTAssertEqual(StatsScope.allCases.map(\.showingLine), ["", "Showing bot games", "Showing all games"])
+        XCTAssertTrue(StatsLayout.tabsInBar(.large))
+        XCTAssertTrue(StatsLayout.tabsInBar(.xxxLarge))
+        XCTAssertFalse(StatsLayout.tabsInBar(.accessibility1), "a segmented control in the bar does not grow")
+        #if os(macOS)
+        XCTAssertEqual(StatsScope.allCases.map(\.macTitle), ["Human Games", "Bot Games", "All Games"])
+        XCTAssertEqual(StatsScope.macMenuTitle, "Games Counted")
+        XCTAssertEqual(StatsTab.allCases.map(StatsTab.menuKey), ["1", "2"])
+        #endif
+    }
+
     func testDefaultIsHumansAndTheChoiceIsSaved() {
         let s = leaderboard()
         XCTAssertEqual(s.scope, .human, "nothing saved: human games")

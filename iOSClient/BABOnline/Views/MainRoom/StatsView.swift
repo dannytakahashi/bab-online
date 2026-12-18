@@ -1,17 +1,22 @@
 import SwiftUI
 
 /// The main room's Stats sheet, opened by the trophy ("Leaderboard"): the web's Leaderboard and
-/// Records pages as two tabs of one sheet (a segmented control under the title, and the title is
-/// the tab's name, so the trophy's "Leaderboard" is the first word read after the tap), over a second segmented control for the games
-/// counted (Humans / Bots / All, `StatsScope`: one choice for both tabs, saved on disk). Each
-/// tab asks the server when it appears and when the scope changes, keeps its last good data on
-/// screen while a refresh runs or after one fails, and refreshes on a pull. The close button is
-/// the system's (a symbol, so it also sits in the Duo's vertical bar when the system puts the
-/// sheet's toolbar there).
+/// Records pages as two tabs of one sheet. The bar holds the page switch, a Leaderboard / Records
+/// segmented control in its centre in place of the title (`stats.tabs`; the navigation title stays
+/// the tab's name for VoiceOver and the UI tests), and the games counted as a filter menu (Human
+/// games / Bot games / All games, `StatsScope`, `stats.scope`: one choice for both tabs, saved on
+/// disk). The filter's symbol is filled when the choice is not Human games, and one line over the
+/// page then says what is shown, with Change (the same menu). At accessibility sizes the tabs are
+/// a row under the bar again (a segmented control in the bar does not grow with the text), with
+/// the title back in the bar. Each tab asks the server when it appears and when the scope
+/// changes, keeps its last good data on screen while a refresh runs or after one fails, and
+/// refreshes on a pull. The close button is the system's (a symbol, so it also sits in the Duo's
+/// vertical bar when the system puts the sheet's toolbar there, the filter under it).
 struct StatsView: View {
     @EnvironmentObject var leaderboardState: LeaderboardState
     @EnvironmentObject var recordsState: RecordsState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The scope both tabs show (each state keeps its own copy for its requests).
     private var scope: Binding<StatsScope> {
@@ -21,30 +26,23 @@ struct StatsView: View {
         })
     }
 
+    /// The tabs sit in the bar's centre (standard type sizes); else a row under the bar.
+    private var tabsInBar: Bool { StatsLayout.tabsInBar(typeSize) }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VStack(spacing: Theme.Space.s2) {
-                    Picker("Stats", selection: $leaderboardState.tab) {
-                        ForEach(StatsTab.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("stats.tabs")
-
-                    Picker("Games", selection: scope) {
-                        ForEach(StatsScope.allCases) { s in
-                            Text(s.title).accessibilityLabel(s.spokenTitle).tag(s)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("stats.scope")
+                if !tabsInBar {
+                    tabs
+                        .padding(.horizontal)
+                        .padding(.vertical, Theme.Space.s2)
+                        .frame(maxWidth: 480)
                 }
-                .padding(.horizontal)
-                .padding(.vertical, Theme.Space.s2)
-                .frame(maxWidth: 480)
-
-                Divider().background(Theme.divider)
-
+                if leaderboardState.scope != .human {
+                    StatsScopeLine(scope: scope)
+                        .padding(.horizontal, Theme.Space.s4)
+                        .frame(maxWidth: 1000)
+                }
                 Group {
                     switch leaderboardState.tab {
                     case .leaderboard: LeaderboardView()
@@ -57,11 +55,16 @@ struct StatsView: View {
             #if DEBUG
             .overlay(alignment: .topLeading) { LeaderboardAvatarProbe.Dot() }
             #endif
-            // the tab on screen (review of PR #438: "Stats" was the name the header no longer uses)
+            // the tab on screen (review of PR #438: "Stats" was the name the header no longer uses);
+            // the bar shows the tabs in its place, VoiceOver and the UI tests still read it
             .navigationTitle(leaderboardState.tab.title)
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { SheetCloseButton(identifier: "stats.close") { dismiss() } }
+                if tabsInBar {
+                    ToolbarItem(placement: .principal) { tabs.fixedSize() }
+                }
+                ToolbarItem(placement: .primaryAction) { StatsScopeMenu(scope: scope) }
             }
         }
         .sensoryFeedback(.selection, trigger: leaderboardState.tab)
@@ -69,11 +72,102 @@ struct StatsView: View {
         // a leaderboard row's avatar opens that player's profile (owner 2026-11-27)
         .playerProfileHost()
     }
+
+    /// Leaderboard | Records.
+    private var tabs: some View {
+        Picker("Stats", selection: $leaderboardState.tab) {
+            ForEach(StatsTab.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("stats.tabs")
+    }
+}
+
+/// Where the Stats sheet puts its controls (pure, tested).
+enum StatsLayout {
+    /// The tabs in the bar's centre at standard type sizes; at accessibility sizes a row under it.
+    static func tabsInBar(_ size: DynamicTypeSize) -> Bool { !size.isAccessibilitySize }
+}
+
+/// The games counted: the bar's filter menu (Human games / Bot games / All games). Its symbol is
+/// filled when the choice is not the default.
+struct StatsScopeMenu: View {
+    @Binding var scope: StatsScope
+
+    var body: some View {
+        Menu {
+            StatsScopePicker(scope: $scope)
+        } label: {
+            Label(StatsScope.menuTitle, systemImage: scope.filterSymbol)
+        }
+        .tint(scope == .human ? nil : Theme.primary)
+        // the choice in the label: a bar button drops a SwiftUI accessibilityValue
+        .accessibilityLabel(scope.spokenMenuLabel)
+        .accessibilityIdentifier("stats.scope")
+    }
+}
+
+/// The three choices, as a menu's picker (a checkmark on the chosen one).
+struct StatsScopePicker: View {
+    @Binding var scope: StatsScope
+
+    var body: some View {
+        Picker(StatsScope.menuTitle, selection: $scope) {
+            ForEach(StatsScope.allCases) { Text($0.spokenTitle).tag($0) }
+        }
+        .pickerStyle(.inline)
+    }
+}
+
+/// Bot games or All games: one line over the page saying so, with Change (the bar's menu).
+struct StatsScopeLine: View {
+    @Binding var scope: StatsScope
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s2) {
+            Text(scope.showingLine)
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("stats.showing")
+            Menu {
+                StatsScopePicker(scope: $scope)
+            } label: {
+                Text("Change")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.primary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Change games counted")
+            .accessibilityIdentifier("stats.scopeChange")
+        }
+    }
 }
 
 extension StatsScope {
     /// Under an empty Bots or All page: the server counts games with bots from its update on.
     static let botsFromNowNote = "Games with bots count from this update on."
+
+    /// The filter menu's name (VoiceOver's word for the button).
+    static let menuTitle = "Games counted"
+
+    /// What VoiceOver reads for the bar's filter: "Games counted, Human games".
+    var spokenMenuLabel: String { "\(Self.menuTitle), \(spokenTitle)" }
+
+    /// The filter's symbol: filled when the choice is not Human games.
+    var filterSymbol: String {
+        self == .human ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
+    }
+
+    /// The line over the page when the choice is not Human games ("" for Human games).
+    var showingLine: String {
+        switch self {
+        case .human: return ""
+        case .bots: return "Showing bot games"
+        case .all: return "Showing all games"
+        }
+    }
 }
 
 // MARK: - Shared states

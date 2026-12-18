@@ -401,7 +401,7 @@ final class MacProfileInspectorUITests: XCTestCase {
         let humanGames = stat(stats, "gamesPlayed")
         let scope = StatsUITests.scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 3))
-        StatsUITests.segments(scope)["Bot games"].click()
+        StatsUITests.chooseScope(app, "Bot games")
         XCTAssertTrue(waitForStat(stats, "gamesPlayed", "4"), "hal's bot games: \(stat(stats, "gamesPlayed"))")
         XCTAssertTrue(any(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot board")
         XCTAssertFalse(any(app, "leaderboard.row.hal").exists, "hal is not on the bot board")
@@ -411,7 +411,7 @@ final class MacProfileInspectorUITests: XCTestCase {
         XCTAssertTrue(any(stats, "profile.scopeHeader").label.contains("Bot games") || any(stats, "profile.scopeHeader").shownText.contains("Bot games"),
                       "the section names the scope")
         keep(stats, "mac-profile-leaderboard-bots")
-        StatsUITests.segments(scope)["Human games"].click()
+        StatsUITests.chooseScope(app, "Human games")
         XCTAssertTrue(waitForStat(stats, "gamesPlayed", humanGames), "back to hal's human games")
         app.terminate()
     }

@@ -25,6 +25,12 @@ final class StatsUITests: XCTestCase {
     private func openStats(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
+        #if os(iOS)
+        // a run for a Duo pose (TEST_RUNNER_BAB_POSE) checks the simulator is in it
+        if let expected = ProcessInfo.processInfo.environment["BAB_POSE"], !expected.isEmpty {
+            XCTAssertEqual(Fixture.poseName(Fixture.probe(app, "ui.pose")), expected, "the simulator is not in the expected pose")
+        }
+        #endif
         // the trophy (owner 2026-11-26: "the trophy could be for the leaderboard/records")
         let stats = Self.trophy(app)
         XCTAssertTrue(stats.waitForExistence(timeout: 5))
@@ -37,8 +43,9 @@ final class StatsUITests: XCTestCase {
         return app
     }
 
-    /// The Stats tabs: iOS the sheet's segmented control; macOS the Stats window's toolbar, a
-    /// segmented control in its centre (2026-12-04; a radio group to XCUITest, as the scope's).
+    /// The Stats tabs: iOS the sheet's segmented control (in the bar's centre, or a row under it
+    /// at accessibility sizes); macOS the Stats window's toolbar, a segmented control in its
+    /// centre (a radio group to XCUITest).
     private func tabsControl(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
         return app.radioGroups["stats.tabs"]
@@ -70,28 +77,71 @@ final class StatsUITests: XCTestCase {
         ["Leaderboard", "Records"].first { isPickedTab(app, $0) } ?? "-"
     }
 
-    /// The games scope (Humans / Bots / All): iOS the sheet's segmented control; macOS the Stats
-    /// window's toolbar, where the segmented Picker reads as a radio group (seen in the VM).
+    /// The games counted (Human games / Bot games / All games): iOS the bar's filter menu (its
+    /// label "Games counted, Human games": a bar button drops an accessibility value); macOS the
+    /// Stats window toolbar's pop-up button (its value the choice).
     static func scopeControl(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
-        return app.radioGroups["stats.scope"]
+        return app.windows["stats"].popUpButtons["stats.scope"].firstMatch
         #else
-        return app.segmentedPickers["stats.scope"]
+        return app.buttons["stats.scope"].firstMatch
         #endif
     }
 
     private func scopeControl(_ app: XCUIApplication) -> XCUIElement { Self.scopeControl(app) }
 
-    /// A segmented control's choices (macOS: a radio group's buttons).
-    static func segments(_ control: XCUIElement) -> XCUIElementQuery {
+    /// A choice's words on this platform: iOS "Bot games", the Mac's menus "Bot Games".
+    static func scopeTitle(_ spoken: String) -> String {
         #if os(macOS)
-        return control.radioButtons
+        return spoken.replacingOccurrences(of: " games", with: " Games")
         #else
-        return control.segments
+        return spoken
         #endif
     }
 
-    private func segments(_ control: XCUIElement) -> XCUIElementQuery { Self.segments(control) }
+    /// The choice shown, by its iOS words ("Human games"): the filter's label after "Games
+    /// counted, " (the Mac: the pop-up's value).
+    static func pickedScope(_ app: XCUIApplication) -> String {
+        #if os(macOS)
+        let v = (scopeControl(app).value as? String) ?? ""
+        return v.replacingOccurrences(of: " Games", with: " games")
+        #else
+        let label = scopeControl(app).label
+        let prefix = "Games counted, "
+        return label.hasPrefix(prefix) ? String(label.dropFirst(prefix.count)) : ""
+        #endif
+    }
+
+    /// Opens the games menu (the bar's filter; the Mac's pop-up) and returns `spoken`'s item.
+    @discardableResult
+    static func openScopeMenu(_ app: XCUIApplication, _ spoken: String, from control: XCUIElement? = nil) -> XCUIElement {
+        let opener = control ?? scopeControl(app)
+        XCTAssertTrue(opener.waitForExistence(timeout: 5), "the games menu's button")
+        #if os(macOS)
+        opener.click()
+        let item = app.windows["stats"].menuItems[scopeTitle(spoken)].firstMatch
+        #else
+        opener.tap()
+        let item = app.buttons[spoken].firstMatch
+        #endif
+        XCTAssertTrue(item.waitForExistence(timeout: 3), "the menu's \(spoken)")
+        return item
+    }
+
+    /// Picks `spoken` (Human games / Bot games / All games) from the games menu.
+    static func chooseScope(_ app: XCUIApplication, _ spoken: String, from control: XCUIElement? = nil) {
+        let item = openScopeMenu(app, spoken, from: control)
+        #if os(macOS)
+        item.click()
+        #else
+        item.tap()
+        #endif
+        let picked = NSPredicate { _, _ in pickedScope(app) == spoken }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: picked, object: nil)], timeout: 3), .completed,
+                       "\(spoken) chosen (shows \(pickedScope(app)))")
+    }
+
+    private func chooseScope(_ app: XCUIApplication, _ spoken: String) { Self.chooseScope(app, spoken) }
 
     /// The Stats panel's close: the sheet's Close (iOS), the window's close button (macOS).
     private func closeStats(_ app: XCUIApplication) {
@@ -217,11 +267,19 @@ final class StatsUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: timeout)
     }
 
+    /// Keeps a screenshot in the result (and as a PNG in `TEST_RUNNER_BAB_SHOTS`, if set). The
+    /// open Duo lights its inner display, the last screen (`TEST_RUNNER_BAB_POSE`).
     private func keepScreenshot(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let pose = ProcessInfo.processInfo.environment["BAB_POSE"] ?? ""
+        let screen = pose.isEmpty || pose == "closed" ? XCUIScreen.main : (XCUIScreen.screens.last ?? XCUIScreen.main)
+        let image = screen.screenshot()
+        let shot = XCTAttachment(screenshot: image)
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+        if let dir = ProcessInfo.processInfo.environment["BAB_SHOTS"], !dir.isEmpty {
+            try? image.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
     }
 
     func testLeaderboardRowsColumnsAndSort() {
@@ -317,7 +375,14 @@ final class StatsUITests: XCTestCase {
             }
         }
         let allTime = element(app, "records.period.allTime")
-        XCTAssertTrue(allTime.staticTexts["All Time"].exists)
+        // one card at a time: the control names the period and the card opens with its count;
+        // side by side each card keeps its title over its count
+        XCTAssertEqual(allTime.staticTexts["All Time"].exists, !oneAcross, "the card's title only beside the others")
+        if oneAcross {
+            let total = element(app, "records.total")
+            XCTAssertTrue(total.exists && total.frame.minY >= allTime.frame.minY && total.frame.maxY <= allTime.frame.maxY,
+                          "the count is the card's header line")
+        }
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Highest Score"].shownText, "Highest Score, 610 pts, kim & ora")
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Lowest Score"].shownText, "Lowest Score, -240 pts, jon & pat")
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Biggest Win"].shownText,
@@ -358,7 +423,7 @@ final class StatsUITests: XCTestCase {
         showPeriod(app, "This Month")
         let thisMonth = element(app, "records.period.thisMonth")
         XCTAssertFalse(thisMonth.descendants(matching: .any)["records.superlatives"].exists, "no games: no Superlatives section")
-        XCTAssertTrue(thisMonth.staticTexts["This Month"].exists)
+        XCTAssertEqual(thisMonth.staticTexts["This Month"].exists, !picker.exists, "titled only beside the others")
         XCTAssertTrue(thisMonth.staticTexts["No games yet"].exists, "a period without games")
         if picker.exists { keepScreenshot(app, "stats-records-this-month") }
         // the tab (and the period) is kept for the session
@@ -425,26 +490,43 @@ final class StatsUITests: XCTestCase {
     }
     #endif
 
-    /// Humans / Bots / All: one control for both tabs, Humans first, each scope's numbers
-    /// (UIFixture+Stats), the choice kept across launches.
+    /// The games counted: one menu for both tabs (Human games, Bot games, All games), Human games
+    /// first with the filter unfilled and no line, each scope's numbers (UIFixture+Stats), the
+    /// "Showing ..." line and its Change (iOS), the choice kept across launches.
     func testScopePicker() {
         var app = openStats()
         let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        XCTAssertEqual(segments(scope).count, 3)
-        XCTAssertTrue(segments(scope)["Human games"].isPickedSegment, "Humans by default (VoiceOver: Human games)")
-        XCTAssertTrue(segments(scope)["Bot games"].exists)
-        XCTAssertTrue(segments(scope)["All games"].exists)
+        XCTAssertEqual(Self.pickedScope(app), "Human games", "Human games by default")
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "stats.showing").exists, "no line at the default")
         keepScreenshot(app, "stats-scope-humans")
+        // the menu holds the three choices in their full words
+        Self.openScopeMenu(app, "Human games")
+        for other in ["Bot games", "All games"] {
+            #if os(macOS)
+            XCTAssertTrue(app.windows["stats"].menuItems[Self.scopeTitle(other)].exists, other)
+            #else
+            XCTAssertTrue(app.buttons[other].exists, other)
+            #endif
+        }
+        keepScreenshot(app, "stats-scope-menu")
+        #if os(macOS)
+        app.typeKey(.escape, modifierFlags: [])
+        #else
+        app.buttons["Human games"].firstMatch.tap()
+        #endif
 
-        segments(scope)["Bot games"].tap()
+        chooseScope(app, "Bot games")
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "no human-game row under Bots")
+        #if os(iOS)
+        XCTAssertEqual(element(app, "stats.showing").shownText, "Showing bot games", "one line says what is shown")
+        #endif
         keepScreenshot(app, "stats-scope-bots")
         selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
-        XCTAssertTrue(segments(scope)["Bot games"].isPickedSegment, "one choice for both tabs")
+        XCTAssertEqual(Self.pickedScope(app), "Bot games", "one choice for both tabs")
         XCTAssertTrue(waitForAllTimeCount(app, "6 games played"))
         XCTAssertFalse(element(app, "records.botsNote").exists, "the note is for an empty page")
         keepScreenshot(app, "stats-scope-bots-records")
@@ -457,7 +539,13 @@ final class StatsUITests: XCTestCase {
         #endif
         XCTAssertEqual(botFriends.shownText, "Some of my best friends are bots, ora, 4 solo games")
 
-        segments(scope)["All games"].tap()
+        #if os(macOS)
+        chooseScope(app, "All games")
+        #else
+        // the line's Change opens the same menu
+        Self.chooseScope(app, "All games", from: element(app, "stats.scopeChange"))
+        XCTAssertEqual(element(app, "stats.showing").shownText, "Showing all games")
+        #endif
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")
         XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "323 games played")
         XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "6 games played")
@@ -467,8 +555,8 @@ final class StatsUITests: XCTestCase {
         app = Fixture.launch("main-room", extra: ["-uiStatsKeepScope", "YES"])
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         Self.trophy(app).tap()
-        XCTAssertTrue(segments(scopeControl(app))["All games"].waitForExistence(timeout: 5))
-        XCTAssertTrue(segments(scopeControl(app))["All games"].isPickedSegment, "the choice is saved")
+        XCTAssertTrue(scopeControl(app).waitForExistence(timeout: 5))
+        XCTAssertEqual(Self.pickedScope(app), "All games", "the choice is saved")
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "All's rows: human and bot games")
         XCTAssertTrue(element(app, "leaderboard.row.ivy").exists)
         app.terminate()
@@ -485,12 +573,12 @@ final class StatsUITests: XCTestCase {
         let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "Humans is still waiting")
-        segments(scope)["Bot games"].tap()
+        chooseScope(app, "Bot games")
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         // the Humans reply lands about 6 s after the sheet opened, while Bots shows
         XCTAssertFalse(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 8), "no human-game row under Bots")
         XCTAssertTrue(element(app, "leaderboard.row.ora").exists)
-        segments(scope)["Human games"].tap()
+        chooseScope(app, "Human games")
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5), "the late reply filled Humans")
         XCTAssertFalse(element(app, "leaderboard.row.ora").exists)
         XCTAssertFalse(element(app, "stats.error").exists)
@@ -516,14 +604,14 @@ final class StatsUITests: XCTestCase {
         let app = openStats(["-uiStats", "empty"])
         let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        segments(scope)["Bot games"].tap()
+        chooseScope(app, "Bot games")
         XCTAssertTrue(app.staticTexts["No Bot Games Yet"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Games with bots count from this update on."].exists)
         keepScreenshot(app, "stats-scope-bots-empty")
         selectTab(app, "Records")
         XCTAssertTrue(element(app, "records.botsNote").waitForExistence(timeout: 5))
         XCTAssertTrue(waitForAllTimeCount(app, "0 games played"))
-        segments(scope)["Human games"].tap()
+        chooseScope(app, "Human games")
         XCTAssertTrue(element(app, "records.botsNote").waitForNonExistence(timeout: 5), "no note under Humans")
         app.terminate()
     }
@@ -691,13 +779,22 @@ final class StatsUITests: XCTestCase {
         Self.trophy(app).tap()
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["stats.close"].isHittable, "the close button")
+        XCTAssertTrue(Self.scopeControl(app).isHittable, "the games filter")
         guard let edge = pose.split(separator: " ").last, edge != "-", pose.contains(" vbar "),
               let size = Fixture.windowSize(pose), let insets = Fixture.insets(pose) else { app.terminate(); return }
         let column: ClosedRange<CGFloat> = edge == "leading" ? 0...insets.left : (size.width - insets.right)...size.width
         keepScreenshot(app, "stats-vbar")
         // the main room's own bar items stay in the column beside the sheet (LobbyControlsTests)
         let barItems = ["New Game", "online", "Account settings"]
-        for e in app.buttons.allElementsBoundByIndex where e.exists && !e.frame.isEmpty && e.identifier != "stats.close"
+        // where the system puts the sheet's toolbar in the vertical bar (the closed Duo) the games
+        // filter sits there under the close button; elsewhere (a page sheet with its own bar) neither does
+        let close = app.buttons["stats.close"].frame, filter = Self.scopeControl(app).frame
+        let inColumn = { (f: CGRect) in f.maxX > column.lowerBound + 1 && f.minX < column.upperBound - 1 }
+        if inColumn(close) {
+            XCTAssertTrue(inColumn(filter) && filter.minY >= close.maxY, "the filter in the bar under the close button (\(filter), close \(close))")
+        }
+        let sheetBarItems = inColumn(close) ? ["stats.close", "stats.scope"] : ["stats.close"]
+        for e in app.buttons.allElementsBoundByIndex where e.exists && !e.frame.isEmpty && !sheetBarItems.contains(e.identifier)
             && e.identifier != "mainRoom.leaderboard" && !barItems.contains(where: { e.shownText.contains($0) }) {
             let f = e.frame
             XCTAssertFalse(f.maxX > column.lowerBound + 1 && f.minX < column.upperBound - 1,
