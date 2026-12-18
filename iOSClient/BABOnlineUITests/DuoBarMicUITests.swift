@@ -64,8 +64,7 @@ final class DuoBarMicUITests: XCTestCase {
         item.tap()
         let bar = app.navigationBars["Voice Chat"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "Voice panel… opens the panel")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.closeVoicePanel(app))
         XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 3), "the hold changed nothing")
         app.buttons["Mute microphone"].tap()
         XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "one tap mutes")
@@ -136,8 +135,7 @@ final class DuoBarMicUITests: XCTestCase {
                 mic.press(forDuration: 1.0)
                 let bar = app.navigationBars["Voice Chat"]
                 XCTAssertTrue(bar.waitForExistence(timeout: 5), "\(category): the hold opens the panel")
-                bar.buttons["Done"].tap()
-                XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(Fixture.closeVoicePanel(app))
                 XCTAssertTrue(app.buttons["Unmute microphone"].waitForExistence(timeout: 3), "\(category): still muted after the hold")
                 XCTAssertFalse(app.buttons["Mute microphone"].exists, "\(category): the hold unmuted the mic")
             }
@@ -154,8 +152,7 @@ final class DuoBarMicUITests: XCTestCase {
             pill.press(forDuration: 1.0)
             let panel = spectator.navigationBars["Voice Chat"]
             XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(category): the spectator's hold opens the panel")
-            panel.buttons["Done"].tap()
-            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(Fixture.closeVoicePanel(spectator))
             XCTAssertTrue(spectator.buttons["Unmute microphone"].waitForExistence(timeout: 3), "\(category): the spectator still muted")
             spectator.terminate()
         }

@@ -272,6 +272,28 @@ const RULES = [
             .map((h) => ({ ...h, found: h.text })),
     },
     {
+        id: 'sheet-close-in-the-bar',
+        rule: 'An iOS sheet closes, cancels or finishes by SheetCloseButton (the system xmark), never a text Close / Cancel / Done / Back in a toolbar item: the closed Duo\'s vertical bar takes only icons, so a text item stays at the sheet\'s top left or right.',
+        doc: `${IOS}, "iOS project"`,
+        check: (tree) => swiftUnder(tree, [APP]).flatMap((file) => {
+            const v = views(tree, file);
+            if (!v.iosExcluded) v.iosExcluded = excludedLines(v.code, 'iOS');
+            // the toolbar item's placement, then its first Button with a word for a title (no systemImage:)
+            const re = /\bToolbarItem\s*\(\s*placement:\s*\.(\w+)\s*\)\s*\{\s*(?:#if[^\n]*\n\s*)?Button\s*\(\s*"(Close|Cancel|Done|Back|Dismiss|OK)"(?![^)\n]*systemImage:)/g;
+            const placements = new Set(['cancellationAction', 'confirmationAction', 'sheetDone', 'topBarLeading', 'topBarTrailing',
+                'barLeading', 'barTrailing', 'navigationBarLeading', 'navigationBarTrailing', 'primaryAction', 'automatic']);
+            const hits = [];
+            let m;
+            while ((m = re.exec(v.kept))) {
+                if (!placements.has(m[1])) continue;
+                const line = lineAt(v.kept, m.index + m[0].indexOf('Button'));
+                if (v.iosExcluded[line - 1]) continue;
+                hits.push({ file, line, found: `a text "${m[2]}" in a .${m[1]} toolbar item` });
+            }
+            return hits;
+        }),
+    },
+    {
         id: 'navigation-stack-on-mac',
         rule: 'NavigationStack, never NavigationView, in code macOS compiles (on the Mac NavigationView is a sidebar split); NavigationView only in an #if branch that excludes macOS.',
         doc: `${IOS}, "macOS app" (Windows, sheets and native controls)`,

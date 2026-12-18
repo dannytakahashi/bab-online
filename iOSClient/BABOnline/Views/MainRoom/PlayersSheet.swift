@@ -56,8 +56,14 @@ struct PlayersSheet: View {
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .sheetDone) {
+                    #if os(iOS)
+                    // an icon, so the closed Duo's vertical bar holds it (a text Done stayed in
+                    // the sheet's own navigation bar; owner 2026-12-18)
+                    SheetCloseButton(identifier: "players.done") { dismiss() }
+                    #else
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("players.done")
+                    #endif
                 }
             }
         }

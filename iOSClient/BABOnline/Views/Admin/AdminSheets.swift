@@ -65,7 +65,7 @@ struct AdminTypedConfirmSheet: View {
                     }
                     .disabled(!spec.isReady(typed) || busy)
                     .accessibilityIdentifier("admin.confirm.submit")
-                    // also here: with the keyboard up a short window (the closed Duo) hides the bar's Cancel
+                    // also here, in words beside the action (the toolbar's is the xmark)
                     Button("Cancel") { dismiss() }
                         .frame(maxWidth: .infinity)
                         .foregroundStyle(Theme.textSecondary)
@@ -79,9 +79,9 @@ struct AdminTypedConfirmSheet: View {
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    // an icon, so the closed Duo's vertical bar holds it (AdminPanelView's Close)
+                    SheetCloseButton(identifier: "admin.confirm.close") { dismiss() }
                         .disabled(busy)
-                        .accessibilityIdentifier("admin.confirm.close")
                 }
             }
         }
@@ -187,9 +187,9 @@ struct AdminRenameSheet: View {
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    // an icon, so the closed Duo's vertical bar holds it (AdminPanelView's Close)
+                    SheetCloseButton(identifier: "admin.rename.close") { dismiss() }
                         .disabled(busy)
-                        .accessibilityIdentifier("admin.rename.close")
                 }
             }
         }
@@ -287,8 +287,9 @@ struct AdminResetLinkSheet: View {
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("admin.resetLink.done")
+                    // the sheet's only way out: an icon, so the closed Duo's vertical bar holds it
+                    // (a text Done stayed in the sheet's own navigation bar)
+                    SheetCloseButton(identifier: "admin.resetLink.done") { dismiss() }
                 }
             }
         }

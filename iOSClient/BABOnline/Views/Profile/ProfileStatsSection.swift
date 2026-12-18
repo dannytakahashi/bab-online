@@ -148,8 +148,10 @@ struct ProfileAvatarView: View {
     }
 }
 
-/// The sheet's close button: the system's (an xmark, which also sits in the Duo's vertical
-/// bar) where the SDK has it, else "Done".
+/// A sheet's close button: the system's (an xmark) where the SDK has it, else "Done". Every iOS
+/// sheet closes or cancels by this one: the closed Duo's vertical bar takes only icon items, so
+/// a text Close / Cancel / Done stays in the sheet's own navigation bar, the top left or right
+/// (owner 2026-12-18; check-apple-rules `sheet-close-in-the-bar`).
 struct SheetCloseButton: View {
     let identifier: String
     let action: () -> Void

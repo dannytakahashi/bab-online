@@ -249,6 +249,10 @@ final class FamilyLobbyUITests: XCTestCase {
         let bar = app.navigationBars["Voice Chat"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the long press opens the panel")
         sleep(1)  // the sheet's presentation settles
+        #if os(iOS)
+        // its close is the system's icon, in the closed Duo's vertical bar at the medium detent too
+        Fixture.assertSheetCloseIsTheIcon(app, "voice.panel.close")
+        #endif
         let window = app.windows.firstMatch.frame
         let medium = bar.frame
         let grabber = app.descendants(matching: .any)["Sheet Grabber"]
@@ -264,8 +268,7 @@ final class FamilyLobbyUITests: XCTestCase {
             }
             XCTAssertTrue(watcherRow.exists && watcherRow.isHittable, "a watcher's row in the form sheet: \(app.debugDescription)")
             keep("voice-panel-form-sheet")
-            bar.buttons["Done"].tap()
-            XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(Fixture.closeVoicePanel(app))
             return app.terminate()
         }
         // medium: the sheet's top about half way down the window (never the large detent's top)
@@ -284,8 +287,7 @@ final class FamilyLobbyUITests: XCTestCase {
         XCTAssertTrue(watcherRow.waitForExistence(timeout: 3), "a watcher's row at large: \(app.debugDescription)")
         XCTAssertTrue(watcherRow.isHittable, "the watcher's row is on screen")
         keep("voice-panel-large")
-        bar.buttons["Done"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(Fixture.closeVoicePanel(app))
         app.terminate()
     }
 

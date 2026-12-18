@@ -88,6 +88,26 @@ describe('Swift code rules', () => {
         expect(broken(add('Views/Ok.swift', '/// never .confirmationDialog\nlet s = "confirmationDialog"\n'))).toEqual([]);
     });
 
+    test('sheet-close-in-the-bar: a text Close / Cancel / Done toolbar item fails; the icon and the Mac\'s branch pass', () => {
+        const item = (placement, button) => `let t = ToolbarItem(placement: .${placement}) {\n    ${button}\n        .disabled(busy)\n}\n`;
+        expect(broken(add('Views/Admin/Bad.swift', item('cancellationAction', 'Button("Close") { admin.close() }')))).toEqual(['sheet-close-in-the-bar']);
+        expect(broken(add('Views/Admin/Bad.swift', item('cancellationAction', 'Button("Cancel", role: .cancel) { dismiss() }')))).toEqual(['sheet-close-in-the-bar']);
+        expect(broken(add('Views/Admin/Bad.swift', item('confirmationAction', 'Button("Done") { dismiss() }')))).toEqual(['sheet-close-in-the-bar']);
+        expect(broken(add('Views/MainRoom/Bad.swift', item('sheetDone', 'Button("Done", action: close)')))).toEqual(['sheet-close-in-the-bar']);
+        expect(broken(add('Views/MainRoom/Bad.swift', '#if os(iOS)\n' + item('topBarLeading', 'Button("Back") { pop() }') + '#endif\n'))).toEqual(['sheet-close-in-the-bar']);
+        const found = problems(add('Views/Admin/Bad.swift', item('cancellationAction', 'Button("Close") { x() }'))).find((p) => p.id === 'sheet-close-in-the-bar');
+        expect(found).toMatchObject({ line: 2, found: 'a text "Close" in a .cancellationAction toolbar item' });
+        // the icon, an icon-labelled Button, a Mac-only branch or file, a comment, another word, an action in a form row
+        expect(broken(add('Views/Admin/Ok.swift', item('cancellationAction', 'SheetCloseButton(identifier: "admin.close") { admin.close() }')))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok.swift', item('cancellationAction', 'Button("Close", systemImage: "xmark") { x() }')))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok.swift', item('sheetDone', '#if os(iOS)\n    SheetCloseButton(identifier: "players.done") { dismiss() }\n    #else\n    Button("Done") { dismiss() }\n    #endif')))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok.swift', '#if os(macOS)\n' + item('cancellationAction', 'Button("Cancel") { dismiss() }') + '#endif\n'))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok+macOS.swift', '#if os(macOS)\n' + item('cancellationAction', 'Button("Cancel") { dismiss() }') + '#endif\n'))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok.swift', `// never ${item('cancellationAction', 'Button("Close") {}').replace(/\n/g, ' ')}\n`))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok.swift', item('confirmationAction', 'Button("Save") { save() }')))).toEqual([]);
+        expect(broken(add('Views/Admin/Ok.swift', 'let s = Section {\n    Button("Cancel") { dismiss() }\n}\n'))).toEqual([]);
+    });
+
     test('navigation-stack-on-mac: NavigationView only where macOS does not compile', () => {
         expect(broken(add('Views/Bad.swift', 'var body: some View { NavigationView { list } }\n'))).toEqual(['navigation-stack-on-mac']);
         expect(broken(add('Views/Bad.swift', '#if os(iOS) || os(macOS)\nlet v = NavigationView { x }\n#endif\n'))).toEqual(['navigation-stack-on-mac']);

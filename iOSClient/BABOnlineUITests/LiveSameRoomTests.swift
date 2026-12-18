@@ -199,7 +199,7 @@ final class LiveSameRoomTests: XCTestCase {
     }
 
     private func closePanel() {
-        let done = app.buttons["Done"]
+        let done = app.buttons["voice.panel.close"]
         #if os(iOS)
         if done.exists { done.tap() } else { app.swipeDown() }
         #else

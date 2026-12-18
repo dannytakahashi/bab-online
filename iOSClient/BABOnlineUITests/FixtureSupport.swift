@@ -553,7 +553,8 @@ enum Fixture {
         #endif
     }
 
-    /// Closes the Players list: iOS the sheet's Done, macOS the window's close button.
+    /// Closes the Players list: iOS the sheet's close button (`players.done`, the system xmark),
+    /// macOS the window's close button.
     static func closePlayers(_ app: XCUIApplication) {
         panelClose(app, "players.done", window: "players").tap()
     }
@@ -597,7 +598,27 @@ enum Fixture {
         #endif
     }
 
-    /// The panel's close control: iOS the sheet's Close / Done (`identifier`), macOS the
+    /// An iOS sheet's close control (`identifier`, a `SheetCloseButton`) is the system's icon,
+    /// never a word (owner 2026-12-18): on the closed Duo (`TEST_RUNNER_BAB_POSE=closed`) it sits
+    /// in the vertical bar, the column right of the sheet, never at the sheet's top left; on any
+    /// device it is about as wide as it is tall (a text Close / Cancel / Done is a wide capsule).
+    /// Returns the control. Not for the Mac (its windows and sheets keep their own buttons).
+    @discardableResult
+    static func assertSheetCloseIsTheIcon(_ app: XCUIApplication, _ identifier: String,
+                                          file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let close = app.buttons[identifier].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "\(identifier) is there", file: file, line: line)
+        let f = close.frame, window = app.windows.firstMatch.frame
+        print("[SheetClose] \(identifier) \(f) label \(close.label) window \(window)")
+        XCTAssertLessThan(f.width, f.height * 1.5, "\(identifier) is an icon, not a word: \(f)", file: file, line: line)
+        if ProcessInfo.processInfo.environment["BAB_POSE"] == "closed" {
+            XCTAssertGreaterThan(f.minX, window.minX + window.width * 0.8,
+                                 "\(identifier) in the closed Duo's vertical bar: \(f) window \(window)", file: file, line: line)
+        }
+        return close
+    }
+
+    /// The panel's close control: iOS the sheet's close button (`identifier`), macOS the
     /// window's close button (a window has no Close of its own).
     static func panelClose(_ app: XCUIApplication, _ identifier: String, window id: String) -> XCUIElement {
         #if os(macOS)
@@ -1017,7 +1038,8 @@ enum Fixture {
         #endif
     }
 
-    /// Closes the voice panel and says whether it went. iOS: the sheet's Done. macOS: Esc (a
+    /// Closes the voice panel and says whether it went. iOS: the sheet's close button
+    /// (`voice.panel.close`, the system xmark; in the closed Duo's vertical bar). macOS: Esc (a
     /// popover has no Done; Esc or a click outside closes it).
     @discardableResult
     static func closeVoicePanel(_ app: XCUIApplication) -> Bool {
@@ -1025,7 +1047,7 @@ enum Fixture {
         #if os(macOS)
         app.typeKey(.escape, modifierFlags: [])
         #else
-        panel.buttons["Done"].tap()
+        app.buttons["voice.panel.close"].tap()
         #endif
         return panel.waitForNonExistence(timeout: 5)
     }

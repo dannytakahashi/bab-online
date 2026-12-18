@@ -120,7 +120,13 @@ struct VoicePanelSheet: View {
         .inlineNavigationTitle()
         .toolbar {
             ToolbarItem(placement: .sheetDone) {
+                #if os(iOS)
+                // an icon, so the closed Duo's vertical bar holds it, at the medium detent too (a
+                // text Done stayed in the sheet's own navigation bar; owner 2026-12-18)
+                SheetCloseButton(identifier: "voice.panel.close") { dismiss() }
+                #else
                 Button("Done") { dismiss() }
+                #endif
             }
         }
     }

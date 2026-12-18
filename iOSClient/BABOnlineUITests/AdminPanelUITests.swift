@@ -248,6 +248,50 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertFalse(app.buttons["mainRoom.admin"].exists, "nor the header's button")
     }
 
+    /// The panel and each of its sheets close by the system's icon (`SheetCloseButton`), which
+    /// the closed Duo's vertical bar holds; a text Close / Cancel / Done stayed in the sheet's
+    /// own navigation bar, the panel's at its top left (owner 2026-12-18). Each one still closes
+    /// its sheet. iOS only: the Mac's Admin window and sheets keep their own buttons.
+    func testThePanelAndItsSheetsCloseByTheIcon() throws {
+        try MacUIGuard.skipOnMac(.device)
+        let app = launch("ok")
+        // the pose before any sheet covers the probe (TEST_RUNNER_BAB_POSE, as GameHistoryUITests)
+        if let expected = ProcessInfo.processInfo.environment["BAB_POSE"] {
+            XCTAssertEqual(Fixture.poseName(Fixture.probe(app, "ui.pose")), expected, "the simulator is not in the expected pose")
+        }
+        XCTAssertTrue(adminEntry(app).waitForExistence(timeout: 5))
+        adminEntry(app).tap()
+        XCTAssertTrue(Fixture.hasAdmin(app, within: 8), "the Admin entry opens the panel")
+        let close = Fixture.assertSheetCloseIsTheIcon(app, "admin.close")
+        XCTAssertEqual(close.label, "Close admin panel")
+        shot(app, "close-panel")
+
+        filterPlayers(app, "alan2")
+        openMenu(app, "alan2", item: "Rename…")
+        XCTAssertTrue(Fixture.hasSheet(app, "Rename alan2", within: 5))
+        shot(app, "close-rename")
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.rename.close").tap()
+        XCTAssertTrue(app.navigationBars["Rename alan2"].waitForNonExistence(timeout: 5), "the icon closes the rename")
+
+        filterPlayers(app, "pat")
+        openMenu(app, "pat", item: "Delete account…")
+        XCTAssertTrue(element(app, "admin.confirm.title").waitForExistence(timeout: 5))
+        shot(app, "close-confirm")
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.confirm.close").tap()
+        XCTAssertTrue(app.buttons["admin.confirm.submit"].waitForNonExistence(timeout: 5), "the icon closes the confirmation")
+        XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("admin:deleteAccount:pat"), "nothing was sent")
+
+        filterPlayers(app, "kim")
+        openMenu(app, "kim", item: "Reset link")
+        XCTAssertTrue(element(app, "admin.resetLink.url").waitForExistence(timeout: 5), "the link's sheet")
+        shot(app, "close-reset-link")
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.resetLink.done").tap()
+        XCTAssertTrue(element(app, "admin.resetLink.url").waitForNonExistence(timeout: 5), "the icon closes the link's sheet")
+
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.close").tap()
+        XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "the icon closes the panel")
+    }
+
     // MARK: - Players
 
     func testPlayersListFilterSortAndResetLink() {
