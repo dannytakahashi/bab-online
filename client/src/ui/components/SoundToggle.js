@@ -48,7 +48,7 @@ function pruneDetached() {
 function show(btn, muted) {
   btn.innerHTML = speakerIcon(muted);
   btn.setAttribute('aria-pressed', String(!!muted));
-  btn.setAttribute('aria-label', 'Mute sound effects');
+  btn.setAttribute('aria-label', 'Mute table sounds');
   btn.title = muted ? 'Sound off' : 'Sound on';
   btn.dataset.state = muted ? 'off' : 'on';
 }
@@ -63,7 +63,7 @@ function show(btn, muted) {
  * @returns {HTMLButtonElement}
  */
 export function createSoundToggle({ id = null, className = '', sound = getSoundManager() } = {}) {
-  const btn = createIconButton({ icon: speakerIcon(sound.muted), label: 'Mute sound effects', className: ['sound-btn', className].filter(Boolean).join(' '), pressed: sound.muted });
+  const btn = createIconButton({ icon: speakerIcon(sound.muted), label: 'Mute table sounds', className: ['sound-btn', className].filter(Boolean).join(' '), pressed: sound.muted });
   if (id) btn.id = id;
   show(btn, sound.muted);
   btn.addEventListener('click', () => {
@@ -108,13 +108,14 @@ function showSwitch(btn, muted) {
  * createSoundToggle.
  * @param {Object} [opts]
  * @param {string} [opts.id]
+ * @param {string} [opts.describedBy] - the id of the text that explains it (aria-describedby)
  * @param {Object} [opts.sound] - the SoundManager (tests)
  * @returns {HTMLButtonElement}
  */
-export function createSoundSwitch({ id = null, sound = getSoundManager() } = {}) {
+export function createSoundSwitch({ id = null, describedBy = null, sound = getSoundManager() } = {}) {
   const btn = el('button', {
     className: 'action-row action-row--switch',
-    attrs: { type: 'button', role: 'switch', 'aria-label': 'Table sounds', id },
+    attrs: { type: 'button', role: 'switch', 'aria-label': 'Table sounds', 'aria-describedby': describedBy, id },
     children: [
       el('span', { text: 'Table sounds' }),
       // the state is aria-checked; the word and the track are for the eye

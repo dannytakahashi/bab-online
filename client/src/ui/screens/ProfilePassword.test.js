@@ -15,6 +15,11 @@ function fakeSocket() {
 
 let socket;
 const $ = (id) => document.getElementById(id);
+/** Click as a person can: never a control inside a hidden view. */
+const press = (id) => {
+  expect($(id).closest('[hidden]')).toBeNull();
+  $(id).click();
+};
 const fill = (cur, next, again = next) => {
   $('changePasswordCurrent').value = cur;
   $('changePasswordNew').value = next;
@@ -26,6 +31,8 @@ beforeEach(() => {
   document.body.replaceChildren();
   socket = fakeSocket();
   showProfilePage({ username: 'me', profilePic: 3, stats: {} }, socket);
+  // Change Password is a Settings row: choose the view first, as a person does
+  document.querySelector('#profileViewTabs [data-tab="settings"]').click();
 });
 
 afterEach(() => {
@@ -40,7 +47,7 @@ describe('Change password form', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.getAttribute('aria-controls')).toBe('changePasswordForm');
     expect($('changePasswordForm').hidden).toBe(true);
-    toggle.click();
+    press('changePasswordToggle');
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect($('changePasswordForm').hidden).toBe(false);
     expect(document.activeElement.id).toBe('changePasswordCurrent');
@@ -60,13 +67,13 @@ describe('Change password form', () => {
     const order = [...document.querySelectorAll('#profilePageModal .profile-history, #profilePageModal .password-change, #profilePageModal .profile-signout, #profilePageModal .danger-zone')].map((n) => n.className);
     expect(order).toEqual(['profile-history action-list', 'password-change', 'action-row profile-signout', 'danger-zone']);
     const rows = [...document.querySelectorAll('#profileViewSettings .action-row')];
-    expect(rows.map((r) => r.textContent)).toEqual(['Table soundsOn', 'Change Password', 'Blocked Players0', 'Admin', 'Privacy Policy', 'Terms of Use', 'Sign Out', 'Delete Account']);
+    expect(rows.map((r) => r.textContent)).toEqual(['Table soundsOn', 'Change Password', 'Blocked Players0', 'Admin', 'Privacy Policy (opens in a new tab)', 'Terms of Use (opens in a new tab)', 'Sign Out', 'Delete Account']);
     expect(rows[3].hidden).toBe(true); // not an admin
     expect(rows[7].closest('.action-list')).toBeNull();
   });
 
   it('checks the fields first: empty, 7 characters, mismatch, unchanged; nothing is sent', () => {
-    $('changePasswordToggle').click();
+    press('changePasswordToggle');
     fill('', 'brand-new-pw');
     submit();
     expect($('changePasswordStatus').textContent).toBe(C.empty);
@@ -88,7 +95,7 @@ describe('Change password form', () => {
   });
 
   it('sends {current, next} once (trimmed like Sign In), busy until the reply; a success clears the fields', () => {
-    $('changePasswordToggle').click();
+    press('changePasswordToggle');
     fill(' old ', ' brand-new-pw ');
     submit();
     submit(); // a second press while busy sends nothing
@@ -103,7 +110,7 @@ describe('Change password form', () => {
   });
 
   it('a refusal stays in the form: a wrong current password focuses it, the rule focuses the new one', () => {
-    $('changePasswordToggle').click();
+    press('changePasswordToggle');
     fill('wrong', 'brand-new-pw');
     submit();
     showChangePasswordResult({ success: false, message: 'Your current password is incorrect.' });
@@ -117,7 +124,7 @@ describe('Change password form', () => {
 
   it('no reply in 10 s: the form is usable again and says so; a reply with the profile closed is ignored', () => {
     vi.useFakeTimers();
-    $('changePasswordToggle').click();
+    press('changePasswordToggle');
     fill('old', 'brand-new-pw');
     submit();
     vi.advanceTimersByTime(10000);

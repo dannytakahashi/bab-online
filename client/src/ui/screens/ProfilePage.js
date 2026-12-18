@@ -440,7 +440,7 @@ function settingsGroup(label, id, rows, hint = null) {
     children: [
       el('h3', { className: 'section-label', text: label, attrs: { id } }),
       el('div', { className: 'action-list', children: rows }),
-      hint ? el('p', { className: 'settings-hint', text: hint }) : null,
+      hint ? el('p', { className: 'settings-hint', text: hint.text, attrs: { id: hint.id } }) : null,
     ].filter(Boolean),
   });
 }
@@ -462,7 +462,10 @@ function createSettingsView(socket, username) {
     className: 'profile-view profile-settings',
     attrs: { id: 'profileViewSettings' },
     children: [
-      settingsGroup('This browser', 'profileBrowserTitle', [createSoundSwitch({ id: 'profileSoundSwitch' })], SOUND_HINT),
+      settingsGroup('This browser', 'profileBrowserTitle', [
+        // the hint is the switch's description, so a screen reader reads it too
+        createSoundSwitch({ id: 'profileSoundSwitch', describedBy: 'profileSoundHint' }),
+      ], { id: 'profileSoundHint', text: SOUND_HINT }),
       settingsGroup('Account', 'profileAccountTitle', [
         createPasswordChange(socket),
         createBlockedPlayers(socket),
@@ -478,12 +481,18 @@ function createSettingsView(socket, username) {
   });
 }
 
-/** A legal page's row: a real link, opened in a new tab so the game stays. */
+export const NEW_TAB_NOTE = ' (opens in a new tab)';
+
+/**
+ * A legal page's row: a real link, opened in a new tab so the game stays.
+ * It says so: an arrow out (not the in-app chevron) for the eye, and
+ * NEW_TAB_NOTE in its name for a screen reader.
+ */
 function legalLink(label, href, id) {
   return el('a', {
-    className: 'action-row action-row--link',
+    className: 'action-row action-row--external',
     attrs: { id, href, target: '_blank', rel: 'noopener' },
-    text: label,
+    children: [el('span', { text: label }), el('span', { className: 'visually-hidden', text: NEW_TAB_NOTE })],
   });
 }
 
@@ -492,7 +501,9 @@ function legalLink(label, href, id) {
  * with Unblock (c2s unblockUser {username} -> blockListUpdated, the same
  * request as the player profile's Unblock). The list follows
  * state/blockedUsers.js while the profile is open; a pressed Unblock waits
- * for the server's answer (a refusal makes it usable again).
+ * for the server's answer (a refusal makes it usable again). While it waits
+ * it is aria-disabled, never `disabled`: a disabled button loses the focus
+ * to <body>, and the redraw could not put it back.
  *
  * @param {Object} socket
  * @returns {HTMLElement}
@@ -507,8 +518,12 @@ function createBlockedPlayers(socket) {
   const list = el('div', { className: 'blocked-list', attrs: { id: 'blockedPlayersList', hidden: true } });
 
   const render = (names) => {
-    // a row that leaves while its button has focus hands it to the heading row
-    const hadFocus = list.contains(document.activeElement);
+    // The redraw makes new buttons: focus on an Unblock goes to the same
+    // name's new one (a refusal), or to the heading row once the name left
+    const active = document.activeElement;
+    const hadFocus = list.contains(active);
+    const focusedName = hadFocus ? active.dataset?.unblock ?? null : null;
+    let again = null;
     count.textContent = String(names.length);
     toggle.setAttribute('aria-label', `Blocked Players, ${names.length}`);
     if (!names.length) {
@@ -522,16 +537,19 @@ function createBlockedPlayers(socket) {
           size: 'sm',
           attrs: { 'aria-label': `Unblock ${name}` },
           onClick: () => {
-            unblock.disabled = true;
+            if (unblock.getAttribute('aria-disabled') === 'true') return;
+            unblock.setAttribute('aria-disabled', 'true');
             socket?.emit('unblockUser', { username: name });
           },
         });
+        unblock.dataset.unblock = name;
+        if (name === focusedName) again = unblock;
         // a username only ever as text
         ul.appendChild(el('li', { className: 'blocked-list__row', children: [el('span', { className: 'blocked-list__name', text: name }), unblock] }));
       }
       list.replaceChildren(ul);
     }
-    if (hadFocus && !list.contains(document.activeElement)) toggle.focus();
+    if (hadFocus) (again || toggle).focus();
   };
   render(getBlockedUsers());
   stopBlockedList?.();

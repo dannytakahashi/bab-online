@@ -39,7 +39,7 @@ describe('the sound toggle', () => {
     expect(btn.tabIndex).toBe(0);
     expect(btn.classList.contains('kit-icon-btn')).toBe(true);
     expect(btn.classList.contains('sound-btn')).toBe(true);
-    expect(btn.getAttribute('aria-label')).toBe('Mute sound effects');
+    expect(btn.getAttribute('aria-label')).toBe('Mute table sounds');
     expect(btn.getAttribute('aria-pressed')).toBe('false');
     expect(btn.title).toBe('Sound on');
     expect(btn.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');

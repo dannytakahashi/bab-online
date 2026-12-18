@@ -1,6 +1,6 @@
 # Admin panel
 
-Admins get an **Admin** entry: on the web in the Account section of their profile, in the iOS and Android apps in the main room. The panel has five tabs:
+Admins get an **Admin** entry: on the web in their profile's Settings view (Account group), in the iOS and Android apps in the main room. The panel has five tabs:
 
 - **Players**: every account in one table, newest first (up to 500; above that a note says how many are not shown): name, created, last seen, games, admin, and for an old name what it points at ("into X" for a merged account, "renamed to X" for a rename).
   - Click a column header to sort; type in **Filter by name** to narrow it as you type.

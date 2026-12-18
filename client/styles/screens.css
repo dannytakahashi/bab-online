@@ -1624,6 +1624,14 @@ button.ready-mark:focus-visible {
     margin-bottom: var(--space-5);
 }
 
+/* One size for both views: the dialog is centred, so a height or a
+   scrollbar that changed with the view would move the title, the close
+   button and the Profile | Settings control under the pointer */
+#profilePageModal {
+    height: min(880px, calc(100vh - 2 * var(--space-4)));
+    scrollbar-gutter: stable;
+}
+
 /* Game History: the Profile view's one link, under the picture */
 .profile-view > .profile-hero {
     margin-bottom: var(--space-4);
@@ -1645,7 +1653,18 @@ button.ready-mark:focus-visible {
 }
 
 a.action-row {
+    position: relative;
     text-decoration: none;
+}
+
+/* a row that leaves the app for a new tab: an arrow out, never the chevron */
+.action-row--external::after {
+    flex: none;
+    color: var(--text-dim);
+    font-size: var(--type-md);
+    font-weight: var(--weight-medium);
+    line-height: 1;
+    content: '\2197' / '';
 }
 
 /* Blocked Players: the count beside the chevron, the names below */

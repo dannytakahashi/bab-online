@@ -5,7 +5,7 @@
  * About links and the "Sign out?" confirmation.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { showProfilePage, removeProfilePage, showPlayerProfilePage, removePlayerProfilePage, SOUND_HINT } from './ProfilePage.js';
+import { showProfilePage, removeProfilePage, showPlayerProfilePage, removePlayerProfilePage, SOUND_HINT, NEW_TAB_NOTE } from './ProfilePage.js';
 import { setBlockedUsers, blockedUsersSettled, getBlockedUsers, isUserBlocked } from '../../state/blockedUsers.js';
 import { setIsAdmin } from '../../admin/adminApi.js';
 
@@ -113,10 +113,12 @@ describe('Profile | Settings', () => {
     expect(groups.map((g) => [document.getElementById(g.getAttribute('aria-labelledby')).textContent, [...g.querySelectorAll('.action-row')].map((r) => r.textContent)])).toEqual([
       ['This browser', ['Table soundsOn']],
       ['Account', ['Change Password', 'Blocked Players0', 'Admin']],
-      ['About', ['Privacy Policy', 'Terms of Use']],
+      ['About', [`Privacy Policy${NEW_TAB_NOTE}`, `Terms of Use${NEW_TAB_NOTE}`]],
     ]);
     expect(groups[0].querySelector('.settings-hint').textContent).toBe(SOUND_HINT);
     expect($('profileSoundSwitch').getAttribute('aria-label')).toBe('Table sounds');
+    // the hint is the switch's description: a screen reader reads it after the name
+    expect(document.getElementById($('profileSoundSwitch').getAttribute('aria-describedby'))).toBe(groups[0].querySelector('.settings-hint'));
     const after = [...$('profileViewSettings').children].slice(3);
     expect(after.map((n) => n.className)).toEqual(['action-list settings-signout', 'danger-zone']);
     expect(after[0].textContent).toBe('Sign Out');
@@ -136,15 +138,23 @@ describe('Profile | Settings', () => {
 });
 
 describe('About links', () => {
-  it('Privacy Policy and Terms of Use are real links that open in a new tab', () => {
+  it('Privacy Policy and Terms of Use are real links that open in a new tab, and say so', () => {
     open();
+    expect(NEW_TAB_NOTE).toBe(' (opens in a new tab)');
     expect(['profilePrivacyLink', 'profileTermsLink'].map((id) => {
       const a = $(id);
       return [a.tagName, a.textContent, a.getAttribute('href'), a.target, a.rel];
     })).toEqual([
-      ['A', 'Privacy Policy', '/privacy', '_blank', 'noopener'],
-      ['A', 'Terms of Use', '/terms', '_blank', 'noopener'],
+      ['A', `Privacy Policy${NEW_TAB_NOTE}`, '/privacy', '_blank', 'noopener'],
+      ['A', `Terms of Use${NEW_TAB_NOTE}`, '/terms', '_blank', 'noopener'],
     ]);
+    for (const id of ['profilePrivacyLink', 'profileTermsLink']) {
+      const a = $(id);
+      // the arrow out, not the in-app chevron; the note is for a screen reader only
+      expect([a.classList.contains('action-row--external'), a.classList.contains('action-row--link')]).toEqual([true, false]);
+      expect(a.lastElementChild.className).toBe('visually-hidden');
+      expect(a.getAttribute('aria-label')).toBeNull();
+    }
   });
 });
 
@@ -177,13 +187,17 @@ describe('Blocked Players', () => {
   it('Unblock sends unblockUser once and waits; the server\'s new list redraws the rows', () => {
     setBlockedUsers(['Cyrus', 'Zed']);
     open();
+    tab('settings').click();
     $('blockedPlayersToggle').click();
     const [first] = unblockButtons();
     first.focus();
     first.click();
     first.click();
     expect(socket.emitted('unblockUser')).toEqual([{ username: 'Cyrus' }]);
-    expect(first.disabled).toBe(true);
+    // waiting, but never `disabled`: a browser takes the focus off a disabled
+    // button (jsdom does not), and then nothing could put it back
+    expect([first.disabled, first.getAttribute('aria-disabled')]).toEqual([false, 'true']);
+    expect(document.activeElement).toBe(first);
     // still listed until the server answers
     expect(names()).toEqual(['Cyrus', 'Zed']);
     setBlockedUsers(['Zed']); // main.js on blockListUpdated {success}
@@ -198,11 +212,36 @@ describe('Blocked Players', () => {
   it('a refused unblock makes the row usable again', () => {
     setBlockedUsers(['Cyrus']);
     open();
-    unblockButtons()[0].click();
-    expect(unblockButtons()[0].disabled).toBe(true);
+    tab('settings').click();
+    $('blockedPlayersToggle').click();
+    const pressed = unblockButtons()[0];
+    pressed.focus();
+    pressed.click();
+    expect(pressed.getAttribute('aria-disabled')).toBe('true');
     blockedUsersSettled(); // main.js on blockListUpdated {success: false}
     expect(names()).toEqual(['Cyrus']);
-    expect(unblockButtons()[0].disabled).toBe(false);
+    const [again] = unblockButtons();
+    expect([again.disabled, again.getAttribute('aria-disabled')]).toEqual([false, null]);
+    // the redraw made a new button: focus is on it, not on the heading row
+    expect(again).not.toBe(pressed);
+    expect(document.activeElement).toBe(again);
+    again.click();
+    expect(socket.emitted('unblockUser')).toEqual([{ username: 'Cyrus' }, { username: 'Cyrus' }]);
+  });
+
+  it('a redraw leaves focus alone when it is not in the list, and keeps it on another name\'s Unblock', () => {
+    setBlockedUsers(['Cyrus', 'Zed']);
+    open();
+    tab('settings').click();
+    $('blockedPlayersToggle').click();
+    $('profileSignOutButton').focus();
+    unblockButtons()[0].click();
+    setBlockedUsers(['Zed']);
+    expect(document.activeElement).toBe($('profileSignOutButton'));
+    unblockButtons()[0].focus();
+    setBlockedUsers(['Zed', 'Bea']); // a block from another device
+    expect(document.activeElement).toBe(unblockButtons()[0]);
+    expect(document.activeElement.getAttribute('aria-label')).toBe('Unblock Zed');
   });
 
   it('follows a block made while the profile is open, and stops once it is closed', () => {
@@ -272,6 +311,7 @@ describe('Sign out?', () => {
   it('the dialog\'s Sign Out clears the saved session and reloads, once', () => {
     seed();
     open();
+    tab('settings').click();
     $('profileSignOutButton').click();
     $('signOutConfirm').click();
     expect($('signOutDialog')).toBeNull();
@@ -282,6 +322,7 @@ describe('Sign out?', () => {
 
   it('a second click does not stack a second dialog; closing the profile closes it', () => {
     open();
+    tab('settings').click();
     $('profileSignOutButton').click();
     $('profileSignOutButton').click();
     expect(document.querySelectorAll('#signOutDialog')).toHaveLength(1);
