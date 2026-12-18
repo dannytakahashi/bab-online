@@ -27,7 +27,13 @@ enum PushAuthorization: Equatable { case notDetermined, denied, authorized }
 /// - Off, a sign-out (`signingOut`): `on: false` for the token first, while the socket is still
 ///   signed in, so the server forgets the device for that account. Another account signing in on
 ///   this device sends `on: true`, which moves the token to it.
-/// The server answers each with `pushDevice {on, refused?}` (`acknowledged`), which is logged only.
+/// - Every `on: false` is kept as owed (`Key.pendingOff`) until the server answers it: one that
+///   could not go (the socket was reconnecting, a sign-out then, a server sign-out
+///   `signedOutByServer`) goes at the next signed-in connect, before anything else. The server
+///   removes a token only for the account that holds it, so another account's connect changes
+///   nothing; one that turns the switch on for the same token needs none (`on: true` keeps it).
+/// The server answers each with `pushDevice {on, refused?}` (`acknowledged`): a plain `on: false`
+/// settles what was owed.
 @MainActor
 final class GamePushSettings: ObservableObject {
     static let shared = GamePushSettings()
@@ -35,6 +41,8 @@ final class GamePushSettings: ObservableObject {
     enum Key {
         static let isOn = "newGamePushOn"
         static let token = "newGamePushToken"
+        /// A token whose `on: false` the server has not answered yet.
+        static let pendingOff = "newGamePushPendingOff"
     }
 
     /// The switch (persisted).
@@ -44,6 +52,10 @@ final class GamePushSettings: ObservableObject {
     /// The permission prompt is up.
     @Published private(set) var asking = false
 
+    /// What the switch shows: on while the permission prompt is up too, so it does not snap back
+    /// off under the system's alert (refused, it goes off with the line).
+    var showsOn: Bool { isOn || asking }
+
     /// The device's APNs token in hex (persisted, so a sign-out after a relaunch can still
     /// remove it before APNs answers again).
     private(set) var token: String?
@@ -51,6 +63,8 @@ final class GamePushSettings: ObservableObject {
     private var sentOn: String?
     /// The server's last answer (`pushDevice`), for logs and tests.
     private(set) var lastAck: (on: Bool, refused: String?)?
+    /// A token whose `on: false` is owed (persisted): sent at the next signed-in connect.
+    var pendingOff: String? { defaults.string(forKey: Key.pendingOff) }
 
     var center: PushCenter
     /// Sends setPushDevice (`SocketService.emit`).
@@ -126,7 +140,7 @@ final class GamePushSettings: ObservableObject {
     }
 
     func turnOff() {
-        if let token, sessionReady() { send(Self.payload(token: token, on: false)) }
+        if let token { sendOff(token) }
         sentOn = nil
         denied = false
         store(on: false)
@@ -138,6 +152,7 @@ final class GamePushSettings: ObservableObject {
     /// and send the token known now; a permission withdrawn in Settings turns the switch off.
     func sessionEstablished() {
         sentOn = nil
+        sendPendingOff()
         guard isOn else { return }
         Task { @MainActor in await refreshForSession() }
     }
@@ -161,16 +176,25 @@ final class GamePushSettings: ObservableObject {
         let status = await center.authorization()
         if status != .denied { denied = false }
         guard isOn, status == .denied else { return }
-        if let token, sessionReady() { send(Self.payload(token: token, on: false)) }
+        if let token { sendOff(token) }
         denied = true
         sentOn = nil
         store(on: false)
     }
 
     /// Sign Out (the Account sheet, the Mac's Account pane): the token off for this account
-    /// before the session ends. The switch stays on for the next account on this device.
+    /// before the session ends (owed, if the socket is reconnecting), or an off still owed from
+    /// a switch turned off while it was. The switch stays on for the next account on this device.
     func signingOut() {
-        if isOn, let token, sessionReady() { send(Self.payload(token: token, on: false)) }
+        if isOn, let token { sendOff(token) } else { sendPendingOff() }
+        sentOn = nil
+    }
+
+    /// The server signed this device out (`forceLogout`: a revoked session, a password reset,
+    /// sign out everywhere): the socket can no longer send, so `on: false` is owed to the next
+    /// signed-in connect (it removes the row only if that is the same account).
+    func signedOutByServer() {
+        if isOn, let token { owe(token) }
         sentOn = nil
     }
 
@@ -199,11 +223,14 @@ final class GamePushSettings: ObservableObject {
         #endif
     }
 
-    /// The server's `pushDevice {on, refused?}`.
+    /// The server's `pushDevice {on, refused?}`. A plain `on: false` (the row is gone, or was
+    /// never this account's) settles an owed off; a refusal ('Sign in first', 'Try again later')
+    /// keeps it owed.
     func acknowledged(_ dict: [String: Any]) {
         let on = dict["on"] as? Bool ?? false
         let refused = dict["refused"] as? String
         lastAck = (on, refused)
+        if !on, refused == nil, pendingOff != nil { defaults.removeObject(forKey: Key.pendingOff) }
         print("[Push] pushDevice on: \(on)\(refused.map { ", refused: \($0)" } ?? "")")
     }
 
@@ -223,8 +250,34 @@ final class GamePushSettings: ObservableObject {
     private func sendOnIfReady() {
         guard isOn, let token, sessionReady(), sentOn != token else { return }
         sentOn = token
+        // on: true keeps the token for this account: an off owed for it is moot
+        if pendingOff == token { defaults.removeObject(forKey: Key.pendingOff) }
         print("[Push] setPushDevice on (\(Self.platform), \(Self.environment))")
         send(Self.payload(token: token, on: true))
+    }
+
+    /// `on: false` for `token`: owed until the server answers, sent now if the socket is signed in.
+    private func sendOff(_ token: String) {
+        owe(token)
+        guard sessionReady() else {
+            print("[Push] setPushDevice off owed: sent at the next signed-in connect")
+            return
+        }
+        send(Self.payload(token: token, on: false))
+    }
+
+    private func owe(_ token: String) {
+        defaults.set(token, forKey: Key.pendingOff)
+    }
+
+    /// A signed-in connect: the owed off first, unless the switch is on for that same token
+    /// (the `on: true` that follows keeps it for this account; sent both, the server could run
+    /// them out of order).
+    private func sendPendingOff() {
+        guard let owed = pendingOff, sessionReady() else { return }
+        if isOn, owed == token { return }
+        print("[Push] setPushDevice off (owed)")
+        send(Self.payload(token: owed, on: false))
     }
 
     private func store(on: Bool) {

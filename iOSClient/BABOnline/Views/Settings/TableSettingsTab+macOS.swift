@@ -11,10 +11,14 @@ import SwiftUI
 struct TableSettingsTab: View {
     @ObservedObject private var settings = MacSettings.shared
     /// Game notifications ("Notify me when someone starts a game", GamePushSettings).
-    @ObservedObject private var push = GamePushSettings.shared
+    @ObservedObject private var push: GamePushSettings
     /// The notification permission was refused (the switch went back off).
     @State private var notificationsDenied = false
     @State private var asking = false
+
+    init(push: GamePushSettings = .shared) {
+        _push = ObservedObject(wrappedValue: push)
+    }
 
     var body: some View {
         Form {
@@ -53,7 +57,8 @@ struct TableSettingsTab: View {
                 Text(TableSettingsCopy.attentionFooter)
             }
             Section {
-                Toggle(GamePushCopy.toggle, isOn: Binding(get: { push.isOn }, set: { on in
+                // on while the permission prompt is up (showsOn), so it does not snap back under it
+                Toggle(GamePushCopy.toggle, isOn: Binding(get: { push.showsOn }, set: { on in
                     Task { @MainActor in await push.set(on) }
                 }))
                 .disabled(push.asking)

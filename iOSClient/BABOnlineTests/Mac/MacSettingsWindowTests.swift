@@ -221,6 +221,108 @@ final class MacSettingsWindowTests: XCTestCase {
         try render("window", MacSettingsView(), size: CGSize(width: 620, height: 720))
     }
 
+    // MARK: Table: New games (game notifications)
+
+    /// A notification center that answers as told (no system prompt).
+    private final class PushCenterStub: PushCenter {
+        var grants: Bool
+        init(grants: Bool) { self.grants = grants }
+        func authorization() async -> PushAuthorization { grants ? .authorized : .denied }
+        func requestAuthorization() async -> Bool { grants }
+        func registerForRemoteNotifications() {}
+    }
+
+    /// The pane's switches (AppKit's, under SwiftUI's Toggles), top to bottom, with their frames in
+    /// the window's content (top-left origin).
+    private func switches(in root: NSView) -> [(on: Bool, frame: CGRect)] {
+        func walk(_ v: NSView) -> [NSSwitch] { ((v as? NSSwitch).map { [$0] } ?? []) + v.subviews.flatMap(walk) }
+        let content = root.window?.contentView ?? root
+        return walk(root).map { sw -> (on: Bool, frame: CGRect) in
+            var f = sw.convert(sw.bounds, to: content)
+            if !content.isFlipped { f.origin.y = content.bounds.height - f.maxY }
+            return (sw.state == .on, f)
+        }.sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    /// Pixels of the error red (`Theme.error`, the refused line) in `image` below `y` (points from the top).
+    private func errorRedPixels(_ image: CGImage, below y: CGFloat, scale: CGFloat) -> Int {
+        let w = image.width, h = image.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var n = 0
+        for row in Int(y * scale)..<h {
+            for col in 0..<w {
+                let i = (row * w + col) * 4
+                let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+                if r > 150, r - g > 70, r - b > 70 { n += 1 }
+            }
+        }
+        return n
+    }
+
+    /// Settings > Table's New games section, off, on and refused, in the pane's own size: its
+    /// switch is the pane's last (on only when on) and inside the window, the refused line (the
+    /// error red) shows below it only when refused (the pane fits its three sections). PNGs as
+    /// `testEveryTabRenders`.
+    func testTheNewGamesSectionInTheTablePane() throws {
+        let graph = AppGraph()
+        let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let suite = "MacNewGamesSection-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let size = MacSettingsView.Pane.table.size
+
+        for state in ["off", "on", "denied"] {
+            defaults.removePersistentDomain(forName: suite)
+            let push = GamePushSettings(defaults: defaults, center: PushCenterStub(grants: state != "denied"))
+            push.send = { _ in }
+            push.sessionReady = { false }
+            if state != "off" {
+                var done = false
+                Task { @MainActor in
+                    await push.set(true)
+                    done = true
+                }
+                let deadline = Date().addingTimeInterval(5)
+                while !done, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            }
+            XCTAssertEqual(push.isOn, state == "on", state)
+            XCTAssertEqual(push.denied, state == "denied", state)
+
+            let window = TestWindow(size: size)
+            defer { window.hide() }
+            let root = window.host(TableSettingsTab(push: push).frame(width: size.width, height: size.height)
+                .inject(graph).preferredColorScheme(.dark))
+            window.show()
+            window.layout()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            window.layout()
+
+            let image = window.snapshot()
+            let png = try XCTUnwrap(PlatformImage(cgImage: image, scale: window.scale).pngData())
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-settings-table-newGames-\(state).png")
+            try png.write(to: url)
+            print("[Settings] table New games \(state) -> \(url.path)")
+
+            // hover raise, Dock bounce, turn notifications, new games
+            let found = switches(in: root)
+            XCTAssertEqual(found.count, 4, "\(state): the pane's switches")
+            let newGames = try XCTUnwrap(found.last, state)
+            XCTAssertEqual(newGames.on, state == "on", "\(state): the New games switch")
+            let bounds = CGRect(origin: .zero, size: size)
+            XCTAssertTrue(bounds.contains(newGames.frame), "\(state): the switch at \(newGames.frame) is outside the pane")
+            let red = errorRedPixels(image, below: newGames.frame.maxY, scale: window.scale)
+            if state == "denied" {
+                XCTAssertGreaterThan(red, 200, "the refused line shows under the switch")
+            } else {
+                XCTAssertEqual(red, 0, "\(state): no refused line")
+            }
+        }
+    }
+
     // MARK: Account: leaving only through the Leave flow
 
     /// Cmd-, opens Settings on any screen: Sign Out and Delete Account work only from the main

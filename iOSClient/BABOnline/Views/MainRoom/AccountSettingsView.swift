@@ -428,12 +428,17 @@ struct AccountSettingsView: View {
 /// permission; refused, it stays off with the line that says where to allow it and a button to
 /// the app's page in Settings.
 struct NewGameNotificationSection: View {
-    @ObservedObject private var push = GamePushSettings.shared
+    @ObservedObject private var push: GamePushSettings
     @Environment(\.openURL) private var openURL
+
+    init(push: GamePushSettings = .shared) {
+        _push = ObservedObject(wrappedValue: push)
+    }
 
     var body: some View {
         Section {
-            Toggle(GamePushCopy.toggle, isOn: Binding(get: { push.isOn }, set: { on in
+            // on while the permission prompt is up (showsOn), so it does not snap back under it
+            Toggle(GamePushCopy.toggle, isOn: Binding(get: { push.showsOn }, set: { on in
                 Task { @MainActor in await push.set(on) }
             }))
             .foregroundColor(Theme.textPrimary)

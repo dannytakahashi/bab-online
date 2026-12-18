@@ -436,6 +436,137 @@ final class NewGamePushTests: XCTestCase {
         XCTAssertEqual(sent.last?["token"] as? String, "abcd")
     }
 
+    // MARK: An off that could not go (owed)
+
+    private func offs() -> [String] {
+        sent.filter { $0["on"] as? Bool == false }.compactMap { $0["token"] as? String }
+    }
+
+    func testTurningOffWhileReconnectingSendsTheOffAtTheNextConnect() async {
+        let s = settings()
+        await s.set(true)
+        s.registered(hexToken: "abcd")
+        ready = false  // the socket is reconnecting: the Mac's Settings window is still open
+        await s.set(false)
+        XCTAssertEqual(ons(), [true], "nothing can go yet")
+        XCTAssertFalse(s.isOn)
+        XCTAssertEqual(s.pendingOff, "abcd", "owed, kept on disk")
+        XCTAssertEqual(settings().pendingOff, "abcd", "across a relaunch too")
+        ready = true
+        s.sessionEstablished()
+        XCTAssertEqual(ons(), [true, false])
+        XCTAssertEqual(offs(), ["abcd"])
+        XCTAssertEqual(center.registered, 1, "the switch is off: no registration")
+        // until the server answers, every connect sends it again
+        s.sessionEstablished()
+        XCTAssertEqual(offs(), ["abcd", "abcd"])
+        s.acknowledged(["on": false])
+        XCTAssertNil(s.pendingOff, "the server's plain off settles it")
+        s.sessionEstablished()
+        XCTAssertEqual(offs(), ["abcd", "abcd"], "nothing more")
+    }
+
+    func testARefusedOffStaysOwed() async {
+        let s = settings()
+        await s.set(true)
+        s.registered(hexToken: "abcd")
+        await s.set(false)
+        XCTAssertEqual(offs(), ["abcd"])
+        s.acknowledged(["on": false, "refused": "Try again later"])
+        XCTAssertEqual(s.pendingOff, "abcd", "a refusal changed nothing on the server")
+        s.sessionEstablished()
+        XCTAssertEqual(offs(), ["abcd", "abcd"])
+        s.acknowledged(["on": false])
+        XCTAssertNil(s.pendingOff)
+    }
+
+    func testSigningOutWhileReconnectingSendsTheOffAtTheNextConnect() async {
+        let s = settings()
+        await s.set(true)
+        s.registered(hexToken: "abcd")
+        ready = false
+        s.signingOut()
+        XCTAssertEqual(ons(), [true])
+        XCTAssertEqual(s.pendingOff, "abcd")
+        XCTAssertTrue(s.isOn, "the device's switch stays")
+        // the next account signs in with the switch on: on: true moves the token to it, so no
+        // off goes first (the server could run the two out of order)
+        ready = true
+        s.sessionEstablished()
+        await s.refreshForSession()
+        XCTAssertEqual(ons(), [true, true])
+        XCTAssertNil(s.pendingOff, "on: true for the same token settles it")
+    }
+
+    func testSigningOutSendsAnOffStillOwed() async {
+        let s = settings()
+        await s.set(true)
+        s.registered(hexToken: "abcd")
+        ready = false
+        await s.set(false)
+        ready = true  // back, signed in again (this connect's off not answered yet), then Sign Out
+        s.signingOut()
+        XCTAssertEqual(offs(), ["abcd"], "sent while this account is still signed in")
+    }
+
+    func testAServerSignOutOwesTheOff() async {
+        let s = settings()
+        await s.set(true)
+        s.registered(hexToken: "abcd")
+        ready = false  // forceLogout: the socket is no longer signed in
+        s.signedOutByServer()
+        XCTAssertEqual(ons(), [true])
+        XCTAssertEqual(s.pendingOff, "abcd")
+        // turned off before anyone signs in again: the next sign-in sends the off (the server
+        // removes it only if that account holds the token)
+        await s.set(false)
+        ready = true
+        s.sessionEstablished()
+        XCTAssertEqual(ons(), [true, false])
+        XCTAssertEqual(offs(), ["abcd"])
+    }
+
+    func testAServerSignOutWithTheSwitchOffOwesNothing() {
+        let s = settings()
+        s.registered(hexToken: "abcd")
+        s.signedOutByServer()
+        XCTAssertNil(s.pendingOff)
+        s.sessionEstablished()
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    // MARK: The switch while the system asks
+
+    /// A center whose permission question waits for the test to answer it (the alert is up).
+    private final class AskingCenter: PushCenter {
+        var answer: CheckedContinuation<Bool, Never>?
+        func authorization() async -> PushAuthorization { .notDetermined }
+        func requestAuthorization() async -> Bool {
+            await withCheckedContinuation { answer = $0 }
+        }
+        func registerForRemoteNotifications() {}
+    }
+
+    func testTheSwitchShowsOnWhileTheSystemAsks() async {
+        for granted in [true, false] {
+            let asking = AskingCenter()
+            let s = GamePushSettings(defaults: defaults, center: asking)
+            s.send = { [unowned self] in self.sent.append($0) }
+            s.sessionReady = { true }
+            XCTAssertFalse(s.showsOn)
+            let turning = Task { @MainActor in await s.set(true) }
+            while asking.answer == nil { await Task.yield() }
+            XCTAssertTrue(s.asking)
+            XCTAssertFalse(s.isOn, "not stored before the answer")
+            XCTAssertTrue(s.showsOn, "the switch stays on under the alert")
+            asking.answer?.resume(returning: granted)
+            await turning.value
+            XCTAssertEqual(s.showsOn, granted, "refused: back off, with the line")
+            XCTAssertEqual(s.denied, !granted)
+            await s.set(false)
+        }
+    }
+
     func testTheServersAnswerIsRead() {
         let s = settings()
         s.acknowledged(["on": false, "refused": "Sign in first"])
