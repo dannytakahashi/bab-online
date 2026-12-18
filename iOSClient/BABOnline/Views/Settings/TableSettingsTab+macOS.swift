@@ -5,12 +5,20 @@ import SwiftUI
 /// "Click to lift, click again to play"), the hover's raise, and what the game does when it
 /// needs me while BAB Online is not in front (TurnAttentionPolicy: the Dock bounce, and the
 /// opt-in notification, which asks for the system's permission when turned on; my turn, my draw
-/// at a game's start, my tournament table, my Cut for a buck draw, a bot taking my seat).
+/// at a game's start, my tournament table, my Cut for a buck draw, a bot taking my seat); and New
+/// games, the device's game notifications ("Notify me when someone starts a game",
+/// GamePushSettings: APNs, asks for the permission when turned on).
 struct TableSettingsTab: View {
     @ObservedObject private var settings = MacSettings.shared
+    /// Game notifications ("Notify me when someone starts a game", GamePushSettings).
+    @ObservedObject private var push: GamePushSettings
     /// The notification permission was refused (the switch went back off).
     @State private var notificationsDenied = false
     @State private var asking = false
+
+    init(push: GamePushSettings = .shared) {
+        _push = ObservedObject(wrappedValue: push)
+    }
 
     var body: some View {
         Form {
@@ -48,6 +56,29 @@ struct TableSettingsTab: View {
             } footer: {
                 Text(TableSettingsCopy.attentionFooter)
             }
+            Section {
+                // on while the permission prompt is up (showsOn), so it does not snap back under it
+                Toggle(GamePushCopy.toggle, isOn: Binding(get: { push.showsOn }, set: { on in
+                    Task { @MainActor in await push.set(on) }
+                }))
+                .disabled(push.asking)
+                .accessibilityIdentifier("settings.newGamePush")
+                if push.denied {
+                    HStack {
+                        Text(GamePushCopy.denied)
+                            .foregroundStyle(Theme.error)
+                        if let url = SystemPushCenter.settingsURL {
+                            Link("Open System Settings…", destination: url)
+                        }
+                    }
+                    .font(.callout)
+                    .accessibilityIdentifier("settings.newGamePushDenied")
+                }
+            } header: {
+                Text("New games")
+            } footer: {
+                Text(GamePushCopy.footer)
+            }
         }
         .formStyle(.grouped)
         .task {
@@ -55,6 +86,8 @@ struct TableSettingsTab: View {
             if settings.notifiesOnTurn, !MacAppDelegate.underXCTest, await TurnNotifications.isDenied() {
                 notificationsDenied = true
             }
+            // the same for game notifications: the switch goes off, with the line
+            if !MacAppDelegate.underXCTest { await push.recheckPermission() }
         }
     }
 

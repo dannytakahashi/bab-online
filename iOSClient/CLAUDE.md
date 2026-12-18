@@ -120,6 +120,10 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - The app holds no badge catalog: it draws only badges the server sent for a player who earned them (unearned ones stay a surprise; owner). Which games count is the server's alone.
 - Badge art: the web's, in `Misc.xcassets/Badges` (`scripts/build-badges.py`; `badges.test.js` checks it); an id with no art shows its words in an empty frame.
 
+## iOS game notifications
+
+- "Notify me when someone starts a game" is a per-device switch, off by default; the permission prompt shows only when it is turned on (`GamePushSettings`). `on: false` goes out before a sign-out while the socket is still signed in. A tapped notification goes through `NewGameTaps` and joins only from the main room (`NewGameRoute`), and only once the app is in front and settled (a `joinMainRoom` after it would take the player out of the lobby). One notification center delegate per platform: iOS `AppDelegate`, Mac `MacNotificationClicks`; never add another. Detail: `docs/claude/ios-screens.md`, Game notifications.
+
 ## iOS game history
 
 - Game History's only entry is the Account sheet row; no main-room button or bar icon (owner; `GameHistoryTests` checks). Own games only.
@@ -230,6 +234,7 @@ The `docs/claude/` files below never load on their own: open the one whose hook 
 | Stats sheet (Leaderboard, Records, scope) | `docs/claude/ios-screens.md`, Stats sheet (Leaderboard, Records, scope) | `StatsView`, `LeaderboardView`, `RecordsView`, `LeaderboardState` (`StatsScope`), `LeaderboardSort`, "statsScope", `StatsWire` |
 | Badges | `docs/claude/ios-screens.md`, Badges | `Models/Badge.swift`, `State/BadgeAwards.swift`, `badgesAwarded`, `Misc.xcassets/Badges`, `scripts/build-badges.py` |
 | Game history | `docs/claude/ios-screens.md`, Game history | `State/GameHistory.swift`, `GameHistoryState`, `Views/Profile/GameHistoryViews.swift`, `getGameHistory` / `getGameDetail`, `GameHistoryTests` |
+| Game notifications | `docs/claude/ios-screens.md`, Game notifications | `GamePushSettings`, `NewGameTaps`, `NewGameRoute`, `NewGameRefusal`, `setPushDevice` / `pushDevice`, `newGamePush` cap, `-fakePushToken`, aps entitlements |
 | Get Your Bid | `docs/claude/ios-screens.md`, Get Your Bid | `GybRules.cap`, `seats:` overloads in `Positions`, `PlayersSlice.ownerName`, the Forbidden Bid |
 | Admin panel | `docs/claude/ios-screens.md`, Admin panel | `AuthState.isAdmin`, `AdminApi`, `AdminState` (`open()`, `close()`, `resetLink`), `AdminRules.swift`, `RedactingSocketLogger`, `-uiAdmin` fixtures |
 | Project, platform seams and the app shell | `docs/claude/mac-app.md`, Project, platform seams and the app shell | `[sdk=macosx*]` settings, `com.bab-online.BABOnline.dev`, `MacAppDelegate`, `AppPresence+macOS`, `AppNapGuard`, `continuousNow`, `SeatedLeave` |

@@ -54,6 +54,10 @@ struct AccountSettingsView: View {
                 historySection
                 if authState.isAdmin, openAdmin != nil { adminSection }
                 if !inSettingsWindow { soundSection }
+                #if os(iOS)
+                // the Mac's switch is in Settings > Table
+                NewGameNotificationSection()
+                #endif
                 passwordSection
                 blockedUsersSection
                 legalSection
@@ -368,6 +372,8 @@ struct AccountSettingsView: View {
     private func signOut() {
         // re-checked at the click: a game may have started under the Settings window
         guard accountBlocked == nil else { return }
+        // the game notifications' device off for this account while the socket is signed in
+        GamePushSettings.shared.signingOut()
         authState.clearCredentials()
         gameState.reset()
         mainRoomState.reset()
@@ -415,6 +421,58 @@ struct AccountSettingsView: View {
         }
     }
 }
+
+#if os(iOS)
+/// Game notifications (the Account sheet's Notifications section): "Notify me when someone starts
+/// a game", this device's own switch (`GamePushSettings`). Turning it on asks for the system's
+/// permission; refused, it stays off with the line that says where to allow it and a button to
+/// the app's page in Settings.
+struct NewGameNotificationSection: View {
+    @ObservedObject private var push: GamePushSettings
+    @Environment(\.openURL) private var openURL
+
+    init(push: GamePushSettings = .shared) {
+        _push = ObservedObject(wrappedValue: push)
+    }
+
+    var body: some View {
+        Section {
+            // on while the permission prompt is up (showsOn), so it does not snap back under it
+            Toggle(GamePushCopy.toggle, isOn: Binding(get: { push.showsOn }, set: { on in
+                Task { @MainActor in await push.set(on) }
+            }))
+            .foregroundColor(Theme.textPrimary)
+            .tint(Theme.primary)
+            .disabled(push.asking)
+            .accessibilityIdentifier("settings.newGamePush")
+            if push.denied {
+                Text(GamePushCopy.denied)
+                    .font(.caption)
+                    .foregroundColor(Theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.newGamePushDenied")
+                if let url = SystemPushCenter.settingsURL {
+                    Button("Open Settings") { openURL(url) }
+                        .foregroundColor(Theme.primary)
+                        .accessibilityIdentifier("settings.newGamePushOpenSettings")
+                }
+            }
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text(GamePushCopy.footer)
+                .foregroundColor(Theme.textDim)
+        }
+        .listRowBackground(Theme.surface)
+        // a permission withdrawn in Settings since: the switch is off, with the line
+        .task { await push.recheckPermission() }
+        // back from Settings: the line goes once notifications are allowed
+        .onReceive(NotificationCenter.default.publisher(for: AppPresence.becomeActiveNotification)) { _ in
+            Task { @MainActor in await push.recheckPermission() }
+        }
+    }
+}
+#endif
 
 /// The Sound switch and, while on, the volume slider (0 to 1, SoundPlayer): the Account sheet's
 /// Sound section and the Mac's Settings > Sound.

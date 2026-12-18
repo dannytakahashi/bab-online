@@ -5,6 +5,16 @@ import Combine
 
 /// A user-facing failure the server sent as an 'error' event ({ type?, message }).
 /// Each one gets its own id so repeating the same message re-shows the toast.
+/// A button on a toast (ServerErrorToast): "Watch" on "That game has already started.". Equal by
+/// its words and id (the closure is not compared).
+struct NoticeAction: Equatable {
+    let title: String
+    let identifier: String
+    let run: @MainActor () -> Void
+
+    static func == (a: NoticeAction, b: NoticeAction) -> Bool { a.title == b.title && a.identifier == b.identifier }
+}
+
 struct ServerErrorNotice: Equatable {
     /// `.info`: a neutral notice through the same toast (a new tournament host, a cancelled
     /// tournament: the web's showInfo), not a failure.
@@ -25,6 +35,8 @@ struct ServerErrorNotice: Equatable {
     /// it itself (the Mac lobby's play-again line is a row of its form, never a toast over its
     /// Players header: LobbyReturn.backInNotice).
     var drawsToast = true
+    /// A button beside the words (the toast then stays up `ServerErrorToast.actionSeconds`).
+    var action: NoticeAction?
     /// The wait for a notice posted with a screen change (ContentView animates it over 0.3 s).
     static let screenChangeDelay: TimeInterval = 0.6
     /// When it was posted: a toast layer mounted just after (the sign-in's, after forceLogout)
@@ -295,6 +307,8 @@ final class SocketService: ObservableObject {
         let msg = dict["message"] as? String ?? "Something went wrong"
         guard errorDeduper.accept(channel, message: msg, handler: dict["handler"] as? String, at: now) else { return }
         // a refusal its screen answers itself, with its own words (the lobby re-entry)
+        // a refused join from a tapped game notification: its own words (NewGameTaps)
+        if claimNewGameJoinError?(dict) == true { return }
         if claimServerError?(dict) == true || claimTournamentServerError?(dict) == true || claimProfileServerError?(dict) == true { return }
         // the admin request limit: the open panel says it (AdminApi fails what waits)
         if claimAdminServerError?(dict) == true { return }
@@ -309,6 +323,9 @@ final class SocketService: ObservableObject {
     var claimServerError: (@MainActor ([String: Any]) -> Bool)?
     /// The same for TournamentSocketHandler (the refused tournament re-entry, `handleRejoinRefused`).
     var claimTournamentServerError: (@MainActor ([String: Any]) -> Bool)?
+    /// Set by NewGameTaps: true when it took the refusal of the join a tapped newGame
+    /// notification sent ("That game isn't open anymore.").
+    var claimNewGameJoinError: (@MainActor ([String: Any]) -> Bool)?
     /// The same for ProfileSocketHandler (a rate-limited getProfile / getPlayerProfile: its sheet says so).
     var claimProfileServerError: (@MainActor ([String: Any]) -> Bool)?
 
