@@ -2,8 +2,8 @@
  * The sound effects toggle (audio/SoundManager.js): a kit icon button with
  * a speaker at the table, in the HUD's voice slot (first, left of the voice
  * buttons; under my box, or the corner for a spectator), and a labelled
- * On / Off row in the own profile's Account section (createSoundSwitch;
- * 2026-11-28: it was an icon in the main room's header). Every copy follows
+ * On / Off row, "Table sounds", in the own profile's Settings view under
+ * "This browser" (createSoundSwitch). Every copy follows
  * the one per-device setting.
  *
  * Like the microphone button, aria-pressed is the MUTED state (the kit draws
@@ -103,7 +103,7 @@ function showSwitch(btn, muted) {
 }
 
 /**
- * The same setting as a full-width row, "Sound effects" with On / Off and a
+ * The same setting as a full-width row, "Table sounds" with On / Off and a
  * switch (role="switch", aria-checked = sound on); insert it at once, as
  * createSoundToggle.
  * @param {Object} [opts]
@@ -114,9 +114,9 @@ function showSwitch(btn, muted) {
 export function createSoundSwitch({ id = null, sound = getSoundManager() } = {}) {
   const btn = el('button', {
     className: 'action-row action-row--switch',
-    attrs: { type: 'button', role: 'switch', 'aria-label': 'Sound effects', id },
+    attrs: { type: 'button', role: 'switch', 'aria-label': 'Table sounds', id },
     children: [
-      el('span', { text: 'Sound effects' }),
+      el('span', { text: 'Table sounds' }),
       // the state is aria-checked; the word and the track are for the eye
       el('span', {
         className: 'action-row__end',

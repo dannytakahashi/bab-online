@@ -91,12 +91,12 @@ describe('the sound toggle', () => {
     expect(sound._listeners.size).toBe(2);
   });
 
-  it('the profile\'s row is a switch named "Sound effects": On / Off, the same setting as the icon', () => {
+  it('the profile\'s row is a switch named "Table sounds": On / Off, the same setting as the icon', () => {
     const row = createSoundSwitch({ id: 'profileSoundSwitch', sound });
     const icon = createSoundToggle({ sound });
     document.body.append(row, icon);
-    expect([row.getAttribute('role'), row.getAttribute('aria-label'), row.getAttribute('aria-checked')]).toEqual(['switch', 'Sound effects', 'true']);
-    expect(row.textContent).toBe('Sound effectsOn');
+    expect([row.getAttribute('role'), row.getAttribute('aria-label'), row.getAttribute('aria-checked')]).toEqual(['switch', 'Table sounds', 'true']);
+    expect(row.textContent).toBe('Table soundsOn');
     row.click();
     expect(sound.muted).toBe(true);
     expect([row.getAttribute('aria-checked'), row.querySelector('.action-row__value').textContent]).toEqual(['false', 'Off']);

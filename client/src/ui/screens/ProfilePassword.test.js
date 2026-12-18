@@ -56,13 +56,13 @@ describe('Change password form', () => {
       expect(input.getAttribute('aria-describedby')).toBe('changePasswordStatus');
     }
     expect($('changePasswordStatus').getAttribute('role')).toBe('status');
-    // Account's rows: Game History, Sound effects, Admin (admins only), Change Password, Sign Out; the danger zone last, on its own
+    // Game History is the Profile view's; Settings holds the rest in order, the danger zone last, on its own
     const order = [...document.querySelectorAll('#profilePageModal .profile-history, #profilePageModal .password-change, #profilePageModal .profile-signout, #profilePageModal .danger-zone')].map((n) => n.className);
-    expect(order).toEqual(['profile-history', 'password-change', 'action-row profile-signout', 'danger-zone']);
-    const rows = [...document.querySelectorAll('.profile-account .action-row')];
-    expect(rows.map((r) => r.textContent)).toEqual(['Game History', 'Sound effectsOn', 'Admin', 'Change Password', 'Sign Out', 'Delete Account']);
-    expect(rows[2].hidden).toBe(true); // not an admin
-    expect(document.querySelector('.action-list').contains(rows[5])).toBe(false);
+    expect(order).toEqual(['profile-history action-list', 'password-change', 'action-row profile-signout', 'danger-zone']);
+    const rows = [...document.querySelectorAll('#profileViewSettings .action-row')];
+    expect(rows.map((r) => r.textContent)).toEqual(['Table soundsOn', 'Change Password', 'Blocked Players0', 'Admin', 'Privacy Policy', 'Terms of Use', 'Sign Out', 'Delete Account']);
+    expect(rows[3].hidden).toBe(true); // not an admin
+    expect(rows[7].closest('.action-list')).toBeNull();
   });
 
   it('checks the fields first: empty, 7 characters, mismatch, unchanged; nothing is sent', () => {

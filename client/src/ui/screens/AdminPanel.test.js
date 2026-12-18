@@ -149,7 +149,7 @@ describe('the Profile\'s Admin row (the main room\'s nav button before 2026-11-2
     setIsAdmin(false);
     expect($('#adminPanelOverlay')).toBeNull();
     expect($('#profileAdminButton').hidden).toBe(true);
-    expect(document.activeElement).toBe($('#profileSoundSwitch'));
+    expect(document.activeElement).toBe($('#blockedPlayersToggle'));
     removeProfilePage();
   });
 });
@@ -948,7 +948,7 @@ describe('focus after an action redraws its list', () => {
     expect(document.activeElement).not.toBe(entry);
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement.hidden).toBe(false);
-    expect(document.activeElement).toBe($('#profileSoundSwitch'));
+    expect(document.activeElement).toBe($('#blockedPlayersToggle'));
     removeProfilePage();
   });
 });

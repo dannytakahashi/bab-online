@@ -5,7 +5,7 @@
  * on the left as grouped rows (Lobbies, In Progress, Tournaments) and the
  * chat on the right (owner-approved mockup, 2026-11-28). Records is the
  * Leaderboard page's second view; Game History, the sound switch and Admin
- * are in the Profile's Account section. Kit classes and tokens only
+ * are in the own profile (Game History in its Profile view, the others in Settings). Kit classes and tokens only
  * (styles/screens.css, item 18b); every user string (names, chat, lobby and
  * tournament names) goes in as text.
  */
