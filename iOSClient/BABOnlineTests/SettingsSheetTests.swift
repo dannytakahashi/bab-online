@@ -51,9 +51,12 @@ final class SettingsSheetTests: XCTestCase {
                        "This iPad isn't registered for notifications yet: turn the switch off and on again.")
         XCTAssertEqual(GamePushCopy.result(.systemOff, device: .phone), "Notifications are off for BAB Online in iOS Settings.")
         XCTAssertEqual(GamePushCopy.result(.systemOff, device: .mac), "Notifications are off for BAB Online in System Settings.")
+        XCTAssertEqual(GamePushCopy.result(.alertsOff, device: .phone), "Banners are off for BAB Online in iOS Settings.")
+        XCTAssertEqual(GamePushCopy.result(.alertsOff, device: .mac), "Banners are off for BAB Online in System Settings.")
+        XCTAssertEqual(GamePushCopy.result(.serviceFailed, device: .phone), "The server couldn't get it to Apple. Try again later.")
         XCTAssertEqual(GamePushCopy.result(.refused("BadDeviceToken"), device: .phone), "Apple refused it (BadDeviceToken).")
         XCTAssertEqual(GamePushCopy.result(.serverOff, device: .phone), "Game notifications are off on the server.")
-        for r: GamePushTestResult in [.sent, .notRegistered, .systemOff, .refused("Unregistered"), .serviceSilent, .noReply, .serverOff,
+        for r: GamePushTestResult in [.sent, .notRegistered, .systemOff, .alertsOff, .refused("Unregistered"), .serviceFailed, .noReply, .serverOff,
                                       .notConfigured, .tooSoon, .unavailable] {
             let line = GamePushCopy.result(r, device: .pad)
             XCTAssertFalse(line.contains("\n"), "one line: \(r)")

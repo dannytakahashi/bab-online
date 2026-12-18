@@ -18,11 +18,17 @@
  *   {result: 'refused', refused: 'Try again later'}  no database, or a read failed
  *   {result: 'tried', devices: [{platform, environment?, outcome, reason?, removed?}]}
  * where outcome is 'sent' (the service took it), 'rejected' (the service
- * answered no: reason is its code, BadDeviceToken / Unregistered /
- * DeviceTokenNotForTopic / UNREGISTERED...), 'failed' (no answer: timeout,
- * a connection error) or 'noSender' (no credentials for that platform). A
- * token the service calls dead is deleted as for a new-game notification
- * (removed: true). Never a token, a key or a JWT in the result or the log.
+ * said no about the device: reason is its code; APNs 400 / 410, such as
+ * BadDeviceToken / DeviceTokenNotForTopic / Unregistered, FCM UNREGISTERED /
+ * SENDER_ID_MISMATCH or a 400 / 404 naming the token), 'failed' (the
+ * service did not take it now, nothing about the device: no answer, a
+ * timeout, a connection error, or an answer about the server or the
+ * service, such as APNs 403 InvalidProviderToken / ExpiredProviderToken,
+ * FCM 401 / 403 THIRD_PARTY_AUTH_ERROR, 429 or 5xx; reason kept, and a
+ * warn line for an answer) or 'noSender' (no credentials for that
+ * platform). A token the service calls dead is deleted as for a new-game
+ * notification (removed: true). Never a token, a key or a JWT in the
+ * result or the log.
  */
 
 'use strict';
@@ -46,16 +52,30 @@ function cleanReason(reason, status) {
     return text.replace(/[^A-Za-z0-9 _.:-]/g, '').slice(0, REASON_MAX) || 'no answer';
 }
 
-/** One device's line of the result (never its token). */
-function line(row, res) {
+/** FCM codes that are about the registration token, not the server. */
+const FCM_DEVICE_CODES = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH']);
+
+/**
+ * Whether a service's no is about the device (its token): only then is it
+ * 'rejected'. A credential, limit or outage answer is the server's or the
+ * service's problem, never the device's.
+ */
+function aboutDevice(row, res) {
+    if (res.remove) return true;
+    if (newGamePush.PLATFORM_SENDER[row.platform] === 'fcm') return FCM_DEVICE_CODES.has(res.reason);
+    return res.status === 400 || res.status === 410;
+}
+
+/** One device's line of the result (never its token); `removed`: the dead row was deleted. */
+function line(row, res, removed = res?.remove) {
     const base = { platform: row.platform, ...(row.environment && { environment: row.environment }) };
     if (!res) return { ...base, outcome: 'noSender' };
     if (res.ok) return { ...base, outcome: 'sent' };
     return {
         ...base,
-        outcome: res.status ? 'rejected' : 'failed',
+        outcome: res.status && aboutDevice(row, res) ? 'rejected' : 'failed',
         reason: cleanReason(res.reason, res.status),
-        ...(res.remove && { removed: true })
+        ...(removed && { removed: true })
     };
 }
 
@@ -82,12 +102,16 @@ async function sendTest({ username, token, log }) {
         const sender = s[newGamePush.PLATFORM_SENDER[row.platform]];
         if (!sender) return line(row, null);
         const res = await sender.send(row, TEST_NOTIFICATION);
+        if (!res.ok && res.status && !aboutDevice(row, res)) {
+            // the server's credentials, a limit or an outage: not the player's device
+            log?.warn('Test notification: the service refused the server', { platform: row.platform, status: res.status, reason: cleanReason(res.reason, res.status) });
+        }
         if (res.remove) {
             try {
                 await devices.removeToken(coll, row.token);
             } catch (error) {
                 log?.warn('Dead push device not removed', { platform: row.platform, error: error.message });
-                return line(row, { ...res, remove: false });
+                return line(row, res, false);
             }
         }
         return line(row, res);
@@ -95,4 +119,4 @@ async function sendTest({ username, token, log }) {
     return { result: 'tried', devices: lines };
 }
 
-module.exports = { sendTest, TEST_NOTIFICATION, TEST_KIND, cleanReason };
+module.exports = { sendTest, TEST_NOTIFICATION, TEST_KIND, cleanReason, aboutDevice };

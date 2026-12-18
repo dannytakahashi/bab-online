@@ -1433,11 +1433,12 @@ const s2c = {
                 removed: konst(true),
             }, { optional: ['environment', 'reason', 'removed'] }), { minItems: 1, maxItems: 10 }),
             refused: str({ description: '"Sign in first", "Invalid device", "Try again in a minute", "Try again later"' }),
-        }, { optional: ['devices', 'refused'] }),
+            id: int({ minimum: 0, maximum: 2147483647, description: 'the id of the testPush this answers, when that press carried a valid one' }),
+        }, { optional: ['devices', 'refused', 'id'] }),
         status: 'active', to: 'self',
         clientReads: reads([], []),
         emittedFrom: ['server/socket/pushHandlers.js:testPush'],
-        notes: 'New (2026-12-18, the Settings button "Send a test notification"; private, unsequenced): the answer to every testPush, to the sending socket only (server/push/testPush.js). result tried carries devices, one entry per device tried (never a token): outcome sent (APNs / FCM took it), rejected (the service said no; reason is its code: BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED, or HTTP <status>; removed: true when that token was dead and its row deleted, as for a new-game notification), failed (no answer: reason timeout or a connection error) or noSender (no credentials for that platform). environment: the Apple row\'s APNs environment. Nothing secret is ever in it. Read by the iOS / iPadOS and Mac apps (GamePushSettings.testAnswered); not the web.',
+        notes: 'New (2026-12-18, the Settings button "Send a test notification"; private, unsequenced): the answer to every testPush, to the sending socket only (server/push/testPush.js). result tried carries devices, one entry per device tried (never a token): outcome sent (APNs / FCM took it), rejected (the service said no about the device: APNs 400 / 410, FCM UNREGISTERED / SENDER_ID_MISMATCH or a 400 / 404 naming the token; reason is its code: BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED, or HTTP <status>; removed: true when that token was dead and its row deleted, as for a new-game notification), failed (the service did not take it now, nothing about the device: reason timeout, a connection error, or an answer about the server or the service such as InvalidProviderToken, ExpiredProviderToken, THIRD_PARTY_AUTH_ERROR, TooManyRequests, a 5xx; the server logs a warn line for those) or noSender (no credentials for that platform). id: the id of the press, when the testPush carried a valid one. A press that fails inside the server is answered refused "Try again later". environment: the Apple row\'s APNs environment. Nothing secret is ever in it. Read by the iOS / iPadOS and Mac apps (GamePushSettings.testAnswered); not the web.',
     },
 
     // ==================== Connection ====================

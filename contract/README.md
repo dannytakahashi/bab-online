@@ -733,18 +733,24 @@ come; nothing on the web.
   `caps` (additive 2026-12-18) = the server's game-notification features:
   `testPush` says it answers c2s `testPush`, so the apps offer the test
   button only on such a server.
-- c2s `testPush {token?}` (2026-12-18, the Settings button "Send a test
-  notification"): one test notification to the account's own devices (only
-  the row with `token` when given), ignoring the online rule, the 5-minute
-  gap and blocks (the press is the opt-in). Joi and the rate limit
-  (`rateLimiter.testPush`, 3 / 60 s) are checked in the handler, so every
-  press is answered.
-- s2c `testPushResult {result, devices?, refused?}`, to the sender only:
-  `result` `tried` (with `devices [{platform, environment?, outcome,
-  reason?, removed?}]`: `outcome` `sent` / `rejected` (the service's code in
-  `reason`: BadDeviceToken, Unregistered, DeviceTokenNotForTopic,
-  UNREGISTERED...; `removed: true` when the dead row was deleted) /
-  `failed` (no answer) / `noSender` (no credentials for that platform)),
+- c2s `testPush {token?, id?}` (2026-12-18, the Settings button "Send a
+  test notification"): one test notification to the account's own devices
+  (only the row with `token` when given), ignoring the online rule, the
+  5-minute gap and blocks (the press is the opt-in). `id` (optional
+  integer) is the press's number, echoed in the answer. Joi and the limits
+  (`rateLimiter.testPush`, 3 / 60 s per socket, and the account bucket
+  `testPushAccount`, 5 at once then 5 a minute, which a reconnect does not
+  reset) are checked in the handler, so every press is answered.
+- s2c `testPushResult {result, devices?, refused?, id?}`, to the sender
+  only (`id` echoed from the press when it sent a valid one, so a client
+  drops an answer to an older press): `result` `tried` (with `devices
+  [{platform, environment?, outcome, reason?, removed?}]`: `outcome` `sent`
+  / `rejected` (an answer about the device, its code in `reason`:
+  BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED,
+  SENDER_ID_MISMATCH...; `removed: true` when the dead row was deleted) /
+  `failed` (no answer, or an answer about the server or the service:
+  InvalidProviderToken, THIRD_PARTY_AUTH_ERROR, 429, 5xx; `reason` kept) /
+  `noSender` (no credentials for that platform)),
   `noDevice`, `off` (`NEW_GAME_PUSH=false`), `notConfigured` (no APNs and
   no FCM credentials) or `refused` ("Sign in first", "Invalid device", "Try
   again in a minute", "Try again later"). Never a token or a key.

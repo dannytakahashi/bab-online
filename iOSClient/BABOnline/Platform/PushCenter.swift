@@ -16,6 +16,14 @@ final class SystemPushCenter: PushCenter {
         }
     }
 
+    /// Provisional (quiet delivery to Notification Center only), or alerts / banners turned off for
+    /// the app (`alertSetting`, `alertStyle` none): an allowed notification would not show on screen.
+    func showsAlerts() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if settings.authorizationStatus == .provisional { return false }
+        return settings.alertSetting != .disabled && settings.alertStyle != .none
+    }
+
     func requestAuthorization() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
@@ -29,13 +37,19 @@ final class SystemPushCenter: PushCenter {
 /// MacNotificationClicks): a newGame notification shown while the app is in front shows nothing
 /// (the main room lists the lobby); a tapped one goes to `NewGameTaps`. The Settings button's test
 /// (kind `test`) shows as a banner while the app is in front (the player is in Settings when it
-/// arrives); a tap on it only opens the app.
+/// arrives); a tap on it only opens the app (on the Mac a click leaves the windows as they are, so
+/// Settings stays in front: `isTest`).
 enum NewGameNotificationRouting {
+    /// The Settings button's test notification (kind `test`).
+    static func isTest(_ content: UNNotificationContent) -> Bool {
+        content.userInfo["kind"] as? String == NewGamePush.testKind
+    }
+
     /// `willPresent`: a banner (with its sound, kept in Notification Center) for the test; nothing
     /// for a newGame notification (and for the Mac's turn notifications, which never showed while
     /// the app was in front: the delegate had no `willPresent`).
     static func presentation(for content: UNNotificationContent) -> UNNotificationPresentationOptions {
-        content.userInfo["kind"] as? String == NewGamePush.testKind ? [.banner, .list, .sound] : []
+        isTest(content) ? [.banner, .list, .sound] : []
     }
 
     /// `didReceive`: true when it was a newGame notification (handed to `NewGameTaps`).

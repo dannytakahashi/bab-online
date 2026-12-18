@@ -6392,6 +6392,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 512
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
           }
         },
         "additionalProperties": true
@@ -6407,6 +6412,10 @@
       },
       "examples": [
         {
+          "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "id": 1
+        },
+        {
           "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         },
         {}
@@ -6420,9 +6429,18 @@
         },
         {
           "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": -1
+        },
+        {
+          "id": 1.5
+        },
+        {
+          "id": "1"
         }
       ],
-      "notes": "New (2026-12-18, the Settings button \"Send a test notification\" under \"Notify me when someone starts a game\"): one test notification to the signing-in account's own registered devices, so a player can see that game notifications reach a device without a second account. With token (this device's push token; an Apple token in either case), only that device's row of this account; without, every device of the account. The press is the opt-in: no online rule, no 5-minute gap, no block or Get Your Bid check; it still needs NEW_GAME_PUSH on and APNs / FCM credentials. Always answered by testPushResult to this socket only. A client offers the button only when pushDevice.caps carries testPush (the server cap; an older server never answers). The iOS / iPadOS and Mac apps send it; the web never does; Android later. Joi in the handler (a bad payload is answered refused \"Invalid device\"); rateLimiter.testPush (3 / 60 s) is checked in the handler, so an extra press is answered refused \"Try again in a minute\", never serverError. Payload on the device: title \"BAB Online\", body \"Test notification: game notifications work on this device.\", kind \"test\" (contract/README.md \"Game notifications (push)\")."
+      "notes": "New (2026-12-18, the Settings button \"Send a test notification\" under \"Notify me when someone starts a game\"): one test notification to the signing-in account's own registered devices, so a player can see that game notifications reach a device without a second account. With token (this device's push token; an Apple token in either case), only that device's row of this account; without, every device of the account. The press is the opt-in: no online rule, no 5-minute gap, no block or Get Your Bid check; it still needs NEW_GAME_PUSH on and APNs / FCM credentials. Always answered by testPushResult to this socket only. A client offers the button only when pushDevice.caps carries testPush (the server cap; an older server never answers). The iOS / iPadOS and Mac apps send it; the web never does; Android later. id (additive, optional): the number of the press, echoed in testPushResult so a client can drop an answer to an older press (one that came after its own timeout, or after the switch went off). Joi in the handler (a bad payload is answered refused \"Invalid device\"); rateLimiter.testPush (3 / 60 s per socket) and, after the sign-in check, the account bucket testPushAccount (5 at once, then 5 a minute; a reconnect gets no fresh budget) are checked in the handler, so an extra press is answered refused \"Try again in a minute\", never serverError. Payload on the device: title \"BAB Online\", body \"Test notification: game notifications work on this device.\", kind \"test\" (contract/README.md \"Game notifications (push)\")."
     },
     "voiceOffer": {
       "payload": {
@@ -16239,6 +16257,12 @@
           "refused": {
             "type": "string",
             "description": "\"Sign in first\", \"Invalid device\", \"Try again in a minute\", \"Try again later\""
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "the id of the testPush this answers, when that press carried a valid one"
           }
         },
         "required": [
@@ -16255,7 +16279,7 @@
       "emittedFrom": [
         "server/socket/pushHandlers.js:testPush"
       ],
-      "notes": "New (2026-12-18, the Settings button \"Send a test notification\"; private, unsequenced): the answer to every testPush, to the sending socket only (server/push/testPush.js). result tried carries devices, one entry per device tried (never a token): outcome sent (APNs / FCM took it), rejected (the service said no; reason is its code: BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED, or HTTP <status>; removed: true when that token was dead and its row deleted, as for a new-game notification), failed (no answer: reason timeout or a connection error) or noSender (no credentials for that platform). environment: the Apple row's APNs environment. Nothing secret is ever in it. Read by the iOS / iPadOS and Mac apps (GamePushSettings.testAnswered); not the web."
+      "notes": "New (2026-12-18, the Settings button \"Send a test notification\"; private, unsequenced): the answer to every testPush, to the sending socket only (server/push/testPush.js). result tried carries devices, one entry per device tried (never a token): outcome sent (APNs / FCM took it), rejected (the service said no about the device: APNs 400 / 410, FCM UNREGISTERED / SENDER_ID_MISMATCH or a 400 / 404 naming the token; reason is its code: BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED, or HTTP <status>; removed: true when that token was dead and its row deleted, as for a new-game notification), failed (the service did not take it now, nothing about the device: reason timeout, a connection error, or an answer about the server or the service such as InvalidProviderToken, ExpiredProviderToken, THIRD_PARTY_AUTH_ERROR, TooManyRequests, a 5xx; the server logs a warn line for those) or noSender (no credentials for that platform). id: the id of the press, when the testPush carried a valid one. A press that fails inside the server is answered refused \"Try again later\". environment: the Apple row's APNs environment. Nothing secret is ever in it. Read by the iOS / iPadOS and Mac apps (GamePushSettings.testAnswered); not the web."
     },
     "serverShutdown": {
       "payload": {

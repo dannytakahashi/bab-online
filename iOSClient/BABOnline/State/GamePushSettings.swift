@@ -12,6 +12,14 @@ protocol PushCenter: AnyObject {
     func requestAuthorization() async -> Bool
     /// Asks APNs for this device's token; the app delegate hands it to `GamePushSettings.registered`.
     func registerForRemoteNotifications()
+    /// Whether an allowed notification shows on screen: false when only quiet delivery is allowed
+    /// (provisional), or alerts / banners are off for the app in the system's settings.
+    func showsAlerts() async -> Bool
+}
+
+extension PushCenter {
+    /// Fakes that say nothing about alerts show them.
+    func showsAlerts() async -> Bool { true }
 }
 
 enum PushAuthorization: Equatable { case notDetermined, denied, authorized }
@@ -36,10 +44,13 @@ enum PushAuthorization: Equatable { case notDetermined, denied, authorized }
 /// The server answers each with `pushDevice {on, refused?, caps?}` (`acknowledged`): a plain
 /// `on: false` settles what was owed; `caps` containing `testPush` shows "Send a test
 /// notification" (`showsTestButton`).
-/// - The test (`sendTestNotification`): the system's permission first (`systemOff`), then c2s
-///   `testPush {token}` for this device's token; the server's `testPushResult` (`testAnswered`)
-///   becomes one line under the row (`GamePushTestResult`, `GamePushCopy.result`), also spoken
-///   for VoiceOver. No answer within `testTimeout` says so.
+/// - The test (`sendTestNotification`): the system's permission first (`systemOff`: denied, which
+///   also turns the switch off as `recheckPermission` does; `alertsOff`: allowed, but nothing would
+///   show on screen), then c2s `testPush {token, id}` for this device's token; the server's
+///   `testPushResult` (`testAnswered`, only the answer whose `id` is the current press's) becomes
+///   one line under the row (`GamePushTestResult`, `GamePushCopy.result`), also spoken for
+///   VoiceOver. No answer within `testTimeout` says so. The switch going off, or a sign-out, drops
+///   a test on its way (`resetTest`).
 @MainActor
 final class GamePushSettings: ObservableObject {
     static let shared = GamePushSettings()
@@ -156,13 +167,14 @@ final class GamePushSettings: ObservableObject {
             return
         }
         denied = false
+        testResult = nil
         store(on: true)
         sentOn = nil
         register()
     }
 
     func turnOff() {
-        testResult = nil
+        resetTest()
         if let token { sendOff(token) }
         sentOn = nil
         denied = false
@@ -199,6 +211,7 @@ final class GamePushSettings: ObservableObject {
         let status = await center.authorization()
         if status != .denied { denied = false }
         guard isOn, status == .denied else { return }
+        resetTest()
         if let token { sendOff(token) }
         denied = true
         sentOn = nil
@@ -211,6 +224,7 @@ final class GamePushSettings: ObservableObject {
     func signingOut() {
         if isOn, let token { sendOff(token) } else { sendPendingOff() }
         sentOn = nil
+        resetTest()
     }
 
     /// The server signed this device out (`forceLogout`: a revoked session, a password reset,
@@ -219,6 +233,7 @@ final class GamePushSettings: ObservableObject {
     func signedOutByServer() {
         if isOn, let token { owe(token) }
         sentOn = nil
+        resetTest()
     }
 
     // MARK: - APNs
@@ -261,33 +276,53 @@ final class GamePushSettings: ObservableObject {
     // MARK: - The test notification
 
     /// "Send a test notification": the system's permission first, then testPush for this device's
-    /// token. The answer arrives through `testAnswered` (or `testTimeout` passes).
+    /// token with the press's number (`id`). The answer arrives through `testAnswered` (or
+    /// `testTimeout` passes).
     func sendTestNotification() async {
         guard isOn, !testing else { return }
+        testSerial += 1
+        let serial = testSerial
         testing = true
         testResult = nil
         if await center.authorization() == .denied {
+            // the switch off as on the screen's return (the server forgets the device), then the line
+            await recheckPermission()
             return finishTest(.systemOff)
         }
-        guard sessionReady() else { return finishTest(.unavailable) }
-        guard let token else { return finishTest(.notRegistered) }
-        testSerial += 1
-        let serial = testSerial
+        guard testSerial == serial else { return }
+        guard await center.showsAlerts() else { return finishTest(.alertsOff, serial: serial) }
+        guard sessionReady() else { return finishTest(.unavailable, serial: serial) }
+        guard let token else { return finishTest(.notRegistered, serial: serial) }
         print("[Push] testPush (\(Self.platform), \(Self.environment))")
-        sendTest(["token": token])
+        sendTest(["token": token, "id": serial])
         DispatchQueue.main.asyncAfter(deadline: .now() + testTimeout) { [weak self] in
             guard let self, self.testing, self.testSerial == serial else { return }
             self.finishTest(.noReply)
         }
     }
 
-    /// The server's `testPushResult`.
+    /// The server's `testPushResult`: only the answer to the press on its way (an answer with
+    /// another `id` is to an older press, one that timed out or was dropped).
     func testAnswered(_ dict: [String: Any]) {
         guard testing else { return }
+        if let id = dict["id"] as? Int, id != testSerial {
+            print("[Push] testPushResult for an older press: ignored")
+            return
+        }
         finishTest(GamePushTestResult.from(dict))
     }
 
-    private func finishTest(_ result: GamePushTestResult) {
+    /// A test on its way is dropped (its late answer is ignored), and its line goes.
+    private func resetTest() {
+        testSerial += 1
+        testing = false
+        testResult = nil
+    }
+
+    /// `serial`: the press it answers, when there was an await since it began (dropped meanwhile:
+    /// nothing shows).
+    private func finishTest(_ result: GamePushTestResult, serial: Int? = nil) {
+        if let serial, serial != testSerial { return }
         testing = false
         testResult = result
         print("[Push] testPushResult: \(result)")
@@ -380,10 +415,15 @@ enum GamePushTestResult: Equatable {
     case notRegistered
     /// Notifications are off for BAB Online in the system's settings (checked first).
     case systemOff
-    /// Apple (or FCM) said no, with its reason code.
+    /// Allowed, but nothing would show on screen: quiet delivery only (provisional), or alerts /
+    /// banners off for BAB Online in the system's settings.
+    case alertsOff
+    /// Apple (or FCM) said no about this device, with its reason code.
     case refused(String)
-    /// The service gave no answer (a timeout, a connection error).
-    case serviceSilent
+    /// The service did not take it now, nothing about this device: no answer (a timeout, a
+    /// connection error), or an answer about the server or the service (its credentials, a
+    /// limit, an outage).
+    case serviceFailed
     /// The server never answered (`testTimeout`).
     case noReply
     /// NEW_GAME_PUSH is off on the server.
@@ -409,7 +449,7 @@ enum GamePushTestResult: Equatable {
             switch first["outcome"] as? String {
             case "rejected": return .refused(first["reason"] as? String ?? "no reason given")
             case "noSender": return .notConfigured
-            default: return .serviceSilent
+            default: return .serviceFailed
             }
         case "noDevice": return .notRegistered
         case "off": return .serverOff
@@ -446,8 +486,9 @@ enum GamePushCopy {
         case .notRegistered:
             return "This \(DeviceSettingsCopy.name(device)) isn't registered for notifications yet: turn the switch off and on again."
         case .systemOff: return "Notifications are off for BAB Online in \(systemSettings(device))."
+        case .alertsOff: return "Banners are off for BAB Online in \(systemSettings(device))."
         case .refused(let reason): return "Apple refused it (\(reason))."
-        case .serviceSilent: return "Apple didn't answer. Try again in a moment."
+        case .serviceFailed: return "The server couldn't get it to Apple. Try again later."
         case .noReply: return "The server didn't answer. Try again in a moment."
         case .serverOff: return "Game notifications are off on the server."
         case .notConfigured: return "The server can't send notifications to this \(DeviceSettingsCopy.name(device)) yet."

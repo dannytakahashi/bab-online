@@ -331,7 +331,8 @@ struct DeviceSettingsSection: View {
 
 /// "Send a test notification" under the game notifications switch (while it is on, on a server
 /// that answers it: `GamePushSettings.showsTestButton`): progress while it is on its way, then
-/// the answer in one line under the button; notifications off in Settings adds Open Settings.
+/// the answer in one line under the button; notifications or banners off in Settings adds Open
+/// Settings.
 struct GamePushTestRow: View {
     @ObservedObject var push: GamePushSettings
     let device: DeviceClass
@@ -361,7 +362,8 @@ struct GamePushTestRow: View {
                     .accessibilityIdentifier("settings.testPushResult")
             }
         }
-        if push.testResult == .systemOff, !push.testing, let url = SystemPushCenter.settingsURL {
+        if push.testResult == .systemOff || push.testResult == .alertsOff, !push.testing,
+           let url = SystemPushCenter.settingsURL {
             Button("Open Settings") { openURL(url) }
                 .foregroundColor(Theme.primary)
                 .accessibilityIdentifier("settings.testPushOpenSettings")

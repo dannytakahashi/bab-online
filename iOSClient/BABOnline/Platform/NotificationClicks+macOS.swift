@@ -5,7 +5,9 @@ import UserNotifications
 /// A click on any of BAB Online's notifications (a turn, my draw, my table, the cut's draw, the
 /// bot's notice, someone starting a game) brings the app and its main window to the front, out of the Dock when it was
 /// minimized (audit item 4, 2026-12-04: the system activates the app, but leaves a minimized
-/// window in the Dock). The app's notification center delegate, set before launch finishes
+/// window in the Dock). A click on the Settings button's test notification (kind `test`) only
+/// activates the app (the system does): the windows stay as they are, so Settings, where the
+/// player pressed the button, stays in front. The app's notification center delegate, set before launch finishes
 /// (`MacAppDelegate.applicationWillFinishLaunching`; never in a hosted unit-test run).
 final class MacNotificationClicks: NSObject, UNUserNotificationCenterDelegate {
     static let shared = MacNotificationClicks()
@@ -25,11 +27,17 @@ final class MacNotificationClicks: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let content = response.notification.request.content
+        if NewGameNotificationRouting.isTest(content) {
+            // the system activates the app; Settings stays in front
+            completionHandler()
+            return
+        }
         clicked(completionHandler) { _ = NewGameNotificationRouting.received(content) }
     }
 
-    /// A notification shown while the app is in front: nothing (a game notification: the main
-    /// room lists the lobby; the turn notifications never showed in front).
+    /// A notification shown while the app is in front: a banner (in the list, with its sound) for
+    /// the Settings button's test (kind `test`); nothing for a game notification (the main room
+    /// lists the lobby) or a turn notification (they never showed in front).
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler(NewGameNotificationRouting.presentation(for: notification.request.content))

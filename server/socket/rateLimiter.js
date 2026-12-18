@@ -70,7 +70,8 @@ class RateLimiter {
             // switch is on, plus a tap on the switch
             setPushDevice: { max: 10, windowMs: 60000 },
             // "Send a test notification" (pushHandlers.testPush, checked in
-            // the handler: over it the answer is "Try again in a minute")
+            // the handler: over it the answer is "Try again in a minute";
+            // the account's bucket testPushAccount below outlives a socket)
             testPush: { max: 3, windowMs: 60000 },
             // Custom picture uploads (each one is decoded + re-encoded)
             uploadProfilePic: { max: 5, windowMs: 60000 },
@@ -268,7 +269,15 @@ class RateLimiter {
             //   a bug every player hits at once (the first reports are
             //   enough) or on a flood; over them a report is dropped silently
             clientErrorIp: { burst: 20, perHour: 30, maxKeys: 10000 },
-            clientErrorGlobal: { burst: 200, perHour: 1200, maxKeys: 1 }
+            clientErrorGlobal: { burst: 200, perHour: 1200, maxKeys: 1 },
+            // - testPushAccount: "Send a test notification" per account
+            //   (pushHandlers.testPush, after the sign-in check), on top of
+            //   testPush's 3 a minute per socket, which a reconnect resets.
+            //   5 at once, then 5 a minute; over it the answer is "Try
+            //   again in a minute". A press reaches only the account's own
+            //   devices, so this guards APNs / FCM cost and the provider
+            //   token's standing
+            testPushAccount: { burst: 5, perHour: 300, maxKeys: 10000 }
         };
         // bucket name -> Map<key, {tokens, at}>
         this.bucketState = new Map();

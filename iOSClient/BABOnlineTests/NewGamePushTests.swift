@@ -41,6 +41,10 @@ final class NewGamePushTests: XCTestCase {
         XCTAssertEqual(NewGameNotificationRouting.presentation(for: content), [.banner, .list, .sound])
         // a tap only opens the app
         XCTAssertNil(NewGameTap.from(userInfo: content.userInfo, body: content.body))
+        // the Mac's click leaves the windows as they are (Settings stays in front)
+        XCTAssertTrue(NewGameNotificationRouting.isTest(content))
+        content.userInfo = ["kind": "newGame", "lobbyId": "l1"]
+        XCTAssertFalse(NewGameNotificationRouting.isTest(content))
     }
 
     func testTheAppAdvertisesTheCap() {
@@ -270,6 +274,8 @@ final class NewGamePushTests: XCTestCase {
             return grants
         }
         func registerForRemoteNotifications() { registered += 1 }
+        var alerts = true
+        func showsAlerts() async -> Bool { alerts }
     }
 
     private var suite: String!
@@ -328,7 +334,7 @@ final class NewGamePushTests: XCTestCase {
         XCTAssertFalse(s.showsTestButton, "only while the switch is on")
     }
 
-    func testATestSendsThisDevicesTokenAndShowsTheAnswer() async {
+    func testATestSendsThisDevicesTokenAndShowsTheAnswer() async throws {
         var tests: [[String: Any]] = []
         let s = settings()
         var said: [String] = []
@@ -341,11 +347,16 @@ final class NewGamePushTests: XCTestCase {
         await s.sendTestNotification()
         XCTAssertTrue(s.testing)
         XCTAssertEqual(tests.count, 1)
-        XCTAssertEqual(tests[0] as? [String: String], ["token": "ab01ff"])
+        XCTAssertEqual(Set(tests[0].keys), ["token", "id"])
+        XCTAssertEqual(tests[0]["token"] as? String, "ab01ff")
+        let id = try XCTUnwrap(tests[0]["id"] as? Int)
         // a second press while one is on its way sends nothing
         await s.sendTestNotification()
         XCTAssertEqual(tests.count, 1)
-        s.testAnswered(["result": "tried", "devices": [["platform": "ios", "environment": "sandbox", "outcome": "sent"]]])
+        // an answer to another press is not this one's
+        s.testAnswered(["result": "off", "id": id + 1])
+        XCTAssertTrue(s.testing)
+        s.testAnswered(["result": "tried", "devices": [["platform": "ios", "environment": "sandbox", "outcome": "sent"]], "id": id])
         XCTAssertFalse(s.testing)
         XCTAssertEqual(s.testResult, .sent)
         XCTAssertEqual(said, ["Sent. It should arrive in a few seconds."], "spoken for VoiceOver")
@@ -360,11 +371,74 @@ final class NewGamePushTests: XCTestCase {
     func testATestChecksTheSystemPermissionFirst() async {
         var tests = 0
         let (s, _) = await testable { _ in tests += 1 }
+        sent = []
         center.status = .denied
         await s.sendTestNotification()
         XCTAssertEqual(s.testResult, .systemOff)
         XCTAssertFalse(s.testing)
         XCTAssertEqual(tests, 0, "nothing sent")
+        // the switch goes off as on the screen's return: the server forgets the device, the line says where
+        XCTAssertFalse(s.isOn)
+        XCTAssertTrue(s.denied)
+        XCTAssertEqual(ons(), [false])
+        XCTAssertFalse(s.showsTestButton)
+    }
+
+    /// Allowed, but nothing would show on screen (quiet delivery, or banners off): said before
+    /// anything is sent; the switch stays on.
+    func testATestWithBannersOffSaysSo() async {
+        var tests = 0
+        let (s, _) = await testable { _ in tests += 1 }
+        center.status = .authorized
+        center.alerts = false
+        await s.sendTestNotification()
+        XCTAssertEqual(s.testResult, .alertsOff)
+        XCTAssertFalse(s.testing)
+        XCTAssertEqual(tests, 0, "nothing sent")
+        XCTAssertTrue(s.isOn)
+        center.alerts = true
+        await s.sendTestNotification()
+        XCTAssertEqual(tests, 1)
+    }
+
+    /// The switch off (or a sign-out) drops a test on its way: no progress left, and its late
+    /// answer is ignored; an answer after the timeout is not credited to the next press.
+    func testATestOnItsWayIsDroppedAndALateAnswerIgnored() async throws {
+        var tests: [[String: Any]] = []
+        let (s, _) = await testable { tests.append($0) }
+        center.status = .authorized
+        await s.sendTestNotification()
+        let first = try XCTUnwrap(tests.last?["id"] as? Int)
+        s.turnOff()
+        XCTAssertFalse(s.testing)
+        await s.set(true)
+        s.acknowledged(["on": true, "caps": ["testPush"]])
+        XCTAssertTrue(s.showsTestButton)
+        XCTAssertNil(s.testResult)
+        await s.sendTestNotification()
+        XCTAssertTrue(s.testing, "the button works again at once")
+        s.testAnswered(["result": "tried", "devices": [["platform": "ios", "outcome": "sent"]], "id": first])
+        XCTAssertTrue(s.testing, "the old press's answer is not this one's")
+        XCTAssertNil(s.testResult)
+        // a sign-out drops it too
+        s.signingOut()
+        XCTAssertFalse(s.testing)
+        await s.sendTestNotification()
+        s.signedOutByServer()
+        XCTAssertFalse(s.testing)
+        // after a timeout, that press's late answer does not answer the next one
+        s.testTimeout = 0.05
+        await s.sendTestNotification()
+        let timedOut = try XCTUnwrap(tests.last?["id"] as? Int)
+        let deadline = Date().addingTimeInterval(2)
+        while s.testing, Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(s.testResult, .noReply)
+        s.testTimeout = 20
+        await s.sendTestNotification()
+        s.testAnswered(["result": "off", "id": timedOut])
+        XCTAssertTrue(s.testing)
+        s.testAnswered(["result": "off", "id": try XCTUnwrap(tests.last?["id"] as? Int)])
+        XCTAssertEqual(s.testResult, .serverOff)
     }
 
     func testATestWithoutATokenOrASessionSendsNothing() async {
@@ -401,7 +475,8 @@ final class NewGamePushTests: XCTestCase {
         XCTAssertEqual(r(tried(["platform": "ios", "outcome": "sent"])), .sent)
         XCTAssertEqual(r(tried(["platform": "ios", "outcome": "rejected", "reason": "BadDeviceToken", "removed": true])), .refused("BadDeviceToken"))
         XCTAssertEqual(r(tried(["platform": "ios", "outcome": "rejected", "reason": "DeviceTokenNotForTopic"])), .refused("DeviceTokenNotForTopic"))
-        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "failed", "reason": "timeout"])), .serviceSilent)
+        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "failed", "reason": "timeout"])), .serviceFailed)
+        XCTAssertEqual(r(tried(["platform": "ios", "outcome": "failed", "reason": "InvalidProviderToken"])), .serviceFailed)
         XCTAssertEqual(r(tried(["platform": "macos", "outcome": "noSender"])), .notConfigured)
         XCTAssertEqual(r(["result": "noDevice"]), .notRegistered)
         XCTAssertEqual(r(["result": "off"]), .serverOff)

@@ -85,14 +85,28 @@ async function setPushDevice(socket, io, data) {
     }
 }
 
+/** A press's id as the client sent it (echoed in the answer), else undefined. */
+function pressId(data) {
+    const id = data?.id;
+    return Number.isInteger(id) && id >= 0 && id <= MAX_PRESS_ID ? id : undefined;
+}
+const MAX_PRESS_ID = 2147483647;
+
 /**
- * c2s testPush {token?} -> testPushResult to this socket only (registered
- * with safeHandler, no wrapper limit: the limit is checked here and
- * answered). Never a token in the answer or the log.
+ * c2s testPush {token?, id?} -> testPushResult to this socket only
+ * (registered with safeHandler, no wrapper limit: the limits are checked
+ * here and answered). Every answer echoes the press's `id` when it sent a
+ * valid one, so a client can drop an answer to an older press. Limits: 3 a
+ * minute per socket (rateLimiter.testPush) and, after the sign-in check, 5
+ * at once then 5 a minute per account (bucket testPushAccount), so a
+ * reconnecting script gets no fresh budget. Never a token in the answer or
+ * the log.
  */
 async function testPush(socket, io, data) {
-    const answer = (payload) => socket.emit('testPushResult', payload);
-    if (!rateLimiter.check(socket.id, 'testPush')) return answer({ result: 'refused', refused: 'Try again in a minute' });
+    const id = pressId(data);
+    const answer = (payload) => socket.emit('testPushResult', id === undefined ? payload : { ...payload, id });
+    const tooSoon = { result: 'refused', refused: 'Try again in a minute' };
+    if (!rateLimiter.check(socket.id, 'testPush')) return answer(tooSoon);
     let req;
     try {
         req = validate('testPush', data ?? {});
@@ -101,7 +115,18 @@ async function testPush(socket, io, data) {
     }
     const user = gameManager.getUserBySocketId(socket.id);
     if (!user) return answer({ result: 'refused', refused: 'Sign in first' });
-    const out = await require('../push/testPush').sendTest({ username: user.username, token: req.token, log: socketLogger });
+    if (!rateLimiter.take('testPushAccount', user.username).ok) {
+        socketLogger.warn('Test notification: account limit', { username: user.username });
+        return answer(tooSoon);
+    }
+    let out;
+    try {
+        out = await require('../push/testPush').sendTest({ username: user.username, token: req.token, log: socketLogger });
+    } catch (error) {
+        // every press is answered, never left to the client's timeout
+        socketLogger.warn('Test notification failed', { username: user.username, error: error.message });
+        out = { result: 'refused', refused: 'Try again later' };
+    }
     const tried = out.devices || [];
     socketLogger.info('Test notification', {
         username: user.username,

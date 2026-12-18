@@ -414,9 +414,26 @@ final class MacSettingsWindowTests: XCTestCase {
         }
     }
 
-    /// "Send Test Notification" in the New games section: a native button under the switch, only
-    /// while the switch is on on a server that answers testPush; a press sends this Mac's token and
-    /// the answer is the row's secondary text. Every state in the pane's own size (PNGs as above).
+    /// The pane's accessibility element with `identifier` (SwiftUI's Form draws its buttons and
+    /// texts itself, no NSButton: found the way VoiceOver and the UI tests find them).
+    private func axElement(_ identifier: String, in root: NSView) -> NSAccessibilityProtocol? {
+        var seen = Set<ObjectIdentifier>()
+        func walk(_ element: Any, depth: Int) -> NSAccessibilityProtocol? {
+            guard depth < 40, let e = element as? NSAccessibilityProtocol & NSObject,
+                  seen.insert(ObjectIdentifier(e)).inserted else { return nil }
+            if e.accessibilityIdentifier() == identifier { return e }
+            for child in e.accessibilityChildren() ?? [] {
+                if let found = walk(child, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+        return walk(root, depth: 0)
+    }
+
+    /// "Send Test Notification" in the New games section: a native button (an enabled accessibility
+    /// button, as the UI tests see it) under the switch, only while the switch is on on a server
+    /// that answers testPush; a press through the button sends this Mac's token and the answer is
+    /// the row's secondary text. Every state in the pane's own size (PNGs as above, for a look only).
     func testTheTestNotificationRowInTheNotificationsPane() throws {
         let graph = AppGraph()
         let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
@@ -425,25 +442,6 @@ final class MacSettingsWindowTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let size = MacSettingsView.Pane.notifications.size
-        /// Pixels of a push button's grey fill (SwiftUI draws the Form's button itself, so it is
-        /// found in the picture) right of the middle and below `y` (points from the top).
-        func buttonPixels(_ image: CGImage, below y: CGFloat, scale: CGFloat) -> Int {
-            let w = image.width, h = image.height
-            var px = [UInt8](repeating: 0, count: w * h * 4)
-            let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            var n = 0
-            for row in min(h, Int(y * scale))..<h {
-                for col in (w / 2)..<w {
-                    let i = (row * w + col) * 4
-                    let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
-                    if (50...80).contains(r), abs(r - g) < 6, abs(r - b) < 6 { n += 1 }
-                }
-            }
-            return n
-        }
-        var withoutButton: Int?
         func spin(until done: () -> Bool) {
             let deadline = Date().addingTimeInterval(5)
             while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
@@ -466,47 +464,64 @@ final class MacSettingsWindowTests: XCTestCase {
             push.registered(hexToken: "ab01ff")
             push.acknowledged(state == "oldServer" ? ["on": true] : ["on": true, "caps": ["testPush"]])
             XCTAssertEqual(push.showsTestButton, state != "oldServer", state)
-            if state == "sent" || state == "refused" {
-                var pressed = false
-                Task { @MainActor in
-                    await push.sendTestNotification()
-                    pressed = true
-                }
-                spin { pressed }
-                XCTAssertEqual(tests.count, 1, state)
-                XCTAssertEqual(tests.first?["token"] as? String, "ab01ff", state)
-                push.testAnswered(state == "sent"
-                    ? ["result": "tried", "devices": [["platform": "macos", "environment": "sandbox", "outcome": "sent"]]]
-                    : ["result": "tried", "devices": [["platform": "macos", "outcome": "rejected", "reason": "BadDeviceToken", "removed": true]]])
-                XCTAssertEqual(push.testResult, state == "sent" ? .sent : .refused("BadDeviceToken"), state)
-            }
 
             let window = TestWindow(size: size)
             defer { window.hide() }
             let root = window.host(NotificationsSettingsTab(push: push).frame(width: size.width, height: size.height)
                 .inject(graph).preferredColorScheme(.dark))
             window.show()
-            window.layout()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-            window.layout()
-            let image = window.snapshot()
-            let png = try XCTUnwrap(PlatformImage(cgImage: image, scale: window.scale).pngData())
-            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-settings-notifications-testPush-\(state).png")
-            try png.write(to: url)
-            print("[Settings] notifications test row \(state) -> \(url.path)")
+            func settle() {
+                window.layout()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+                window.layout()
+            }
+            settle()
 
             let toggles = switches(in: root)
             XCTAssertEqual(toggles.count, 3, "\(state): the pane's switches")
             let newGames = try XCTUnwrap(toggles.last, state)
             XCTAssertTrue(CGRect(origin: .zero, size: size).contains(newGames.frame), "\(state): the switch is inside the pane")
-            // the button's fill under the New games switch: none for an older server
-            let fill = buttonPixels(image, below: newGames.frame.maxY + 4, scale: window.scale)
+            let button = axElement("settings.testPush", in: root)
             if state == "oldServer" {
-                withoutButton = fill
-                continue
+                XCTAssertNil(button, "an older server: no button")
+            } else {
+                let button = try XCTUnwrap(button, "\(state): the button")
+                XCTAssertEqual(button.accessibilityRole(), .button, state)
+                XCTAssertTrue(button.isAccessibilityEnabled(), "\(state): enabled")
+                XCTAssertEqual(button.accessibilityLabel(), NotificationSettingsCopy.testButton, state)
+                // under the switch: screen coordinates go up, the pane's go down
+                let switchOnScreen = window.window.convertToScreen(CGRect(x: newGames.frame.minX, y: size.height - newGames.frame.maxY,
+                                                                          width: newGames.frame.width, height: newGames.frame.height))
+                XCTAssertLessThan(button.accessibilityFrame().maxY, switchOnScreen.minY + 1, "\(state): under the switch")
+                if state == "sent" || state == "refused" {
+                    // the press goes through the button
+                    XCTAssertTrue(button.accessibilityPerformPress(), state)
+                    spin { !tests.isEmpty }
+                    XCTAssertEqual(tests.count, 1, state)
+                    XCTAssertEqual(tests.first?["token"] as? String, "ab01ff", state)
+                    XCTAssertTrue(push.testing, state)
+                    let id = try XCTUnwrap(tests.first?["id"] as? Int, state)
+                    push.testAnswered(state == "sent"
+                        ? ["result": "tried", "devices": [["platform": "macos", "environment": "sandbox", "outcome": "sent"]], "id": id]
+                        : ["result": "tried", "devices": [["platform": "macos", "outcome": "rejected", "reason": "BadDeviceToken", "removed": true]], "id": id])
+                    let expected: GamePushTestResult = state == "sent" ? .sent : .refused("BadDeviceToken")
+                    XCTAssertEqual(push.testResult, expected, state)
+                    XCTAssertFalse(push.testing, state)
+                    settle()
+                    let line = try XCTUnwrap(axElement("settings.testPushResult", in: root), "\(state): the answer")
+                    let words = GamePushCopy.result(expected, device: .mac)
+                    XCTAssertTrue([line.accessibilityLabel(), line.accessibilityValue() as? String].contains(words),
+                                  "\(state): \(String(describing: line.accessibilityLabel()))")
+                } else {
+                    XCTAssertNil(axElement("settings.testPushResult", in: root), "no answer before a press")
+                }
             }
-            XCTAssertGreaterThan(fill, try XCTUnwrap(withoutButton) + 3000, "\(state): the native button under the switch")
-            XCTAssertFalse(push.testing, state)
+
+            let image = window.snapshot()
+            let png = try XCTUnwrap(PlatformImage(cgImage: image, scale: window.scale).pngData())
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-settings-notifications-testPush-\(state).png")
+            try png.write(to: url)
+            print("[Settings] notifications test row \(state) -> \(url.path)")
         }
     }
 
