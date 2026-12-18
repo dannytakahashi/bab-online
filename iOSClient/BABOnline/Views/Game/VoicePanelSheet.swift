@@ -119,15 +119,18 @@ struct VoicePanelSheet: View {
         .navigationTitle("Voice Chat")
         .inlineNavigationTitle()
         .toolbar {
-            ToolbarItem(placement: .sheetDone) {
-                #if os(iOS)
-                // an icon, so the closed Duo's vertical bar holds it, at the medium detent too (a
-                // text Done stayed in the sheet's own navigation bar; owner 2026-12-18)
+            #if os(iOS)
+            // an icon, so the closed Duo's vertical bar holds it, at the medium detent too (a text
+            // Done stayed in the sheet's own navigation bar; owner 2026-12-18); the top left, as
+            // every sheet's
+            ToolbarItem(placement: .cancellationAction) {
                 SheetCloseButton(identifier: "voice.panel.close") { dismiss() }
-                #else
-                Button("Done") { dismiss() }
-                #endif
             }
+            #else
+            ToolbarItem(placement: .sheetDone) {
+                Button("Done") { dismiss() }
+            }
+            #endif
         }
     }
 

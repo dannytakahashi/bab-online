@@ -262,22 +262,21 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertTrue(adminEntry(app).waitForExistence(timeout: 5))
         adminEntry(app).tap()
         XCTAssertTrue(Fixture.hasAdmin(app, within: 8), "the Admin entry opens the panel")
-        let close = Fixture.assertSheetCloseIsTheIcon(app, "admin.close")
-        XCTAssertEqual(close.label, "Close admin panel")
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.close", label: "Close admin panel")
         shot(app, "close-panel")
 
         filterPlayers(app, "alan2")
         openMenu(app, "alan2", item: "Rename…")
         XCTAssertTrue(Fixture.hasSheet(app, "Rename alan2", within: 5))
         shot(app, "close-rename")
-        Fixture.assertSheetCloseIsTheIcon(app, "admin.rename.close").tap()
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.rename.close", label: "Cancel").tap()
         XCTAssertTrue(app.navigationBars["Rename alan2"].waitForNonExistence(timeout: 5), "the icon closes the rename")
 
         filterPlayers(app, "pat")
         openMenu(app, "pat", item: "Delete account…")
         XCTAssertTrue(element(app, "admin.confirm.title").waitForExistence(timeout: 5))
         shot(app, "close-confirm")
-        Fixture.assertSheetCloseIsTheIcon(app, "admin.confirm.close").tap()
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.confirm.close", label: "Cancel").tap()
         XCTAssertTrue(app.buttons["admin.confirm.submit"].waitForNonExistence(timeout: 5), "the icon closes the confirmation")
         XCTAssertFalse(Fixture.probe(app, "fixture.sent").contains("admin:deleteAccount:pat"), "nothing was sent")
 
@@ -288,7 +287,7 @@ final class AdminPanelUITests: XCTestCase {
         Fixture.assertSheetCloseIsTheIcon(app, "admin.resetLink.done").tap()
         XCTAssertTrue(element(app, "admin.resetLink.url").waitForNonExistence(timeout: 5), "the icon closes the link's sheet")
 
-        Fixture.assertSheetCloseIsTheIcon(app, "admin.close").tap()
+        Fixture.assertSheetCloseIsTheIcon(app, "admin.close", label: "Close admin panel").tap()
         XCTAssertTrue(Fixture.adminPanel(app).waitForNonExistence(timeout: 5), "the icon closes the panel")
     }
 

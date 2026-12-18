@@ -41,7 +41,7 @@ struct AdminPanelView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     // the system xmark: an icon, so the closed Duo's vertical bar holds it (a text
                     // Close stayed at the sheet's top left; owner 2026-12-18)
-                    SheetCloseButton(identifier: "admin.close") { admin.close() }
+                    SheetCloseButton(identifier: "admin.close", fallbackTitle: "Close") { admin.close() }
                         .disabled(admin.changing > 0)
                         .accessibilityLabel("Close admin panel")
                 }

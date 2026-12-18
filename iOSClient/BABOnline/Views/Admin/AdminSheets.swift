@@ -80,8 +80,10 @@ struct AdminTypedConfirmSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // an icon, so the closed Duo's vertical bar holds it (AdminPanelView's Close)
-                    SheetCloseButton(identifier: "admin.confirm.close") { dismiss() }
+                    SheetCloseButton(identifier: "admin.confirm.close", fallbackTitle: "Cancel") { dismiss() }
                         .disabled(busy)
+                        // VoiceOver says what it does here (the xmark alone reads "Close")
+                        .accessibilityLabel("Cancel")
                 }
             }
         }
@@ -188,8 +190,10 @@ struct AdminRenameSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // an icon, so the closed Duo's vertical bar holds it (AdminPanelView's Close)
-                    SheetCloseButton(identifier: "admin.rename.close") { dismiss() }
+                    SheetCloseButton(identifier: "admin.rename.close", fallbackTitle: "Cancel") { dismiss() }
                         .disabled(busy)
+                        // VoiceOver says what it does here (the xmark alone reads "Close")
+                        .accessibilityLabel("Cancel")
                 }
             }
         }
@@ -214,7 +218,7 @@ struct AdminRenameSheet: View {
     }
 }
 
-/// A one-time reset link, shown once and closed only by Done: Copy (this device only, gone from the clipboard when
+/// A one-time reset link, shown once and closed only by its close button (the xmark; Done on the Mac): Copy (this device only, gone from the clipboard when
 /// the link expires) or the system share sheet (Messages). The link is a bearer secret: it
 /// lives only in `AdminState.resetLink` while this sheet is up, is never logged or spoken
 /// (VoiceOver names the row, not the link), and is covered while the app is not in front
