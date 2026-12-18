@@ -2119,6 +2119,9 @@
     "clientCapSameRoom": {
       "const": "sameRoom"
     },
+    "clientCapNewGamePush": {
+      "const": "newGamePush"
+    },
     "voiceSameRoomPeer": {
       "type": "object",
       "properties": {
@@ -3810,7 +3813,7 @@
           ]
         }
       ],
-      "notes": "Sent on every connect by clients that read avatarUrl / avatarUrls ($defs.clientCap). No reply. Absent = legacy shape (iOS 1.1.0, cached old web bundles); iOS sends it from 1.2.0 (SocketService, on every connect before restoreSession). Unknown caps are ignored; the last hello wins (one without avatarUrl downgrades the socket). Over the rate limit it is dropped silently. Logged with the client version (telemetry for V1_REMOVALS). client is web, ios or, from the native macOS app (Mac PR3, the same App Store record and build numbers as iOS), macos with every iOS cap: the server reads only the caps (and tournamentVoice.tableCapable the name, where the cap tournamentVoice decides first), and the upgrade gate reads the Mac app's build from its User-Agent, which CFNetwork sends in the iOS app's form. Caps the server acts on: avatarUrl, casualSpectators, playAgain, assist, tutorial (2026-11-19: the client renders the tutorial's tips and assistState, and only such a socket gets the tutorial's auto-start; $defs.clientCapTutorial), shoulderView (2026-11-21: the over-the-shoulder view, watchHand and every shoulder key; without it none is sent, and a hello that drops it ends the socket's watch; $defs.clientCapShoulderView), and tournamentVoice (2026-11-24: the client starts voice on its tournament lobby screen and at a tournament table, so it is a peer of the tournament's voice room and announced at its table's seating; without it a socket is never listed in the tournament room; $defs.clientCapTournamentVoice), and tournamentPairings (2026-11-25: the client shows the tournament events' pairings and, at a tournament table, startDraw.teams / snapshot draw.teams as a draw for first deal; every tournament table draws honestly, each player the card they picked, whoever is there (no staged draw once the upgrade gate requires iOS build 41); $defs.clientCapTournamentPairings), getYourBid (2026-11-24: the Get Your Bid mode; $defs.clientCapGetYourBid) and tournamentVoiceStatus (2026-11-25: the client renders the over-cap notice s2c tournamentVoiceStatus for a member waiting in line for a full tournament voice room; $defs.clientCapTournamentVoiceStatus), and rotatePartners (2026-11-28: the client shows the game lobby's \"Rotate partners\" switch; when the host role lands on a connected member without it the option turns off, since that host could neither see nor change it; web and iOS from the build after 1.2.8 (54); $defs.clientCapRotatePartners), and sameRoom (2026-12-11: Same room voice, getVoiceSameRoom / setVoiceSameRoom and voiceSameRoom / voiceSameRoomHint; $defs.clientCapSameRoom). caps holds at most 32 (16 until 2026-12-11; the web sends 16)."
+      "notes": "Sent on every connect by clients that read avatarUrl / avatarUrls ($defs.clientCap). No reply. Absent = legacy shape (iOS 1.1.0, cached old web bundles); iOS sends it from 1.2.0 (SocketService, on every connect before restoreSession). Unknown caps are ignored; the last hello wins (one without avatarUrl downgrades the socket). Over the rate limit it is dropped silently. Logged with the client version (telemetry for V1_REMOVALS). client is web, ios or, from the native macOS app (Mac PR3, the same App Store record and build numbers as iOS), macos with every iOS cap: the server reads only the caps (and tournamentVoice.tableCapable the name, where the cap tournamentVoice decides first), and the upgrade gate reads the Mac app's build from its User-Agent, which CFNetwork sends in the iOS app's form. Caps the server acts on: avatarUrl, casualSpectators, playAgain, assist, tutorial (2026-11-19: the client renders the tutorial's tips and assistState, and only such a socket gets the tutorial's auto-start; $defs.clientCapTutorial), shoulderView (2026-11-21: the over-the-shoulder view, watchHand and every shoulder key; without it none is sent, and a hello that drops it ends the socket's watch; $defs.clientCapShoulderView), and tournamentVoice (2026-11-24: the client starts voice on its tournament lobby screen and at a tournament table, so it is a peer of the tournament's voice room and announced at its table's seating; without it a socket is never listed in the tournament room; $defs.clientCapTournamentVoice), and tournamentPairings (2026-11-25: the client shows the tournament events' pairings and, at a tournament table, startDraw.teams / snapshot draw.teams as a draw for first deal; every tournament table draws honestly, each player the card they picked, whoever is there (no staged draw once the upgrade gate requires iOS build 41); $defs.clientCapTournamentPairings), getYourBid (2026-11-24: the Get Your Bid mode; $defs.clientCapGetYourBid) and tournamentVoiceStatus (2026-11-25: the client renders the over-cap notice s2c tournamentVoiceStatus for a member waiting in line for a full tournament voice room; $defs.clientCapTournamentVoiceStatus), and rotatePartners (2026-11-28: the client shows the game lobby's \"Rotate partners\" switch; when the host role lands on a connected member without it the option turns off, since that host could neither see nor change it; web and iOS from the build after 1.2.8 (54); $defs.clientCapRotatePartners), and sameRoom (2026-12-11: Same room voice, getVoiceSameRoom / setVoiceSameRoom and voiceSameRoom / voiceSameRoomHint; $defs.clientCapSameRoom), and newGamePush (2026-12-17: game notifications, setPushDevice / pushDevice; the caps are stored with each device, and a Get Your Bid lobby is announced only to devices that also sent getYourBid; $defs.clientCapNewGamePush). caps holds at most 32 (16 until 2026-12-11; the web sends 16)."
     },
     "changePassword": {
       "payload": {
@@ -6270,6 +6273,116 @@
           "username": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         }
       ]
+    },
+    "setPushDevice": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "enum": [
+              "ios",
+              "macos",
+              "android"
+            ]
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "environment": {
+            "enum": [
+              "sandbox",
+              "production"
+            ]
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "platform",
+          "token",
+          "on"
+        ],
+        "additionalProperties": true
+      },
+      "status": "active",
+      "joi": null,
+      "joiInHandler": "setPushDevice",
+      "rateLimit": "setPushDevice",
+      "sentBy": {
+        "web": false,
+        "ios": true
+      },
+      "examples": [
+        {
+          "platform": "ios",
+          "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "environment": "production",
+          "on": true
+        },
+        {
+          "platform": "macos",
+          "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "environment": "sandbox",
+          "on": true
+        },
+        {
+          "platform": "ios",
+          "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "environment": "production",
+          "on": false
+        },
+        {
+          "platform": "android",
+          "token": "fcm-device-token-example",
+          "on": true
+        }
+      ],
+      "invalid": [
+        {},
+        {
+          "platform": "ios",
+          "token": "ab"
+        },
+        {
+          "platform": "web",
+          "token": "ab",
+          "on": true
+        },
+        {
+          "platform": "ios",
+          "token": "",
+          "on": true
+        },
+        {
+          "platform": "ios",
+          "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "on": true
+        },
+        {
+          "platform": "ios",
+          "token": "ab",
+          "environment": "staging",
+          "on": true
+        },
+        {
+          "platform": "ios",
+          "token": "ab",
+          "on": "yes"
+        },
+        {
+          "platform": "ios",
+          "token": 7,
+          "on": true
+        },
+        {
+          "token": "ab",
+          "on": true
+        }
+      ],
+      "notes": "New (2026-12-17, game notifications: the per-device Settings switch \"Notify me when someone starts a game\", off by default; the clientHello cap newGamePush, $defs.clientCapNewGamePush). Sent by the iOS / iPadOS app (platform ios) and the Mac app (macos) when the switch turns on (after the OS permission is granted), again on every signed-in connect while it is on (tokens change), and with on false for the current token before the switch turns off, a sign-out or an account switch; Android (platform android, an FCM registration token) is accepted for the Android app to come; the web never sends it. token: an APNs device token as hex for ios / macos (refused otherwise), an opaque FCM registration token for android. environment (Apple only, ignored for android): sandbox from Debug builds, production from Release builds; absent on an Apple platform = production. Only from a signed-in socket. on true: the device is stored for this account (a token belongs to one username: one already stored for another account moves here; the switch stays per device); on false: the device row with this token is removed if it belongs to this account (otherwise nothing happens; still acked on false). Always answered by pushDevice to this socket only: {on} = whether the device is now registered for this account; {on: false, refused} when not signed in (refused \"Sign in first\"), the payload is invalid (schema, or an Apple token that is not hex: refused \"Invalid device\") or the database cannot take it now (refused \"Try again later\"). An Apple token is stored lowercase. An account keeps its 10 most recently registered devices. Over rateLimiter.setPushDevice (10 / 60 s): serverError rateLimit, as the wrapped events. With NEW_GAME_PUSH=false the server still stores and acks (it only stops sending notifications)."
     },
     "voiceOffer": {
       "payload": {
@@ -15986,6 +16099,35 @@
         "server/voice/sfu/sfuRoom.js:blockedPairFound"
       ],
       "notes": "New (2026-11-26; private, unsequenced): one member's new record to every other admitted member of the SFU room (a blocked pair never hears of each other; a block mid-call sends each a left for the other and the server force-closes any pull still open between them 5 s later). member is the whole record, so applying it is an upsert (left: remove), and a record for a member I do not know is a join. What to do: a new (sessionId, trackName) pair: pull it (after closing a pull of the same member's older track); trackName null or a new sessionId: close my pull of the old one; reconnecting: keep its pull (it may come back on the same session within graceMs); left: close its pull. rev grows per room; within one socket the events arrive in order after its sfuRoster."
+    },
+    "pushDevice": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "whether this device is registered for this account now (false whenever refused)"
+          },
+          "refused": {
+            "type": "string",
+            "description": "a short reason the request was not applied: \"Sign in first\", \"Invalid device\", \"Try again later\"; clients need not show it"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "status": "active",
+      "to": "self",
+      "clientReads": {
+        "web": [],
+        "ios": []
+      },
+      "emittedFrom": [
+        "server/socket/pushHandlers.js:setPushDevice"
+      ],
+      "notes": "New (2026-12-17, game notifications; private, unsequenced): the answer to every setPushDevice, to the sending socket only. {on: true}: the device is stored for this account; {on: false}: it is not (removed, or it was never this account's); {on: false, refused}: nothing was changed (not signed in, an invalid payload, the database unavailable). The notification itself goes through APNs / FCM, never the socket: \"<host> is starting a game!\" with kind \"newGame\" and lobbyId (both payloads: contract/README.md \"Game notifications\"). Excluded from the web (no web notifications); the Apple apps read it from their game-notifications PR (listed for Swift now)."
     },
     "serverShutdown": {
       "payload": {

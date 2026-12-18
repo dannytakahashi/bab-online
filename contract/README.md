@@ -607,6 +607,13 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   sockets in my voice room lack it is `capable: false` in `peers`. New
   events only. The web, iOS, the Mac app and Android send it; clientHello
   `caps` take at most 32 entries.
+- `newGamePush` (`$defs.clientCapNewGamePush`; 2026-12-17, game
+  notifications): the client has the per-device Settings switch "Notify me
+  when someone starts a game" and sends c2s `setPushDevice` (answered by
+  s2c `pushDevice`; "Game notifications" below). The server stores the
+  socket's caps with each device, so a Get Your Bid lobby is announced only
+  to devices whose app also sent `getYourBid`. The iOS and Mac apps send
+  it; the web never does (no web notifications); Android later.
 - `getYourBid` (`$defs.clientCapGetYourBid`, its own const for the same
   reason; 2026-11-24, Get Your Bid: `server/game/gameMode.js`,
   `server/CLAUDE.md` "Get Your Bid"): the client can show a Get Your Bid
@@ -695,6 +702,68 @@ Avatar field rules (docs/avatars.md has the invariants I1-I6):
 5. Web folds URLs into the existing pic fields as each message arrives
    (`foldAvatarPayload`, socket.onAny) and still renders every older shape
    (number, data URL, null, URL).
+
+## Game notifications (push)
+
+A per-device switch, off by default: "Notify me when someone starts a
+game". The iOS / iPadOS and Mac apps (cap `newGamePush`) register the
+device; the server must also send to Android (FCM) for the Android app to
+come; nothing on the web.
+
+**On the socket** (both private, unsequenced; full notes in `src/c2s.js` /
+`src/s2c.js`):
+
+- c2s `setPushDevice {platform: 'ios' | 'macos' | 'android', token,
+  environment?: 'sandbox' | 'production', on}`: token 1..512 characters,
+  hex for Apple (an APNs device token), opaque for FCM; environment only for
+  Apple (Debug builds `sandbox`, Release `production`; absent =
+  `production`). Signed-in sockets only. `on: true` stores the device for
+  the account (a token belongs to one username: re-registering moves it);
+  `on: false` removes the row with that token if it is this account's. The
+  apps send `on: true` when the switch turns on (after the OS permission)
+  and again on every signed-in connect while it is on, and `on: false` for
+  the current token before the switch turns off, a sign-out or an account
+  switch. Joi is checked in the handler (`joiInHandler`), so a bad payload
+  is a refused ack, never `serverError`; the rate limit is the wrapper's
+  (`rateLimiter.setPushDevice`).
+- s2c `pushDevice {on, refused?}`: the answer to every `setPushDevice`, to
+  the sender only. `on` = whether this device is now registered for this
+  account (false whenever refused); `refused` = a short reason ("Sign in
+  first", "Invalid device", "Try again later") that clients need not show.
+
+**Off the socket.** When a signed-in player creates a lobby, the server
+right away sends "<host> is starting a game!" to the opted-in devices of
+other players (the rules — online players skipped, one per player per 5
+minutes, blocks, the Get Your Bid cap, `NEW_GAME_PUSH=false` — are the
+server's). It is decided on the next timer tick after `createLobby`, so a
+lobby made private, filled or started afterwards has already been
+announced; a tap then gets the join's ordinary refusal. Tapping it opens
+the app into that lobby. The payloads:
+
+- APNs (HTTP/2, token auth; headers `apns-push-type: alert`,
+  `apns-priority: 10`, `apns-topic: com.bab-online.BABOnline`,
+  `apns-expiration` now + 600 s, `apns-collapse-id: new-game`):
+
+  ```json
+  { "aps": { "alert": { "body": "<host> is starting a game!" }, "sound": "default", "thread-id": "new-games" },
+    "kind": "newGame", "lobbyId": "<id>", "host": "<host>" }
+  ```
+
+- FCM HTTP v1 (`messages:send`):
+
+  ```json
+  { "message": { "token": "<token>",
+      "notification": { "title": "BAB Online", "body": "<host> is starting a game!" },
+      "data": { "kind": "newGame", "lobbyId": "<id>", "host": "<host>" },
+      "android": { "ttl": "600s", "priority": "HIGH", "collapse_key": "new-game",
+                   "notification": { "channel_id": "new_games", "tag": "new-game" } } } }
+  ```
+
+A client routes on `kind == "newGame"` and reads `lobbyId`; it ignores
+other kinds. `lobbyId` is the lobby's id as in `joinLobby`. `host` is the
+host's username (the name in the text), so a client can tell "already
+started" from "closed" when the join is refused (a started game gets a new
+id; `inProgressGames` lists its players by name).
 
 ## Snapshot v2
 

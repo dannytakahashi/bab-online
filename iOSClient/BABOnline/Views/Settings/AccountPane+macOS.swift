@@ -2,29 +2,21 @@
 import SwiftUI
 import PhotosUI
 
-/// Settings > Account on the Mac (owner 2026-12-03: the iOS sheet in the Settings window "matches
-/// the web client, but doesn't feel mac native"): a grouped Form like the Sound, Voice and Table
-/// panes, built from the same state and models as the iOS Account sheet (AccountSettingsView,
-/// OwnProfileSections), which iOS keeps unchanged.
+/// Settings > Profile and Settings > Account on the Mac (owner 2026-12-03: the iOS sheet in the
+/// Settings window "matches the web client, but doesn't feel mac native"; split in two on
+/// 2026-12-18): grouped Forms of system controls like the other panes, built from the same state
+/// and models as the iOS Settings sheet (AccountSettingsView, OwnProfileSections).
 ///
+/// ProfilePane is something to read, and may scroll:
 /// - The header: my picture and name (`profile.hero`, an image dropped on it uploads), with
-///   standard buttons Upload Photo… (a file panel) and Choose Avatar….
+///   standard buttons Choose Photo… (a file panel) and Choose Avatar….
+/// - Game History opens its own window (MacWindowID.gameHistory), never a page pushed in
+///   Settings; its button is on the pane's first screen.
 /// - Statistics: the system segmented picker (Humans / Bots / All, the Stats window's one choice)
 ///   and one row per statistic, the label left and the number right; Tournaments and Badges the
 ///   same way.
-/// - Game History opens its own window (MacWindowID.gameHistory), never a page pushed in
-///   Settings; Change Password…, Blocked Users… and Delete Account… are sheets; Sign Out… asks.
-/// - Sign Out and Delete Account wait for the main room (AccountActionsRule); the pane shows no
-///   Safety alert of its own and never clears the main window's feedback.
-struct AccountPane: View {
-    @EnvironmentObject var appState: AppState
+struct ProfilePane: View {
     @EnvironmentObject var authState: AuthState
-    @EnvironmentObject var mainRoomState: MainRoomState
-    @EnvironmentObject var lobbyState: LobbyState
-    @EnvironmentObject var gameState: GameState
-    @EnvironmentObject var tournamentState: TournamentState
-    @EnvironmentObject var safetyState: SafetyState
-    @EnvironmentObject var socketService: SocketService
     @EnvironmentObject var profileState: ProfileState
     @EnvironmentObject var leaderboardState: LeaderboardState
     @EnvironmentObject var recordsState: RecordsState
@@ -34,14 +26,10 @@ struct AccountPane: View {
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var showsAvatarPicker = false
 
-    @State private var sheet: AccountPaneSheet?
-    @State private var confirmsSignOut = false
-    /// The last password change's outcome, shown under the row once its sheet closed.
-    @State private var passwordChanged: String?
-
     var body: some View {
         Form {
             header
+            historySection
             statistics
             if isMine, let history = profileState.ownTournaments, !history.isEmpty {
                 AccountPaneTournaments(history: history, username: authState.username)
@@ -49,34 +37,9 @@ struct AccountPane: View {
             if isMine, let badges = profileState.ownBadges {
                 AccountPaneBadges(badges: badges)
             }
-            historySection
-            securitySection
-            legalSection
-            accountActions
         }
         .formStyle(.grouped)
         .modifier(OwnProfileHost(pickedPhoto: $pickedPhoto, showsAvatarPicker: $showsAvatarPicker))
-        .sheet(item: $sheet) { which in
-            switch which {
-            case .changePassword: ChangePasswordSheet { passwordChanged = $0 }
-            case .blockedUsers: BlockedUsersSheet()
-            case .deleteAccount: DeleteAccountSheet(blocked: { accountBlocked })
-            }
-        }
-        .alert("Sign out of BAB Online?", isPresented: $confirmsSignOut) {
-            Button("Cancel", role: .cancel) {}
-            Button("Sign Out", action: signOut)
-                .keyboardShortcut(.defaultAction)
-        } message: {
-            Text("You can sign in again with your username and password.")
-        }
-        #if DEBUG
-        .onAppear { if let open = AccountPaneSheet.fixtureSheet { sheet = open } }
-        #endif
-        .onDisappear {
-            authState.changePasswordResult = nil
-            authState.deleteAccountError = nil
-        }
     }
 
     // MARK: - Header: my picture and name
@@ -117,9 +80,9 @@ struct AccountPane: View {
         }
     }
 
-    // MARK: - Game History, password, blocked users, legal
+    // MARK: - Game History
 
-    /// My finished games, in their own window (owner 2026-11-28: one way in from Account; the
+    /// My finished games, in their own window (owner 2026-11-28: one way in from Settings; the
     /// View menu's Show Game History mirrors Show Stats).
     private var historySection: some View {
         Section {
@@ -132,9 +95,72 @@ struct AccountPane: View {
             }
         }
     }
+}
+
+/// AccountPane is what follows the account, and fits without scrolling:
+/// - Sign Out… sits beside the name it signs out, and asks first.
+/// - Change Password…, Blocked Users… and Delete Account… are sheets; Delete Account is alone
+///   at the end with its consequence in one line.
+/// - Sign Out and Delete Account wait for the main room (AccountActionsRule); the pane shows no
+///   Safety alert of its own and never clears the main window's feedback.
+struct AccountPane: View {
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var authState: AuthState
+    @EnvironmentObject var mainRoomState: MainRoomState
+    @EnvironmentObject var lobbyState: LobbyState
+    @EnvironmentObject var gameState: GameState
+    @EnvironmentObject var tournamentState: TournamentState
+    @EnvironmentObject var safetyState: SafetyState
+    @EnvironmentObject var socketService: SocketService
+
+    @State private var sheet: AccountPaneSheet?
+    @State private var confirmsSignOut = false
+    /// The last password change's outcome, shown under the row once its sheet closed.
+    @State private var passwordChanged: String?
+
+    var body: some View {
+        Form {
+            securitySection
+            legalSection
+            deleteSection
+        }
+        .formStyle(.grouped)
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .changePassword: ChangePasswordSheet { passwordChanged = $0 }
+            case .blockedUsers: BlockedUsersSheet()
+            case .deleteAccount: DeleteAccountSheet(blocked: { accountBlocked })
+            }
+        }
+        .alert("Sign out of BAB Online?", isPresented: $confirmsSignOut) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign Out", action: signOut)
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("You can sign in again with your username and password.")
+        }
+        #if DEBUG
+        .onAppear { if let open = AccountPaneSheet.fixtureSheet { sheet = open } }
+        #endif
+        .onDisappear {
+            authState.changePasswordResult = nil
+            authState.deleteAccountError = nil
+        }
+    }
+
+    // MARK: - Who is signed in, password, blocked users, legal
 
     private var securitySection: some View {
         Section {
+            LabeledContent {
+                Button("Sign Out\u{2026}") { if accountBlocked == nil { confirmsSignOut = true } }
+                    .disabled(accountBlocked != nil)
+                    .accessibilityIdentifier("account.signOut")
+            } label: {
+                Text("Signed in as")
+                Text(authState.username)
+                    .accessibilityIdentifier("account.username")
+            }
             LabeledContent {
                 Button("Change Password\u{2026}") { sheet = .changePassword }
                     .accessibilityIdentifier("account.changePassword")
@@ -177,16 +203,17 @@ struct AccountPane: View {
         AccountActionsRule.blockedReason(inSettingsWindow: true, screen: appState.screen)
     }
 
-    private var accountActions: some View {
+    /// Delete Account, last and alone, with what it does; the reason both leaving buttons are
+    /// off (only while they are) is the pane's last line.
+    private var deleteSection: some View {
         Section {
-            HStack {
-                Button("Sign Out\u{2026}") { if accountBlocked == nil { confirmsSignOut = true } }
-                    .disabled(accountBlocked != nil)
-                    .accessibilityIdentifier("account.signOut")
-                Spacer()
+            LabeledContent {
                 Button("Delete Account\u{2026}", role: .destructive) { if accountBlocked == nil { sheet = .deleteAccount } }
                     .disabled(accountBlocked != nil)
                     .accessibilityIdentifier("account.delete")
+            } label: {
+                Text("Delete Account")
+                Text(AccountPaneCopy.deleteSummary)
             }
         } footer: {
             if let accountBlocked {
@@ -214,7 +241,7 @@ enum AccountPaneLayout {
     static let badgeSize: CGFloat = 36
 }
 
-/// The pane's words that are not the iOS sheet's.
+/// The two panes' words that are not the iOS sheet's.
 enum AccountPaneCopy {
     /// The header's buttons (iOS: "Upload Photo" / "Choose Avatar"; the identifiers are the same).
     static let choosePhoto = "Choose Photo\u{2026}"
@@ -223,6 +250,8 @@ enum AccountPaneCopy {
     static let saving = "Saving your picture\u{2026}"
     static let privacyURL = URL(string: "https://babonline.io/privacy")!
     static let termsURL = URL(string: "https://babonline.io/terms")!
+    /// Delete Account's row says what the button does before its sheet asks.
+    static let deleteSummary = "Permanently deletes your account, statistics, and profile."
 
     /// The Blocked Users row's second line: "No one", "kim", "kim and ora", "3 people".
     static func blockedSummary<S: Sequence>(_ blocked: S) -> String where S.Element == String {
@@ -258,7 +287,7 @@ struct AccountPaneStatRow: View {
     }
 }
 
-/// The Statistics section, shared by Settings > Account and another player's profile on the Mac
+/// The Statistics section, shared by Settings > Profile and another player's profile on the Mac
 /// (MacPlayerProfileForm): the system segmented picker (Humans / Bots / All, the Stats window's
 /// one choice) and one row per statistic, the label left and the number right; the bots note,
 /// a refresh failure over the last numbers, a first failure with Try Again, or the spinner. The
@@ -362,7 +391,7 @@ private struct AccountPaneLinkGlyph: View {
 }
 
 /// A player's tournaments (ProfileTournamentsSection's numbers and words, as Form rows): played,
-/// won, Cut for a buck (once a cut was played), then the recent results. Settings > Account (mine)
+/// won, Cut for a buck (once a cut was played), then the recent results. Settings > Profile (mine)
 /// and another player's profile on the Mac (MacPlayerProfileForm) give it their history.
 struct AccountPaneTournaments: View {
     let history: TournamentHistory
@@ -415,7 +444,7 @@ struct AccountPaneTournaments: View {
 }
 
 /// A player's earned badges, one row each: the picture beside the name and description (mine in
-/// Settings > Account, another player's in MacPlayerProfileForm).
+/// Settings > Profile, another player's in MacPlayerProfileForm).
 struct AccountPaneBadges: View {
     let badges: [EarnedBadge]
 
@@ -477,6 +506,8 @@ enum AccountPaneActions {
     static func signOut(authState: AuthState, gameState: GameState, mainRoomState: MainRoomState,
                         lobbyState: LobbyState, tournamentState: TournamentState, safetyState: SafetyState,
                         appState: AppState, socketService: SocketService) {
+        // the game notifications' device off for this account while the socket is signed in
+        GamePushSettings.shared.signingOut()
         authState.clearCredentials()
         gameState.reset()
         mainRoomState.reset()

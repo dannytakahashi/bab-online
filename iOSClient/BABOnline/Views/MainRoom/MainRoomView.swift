@@ -31,16 +31,13 @@ private struct MainRoomScreen: View {
     @State private var showAccountSettings = false
     #endif
     @State private var didEnterBackground = false
-    /// The admin panel (admins only): opened from the Account sheet once that sheet has closed
-    /// (iOS), or from the toolbar's shield (macOS).
+    /// The admin panel (admins only): the shield is its one entry on every platform (the header's
+    /// and the Duo bar's on iOS, the toolbar's on macOS).
     @ObservedObject private var admin = AdminState.shared
-    #if os(iOS)
-    @State private var openAdminAfterAccount = false
-    #endif
     #if os(macOS)
     /// Stats, Admin and Players are windows of their own on the Mac (App/MacAuxWindows.swift).
     @Environment(\.openWindow) private var openWindow
-    /// The gear opens the Settings window on its Account tab (Mac PR4b; `openAccount`).
+    /// The gear opens the Settings window on its Profile pane (Mac PR4b; `openAccount`).
     @Environment(\.openSettings) private var openSettings
     /// The main-room chat as the window's inspector (plan §3.2), closed by the player and remembered.
     @AppStorage("macMainRoomInspectorClosed") private var inspectorClosed = false
@@ -133,13 +130,9 @@ private struct MainRoomScreen: View {
             PlayersSheet()
         }
         #if os(iOS)
-        // the Account sheet (the Mac's gear opens Settings > Account instead: openAccount)
-        .sheet(isPresented: $showAccountSettings, onDismiss: {
-            guard openAdminAfterAccount else { return }
-            openAdminAfterAccount = false
-            openAdmin()
-        }) {
-            AccountSettingsView(openAdmin: { openAdminAfterAccount = true })
+        // the Settings sheet (the Mac's gear opens Settings > Profile instead: openAccount)
+        .sheet(isPresented: $showAccountSettings) {
+            AccountSettingsView()
                 .pageSheetSizing()
         }
         .sheet(isPresented: $admin.isPresented, onDismiss: { admin.close() }) {
@@ -158,11 +151,11 @@ private struct MainRoomScreen: View {
         #endif
     }
 
-    /// The gear: the Account sheet (iOS) or the Settings window on its Account tab (macOS, plan
+    /// The gear: the Settings sheet (iOS) or the Settings window on its Profile pane (macOS, plan
     /// §3.1; Mac PR4b). Every gear calls this: the header's, the Duo bar's and the Mac toolbar's.
     private func openAccount() {
         #if os(macOS)
-        MacSettingsView.select(.account)
+        MacSettingsView.select(.profile)
         openSettings()
         #else
         showAccountSettings = true
@@ -173,7 +166,7 @@ private struct MainRoomScreen: View {
     /// The main room's controls in the window toolbar (Mac PR4b, plan §3.2): leading, the header's
     /// own actions (MainRoomControls: New Game, the spade menu with Tournament among its choices,
     /// and the trophy), with their words and the header's tints; trailing, the online count
-    /// (Players), Admin (admins only), the gear (Settings > Account), then the chat toggle in its
+    /// (Players), Admin (admins only), the gear (Settings > Profile), then the chat toggle in its
     /// own group. No Tournament or Stats button and no avatar (one action = one icon). One
     /// builder, shown only while the main room is the screen: ContentView crossfades a screen
     /// change for 0.3 s, and the items must not be clickable over a lobby meanwhile.
@@ -267,7 +260,7 @@ private struct MainRoomScreen: View {
     #endif
 
     /// Only on the main room and only with the flag (`AdminState.open` checks it): either
-    /// can have gone while the Account sheet was closing (a forceLogout, a game starting).
+    /// can have gone by the time the shield is tapped (a forceLogout, a game starting).
     private func openAdmin() {
         guard appState.screen == .mainRoom else { return }
         admin.open()

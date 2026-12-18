@@ -97,7 +97,11 @@ final class AppGraph: ObservableObject {
         // passes without me (TurnAttention), while the app is not in front
         GameAttentionWatcher.start(game: gameState, tournament: tournamentState, auth: authState)
         #endif
-        // the admin panel's requests (only an admin's Account sheet shows its entry)
+        // game notifications: the device re-registered on every signed-in connect while the
+        // switch is on, and a tapped "<host> is starting a game!" opens that lobby
+        GamePushSettings.shared.attach(socket: socketService)
+        NewGameTaps.shared.attach(app: appState, mainRoom: mainRoomState, socket: socketService)
+        // the admin panel's requests (only an admin's main room shows its shield)
         AdminState.shared.attach(socket: socketService, auth: authState)
         socketService.connect()
 

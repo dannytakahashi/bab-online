@@ -32,6 +32,8 @@ enum MacUIGuard {
         /// iOS's background (the Home button, the keep-alive, suspension): a hidden Mac window
         /// keeps its socket (MacPresence; sleep and lock are MacPresenceTests').
         case background = "macOS: hiding the window is no background (MacPresence keeps the socket); sleep and lock are MacPresenceTests'"
+        /// The gear's Settings sheet (iOS): its groups, pushed pages and the sign-out question.
+        case settingsSheet = "macOS: the gear opens the Settings window, not a sheet (its panes are MacSettingsWindowTests' and MacAttentionSettingsUITests'); this checks the iOS Settings sheet"
         /// An iPad page sheet's "everything on screen, unscrolled" check: a Mac sheet is not one.
         case pageSheet = "macOS: no iPad page sheet on the Mac (plan §3.1: the Account sheet becomes Settings, profiles popovers); this checks the iPad's page sheet"
         /// A test of how a screen takes a larger text size: the Mac has no Dynamic Type. Its

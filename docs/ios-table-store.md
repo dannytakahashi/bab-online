@@ -954,10 +954,11 @@ on the first sound), a busy pair restarts its first. Audio session: see
 `docs/claude/voice.md`, iOS sounds and voice. Under XCTest and in UI fixture
 mode the shared player is silent and never touches the session.
 
-UI: a speaker button ("Sound", value On / Off, id `sound`) in the game log's
+UI: a speaker button ("Table sounds", value On / Off, id `sound`) in the game log's
 header (`SoundToggleButton`: the drawer, the Duo's docked side panel and book
-page), and a Sound switch with a volume slider in the Account sheet (ids
-`settings.sound`, `settings.soundVolume`). The speaker has the toggle trait
+page), and the "Table sounds" switch with a volume slider in the Settings sheet's
+device group, "This iPhone" / "This iPad" (ids `settings.sound`,
+`settings.soundVolume`; the Mac: Settings > Sound & Voice). The speaker has the toggle trait
 (`.isToggle`; XCUITest lists it as a switch). Not on the felt (an owner
 decision still open: the owner asked for "a speaker toggle on the table"): the
 corner buttons are measured into `TableChrome.cornerButton` (both corners'
@@ -983,7 +984,7 @@ throttle, a clock stepped back, take rotation, the gains, every file bundled,
 the session policy with voice on, off and off again, a muted player never
 touching the session, a failed category change skipping the sound);
 `SoundToggleUITests` (the log header's speaker flips On / Off and is
-remembered across launches; the Account sheet's switch and volume slider, and
+remembered across launches; the Settings sheet's switch and volume slider, and
 the speaker shows what that switch set and its flip is the switch's
 setting). Release code now reads UserDefaults
 (this and the Stats scope), so `PrivacyInfo.xcprivacy` declares it (CA92.1,

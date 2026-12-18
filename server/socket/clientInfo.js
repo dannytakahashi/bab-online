@@ -129,8 +129,14 @@ const { socketLogger } = require('../utils/logger');
  *                     voiceSameRoom / voiceSameRoomHint; a peer is
  *                     `capable` only when every socket of theirs in the
  *                     voice room has it (server/voice/sameRoom.js)
+ *   newGamePush       game notifications (2026-12-17; the iOS and Mac apps):
+ *                     the client has the Settings switch "Notify me when
+ *                     someone starts a game" and sends setPushDevice
+ *                     (socket/pushHandlers.js); the caps are stored with
+ *                     each device, so a Get Your Bid lobby is announced
+ *                     only to devices whose app also sent getYourBid
  */
-const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes', 'sameRoom'];
+const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes', 'sameRoom', 'newGamePush'];
 
 /** clientHello (Joi-validated by syncHandler('clientHello')). */
 function handle(socket, io, data) {

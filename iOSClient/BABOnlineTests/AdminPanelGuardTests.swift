@@ -280,7 +280,7 @@ final class AdminPanelGuardTests: XCTestCase {
         var flag = false
         admin.isAdmin = { flag }
         admin.open()
-        XCTAssertFalse(admin.isPresented, "the flag dropped while the Account sheet was closing")
+        XCTAssertFalse(admin.isPresented, "the flag dropped while the Settings sheet was closing")
         flag = true
         admin.open()
         XCTAssertTrue(admin.isPresented)

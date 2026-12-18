@@ -84,6 +84,16 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Game notifications: the APNs token (`GamePushSettings`; registered only while
+    /// "Notify me when someone starts a game" is on).
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        GamePushSettings.shared.registered(token: deviceToken)
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        GamePushSettings.shared.registrationFailed(error)
+    }
+
     /// Closing the window quits, except in a hosted test run: there is no main window then, and
     /// the windows the unit tests put views in (TestWindow) must not end the run when they go.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Self.underXCTest }

@@ -79,7 +79,7 @@ final class ProfileCacheTests: XCTestCase {
         XCTAssertEqual(publishes, 0, "an unchanged answer is no change")
         XCTAssertEqual(s.viewed(by: v), before)
 
-        // my own profile likewise: the Account sheet asked again with its numbers up
+        // my own profile likewise: the Settings sheet asked again with its numbers up
         s.requestOwn(username: "ivy", scope: .human)
         s.applyOwn(response: reply("ivy", games: 9))
         publishes = 0

@@ -82,8 +82,9 @@ final class ReleaseMetadataTests: XCTestCase {
     /// seats and drops the line under Rotate partners; build 66 drops the seat row's voice slot where the Duo's bar holds
     /// the mic and lets the voice panel grow to full height, and was released; build 67 is 1.2.12, the first Mac App Store
     /// build; 1.2.12 (80) was released on the Mac App Store 2026-12-10, so build 82 is 1.2.13; 1.2.13 (82) was released on the Mac
-    /// App Store and App Store Connect refused 83 for 1.2.13, so build 84 is 1.2.14).
-    static let minimumBuild = 84
+    /// App Store and App Store Connect refused 83 for 1.2.13, so build 84 is 1.2.14; 1.2.14 (84) was released on both stores,
+    /// so build 85 is 1.2.15).
+    static let minimumBuild = 85
 
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }
 
@@ -101,8 +102,8 @@ final class ReleaseMetadataTests: XCTestCase {
     /// builds 3 to 6 went to App Store Connect and 1.2.0 (6) was released, so build 7 is 1.2.1.
     func testBuildIsNeverGatedByTheServer() throws {
         let build = try XCTUnwrap(Int(try XCTUnwrap(info("CFBundleVersion") as? String)))
-        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 (63) was released; 1.2.11 (66) was released; 1.2.12 (80) was released; 1.2.13 (82) was released; 1.2.14 ships as build 84 or later and builds never go back")
-        XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.14", "1.2.13 (82) was released, so build 84 is 1.2.14")
+        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 (63) was released; 1.2.11 (66) was released; 1.2.12 (80) was released; 1.2.13 (82) was released; 1.2.14 (84) was released; 1.2.15 ships as build 85 or later and builds never go back")
+        XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.15", "1.2.14 (84) was released, so build 85 is 1.2.15")
     }
 
     /// docs/ios-releases.md, which the owner follows to archive and upload, names the build
@@ -140,14 +141,25 @@ final class ReleaseMetadataTests: XCTestCase {
                     "\"ENABLE_USER_SELECTED_FILES[sdk=macosx*]\" = readonly;",
                     "\"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=macosx*]\" = AppIconMac;",
                     "PRODUCT_BUNDLE_IDENTIFIER = \"com.bab-online.BABOnline\";",
-                    "CODE_SIGN_ENTITLEMENTS = BABOnline/BABOnline.entitlements;"] {
+                    "CODE_SIGN_ENTITLEMENTS = BABOnline/BABOnline.entitlements;",
+                    "\"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]\" = macOS/BABOnline-macOS.entitlements;"] {
             XCTAssertTrue(release.contains(key), "the Release configuration lacks \(key)")
         }
         // Release never gives the Mac the Debug build's own bundle id (`.dev`)
         XCTAssertFalse(release.contains("com.bab-online.BABOnline.dev"))
-        // the entitlements file keeps password autofill's web credentials for the site
-        let entitlements = try String(contentsOf: root.appendingPathComponent("iOSClient/BABOnline/BABOnline.entitlements"), encoding: .utf8)
-        XCTAssertTrue(entitlements.contains("webcredentials:babonline.io"))
+        // the entitlements files keep password autofill's web credentials for the site, and push
+        // for game notifications (iOS `aps-environment`, the Mac `com.apple.developer.aps-environment`;
+        // development in the project, the App Store export makes it production)
+        let ios = try XCTUnwrap(NSDictionary(contentsOf: root.appendingPathComponent("iOSClient/BABOnline/BABOnline.entitlements")) as? [String: Any],
+                                "no readable BABOnline.entitlements")
+        XCTAssertEqual(ios["com.apple.developer.associated-domains"] as? [String], ["webcredentials:babonline.io"])
+        XCTAssertEqual(ios["aps-environment"] as? String, "development")
+        XCTAssertNil(ios["com.apple.developer.aps-environment"], "the Mac's push key belongs in the Mac's entitlements")
+        let mac = try XCTUnwrap(NSDictionary(contentsOf: root.appendingPathComponent("iOSClient/macOS/BABOnline-macOS.entitlements")) as? [String: Any],
+                                "no readable BABOnline-macOS.entitlements")
+        XCTAssertEqual(Set(mac.keys), ["com.apple.developer.associated-domains", "com.apple.developer.aps-environment"])
+        XCTAssertEqual(mac["com.apple.developer.associated-domains"] as? [String], ["webcredentials:babonline.io"])
+        XCTAssertEqual(mac["com.apple.developer.aps-environment"] as? String, "development")
         // the fallback's ad-hoc entitlements (docs/ios-releases.md, "The Mac") are exactly what the
         // Release settings above and the entitlements file give the archive
         let fallbackURL = root.appendingPathComponent("iOSClient/scripts/mac-appstore.entitlements")
@@ -155,11 +167,13 @@ final class ReleaseMetadataTests: XCTestCase {
         XCTAssertEqual(Set(fallback.keys), ["com.apple.security.app-sandbox", "com.apple.security.network.client",
                                             "com.apple.security.network.server", "com.apple.security.device.audio-input",
                                             "com.apple.security.files.user-selected.read-only",
-                                            "com.apple.developer.associated-domains"])
+                                            "com.apple.developer.associated-domains", "com.apple.developer.aps-environment"])
         for key in fallback.keys where key.hasPrefix("com.apple.security.") {
             XCTAssertEqual(fallback[key] as? Bool, true, "\(key) is not true in mac-appstore.entitlements")
         }
         XCTAssertEqual(fallback["com.apple.developer.associated-domains"] as? [String], ["webcredentials:babonline.io"])
+        // the store's signature: the production APNs environment
+        XCTAssertEqual(fallback["com.apple.developer.aps-environment"] as? String, "production")
         // the Mac icon set has the App Store's 1024 pt image
         let icon = root.appendingPathComponent("iOSClient/BABOnline/Resources/Assets.xcassets/AppIconMac.appiconset/icon_1024.png")
         XCTAssertTrue(FileManager.default.fileExists(atPath: icon.path))

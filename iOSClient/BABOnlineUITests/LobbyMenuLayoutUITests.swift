@@ -915,23 +915,24 @@ final class LobbyMenuLayoutUITests: XCTestCase {
                 XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == %@", word)).count, 0, "no \(word) button")
             }
             shot(admin ? "mac-mainroom-toolbar-admin" : "mac-mainroom-toolbar")
-            // the gear: Settings on its Account tab (selected even when another tab was left open)
+            // the gear: Settings on its Profile pane (selected even when another pane was left open)
             gear.tap()
-            XCTAssertTrue(Fixture.hasAccount(app, within: 5), "the gear opens Settings > Account")
+            XCTAssertTrue(Fixture.hasAccount(app, within: 5), "the gear opens Settings > Profile")
             XCTAssertTrue(Fixture.settingsWindow(app).exists, "a Settings window, not a sheet")
-            XCTAssertFalse(app.sheets.firstMatch.exists, "no Account sheet on the Mac")
+            XCTAssertEqual(Fixture.settingsWindow(app).title, "Profile")
+            XCTAssertFalse(app.sheets.firstMatch.exists, "no Settings sheet on the Mac")
             if !admin {
-                // leave Settings on Sound: the gear still opens Account
-                XCTAssertTrue(Fixture.settingsTab(app, "Sound"))
+                // leave Settings on Sound & Voice: the gear still opens Profile
+                XCTAssertTrue(Fixture.settingsTab(app, "Sound & Voice"))
                 Fixture.accountClose(app).tap()
                 XCTAssertTrue(Fixture.settingsWindow(app).waitForNonExistence(timeout: 5))
                 gear.tap()
                 XCTAssertTrue(Fixture.settingsWindow(app).waitForExistence(timeout: 5))
-                XCTAssertTrue(Fixture.hasAccount(app, within: 5), "the gear selects Account over the remembered Sound")
+                XCTAssertTrue(Fixture.hasAccount(app, within: 5), "the gear selects Profile over the remembered Sound & Voice")
             }
             XCTAssertEqual(app.buttons.matching(Fixture.predicate("label == %@", "Admin")).count
                            + app.buttons.matching(NSPredicate(format: "identifier == %@", "account.admin")).count,
-                           admin ? 1 : 0, "the shield is the Mac's one Admin entry (no row in Settings > Account)")
+                           admin ? 1 : 0, "the shield is the Mac's one Admin entry (no row in Settings)")
             app.terminate()
         }
         #endif

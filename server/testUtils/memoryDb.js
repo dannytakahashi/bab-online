@@ -594,9 +594,11 @@ class MemoryCollection {
 const SERVER_UNIQUE_INDEXES = Object.freeze({
     users: [{ keys: { username: 1 } }],
     gameRecords: [{ keys: { gameId: 1 }, partialFilterExpression: { gameId: { $exists: true } } }],
+    // game notifications (server/push/devices.js): a token is one row
+    pushDevices: [{ keys: { token: 1 } }],
 });
 
-function createMemoryDb({ users = [], gameRecords = [], reports = [], passwordResets = [], adminAudit = [], tournamentRecords = [] } = {}) {
+function createMemoryDb({ users = [], gameRecords = [], reports = [], passwordResets = [], adminAudit = [], tournamentRecords = [], pushDevices = [] } = {}) {
     return {
         users: new MemoryCollection(users, { unique: SERVER_UNIQUE_INDEXES.users }),
         gameRecords: new MemoryCollection(gameRecords, { unique: SERVER_UNIQUE_INDEXES.gameRecords }),
@@ -605,7 +607,9 @@ function createMemoryDb({ users = [], gameRecords = [], reports = [], passwordRe
         passwordResets: new MemoryCollection(passwordResets),
         adminAudit: new MemoryCollection(adminAudit),
         // the tournament history (_id = the tournamentId: a second insert is E11000)
-        tournamentRecords: new MemoryCollection(tournamentRecords)
+        tournamentRecords: new MemoryCollection(tournamentRecords),
+        // game notifications' devices (unique token)
+        pushDevices: new MemoryCollection(pushDevices, { unique: SERVER_UNIQUE_INDEXES.pushDevices })
     };
 }
 

@@ -63,6 +63,7 @@ const { checkNewUsername, findNameClash, takenMessage } = require('../utils/user
 const { containsProfanitySubstring } = require('../utils/profanityFilter');
 const { signOutUser } = require('./authHandlers');
 const { serializeMerges } = require('../admin/mergeQueue');
+const { removeAccount: removeAccountDevices } = require('../push/devices');
 
 const logger = createModuleLogger('admin');
 
@@ -125,7 +126,8 @@ function adminDb() {
         reports: database.getReportsCollection(),
         passwordResets: database.getPasswordResetsCollection?.(),
         adminAudit: database.getAdminAuditCollection?.(),
-        tournamentRecords: database.getTournamentRecordsCollection?.()
+        tournamentRecords: database.getTournamentRecordsCollection?.(),
+        pushDevices: database.getPushDevicesCollection?.()
     };
 }
 
@@ -616,10 +618,21 @@ const RUN = {
         if (!user) throw new AdminError('refused', `"${username}" changed while this ran. Try again.`);
         const revokedSessions = (user.sessionTokens?.length || 0) + (user.sessionToken ? 1 : 0);
         const disconnected = signOutUser(io, username, { socketId: user.socketId });
+        // A device someone else signed in must not keep getting the
+        // account's game notifications; the owner's own apps register
+        // again at their next signed-in connect while the switch is on
+        let pushDevices = 0;
+        if (db.pushDevices) {
+            try {
+                pushDevices = await removeAccountDevices(db.pushDevices, username);
+            } catch (error) {
+                logger.warn('Sign out everywhere: push devices not removed', { error: error.message });
+            }
+        }
         return {
             reply: { username, revokedSessions, disconnected },
             target: username,
-            detail: `${revokedSessions} saved session(s) revoked, ${disconnected} live connection(s) signed out${revokedLinks ? `; ${revokedLinks} open reset link(s) cancelled` : ''}`
+            detail: `${revokedSessions} saved session(s) revoked, ${disconnected} live connection(s) signed out${revokedLinks ? `; ${revokedLinks} open reset link(s) cancelled` : ''}${pushDevices ? `; ${pushDevices} notification device(s) removed` : ''}`
         };
     },
 

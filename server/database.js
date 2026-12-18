@@ -18,6 +18,9 @@ let liveGamesCollection, liveTournamentsCollection, serverInstancesCollection;
 // The tournament history (2026-11-25): one document per completed
 // tournament (profileHandlers.recordTournament, server/game/tournamentRecord.js)
 let tournamentRecordsCollection;
+// Game notifications (2026-12-17): one row per opted-in device
+// (server/push/devices.js)
+let pushDevicesCollection;
 // Whether gameRecords has its UNIQUE gameId index (ensureGameIdIndex may
 // have fallen back to a non-unique one): null until probed. /health
 // persist.uniqueGameIdIndex; a precondition for LIVE_PERSIST=on
@@ -100,6 +103,7 @@ async function connectDB() {
     liveTournamentsCollection = db.collection("liveTournaments");
     serverInstancesCollection = db.collection("serverInstances");
     tournamentRecordsCollection = db.collection("tournamentRecords");
+    pushDevicesCollection = db.collection("pushDevices");
     resolveReady();
 
     try {
@@ -151,7 +155,8 @@ async function ensureIndexes({
     liveGames = liveGamesCollection,
     liveTournaments = liveTournamentsCollection,
     serverInstances = serverInstancesCollection,
-    tournamentRecords = tournamentRecordsCollection
+    tournamentRecords = tournamentRecordsCollection,
+    pushDevices = pushDevicesCollection
 } = {}) {
     return Promise.allSettled([
         safeIndex(gameRecords, { completedAt: -1 }, {}, 'gameRecords.completedAt_-1'),
@@ -184,7 +189,8 @@ async function ensureIndexes({
         safeIndex(users, { nameHeldUntil: 1 }, { expireAfterSeconds: 0 }, 'users.nameHeldUntil_1 (TTL)'),
         ...adminIndexes({ users, passwordResets, adminAudit }),
         ...liveIndexes({ liveGames, liveTournaments, serverInstances }),
-        ...tournamentRecordIndexes(tournamentRecords)
+        ...tournamentRecordIndexes(tournamentRecords),
+        ...pushDeviceIndexes(pushDevices)
     ]);
 }
 
@@ -204,6 +210,20 @@ function tournamentRecordIndexes(tournamentRecords) {
         safeIndex(tournamentRecords, { winners: 1 }, {}, 'tournamentRecords.winners_1'),
         safeIndex(tournamentRecords, { 'cut.winner': 1 }, {}, 'tournamentRecords.cut.winner_1'),
         safeIndex(tournamentRecords, { 'cut.participants': 1 }, {}, 'tournamentRecords.cut.participants_1')
+    ];
+}
+
+/**
+ * Game notifications (pushDevices, server/push/devices.js): a token
+ * belongs to one row (unique: registering it again moves it), and the
+ * per-account lookups (account delete / rename / merge, the device cap).
+ * A caller that did not pass the collection (tests) is skipped.
+ */
+function pushDeviceIndexes(pushDevices) {
+    if (!pushDevices) return [];
+    return [
+        safeIndex(pushDevices, { token: 1 }, { unique: true }, 'pushDevices.token_1'),
+        safeIndex(pushDevices, { username: 1 }, {}, 'pushDevices.username_1')
     ];
 }
 
@@ -384,6 +404,7 @@ module.exports = {
     getLiveTournamentsCollection: () => liveTournamentsCollection,
     getServerInstancesCollection: () => serverInstancesCollection,
     getTournamentRecordsCollection: () => tournamentRecordsCollection,
+    getPushDevicesCollection: () => pushDevicesCollection,
     getGameIdIndexUnique: () => gameIdIndexUnique,
     probeGameIdIndex,
     LIVE_INSTANCE_TTL_SEC

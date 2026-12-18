@@ -171,7 +171,7 @@ enum PasswordResetNotice {
     }
 }
 
-/// changePasswordResponse {success, message}, for the Account sheet.
+/// changePasswordResponse {success, message}, for the Settings sheet.
 struct ChangePasswordResult: Equatable {
     let id = UUID()
     let success: Bool

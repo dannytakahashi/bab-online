@@ -197,7 +197,7 @@ describe('the table\'s toggle', () => {
     expect(btn.parentElement.firstElementChild).toBe(btn);
     expect(btn.tagName).toBe('BUTTON');
     expect(btn.getAttribute('type')).toBe('button');
-    expect(btn.getAttribute('aria-label')).toBe('Mute sound effects');
+    expect(btn.getAttribute('aria-label')).toBe('Mute table sounds');
     expect(btn.getAttribute('aria-pressed')).toBe('false');
     expect(btn.title).toBe('Sound on');
     btn.click();

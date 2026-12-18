@@ -1616,10 +1616,95 @@ button.ready-mark:focus-visible {
     font-size: var(--type-xs);
 }
 
-/* profile: the Account section (ProfilePage createAccountSection): one list
-   of equal full-width rows, Delete Account in its own quiet box below */
-.profile-account {
-    margin-top: var(--space-6);
+/* profile: the own profile's two views (ProfilePage createProfileViews):
+   Profile | Settings under the title; Settings is labelled groups of equal
+   full-width rows, Sign Out on its own, Delete Account in its own quiet
+   box last */
+.profile-view-tabs {
+    margin-bottom: var(--space-5);
+}
+
+/* One size for both views: the dialog is centred, so a height or a
+   scrollbar that changed with the view would move the title, the close
+   button and the Profile | Settings control under the pointer */
+#profilePageModal {
+    height: min(880px, calc(100vh - 2 * var(--space-4)));
+    scrollbar-gutter: stable;
+}
+
+/* Game History: the Profile view's one link, under the picture */
+.profile-view > .profile-hero {
+    margin-bottom: var(--space-4);
+}
+
+.profile-history {
+    margin-bottom: var(--space-6);
+}
+
+.settings-group + .settings-group,
+.settings-signout {
+    margin-top: var(--space-5);
+}
+
+.settings-hint {
+    margin: var(--space-2) var(--space-1) 0;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+a.action-row {
+    position: relative;
+    text-decoration: none;
+}
+
+/* a row that leaves the app for a new tab: an arrow out, never the chevron */
+.action-row--external::after {
+    flex: none;
+    color: var(--text-dim);
+    font-size: var(--type-md);
+    font-weight: var(--weight-medium);
+    line-height: 1;
+    content: '\2197' / '';
+}
+
+/* Blocked Players: the count beside the chevron, the names below */
+.action-row--count .action-row__label {
+    flex: 1;
+}
+
+.action-row--count .action-row__value {
+    color: var(--text-secondary);
+    font-weight: var(--weight-medium);
+}
+
+.blocked-list {
+    padding: 0 var(--space-4) var(--space-3);
+}
+
+.blocked-list__rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.blocked-list__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 44px;
+    padding: var(--space-1) 0;
+}
+
+.blocked-list__name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.blocked-list__empty {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
 }
 
 .action-list,

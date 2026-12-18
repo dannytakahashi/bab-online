@@ -4,7 +4,7 @@ import SwiftUI
 /// segmented control in its toolbar, 2026-12-04), Admin (a single-instance `Window` with a sidebar:
 /// NavigationSplitView, where navigation really is parallel), and Game History (a NavigationStack:
 /// list, game, hand). iOS keeps its sheets
-/// (MainRoomView, the Account sheet); the ids and the rules are shared so the main room and the
+/// (MainRoomView, the Settings sheet); the ids and the rules are shared so the main room and the
 /// tests read one source.
 enum MacWindowID {
     /// The main window (BABOnlineApp's `Window("BAB Online", id: "main")`).
@@ -12,9 +12,9 @@ enum MacWindowID {
     /// Leaderboard and Records (the trophy; View > Show Stats).
     static let stats = "stats"
     /// The admin panel (admins only; the main room's toolbar shield, the Mac's one entry: the iOS
-    /// Account sheet's row has no counterpart in Settings > Account).
+    /// Settings sheet's row has no counterpart in Settings).
     static let admin = "admin"
-    /// My finished games (Settings > Account's Show Game History; View > Show Game History).
+    /// My finished games (Settings > Profile's Show Game History; View > Show Game History).
     static let gameHistory = "gameHistory"
     /// Who is online, and find a player (the main room toolbar's "N online"; macOS only, iOS keeps
     /// the Players sheet): `PlayersWindowView`, Views/MainRoom/PlayersWindow+macOS.swift.
@@ -68,7 +68,7 @@ enum MacAuxWindowRules {
 /// The Stats, Admin, Game History and Players scenes (BABOnlineApp adds them after the main window).
 /// None opens at launch or is restored at relaunch, and none is listed in the Window menu by
 /// itself (Admin is for admins only; Stats has View > Show Stats, Game History View > Show Game
-/// History): they open from the main room or Settings > Account (`openWindow(id:)`).
+/// History): they open from the main room or Settings > Profile (`openWindow(id:)`).
 struct MacAuxWindows: Scene {
     let graph: AppGraph
 

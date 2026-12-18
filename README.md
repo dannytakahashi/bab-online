@@ -383,7 +383,7 @@ The server always listens on port 3000 (`http://localhost:3000`); the `PORT` var
 - **Voice chat** works in game lobbies, at the table and in tournament lobbies whenever another person is there. You start muted until you first tap the mic.
 - **Advice**: on your turn, tap the lightbulb or type `/help` to see what our strongest bot would do. You get 3 free uses a game (unlimited if bots were added to the game). From the 4th use, or with the tutorial on, a win counts as a bot game for you.
 - **Tutorial**: tips and advice on your turns; after the 2-card hand, only for the trickier choices. It starts by itself in a new account's first game (not at a tournament table); the tutorial button or `/tutorial` turns it on or off. Get Your Bid has no advice or tutorial.
-- **Game History** (in your account page; on the Mac its own window, from View > Show Game History, ⌘Y, or Settings > Account): read back your finished games card by card, if they started with four people (games from before this feature are not listed).
+- **Game History** (in your account page; on the Mac its own window, from View > Show Game History, ⌘Y, or Settings > Profile): read back your finished games card by card, if they started with four people (games from before this feature are not listed).
 - **Game notes** (web): the players of a game kept in Game History can leave short notes on its results screen; the others see them as they are added, and Game History shows them below the game's scorecard.
 
 ### Mid-Game Commands
@@ -446,13 +446,13 @@ A few badges can be awarded for games played before badges existed: `node script
 ### Safety & Account Management
 
 - The server masks profanity in all chat, game notes, and lobby and tournament names, and refuses it in usernames.
-- **Report or block any player** from their profile, or in the iOS and Android apps by long-pressing a chat message (on the Mac, right-click a chat message or a player's seat). Blocking hides that player's messages everywhere, on all your devices. Unblock from their profile, or in the apps under **Blocked Users** in your account settings (on the Mac, Settings > Account).
-- **Sign out, change password, delete account**: on the web, your profile page; in the iOS and Android apps, the gear button in the main room; on the Mac, Settings > Account (also the main room's gear, or ⌘,). Account deletion asks for your password, removes the account and stats at once, replaces your name in past games, and keeps the username reserved for 30 days. You can't delete it during a game or a tournament.
+- **Report or block any player** from their profile, or in the iOS and Android apps by long-pressing a chat message (on the Mac, right-click a chat message or a player's seat). Blocking hides that player's messages everywhere, on all your devices. Unblock from their profile, or under **Blocked Players** in your profile's Settings on the web, or **Blocked Users** in the apps' account settings (on the Mac, Settings > Account).
+- **Sign out, change password, delete account**: on the web, your profile's Settings view; in the iOS and Android apps, the gear button in the main room; on the Mac, Settings > Account (also the main room's gear, or ⌘,). Account deletion asks for your password, removes the account and stats at once, replaces your name in past games, and keeps the username reserved for 30 days. You can't delete it during a game or a tournament.
 - Help and legal pages on the site: `/privacy`, `/terms`, `/support`, `/delete-account`.
 
 ### Admin
 
-Admins get an **Admin** entry: on the web in the Account section of their profile, in the iOS, Mac and Android apps in the main room (on the Mac it opens an Admin window). It lists players (with password reset links, rename, sign out everywhere, delete), merges duplicate accounts, handles reports, and shows who is an admin and the audit log. How each action works, and how to make the first admin, is in [docs/admin.md](docs/admin.md).
+Admins get an **Admin** entry: on the web in their profile's Settings view (Account group), in the iOS, Mac and Android apps in the main room (on the Mac it opens an Admin window). It lists players (with password reset links, rename, sign out everywhere, delete), merges duplicate accounts, handles reports, and shows who is an admin and the audit log. How each action works, and how to make the first admin, is in [docs/admin.md](docs/admin.md).
 
 ### Card Rankings
 - High Joker (highest)

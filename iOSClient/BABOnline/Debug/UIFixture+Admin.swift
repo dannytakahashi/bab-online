@@ -2,7 +2,7 @@
 import Foundation
 
 /// The admin panel in fixture mode (no socket): `-uiAdmin <mode>` makes the fixture user
-/// (ivy) an admin, so the Account sheet shows its Admin entry, and answers the panel's
+/// (ivy) an admin, so the main room shows its Admin shield, and answers the panel's
 /// requests here, 0.25 s later, with wire-shaped replies (server/socket/adminHandlers.js)
 /// that go through the same reading as the server's (`AdminResponse`, AdminModels). The
 /// roster, reports, admins and audit log are kept in memory and change the way the server

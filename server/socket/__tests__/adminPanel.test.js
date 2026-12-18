@@ -27,6 +27,7 @@ jest.mock('../../database', () => ({
     getReportsCollection: () => mockDb.current.reports,
     getPasswordResetsCollection: () => mockDb.current.passwordResets,
     getAdminAuditCollection: () => mockDb.current.adminAudit,
+    getPushDevicesCollection: () => mockDb.current.pushDevices,
     whenReady: async () => true
 }));
 
@@ -379,6 +380,16 @@ describe('actions', () => {
         expect(w.log.filter(l => l.event === 'restoreSessionResponse').pop().data).toMatchObject({ success: false });
         expect(audit().pop()).toMatchObject({ action: 'signOutEverywhere', target: 'Bea', result: 'ok', detail: '1 saved session(s) revoked, 1 live connection(s) signed out' });
         expect(await request(owner, 'signOutEverywhere', { username: 'Old' })).toMatchObject({ ok: false, error: 'refused' });
+    });
+
+    test('sign out everywhere also removes the account\'s game-notification devices (and nobody else\'s)', async () => {
+        const row = (username, c) => ({ username, platform: 'ios', token: c.repeat(64), environment: 'production', caps: [], createdAt: new Date(), updatedAt: new Date() });
+        for (const r of [row('Bea', '1'), row('Bea', '2'), row('Cy', '3')]) await mockDb.current.pushDevices.insertOne(r);
+        await signedIn('Bea');
+        const res = await request(owner, 'signOutEverywhere', { username: 'Bea' });
+        expect(res).toMatchObject({ ok: true, username: 'Bea' });
+        expect((await mockDb.current.pushDevices.find({}).toArray()).map(r => r.username)).toEqual(['Cy']);
+        expect(audit().pop()).toMatchObject({ action: 'signOutEverywhere', target: 'Bea', result: 'ok', detail: '1 saved session(s) revoked, 1 live connection(s) signed out; 2 notification device(s) removed' });
     });
 
     test('sign out everywhere reaches EVERY tab of the player, including one restored from the same saved session (RST-DUPSOCK)', async () => {

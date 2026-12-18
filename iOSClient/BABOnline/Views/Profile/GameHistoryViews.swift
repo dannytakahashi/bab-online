@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Where the Account sheet's navigation goes from its "Game History" row (owner 2026-11-28).
+/// Where the Settings sheet's navigation goes from its "Game History" row (owner 2026-11-28).
 enum GameHistoryRoute: Hashable {
     case list
     case game(String)

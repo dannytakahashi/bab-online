@@ -14,7 +14,7 @@ import AppKit
 /// keyboard focus when the sheet opens, with the system focus ring) and Return chooses. The sheet
 /// opens with my current stock picture selected and scrolled to (none with a custom picture), and
 /// Choose stays off until another picture is selected. Choosing sends `updateProfilePic` through
-/// `ProfileState.chooseStockPic`, as the iOS tap does, and closes; the Account pane shows the
+/// `ProfileState.chooseStockPic`, as the iOS tap does, and closes; the Profile pane shows the
 /// outcome. Identifiers: the iOS sheet's `avatarPicker`, `avatarPicker.<n>` (selected = the
 /// `isSelected` trait) and `avatarPicker.close` (Cancel), plus `avatarPicker.choose`.
 struct AvatarPickerMacSheet: View {

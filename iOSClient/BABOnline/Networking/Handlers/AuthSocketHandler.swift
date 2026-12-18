@@ -188,6 +188,9 @@ final class AuthSocketHandler {
             let reason = data?["reason"] as? String ?? "Logged out"
             print("[Auth] Force logout: \(reason)")
             self.stopRestoreRetry()
+            // game notifications: the socket can't send on: false now; the next signed-in
+            // connect does (GamePushSettings, the owed off)
+            GamePushSettings.shared.signedOutByServer()
             self.authState.clearCredentials()
             VoiceChatManager.shared.forgetSessionMute()
             SameRoomSync.shared.reset()  // Same room's group and hints are this account's

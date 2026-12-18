@@ -3,7 +3,8 @@ import XCTest
 import SwiftUI
 @testable import BAB_Online
 
-/// The Mac's own Settings > Account (AccountPane+macOS: a grouped Form with standard controls)
+/// The Mac's own Settings > Profile and Settings > Account (AccountPane+macOS: grouped Forms with
+/// standard controls)
 /// and Game History in its own window (GameHistoryWindow+macOS): the pure rules, and what the
 /// views must keep, read from the checkout where a view's wiring is not reachable from a test.
 @MainActor
@@ -117,6 +118,40 @@ final class MacAccountPaneTests: XCTestCase {
         XCTAssertFalse(pane.contains("BABTextFieldStyle"))
         XCTAssertFalse(pane.contains("primaryButtonStyle"))
         XCTAssertTrue(pane.contains(".formStyle(.grouped)"))
+    }
+
+    /// The split (owner 2026-12-18): Profile is my picture, Game History and my record; Account
+    /// is what follows the account, with Sign Out beside the name it signs out and Delete Account
+    /// last, alone, with its consequence. Identifiers are the ones the single pane had.
+    func testProfileAndAccountEachHoldTheirOwn() throws {
+        let file = try source("BABOnline/Views/Settings/AccountPane+macOS.swift")
+        let profile = try XCTUnwrap(file.components(separatedBy: "struct ProfilePane: View").last?
+            .components(separatedBy: "struct AccountPane: View").first)
+        let account = try XCTUnwrap(file.components(separatedBy: "struct AccountPane: View").last?
+            .components(separatedBy: "// MARK: - Rows").first)
+        for mine in ["AccountPaneHeader(", "\"account.gameHistory\"", "AccountPaneStatistics(", "AccountPaneTournaments(",
+                     "AccountPaneBadges(", ".modifier(OwnProfileHost("] {
+            XCTAssertTrue(profile.contains(mine), "Profile: \(mine)")
+            XCTAssertFalse(account.contains(mine), "not in Account: \(mine)")
+        }
+        for theirs in ["\"account.signOut\"", "\"account.changePassword\"", "\"account.blockedUsers\"", "\"account.blockedSummary\"",
+                       "\"account.delete\"", "\"account.signOutBlocked\"", "AccountPaneCopy.privacyURL", "AccountPaneCopy.termsURL",
+                       ".sheet(item: $sheet)", "AccountPaneSheet.fixtureSheet"] {
+            XCTAssertTrue(account.contains(theirs), "Account: \(theirs)")
+            XCTAssertFalse(profile.contains(theirs), "not in Profile: \(theirs)")
+        }
+        // Game History's button is above the statistics, on the pane's first screen
+        let body = try XCTUnwrap(profile.components(separatedBy: "Form {").dropFirst().first?.components(separatedBy: ".formStyle").first)
+        let order = ["header", "historySection", "statistics", "AccountPaneTournaments", "AccountPaneBadges"].map { body.range(of: $0)?.lowerBound }
+        XCTAssertFalse(order.contains(nil), "\(order)")
+        XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted())
+        // Account: who is signed in with Sign Out, then the password and the block list; legal; Delete last
+        let form = try XCTUnwrap(account.components(separatedBy: "Form {").dropFirst().first?.components(separatedBy: ".formStyle").first)
+        XCTAssertEqual(form.split(whereSeparator: \.isWhitespace).map(String.init), ["securitySection", "legalSection", "deleteSection", "}"])
+        let rows = ["\"account.signOut\"", "\"account.changePassword\"", "\"account.blockedUsers\"", "AccountPaneCopy.privacyURL", "\"account.delete\""]
+            .map { account.range(of: $0)?.lowerBound }
+        XCTAssertEqual(rows.compactMap { $0 }, rows.compactMap { $0 }.sorted())
+        XCTAssertEqual(AccountPaneCopy.deleteSummary, "Permanently deletes your account, statistics, and profile.")
     }
 
     func testEverySheetHasItsFixtureName() {

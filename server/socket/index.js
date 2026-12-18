@@ -18,6 +18,7 @@ const voiceHandlers = require('./voiceHandlers');
 const sfuHandlers = require('./sfuHandlers');
 const playAgain = require('./playAgain');
 const safetyHandlers = require('./safetyHandlers');
+const pushHandlers = require('./pushHandlers');
 const snapshotHandlers = require('./snapshotHandlers');
 const shoulderView = require('./shoulderView');
 const adminHandlers = require('./adminHandlers');
@@ -253,6 +254,11 @@ function setupSocketHandlers(io) {
         );
         socket.on('unblockUser', (data) =>
             asyncHandler('unblockUser', safetyHandlers.unblockUser)(socket, io, data)
+        );
+        // Game notifications (2026-12-17): a device's push address; Joi in
+        // the handler, answered pushDevice (a bad payload: refused)
+        socket.on('setPushDevice', (data) =>
+            safeHandler(pushHandlers.setPushDevice, { limit: 'setPushDevice' })(socket, io, data)
         );
 
         // Admin panel (web only): authorized per request against the

@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Profiles in fixture mode (iOS 1.2.2; the replies come from UIFixture+Profile, `-uiProfile`
-/// picks them): my own profile in the Account sheet (picture, the twelve stats, the scope),
+/// picks them): my own profile on the Settings sheet's Profile page (picture, the twelve stats, the scope),
 /// Choose Avatar and Upload Photo with their confirmations and errors, and another player's
 /// profile sheet (stats, Report, Block / Unblock) opened from a chat line's long-press menu,
 /// the online list and a seat's avatar at the table; my own name opens my profile there too,
@@ -127,11 +127,11 @@ final class ProfileUITests: XCTestCase {
         return false
     }
 
-    private func openAccount(_ extra: [String] = []) -> XCUIApplication {
+    private func openOwnProfile(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra, env: env)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
-        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
+        // the Settings sheet's Profile page; on the Mac Settings > Profile
+        XCTAssertTrue(Fixture.openOwnProfile(app), "my profile: the Settings sheet's Profile page")
         return app
     }
 
@@ -159,10 +159,10 @@ final class ProfileUITests: XCTestCase {
 
     // MARK: - My own profile
 
-    /// The Account sheet opens on my picture and name, then the web's twelve stats for human
+    /// My Profile page opens on my picture and name, then the web's twelve stats for human
     /// games; Bots has none yet (the note), All sums both; the choice is the Stats sheet's.
     func testOwnProfileShowsPictureStatsAndScope() {
-        let app = openAccount()
+        let app = openOwnProfile()
         let hero = element(app, "profile.hero")
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
         XCTAssertTrue(hero.shownText.contains("Signed in as"), hero.shownText)
@@ -198,8 +198,7 @@ final class ProfileUITests: XCTestCase {
         // (the close button stays in reach with the list scrolled down; on the closed Duo a bar's
         // text Done would not, iOS 27 minimizes the navigation bar there)
         // (the Mac's Settings window can cover the main room's trophy: closed first)
-        Fixture.accountClose(app).tap()
-        XCTAssertTrue(Fixture.accountPanel(app).waitForNonExistence(timeout: 5), "Account closed")
+        XCTAssertTrue(Fixture.closeAccount(app), "Settings closed")
         StatsUITests.trophy(app).tap()
         let all = StatsUITests.segments(StatsUITests.scopeControl(app))["All games"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
@@ -209,7 +208,7 @@ final class ProfileUITests: XCTestCase {
 
     /// Choose Avatar: the 82 stock pictures; a tap sends it, closes the picker and confirms.
     func testChooseAvatar() {
-        let app = openAccount()
+        let app = openOwnProfile()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
         XCTAssertTrue(Self.hasAvatarPicker(app))
@@ -221,7 +220,7 @@ final class ProfileUITests: XCTestCase {
         shot("avatar-picker")
         pickAvatar(app, 33)
         let notice = element(app, "profile.pictureNotice")
-        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the confirmation in the Account sheet")
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the confirmation on the Settings sheet's Profile page")
         XCTAssertEqual(notice.shownText, "Profile picture updated!")
         XCTAssertTrue(waitForSent(app, containing: "updateProfilePic:33").contains("updateProfilePic:33"))
         shot("avatar-updated")
@@ -237,10 +236,10 @@ final class ProfileUITests: XCTestCase {
     /// the upload hang on the List, not on a row that is torn down off screen): at the largest
     /// text size the hero leaves the screen while Choose Avatar is still on it.
     func testChooseAvatarWithTheHeroScrolledAway() {
-        let app = openAccount(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = openOwnProfile(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(waitForGames(app))
         let hero = element(app, "profile.hero"), choose = element(app, "profile.chooseAvatar")
-        let bar = Fixture.sheet(app, "Account")
+        let bar = Fixture.sheet(app, "Profile")
         let window = app.windows.firstMatch
         // back to the top, the hero on screen, before the short drags below
         for _ in 0..<8 where !(hero.exists && hero.isHittable && hero.frame.minY > bar.frame.maxY) {
@@ -274,7 +273,7 @@ final class ProfileUITests: XCTestCase {
         #if os(macOS)
         throw XCTSkip("macOS: Choose Photo is a file panel, testChoosePhotoOpensTheFilePanelAndUploads")
         #endif
-        let app = openAccount()
+        let app = openOwnProfile()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.uploadPhoto").tap()
         // a grid cell (the banner's app icon is an image too, and small)
@@ -314,7 +313,7 @@ final class ProfileUITests: XCTestCase {
         #if !os(macOS)
         throw XCTSkip("the Mac's native picker sheet")
         #else
-        let app = openAccount()
+        let app = openOwnProfile()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.chooseAvatar").tap()
         XCTAssertTrue(Self.hasAvatarPicker(app))
@@ -356,7 +355,7 @@ final class ProfileUITests: XCTestCase {
         let file = URL(fileURLWithPath: "/private/tmp/bab-ui-photo-\(UUID().uuidString.prefix(8)).png")
         try Self.samplePNG().write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let app = openAccount()
+        let app = openOwnProfile()
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         let button = element(app, "profile.uploadPhoto")
         XCTAssertEqual(button.shownText, "Choose Photo\u{2026}")
@@ -417,7 +416,7 @@ final class ProfileUITests: XCTestCase {
     /// Upload Photo: the picked photo goes out as a PNG data URL within the server's limit and
     /// the confirmation shows (the fixture's sample replaces the system picker).
     func testUploadPhoto() {
-        let app = openAccount(["-uiPickPhoto", "YES"])
+        let app = openOwnProfile(["-uiPickPhoto", "YES"])
         XCTAssertTrue(waitForStat(app, "gamesPlayed", "51"))
         element(app, "profile.uploadPhoto").tap()
         let notice = element(app, "profile.pictureNotice")
@@ -438,7 +437,7 @@ final class ProfileUITests: XCTestCase {
     /// The server's refusals show in the sheet: the stats' failure with a retry, the picture
     /// change's message in red.
     func testErrorsShow() {
-        let app = openAccount(["-uiProfile", "error", "-uiPickPhoto", "YES"])
+        let app = openOwnProfile(["-uiProfile", "error", "-uiPickPhoto", "YES"])
         let failed = element(app, "profile.statsError")
         XCTAssertTrue(failed.waitForExistence(timeout: 6), "the stats request failed")
         XCTAssertTrue(app.staticTexts["Couldn't load statistics: Database error"].exists)
@@ -465,7 +464,7 @@ final class ProfileUITests: XCTestCase {
 
     /// The largest text size: two columns, every stat still there and on screen after a scroll.
     func testOwnProfileAtTheLargestTextSize() {
-        let app = openAccount(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = openOwnProfile(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(waitForGames(app))
         let games = element(app, "profile.stat.gamesPlayed"), wins = element(app, "profile.stat.wins"), losses = element(app, "profile.stat.losses")
         reveal(app, losses)
@@ -700,7 +699,7 @@ final class ProfileUITests: XCTestCase {
     }
 
     /// My own online row opens my profile as others see it (owner 2026-11-28: "players will
-    /// expect that"): my name and stats, no Report or Block. The Account sheet's own profile
+    /// expect that"): my name and stats, no Report or Block. The Settings sheet's own profile
     /// afterwards is still mine, with my own numbers.
     func testMyOwnOnlineRowOpensMyProfileAndAccountStaysMine() {
         let app = Fixture.launch("main-room", env: env)
@@ -725,8 +724,8 @@ final class ProfileUITests: XCTestCase {
         Fixture.closePlayers(app)
         XCTAssertFalse(Fixture.hasPlayers(app, within: 2))
 
-        // the Account sheet: still my own profile, my own numbers and controls
-        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
+        // the Settings sheet's Profile page: still my own profile, my own numbers and controls
+        XCTAssertTrue(Fixture.openOwnProfile(app), "my profile: the Settings sheet's Profile page")
         let hero = element(app, "profile.hero")
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
         XCTAssertTrue(hero.shownText.contains("ivy"), hero.shownText)

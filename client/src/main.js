@@ -28,6 +28,7 @@ import { soloHeaderRows, formatSoloGameEndMessages } from './state/gyb.js';
 
 // State
 import { PHASE, getGameState } from './state/GameState.js';
+import { isUserBlocked, setBlockedUsers, blockedUsersSettled } from './state/blockedUsers.js';
 import { getClientSession, SCREEN, ROLE, EXIT } from './state/ClientSession.js';
 
 // Socket
@@ -459,16 +460,8 @@ socket.io.on('reconnect_failed', () => {
 
 // Blocked users — chat from these usernames is hidden locally. Populated from
 // signInResponse/restoreSessionResponse and kept in sync via blockListUpdated.
-const blockedUsers = new Set();
-
-export function isUserBlocked(username) {
-  return blockedUsers.has(username);
-}
-
-export function setBlockedUsers(list) {
-  blockedUsers.clear();
-  (list || []).forEach(u => blockedUsers.add(u));
-}
+// The list itself is state/blockedUsers.js (the own profile's Settings view lists it).
+export { isUserBlocked, setBlockedUsers };
 
 socket.on('blockListUpdated', (data) => {
   if (data.success) {
@@ -478,6 +471,8 @@ socket.on('blockListUpdated', (data) => {
     if (!data.silent) showInfo('Block list updated');
   } else {
     showError(data.message || 'Failed to update block list');
+    // a Settings row waiting on this answer is usable again
+    blockedUsersSettled();
   }
 });
 

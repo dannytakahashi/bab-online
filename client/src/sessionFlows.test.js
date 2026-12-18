@@ -747,6 +747,30 @@ describe('identity and errors', () => {
     clearToasts();
   });
 
+  it('the own profile\'s Settings lists the block list and follows blockListUpdated; a refused unblock is usable again (the whole wiring)', async () => {
+    const { clearToasts } = await import('./ui/kit/toast.js');
+    const { removeProfilePage } = await import('./ui/screens/ProfilePage.js');
+    const names = () => [...document.querySelectorAll('#blockedPlayersList .blocked-list__name')].map((n) => n.textContent);
+    try {
+      socket.fire('blockListUpdated', { success: true, blockedUsers: ['Cyrus', 'Zed'], silent: true });
+      socket.fire('profileResponse', { success: true, profile: { username: 'me', profilePic: 3, stats: {} }, scope: 'human' });
+      expect(names()).toEqual(['Cyrus', 'Zed']);
+      socket.clearEmits();
+      document.querySelector('#blockedPlayersList button').click();
+      expect(socket.emitted('unblockUser')).toEqual([{ username: 'Cyrus' }]);
+      socket.fire('blockListUpdated', { success: false, message: 'Nope' });
+      expect(names()).toEqual(['Cyrus', 'Zed']);
+      expect(document.querySelector('#blockedPlayersList button').disabled).toBe(false);
+      socket.fire('blockListUpdated', { success: true, blockedUsers: ['Zed'] });
+      expect(names()).toEqual(['Zed']);
+      expect(document.getElementById('blockedPlayersCount').textContent).toBe('1');
+    } finally {
+      removeProfilePage();
+      socket.fire('blockListUpdated', { success: true, blockedUsers: [], silent: true });
+      clearToasts();
+    }
+  });
+
   it('a failed restore says why when the server says something to act on (a renamed account), not for an expired session', async () => {
     const { clearToasts } = await import('./ui/kit/toast.js');
     clearToasts();

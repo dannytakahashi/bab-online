@@ -64,7 +64,8 @@ async function connect() {
             reports: db.collection('reports'),
             passwordResets: db.collection('passwordResets'),
             adminAudit: db.collection('adminAudit'),
-            tournamentRecords: db.collection('tournamentRecords')
+            tournamentRecords: db.collection('tournamentRecords'),
+            pushDevices: db.collection('pushDevices')
         }
     };
 }

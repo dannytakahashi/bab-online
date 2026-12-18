@@ -6,7 +6,7 @@ import SwiftUI
 /// it lists who is online, as the old Online Players sheet did, each row with its picture
 /// (PlayerSearchState's player cards; the initial until a card is known). A row opens that
 /// player's profile (`playerProfileHost`); my own row opens mine, as others see it (owner
-/// 2026-11-28; the Account sheet keeps my own profile and its controls).
+/// 2026-11-28; the Settings sheet keeps my own profile and its controls).
 struct PlayersSheet: View {
     @EnvironmentObject var mainRoomState: MainRoomState
     @EnvironmentObject var authState: AuthState
