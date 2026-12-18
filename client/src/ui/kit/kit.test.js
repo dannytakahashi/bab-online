@@ -217,6 +217,24 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(bare.dialog);
     bare.close();
   });
+
+  it('header: controls in place of a title, the dialog named by label', () => {
+    const tab = createButton({ label: 'Tab' });
+    const m = openModal({ header: [tab], label: 'Stats', closable: true, closeLabel: 'Close stats' });
+    expect(m.dialog.getAttribute('aria-label')).toBe('Stats');
+    expect(m.dialog.hasAttribute('aria-labelledby')).toBe(false);
+    expect(m.dialog.querySelector('.kit-modal__title')).toBeNull();
+    const header = m.dialog.querySelector('.kit-modal__header');
+    expect(header.firstElementChild.classList.contains('kit-modal__header-main')).toBe(true);
+    expect(header.firstElementChild.firstElementChild).toBe(tab);
+    expect(header.lastElementChild.getAttribute('aria-label')).toBe('Close stats');
+    expect(document.activeElement).toBe(tab);
+    m.close();
+    // a titled modal is named by its title, never by label
+    const titled = openModal({ title: 'Profile', label: 'ignored' });
+    expect(titled.dialog.hasAttribute('aria-label')).toBe(false);
+    titled.close();
+  });
 });
 
 describe('Toast: one queue', () => {

@@ -13,6 +13,8 @@
  *     focus, so Escape closes the picker, not the profile under it;
  *   - `closable` puts a labelled close button next to the title (the
  *     screens' pages: profile, leaderboard, records, player search);
+ *     `header` puts controls there in place of a title (the Stats page's
+ *     Leaderboard | Records tabs), the dialog then named by `label`;
  *   - `pinned` keeps a modal on top while it is open (the "open in another
  *     tab" notice): a modal opened meanwhile goes in under it, inert, with
  *     no focus or keys, and becomes live (focused) once the pinned one
@@ -61,6 +63,9 @@ function unpin() {
 /**
  * @param {Object} o
  * @param {string} [o.title]
+ * @param {Node|Node[]} [o.header] - controls in the header in place of a title (the Stats page's
+ *   view tabs); give the dialog its accessible name with `label`
+ * @param {string} [o.label] - the dialog's accessible name when it has no title
  * @param {Node|Node[]} [o.body]
  * @param {Node[]} [o.actions] - buttons for the footer
  * @param {boolean|function(): boolean} [o.dismissible=true] - Escape and a backdrop click close it
@@ -77,7 +82,7 @@ function unpin() {
  * @returns {{backdrop: HTMLElement, dialog: HTMLElement, close: Function, isOpen: Function}}
  */
 export function openModal({
-  title = '', body = null, actions = [], dismissible = true, closable = false, closeLabel = 'Close',
+  title = '', header = null, label = '', body = null, actions = [], dismissible = true, closable = false, closeLabel = 'Close',
   initialFocus = null, onClose = null, id = null, dialogId = null, className = '', parent = null,
   pinned = false,
 } = {}) {
@@ -92,17 +97,24 @@ export function openModal({
 
   const dialog = el('div', {
     className: ['kit-modal', 'kit-panel', 'kit-elev-3', className].filter(Boolean).join(' '),
-    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': title ? titleId : null, tabindex: '-1', id: dialogId },
+    attrs: {
+      role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': title ? titleId : null, 'aria-label': !title && label ? label : null,
+      tabindex: '-1', id: dialogId,
+    },
   });
   const titleEl = title ? el('h2', { className: 'kit-modal__title', attrs: { id: titleId }, text: title }) : null;
+  const headerNodes = Array.isArray(header) ? header : header ? [header] : [];
+  const lead = titleEl || (headerNodes.length ? el('div', { className: 'kit-modal__header-main', children: headerNodes }) : null);
   let closeBtn = null;
-  if (closable) {
-    closeBtn = el('button', {
-      className: 'kit-icon-btn kit-modal__close',
-      attrs: { type: 'button', 'aria-label': closeLabel, title: closeLabel },
-    });
-    closeBtn.innerHTML = CLOSE_ICON; // a fixed icon, never user text
-    dialog.appendChild(el('div', { className: 'kit-modal__header', children: [titleEl || el('span'), closeBtn] }));
+  if (closable || headerNodes.length) {
+    if (closable) {
+      closeBtn = el('button', {
+        className: 'kit-icon-btn kit-modal__close',
+        attrs: { type: 'button', 'aria-label': closeLabel, title: closeLabel },
+      });
+      closeBtn.innerHTML = CLOSE_ICON; // a fixed icon, never user text
+    }
+    dialog.appendChild(el('div', { className: 'kit-modal__header', children: [lead || el('span'), closeBtn] }));
   } else if (titleEl) {
     dialog.appendChild(titleEl);
   }

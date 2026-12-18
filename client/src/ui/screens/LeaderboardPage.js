@@ -5,11 +5,17 @@
  * as iOS's Stats sheet; components/ViewTabs.js). Leaderboard is the player
  * stats in a sortable table (item 18b: classes from styles/screens.css,
  * usernames as text); Records is RecordsPage.js, asked for the first time it
- * is chosen. The one stats scope control (Human games | Bot games | All
- * games, state/statsScope.js) is shared: a switch re-asks the view on screen
- * and swaps it in place when the reply comes (main.js updateLeaderboardPage /
- * updateRecordsPage), so focus stays on the control; the other view is asked
- * when it is next chosen.
+ * is chosen. The view tabs are the modal's header (no title; the dialog is
+ * named "Stats"), beside one "games counted" filter button
+ * (components/StatsScopeMenu.js: Human games | Bot games | All games,
+ * state/statsScope.js), so the header is one row at every width (Stats
+ * screen redesign, owner-approved 2026-12-18). At the default (Human games)
+ * only the button shows; any other choice fills it and a line under the
+ * header says "Showing bot games" / "Showing all games" with Change (opens
+ * the menu). The choice is shared: a switch re-asks the view on screen and
+ * swaps it in place when the reply comes (main.js updateLeaderboardPage /
+ * updateRecordsPage), focus back on the filter button; the other view is
+ * asked when it is next chosen.
  *
  * A player's avatar opens their profile over this page (owner 2026-11-28, as
  * iOS), mine included; a row that stays through a redraw keeps its avatar
@@ -18,7 +24,7 @@
 
 import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
 import { el, openModal } from '../kit/index.js';
-import { createStatsScopeControl } from '../components/StatsScopeControl.js';
+import { createStatsScopeMenu, createScopeFilterLine } from '../components/StatsScopeMenu.js';
 import { createViewTabs } from '../components/ViewTabs.js';
 import { createRecordsPanel } from './RecordsPage.js';
 import {
@@ -31,9 +37,10 @@ import {
 let currentSort = { column: 'winRate', ascending: false };
 let currentLeaderboard = null;
 let leaderboardModal = null;
-/** The open page's scope, its control and the table body (in-place updates). */
+/** The open page's scope, its filter menu and line, and the table body (in-place updates). */
 let currentScope = 'human';
 let scopeControl = null;
+let scopeLine = null;
 let tableBody = null;
 /** username -> their player cell (avatar button + name) on the open page; a redraw moves it. */
 let playerCells = new Map();
@@ -242,7 +249,7 @@ function playerCell(player) {
 
 /**
  * Render the table body with sorted data. Focus on an avatar stays on it; a
- * player no longer listed leaves it to the scope control.
+ * player no longer listed leaves it to the filter button.
  *
  * @param {HTMLElement} tbody - Table body element
  * @param {Array} data - Leaderboard data
@@ -288,7 +295,7 @@ function renderTableBody(tbody, data) {
   tbody.replaceChildren(...rows);
   if (!focused) return;
   if (focused.isConnected) focused.focus({ preventScroll: true });
-  else scopeControl?.element.querySelector('[aria-checked="true"]')?.focus();
+  else scopeControl?.button.focus();
 }
 
 /** Under the table: the server ranks a player from 5 games in the chosen scope (profileHandlers LEADERBOARD_MIN_GAMES). */
@@ -340,19 +347,20 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
   };
   views.records.show = records.show;
 
-  scopeControl = createStatsScopeControl({
+  scopeControl = createStatsScopeMenu({
     value: currentScope,
-    label: 'Which games count',
     onChange: (next) => {
       setStatsScope(next);
     },
   });
+  scopeLine = createScopeFilterLine({ scope: currentScope, onChange: () => scopeControl.open({ returnFocusTo: scopeLine.change }) });
   // chosen here, or on a profile open over this page: the view on screen
   // now; the other one when it is next chosen
   stopHearingScope = onStatsScopeChange((next) => {
     if (next === currentScope) return;
     currentScope = next;
     scopeControl.setValue(next);
+    scopeLine.setScope(next);
     views[tabs.getValue()].ask(next, { debounced: true });
   });
   const table = el('table', { className: 'lb-table' });
@@ -404,22 +412,25 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
       { key: 'records', label: 'Records', panel: records.element },
     ],
     onChoose: (key) => {
-      scopeControl.element.setAttribute('aria-controls', key === 'records' ? 'recordsRegion' : 'leaderboardRegion');
+      scopeControl.menu.setAttribute('aria-controls', key === 'records' ? 'recordsRegion' : 'leaderboardRegion');
       // the first choice, a scope switched on the other view, or a request
       // that failed: ask
       if (views[key].needs(currentScope)) views[key].ask(currentScope);
     },
   });
-  scopeControl.element.setAttribute('aria-controls', 'leaderboardRegion');
+  scopeControl.menu.setAttribute('aria-controls', 'leaderboardRegion');
 
   leaderboardModal = openModal({
-    title: 'Leaderboard',
+    header: [tabs.element, scopeControl.element],
+    label: 'Stats',
     closable: true,
-    closeLabel: 'Close leaderboard',
+    closeLabel: 'Close stats',
+    // Escape with the filter menu open closes the menu only (it takes the key first)
+    dismissible: () => !scopeControl?.isOpen(),
     id: 'leaderboardPageOverlay',
     dialogId: 'leaderboardPageModal',
-    className: 'page-modal page-modal--wide',
-    body: [el('div', { className: 'stats-bar', children: [tabs.element, scopeControl.element] }), leaderboardPanel, records.element],
+    className: 'page-modal page-modal--wide stats-modal',
+    body: [scopeLine.element, leaderboardPanel, records.element],
     onClose: () => {
       leaderboardModal = null;
       currentLeaderboard = null;
@@ -433,7 +444,9 @@ function forgetScopeUi() {
   views?.records.cancel();
   views = null;
   tabs = null;
+  scopeControl?.close();
   scopeControl = null;
+  scopeLine = null;
   tableBody = null;
   playerCells = new Map();
   pageSocket = null;
@@ -447,6 +460,7 @@ function adoptScope(scope) {
   if (!isStatsScope(scope)) return;
   currentScope = scope;
   scopeControl?.setValue(scope);
+  scopeLine?.setScope(scope);
 }
 
 /**
