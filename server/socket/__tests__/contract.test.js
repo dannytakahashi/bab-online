@@ -199,7 +199,7 @@ describe('(a) client -> server events', () => {
         // and only with no wrapper schema
         const inHandler = contract.c2sNames().filter((n) => contract.schema.c2s[n].joiInHandler);
         const SFU = ['sfuClose', 'sfuIceRestart', 'sfuLeave', 'sfuPull', 'sfuPush', 'sfuRenegotiate', 'sfuResume', 'sfuSession'];
-        expect(inHandler.sort()).toEqual(['clientError', ...SFU, 'getVoiceSameRoom', 'setPushDevice', 'setVoiceSameRoom', 'voiceAnswer', 'voiceIceCandidate', 'voiceOffer'].sort());
+        expect(inHandler.sort()).toEqual(['clientError', ...SFU, 'getVoiceSameRoom', 'setPushDevice', 'setVoiceSameRoom', 'testPush', 'voiceAnswer', 'voiceIceCandidate', 'voiceOffer'].sort());
         const sfuHandlers = require('../sfuHandlers');
         for (const n of inHandler) {
             expect({ n, joi: contract.schema.c2s[n].joi }).toEqual({ n, joi: null });
@@ -211,6 +211,12 @@ describe('(a) client -> server events', () => {
             if (n === 'setPushDevice') {
                 const pushSrc = fs.readFileSync(path.join(__dirname, '..', 'pushHandlers.js'), 'utf8');
                 expect({ n, src: /validate\('setPushDevice', data\)/.test(pushSrc) }).toEqual({ n, src: true });
+                continue;
+            }
+            // The test notification: a bad payload is answered testPushResult refused
+            if (n === 'testPush') {
+                const pushSrc = fs.readFileSync(path.join(__dirname, '..', 'pushHandlers.js'), 'utf8');
+                expect({ n, src: /validate\('testPush', data \?\? \{\}\)/.test(pushSrc) }).toEqual({ n, src: true });
                 continue;
             }
             // The SFU requests: one table of ops, each validated by its own event's schema
@@ -1150,7 +1156,25 @@ describe('(e) non-game handlers', () => {
         await pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), on: false });
         await pushHandlers.setPushDevice(d, w.io, { platform: 'macos', token: 'not-hex', on: true });
         await pushHandlers.setPushDevice(w.socket('e-push'), w.io, { platform: 'android', token: 'fcm-device-token-example', on: true });
-        expect(events(w.log.slice(pushFrom), 'pushDevice').map((l) => l.data)).toEqual([{ on: true }, { on: false }, { on: false, refused: 'Invalid device' }, { on: false, refused: 'Sign in first' }]);
+        const caps = ['testPush'];
+        expect(events(w.log.slice(pushFrom), 'pushDevice').map((l) => l.data)).toEqual([{ on: true, caps }, { on: false, caps }, { on: false, refused: 'Invalid device', caps }, { on: false, refused: 'Sign in first', caps }]);
+        // The test notification: a device that took it, none registered, an
+        // invalid payload, an unsigned socket (fake senders: no network)
+        const newGamePush = require('../../push/newGamePush');
+        newGamePush._setSendersForTests({ apns: { send: async () => ({ ok: true, status: 200, reason: null, remove: false }) } });
+        await pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), environment: 'sandbox', on: true });
+        await pushHandlers.testPush(d, w.io, { token: '0123456789abcdef'.repeat(4) });
+        await pushHandlers.testPush(e, w.io, {});
+        await pushHandlers.testPush(e, w.io, { token: '' });
+        await pushHandlers.testPush(w.socket('e-push2'), w.io, undefined);
+        expect(events(w.log.slice(pushFrom), 'testPushResult').map((l) => l.data)).toEqual([
+            { result: 'tried', devices: [{ platform: 'ios', environment: 'sandbox', outcome: 'sent' }] },
+            { result: 'noDevice' },
+            { result: 'refused', refused: 'Invalid device' },
+            { result: 'refused', refused: 'Sign in first' },
+        ]);
+        await pushHandlers.setPushDevice(d, w.io, { platform: 'ios', token: '0123456789abcdef'.repeat(4), on: false });
+        newGamePush._resetForTests();
         lobbyHandlers.leaveLobby(e, w.io);
         lobbyHandlers.leaveLobby(d, w.io);
         lobbyHandlers.leaveLobby(d, w.io); // not in a lobby: error

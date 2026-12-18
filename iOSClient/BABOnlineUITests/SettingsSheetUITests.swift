@@ -174,6 +174,30 @@ final class SettingsSheetUITests: XCTestCase {
         app.terminate()
     }
 
+    /// "Send a test notification" (`-uiTestPush`: the switch on, a server that answers it): the
+    /// row under the switch, progress, then the answer in one line under it; a refusal names
+    /// Apple's reason.
+    func testTheTestNotificationButton() {
+        for (answer, words) in [("sent", "Sent. It should arrive in a few seconds."), ("rejected", "Apple refused it (BadDeviceToken).")] {
+            let app = open(["-uiTestPush", answer])
+            let toggle = element(app, "settings.newGamePush")
+            let button = app.buttons["settings.testPush"]
+            reveal(app, button)
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "the test button shows while the switch is on")
+            XCTAssertTrue(button.label.contains("Send a test notification"), button.label)
+            XCTAssertLessThan(toggle.frame.midY, button.frame.midY, "under the switch")
+            XCTAssertFalse(element(app, "settings.testPushResult").exists, "no line before a press")
+            button.tap()
+            let result = element(app, "settings.testPushResult")
+            XCTAssertTrue(result.waitForExistence(timeout: 5), "the answer")
+            XCTAssertEqual(result.shownText, words)
+            XCTAssertLessThan(button.frame.midY, result.frame.midY, "the answer under the button")
+            XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("testPush"))
+            shot("settings-test-push-\(answer)")
+            app.terminate()
+        }
+    }
+
     /// Sign Out asks first: Cancel changes nothing, Sign Out signs out.
     func testSignOutAsksFirst() {
         let app = open()

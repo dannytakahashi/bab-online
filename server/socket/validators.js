@@ -265,6 +265,14 @@ const schemas = {
         environment: Joi.string().valid('sandbox', 'production').optional(),
         on: Joi.boolean().strict().required()
     }).required(),
+    // "Send a test notification" (pushHandlers.testPush, checked in the
+    // handler: a bad one is answered testPushResult refused); mirrors
+    // contract c2s.testPush
+    testPush: Joi.object({
+        token: Joi.string().min(1).max(512).optional(),
+        // the press's id, echoed in testPushResult
+        id: Joi.number().integer().strict().min(0).max(2147483647).optional()
+    }).required(),
     // "Spectators can talk" (voiceHandlers.setSpectatorsCanTalk); mirrors
     // contract c2s.setSpectatorsCanTalk
     setSpectatorsCanTalk: Joi.object({

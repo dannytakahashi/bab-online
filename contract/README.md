@@ -726,10 +726,34 @@ come; nothing on the web.
   switch. Joi is checked in the handler (`joiInHandler`), so a bad payload
   is a refused ack, never `serverError`; the rate limit is the wrapper's
   (`rateLimiter.setPushDevice`).
-- s2c `pushDevice {on, refused?}`: the answer to every `setPushDevice`, to
+- s2c `pushDevice {on, refused?, caps?}`: the answer to every `setPushDevice`, to
   the sender only. `on` = whether this device is now registered for this
   account (false whenever refused); `refused` = a short reason ("Sign in
-  first", "Invalid device", "Try again later") that clients need not show.
+  first", "Invalid device", "Try again later") that clients need not show;
+  `caps` (additive 2026-12-18) = the server's game-notification features:
+  `testPush` says it answers c2s `testPush`, so the apps offer the test
+  button only on such a server.
+- c2s `testPush {token?, id?}` (2026-12-18, the Settings button "Send a
+  test notification"): one test notification to the account's own devices
+  (only the row with `token` when given), ignoring the online rule, the
+  5-minute gap and blocks (the press is the opt-in). `id` (optional
+  integer) is the press's number, echoed in the answer. Joi and the limits
+  (`rateLimiter.testPush`, 3 / 60 s per socket, and the account bucket
+  `testPushAccount`, 5 at once then 5 a minute, which a reconnect does not
+  reset) are checked in the handler, so every press is answered.
+- s2c `testPushResult {result, devices?, refused?, id?}`, to the sender
+  only (`id` echoed from the press when it sent a valid one, so a client
+  drops an answer to an older press): `result` `tried` (with `devices
+  [{platform, environment?, outcome, reason?, removed?}]`: `outcome` `sent`
+  / `rejected` (an answer about the device, its code in `reason`:
+  BadDeviceToken, Unregistered, DeviceTokenNotForTopic, UNREGISTERED,
+  SENDER_ID_MISMATCH...; `removed: true` when the dead row was deleted) /
+  `failed` (no answer, or an answer about the server or the service:
+  InvalidProviderToken, THIRD_PARTY_AUTH_ERROR, 429, 5xx; `reason` kept) /
+  `noSender` (no credentials for that platform)),
+  `noDevice`, `off` (`NEW_GAME_PUSH=false`), `notConfigured` (no APNs and
+  no FCM credentials) or `refused` ("Sign in first", "Invalid device", "Try
+  again in a minute", "Try again later"). Never a token or a key.
 
 **Off the socket.** When a signed-in player creates a lobby, the server
 right away sends "<host> is starting a game!" to the opted-in devices of
@@ -758,6 +782,15 @@ the app into that lobby. The payloads:
       "android": { "ttl": "600s", "priority": "HIGH", "collapse_key": "new-game",
                    "notification": { "channel_id": "new_games", "tag": "new-game" } } } }
   ```
+
+The test notification (`testPush`) has `kind: "test"` and no lobby: APNs
+`{"aps": {"alert": {"title": "BAB Online", "body": "Test notification: game
+notifications work on this device."}, "sound": "default", "thread-id":
+"test"}, "kind": "test"}` with `apns-collapse-id: test-push`; FCM the same
+title and body, `data {kind: "test"}`, `collapse_key` / `tag` `test-push`.
+The app is usually in front when it arrives, so the apps show a `test`
+notification as a banner while in front (a `newGame` one stays silent
+there); a tap only opens the app.
 
 A client routes on `kind == "newGame"` and reads `lobbyId`; it ignores
 other kinds. `lobbyId` is the lobby's id as in `joinLobby`. `host` is the

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Handles safety-related socket events: reportUserResponse, blockListUpdated; and pushDevice
-/// (game notifications' device registration, `GamePushSettings`).
+/// and testPushResult (game notifications' device registration and test, `GamePushSettings`).
 final class SafetySocketHandler {
     private let socket: SocketService
     private let safetyState: SafetyState
@@ -31,6 +31,14 @@ final class SafetySocketHandler {
             guard let dict = data.first as? [String: Any] else { return }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { GamePushSettings.shared.acknowledged(dict) }
+            }
+        }
+
+        // the answer to "Send a test notification" (GamePushSettings: the line under the button)
+        socket.on(SocketEvents.Server.testPushResult) { data, _ in
+            guard let dict = data.first as? [String: Any] else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { GamePushSettings.shared.testAnswered(dict) }
             }
         }
 

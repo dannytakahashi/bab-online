@@ -260,6 +260,11 @@ function setupSocketHandlers(io) {
         socket.on('setPushDevice', (data) =>
             safeHandler(pushHandlers.setPushDevice, { limit: 'setPushDevice' })(socket, io, data)
         );
+        // "Send a test notification": Joi and the rate limit in the handler,
+        // answered testPushResult (every press, a refusal too)
+        socket.on('testPush', (data) =>
+            safeHandler(pushHandlers.testPush)(socket, io, data)
+        );
 
         // Admin panel (web only): authorized per request against the
         // database (adminHandlers.authorizeAdmin)

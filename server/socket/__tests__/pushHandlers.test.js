@@ -3,7 +3,12 @@
  * the pushDevices rows (server/push/devices.js): validation, sign-in, the
  * upsert, a token moving between accounts, on:false deleting only this
  * account's row, the stored caps / build / environment, the per-account
- * cap, and a missing or failing database.
+ * cap, and a missing or failing database; and c2s testPush ->
+ * testPushResult (the Settings button "Send a test notification") with fake
+ * senders: every outcome (a device answer is rejected, a server or service
+ * answer failed), the refusals, the socket and account limits, the echoed
+ * press id, a sender that throws, another account's token, and the
+ * dead-token cleanup.
  */
 
 'use strict';
@@ -18,7 +23,9 @@ jest.mock('../../database', () => ({
 
 const gameManager = require('../../game/GameManager');
 const clientInfo = require('../clientInfo');
-const { setPushDevice } = require('../pushHandlers');
+const { setPushDevice, testPush } = require('../pushHandlers');
+const newGamePush = require('../../push/newGamePush');
+const rateLimiter = require('../rateLimiter');
 const devices = require('../../push/devices');
 const { makeIo, makeSocket, events } = require('../../testUtils/gameDriver');
 const { socketLogger } = require('../../utils/logger');
@@ -35,7 +42,9 @@ function socketOf(username, caps = ['newGamePush']) {
     return s;
 }
 
-const acks = (s) => events(log, 'pushDevice').filter((l) => l.to === `self:${s.id}`).map((l) => l.data);
+const answers = (s, ev) => events(log, ev).filter((l) => l.to === `self:${s.id}`).map((l) => l.data);
+// Every pushDevice carries the server's caps (checked once below); the rest of the answer here
+const acks = (s) => answers(s, 'pushDevice').map(({ caps, ...rest }) => rest);
 const rows = async () => (await mockDb.current.pushDevices.find({}).toArray())
     .map(({ username, platform, token, environment }) => ({ username, platform, token, environment }));
 
@@ -48,6 +57,9 @@ beforeEach(() => {
 
 afterEach(() => {
     gameManager._resetForTests();
+    newGamePush._resetForTests();
+    rateLimiter._resetBuckets();
+    delete process.env.NEW_GAME_PUSH;
     jest.restoreAllMocks();
 });
 
@@ -145,4 +157,230 @@ test('the log never carries the token', async () => {
     const lines = JSON.stringify([...socketLogger.info.mock.calls, ...socketLogger.warn.mock.calls]);
     expect(lines).toContain('Push device on');
     expect(lines).not.toContain(TOKEN);
+});
+
+test('every pushDevice answer carries the server cap testPush (the apps show the test button only then)', async () => {
+    const alice = socketOf('alice');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, on: true });
+    await setPushDevice(alice, io, { platform: 'ios', token: 'zz', on: true });
+    await setPushDevice(socketOf(null), io, { platform: 'ios', token: TOKEN, on: true });
+    const all = events(log, 'pushDevice').map((l) => l.data);
+    expect(all).toHaveLength(3);
+    for (const a of all) expect(a.caps).toEqual(['testPush']);
+});
+
+// ------------------------------------------------------------------ testPush
+
+/** A fake sender that answers `answer(row)` and records what it was sent. */
+function fakeSender(answer = () => ({ ok: true, status: 200, reason: null, remove: false })) {
+    const sent = [];
+    return { sent, send: async (row, notification) => { sent.push({ row, notification }); return answer(row); } };
+}
+
+const results = (s) => answers(s, 'testPushResult');
+
+test('testPush sends the test to this device only (its token), ignoring the online rule and the gap', async () => {
+    const apns = fakeSender();
+    newGamePush._setSendersForTests({ apns });
+    const alice = socketOf('alice');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, environment: 'sandbox', on: true });
+    await setPushDevice(alice, io, { platform: 'macos', token: 'ab'.repeat(32), on: true });
+    // alice is online (her socket) and was sent one just now: neither matters
+    newGamePush._lastSent.set('alice', Date.now());
+    await testPush(alice, io, { token: TOKEN.toUpperCase() });
+    expect(results(alice)).toEqual([{ result: 'tried', devices: [{ platform: 'ios', environment: 'sandbox', outcome: 'sent' }] }]);
+    expect(apns.sent).toHaveLength(1);
+    expect(apns.sent[0].row.token).toBe(TOKEN);
+    expect(apns.sent[0].notification).toEqual({ kind: 'test', title: 'BAB Online', body: 'Test notification: game notifications work on this device.' });
+});
+
+test('testPush without a token goes to every device of the account, never another account\'s', async () => {
+    const apns = fakeSender();
+    const fcm = fakeSender();
+    newGamePush._setSendersForTests({ apns, fcm });
+    const alice = socketOf('alice');
+    const bob = socketOf('bob');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, on: true });
+    await setPushDevice(alice, io, { platform: 'android', token: 'fcm-alice', on: true });
+    await setPushDevice(bob, io, { platform: 'ios', token: 'cd'.repeat(32), on: true });
+    await testPush(alice, io, {});
+    expect(results(alice)).toEqual([{ result: 'tried', devices: [
+        { platform: 'ios', environment: 'production', outcome: 'sent' },
+        { platform: 'android', outcome: 'sent' },
+    ] }]);
+    expect([...apns.sent, ...fcm.sent].map((x) => x.row.username)).toEqual(['alice', 'alice']);
+    expect(results(bob)).toEqual([]);
+});
+
+test('testPush reports a refusal with its code and deletes a dead token; a timeout is failed; a platform without credentials is noSender', async () => {
+    const answersBy = {
+        [TOKEN]: { ok: false, status: 400, reason: 'BadDeviceToken', remove: true },
+        ['ab'.repeat(32)]: { ok: false, status: 0, reason: 'timeout', remove: false },
+        ['cd'.repeat(32)]: { ok: false, status: 400, reason: 'DeviceTokenNotForTopic', remove: true },
+    };
+    newGamePush._setSendersForTests({ apns: fakeSender((row) => answersBy[row.token]) });
+    const alice = socketOf('alice');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, on: true });
+    await setPushDevice(alice, io, { platform: 'macos', token: 'ab'.repeat(32), environment: 'sandbox', on: true });
+    await setPushDevice(alice, io, { platform: 'ios', token: 'cd'.repeat(32), on: true });
+    await setPushDevice(alice, io, { platform: 'android', token: 'fcm-alice', on: true });
+    await testPush(alice, io, undefined);
+    expect(results(alice)).toEqual([{ result: 'tried', devices: [
+        { platform: 'ios', environment: 'production', outcome: 'rejected', reason: 'BadDeviceToken', removed: true },
+        { platform: 'macos', environment: 'sandbox', outcome: 'failed', reason: 'timeout' },
+        { platform: 'ios', environment: 'production', outcome: 'rejected', reason: 'DeviceTokenNotForTopic', removed: true },
+        { platform: 'android', outcome: 'noSender' },
+    ] }]);
+    expect((await rows()).map((r) => r.token)).toEqual(['ab'.repeat(32), 'fcm-alice']);
+    // the dead token is gone: this device now hears "not registered"
+    await testPush(alice, io, { token: TOKEN });
+    expect(results(alice)[1]).toEqual({ result: 'noDevice' });
+});
+
+test('testPush with nothing to send: no device, sending off, no credentials, no database', async () => {
+    const alice = socketOf('alice');
+    newGamePush._setSendersForTests({ apns: fakeSender() });
+    await testPush(alice, io, {});
+    process.env.NEW_GAME_PUSH = 'false';
+    await testPush(alice, io, {});
+    delete process.env.NEW_GAME_PUSH;
+    newGamePush._setSendersForTests(null);
+    await testPush(socketOf('bob'), io, {});
+    newGamePush._setSendersForTests({ fcm: fakeSender() });
+    mockDb.current = { users: mockDb.current.users };
+    await testPush(alice, io, {});
+    expect(results(alice)).toEqual([{ result: 'noDevice' }, { result: 'off' }, { result: 'refused', refused: 'Try again later' }]);
+    expect(events(log, 'testPushResult').map((l) => l.data)).toContainEqual({ result: 'notConfigured' });
+});
+
+test('testPush refusals: an invalid payload, a signed-out socket, more than 3 a minute', async () => {
+    newGamePush._setSendersForTests({ apns: fakeSender() });
+    const guest = socketOf(null);
+    await testPush(guest, io, {});
+    expect(results(guest)).toEqual([{ result: 'refused', refused: 'Sign in first' }]);
+    for (const bad of [{ token: '' }, { token: 7 }, { token: 'a'.repeat(513) }]) await testPush(socketOf('alice'), io, bad);
+    expect(events(log, 'testPushResult').slice(1).map((l) => l.data)).toEqual(Array(3).fill({ result: 'refused', refused: 'Invalid device' }));
+    const bob = socketOf('bob');
+    for (let i = 0; i < 4; i++) await testPush(bob, io, {});
+    expect(results(bob)).toEqual([{ result: 'noDevice' }, { result: 'noDevice' }, { result: 'noDevice' }, { result: 'refused', refused: 'Try again in a minute' }]);
+    expect(rateLimiter.limits.testPush).toEqual({ max: 3, windowMs: 60000 });
+});
+
+test('testPush never logs or answers a token', async () => {
+    newGamePush._setSendersForTests({ apns: fakeSender(() => ({ ok: false, status: 410, reason: 'Unregistered', remove: true })) });
+    const alice = socketOf('alice');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, on: true });
+    await testPush(alice, io, { token: TOKEN });
+    const out = JSON.stringify([results(alice), socketLogger.info.mock.calls, socketLogger.warn.mock.calls]);
+    expect(out).toContain('Test notification');
+    expect(out).toContain('Unregistered');
+    expect(out).not.toContain(TOKEN);
+});
+
+test('testPush: only an answer about the device is rejected; the server\'s credentials, a limit or an outage are failed (and warned)', async () => {
+    const T = (c) => c.repeat(64);
+    const apnsBy = {
+        [T('1')]: { ok: false, status: 403, reason: 'InvalidProviderToken', remove: false },
+        [T('2')]: { ok: false, status: 429, reason: 'TooManyRequests', remove: false },
+        [T('3')]: { ok: false, status: 503, reason: 'ServiceUnavailable', remove: false },
+        [T('4')]: { ok: false, status: 410, reason: 'Unregistered', remove: true },
+        [T('5')]: { ok: false, status: 400, reason: 'BadDeviceToken', remove: true },
+    };
+    const fcmBy = {
+        'fcm-auth': { ok: false, status: 401, reason: 'THIRD_PARTY_AUTH_ERROR', remove: false },
+        'fcm-down': { ok: false, status: 500, reason: 'INTERNAL', remove: false },
+        'fcm-gone': { ok: false, status: 404, reason: 'UNREGISTERED', remove: true },
+        'fcm-other': { ok: false, status: 403, reason: 'SENDER_ID_MISMATCH', remove: false },
+    };
+    newGamePush._setSendersForTests({ apns: fakeSender((row) => apnsBy[row.token]), fcm: fakeSender((row) => fcmBy[row.token]) });
+    const alice = socketOf('alice');
+    for (const token of Object.keys(apnsBy)) await setPushDevice(alice, io, { platform: 'ios', token, on: true });
+    const bob = socketOf('bob');
+    for (const token of Object.keys(fcmBy)) await setPushDevice(bob, io, { platform: 'android', token, on: true });
+    await testPush(alice, io, {});
+    await testPush(bob, io, {});
+    const outcomes = (s) => results(s)[0].devices.map(({ outcome, reason, removed }) => [outcome, reason, !!removed]);
+    expect(outcomes(alice)).toEqual([
+        ['failed', 'InvalidProviderToken', false],
+        ['failed', 'TooManyRequests', false],
+        ['failed', 'ServiceUnavailable', false],
+        ['rejected', 'Unregistered', true],
+        ['rejected', 'BadDeviceToken', true],
+    ]);
+    expect(outcomes(bob)).toEqual([
+        ['failed', 'THIRD_PARTY_AUTH_ERROR', false],
+        ['failed', 'INTERNAL', false],
+        ['rejected', 'UNREGISTERED', true],
+        ['rejected', 'SENDER_ID_MISMATCH', false],
+    ]);
+    const warned = socketLogger.warn.mock.calls.filter(([m]) => m === 'Test notification: the service refused the server').map(([, d]) => d);
+    expect(warned).toEqual([
+        { platform: 'ios', status: 403, reason: 'InvalidProviderToken' },
+        { platform: 'ios', status: 429, reason: 'TooManyRequests' },
+        { platform: 'ios', status: 503, reason: 'ServiceUnavailable' },
+        { platform: 'android', status: 401, reason: 'THIRD_PARTY_AUTH_ERROR' },
+        { platform: 'android', status: 500, reason: 'INTERNAL' },
+    ]);
+    // only the dead tokens are gone
+    expect((await rows()).map((r) => r.token)).toEqual([T('1'), T('2'), T('3'), 'fcm-auth', 'fcm-down', 'fcm-other']);
+});
+
+test('testPush: a sender that throws is still answered (refused "Try again later"), never left to the client\'s timeout', async () => {
+    newGamePush._setSendersForTests({ apns: { send: async () => { throw new Error('boom'); } } });
+    const alice = socketOf('alice');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, on: true });
+    await expect(testPush(alice, io, { token: TOKEN, id: 4 })).resolves.not.toThrow();
+    expect(results(alice)).toEqual([{ result: 'refused', refused: 'Try again later', id: 4 }]);
+    expect(socketLogger.warn).toHaveBeenCalledWith('Test notification failed', { username: 'alice', error: 'boom' });
+});
+
+test('testPush echoes the press id on every answer (a refusal too); an invalid id is not echoed', async () => {
+    newGamePush._setSendersForTests({ apns: fakeSender() });
+    const alice = socketOf('alice');
+    await setPushDevice(alice, io, { platform: 'ios', token: TOKEN, on: true });
+    await testPush(alice, io, { token: TOKEN, id: 7 });
+    await testPush(alice, io, { token: '', id: 8 });
+    await testPush(alice, io, { token: TOKEN, id: -1 });
+    await testPush(alice, io, { id: 9 });
+    expect(results(alice)).toEqual([
+        { result: 'tried', devices: [{ platform: 'ios', environment: 'production', outcome: 'sent' }], id: 7 },
+        { result: 'refused', refused: 'Invalid device', id: 8 },
+        { result: 'refused', refused: 'Invalid device' },
+        { result: 'refused', refused: 'Try again in a minute', id: 9 },
+    ]);
+    const guest = socketOf(null);
+    await testPush(guest, io, { id: 0 });
+    expect(results(guest)).toEqual([{ result: 'refused', refused: 'Sign in first', id: 0 }]);
+});
+
+test('testPush: the account limit outlives the socket (a reconnect gets no fresh budget)', async () => {
+    const apns = fakeSender();
+    newGamePush._setSendersForTests({ apns });
+    await setPushDevice(socketOf('alice'), io, { platform: 'ios', token: TOKEN, on: true });
+    const answers6 = [];
+    for (let i = 0; i < 6; i++) {
+        const s = socketOf('alice'); // a new socket each time: the per-socket limit never bites
+        await testPush(s, io, { token: TOKEN });
+        answers6.push(results(s)[0].result === 'tried' ? 'sent' : results(s)[0].refused);
+    }
+    expect(answers6).toEqual(['sent', 'sent', 'sent', 'sent', 'sent', 'Try again in a minute']);
+    expect(apns.sent).toHaveLength(5);
+    expect(rateLimiter.buckets.testPushAccount).toEqual({ burst: 5, perHour: 300, maxKeys: 10000 });
+    // another account is not held back by alice's presses
+    const bob = socketOf('bob');
+    await testPush(bob, io, {});
+    expect(results(bob)).toEqual([{ result: 'noDevice' }]);
+});
+
+test('testPush with another account\'s token reaches nothing: noDevice, nothing sent, the owner\'s row untouched', async () => {
+    const apns = fakeSender();
+    newGamePush._setSendersForTests({ apns });
+    const bob = socketOf('bob');
+    await setPushDevice(bob, io, { platform: 'ios', token: TOKEN, on: true });
+    const alice = socketOf('alice');
+    await testPush(alice, io, { token: TOKEN });
+    expect(results(alice)).toEqual([{ result: 'noDevice' }]);
+    expect(apns.sent).toEqual([]);
+    expect(results(bob)).toEqual([]);
+    expect(await rows()).toEqual([{ username: 'bob', platform: 'ios', token: TOKEN, environment: 'production' }]);
 });

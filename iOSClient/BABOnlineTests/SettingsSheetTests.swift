@@ -41,6 +41,44 @@ final class SettingsSheetTests: XCTestCase {
         XCTAssertFalse(HapticSettings.isOffered(on: .pad))
     }
 
+    /// "Send a test notification": its words, one line per answer, naming the device.
+    func testTheTestNotificationWords() {
+        XCTAssertEqual(GamePushCopy.testButton, "Send a test notification")
+        XCTAssertEqual(GamePushCopy.result(.sent, device: .phone), "Sent. It should arrive in a few seconds.")
+        XCTAssertEqual(GamePushCopy.result(.notRegistered, device: .phone),
+                       "This iPhone isn't registered for notifications yet: turn the switch off and on again.")
+        XCTAssertEqual(GamePushCopy.result(.notRegistered, device: .pad),
+                       "This iPad isn't registered for notifications yet: turn the switch off and on again.")
+        XCTAssertEqual(GamePushCopy.result(.systemOff, device: .phone), "Notifications are off for BAB Online in iOS Settings.")
+        XCTAssertEqual(GamePushCopy.result(.systemOff, device: .mac), "Notifications are off for BAB Online in System Settings.")
+        XCTAssertEqual(GamePushCopy.result(.alertsOff, device: .phone), "Banners are off for BAB Online in iOS Settings.")
+        XCTAssertEqual(GamePushCopy.result(.alertsOff, device: .mac), "Banners are off for BAB Online in System Settings.")
+        XCTAssertEqual(GamePushCopy.result(.serviceFailed, device: .phone), "The server couldn't get it to Apple. Try again later.")
+        XCTAssertEqual(GamePushCopy.result(.refused("BadDeviceToken"), device: .phone), "Apple refused it (BadDeviceToken).")
+        XCTAssertEqual(GamePushCopy.result(.serverOff, device: .phone), "Game notifications are off on the server.")
+        for r: GamePushTestResult in [.sent, .notRegistered, .systemOff, .alertsOff, .refused("Unregistered"), .serviceFailed, .noReply, .serverOff,
+                                      .notConfigured, .tooSoon, .unavailable] {
+            let line = GamePushCopy.result(r, device: .pad)
+            XCTAssertFalse(line.contains("\n"), "one line: \(r)")
+            XCTAssertTrue(line.hasSuffix("."), line)
+        }
+    }
+
+    /// The test row sits under the switch, only while the switch is on on a server that answers it.
+    func testTheTestRowFollowsTheSwitch() throws {
+        let sheet = try source("BABOnline/Views/MainRoom/AccountSettingsView.swift")
+        let device = try XCTUnwrap(sheet.components(separatedBy: "struct DeviceSettingsSection: View").dropFirst().first?
+            .components(separatedBy: "struct GamePushTestRow: View").first)
+        let toggle = try XCTUnwrap(device.range(of: "\"settings.newGamePush\"")).lowerBound
+        let row = try XCTUnwrap(device.range(of: "if push.showsTestButton {\n                GamePushTestRow(push: push, device: device)")).lowerBound
+        let denied = try XCTUnwrap(device.range(of: "\"settings.newGamePushDenied\"")).lowerBound
+        XCTAssertLessThan(toggle, row)
+        XCTAssertLessThan(row, denied)
+        for id in ["settings.testPush", "settings.testPushResult", "settings.testPushOpenSettings"] {
+            XCTAssertTrue(sheet.contains("\"\(id)\""), id)
+        }
+    }
+
     /// Only the arrangement changed: every switch keeps its key on the device.
     func testThePreferenceKeysAreUnchanged() throws {
         XCTAssertEqual(SoundPlayer.enabledKey, "soundEnabled")

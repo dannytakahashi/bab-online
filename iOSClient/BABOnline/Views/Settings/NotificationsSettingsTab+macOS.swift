@@ -7,7 +7,9 @@ import SwiftUI
 /// my Cut for a buck draw, a bot taking my seat), and New games, the device's game notifications
 /// ("Notify me when someone starts a game", GamePushSettings: APNs, asks for the permission when
 /// turned on). Both notification switches need the one system permission, so a refusal shows as
-/// ONE line at the top of the pane, with the link to System Settings.
+/// ONE line at the top of the pane, with the link to System Settings. While New games is on (on a
+/// server that answers it) "Send Test Notification" sends one to this Mac, the answer as the
+/// row's secondary text (`GamePushSettings.sendTestNotification`).
 struct NotificationsSettingsTab: View {
     @ObservedObject private var settings = MacSettings.shared
     /// Game notifications ("Notify me when someone starts a game", GamePushSettings).
@@ -51,6 +53,30 @@ struct NotificationsSettingsTab: View {
                 }))
                 .disabled(push.asking)
                 .accessibilityIdentifier("settings.newGamePush")
+                if push.showsTestButton {
+                    // the test: a native button, the answer as the row's secondary text (notifications
+                    // off in System Settings: the answer says so; the pane's one refused line has
+                    // the link once the switch goes off)
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            if push.testing {
+                                ProgressView().controlSize(.small)
+                                    .accessibilityLabel(GamePushCopy.testSending)
+                            }
+                            Button(NotificationSettingsCopy.testButton) {
+                                Task { @MainActor in await push.sendTestNotification() }
+                            }
+                            .disabled(push.testing)
+                            .accessibilityIdentifier("settings.testPush")
+                        }
+                    } label: {
+                        Text(NotificationSettingsCopy.testLabel)
+                        if let result = push.testResult, !push.testing {
+                            Text(GamePushCopy.result(result, device: .mac))
+                                .accessibilityIdentifier("settings.testPushResult")
+                        }
+                    }
+                }
             } header: {
                 Text("New games")
             } footer: {
@@ -89,6 +115,10 @@ struct NotificationsSettingsTab: View {
 enum NotificationSettingsCopy {
     /// The one refused line for both notification switches.
     static let denied = "Notifications are off for BAB Online."
+
+    /// The test row's title and its button (title case, as macOS buttons).
+    static let testLabel = "Test notification"
+    static let testButton = "Send Test Notification"
 
     /// Either switch's refusal shows the line (one system permission serves both).
     static func showsDenied(turn: Bool, newGames: Bool) -> Bool { turn || newGames }

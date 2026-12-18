@@ -41,6 +41,7 @@ final class AppGraph: ObservableObject {
         UIFixture.seedGameHistory(GameHistoryState.shared)
         UIFixture.seedBadgeAwards(auth: auth)
         UIFixture.seedAdmin(AdminState.shared, auth: auth)
+        UIFixture.seedTestPush(GamePushSettings.shared)
         #endif
         leaderboardState = leaderboard
         recordsState = records

@@ -14,7 +14,8 @@
  *                          Your Bid lobby goes only to rows with getYourBid)
  *     createdAt, updatedAt }
  *
- * Written by the setPushDevice handler (socket/pushHandlers.js), removed by
+ * Written by the setPushDevice handler (socket/pushHandlers.js), read by
+ * the Settings button's test (push/testPush.js: the account's own), removed by
  * on:false, by a sender that learns the token is dead (newGamePush), by an
  * admin's Sign out everywhere (socket/adminHandlers.js) and by an account
  * deletion; an admin rename or merge moves rows to the new name
@@ -85,9 +86,20 @@ async function candidates(coll, excluded) {
     return coll.find({ username: { $nin: [...new Set(excluded)] } }, { projection: SEND_PROJECTION }).toArray();
 }
 
+/**
+ * `username`'s own devices (the Settings button's test, push/testPush.js):
+ * all of them, or only the row with `token` (an Apple token in either case)
+ * when one is given. Only the fields a send needs.
+ */
+async function ofAccount(coll, username, token) {
+    const query = { username };
+    if (typeof token === 'string' && token) query.token = { $in: [...new Set([token, token.toLowerCase()])] };
+    return coll.find(query, { projection: SEND_PROJECTION }).toArray();
+}
+
 /** Remove every device of `username` (an admin's Sign out everywhere). @returns {Promise<number>} */
 async function removeAccount(coll, username) {
     return (await coll.deleteMany({ username }))?.deletedCount || 0;
 }
 
-module.exports = { collection, register, unregister, removeToken, candidates, removeAccount, SEND_PROJECTION, MAX_DEVICES_PER_USER };
+module.exports = { collection, register, unregister, removeToken, candidates, ofAccount, removeAccount, SEND_PROJECTION, MAX_DEVICES_PER_USER };

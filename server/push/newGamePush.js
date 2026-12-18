@@ -266,6 +266,6 @@ function _resetForTests() {
 }
 
 module.exports = {
-    lobbyCreated, sendForLobby, logStatus, isOnline, senders, SEND_CONCURRENCY,
+    lobbyCreated, sendForLobby, logStatus, isOnline, senders, mapLimit, PLATFORM_SENDER, SEND_CONCURRENCY,
     _pending: pending, _lastSent: lastSent, _setSendersForTests, _resetForTests
 };

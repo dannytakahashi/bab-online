@@ -87,6 +87,20 @@ describe('APNs sender (h2c fake)', () => {
         expect(verifyJwt(jwt, ec().publicKey)).toBeNull();
     });
 
+    test('the Settings button\'s test (kind test): a titled alert with no lobby, its own collapse id', async () => {
+        const sender = make();
+        const res = await sender.send({ token: HEX, environment: 'sandbox' }, require('../testPush').TEST_NOTIFICATION);
+        sender.close();
+        expect(res).toEqual({ ok: true, status: 200, reason: null, remove: false });
+        const { headers, body } = requests[0];
+        expect(headers['apns-collapse-id']).toBe('test-push');
+        expect(headers['apns-push-type']).toBe('alert');
+        expect(body).toEqual({
+            aps: { alert: { title: 'BAB Online', body: 'Test notification: game notifications work on this device.' }, sound: 'default', 'thread-id': 'test' },
+            kind: 'test'
+        });
+    });
+
     test('the provider token is reused for 50 minutes, then re-signed', async () => {
         let t = 1_800_000_000_000;
         const sender = make({ now: () => t });
@@ -278,6 +292,19 @@ describe('FCM sender (HTTP fake)', () => {
         });
     });
 
+    test('the Settings button\'s test (kind test): title, body, data kind test, its own collapse key', async () => {
+        const sender = make();
+        await sender.send({ token: 'fcm-registration-token' }, require('../testPush').TEST_NOTIFICATION);
+        expect(JSON.parse(calls.at(-1).body)).toEqual({
+            message: {
+                token: 'fcm-registration-token',
+                notification: { title: 'BAB Online', body: 'Test notification: game notifications work on this device.' },
+                data: { kind: 'test' },
+                android: { ttl: '600s', priority: 'HIGH', collapse_key: 'test-push', notification: { channel_id: 'new_games', tag: 'test-push' } }
+            }
+        });
+    });
+
     test('the access token is cached until a minute before it expires', async () => {
         let t = 1_800_000_000_000;
         const sender = make({ now: () => t });
@@ -306,6 +333,9 @@ describe('FCM sender (HTTP fake)', () => {
             sendAnswer = () => [status, json];
             const res = await sender.send({ token: 'a' }, { body: 'x', lobbyId: 'l' });
             expect({ status, ok: res.ok, remove: res.remove }).toEqual({ status, ok: false, remove });
+            // the reason is the FcmError code when there is one, else the status
+            const code = json.error.details?.find((d) => d.errorCode)?.errorCode;
+            expect({ status, reason: res.reason }).toEqual({ status, reason: code || json.error.status });
         }
     });
 

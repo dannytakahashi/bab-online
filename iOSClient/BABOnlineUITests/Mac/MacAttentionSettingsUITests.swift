@@ -70,5 +70,39 @@ final class MacAttentionSettingsUITests: XCTestCase {
         }
         app.terminate()
     }
+
+    /// "Send Test Notification" (`-uiTestPush`: the New games switch on, a server that answers
+    /// it, each press answered 0.6 s later): the native button sits under the New games switch,
+    /// enabled; a click goes through it (the fixture counts the testPush) and the answer shows in
+    /// the row. Read through the accessibility tree, as VoiceOver would, never from pixels.
+    func testTheTestNotificationButtonAnswersInTheRow() {
+        for (answer, words) in [("sent", "Sent. It should arrive in a few seconds."), ("failed", "The server couldn't get it to Apple. Try again later.")] {
+            let app = Fixture.launch("main-room", extra: ["-uiTestPush", answer])
+            XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
+            XCTAssertTrue(Fixture.openNotificationSettings(app), "Settings > Notifications")
+            let window = Fixture.settingsWindow(app)
+            let newGames = window.descendants(matching: .any).matching(identifier: "settings.newGamePush").firstMatch
+            let button = window.buttons["settings.testPush"]
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "\(answer): the test button while the switch is on")
+            XCTAssertTrue(button.isEnabled, answer)
+            XCTAssertTrue(button.title == "Send Test Notification" || button.label == "Send Test Notification",
+                          "\(answer): \(button.title) / \(button.label)")
+            XCTAssertGreaterThan(button.frame.minY, newGames.frame.maxY - 1, "\(answer): under the New games switch")
+            XCTAssertTrue(window.frame.contains(button.frame), "\(answer): inside the Settings window")
+            let result = window.descendants(matching: .any).matching(identifier: "settings.testPushResult").firstMatch
+            XCTAssertFalse(result.exists, "\(answer): no answer before a press")
+            button.click()
+            XCTAssertTrue(result.waitForExistence(timeout: 5), "\(answer): the answer")
+            let shown = [result.label, result.value as? String ?? "", result.title]
+            XCTAssertTrue(shown.contains(words), "\(answer): \(shown)")
+            XCTAssertTrue(Fixture.probe(app, "fixture.sent").contains("testPush"), "\(answer): the click sent testPush")
+            XCTAssertTrue(button.isEnabled, "\(answer): ready for another press")
+            let shot = XCTAttachment(screenshot: window.screenshot())
+            shot.name = "mac-settings-test-push-\(answer)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
 }
 #endif
