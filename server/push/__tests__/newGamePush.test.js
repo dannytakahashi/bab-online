@@ -1,8 +1,10 @@
 /**
  * Game notifications: the rules of server/push/newGamePush.js, through the
  * real createLobby handler (mainRoomHandlers) with recording fake senders:
- * the 5 s delay, the 5 min gap per player, online players skipped, a lobby
- * gone / private / full / started / left by its host at send time, demo
+ * sent at once (the next timer tick, never inside createLobby), the 5 min
+ * gap per player, online players skipped, a lobby gone / private / full /
+ * started / left by its host at send time (only a change in createLobby's
+ * own run, or a burst in the same tick, can still stop one), demo
  * lobbies, blocks both ways, the Get Your Bid cap, the host and members
  * excluded, the kill switch, no credentials, dead tokens deleted.
  */
@@ -31,7 +33,7 @@ const { makeIo, makeSocket } = require('../../testUtils/gameDriver');
 const { socketLogger, logger, gameLogger, createModuleLogger } = require('../../utils/logger');
 
 const HEX = (c) => c.repeat(64);
-const DELAY = 5000;
+const DELAY = 0;
 const GAP = 5 * 60 * 1000;
 
 let log;
@@ -72,7 +74,7 @@ function createLobby(socket, data = {}) {
     return gameManager.getLobbyById(gameManager.playerLobbies.get(socket.id));
 }
 
-/** Run the pending 5 s decision and let its awaits settle. */
+/** Run the pending decision (the next timer tick) and let its awaits settle. */
 async function fire(ms = DELAY) {
     await jest.advanceTimersByTimeAsync(ms);
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -101,16 +103,18 @@ afterEach(() => {
     delete process.env.NEW_GAME_PUSH;
 });
 
-describe('the decision 5 s after createLobby', () => {
-    test('a signed-out player with a device gets one "<host> is starting a game!" with the lobby id, 5 s after, never before', async () => {
+describe('the decision right after createLobby', () => {
+    test('a signed-out player with a device gets one "<host> is starting a game!" with the lobby id at once: the next timer tick, never inside createLobby', async () => {
         await device('bob');
         const alice = signIn('alice');
         const lobby = createLobby(alice);
         expect(lobby).toBeTruthy();
         expect(pacing().NEW_GAME_PUSH_DELAY_MS).toBe(DELAY);
-        await fire(DELAY - 1);
+        // createLobby's own run sends nothing (its emits come first)
+        expect(newGamePush._pending.size).toBe(1);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
         expect(sent).toEqual([]);
-        await fire(1);
+        await fire();
         expect(sent).toEqual([{ platform: 'apns', username: 'bob', token: HEX('b'), environment: 'production', body: 'alice is starting a game!', lobbyId: lobby.id, host: 'alice' }]);
     });
 
@@ -226,7 +230,7 @@ describe('the lobby at send time', () => {
         await device('bob');
     });
 
-    test('gone: the host left within the 5 s', async () => {
+    test('gone: the host left before the decision', async () => {
         const alice = signIn('alice');
         createLobby(alice);
         mainRoomHandlers.joinMainRoom(alice, io);
@@ -234,7 +238,7 @@ describe('the lobby at send time', () => {
         expect(sent).toEqual([]);
     });
 
-    test('private: the host made it private within the 5 s', async () => {
+    test('private: the host made it private before the decision', async () => {
         const alice = signIn('alice');
         const lobby = createLobby(alice);
         lobby.private = true;
@@ -248,6 +252,16 @@ describe('the lobby at send time', () => {
         for (let i = 0; i < 3; i++) lobby.players.push({ socketId: `bot:x${i}`, username: `🤖 Bot${i}`, isBot: true, ready: true });
         await fire();
         expect(sent).toEqual([]);
+    });
+
+    test('a host who fills the lobby with bots and starts right after still told people (no wait: owner 2026-12-18)', async () => {
+        const alice = signIn('alice');
+        const lobby = createLobby(alice);
+        await fire();
+        for (let i = 0; i < 3; i++) lobby.players.push({ socketId: `bot:x${i}`, username: `🤖 Bot${i}`, isBot: true, ready: true });
+        gameManager.lobbies.delete(lobby.id);
+        await fire(60 * 1000);
+        expect(sent.map((s) => s.username)).toEqual(['bob']);
     });
 
     test('three of four seats taken still sends (an open seat)', async () => {
@@ -278,7 +292,7 @@ describe('switches and credentials', () => {
         await device('bob');
     });
 
-    test('NEW_GAME_PUSH=false arms nothing, and turning it off within the 5 s stops a pending one', async () => {
+    test('NEW_GAME_PUSH=false arms nothing, and turning it off before the decision stops a pending one', async () => {
         process.env.NEW_GAME_PUSH = 'false';
         createLobby(signIn('alice'));
         expect(newGamePush._pending.size).toBe(0);
@@ -384,7 +398,7 @@ describe('end to end with the real APNs sender (local h2c fake)', () => {
 });
 
 describe('shutdown and scale', () => {
-    test('a lobby whose 5 s end during a graceful shutdown sends nothing (lobbies do not survive a deploy)', async () => {
+    test('a lobby whose decision comes during a graceful shutdown sends nothing (lobbies do not survive a deploy)', async () => {
         await device('bob');
         createLobby(signIn('alice'));
         jest.spyOn(require('../../utils/shutdown'), 'isShuttingDown').mockReturnValue(true);

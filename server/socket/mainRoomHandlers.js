@@ -211,8 +211,8 @@ function createLobby(socket, io, data) {
     });
 
     // Game notifications: "<host> is starting a game!" to opted-in players
-    // who are not in the app, decided ~5 s from now (server/push/newGamePush.js;
-    // never throws, emits nothing here)
+    // who are not in the app, decided on the next timer tick
+    // (server/push/newGamePush.js; never throws, emits nothing here)
     require('../push/newGamePush').lobbyCreated(io, result.lobby);
 }
 
