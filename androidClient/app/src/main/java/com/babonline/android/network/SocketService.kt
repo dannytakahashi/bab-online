@@ -9,6 +9,8 @@ import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
 import com.babonline.android.platform.StoredUpdateRequired
 import com.babonline.android.platform.TurnCueKey
+import com.babonline.android.push.NewGameTapRouter
+import com.babonline.android.push.PushRegistrationController
 import com.babonline.android.store.*
 import com.babonline.android.voice.VoiceCompany
 import com.babonline.android.voice.SameRoomSync
@@ -56,6 +58,25 @@ class SocketService(
 ) {
     var voice: VoiceController? = null
     private val isUpdateGated: Boolean get() = store.connection.value.updateRequired != null
+
+    /** Push notification lifecycle callbacks wired by [BabApplication] (or tests). */
+    var onSignedInConnectPush: (() -> Unit)? = null
+    var onPushDeviceAck: ((on: Boolean, refused: String?) -> Unit)? = null
+    var unregisterPushBeforeSessionEnd: (() -> Boolean)? = null
+    var onForcedLogoutPush: (() -> Unit)? = null
+
+    /** Tap routing for "new game" push notifications (launch extras `kind=newGame`, `lobbyId`). */
+    val newGameTapRouter = NewGameTapRouter(
+        nowElapsedMs = nowElapsedMs,
+        onJoinLobby = { lobbyId -> joinLobby(lobbyId) },
+        onShowNotOpen = { message -> store.showToast(message, isError = false) },
+        onShowAlreadyStarted = { message, watchGameId ->
+            val action = watchGameId?.let { gid ->
+                ToastAction(label = "Watch") { joinAsSpectator(gid) }
+            }
+            store.showToast(message, isError = false, action = action)
+        },
+    )
 
     /** Same room (docs/claude/voice.md): lives as long as the app, reset at sign-out. */
     val sameRoom = SameRoomSync(
@@ -132,6 +153,8 @@ class SocketService(
     private var tournamentRejoinTimeoutJob: Job? = null
     private var lobbyReturnFallbackJob: Job? = null
     private var deleteAccountTimeoutJob: Job? = null
+    private var signOutFlushJob: Job? = null
+    private var pendingSignOutPushAck: CompletableDeferred<Unit>? = null
     private var searchDebounceJob: Job? = null
     private var searchTimeoutJob: Job? = null
     private val restartNotice = RestartNoticeTracker()
@@ -235,6 +258,10 @@ class SocketService(
         fgProbeJob?.cancel()
         fgProbeJob = null
         fgProbeRequestId = null
+        signOutFlushJob?.cancel()
+        signOutFlushJob = null
+        pendingSignOutPushAck?.complete(Unit)
+        pendingSignOutPushAck = null
         acceptGateJob?.cancel()
         acceptGateJob = null
         connectionAccepted = false
@@ -462,6 +489,7 @@ class SocketService(
                 }
                 voice?.onSocketConnectedChanged(false)
                 sameRoom.onDisconnected()
+                newGameTapRouter.onDisconnected()
                 failPendingAdminCalls("offline", "Connection lost")
             }
         }
@@ -505,6 +533,7 @@ class SocketService(
                     justReconnected = false,
                 )
             }
+            newGameTapRouter.clearAll()
             store.clearNonUpdateAlerts()
         }
         onJson(s, connGen, SocketEvents.Server.SERVER_SHUTDOWN) {
@@ -1044,6 +1073,14 @@ class SocketService(
             sameRoom.onVoiceSameRoomHint(username)
         }
 
+        // Game notifications (push; private, unsequenced)
+        onJson(s, connGen, SocketEvents.Server.PUSH_DEVICE) { obj ->
+            val on = obj.optBoolean("on", false)
+            val refused = obj.optString("refused", "").takeIf { it.isNotEmpty() && !obj.isNull("refused") }
+            onPushDeviceAck?.invoke(on, refused)
+            pendingSignOutPushAck?.complete(Unit)
+        }
+
         // Admin
         onJson(s, connGen, SocketEvents.Server.ADMIN_RESPONSE) { obj ->
             val reqId = obj.optString("requestId", "")
@@ -1266,6 +1303,7 @@ class SocketService(
             lobby = store.lobby.value,
             tournament = store.tournament.value,
         )
+        newGameTapRouter.onAuthDestination(dest)
 
         when (dest) {
             is RestoreDestination.RejoinGame -> {
@@ -1311,6 +1349,7 @@ class SocketService(
         store.updateConnection { it.copy(isSessionReady = true) }
         store.gameHistory.sessionRestored()
         retryOfflineProfileQueries()
+        onSignedInConnectPush?.invoke()
     }
 
     private fun armRejoinWatchdog() {
@@ -1336,6 +1375,8 @@ class SocketService(
 
     private fun handleForceLogout() {
         stopRestoreRetry()
+        onForcedLogoutPush?.invoke()
+        newGameTapRouter.onSignedOut()
         credentials.clearSessionToken(keepUsername = true)
         forgetVoiceOnSignOut()
         sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
@@ -1358,6 +1399,7 @@ class SocketService(
         deleteAccountTimeoutJob = null
         if (obj.optBoolean("success", false)) {
             stopRestoreRetry()
+            newGameTapRouter.onSignedOut()
             credentials.clearSessionToken(keepUsername = false)
             forgetVoiceOnSignOut()
             sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
@@ -1432,6 +1474,13 @@ class SocketService(
             } else {
                 store.showToast(RestoreRoute.lobbyRefusedMessage(rawMessage), isError = true)
             }
+            return
+        }
+
+        // Claim push-notification joinLobby failure
+        if (handler == SocketEvents.Client.JOIN_LOBBY &&
+            newGameTapRouter.onJoinLobbyError(obj, store.mainRoom.value.inProgressGames)
+        ) {
             return
         }
 
@@ -1565,6 +1614,13 @@ class SocketService(
                 onlineUsers = onlineUsers,
             )
         }
+        newGameTapRouter.observeMainRoomLobbies(lobbies)
+        newGameTapRouter.onEnteredMainRoom(
+            isUpdateGated = isUpdateGated,
+            isSignedIn = store.auth.value.isSignedIn,
+            canSendMainRoomActions = store.connection.value.canSendMainRoomActions,
+            screen = store.screen.value,
+        )
     }
 
     private fun handleOnlineUsersUpdate(obj: JSONObject) {
@@ -1593,6 +1649,7 @@ class SocketService(
         store.updateMainRoom {
             it.copy(lobbies = lobbies, inProgressGames = games, tournaments = tournaments)
         }
+        newGameTapRouter.observeMainRoomLobbies(lobbies)
     }
 
     private fun handleLobbyCreated(obj: JSONObject) {
@@ -1602,6 +1659,7 @@ class SocketService(
             return
         }
         lobbyRejoinTimeoutJob?.cancel()
+        newGameTapRouter.onJoinSucceeded()
         applyLobbyPayload(obj, keepReturnId = false)
         store.setScreen(AppScreen.GAME_LOBBY)
         refreshVoiceCompany()
@@ -1922,6 +1980,7 @@ class SocketService(
     private fun routeTableEvent(eventName: String, obj: JSONObject) {
         // Disambiguate spectatorJoined fullState vs room notice
         if (eventName == SocketEvents.Server.SPECTATOR_JOINED && obj.has("snapshot")) {
+            newGameTapRouter.onJoinSucceeded()
             handleSnapshotCarrier(obj, isRejoin = true, fromSpectatorJoined = true)
             return
         }
@@ -2947,9 +3006,42 @@ class SocketService(
         return true
     }
 
+    fun onNewGameNotificationTap(kind: String?, lobbyId: String?, host: String? = null): Boolean =
+        newGameTapRouter.onNotificationIntent(
+            kind = kind,
+            lobbyId = lobbyId,
+            isUpdateGated = isUpdateGated,
+            isSignedIn = store.auth.value.isSignedIn,
+            canSendMainRoomActions = store.connection.value.canSendMainRoomActions,
+            screen = store.screen.value,
+            host = host,
+        )
+
+    fun emitSetPushDevice(token: String, on: Boolean): Boolean {
+        if (isUpdateGated || !store.connection.value.isConnected || !store.auth.value.isSignedIn) return false
+        val trimmed = token.trim()
+        if (trimmed.isEmpty() || trimmed.length > 512) return false
+        // Android never sends `environment` (Apple-only field in contract/src/c2s.js).
+        return emit(
+            SocketEvents.Client.SET_PUSH_DEVICE,
+            JSONObject()
+                .put("platform", PushRegistrationController.PLATFORM_ANDROID)
+                .put("token", trimmed)
+                .put("on", on),
+        )
+    }
+
     fun signIn(username: String, password: String) {
+        signOutFlushJob?.cancel()
+        signOutFlushJob = null
+        pendingSignOutPushAck = null
         val trimmedUser = username.trim()
         val trimmedPw = password.trim()
+        if (store.auth.value.isSignedIn &&
+            !store.auth.value.username.equals(trimmedUser, ignoreCase = true)
+        ) {
+            unregisterPushBeforeSessionEnd?.invoke()
+        }
         pendingSignInUsername = trimmedUser
         pendingSignInRawPassword = password
         store.updateAuth { it.copy(isLoading = true, errorMessage = null) }
@@ -2963,6 +3055,12 @@ class SocketService(
     }
 
     fun signUp(username: String, password: String) {
+        signOutFlushJob?.cancel()
+        signOutFlushJob = null
+        pendingSignOutPushAck = null
+        if (store.auth.value.isSignedIn) {
+            unregisterPushBeforeSessionEnd?.invoke()
+        }
         store.updateAuth { it.copy(isLoading = true, errorMessage = null) }
         emit(SocketEvents.Client.SIGN_UP, JSONObject().put("username", username.trim()).put("password", password.trim()))
         scope.launch {
@@ -2974,12 +3072,28 @@ class SocketService(
     }
 
     fun signOut() {
+        val unregistered = unregisterPushBeforeSessionEnd?.invoke() == true
+        newGameTapRouter.onSignedOut()
         credentials.clearSessionToken(keepUsername = true)
         forgetVoiceOnSignOut()
         sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
         seqGate.reset()
         store.resetForSignOut()
-        forceReconnect()
+        if (unregistered) {
+            val ack = CompletableDeferred<Unit>()
+            pendingSignOutPushAck = ack
+            signOutFlushJob?.cancel()
+            signOutFlushJob = scope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(300L) { ack.await() }
+                if (pendingSignOutPushAck === ack) {
+                    pendingSignOutPushAck = null
+                    signOutFlushJob = null
+                    forceReconnect()
+                }
+            }
+        } else {
+            forceReconnect()
+        }
     }
 
     fun changePassword(currentPw: String, nextPw: String) {

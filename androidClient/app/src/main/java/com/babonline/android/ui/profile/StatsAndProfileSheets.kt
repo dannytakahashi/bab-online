@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -26,7 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -37,8 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
+import com.babonline.android.push.PushRegistrationController
 import com.babonline.android.store.AuthUiState
 import com.babonline.android.store.ProfileUiState
+import com.babonline.android.store.PushUiState
 import com.babonline.android.store.SoundPrefsState
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
@@ -624,6 +632,7 @@ fun AccountSettingsSheet(
     auth: AuthUiState,
     profileState: ProfileUiState,
     soundPrefs: SoundPrefsState,
+    pushState: PushUiState = PushUiState(),
     blockedUsers: Set<String>,
     onSelectScope: (StatsScope) -> Unit,
     onPickPhoto: () -> Unit,
@@ -631,6 +640,8 @@ fun AccountSettingsSheet(
     onUpdateSoundEnabled: (Boolean) -> Unit,
     onUpdateVolume: (Float) -> Unit,
     onUpdateVibrateOnTurn: (Boolean) -> Unit,
+    onToggleNewGamePush: (Boolean) -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
     onChangePassword: (String, String) -> Unit,
     onUnblockUser: (String) -> Unit,
     onDeleteAccount: (String) -> Unit,
@@ -787,6 +798,13 @@ fun AccountSettingsSheet(
                     }
                 }
             }
+
+            // Notifications (per-device, off by default)
+            NewGameNotificationsSection(
+                pushState = pushState,
+                onToggle = onToggleNewGamePush,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+            )
 
             // Password change
             Surface(color = BabPalette.Surface0, shape = RoundedCornerShape(BabRadius.md), modifier = Modifier.fillMaxWidth()) {
@@ -981,6 +999,93 @@ private fun AvatarPickerSheet(
                         BundledAssetImage("avatars/profile$pic.webp", "Avatar $pic", modifier = Modifier.fillMaxSize())
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NewGameNotificationsSection(
+    pushState: PushUiState,
+    onToggle: (Boolean) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = BabPalette.Surface0,
+        shape = RoundedCornerShape(BabRadius.md),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Notifications",
+                color = BabPalette.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("newGamePushSwitch")
+                    .toggleable(
+                        value = pushState.enabled,
+                        enabled = pushState.isAvailable && !pushState.busy,
+                        role = Role.Switch,
+                        onValueChange = onToggle,
+                    ),
+            ) {
+                Text(
+                    text = "Notify me when someone starts a game",
+                    color = if (pushState.isAvailable) BabPalette.TextPrimary else BabPalette.TextDim,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = pushState.enabled,
+                    onCheckedChange = null,
+                    enabled = pushState.isAvailable && !pushState.busy,
+                )
+            }
+            if (pushState.permissionDenied) {
+                Text(
+                    text = PushRegistrationController.PERMISSION_DENIED_LINE,
+                    color = BabPalette.Warning,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("newGamePushDeniedNote")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                OutlinedButton(
+                    onClick = onOpenNotificationSettings,
+                    border = BorderStroke(1.dp, BabPalette.Primary.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("openNotificationSettingsButton"),
+                ) {
+                    Text(
+                        text = "Open Notification Settings",
+                        color = BabPalette.Primary,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else if (!pushState.isAvailable) {
+                Text(
+                    text = "Notifications aren't available in this build.",
+                    color = BabPalette.TextDim,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("newGamePushUnavailableNote"),
+                )
             }
         }
     }

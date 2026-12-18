@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -25,16 +26,68 @@ require(versionNameRegex.matches(resolvedVersionName)) {
     "versionName '$resolvedVersionName' must match ${versionNameRegex.pattern} (Upgrade Gate rule 13)"
 }
 
+val resolvedApplicationId = (findProperty("appId") as? String)?.takeIf { it.isNotBlank() } ?: "com.babonline.android"
+
+// Optional Firebase config for FCM push notifications. Never committed to git;
+// CI and unsigned local builds succeed with empty values (push stays unavailable).
+val firebasePropsFile = rootProject.file("firebase.properties")
+val firebaseProps = Properties().apply {
+    if (firebasePropsFile.exists()) {
+        firebasePropsFile.inputStream().use { load(it) }
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+val googleServicesConfig: Map<String, String> = run {
+    val gsFile = file("google-services.json")
+    if (!gsFile.exists()) return@run emptyMap()
+    val parsed = JsonSlurper().parse(gsFile) as? Map<String, Any?> ?: return@run emptyMap()
+    val projectInfo = parsed["project_info"] as? Map<String, Any?> ?: emptyMap()
+    val clients = parsed["client"] as? List<Map<String, Any?>> ?: emptyList()
+    val matchedClient = clients.firstOrNull { c ->
+        val info = c["client_info"] as? Map<String, Any?>
+        val androidInfo = info?.get("android_client_info") as? Map<String, Any?>
+        androidInfo?.get("package_name") == resolvedApplicationId
+    } ?: clients.singleOrNull()
+    val clientInfo = matchedClient?.get("client_info") as? Map<String, Any?>
+    val apiKeys = matchedClient?.get("api_key") as? List<Map<String, Any?>>
+    buildMap {
+        (clientInfo?.get("mobilesdk_app_id") as? String)?.takeIf { it.isNotBlank() }?.let { put("appId", it) }
+        (apiKeys?.firstOrNull()?.get("current_key") as? String)?.takeIf { it.isNotBlank() }?.let { put("apiKey", it) }
+        (projectInfo["project_id"] as? String)?.takeIf { it.isNotBlank() }?.let { put("projectId", it) }
+        (projectInfo["project_number"] as? String)?.takeIf { it.isNotBlank() }?.let { put("senderId", it) }
+    }
+}
+
+fun firebaseConfigValue(gradleProp: String, fileProp: String, envKey: String): String =
+    (findProperty(gradleProp) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: firebaseProps.getProperty(fileProp)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv(envKey)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: googleServicesConfig[fileProp].orEmpty()
+
+fun escapeBuildConfigString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val resolvedFirebaseAppId = firebaseConfigValue("firebaseAppId", "appId", "BAB_FIREBASE_APP_ID")
+val resolvedFirebaseApiKey = firebaseConfigValue("firebaseApiKey", "apiKey", "BAB_FIREBASE_API_KEY")
+val resolvedFirebaseProjectId = firebaseConfigValue("firebaseProjectId", "projectId", "BAB_FIREBASE_PROJECT_ID")
+val resolvedFirebaseSenderId = firebaseConfigValue("firebaseSenderId", "senderId", "BAB_FIREBASE_SENDER_ID")
+
 android {
     namespace = "com.babonline.android"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = (findProperty("appId") as? String)?.takeIf { it.isNotBlank() } ?: "com.babonline.android"
+        applicationId = resolvedApplicationId
         minSdk = 26
         targetSdk = 36
         versionCode = explicitVersionCodeProp?.toIntOrNull() ?: 1
         versionName = resolvedVersionName
+
+        buildConfigField("String", "FIREBASE_APP_ID", "\"${escapeBuildConfigString(resolvedFirebaseAppId)}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${escapeBuildConfigString(resolvedFirebaseApiKey)}\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${escapeBuildConfigString(resolvedFirebaseProjectId)}\"")
+        buildConfigField("String", "FIREBASE_SENDER_ID", "\"${escapeBuildConfigString(resolvedFirebaseSenderId)}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -101,6 +154,8 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    // Upgrade transitive androidx.fragment:1.0.0 pulled by play-services-base (firebase-messaging) for ActivityResult lint.
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -125,6 +180,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.stream.webrtc)
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

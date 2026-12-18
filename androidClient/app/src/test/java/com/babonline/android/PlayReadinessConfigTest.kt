@@ -29,9 +29,13 @@ class PlayReadinessConfigTest {
             "android.permission.RECORD_AUDIO",
             "android.permission.MODIFY_AUDIO_SETTINGS",
             "android.permission.VIBRATE",
+            "android.permission.POST_NOTIFICATIONS",
         )
-        val EXPECTED_MERGED_PERMISSIONS = EXPECTED_SOURCE_PERMISSIONS +
-            "com.babonline.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        val EXPECTED_MERGED_PERMISSIONS = EXPECTED_SOURCE_PERMISSIONS + setOf(
+            "android.permission.WAKE_LOCK",
+            "com.google.android.c2dm.permission.RECEIVE",
+            "com.babonline.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+        )
         val EXPECTED_BACKUP_DOMAINS = setOf("sharedpref", "file", "database", "root", "external")
     }
 
@@ -107,7 +111,21 @@ class PlayReadinessConfigTest {
             val features = doc.getElementsByTagName("uses-feature").elements()
                 .associate { (it.androidAttr("name") ?: "") to it.androidAttr("required") }
             assertEquals("false", features["android.hardware.microphone"])
+
+            val providers = doc.getElementsByTagName("provider").elements()
+                .mapNotNull { it.androidAttr("name") }
+            assertFalse(
+                "FirebaseInitProvider must be removed so unconfigured builds initialize safely",
+                "com.google.firebase.provider.FirebaseInitProvider" in providers,
+            )
         }
+    }
+
+    @Test
+    fun firebaseSecretsAreGitignored() {
+        val gitignore = File(appDir().parentFile, ".gitignore").readText()
+        assertTrue(gitignore.contains("google-services.json"))
+        assertTrue(gitignore.contains("/firebase.properties"))
     }
 
     @Test

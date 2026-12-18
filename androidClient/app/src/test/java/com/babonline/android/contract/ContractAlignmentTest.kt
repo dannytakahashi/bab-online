@@ -10,7 +10,7 @@ import java.io.File
  * Verifies bi-directional contract alignment with `contract/events.schema.json`:
  * - Every C2S/S2C constant in `SocketEvents` exists in the contract schema.
  * - `SEQ_EVENTS` equals the exact set of `seq: true` S2C events in the contract schema.
- * - `CLIENT_CAPS` advertises all 15 supported capabilities.
+ * - `CLIENT_CAPS` advertises all 16 supported capabilities.
  */
 class ContractAlignmentTest {
     private fun locateSchema(): File {
@@ -61,7 +61,7 @@ class ContractAlignmentTest {
             SocketEvents.SEQ_EVENTS,
         )
 
-        // Exact set equality for all 15 advertised CLIENT_CAPS (including sfuVoice and sameRoom)
+        // Exact set equality for all 16 advertised CLIENT_CAPS (including sfuVoice, sameRoom, and newGamePush)
         val expectedCaps = setOf(
             "avatarUrl",
             "casualSpectators",
@@ -78,8 +78,9 @@ class ContractAlignmentTest {
             "rotatePartners",
             "sfuVoice",
             "sameRoom",
+            "newGamePush",
         )
-        assertEquals(15, SocketEvents.CLIENT_CAPS.size)
+        assertEquals(16, SocketEvents.CLIENT_CAPS.size)
         assertEquals(expectedCaps, SocketEvents.CLIENT_CAPS.toSet())
     }
 }

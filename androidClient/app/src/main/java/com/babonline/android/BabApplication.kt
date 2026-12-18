@@ -1,6 +1,7 @@
 package com.babonline.android
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -10,6 +11,9 @@ import com.babonline.android.network.SocketService
 import com.babonline.android.platform.CredentialStore
 import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
+import com.babonline.android.push.FcmPushTokenProvider
+import com.babonline.android.push.PushConfig
+import com.babonline.android.push.PushRegistrationController
 import com.babonline.android.store.BabAppStore
 import com.babonline.android.voice.VoiceChatManager
 import kotlinx.coroutines.CoroutineScope
@@ -38,10 +42,17 @@ class BabApplication : Application() {
         private set
     lateinit var voiceManager: VoiceChatManager
         private set
+    lateinit var pushTokenProvider: FcmPushTokenProvider
+        private set
+    lateinit var pushController: PushRegistrationController
+        private set
 
     private var micPermissionOwner: Any? = null
     @Volatile
     private var micPermissionRequester: (() -> Boolean)? = null
+    private var notificationPermissionOwner: Any? = null
+    @Volatile
+    private var notificationPermissionRequester: (() -> Boolean)? = null
 
     /** [requester] returns whether the prompt was really shown, so voice never waits for an answer that cannot come. */
     fun attachMicPermissionRequester(owner: Any, requester: () -> Boolean) {
@@ -56,10 +67,59 @@ class BabApplication : Application() {
         }
     }
 
+    fun attachNotificationPermissionRequester(owner: Any, requester: () -> Boolean) {
+        notificationPermissionOwner = owner
+        notificationPermissionRequester = requester
+    }
+
+    fun detachNotificationPermissionRequester(owner: Any) {
+        if (notificationPermissionOwner === owner) {
+            notificationPermissionOwner = null
+            notificationPermissionRequester = null
+        }
+    }
+
+    fun onNewPushToken(token: String) {
+        appScope.launch {
+            if (::pushController.isInitialized) {
+                pushController.onNewToken(token)
+            }
+        }
+    }
+
+    fun setDebugPushTokenOverride(token: String?) {
+        if (!BuildConfig.DEBUG || !::pushTokenProvider.isInitialized) return
+        pushTokenProvider.debugTokenOverride = token?.trim()?.takeIf { it.isNotEmpty() }
+        pushController.refreshAvailabilityAndPermission()
+    }
+
+    fun onToggleNewGamePush(turnOn: Boolean) {
+        if (!turnOn) {
+            pushController.disable()
+            return
+        }
+        if (!pushTokenProvider.isAvailable) return
+        if (PushConfig.hasNotificationPermission(applicationContext)) {
+            pushController.enableAfterPermissionGranted()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val asked = notificationPermissionRequester?.invoke() == true
+            if (!asked) {
+                pushController.onPermissionDenied()
+            }
+        } else {
+            pushController.onPermissionDenied()
+        }
+    }
+
     private var connectedOnce = false
 
     private val processObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
+            if (::pushController.isInitialized) {
+                pushController.refreshAvailabilityAndPermission()
+            }
             socketService.onEnterForeground()
         }
 
@@ -99,6 +159,27 @@ class BabApplication : Application() {
             sound = sound,
             haptics = haptics,
         )
+
+        PushConfig.createNotificationChannel(applicationContext)
+        val firebaseReady = PushConfig.ensureFirebaseInitialized(applicationContext)
+        pushTokenProvider = FcmPushTokenProvider(firebaseInitialized = firebaseReady)
+        pushController = PushRegistrationController(
+            scope = appScope,
+            storage = credentials,
+            tokenProvider = pushTokenProvider,
+            emitSetPushDevice = { token, on -> socketService.emitSetPushDevice(token, on) },
+            isSignedInConnected = {
+                val c = store.connection.value
+                c.isConnected && store.auth.value.isSignedIn && c.updateRequired == null
+            },
+            hasNotificationPermission = { PushConfig.hasNotificationPermission(applicationContext) },
+            onStateChanged = { next -> store.updatePush { next } },
+            onFailureMessage = { msg -> store.showToast(msg, isError = true) },
+        )
+        socketService.onSignedInConnectPush = { pushController.onSignedInConnect() }
+        socketService.onPushDeviceAck = { on, refused -> pushController.onPushDeviceAck(on, refused) }
+        socketService.unregisterPushBeforeSessionEnd = { pushController.unregisterBeforeSessionEnd() }
+        socketService.onForcedLogoutPush = { pushController.onServerForcedLogout() }
 
         voiceManager = VoiceChatManager(
             context = applicationContext,
