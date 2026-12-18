@@ -477,6 +477,8 @@ enum AccountPaneActions {
     static func signOut(authState: AuthState, gameState: GameState, mainRoomState: MainRoomState,
                         lobbyState: LobbyState, tournamentState: TournamentState, safetyState: SafetyState,
                         appState: AppState, socketService: SocketService) {
+        // the game notifications' device off for this account while the socket is signed in
+        GamePushSettings.shared.signingOut()
         authState.clearCredentials()
         gameState.reset()
         mainRoomState.reset()

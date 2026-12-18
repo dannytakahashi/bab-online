@@ -111,6 +111,8 @@ struct ConnectionStatusToast: View {
 struct ServerErrorToast: View {
     /// How long a notice stays up; UI fixtures keep it longer so a test can measure it.
     static var visibleSeconds: Double = 3.0
+    /// A notice with a button stays longer, so there is time to reach it.
+    static var actionSeconds: Double = 6.0
 
     @EnvironmentObject var socketService: SocketService
     @State private var notice: ServerErrorNotice?
@@ -129,8 +131,19 @@ struct ServerErrorToast: View {
                         .multilineTextAlignment(.leading)
                         // a long message wraps at the screen's width, never per glyph
                         .fixedSize(horizontal: false, vertical: true)
+                    if let action = notice.action {
+                        Button(action.title) {
+                            withAnimation(.easeInOut(duration: 0.3)) { self.notice = nil }
+                            action.run()
+                        }
+                        .font(.callout.bold())
+                        .foregroundColor(Theme.primary)
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier(action.identifier)
+                    }
                 }
-                .accessibilityElement(children: .combine)
+                // with a button the words and the button are two elements (VoiceOver reaches it)
+                .accessibilityElement(children: notice.action == nil ? .combine : .contain)
                 .accessibilityIdentifier(notice.kind == .info ? "infoToast" : "serverErrorToast")
                 .padding(.horizontal, Theme.Space.s4)
                 .padding(.vertical, 10)
@@ -179,7 +192,7 @@ struct ServerErrorToast: View {
         withAnimation(.easeInOut(duration: 0.3)) {
             notice = newNotice
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleSeconds) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (newNotice.action == nil ? Self.visibleSeconds : Self.actionSeconds)) {
             // Only hide if a newer error hasn't replaced this one
             guard notice?.id == newNotice.id else { return }
             withAnimation(.easeInOut(duration: 0.3)) {

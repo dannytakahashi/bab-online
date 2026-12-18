@@ -1,5 +1,6 @@
 #if os(iOS)
 import UIKit
+import UserNotifications
 
 /// Orientation policy (item 27-1). Info.plist allows Portrait and both
 /// landscapes on iPhone; the mask narrows it per window scene: an iPad turns
@@ -12,8 +13,41 @@ import UIKit
 /// is the same in portrait and landscape, so the mask cannot change because of
 /// the rotation it allowed (a size-class rule could flip back and forth when a
 /// landscape window reports compact height).
-final class AppDelegate: NSObject, UIApplicationDelegate {
+///
+/// It is also the app's one notification center delegate (game notifications: a tapped
+/// "<host> is starting a game!" opens that lobby, `NewGameNotificationRouting`; set before launch
+/// finishes, so a tap that launched the app is delivered) and receives the APNs token
+/// (`GamePushSettings`).
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     static let landscapeMinSide: CGFloat = 600
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        MainActor.assumeIsolated { GamePushSettings.shared.registered(token: deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        MainActor.assumeIsolated { GamePushSettings.shared.registrationFailed(error) }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(NewGameNotificationRouting.presentation(for: notification.request.content))
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let content = response.notification.request.content
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { _ = NewGameNotificationRouting.received(content) }
+            completionHandler()
+        }
+    }
 
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         let scene = window?.windowScene
