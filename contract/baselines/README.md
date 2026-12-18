@@ -81,6 +81,7 @@ the test and the release step alike:
 | iOS 1.2.13 (83) | `ios-1.2.13-b83.*` | 87911a52 (branch release/1.2.13-b83, cut from main 3f1f48d1; the `stateSnapshot.requestId` waiver's reason holds as for 60) | never uploaded: App Store Connect refused 83 (Mac 1.2.13 (82) was already released); shipped as 1.2.14 (84) |
 | iOS 1.2.14 (84) | `ios-1.2.14-b84.*` | a994ec21 (branch release/1.2.14-b84, cut from main f93f8b37; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS and Mac 1.2.14 reviews |
 | iOS 1.2.15 (85) | `ios-1.2.15-b85.*` | 8ab5a047 (branch release/1.2.15-b85, cut from main f140a304; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS and Mac 1.2.15 reviews |
+| iOS 1.2.15 (86) | `ios-1.2.15-b86.*` | 98f54b36 (branch release/1.2.15-b86, cut from main 612beefa; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS and Mac 1.2.15 reviews in place of 85 |
 
 Retired 2026-12-01 (PR "Upgrade gate: require iOS build 58 (1.2.9)", merged
 once 1.2.9 (60) was live; owner decision 2026-11-30: everyone on 1.2.9 before
