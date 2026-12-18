@@ -20,7 +20,7 @@ const {
 
 const router = express.Router();
 
-const POLICY_DATE = 'December 11, 2026';
+const POLICY_DATE = 'December 17, 2026';
 
 // Support: what the game is, where to get it, help, contact
 router.get('/support', (req, res) => {
@@ -122,14 +122,14 @@ router.get('/support', (req, res) => {
 
         <details>
             <summary>How do I delete my account?</summary>
-            <p>You can delete your account directly in the app. On iOS and Android, open <strong>Settings</strong> (the gear icon in the main room) and tap <strong>Delete Account</strong>; on the web, open your <strong>profile page</strong> and click <strong>Delete Account</strong>. You'll confirm with your password, and your account, statistics, profile picture, and block list are deleted immediately, and your username is replaced with "[deleted]" in game records and tournament records. Reports, the admin log, and other players' block lists keep your username, and so do a tournament still running or only just ended that you played in (in its saved standings, until about 10 minutes after it ends) and a casual game whose lobby you were in but did not play in (until it ends); your chat messages are removed from the saved state of any game or tournament still in progress. The <a href="/privacy">Privacy Policy</a> explains why. (When we delete an account for you by email, block lists drop the username too.)</p>
+            <p>You can delete your account directly in the app. On iOS and Android, open <strong>Settings</strong> (the gear icon in the main room) and tap <strong>Delete Account</strong>; on the web, open your <strong>profile page</strong> and click <strong>Delete Account</strong>. You'll confirm with your password, and your account, statistics, profile picture, block list, and game notification push addresses are deleted immediately, and your username is replaced with "[deleted]" in game records and tournament records. Reports, the admin log, and other players' block lists keep your username, and so do a tournament still running or only just ended that you played in (in its saved standings, until about 10 minutes after it ends) and a casual game whose lobby you were in but did not play in (until it ends); your chat messages are removed from the saved state of any game or tournament still in progress. The <a href="/privacy">Privacy Policy</a> explains why. (When we delete an account for you by email, block lists drop the username too.)</p>
             <p>You may also email <a href="mailto:support@zalberico.com">support@zalberico.com</a> with your username and we will delete your account within 48 hours.</p>
         </details>
 
 
         <details>
             <summary>What data do you collect?</summary>
-            <p>Your username, a hashed password, your profile picture, your game statistics and game records, the record of each tournament you finished (its final standings, winners and cut for a buck result, shown on your profile), the players you block, and any reports you file. Our server logs record your IP address when you sign in with your password, and our host, Railway, logs the IP address of each connection. While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, for a tournament's final standings; within a day at most). Main room and game lobby chat is not saved (a tournament's chat is, from when it is created), and voice chat goes directly between the people in a game's voice chat and is never recorded (when needed, Cloudflare relays the encrypted audio and cannot listen to it). Voice in a tournament's lobby may instead go through Cloudflare's servers, which could technically access it and which see your IP address; we never record that either. We do not collect your real name, email address, location, or device identifiers, and there are no ads or tracking. See our <a href="/privacy">Privacy Policy</a> for full details.</p>
+            <p>Your username, a hashed password, your profile picture, your game statistics and game records, the record of each tournament you finished (its final standings, winners and cut for a buck result, shown on your profile), the players you block, any reports you file, and, if you turn on game notifications, that device's push address (Apple or Google delivers them). Our server logs record your IP address when you sign in with your password, and our host, Railway, logs the IP address of each connection. While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, for a tournament's final standings; within a day at most). Main room and game lobby chat is not saved (a tournament's chat is, from when it is created), and voice chat goes directly between the people in a game's voice chat and is never recorded (when needed, Cloudflare relays the encrypted audio and cannot listen to it). Voice in a tournament's lobby may instead go through Cloudflare's servers, which could technically access it and which see your IP address; we never record that either. We do not collect your real name, email address, location, or device identifiers (other than that push address), and there are no ads or tracking. See our <a href="/privacy">Privacy Policy</a> for full details.</p>
         </details>
     </section>
 
@@ -174,7 +174,7 @@ ${pageHead({
             <li>Your username, picture, statistics and game records are public. Reports, block lists, sign-in sessions and logs are not.</li>
             <li>Chat goes to the other players in the room. Voice chat is never recorded.</li>
             <li>You can delete your account in the app at any time. It's deleted right away, and your username becomes "[deleted]" in game records.</li>
-            <li>Railway hosts the game, Cloudflare and Google help connect voice calls, and Apple and Google distribute the apps. Nobody else gets your data.</li>
+            <li>Railway hosts the game, Cloudflare and Google help connect voice calls, and Apple and Google distribute the apps and deliver game notifications if you turn them on. Nobody else gets your data.</li>
         </ul>
         <p class="meta">This summary is for convenience: the full policy below is what applies.</p>
     </div>
@@ -203,11 +203,12 @@ ${pageHead({
         <li><strong>Games:</strong> your statistics (wins, losses, points, bids and tricks) and a record of each finished game: the usernames of the people who played, the bots' names, the scores, each seat's statistics for that game, how many times each seat used /help (and whether that made it a bot-assisted game for that player), and when it ended.</li>
         <li><strong>Games in progress:</strong> while a game or tournament is running, its state is saved to our database so it can continue after a server update: who is in each seat, each player's cards, bids, tricks and scores, how many times each player has used /help, the game log, and its chat (including spectators' messages), and for a game started from a lobby, the lobby's name and the usernames of its members (including members who sat out and watched); for a tournament, from when it is created, also its name, players, scoreboard and chat. It is normally deleted when the game ends, or about 10 minutes after a tournament ends (while its final standings are shown), and always within a day.</li>
         <li><strong>Tournaments:</strong> a record of each finished tournament: its name, its host's username, the usernames of the players who finished it, the final standings (each player's score in every round and in total, including players who left before the end), the winners, the cut for a buck result if one was played (who took part, how many rounds it took, and who won), and when it started and ended.</li>
+        <li><strong>Game notifications:</strong> if you turn on game notifications in the app's settings, we store that device's push address (sent through Apple or Google), with your username, the app's version and the type of device, to tell you when someone starts a game. Turning it off or deleting your account removes it.</li>
         <li><strong>Safety:</strong> the players you block, reports you file (who you reported, the reason you wrote, where it happened, and when), and reports other players file about you.</li>
         <li><strong>Admin records:</strong> when an admin acts on an account or a report (for example a rename, a password reset link, or a deletion), a log entry with the admin's username, the account's username, the action, its result, a short note, and the time. A signed-in player who tries to use an admin function is logged the same way, with their username. Password reset links are stored only as a hash.</li>
         <li><strong>Server logs:</strong> the server logs events such as sign-ins, sign-ups, wrong passwords, blocks and unblocks (who blocked whom), reports (who reported whom, not the reason), and errors, with the usernames involved. A sign-in with your password also logs your IP address, and so does a sign-in, account deletion, or sign-up that is refused after too many attempts. Railway, our host, also records the IP address of every connection to our site in its own request logs. We use these logs to fix problems and to stop password guessing and spam sign-ups. When the app hits an error it may send us a short technical report (the error message and where it happened), logged with your username if you are signed in. Reports are meant for code only: before a report is logged we remove email addresses, IP addresses, long numbers, the query part of links, and quoted text other than code names.</li>
     </ul>
-    <p>We don't collect your location, contacts, photo library, or device identifiers. The app contains no analytics or advertising code, and our website sets no cookies.</p>
+    <p>We don't collect your location, contacts, photo library, or device identifiers (other than the push address of a device where you turn on game notifications). The app contains no analytics or advertising code, and our website sets no cookies.</p>
 
     <h2 id="chat">Chat and Voice</h2>
     <p><strong>Text chat</strong> is filtered for profanity and shown to the other players in the room. It is never written to our application's logs. The server keeps the last 50 main room messages and each game lobby's chat in memory only. A game's or tournament's chat is saved to our database with the rest of the game while it is in progress (see "Games in progress" above), so it can continue after a server update, and is deleted with it.</p>
@@ -226,6 +227,7 @@ ${pageHead({
         <li><strong>Railway</strong> hosts our server, its logs, and our MongoDB database, in the United States.</li>
         <li><strong>Cloudflare</strong> provides the voice relay and its STUN server, and voice in a tournament's lobby may go through its servers (see Chat and Voice).</li>
         <li><strong>Google</strong> runs the public STUN servers the app uses for voice when Cloudflare's relay is unavailable; they see your IP address only. Google also distributes the Android app through Google Play. If you agreed on your device to share usage and diagnostics, Google Play may share anonymous crash reports and usage statistics with us.</li>
+        <li><strong>Apple</strong> and <strong>Google</strong> deliver game notifications, if you turn them on: Apple to iPhones, iPads and Macs, Google to Android devices. They receive the device's push address and the notification's text (who is starting a game).</li>
         <li><strong>Apple</strong> distributes the iOS app. If you agreed on your device to share analytics with app developers, Apple may share anonymous crash reports and usage statistics with us.</li>
     </ul>
     <p>We don't sell, rent, or share your data with anyone else, unless the law requires it.</p>
@@ -234,6 +236,7 @@ ${pageHead({
     <ul>
         <li><strong>Account, profile, statistics, and block list:</strong> until you delete your account.</li>
         <li><strong>Sign-in sessions:</strong> they stop working 90 days after their last use, and are deleted with your account.</li>
+        <li><strong>Game notification push addresses:</strong> until you turn game notifications off on that device or delete your account, or until Apple or Google tells us the address no longer works.</li>
         <li><strong>Game records:</strong> kept as the game's history. If you delete your account, your username in them is replaced with "[deleted]".</li>
         <li><strong>Tournament records:</strong> kept as the tournament's history. If you delete your account, your username in them is replaced with "[deleted]".</li>
         <li><strong>Reports and the admin log:</strong> kept as a moderation and safety record; they are not deleted automatically.</li>
@@ -245,7 +248,7 @@ ${pageHead({
     </ul>
 
     <h2 id="deletion">Data Deletion</h2>
-    <p>You can permanently delete your account directly in the app: open <strong>Settings → Delete Account</strong> (iOS and Android) or your <strong>profile page → Delete Account</strong> (web) and confirm with your password. <a href="/delete-account">How to delete your account</a> has the steps, also without the app. This immediately deletes your account, password hash, sign-in sessions, statistics, profile picture, and block list, cancels any open password reset link, deletes any old usernames that redirect to your account, replaces your username with "[deleted]" in game records and tournament records, and removes your chat messages from the saved state of any game or tournament still in progress.</p>
+    <p>You can permanently delete your account directly in the app: open <strong>Settings → Delete Account</strong> (iOS and Android) or your <strong>profile page → Delete Account</strong> (web) and confirm with your password. <a href="/delete-account">How to delete your account</a> has the steps, also without the app. This immediately deletes your account, password hash, sign-in sessions, statistics, profile picture, block list, and game notification push addresses, cancels any open password reset link, deletes any old usernames that redirect to your account, replaces your username with "[deleted]" in game records and tournament records, and removes your chat messages from the saved state of any game or tournament still in progress.</p>
     <p>Some records keep your username, and why:</p>
     <ul>
         <li><strong>Reports</strong> you filed or that were filed about you stay, marked as belonging to a deleted account, so the moderation history is not lost.</li>
@@ -340,7 +343,7 @@ ${pageHead({
     </ol>
 
     <h2 id="deleted">What is deleted</h2>
-    <p>Right away, for good: your account, password hash, sign-in sessions, statistics, profile picture and block list, and any old usernames that redirect to your account. Your username is replaced with "[deleted]" in game records and tournament records, and your chat messages are removed from the saved state of any game or tournament still in progress.</p>
+    <p>Right away, for good: your account, password hash, sign-in sessions, statistics, profile picture, block list and game notification push addresses, and any old usernames that redirect to your account. Your username is replaced with "[deleted]" in game records and tournament records, and your chat messages are removed from the saved state of any game or tournament still in progress.</p>
 
     <h2 id="kept">What is kept, and for how long</h2>
     <ul>
