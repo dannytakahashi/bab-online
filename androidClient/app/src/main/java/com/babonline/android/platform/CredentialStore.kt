@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.babonline.android.model.StatsScope
+import com.babonline.android.push.PushStorage
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -24,7 +25,7 @@ data class StoredUpdateRequired(
     val versionCode: Int,
 )
 
-interface CredentialStorage {
+interface CredentialStorage : PushStorage {
     fun loadCredentials(): StoredCredentials?
     fun loadSavedUsername(): String?
     fun saveCredentials(username: String, sessionToken: String)
@@ -35,6 +36,10 @@ interface CredentialStorage {
     fun loadPendingCrashReport(): String?
     fun saveUpdateRequired(notice: StoredUpdateRequired?) {}
     fun loadUpdateRequired(): StoredUpdateRequired? = null
+    override fun loadNewGamePushEnabled(): Boolean = false
+    override fun saveNewGamePushEnabled(enabled: Boolean) {}
+    override fun loadPushToken(): String? = null
+    override fun savePushToken(token: String?) {}
 }
 
 /**
@@ -96,6 +101,16 @@ class CredentialStore(context: Context) : CredentialStorage {
 
     fun loadVibrateOnTurn(): Boolean = prefs.getBoolean(KEY_VIBRATE_TURN, true)
     fun saveVibrateOnTurn(enabled: Boolean) = prefs.edit().putBoolean(KEY_VIBRATE_TURN, enabled).apply()
+
+    override fun loadNewGamePushEnabled(): Boolean = prefs.getBoolean(KEY_NEW_GAME_PUSH_ENABLED, false)
+    override fun saveNewGamePushEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_NEW_GAME_PUSH_ENABLED, enabled).apply()
+
+    override fun loadPushToken(): String? = prefs.getString(KEY_NEW_GAME_PUSH_TOKEN, null)?.takeIf { it.isNotBlank() }
+    override fun savePushToken(token: String?) {
+        val editor = prefs.edit()
+        if (token.isNullOrBlank()) editor.remove(KEY_NEW_GAME_PUSH_TOKEN) else editor.putString(KEY_NEW_GAME_PUSH_TOKEN, token)
+        editor.apply()
+    }
 
     override fun loadStatsScope(): StatsScope = StatsScope.fromWire(prefs.getString(KEY_STATS_SCOPE, null))
     override fun saveStatsScope(scope: StatsScope) = prefs.edit().putString(KEY_STATS_SCOPE, scope.wire).apply()
@@ -193,6 +208,8 @@ class CredentialStore(context: Context) : CredentialStorage {
         private const val KEY_SOUND_ENABLED = "sound_enabled"
         private const val KEY_SOUND_VOLUME = "sound_volume"
         private const val KEY_VIBRATE_TURN = "vibrate_on_turn"
+        private const val KEY_NEW_GAME_PUSH_ENABLED = "new_game_push_enabled"
+        private const val KEY_NEW_GAME_PUSH_TOKEN = "new_game_push_token"
         private const val KEY_STATS_SCOPE = "stats_scope"
         private const val KEY_PENDING_CRASH = "pending_crash_report"
         private const val KEY_GATE_MSG = "update_gate_message"

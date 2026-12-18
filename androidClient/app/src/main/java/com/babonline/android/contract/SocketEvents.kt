@@ -101,6 +101,9 @@ object SocketEvents {
         const val SFU_RESUME = "sfuResume"
         const val SFU_LEAVE = "sfuLeave"
 
+        // Game notifications (push; cap newGamePush)
+        const val SET_PUSH_DEVICE = "setPushDevice"
+
         // Admin
         const val ADMIN_REQUEST = "adminRequest"
     }
@@ -236,6 +239,9 @@ object SocketEvents {
         const val SFU_ROSTER = "sfuRoster"
         const val SFU_MEMBER = "sfuMember"
 
+        // Game notifications (push; private, unsequenced)
+        const val PUSH_DEVICE = "pushDevice"
+
         // Admin
         const val ADMIN_RESPONSE = "adminResponse"
     }
@@ -292,6 +298,7 @@ object SocketEvents {
         "rotatePartners",
         "sfuVoice",
         "sameRoom",
+        "newGamePush",
     )
 
     fun buildClientHelloPayload(

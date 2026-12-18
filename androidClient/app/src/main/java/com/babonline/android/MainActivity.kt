@@ -3,6 +3,7 @@ package com.babonline.android
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -31,6 +32,8 @@ import com.babonline.android.platform.AvatarHelper
 import com.babonline.android.platform.CredentialStore
 import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
+import com.babonline.android.push.NewGameTapRouter
+import com.babonline.android.push.PushConfig
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
 import com.babonline.android.table.CardBitmapCache
@@ -71,6 +74,15 @@ class MainActivity : ComponentActivity() {
     private val micPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // Delivered under the update screen too: voice was shut down, so it only stops waiting for the answer.
         voiceManager.onMicPermissionResult(granted)
+    }
+
+    private val notificationPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (store.connection.value.updateRequired != null) return@registerForActivityResult
+        if (granted && PushConfig.hasNotificationPermission(applicationContext)) {
+            app.pushController.enableAfterPermissionGranted()
+        } else {
+            app.pushController.onPermissionDenied()
+        }
     }
 
     private val photoPickerLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -120,7 +132,20 @@ class MainActivity : ComponentActivity() {
             if (mayAsk) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
             mayAsk
         }
+        app.attachNotificationPermissionRequester(this) {
+            val mayAsk = store.connection.value.updateRequired == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            if (mayAsk) notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            mayAsk
+        }
+        if (BuildConfig.DEBUG) {
+            intent?.getStringExtra("pushToken")?.takeIf { it.isNotBlank() }?.let {
+                app.setDebugPushTokenOverride(it)
+            }
+        }
         app.ensureConnected(forceNewServerUrl = urlChanged)
+        if (savedInstanceState == null) {
+            handleLaunchNotificationIntent(intent)
+        }
 
         val savedUsername = credentials.loadSavedUsername().orEmpty()
 
@@ -141,6 +166,8 @@ class MainActivity : ComponentActivity() {
                                 photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }
                         },
+                        onToggleNewGamePush = { turnOn -> app.onToggleNewGamePush(turnOn) },
+                        onOpenNotificationSettings = { openNotificationSettings() },
                         onOpenStoreForUpdate = { safeUrl -> openStoreForUpdate(safeUrl) },
                     )
                 }
@@ -162,6 +189,29 @@ class MainActivity : ComponentActivity() {
         return runCatching { startActivity(webIntent) }.isSuccess
     }
 
+    private fun openNotificationSettings() {
+        val primary = PushConfig.buildNotificationSettingsIntent(packageName)
+        if (runCatching { startActivity(primary) }.isFailure) {
+            runCatching { startActivity(PushConfig.buildAppDetailsFallbackIntent(packageName)) }
+        }
+    }
+
+    private fun handleLaunchNotificationIntent(launchIntent: Intent?) {
+        if (launchIntent == null) return
+        if ((launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val kind = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_KIND)
+        val lobbyId = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_LOBBY_ID)
+        if (socketService.onNewGameNotificationTap(kind, lobbyId)) {
+            launchIntent.removeExtra(NewGameTapRouter.EXTRA_KIND)
+            launchIntent.removeExtra(NewGameTapRouter.EXTRA_LOBBY_ID)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.pushController.refreshAvailabilityAndPermission()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -172,11 +222,16 @@ class MainActivity : ComponentActivity() {
                     app.ensureConnected(forceNewServerUrl = true)
                 }
             }
+            intent.getStringExtra("pushToken")?.takeIf { it.isNotBlank() }?.let {
+                app.setDebugPushTokenOverride(it)
+            }
         }
+        handleLaunchNotificationIntent(intent)
     }
 
     override fun onDestroy() {
         app.detachMicPermissionRequester(this)
+        app.detachNotificationPermissionRequester(this)
         if (isFinishing && !isChangingConfigurations) {
             app.voiceManager.sfu.leave("activity finishing")
         }
@@ -196,6 +251,8 @@ private fun BabAppRoot(
     initialUsername: String,
     skipSplash: Boolean,
     onPickPhoto: () -> Unit,
+    onToggleNewGamePush: (Boolean) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onOpenStoreForUpdate: (String) -> Boolean,
 ) {
     val screen by store.screen.collectAsState()
@@ -210,6 +267,7 @@ private fun BabAppRoot(
     val admin by store.admin.collectAsState()
     val voice by store.voice.collectAsState()
     val soundPrefs by store.soundPrefs.collectAsState()
+    val pushState by store.push.collectAsState()
     val gameHistory by store.gameHistory.state.collectAsState()
     val toast by store.toast.collectAsState()
     val badgeQueue by store.badgeQueue.collectAsState()
@@ -518,6 +576,7 @@ private fun BabAppRoot(
             auth = auth,
             profileState = profile,
             soundPrefs = soundPrefs,
+            pushState = pushState,
             blockedUsers = safety.blockedUsers,
             onSelectScope = { socketService.setStatsScope(it) },
             onPickPhoto = onPickPhoto,
@@ -537,6 +596,8 @@ private fun BabAppRoot(
                 haptics.vibrateOnTurn = vib
                 store.updateSoundPrefs { it.copy(vibrateOnTurn = vib) }
             },
+            onToggleNewGamePush = onToggleNewGamePush,
+            onOpenNotificationSettings = onOpenNotificationSettings,
             onChangePassword = { cur, next -> socketService.changePassword(cur, next) },
             onUnblockUser = { socketService.unblockUser(it) },
             onDeleteAccount = { socketService.deleteAccount(it) },

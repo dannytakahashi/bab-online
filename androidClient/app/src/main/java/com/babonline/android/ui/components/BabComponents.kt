@@ -246,10 +246,10 @@ fun GlobalFloatingOverlays(
         onSameRoomExpired(n.id)
     }
 
-    // Auto-dismiss error/info toast after 3s
+    // Auto-dismiss toast after 3s (or 8s when it carries an action button like "Watch")
     LaunchedEffect(toast?.id) {
         val t = toast ?: return@LaunchedEffect
-        delay(3_000L)
+        delay(if (t.action != null) 8_000L else 3_000L)
         onDismissToast(t.id)
     }
 
@@ -308,6 +308,7 @@ fun GlobalFloatingOverlays(
 
             AnimatedVisibility(visible = toast != null, enter = fadeIn(), exit = fadeOut()) {
                 val t = toast ?: return@AnimatedVisibility
+                val action = t.action
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = BabPalette.Surface1,
@@ -315,25 +316,73 @@ fun GlobalFloatingOverlays(
                     shadowElevation = 8.dp,
                     modifier = Modifier
                         .widthIn(max = 480.dp)
+                        .testTag("globalToast")
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                         .clickable { onDismissToast(t.id) },
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (t.isError) Icons.Default.ErrorOutline else Icons.Default.Info,
-                            contentDescription = null,
-                            tint = if (t.isError) BabPalette.Warning else BabPalette.TeamA,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = t.message,
-                            color = BabPalette.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                    if (action == null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (t.isError) Icons.Default.ErrorOutline else Icons.Default.Info,
+                                contentDescription = null,
+                                tint = if (t.isError) BabPalette.Warning else BabPalette.TeamA,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = t.message,
+                                color = BabPalette.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (t.isError) Icons.Default.ErrorOutline else Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = if (t.isError) BabPalette.Warning else BabPalette.TeamA,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = t.message,
+                                    color = BabPalette.TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        onDismissToast(t.id)
+                                        action.onClick()
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("globalToastAction"),
+                                ) {
+                                    Text(
+                                        text = action.label,
+                                        color = BabPalette.Primary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

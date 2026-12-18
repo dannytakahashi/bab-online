@@ -46,6 +46,7 @@ data class InProgressGame(
     val spectatorCount: Int = 0,
     val mode: GameMode = GameMode.CLASSIC,
     val gybScores: List<Int>? = null,
+    val lobbyId: String? = null,
 )
 
 data class TournamentSummary(

@@ -32,10 +32,16 @@ data class MainRoomUiState(
     val draftChat: String = "",
 )
 
+data class ToastAction(
+    val label: String,
+    val onClick: () -> Unit,
+)
+
 data class ToastNotice(
     val id: Long,
     val message: String,
     val isError: Boolean = true,
+    val action: ToastAction? = null,
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -203,6 +209,16 @@ data class SoundPrefsState(
     val vibrateOnTurn: Boolean = true,
 )
 
+data class PushUiState(
+    val isAvailable: Boolean = false,
+    val enabled: Boolean = false,
+    val busy: Boolean = false,
+    val permissionDenied: Boolean = false,
+    val currentToken: String? = null,
+    val lastRegisteredToken: String? = null,
+    val lastAckOn: Boolean? = null,
+)
+
 /**
  * Central state holder for the entire BAB Online Android app.
  */
@@ -246,6 +262,9 @@ class BabAppStore {
 
     private val _soundPrefs = MutableStateFlow(SoundPrefsState())
     val soundPrefs: StateFlow<SoundPrefsState> = _soundPrefs.asStateFlow()
+
+    private val _push = MutableStateFlow(PushUiState())
+    val push: StateFlow<PushUiState> = _push.asStateFlow()
 
     private val _toast = MutableStateFlow<ToastNotice?>(null)
     val toast: StateFlow<ToastNotice?> = _toast.asStateFlow()
@@ -292,10 +311,11 @@ class BabAppStore {
     fun updateAdmin(transform: (AdminUiState) -> AdminUiState) = _admin.update(transform)
     fun updateVoice(transform: (VoiceUiState) -> VoiceUiState) = _voice.update(transform)
     fun updateSoundPrefs(transform: (SoundPrefsState) -> SoundPrefsState) = _soundPrefs.update(transform)
+    fun updatePush(transform: (PushUiState) -> PushUiState) = _push.update(transform)
 
-    fun showToast(message: String, isError: Boolean = true) {
+    fun showToast(message: String, isError: Boolean = true, action: ToastAction? = null) {
         if (_connection.value.updateRequired != null) return
-        _toast.value = ToastNotice(id = toastIdGen.getAndIncrement(), message = message, isError = isError)
+        _toast.value = ToastNotice(id = toastIdGen.getAndIncrement(), message = message, isError = isError, action = action)
     }
 
     fun clearToast(id: Long? = null) {

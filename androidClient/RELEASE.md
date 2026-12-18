@@ -24,6 +24,20 @@ keyPassword=YOUR_KEY_PASSWORD
 ```
 *(Or in CI, export `BAB_UPLOAD_KEYSTORE`, `BAB_UPLOAD_STORE_PASSWORD`, `BAB_UPLOAD_KEY_ALIAS`, `BAB_UPLOAD_KEY_PASSWORD`.)*
 
+## 2b. Optional Firebase Config for New-Game Push Notifications (Outside Git)
+Never commit `google-services.json` or Firebase API keys. Unsigned CI and local builds work without Firebase config (the Settings push toggle simply stays unavailable).
+
+To enable Firebase Cloud Messaging in a local or Play release build, supply the Firebase Android app config in **any one** of these gitignored ways:
+1. Drop your downloaded `google-services.json` into `androidClient/app/google-services.json` (gitignored), **or**
+2. Create `androidClient/firebase.properties` (gitignored):
+   ```properties
+   appId=1:1234567890:android:abcdef1234567890
+   apiKey=YOUR_FIREBASE_API_KEY
+   projectId=your-firebase-project-id
+   senderId=1234567890
+   ```
+3. Or pass `-PfirebaseAppId=... -PfirebaseApiKey=... -PfirebaseProjectId=... -PfirebaseSenderId=...` (or env vars `BAB_FIREBASE_APP_ID`, `BAB_FIREBASE_API_KEY`, `BAB_FIREBASE_PROJECT_ID`, `BAB_FIREBASE_SENDER_ID`).
+
 ## 3. Build the Signed Android App Bundle (`.aab`)
 Built against **API 36 (`compileSdk = 36`, `targetSdk = 36`)** to meet Google Play's Android 16 target API requirement.
 

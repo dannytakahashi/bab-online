@@ -107,6 +107,7 @@ object SocketParsers {
             spectatorCount = obj.optInt("spectatorCount", 0),
             mode = mode,
             gybScores = gybScores,
+            lobbyId = obj.optString("lobbyId", "").takeIf { it.isNotEmpty() && !obj.isNull("lobbyId") },
         )
     }
 
