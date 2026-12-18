@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 
 /// The gear's sheet, "Settings" (owner 2026-12-18, the account settings pass): one short top
@@ -7,7 +6,7 @@ import XCTest
 /// Mac's gear opens the Settings window (MacSettingsWindowTests, MacAttentionSettingsUITests).
 final class SettingsSheetUITests: XCTestCase {
     override func setUpWithError() throws {
-        try MacUIGuard.require()
+        try MacUIGuard.require(.settingsSheet)
     }
 
     override func setUp() {
@@ -195,4 +194,3 @@ final class SettingsSheetUITests: XCTestCase {
         app.terminate()
     }
 }
-#endif

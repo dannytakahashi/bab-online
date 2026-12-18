@@ -231,7 +231,6 @@ enum Fixture {
         #endif
     }
 
-    #if !os(macOS)
     /// iOS: taps the Settings sheet's row `id` (scrolled to if needed) and waits for the page it
     /// pushes, titled `title` ("Profile", "Change Password", "Blocked Users", "Delete Account").
     @discardableResult
@@ -244,7 +243,6 @@ enum Fixture {
         row.tap()
         return app.navigationBars[title].waitForExistence(timeout: within)
     }
-    #endif
 
     /// Closes Settings from wherever it is. iOS: Back from a pushed page until the sheet's own
     /// close button (`account.close`, the top level's) is there, then that. macOS: the Settings
