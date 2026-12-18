@@ -15,7 +15,7 @@ struct SoundToggleButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("sound")
-        .accessibilityLabel("Sound")
+        .accessibilityLabel(SoundCopy.switchName)
         .accessibilityValue(sounds.isEnabled ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
         #if os(macOS)

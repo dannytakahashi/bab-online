@@ -1,7 +1,8 @@
 import XCTest
 
-/// The table's speaker (the game log's header) and the Account sheet's Sound switch: one
-/// setting, "Sound" with an On / Off value, remembered across launches. Fixture mode never
+/// The table's speaker (the game log's header) and the Settings sheet's "Table sounds" switch:
+/// one setting under one name (owner 2026-12-18), with an On / Off value, remembered across
+/// launches. Fixture mode never
 /// plays a sound, so this checks the control, not audio.
 final class SoundToggleUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -26,7 +27,7 @@ final class SoundToggleUITests: XCTestCase {
     private func soundValue(_ app: XCUIApplication) -> String {
         let b = speaker(app)
         XCTAssertTrue(b.waitForExistence(timeout: 5))
-        XCTAssertEqual(b.shownText, "Sound")
+        XCTAssertEqual(b.shownText, "Table sounds")
         return b.value as? String ?? ""
     }
 
@@ -55,14 +56,14 @@ final class SoundToggleUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The gear, then the Sound settings: the Account sheet's Sound section (iOS, and the Mac
-    /// before PR4b), or Settings > Sound once the Mac's gear opens Settings (PR4b).
+    /// The gear, then the sound settings: the Settings sheet's device group ("This iPhone" /
+    /// "This iPad"), or the Mac's Settings > Sound & Voice.
     private func openSoundSettings(_ app: XCUIApplication) {
         XCTAssertTrue(Fixture.openSoundSettings(app), "the Sound settings")
     }
 
-    /// The Sound section sits under the profile and its badges (iOS 1.2.2, 1.2.7): scroll the
-    /// Account sheet to it.
+    /// The device group is the sheet's second, on its first screen; at a large text size or on
+    /// the closed Duo the switch can still start off screen: scroll the sheet to it.
     private func revealSound(_ app: XCUIApplication, _ toggle: XCUIElement) {
         for _ in 0..<9 where !(toggle.exists && toggle.isHittable) { Fixture.scroll(app, velocity: .slow, toward: toggle) }
     }
@@ -124,7 +125,7 @@ final class SoundToggleUITests: XCTestCase {
         app.terminate()
     }
 
-    func testAccountSheetSwitchIsTheSameSetting() {
+    func testTheSettingsSwitchIsTheSameSetting() {
         var app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
         openSoundSettings(app)
@@ -143,7 +144,7 @@ final class SoundToggleUITests: XCTestCase {
         XCTAssertNotEqual(flipped, start)
         app.terminate()
 
-        // the table's speaker shows what the Account switch set, and flips it back
+        // the table's speaker shows what the Settings switch set, and flips it back
         app = Fixture.launch("trick-mid-lead3")
         XCTAssertTrue(Fixture.readyElement(app, "trick-mid-lead3").waitForExistence(timeout: 15))
         openLog(app)
@@ -160,12 +161,12 @@ final class SoundToggleUITests: XCTestCase {
         toggle = app.switches["settings.sound"]
         revealSound(app, toggle)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual((toggle.valueText ?? ""), start, "the speaker's flip is the Account switch's setting")
+        XCTAssertEqual((toggle.valueText ?? ""), start, "the speaker's flip is the Settings switch's setting")
         app.terminate()
     }
 
-    /// "Vibrate on my turn" (player request, owner 2026-11-26): next to Sound in the Account
-    /// sheet, on by default, remembered across launches.
+    /// "Vibrate on my turn" (player request, owner 2026-11-26): next to Table sounds in the
+    /// Settings sheet's device group, on by default, remembered across launches.
     func testVibrateOnMyTurnIsASwitchThatIsRemembered() {
         func open() -> (XCUIApplication, XCUIElement) {
             let app = Fixture.launch("main-room")
@@ -185,6 +186,9 @@ final class SoundToggleUITests: XCTestCase {
             revealSound(app, sound)
             XCTAssertTrue(sound.waitForExistence(timeout: 5))
             XCTAssertFalse(app.switches["settings.vibrateOnTurn"].exists, "no Vibrate on my turn on an iPad")
+            if Fixture.isPad {
+                XCTAssertTrue(app.staticTexts.matching(Fixture.predicate("label ==[c] %@", "This iPad")).firstMatch.exists, "the group's heading")
+            }
             XCTAssertFalse(app.staticTexts.matching(Fixture.predicate("label CONTAINS %@", "Vibrate")).firstMatch.exists)
             app.terminate()
             return
@@ -192,7 +196,10 @@ final class SoundToggleUITests: XCTestCase {
         var (app, toggle) = open()
         XCTAssertEqual(toggle.shownText, "Vibrate on my turn")
         let start = (toggle.valueText ?? "")
-        XCTAssertTrue(app.switches["settings.sound"].exists, "beside the Sound switch")
+        XCTAssertTrue(app.switches["settings.sound"].exists, "beside the Table sounds switch")
+        XCTAssertEqual(app.switches["settings.sound"].shownText, "Table sounds", "the switch's one name")
+        // the group says whose settings these are
+        XCTAssertTrue(app.staticTexts.matching(Fixture.predicate("label ==[c] %@", "This iPhone")).firstMatch.exists, "the group's heading")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "vibrate-account-sheet"
         shot.lifetime = .keepAlways

@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-/// "Vibrate on my turn" (player request, owner 2026-11-26): the Account sheet's switch, kept in
+/// "Vibrate on my turn" (player request, owner 2026-11-26): the Settings sheet's switch, kept in
 /// UserDefaults like the sound's ("vibrateOnTurn", default on).
 @MainActor
 final class HapticSettings: ObservableObject {

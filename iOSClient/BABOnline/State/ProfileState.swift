@@ -18,7 +18,7 @@ struct PictureNotice: Equatable {
     static func == (a: PictureNotice, b: PictureNotice) -> Bool { a.id == b.id }
 }
 
-/// Profiles (iOS 1.2.2): my own in the Account sheet (`getProfile` -> `profileResponse`, the
+/// Profiles (iOS 1.2.2): my own in the Settings sheet (`getProfile` -> `profileResponse`, the
 /// picture changes `updateProfilePic` -> `profilePicUpdateResponse` and `uploadProfilePic` ->
 /// `profilePicUploadResponse`) and the one other player being looked at (`getPlayerProfile` ->
 /// `playerProfileResponse`). Stats are kept per scope (Humans / Bots / All, the Stats sheet's
@@ -371,7 +371,7 @@ final class ProfileState: ObservableObject {
         upload(prepared: ProfilePicture.upload(from: data))
     }
 
-    /// The same with the image already made (the Account sheet makes it off the main thread).
+    /// The same with the image already made (the Settings sheet makes it off the main thread).
     func upload(prepared: Result<(url: String, image: PlatformImage), ProfilePicture.Failure>) {
         guard !pictureBusy else { return }
         switch prepared {

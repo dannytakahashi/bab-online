@@ -1,7 +1,7 @@
 import Foundation
 
 /// What my turn asks of the user while the app is not in front (plan §3.8): the Dock icon's
-/// bounce (Settings > Table "Bounce the Dock icon when the game needs me", default on), a Dock
+/// bounce (Settings > Notifications "Bounce the Dock icon when the game needs me", default on), a Dock
 /// badge "!" until the app is activated (always: it is quiet, and gone the moment the app is in
 /// front), and, opted in ("Notify me when the game needs me", default off), a "Your turn to
 /// bid" / "Your turn to play" notification. The Mac's other needs (`AttentionNeed`) follow the

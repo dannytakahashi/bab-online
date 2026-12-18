@@ -29,7 +29,7 @@ extension TurnAttention {
 /// the one delivered, by its identifier), no sound of its own (the table's chime plays per the
 /// Sound setting); a click on it brings the app and its main window to the front, out of the Dock
 /// (`MacNotificationClicks`). The permission is asked only when the user turns "Notify me when
-/// the game needs me" on (Settings > Table).
+/// the game needs me" on (Settings > Notifications).
 enum TurnNotifications {
     static let identifier = "bab.turn"
 
@@ -64,7 +64,7 @@ enum TurnNotifications {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 
-    /// System Settings > Notifications (the Table tab's link after a refusal).
+    /// System Settings > Notifications (the Notifications pane's link after a refusal).
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
 }
 #endif

@@ -101,7 +101,7 @@ final class AppGraph: ObservableObject {
         // switch is on, and a tapped "<host> is starting a game!" opens that lobby
         GamePushSettings.shared.attach(socket: socketService)
         NewGameTaps.shared.attach(app: appState, mainRoom: mainRoomState, socket: socketService)
-        // the admin panel's requests (only an admin's Account sheet shows its entry)
+        // the admin panel's requests (only an admin's main room shows its shield)
         AdminState.shared.attach(socket: socketService, auth: authState)
         socketService.connect()
 

@@ -84,9 +84,9 @@ final class LiveProfileTests: XCTestCase {
         }
         XCTAssertTrue(newGame.waitForExistence(timeout: 20), "not in the main room after registering")
 
-        // my own profile: the server's reply for a new account (the Account sheet; on the Mac
-        // that sheet or Settings > Account, PR4b)
-        XCTAssertTrue(Fixture.openAccount(app), "Account")
+        // my own profile: the server's reply for a new account (the Settings sheet's Profile page;
+        // on the Mac Settings > Profile)
+        XCTAssertTrue(Fixture.openOwnProfile(app), "my profile")
         XCTAssertTrue(wait(10) { self.stat(app, "gamesPlayed") == "0" }, "getProfile answered: \(stat(app, "gamesPlayed"))")
         XCTAssertEqual(stat(app, "winRate"), "0%")
         XCTAssertTrue(element(app, "profile.hero").shownText.contains(user))
@@ -124,8 +124,7 @@ final class LiveProfileTests: XCTestCase {
                       "profilePicUploadResponse: \(notice.exists ? notice.shownText : "-")")
         shot("4-photo-uploaded")
         // closed before the main room's chat (the Mac's Settings window can cover it)
-        Fixture.accountClose(app).tap()
-        XCTAssertTrue(Fixture.accountPanel(app).waitForNonExistence(timeout: 5), "Account closed")
+        XCTAssertTrue(Fixture.closeAccount(app), "Settings closed")
 
         // the peer's chat line -> View Profile
         let line = app.staticTexts.matching(Fixture.predicate("label == %@", peer)).firstMatch
@@ -156,7 +155,7 @@ final class LiveProfileTests: XCTestCase {
         element(app, "profile.close").tap()
 
         // my new picture is the one the Stats and profile caches load next (a new version's URL)
-        XCTAssertTrue(Fixture.openAccount(app), "Account, reopened")
+        XCTAssertTrue(Fixture.openOwnProfile(app), "my profile, reopened")
         XCTAssertTrue(wait(10) { self.stat(app, "gamesPlayed") == "0" })
         sleep(3)
         shot("7-own-profile-reopened")

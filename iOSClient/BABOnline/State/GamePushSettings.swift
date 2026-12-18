@@ -15,8 +15,8 @@ protocol PushCenter: AnyObject {
 
 enum PushAuthorization: Equatable { case notDetermined, denied, authorized }
 
-/// "Notify me when someone starts a game" (iOS: the Account sheet's Notifications section; Mac:
-/// Settings > Table), a per-device switch kept in UserDefaults, off by default. The system's
+/// "Notify me when someone starts a game" (iOS: the Settings sheet's device group; Mac:
+/// Settings > Notifications), a per-device switch kept in UserDefaults, off by default. The system's
 /// permission is asked only when it is turned on.
 ///
 /// - On: permission (alerts, sounds); granted, the device registers with APNs and its token goes
@@ -182,7 +182,7 @@ final class GamePushSettings: ObservableObject {
         store(on: false)
     }
 
-    /// Sign Out (the Account sheet, the Mac's Account pane): the token off for this account
+    /// Sign Out (the Settings sheet, the Mac's Account pane): the token off for this account
     /// before the session ends (owed, if the socket is reconnecting), or an off still owed from
     /// a switch turned off while it was. The switch stays on for the next account on this device.
     func signingOut() {
@@ -303,9 +303,11 @@ final class GamePushSettings: ObservableObject {
     #endif
 }
 
-/// The switch's words (iOS Account sheet, Mac Settings > Table).
+/// The switch's words (the iOS Settings sheet's device group, the Mac's Settings > Notifications).
 enum GamePushCopy {
     static let toggle = "Notify me when someone starts a game"
+    /// The switch's second line in the iOS sheet (its group has one footer for every row).
+    static let when = "While you're not in BAB Online"
     static let footer = "Sent when another player starts a game while you're not in BAB Online."
     #if os(macOS)
     static let denied = "Allow notifications for BAB Online in System Settings."

@@ -2,7 +2,7 @@ import Foundation
 import Combine
 
 /// The admin panel (iOS 1.2.2; the web's client/src/ui/screens/AdminPanel.js): what each
-/// section shows and every action, over `AdminApi`. The Account sheet's Admin entry shows
+/// section shows and every action, over `AdminApi`. The main room's Admin shield shows
 /// only while `AuthState.isAdmin` (display only: the server authorizes every request from
 /// the database). A `forbidden` answer, or removing one's own admin, closes the panel and
 /// hides the entry (`accessLost`). One status line says the last result or error, as the
@@ -145,7 +145,7 @@ final class AdminState: ObservableObject {
 
     // MARK: Open / close
 
-    /// Nothing happens for an account without the flag (it dropped while the Account sheet
+    /// Nothing happens for an account without the flag (it dropped while the main room
     /// was closing).
     /// Already open, it is left as it is (the Mac's Admin window is a single window that the
     /// shield or Account > Admin only brings forward: a reset would empty its list, which loads

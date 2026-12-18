@@ -146,10 +146,13 @@ enum Fixture {
         #endif
     }
 
-    // MARK: The Account panel: the iOS sheet, the Mac's Account sheet or Settings > Account
+    // MARK: Settings: the iOS sheet (the gear's, titled "Settings"), the Mac's Settings window
 
-    /// The gear that opens Account ("Account settings"). macOS: also the toolbar gear's
-    /// identifier `mainRoom.settings` (Mac PR4b), in case its label reads otherwise there.
+    /// The iOS sheet's title (the Mac's window takes its pane's title).
+    static let settingsSheetTitle = "Settings"
+
+    /// The gear that opens Settings (its label is still "Account settings"). macOS: also the
+    /// toolbar gear's identifier `mainRoom.settings` (Mac PR4b), in case its label reads otherwise.
     static func accountGear(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
         return app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [
@@ -159,10 +162,13 @@ enum Fixture {
         #endif
     }
 
-    /// Taps the gear and waits up to `within` seconds for Account (`hasAccount`). iOS: the gear
-    /// (waited for 5 s), then the sheet titled "Account". macOS: today the same sheet; with the
-    /// gear opening Settings (Mac PR4b) the Settings window on its Account tab, which this
-    /// clicks when the window came up on another tab.
+    /// Taps the gear and waits up to `within` seconds for Settings (`hasAccount`). iOS: the gear
+    /// (waited for 5 s), then the sheet titled "Settings", at its top level (the profile row,
+    /// Game History, the device's switches, Change Password, Blocked Users, Sign Out, Delete
+    /// Account). macOS: the Settings window on its Profile pane (the gear selects it), which this
+    /// clicks when the window came up on another pane. What sits one step further in:
+    /// `openOwnProfile` (the `profile.*` elements), `openAccountPane` (the Mac's `account.*`
+    /// rows), `openSoundSettings`, `openNotificationSettings`.
     @discardableResult
     static func openAccount(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
         let gear = accountGear(app)
@@ -170,38 +176,99 @@ enum Fixture {
         gear.tap()
         #if os(macOS)
         if hasAccount(app, within: within) { return true }
-        // Settings up on another tab (the pane is remembered)
-        if settingsWindow(app).exists { _ = settingsTab(app, "Account") }
+        // Settings up on another pane (should the selection not have landed)
+        if settingsWindow(app).exists { _ = settingsTab(app, "Profile") }
         return hasAccount(app, within: 1)
         #else
         return hasAccount(app, within: within)
         #endif
     }
 
-    /// Account is up, polling up to `within` seconds. iOS: the sheet titled "Account"
-    /// (`hasSheet`). macOS: that sheet (the Mac before PR4b), or the Settings window showing its
-    /// Account tab: titled "Account" (the window takes its tab's title), or, should the title
-    /// not follow the tab, holding the Account tab's own profile hero (`profile.hero`).
+    /// Settings is up at the place the gear opens, polling up to `within` seconds. iOS: the
+    /// sheet titled "Settings" (`hasSheet`; a pushed page has its own title). macOS: the Settings
+    /// window showing its Profile pane: titled "Profile" (the window takes its pane's title), or,
+    /// should the title not follow the pane, holding the pane's own profile hero (`profile.hero`).
     static func hasAccount(_ app: XCUIApplication, within: TimeInterval = 0) -> Bool {
         #if os(macOS)
         let deadline = Date().addingTimeInterval(within)
         repeat {
-            if sheetTitles(app).contains("Account") { return true }
             let settings = settingsWindow(app)
             if settings.exists, let snap = try? settings.snapshot() {
-                if snap.title == "Account" || snapshot(snap, holds: "profile.hero") { return true }
+                if snap.title == "Profile" || snapshot(snap, holds: "profile.hero") { return true }
             }
             if Date() < deadline { usleep(250_000) }
         } while Date() < deadline
         return false
         #else
-        return hasSheet(app, "Account", within: within)
+        return hasSheet(app, settingsSheetTitle, within: within)
         #endif
     }
 
-    /// A page of Account is up titled `title` (Game History's pushed pages, or "Account" itself
-    /// after Back), polling up to `within` seconds. iOS: `hasSheet`. macOS: a sheet so titled
-    /// (`hasSheet`, the Mac before PR4b), or, in the Settings window (PR4b), the window's title,
+    /// My own profile (`profile.hero`, `profile.chooseAvatar`, `profile.uploadPhoto`,
+    /// `profile.scope`, `profile.stat.*`, `profile.badge.*`, `profile.tournament*`), from the main
+    /// room. iOS: the gear, then the sheet's profile row (`account.profile`) and its pushed page
+    /// titled "Profile". macOS: the gear (Settings > Profile).
+    @discardableResult
+    static func openOwnProfile(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
+        guard openAccount(app, within: within) else { return false }
+        #if os(macOS)
+        return true
+        #else
+        return pushSettingsPage(app, "account.profile", titled: "Profile", within: within)
+        #endif
+    }
+
+    /// The account's own rows (`account.changePassword`, `account.blockedUsers`,
+    /// `account.signOut`, `account.delete`), from the main room. iOS: the gear (they are on the
+    /// sheet's top level). macOS: the gear, then Settings > Account.
+    @discardableResult
+    static func openAccountPane(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
+        guard openAccount(app, within: within) else { return false }
+        #if os(macOS)
+        return settingsTab(app, "Account", within: within)
+        #else
+        return true
+        #endif
+    }
+
+    #if !os(macOS)
+    /// iOS: taps the Settings sheet's row `id` (scrolled to if needed) and waits for the page it
+    /// pushes, titled `title` ("Profile", "Change Password", "Blocked Users", "Delete Account").
+    @discardableResult
+    static func pushSettingsPage(_ app: XCUIApplication, _ id: String, titled title: String, within: TimeInterval = 5) -> Bool {
+        let row = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        // a row below the fold of the List is not in the tree until the list scrolls to it
+        _ = row.waitForExistence(timeout: 1)
+        for _ in 0..<6 where !(row.exists && row.isHittable) { scroll(app, velocity: .slow, toward: row) }
+        guard row.waitForExistence(timeout: within) else { return false }
+        row.tap()
+        return app.navigationBars[title].waitForExistence(timeout: within)
+    }
+    #endif
+
+    /// Closes Settings from wherever it is. iOS: Back from a pushed page until the sheet's own
+    /// close button (`account.close`, the top level's) is there, then that. macOS: the Settings
+    /// window's close button. Returns once the panel is gone (up to 5 s).
+    @discardableResult
+    static func closeAccount(_ app: XCUIApplication) -> Bool {
+        #if !os(macOS)
+        let close = app.buttons["account.close"]
+        for _ in 0..<4 where !close.exists {
+            // the navigation bar's, or the closed Duo's vertical bar's
+            let back = app.buttons.matching(predicate("identifier == 'BackButton' OR label == 'Back'")).firstMatch
+            guard back.exists else { break }
+            back.tap()
+            _ = close.waitForExistence(timeout: 2)
+        }
+        #endif
+        let panel = accountPanel(app)
+        accountClose(app).tap()
+        return panel.waitForNonExistence(timeout: 5)
+    }
+
+    /// A page of Settings is up titled `title` (Game History's pushed pages, the sheet's own, or
+    /// "Settings" itself after Back), polling up to `within` seconds. iOS: `hasSheet`. macOS: a
+    /// sheet so titled (`hasSheet`), or, in the Settings window, the window's title,
     /// a static text in its toolbar (a NavigationStack's title there) or its top group's first
     /// static text (the way `sheetTitles` reads a sheet), or the Game History window titled so
     /// (its pages, "Game History", "Game", "Hand 3 of 13").
@@ -210,7 +277,7 @@ enum Fixture {
         let deadline = Date().addingTimeInterval(within)
         repeat {
             if sheetTitles(app).contains(title) || settingsTitles(app).contains(title) { return true }
-            // Game History's own window (Settings > Account's Show Game History): its page's title
+            // Game History's own window (Settings > Profile's Show Game History): its page's title
             let history = app.windows["gameHistory"]
             if history.exists, history.title == title { return true }
             if Date() < deadline { usleep(250_000) }
@@ -221,47 +288,57 @@ enum Fixture {
         #endif
     }
 
-    /// Account itself, as a container to wait for it to go. iOS: the sheet's navigation bar
-    /// (`sheet(app, "Account")`). macOS: the Settings window when it is up (PR4b), else the
-    /// Account sheet.
+    /// Settings itself, as a container to wait for it to go. iOS: the sheet's top-level
+    /// navigation bar (`sheet(app, "Settings")`). macOS: the Settings window.
     static func accountPanel(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
-        let settings = settingsWindow(app)
-        return settings.exists ? settings : sheet(app, "Account")
+        return settingsWindow(app)
         #else
-        return sheet(app, "Account")
+        return sheet(app, settingsSheetTitle)
         #endif
     }
 
-    /// Account's close control. iOS: the sheet's `account.close`. macOS: the Settings window's
-    /// close button when it is up (PR4b: the window has no Close of its own), else the sheet's
-    /// `account.close`. Close Settings before clicking in the main window: it can cover it.
+    /// Settings' close control. iOS: the sheet's `account.close`, on its top level only (from a
+    /// pushed page use `closeAccount`). macOS: the Settings window's close button (the window
+    /// has no Close of its own). Close Settings before clicking in the main window: it can cover it.
     static func accountClose(_ app: XCUIApplication) -> XCUIElement {
         #if os(macOS)
-        let settings = settingsWindow(app)
-        return settings.exists ? settings.buttons[XCUIIdentifierCloseWindow] : app.buttons["account.close"]
+        return settingsWindow(app).buttons[XCUIIdentifierCloseWindow]
         #else
         return app.buttons["account.close"]
         #endif
     }
 
-    /// Opens the Sound settings (`settings.sound`, `settings.soundVolume`): iOS the Account
-    /// sheet (its Sound section); macOS the Account sheet before PR4b, or the Settings window's
-    /// Sound tab once the gear opens Settings (its Account tab has no Sound section).
+    /// Opens the sound settings (`settings.sound`, `settings.soundVolume`): iOS the Settings
+    /// sheet (its device group, on the top level); macOS Settings > Sound & Voice.
     @discardableResult
     static func openSoundSettings(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
         guard openAccount(app, within: within) else { return false }
         #if os(macOS)
-        if settingsWindow(app).exists { return settingsTab(app, "Sound") }
-        #endif
+        return settingsTab(app, "Sound & Voice")
+        #else
         return true
+        #endif
+    }
+
+    /// Opens the notification settings (`settings.newGamePush`; the Mac's `settings.bounceOnTurn`
+    /// and `settings.notifyOnTurn`): iOS the Settings sheet (its device group); macOS Settings >
+    /// Notifications.
+    @discardableResult
+    static func openNotificationSettings(_ app: XCUIApplication, within: TimeInterval = 5) -> Bool {
+        guard openAccount(app, within: within) else { return false }
+        #if os(macOS)
+        return settingsTab(app, "Notifications")
+        #else
+        return true
+        #endif
     }
 
     #if os(macOS)
     /// SwiftUI's Settings window's identifier (believed; to confirm in the VM).
     static let settingsWindowID = "com_apple_SwiftUI_Settings_window"
     /// MacSettingsView's tab titles (the Settings window takes the shown tab's title).
-    static let settingsTabTitles = ["Account", "Sound", "Voice", "Table", "Advanced"]
+    static let settingsTabTitles = ["Profile", "Account", "Table", "Sound & Voice", "Notifications", "Advanced"]
 
     /// The Settings window: SwiftUI's settings identifier, any identifier naming settings, or a
     /// window that is none of the app's scenes (MacWindowID) titled by a Settings tab.
@@ -818,8 +895,8 @@ enum Fixture {
     /// The Game History, Settings, Admin or Stats window when one is open (Mac PR4: windows
     /// beside the main one, which `app.windows.firstMatch` would pick), in that order: a test
     /// that scrolls without a target means the panel it is working in, never the main room
-    /// behind it. Game History first (it opens from Settings > Account, over it), then Settings
-    /// (PR4b: the gear opens it on Account), since it opens over the others.
+    /// behind it. Game History first (it opens from Settings > Profile, over it), then Settings
+    /// (the gear opens it on Profile), since it opens over the others.
     static func auxWindow(_ app: XCUIApplication) -> XCUIElement? {
         for w in [app.windows["gameHistory"], settingsWindow(app), app.windows["admin"], app.windows["stats"], app.windows["players"]] {
             if w.exists, let f = (try? w.snapshot())?.frame, !f.isEmpty { return w }

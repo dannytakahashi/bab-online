@@ -124,9 +124,17 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 
 - "Notify me when someone starts a game" is a per-device switch, off by default; the permission prompt shows only when it is turned on (`GamePushSettings`). `on: false` goes out before a sign-out while the socket is still signed in. A tapped notification goes through `NewGameTaps` and joins only from the main room (`NewGameRoute`), and only once the app is in front and settled (a `joinMainRoom` after it would take the player out of the lobby). One notification center delegate per platform: iOS `AppDelegate`, Mac `MacNotificationClicks`; never add another. Detail: `docs/claude/ios-screens.md`, Game notifications.
 
+## iOS settings sheet
+
+- The gear opens one sheet titled "Settings" (`AccountSettingsView`, iOS only). Five groups, always in this order, as on every client: me (the profile row, Game History), this device ("This iPhone" / "This iPad": Table sounds, volume, Vibrate on my turn, Notify me when someone starts a game), Account (Change Password, Blocked Users), About (the legal links), then Sign Out and Delete Account last.
+- Profile, Change Password, Blocked Users and Delete Account are pushed pages (`AccountSettingsPages.swift`); no form opens inside the list. `OwnProfileHost` sits on the sheet's stack, never on a row or a page.
+- Sign Out asks first ("Sign out?", a centred alert with a destructive Sign Out). The sheet has no Admin row: the main room's shield (`mainRoom.admin`) is the one Admin entry on every platform.
+- The sound switch is "Table sounds" everywhere (`SoundCopy.switchName`: the sheet, the Mac's Sound & Voice pane, the table's speaker). Preference keys never change with the arrangement.
+- Detail: `docs/claude/ios-screens.md`, Settings sheet.
+
 ## iOS game history
 
-- Game History's only entry is the Account sheet row; no main-room button or bar icon (owner; `GameHistoryTests` checks). Own games only.
+- Game History's only entry is the Settings sheet's row (the gear's sheet; the Mac: Settings > Profile's button and the View menu); no main-room button or bar icon (owner; `GameHistoryTests` checks). Own games only.
 
 ## iOS admin panel
 
@@ -143,6 +151,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - `MacAppCommands` sits on ContentView inside `.inject(graph)`: outside it the app traps at launch and no unit test sees it. Screens publish menu state with `.macCommands(...)`; disabled menu items grey, never hide.
 - Seated, Cmd-Q / Cmd-W / the close button go through the in-game Leave (`SeatedLeave`); every quit sends the SFU leave first; close or quit on the next main-queue turn, never inside the table's onDisappear. Debug probes quit with `exit(0)`, since `NSApp.terminate` at a seat asks.
 - In the Settings window, Sign Out and Delete Account stay disabled until the main room (`AccountActionsRule`): there they would skip the Leave flow's question.
+- The Settings window has five panes that each say one thing: Profile, Account, Table, Sound & Voice, Notifications (`MacSettingsView.Pane`; the gear opens Profile). It has no tint of the app's own: the selected toolbar item and every control follow the system accent colour, and the pane symbols are monochrome outline SF Symbols. Both "Notify me when…" switches live in Notifications with one shared refused line.
 - Every instruction the Mac shows or speaks says click, never tap, touch and hold, swipe or iPhone: a `#if os(macOS)` twin of the iOS string (`MacPointerWordsTests`).
 
 ### Windows, sheets and native controls

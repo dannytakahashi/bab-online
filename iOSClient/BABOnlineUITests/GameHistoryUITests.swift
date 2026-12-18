@@ -127,18 +127,18 @@ final class GameHistoryUITests: XCTestCase {
         return app
     }
 
-    /// The gear: the Account sheet (on the Mac that sheet, or Settings > Account: PR4b).
+    /// The gear: the Settings sheet (the Mac: Settings > Profile).
     private func openAccount(_ app: XCUIApplication) {
-        XCTAssertTrue(Fixture.openAccount(app, within: 8), "the Account sheet")
+        XCTAssertTrue(Fixture.openAccount(app, within: 8), "the Settings sheet")
     }
 
-    /// The Account sheet's row, then the list's page.
+    /// The Settings sheet's row, then the list's page.
     private func openHistory(_ app: XCUIApplication) {
         openAccount(app)
         let row = any(app, "account.gameHistory")
         reveal(app, row)
         XCTAssertTrue(row.exists && row.isHittable, "the Game History row")
-        // the Mac's Settings > Account: a button opening Game History's own window
+        // the Mac's Settings > Profile: a button opening Game History's own window
         XCTAssertEqual(row.shownText, Fixture.isMac ? "Show Game History" : "Game History")
         shotAccount?(app)
         row.tap()
@@ -455,7 +455,7 @@ final class GameHistoryUITests: XCTestCase {
         app.windows["gameHistory"].buttons[XCUIIdentifierCloseWindow].tap()
         XCTAssertTrue(wait { !app.windows["gameHistory"].exists })
         #else
-        back(app, to: "Account")
+        back(app, to: Fixture.settingsSheetTitle)
         #endif
         Fixture.accountClose(app).tap()
         XCTAssertTrue(wait { !Fixture.hasAccount(app) })

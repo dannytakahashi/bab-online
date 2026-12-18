@@ -2,12 +2,12 @@
 import SwiftUI
 import AppKit
 
-/// Game History in its own window on the Mac (Settings > Account's Show Game History, View >
+/// Game History in its own window on the Mac (Settings > Profile's Show Game History, View >
 /// Show Game History): the pages (the list, a game's scorecard, a hand) in a NavigationStack,
 /// whose system back button and page titles ("Game History", "Game", "Hand 3 of 13") work in a
 /// plain window, on the window's own background (2026-12-04: the list is a native Table,
 /// GameHistoryTable+macOS, the pages' chrome the system's). iOS pushes the same pages in the
-/// Account sheet.
+/// Settings sheet.
 ///
 /// Mine only: the window closes on sign-out (and with the main window), and closing it empties
 /// GameHistoryState, so one account's games never show after a sign-in as another.
@@ -45,7 +45,7 @@ struct GameHistoryWindowView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
             if let window = note.object as? NSWindow, MacWindowCloseGuard.isMainWindow(window) { close() }
         }
-        // nothing kept, nothing waited for (the Account sheet's onDisappear on iOS)
+        // nothing kept, nothing waited for (the Settings sheet's onDisappear on iOS)
         .onDisappear { GameHistoryState.shared.close() }
     }
 

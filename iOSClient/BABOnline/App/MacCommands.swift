@@ -309,7 +309,7 @@ struct CommandsEnablement: Equatable {
         // Game History is beside them), not only the main one
         let signedInAnywhere = i.authenticated ?? signedIn
         e.showStats = signedInAnywhere
-        // my own games (the Account pane's Show Game History): signed in, no session wait
+        // my own games (the Profile pane's Show Game History): signed in, no session wait
         e.showGameHistory = signedInAnywhere
         if let inspector = i.inspector {
             e.inspector = inspector.enabled

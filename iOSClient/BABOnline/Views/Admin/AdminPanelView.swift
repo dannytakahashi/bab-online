@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The admin panel (iOS 1.2.2): the web panel's five sections (Players, Merge, Reports,
-/// Admins, Audit) as one sheet from the Account sheet's Admin entry, shown only to admins
+/// Admins, Audit) as one sheet from the main room's Admin shield, shown only to admins
 /// (`AuthState.isAdmin`, display only: the server checks every request). A section loads
 /// from the server each time it is opened, as the web's tabs do; one status line under the
 /// section control says the last result or error and is announced to VoiceOver. While a
