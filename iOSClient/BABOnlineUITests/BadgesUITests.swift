@@ -1,7 +1,7 @@
 import XCTest
 
 /// Badges in fixture mode (iOS 1.2.7 (41); UIFixture+Profile `-uiBadges`, `-uiBadgesAwarded`):
-/// my earned badges below the statistics in the Account sheet, another player's in their
+/// my earned badges below the statistics on the Settings sheet's Profile page, another player's in their
 /// profile sheet, "No badges yet.", the largest text size, and the "Badge earned" toast over
 /// the score screen (the web's words, queued awards, a tap for the next, inside the screen).
 /// Runs on any device (the iPhone 17e, an iPad and the iPhone Duo closed, open and in book
@@ -32,11 +32,11 @@ final class BadgesUITests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
-    private func openAccount(_ extra: [String] = []) -> XCUIApplication {
+    private func openOwnProfile(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
-        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
+        // the Settings sheet's Profile page; on the Mac Settings > Profile
+        XCTAssertTrue(Fixture.openOwnProfile(app), "my profile: the Settings sheet's Profile page")
         return app
     }
 
@@ -65,11 +65,11 @@ final class BadgesUITests: XCTestCase {
 
     // MARK: - Profiles
 
-    /// The Account sheet: the heading "Badges" below the statistics, my three badges in the
+    /// My Profile page: the heading "Badges" below the statistics, my three badges in the
     /// server's order, each one element read as its name and description.
     func testMyBadgesAreBelowMyStatistics() {
-        let app = openAccount()
-        // the Mac's Settings > Account is a grouped Form: its statistics are rows, the last HSI
+        let app = openOwnProfile()
+        // the Mac's Settings > Profile is a grouped Form: its statistics are rows, the last HSI
         let stats = element(app, Fixture.isMac ? "profile.stat.hsi" : "profile.stats")
         XCTAssertTrue(stats.waitForExistence(timeout: 6))
         let felted = element(app, "profile.badge.felted")
@@ -95,14 +95,14 @@ final class BadgesUITests: XCTestCase {
     /// A server without badges (no field) or an account with none: "No badges yet."; an id with
     /// no art in this build still shows its name, a malformed one is dropped.
     func testNoBadgesAndUnknownOnes() {
-        var app = openAccount(["-uiBadges", "absent"])
+        var app = openOwnProfile(["-uiBadges", "absent"])
         let empty = element(app, "profile.badgesEmpty")
         reveal(app, empty)
         XCTAssertTrue(empty.waitForExistence(timeout: 6))
         XCTAssertEqual(empty.shownText, "No badges yet.")
         app.terminate()
 
-        app = openAccount(["-uiBadges", "unknown"])
+        app = openOwnProfile(["-uiBadges", "unknown"])
         let unknown = element(app, "profile.badge.brand-new-badge")
         reveal(app, unknown)
         XCTAssertTrue(unknown.waitForExistence(timeout: 6))
@@ -115,7 +115,7 @@ final class BadgesUITests: XCTestCase {
     /// The largest text size: one badge a row, the picture beside the words, every row inside
     /// the screen.
     func testMyBadgesAtTheLargestTextSize() {
-        let app = openAccount(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = openOwnProfile(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let felted = element(app, "profile.badge.felted"), hammer = element(app, "profile.badge.hammer-time")
         reveal(app, hammer, swipes: 14)
         XCTAssertTrue(hammer.waitForExistence(timeout: 6))

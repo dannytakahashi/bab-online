@@ -1,17 +1,15 @@
 import SwiftUI
 import PhotosUI
 
-/// My own profile at the top of the Account sheet (the web's showProfilePage): the picture
-/// other players see, with Upload Photo and Choose Avatar, then my statistics for the games
-/// the Stats sheet counts, then my tournament history and my badges (once a reply said them). Two to four List sections. The rows only set `pickedPhoto` and
-/// `showsAvatarPicker` (the Account sheet's state); what acts on them is OwnProfileHost on the
-/// List, because a List row that scrolls off screen is torn down with its modifiers.
+/// My own profile, the Settings sheet's Profile page (OwnProfilePage; the web's showProfilePage):
+/// the picture other players see, with Upload Photo and Choose Avatar, then my statistics for
+/// the games the Stats sheet counts, then my tournament history and my badges (once a reply said
+/// them). Two to four List sections. The rows only set `pickedPhoto` and `showsAvatarPicker` (the
+/// Settings sheet's state); what acts on them is OwnProfileHost on the sheet's stack, because a
+/// List row that scrolls off screen is torn down with its modifiers, and a page with it.
 struct OwnProfileSections: View {
     @Binding var pickedPhoto: PhotosPickerItem?
     @Binding var showsAvatarPicker: Bool
-    let signOut: () -> Void
-    /// Why Sign Out is off (the Mac's Settings window away from the main room), nil when it works.
-    var signOutBlocked: String? = nil
 
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var profileState: ProfileState
@@ -67,19 +65,6 @@ struct OwnProfileSections: View {
                     .font(.caption)
                     .foregroundColor(notice.success ? Theme.success : Theme.error)
                     .accessibilityIdentifier("profile.pictureNotice")
-            }
-
-            Button(action: signOut) {
-                Text("Sign Out")
-                    .foregroundColor(signOutBlocked == nil ? Theme.primary : Theme.textSecondary)
-            }
-            .disabled(signOutBlocked != nil)
-            .accessibilityIdentifier("account.signOut")
-            if let signOutBlocked {
-                Text(signOutBlocked)
-                    .font(.caption)
-                    .foregroundColor(Theme.textSecondary)
-                    .accessibilityIdentifier("account.signOutBlocked")
             }
         }
         .listRowBackground(Theme.surface)
@@ -183,8 +168,8 @@ struct OwnProfileSections: View {
     }
 }
 
-/// What the own-profile rows start, attached to the Account sheet's List (alive whichever rows
-/// are on screen): the first `getProfile`, the picked photo's upload, the avatar picker sheet
+/// What the own-profile rows start, attached to the Settings sheet's stack on iOS and the Mac's
+/// Profile pane's Form (alive whichever rows or page are on screen): the first `getProfile`, the picked photo's upload, the avatar picker sheet
 /// and the VoiceOver announcement of a picture change's outcome.
 struct OwnProfileHost: ViewModifier {
     @Binding var pickedPhoto: PhotosPickerItem?
@@ -236,7 +221,7 @@ struct OwnProfileHost: ViewModifier {
 }
 
 /// Choose Avatar: the stock pictures 1...82 in a grid, the current one marked (the web's
-/// openPictureSelector). A tap sends it and closes the sheet; the Account sheet shows the result.
+/// openPictureSelector). A tap sends it and closes the sheet; the Profile page shows the result.
 struct AvatarPickerView: View {
     /// My stock picture when that is what shows (nil with a custom picture).
     let current: Int?

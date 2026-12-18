@@ -13,9 +13,9 @@ final class AuthState: ObservableObject {
     @Published var restoreRetrying = false
     /// One line to show once after a sign-in / restore (the passwordReset notice).
     @Published var accountNotice: String?
-    /// The last changePasswordResponse (Account sheet).
+    /// The last changePasswordResponse (Settings sheet).
     @Published var changePasswordResult: ChangePasswordResult?
-    /// signInResponse / restoreSessionResponse `isAdmin: true`: the Account sheet shows its
+    /// signInResponse / restoreSessionResponse `isAdmin: true`: the main room shows its
     /// Admin entry. Display only, never authority (the server checks every adminRequest
     /// against the database); cleared by a sign-out, forceLogout, a failed restore, a
     /// `forbidden` answer and removing one's own admin.

@@ -6,7 +6,7 @@ import Foundation
 /// and my cached profile marked old; `gameEnd` -> its players' cached profiles marked old;
 /// `searchPlayersResponse` -> the Players sheet's search (PlayerSearchState, owner 2026-11-27);
 /// `playerCardsResponse` -> the Players sheet's online list pictures (PlayerSearchState.applyCards);
-/// `gameHistoryResponse` / `gameDetailResponse` -> Game History in the Account sheet (GameHistoryState).
+/// `gameHistoryResponse` / `gameDetailResponse` -> Game History in the Settings sheet (GameHistoryState).
 final class ProfileSocketHandler {
     private let socket: SocketService
     private let profileState: ProfileState

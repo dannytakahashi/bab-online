@@ -19,7 +19,7 @@ are stored as the canonical WebP data URL. Choosing a stock picture
 picture wins wherever a picture is read, so the choice showed nowhere while
 it stayed). iOS 1.2.2 uploads and picks too (iOSClient/CLAUDE.md, iOS
 profiles): the same 200 px padded-circle PNG as the web. The macOS app
-(2026-12-06) sends the same PNG from an image file: Settings > Account's
+(2026-12-06) sends the same PNG from an image file: Settings > Profile's
 "Choose Photo…" opens a file panel, or an image dropped on the picture; its
 "Choose Avatar…" is a native sheet that sends `updateProfilePic` on Choose
 (docs/claude/mac-app.md, "Native controls on the Mac").

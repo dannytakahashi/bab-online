@@ -166,11 +166,11 @@ final class TournamentExtrasUITests: XCTestCase {
 
     // MARK: - Profiles
 
-    private func openAccount(_ extra: [String] = []) -> XCUIApplication {
+    private func openOwnProfile(_ extra: [String] = []) -> XCUIApplication {
         let app = Fixture.launch("main-room", extra: extra)
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
-        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
-        XCTAssertTrue(Fixture.openAccount(app), "the Account sheet")
+        // the Settings sheet's Profile page; on the Mac Settings > Profile
+        XCTAssertTrue(Fixture.openOwnProfile(app), "my profile: the Settings sheet's Profile page")
         return app
     }
 
@@ -204,8 +204,8 @@ final class TournamentExtrasUITests: XCTestCase {
     /// My Tournaments section: after my statistics, before my badges; the stats, five results
     /// with the cut lines in the owner's words.
     func testMyTournamentHistoryBetweenStatsAndBadges() {
-        let app = openAccount()
-        // the Mac's Settings > Account is a grouped Form: the statistics' last row (HSI), and the
+        let app = openOwnProfile()
+        // the Mac's Settings > Profile is a grouped Form: the statistics' last row (HSI), and the
         // Tournaments section's first row
         let stats = element(app, Fixture.isMac ? "profile.stat.hsi" : "profile.stats")
         XCTAssertTrue(stats.waitForExistence(timeout: 6))
@@ -243,7 +243,7 @@ final class TournamentExtrasUITests: XCTestCase {
     }
 
     func testMyTournamentHistoryAtTheLargestTextSize() {
-        let app = openAccount(Self.ax5)
+        let app = openOwnProfile(Self.ax5)
         let cut = element(app, "profile.tournamentStat.cut")
         reveal(app, cut, swipes: 20)
         XCTAssertTrue(cut.waitForExistence(timeout: 6))
@@ -303,7 +303,7 @@ final class TournamentExtrasUITests: XCTestCase {
         XCTAssertFalse(element(app, "profile.tournaments").exists, "no finished tournament: no section")
         app.terminate()
 
-        app = openAccount(["-uiTournaments", "absent"])
+        app = openOwnProfile(["-uiTournaments", "absent"])
         let felted = element(app, "profile.badge.felted")
         reveal(app, felted)
         XCTAssertTrue(felted.exists)

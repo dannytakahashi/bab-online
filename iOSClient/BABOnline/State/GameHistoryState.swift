@@ -78,7 +78,7 @@ final class GameHistoryState: ObservableObject {
         requestList()
     }
 
-    /// The Account sheet closed (or the list was left): nothing kept, nothing waited for.
+    /// The Settings sheet closed (or the list was left): nothing kept, nothing waited for.
     func close() {
         isOpen = false
         listWaiting = false

@@ -14,6 +14,7 @@ import SwiftUI
 /// `-uiPickPhoto YES`: Upload Photo skips the system picker and sends a generated photo
 /// through the same crop and encoding. `UI_FIXTURE_AVATARS=<client/assets>` (environment):
 /// stock avatars load from that folder (screenshots; otherwise every avatar is its initial).
+/// `-uiBlocked <a,b>`: those names are blocked at launch (Blocked Users; an unblock answers as above).
 extension UIFixture {
     static let profileMode: String = UserDefaults.standard.string(forKey: "uiProfile") ?? "ok"
     static let picksSamplePhoto: Bool = UserDefaults.standard.bool(forKey: "uiPickPhoto")
@@ -26,6 +27,10 @@ extension UIFixture {
     static func seedProfile(_ profile: ProfileState, safety: SafetyState) {
         guard isActive else { return }
         fixtureSafety = safety
+        // `-uiBlocked kim,lee`: my block list at launch (the Settings sheet's Blocked Users)
+        if let blocked = UserDefaults.standard.string(forKey: "uiBlocked") {
+            safety.setBlockedUsers(blocked.split(separator: ",").map(String.init))
+        }
         if profileMode == "silent" { profile.timeout = 3 }
         func answer(_ apply: @escaping (ProfileState) -> Void) {
             guard profileMode != "silent" else { return }

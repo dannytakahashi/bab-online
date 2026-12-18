@@ -10,7 +10,7 @@ import Combine
 ///   not active (TurnAttention; "Bounce the Dock icon when the game needs me");
 /// - `notifiesOnTurn` (default off): a notification then ("Your turn to bid", "Draw a card: your
 ///   game is starting", ...), and "A bot is playing for you." when a bot takes my seat; turning
-///   it on asks for the system's permission (the Table tab, "Notify me when the game needs me");
+///   it on asks for the system's permission (the Notifications pane, "Notify me when the game needs me");
 /// - `hoverLifts` (default on): the pointer's hover raises a playable card (HandNode's
 ///   `hoverLiftKey`);
 /// - `activationPolicy`: HandNode's stored `cardActivation` preference ("Click to play" /
@@ -65,7 +65,7 @@ final class MacSettings: ObservableObject {
 
     /// "Notify me when the game needs me" turned on: the system's permission is asked (`authorize`:
     /// UNUserNotificationCenter's prompt, or its earlier answer). Refused, the switch goes back
-    /// off and the answer is false (the Table tab says where to allow it).
+    /// off and the answer is false (the Notifications pane says where to allow it).
     @discardableResult
     func enableTurnNotifications(authorize: @MainActor () async -> Bool) async -> Bool {
         let granted = await authorize()

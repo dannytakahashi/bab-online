@@ -6,7 +6,7 @@ import Combine
 /// counts, then their tournament history and the badges they have earned. Opened from a chat line's long-press menu
 /// ("View Profile"), a seat's avatar at the table and the online list (`playerProfileHost`).
 /// My own name opens it too (owner 2026-11-28: my profile as others see it), with no Report or
-/// Block (`safetyRow` is only for another account); the Account sheet keeps my own profile and
+/// Block (`safetyRow` is only for another account); the Settings sheet keeps my own profile and
 /// its controls (ProfileState's own fields, untouched by `viewed`). A name with no account (a
 /// bot's) says so.
 ///
@@ -214,7 +214,7 @@ struct PlayerProfileView: View {
             macForm
         }
         .frame(width: MacProfilePopover.size.width, height: MacProfilePopover.size.height)
-        // the window's own opaque ground, as Settings > Account's Form has: the popover's glass
+        // the window's own opaque ground, as Settings > Profile's Form has: the popover's glass
         // let the felt and the cards show through the rows at the table (review, 2026-12-04)
         .background(.windowBackground)
         .interactiveDismissDisabled(reportTarget != nil || confirmsBlock || safetyState.feedbackMessage != nil)
@@ -244,7 +244,7 @@ struct PlayerProfileView: View {
             }
             #if os(macOS)
             // the scope changed elsewhere while this stays up (an inspector beside the Stats
-            // window's toolbar picker or Settings > Account's): this profile asks for that scope
+            // window's toolbar picker or Settings > Profile's): this profile asks for that scope
             // too, as its own picker does (a request already waiting is not sent twice; one that
             // failed is asked again, as the picker would)
             .onChange(of: leaderboardState.scope) { _, s in

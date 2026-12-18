@@ -61,7 +61,7 @@ struct MacProfileBack {
 
 /// The profile's sizes on the Mac.
 enum MacProfileLayout {
-    /// The header's picture (Settings > Account's).
+    /// The header's picture (Settings > Profile's).
     static let pictureSize: CGFloat = AccountPaneLayout.pictureSize
     /// A chat line's sheet: inside the smallest main window (960 x 640) with its title bar.
     static let sheetSize = CGSize(width: 480, height: 560)
@@ -205,7 +205,7 @@ struct MacProfileContainer: ViewModifier {
     }
 }
 
-/// Another player's profile as a grouped Form (Settings > Account's style): the header (picture,
+/// Another player's profile as a grouped Form (Settings > Profile's style): the header (picture,
 /// name, Report… and Block… / Unblock as standard buttons, only for another account), Statistics
 /// (the segmented scope picker and one row per statistic), Tournaments, Badges. A name with no
 /// account is a ContentUnavailableView. Everything it shows and does comes from

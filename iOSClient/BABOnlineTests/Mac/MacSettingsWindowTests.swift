@@ -5,7 +5,7 @@ import SpriteKit
 @testable import BAB_Online
 
 /// The Mac's Settings window and the not-frontmost behaviour (Mac PR4, plan §3.7 / §3.8):
-/// Settings > Voice's devices through `routeDescription` and its monitor (a fake HAL: no
+/// Settings > Sound & Voice's devices through `routeDescription` and its monitor (a fake HAL: no
 /// CoreAudio listener is touched), the Sound setting's policy and the bid tune's
 /// notifications, the Table setting's hover raise, and every tab rendered in the offscreen
 /// TestWindow (`BAB_SETTINGS_SHEET`, a folder, through `TEST_RUNNER_BAB_SETTINGS_SHEET`, keeps
@@ -191,12 +191,12 @@ final class MacSettingsWindowTests: XCTestCase {
             try png.write(to: url)
             print("[Settings] \(name) -> \(url.path)")
         }
-        for pane in MacSettingsView.Pane.allCases where pane != .account {
+        for pane in MacSettingsView.Pane.allCases where pane != .account && pane != .profile {
             let view: AnyView
             switch pane {
-            case .sound: view = AnyView(SoundSettingsTab())
-            case .voice: view = AnyView(VoiceSettingsTab())
             case .table: view = AnyView(TableSettingsTab())
+            case .sound: view = AnyView(SoundVoiceSettingsTab())
+            case .notifications: view = AnyView(NotificationsSettingsTab())
             default:
                 #if DEBUG
                 view = AnyView(AdvancedSettingsTab())
@@ -206,6 +206,7 @@ final class MacSettingsWindowTests: XCTestCase {
             }
             try render(pane.rawValue, view, size: pane.size)
         }
+        try render("profile-signedOut", ProfileSettingsTab(), size: MacSettingsView.Pane.profile.size)
         try render("account-signedOut", AccountSettingsTab(), size: MacSettingsView.Pane.account.size)
         graph.authState.username = "zoe"
         graph.authState.isAuthenticated = true
@@ -213,6 +214,7 @@ final class MacSettingsWindowTests: XCTestCase {
             graph.authState.username = ""
             graph.authState.isAuthenticated = false
         }
+        try render("profile", ProfileSettingsTab(), size: MacSettingsView.Pane.profile.size)
         try render("account", AccountSettingsTab(), size: MacSettingsView.Pane.account.size)
         // at a seated table: Sign Out and Delete Account off, with the reason
         graph.appState.screen = .game
@@ -221,7 +223,93 @@ final class MacSettingsWindowTests: XCTestCase {
         try render("window", MacSettingsView(), size: CGSize(width: 620, height: 720))
     }
 
-    // MARK: Table: New games (game notifications)
+    /// Five panes that each say one thing (owner 2026-12-18), in this order, under monochrome
+    /// outline symbols; the window has no tint of the app's own, so the selected toolbar item and
+    /// the controls take the system's accent colour.
+    func testThePanesTheirOrderAndTheirSymbols() throws {
+        var panes = MacSettingsView.Pane.allCases
+        #if DEBUG
+        XCTAssertEqual(panes.removeLast(), .advanced, "Advanced stays last, in Debug builds only")
+        #endif
+        XCTAssertEqual(panes, [.profile, .account, .table, .sound, .notifications])
+        XCTAssertEqual(panes.map(\.title), ["Profile", "Account", "Table", "Sound & Voice", "Notifications"])
+        XCTAssertEqual(panes.map(\.symbol), ["person.crop.circle", "key", "suit.spade", "speaker.wave.2", "bell"])
+        for pane in MacSettingsView.Pane.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: pane.symbol, accessibilityDescription: nil), pane.symbol)
+            XCTAssertFalse(pane.symbol.hasSuffix(".fill"), "\(pane.symbol): outlines, as the system's Settings toolbars")
+        }
+        let window = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/MacSettingsView+macOS.swift"), encoding: .utf8)
+        XCTAssertFalse(window.contains(".tint("), "no tint: the system's accent colour")
+        XCTAssertFalse(window.contains("Theme.primary"))
+        // nor on the shared sound rows: the felt's tint is iOS's
+        let sheet = try String(contentsOfFile: Self.source("BABOnline/Views/MainRoom/AccountSettingsView.swift"), encoding: .utf8)
+        let rows = try XCTUnwrap(sheet.components(separatedBy: "struct SoundVolumeRows: View").last?
+            .components(separatedBy: "enum SoundCopy").first)
+        for felt in ["Theme.primary", "Theme.text", ".tint("] {
+            XCTAssertFalse(rows.contains(felt), "SoundVolumeRows has no \(felt): feltControl / feltDim are iOS's")
+        }
+        // every pane is a grouped Form of system controls
+        for file in ["TableSettingsTab", "VoiceSettingsTab", "NotificationsSettingsTab", "AccountPane"] {
+            let src = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/\(file)+macOS.swift"), encoding: .utf8)
+            XCTAssertTrue(src.contains(".formStyle(.grouped)"), file)
+            for chrome in ["Theme.surface", "Theme.background", "Theme.primary", "BABTextFieldStyle", "primaryButtonStyle"] {
+                XCTAssertFalse(src.contains(chrome), "\(file): no \(chrome)")
+            }
+        }
+    }
+
+    /// The remembered pane (`macSettingsPane`): the names the window has always written still
+    /// read, the Voice pane's reads as Sound & Voice (where its rows are), and an unknown one is
+    /// nil, so `@AppStorage` falls back to its default.
+    func testAnOlderStoredPaneStillOpensTheRightPane() {
+        typealias Pane = MacSettingsView.Pane
+        XCTAssertEqual(Pane(rawValue: "account"), .account)
+        XCTAssertEqual(Pane(rawValue: "sound"), .sound)
+        XCTAssertEqual(Pane(rawValue: "table"), .table)
+        XCTAssertEqual(Pane(rawValue: "voice"), .sound, "the Voice pane is part of Sound & Voice")
+        XCTAssertNil(Pane(rawValue: "nonsense"))
+        for pane in Pane.allCases {
+            XCTAssertEqual(Pane(rawValue: pane.rawValue), pane, "\(pane) round-trips")
+        }
+        XCTAssertEqual(Pane.sound.rawValue, "sound", "never written back as voice")
+        XCTAssertEqual(Pane.profile.rawValue, "profile")
+        XCTAssertEqual(Pane.notifications.rawValue, "notifications")
+    }
+
+    /// The words that moved keep their wording: the sound switch has one name on every client,
+    /// the Voice chat section's footer is the old Devices footer and Muting paragraph, and both
+    /// notification switches share one refused line.
+    func testThePanesWords() throws {
+        XCTAssertEqual(SoundCopy.switchName, "Table sounds")
+        XCTAssertTrue(SoundSettingsCopy.footer.hasPrefix("Card, turn and trick sounds, and the bid clock's tune."))
+        XCTAssertTrue(SoundSettingsCopy.footer.hasSuffix("The Mac's sleep and screen lock always silence them."))
+        XCTAssertEqual(VoiceSettingsCopy.devices, "Voice uses the devices chosen in System Settings > Sound, and follows a change during a call.")
+        XCTAssertTrue(VoiceSettingsCopy.muting.hasPrefix("Voice starts muted."))
+        let soundVoice = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/VoiceSettingsTab+macOS.swift"), encoding: .utf8)
+        XCTAssertTrue(soundVoice.contains("Text(\"Sound\")") && soundVoice.contains("Text(\"Voice chat\")"), "the pane's two headings")
+        // the Profile header's drop ring follows the system accent, as the rest of the window
+        let drop = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/OwnPictureImport+macOS.swift"), encoding: .utf8)
+        XCTAssertTrue(drop.contains(".strokeBorder(Color.accentColor, lineWidth: 2)"))
+        XCTAssertFalse(drop.contains("Theme.primary"))
+        XCTAssertEqual(NotificationSettingsCopy.denied, "Notifications are off for BAB Online.")
+        XCTAssertFalse(NotificationSettingsCopy.showsDenied(turn: false, newGames: false))
+        XCTAssertTrue(NotificationSettingsCopy.showsDenied(turn: true, newGames: false))
+        XCTAssertTrue(NotificationSettingsCopy.showsDenied(turn: false, newGames: true))
+        XCTAssertTrue(NotificationSettingsCopy.showsDenied(turn: true, newGames: true))
+        let pane = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/NotificationsSettingsTab+macOS.swift"), encoding: .utf8)
+        XCTAssertEqual(pane.components(separatedBy: "Open System Settings").count - 1, 1, "one refused line with one link")
+        XCTAssertEqual(pane.components(separatedBy: "\"settings.notifyDenied\"").count - 1, 1)
+        XCTAssertFalse(pane.contains("settings.newGamePushDenied"), "no second line for the same permission")
+        // Table keeps Cards only
+        let table = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/TableSettingsTab+macOS.swift"), encoding: .utf8)
+        XCTAssertEqual(table.components(separatedBy: "Section {").count - 1, 1, "Cards only")
+        for moved in ["settings.bounceOnTurn", "settings.notifyOnTurn", "settings.newGamePush"] {
+            XCTAssertFalse(table.contains(moved), moved)
+            XCTAssertTrue(pane.contains("\"\(moved)\""), moved)
+        }
+    }
+
+    // MARK: Notifications: New games (game notifications)
 
     /// A notification center that answers as told (no system prompt).
     private final class PushCenterStub: PushCenter {
@@ -262,18 +350,18 @@ final class MacSettingsWindowTests: XCTestCase {
         return n
     }
 
-    /// Settings > Table's New games section, off, on and refused, in the pane's own size: its
-    /// switch is the pane's last (on only when on) and inside the window, the refused line (the
-    /// error red) shows below it only when refused (the pane fits its three sections). PNGs as
-    /// `testEveryTabRenders`.
-    func testTheNewGamesSectionInTheTablePane() throws {
+    /// Settings > Notifications' New games section, off, on and refused, in the pane's own size:
+    /// its switch is the pane's last (on only when on) and inside the window, and the one refused
+    /// line (the error red) shows at the top of the pane, above every switch, only when refused
+    /// (the pane fits its sections with it). PNGs as `testEveryTabRenders`.
+    func testTheNewGamesSectionInTheNotificationsPane() throws {
         let graph = AppGraph()
         let folder = ProcessInfo.processInfo.environment["BAB_SETTINGS_SHEET"] ?? NSTemporaryDirectory()
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let suite = "MacNewGamesSection-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let size = MacSettingsView.Pane.table.size
+        let size = MacSettingsView.Pane.notifications.size
 
         for state in ["off", "on", "denied"] {
             defaults.removePersistentDomain(forName: suite)
@@ -294,7 +382,7 @@ final class MacSettingsWindowTests: XCTestCase {
 
             let window = TestWindow(size: size)
             defer { window.hide() }
-            let root = window.host(TableSettingsTab(push: push).frame(width: size.width, height: size.height)
+            let root = window.host(NotificationsSettingsTab(push: push).frame(width: size.width, height: size.height)
                 .inject(graph).preferredColorScheme(.dark))
             window.show()
             window.layout()
@@ -303,20 +391,23 @@ final class MacSettingsWindowTests: XCTestCase {
 
             let image = window.snapshot()
             let png = try XCTUnwrap(PlatformImage(cgImage: image, scale: window.scale).pngData())
-            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-settings-table-newGames-\(state).png")
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-settings-notifications-newGames-\(state).png")
             try png.write(to: url)
-            print("[Settings] table New games \(state) -> \(url.path)")
+            print("[Settings] notifications New games \(state) -> \(url.path)")
 
-            // hover raise, Dock bounce, turn notifications, new games
+            // Dock bounce, turn notifications, new games
             let found = switches(in: root)
-            XCTAssertEqual(found.count, 4, "\(state): the pane's switches")
+            XCTAssertEqual(found.count, 3, "\(state): the pane's switches")
             let newGames = try XCTUnwrap(found.last, state)
             XCTAssertEqual(newGames.on, state == "on", "\(state): the New games switch")
             let bounds = CGRect(origin: .zero, size: size)
             XCTAssertTrue(bounds.contains(newGames.frame), "\(state): the switch at \(newGames.frame) is outside the pane")
-            let red = errorRedPixels(image, below: newGames.frame.maxY, scale: window.scale)
+            let first = try XCTUnwrap(found.first, state)
+            let red = errorRedPixels(image, below: 0, scale: window.scale)
             if state == "denied" {
-                XCTAssertGreaterThan(red, 200, "the refused line shows under the switch")
+                XCTAssertGreaterThan(red, 200, "the refused line shows")
+                XCTAssertEqual(errorRedPixels(image, below: first.frame.minY, scale: window.scale), 0,
+                               "once, above every switch: one line for the one permission")
             } else {
                 XCTAssertEqual(red, 0, "\(state): no refused line")
             }
@@ -343,34 +434,35 @@ final class MacSettingsWindowTests: XCTestCase {
         }
     }
 
-    /// The Settings window's Account tab shows no Safety alert of its own and never clears the
-    /// feedback when it goes (the main window's surfaces show it: one alert, not two), read from
-    /// the checkout as the view's alert binding is not reachable from a test.
-    func testTheSettingsAccountTabLeavesSafetyFeedbackToTheMainWindow() throws {
+    /// The Settings window's panes show no Safety alert of their own and never clear the
+    /// feedback when they go (the main window's surfaces show it: one alert, not two), read from
+    /// the checkout as a view's alert binding is not reachable from a test. The iOS sheet, which
+    /// does both, is iOS's alone: it is never built in the Settings window.
+    func testTheSettingsWindowLeavesSafetyFeedbackToTheMainWindow() throws {
         let src = try String(contentsOfFile: Self.source("BABOnline/Views/MainRoom/AccountSettingsView.swift"), encoding: .utf8)
-        XCTAssertTrue(src.contains("get: { !inSettingsWindow && safetyState.feedbackMessage != nil }"))
-        XCTAssertTrue(src.contains("if !inSettingsWindow { safetyState.feedbackMessage = nil }"))
-        XCTAssertFalse(src.contains("\n            safetyState.feedbackMessage = nil\n            asTypedRetry.clear()"),
-                       "onDisappear clears the feedback only outside the Settings window")
-        // the Mac's Account pane (AccountPane+macOS) neither shows nor clears it
-        let pane = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/AccountPane+macOS.swift"), encoding: .utf8)
-        XCTAssertFalse(pane.contains("feedbackMessage"))
+        XCTAssertTrue(src.contains("#if os(iOS)\n/// The gear's sheet"), "the sheet is compiled for iOS only")
+        XCTAssertFalse(src.contains("inSettingsWindow = "), "no Settings-window mode of the iOS sheet")
+        for file in ["AccountPane", "MacSettingsView", "TableSettingsTab", "VoiceSettingsTab", "NotificationsSettingsTab"] {
+            let pane = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/\(file)+macOS.swift"), encoding: .utf8)
+            XCTAssertFalse(pane.contains("feedbackMessage"), file)
+            XCTAssertFalse(pane.contains("AccountSettingsView("), file)
+        }
     }
 
     // MARK: The main room's gear (Mac PR4b)
 
-    /// The gear selects Account before it opens Settings (the pane is remembered, so Settings
-    /// could otherwise come up on Sound or Table): `select` writes the pane's raw value under the
-    /// key the window's `@AppStorage` reads.
-    func testTheGearSelectsTheAccountTab() {
+    /// The gear selects Profile before it opens Settings (the pane is remembered, so Settings
+    /// could otherwise come up on Sound & Voice or Table): `select` writes the pane's raw value
+    /// under the key the window's `@AppStorage` reads.
+    func testTheGearSelectsTheProfilePane() {
         let defaults = UserDefaults.standard, key = MacSettingsView.paneKey
         XCTAssertEqual(key, "macSettingsPane", "the key PR4's window already remembers its tab under")
         let stored = defaults.object(forKey: key)
         defer { defaults.set(stored, forKey: key) }
         MacSettingsView.select(.sound)
         XCTAssertEqual(defaults.string(forKey: key), "sound")
-        MacSettingsView.select(.account)
-        XCTAssertEqual(defaults.string(forKey: key), "account")
+        MacSettingsView.select(.profile)
+        XCTAssertEqual(defaults.string(forKey: key), "profile")
     }
 
     /// A Settings window already open switches to the tab `select` writes: an `@AppStorage` on
@@ -389,9 +481,13 @@ final class MacSettingsWindowTests: XCTestCase {
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)); window.layout() }
         settle()
         XCTAssertEqual(seen.pane, .table, "the remembered tab")
-        MacSettingsView.select(.account)
+        MacSettingsView.select(.profile)
         settle()
-        XCTAssertEqual(seen.pane, .account, "the open window follows the gear's selection")
+        XCTAssertEqual(seen.pane, .profile, "the open window follows the gear's selection")
+        // a pane stored by an older build (the Voice pane) shows Sound & Voice
+        defaults.set("voice", forKey: key)
+        settle()
+        XCTAssertEqual(seen.pane, .sound, "an old stored Voice pane opens Sound & Voice")
     }
 
     final class PaneBox { var pane: MacSettingsView.Pane? }
@@ -399,7 +495,7 @@ final class MacSettingsWindowTests: XCTestCase {
     /// Reads the pane as MacSettingsView does and reports each value it draws.
     private struct PaneProbe: View {
         let box: PaneBox
-        @AppStorage(MacSettingsView.paneKey) private var pane: MacSettingsView.Pane = .account
+        @AppStorage(MacSettingsView.paneKey) private var pane: MacSettingsView.Pane = .profile
 
         var body: some View {
             box.pane = pane
@@ -517,14 +613,20 @@ final class MacSettingsWindowTests: XCTestCase {
         // the gears
         XCTAssertEqual(count("Button(action: openAccount)"), 3, "the header's, the Duo bar's and the toolbar's")
         XCTAssertEqual(count("showAccountSettings = true"), 1, "only openAccount's iOS half")
-        XCTAssertTrue(src.contains("#if os(macOS)\n        MacSettingsView.select(.account)\n        openSettings()\n        #else\n        showAccountSettings = true"))
-        XCTAssertTrue(src.contains("#if os(iOS)\n        // the Account sheet"), "the Account sheet is iOS's")
+        XCTAssertTrue(src.contains("#if os(macOS)\n        MacSettingsView.select(.profile)\n        openSettings()\n        #else\n        showAccountSettings = true"))
+        XCTAssertTrue(src.contains("#if os(iOS)\n        // the Settings sheet"), "the Settings sheet is iOS's")
         XCTAssertTrue(src.contains("#if os(iOS)\n    @State private var showAccountSettings = false\n    #endif"))
-        XCTAssertTrue(src.contains("#if os(iOS)\n    @State private var openAdminAfterAccount = false\n    #endif"))
-        // Settings > Account passes no openAdmin, so it has no Admin row
+        // the shield is the one Admin entry on every platform: the sheet opens no panel
+        XCTAssertFalse(src.contains("openAdminAfterAccount"))
+        XCTAssertTrue(src.contains("            AccountSettingsView()\n"), "the sheet takes no Admin action")
+        let sheet = try String(contentsOfFile: Self.source("BABOnline/Views/MainRoom/AccountSettingsView.swift"), encoding: .utf8)
+        XCTAssertFalse(sheet.contains("account.admin"), "no Admin row in the iOS sheet")
+        XCTAssertFalse(sheet.contains("openAdmin"))
+        // nor in the Settings window
         let settings = try String(contentsOfFile: Self.source("BABOnline/Views/Settings/MacSettingsView+macOS.swift"), encoding: .utf8)
-        XCTAssertTrue(settings.contains("            AccountPane()"), "the Mac's own grouped Form (AccountPane+macOS)")
-        XCTAssertFalse(settings.contains("AccountSettingsView("), "the iOS sheet is never the Settings tab")
+        XCTAssertTrue(settings.contains("            ProfilePane()"), "the Mac's own grouped Forms (AccountPane+macOS)")
+        XCTAssertTrue(settings.contains("            AccountPane()"))
+        XCTAssertFalse(settings.contains("AccountSettingsView("), "the iOS sheet is never a Settings pane")
         XCTAssertFalse(settings.contains("openAdmin"), "no Admin row in Settings")
     }
 

@@ -1,10 +1,10 @@
 #if os(macOS)
 import XCTest
 
-/// Settings > Table's attention section in its words since audit item 4 (2026-12-04: the game
+/// Settings > Notifications' attention section (in Settings > Table until 2026-12-18) in its words since audit item 4 (2026-12-04: the game
 /// gets attention at its start, at the cut's draw and when a bot takes my seat, not only on my
 /// turn): "Bounce the Dock icon when the game needs me", "Notify me when the game needs me" and
-/// the footer, all inside the Table pane. A UI test cannot see a Dock bounce, the badge or a
+/// the footer, all inside the Notifications pane, with the New games switch below it and none of them left in Table. A UI test cannot see a Dock bounce, the badge or a
 /// notification (GameAttentionTests covers the rules); this never turns notifications on, which
 /// would bring up the system's permission prompt.
 final class MacAttentionSettingsUITests: XCTestCase {
@@ -13,11 +13,10 @@ final class MacAttentionSettingsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testTheTablePaneNamesEveryMomentTheGameNeedsMe() {
+    func testTheNotificationsPaneNamesEveryMomentTheGameNeedsMe() {
         let app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 15))
-        XCTAssertTrue(Fixture.openAccount(app), "Settings")
-        XCTAssertTrue(Fixture.settingsTab(app, "Table"), "the Table pane")
+        XCTAssertTrue(Fixture.openNotificationSettings(app), "Settings > Notifications")
         let window = Fixture.settingsWindow(app)
         let bounce = window.descendants(matching: .any).matching(identifier: "settings.bounceOnTurn").firstMatch
         let notify = window.descendants(matching: .any).matching(identifier: "settings.notifyOnTurn").firstMatch
@@ -41,10 +40,34 @@ final class MacAttentionSettingsUITests: XCTestCase {
         for e in [bounce, notify, bounceWords, notifyWords, footer] {
             XCTAssertTrue(window.frame.contains(e.frame), "\(e.identifier) inside the Settings window")
         }
-        let shot = XCTAttachment(screenshot: window.screenshot())
-        shot.name = "mac-settings-table-attention"
-        shot.lifetime = .keepAlways
-        add(shot)
+        // New games is this pane's too, below the attention section
+        let newGames = window.descendants(matching: .any).matching(identifier: "settings.newGamePush").firstMatch
+        XCTAssertTrue(newGames.exists, "the New games switch")
+        XCTAssertGreaterThan(newGames.frame.minY, notify.frame.maxY, "below the attention section")
+        XCTAssertTrue(window.frame.contains(newGames.frame), "inside the Settings window")
+        XCTAssertFalse(window.descendants(matching: .any).matching(identifier: "settings.notifyDenied").firstMatch.exists,
+                       "no refused line while nothing was refused")
+        func shot(_ name: String) {
+            let shot = XCTAttachment(screenshot: window.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        shot("mac-settings-notifications")
+
+        // Table keeps Cards only
+        XCTAssertTrue(Fixture.settingsTab(app, "Table"), "the Table pane")
+        XCTAssertTrue(window.descendants(matching: .any).matching(identifier: "settings.hoverLift").firstMatch.waitForExistence(timeout: 5))
+        for moved in ["settings.bounceOnTurn", "settings.notifyOnTurn", "settings.newGamePush"] {
+            XCTAssertFalse(window.descendants(matching: .any).matching(identifier: moved).firstMatch.exists, "\(moved) left Table")
+        }
+        shot("mac-settings-table")
+
+        // the five panes, each under its own title, and the gear's pane first
+        for title in ["Sound & Voice", "Account", "Profile"] {
+            XCTAssertTrue(Fixture.settingsTab(app, title), "the \(title) pane")
+            shot("mac-settings-" + title.lowercased().replacingOccurrences(of: " & ", with: "-"))
+        }
         app.terminate()
     }
 }

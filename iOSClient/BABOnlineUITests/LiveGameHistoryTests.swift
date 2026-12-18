@@ -64,8 +64,8 @@ final class LiveGameHistoryTests: XCTestCase {
         }
         XCTAssertTrue(newGame.waitForExistence(timeout: 20), "signed in")
 
-        // the Account sheet; on the Mac that sheet or Settings > Account (PR4b)
-        XCTAssertTrue(Fixture.openAccount(app, within: 8), "Account")
+        // the Settings sheet; on the Mac Settings > Profile
+        XCTAssertTrue(Fixture.openAccount(app, within: 8), "Settings")
         let row = any(app, "account.gameHistory")
         reveal(app, row)
         row.tap()

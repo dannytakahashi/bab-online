@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Settings > Account's header on the Mac: my picture and name (`profile.hero`, an image dropped
+/// Settings > Profile's header on the Mac: my picture and name (`profile.hero`, an image dropped
 /// on it uploads), with standard buttons Choose Photo… (a file panel) and Choose Avatar… (the
 /// native picker sheet, AvatarPickerMacSheet), then the picture change's progress or outcome.
 ///

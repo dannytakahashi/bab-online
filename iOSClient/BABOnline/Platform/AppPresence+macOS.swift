@@ -9,7 +9,7 @@ import Combine
 
 extension AppPresence {
     /// May a table sound or the bid clock's tune play: unless the Mac is asleep, its screen is
-    /// locked or another user's session is in front, and, with Settings > Sound's "Play table
+    /// locked or another user's session is in front, and, with Settings > Sound & Voice's "Play table
     /// sounds when BAB Online isn't the active app" off, only while the app is active
     /// (MacSoundPolicy).
     var mayPlaySound: Bool {
@@ -199,7 +199,7 @@ final class MacPresence {
     /// than `MacAway.probeAfter`, the connection check (the socket kept if it answers at once).
     func handleActivation(active: Bool) {
         let t = now()
-        // the sounds kept to the active app (Settings > Sound): the tune stops and comes back
+        // the sounds kept to the active app (Settings > Sound & Voice): the tune stops and comes back
         // with the app's activation (a Mac away has its own notifications)
         if !playsSoundsWhenInactive(), !away.isAway {
             posts.post(name: active ? Self.soundsResumedNotification : Self.soundsPausedNotification, object: nil)

@@ -46,25 +46,16 @@ final class AdminPanelUITests: XCTestCase {
         }
     }
 
-    /// The gear: the Account sheet (iOS), or Account on the Mac (its sheet, or Settings > Account
-    /// once the gear opens Settings, Mac PR4b).
+    /// The gear, at the account's own rows (`account.changePassword`): the iOS Settings sheet's
+    /// top level, the Mac's Settings > Account. Neither has an Admin row (owner 2026-12-18).
     private func openAccount(_ app: XCUIApplication) {
-        XCTAssertTrue(Fixture.openAccount(app), "Account")
+        XCTAssertTrue(Fixture.openAccountPane(app), "Settings, at the account's rows")
     }
 
-    /// The Admin entry a test uses. iOS: Account -> `account.admin` (the entry sits under the
-    /// profile, its statistics and its badges (iOS 1.2.2, 1.2.7), so it starts off screen on a
-    /// phone: `reveal` scrolls the Account sheet to it). macOS: the main room's shield
-    /// (`mainRoom.admin`), the Mac's only entry once the gear opens Settings, where Account has
-    /// no Admin row (PR4b); `testTheMainRoomHeaderOpensThePanelForAdmins` covers it on both.
+    /// The Admin entry: the main room's shield (`mainRoom.admin`), the one entry on every
+    /// platform (the header's on iOS, the toolbar's on the Mac).
     private func adminEntry(_ app: XCUIApplication) -> XCUIElement {
-        if Fixture.isMac {
-            return app.buttons["mainRoom.admin"].firstMatch
-        }
-        openAccount(app)
-        let entry = element(app, "account.admin")
-        reveal(app, entry)
-        return entry
+        app.buttons["mainRoom.admin"].firstMatch
     }
 
     /// Main room -> the Admin entry (`adminEntry`) -> the panel.
@@ -253,7 +244,7 @@ final class AdminPanelUITests: XCTestCase {
         openAccount(app)
         reveal(app, app.buttons["account.changePassword"])
         XCTAssertTrue(app.buttons["account.changePassword"].waitForExistence(timeout: 3))
-        XCTAssertFalse(element(app, "account.admin").exists, "no Admin entry without the flag")
+        XCTAssertFalse(element(app, "account.admin").exists, "no Admin row in Settings")
         XCTAssertFalse(app.buttons["mainRoom.admin"].exists, "nor the header's button")
     }
 
@@ -582,7 +573,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertFalse(app.buttons["mainRoom.admin"].exists, "the main room's shield is gone")
         openAccount(app)
         reveal(app, app.buttons["account.changePassword"])
-        XCTAssertFalse(element(app, "account.admin").exists, "the entry is gone")
+        XCTAssertFalse(element(app, "account.admin").exists, "and no Admin row in Settings")
     }
 
     // MARK: - The header's entry, and a slow reset link
@@ -805,7 +796,7 @@ final class AdminPanelUITests: XCTestCase {
         XCTAssertFalse(app.buttons["mainRoom.admin"].exists, "the main room's shield is hidden")
         openAccount(app)
         reveal(app, app.buttons["account.changePassword"])
-        XCTAssertFalse(element(app, "account.admin").exists, "the entry is hidden")
+        XCTAssertFalse(element(app, "account.admin").exists, "and no Admin row in Settings")
     }
 
     func testNoAnswerIsSaidAndThePanelStays() {

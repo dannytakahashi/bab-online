@@ -77,7 +77,7 @@ final class MacVoiceAudio: VoiceAudioRouting {
         hal.startListening { [weak self] kind in self?.devicesChanged(kind) }
     }
 
-    /// The current default input and output devices' names (Settings > Voice, read-only: WebRTC
+    /// The current default input and output devices' names (Settings > Sound & Voice, read-only: WebRTC
     /// M140's macOS audio module follows the system's defaults, so the app offers no picker).
     var routeDescription: MacAudioRoute { MacAudioRoute(hal: hal) }
 
@@ -129,7 +129,7 @@ extension MacAudioHAL {
     func defaultDeviceName(_ kind: MacVoiceAudio.DeviceKind) -> String? { nil }
 }
 
-/// The default input and output devices, as Settings > Voice shows them.
+/// The default input and output devices, as Settings > Sound & Voice shows them.
 struct MacAudioRoute: Equatable {
     /// The default input's name; nil: no microphone (or it has no name).
     var input: String?
@@ -163,7 +163,7 @@ struct MacAudioRoute: Equatable {
     }
 }
 
-/// Settings > Voice's devices, kept current while the tab shows: its own HAL listener (never the
+/// Settings > Sound & Voice's devices, kept current while the tab shows: its own HAL listener (never the
 /// call's, MacVoiceAudio's), started on appear and removed on disappear.
 @MainActor
 final class MacAudioRouteMonitor: ObservableObject {
