@@ -30,6 +30,8 @@
  *     reported whom), marked `reporterDeletedAt` / `reportedDeletedAt`, so
  *     a report about a deleted account is never read as one about a new
  *     account with the same name;
+ *   - pushDevices (game notifications, server/push/devices.js): every
+ *     device row of the name is deleted (no notification goes to it again);
  *   - the user document itself (password hash, sessions, stats and
  *     botStats (human and bot games) and with them the leaderboard rows, pictures, block list, admin fields),
  *     REPLACED by _id AND name with a name hold (owner 2026-11-15): a
@@ -125,7 +127,7 @@ function deletedSince(username, sinceMs) {
 }
 
 /**
- * @param {{users, gameRecords?, reports?, passwordResets?}} db
+ * @param {{users, gameRecords?, reports?, passwordResets?, tournamentRecords?, pushDevices?}} db
  * @param {{_id: *, username: string}} user - the account, already checked by the caller
  * @param {{now?: Date}} [options]
  * @returns {Promise<{resetLinks: number, gameRecords: number, tournamentRecords: number, blockLists: number, blockers: string[], reports: number, tombstones: number, oldName: string|null, heldUntil: Date}>}
@@ -138,6 +140,14 @@ async function eraseAccount(db, user, { now = new Date(), pullBlocks = true } = 
 
     for (const name of names) {
         out.resetLinks += await revokeOpenResetLinks(db, { username: name }, { now });
+    }
+
+    // Its game-notification devices
+    if (db.pushDevices) {
+        out.pushDevices = 0;
+        for (const name of names) {
+            out.pushDevices += (await db.pushDevices.deleteMany({ username: name }))?.deletedCount || 0;
+        }
     }
 
     if (db.gameRecords) {

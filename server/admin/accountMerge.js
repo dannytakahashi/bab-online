@@ -37,6 +37,9 @@
  *   2026-11-20; humans only, re-pointed with the teams)
  *   reports.reporter / reports.reported
  *   passwordResets.username (open links of a source are revoked, see below)
+ *   pushDevices.username (game-notification devices, server/push/devices.js:
+ *   moved to the target once a source is retired; not planned, as they
+ *   change nothing a person reviews)
  * Not moved: adminAudit (a log of what happened, by the names of the time).
  *   tournamentRecords (the tournament history, 2026-11-25): players,
  *   winners, scoreboard usernames, the Cut for a buck participants and
@@ -477,6 +480,14 @@ async function applyMerge(db, plan, { now = new Date() } = {}) {
             { username: { $in: result.retired }, state: 'open' },
             { $set: { state: 'revoked', revokedAt: now } }
         );
+    }
+    // A retired name's game-notification devices go to the kept account
+    if (db.pushDevices && result.retired.length) {
+        const moved = await db.pushDevices.updateMany(
+            { username: { $in: result.retired } },
+            { $set: { username: target, updatedAt: now } }
+        );
+        result.pushDevices = moved?.modifiedCount || 0;
     }
 
     return result;
