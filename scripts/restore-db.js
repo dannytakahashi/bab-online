@@ -222,7 +222,8 @@ async function main() {
             reports: db.collection('reports'),
             passwordResets: db.collection('passwordResets'),
             adminAudit: db.collection('adminAudit'),
-            tournamentRecords: db.collection('tournamentRecords')
+            tournamentRecords: db.collection('tournamentRecords'),
+            pushDevices: db.collection('pushDevices')
         });
         const after = await indexNames(db);
 

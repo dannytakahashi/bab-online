@@ -43,6 +43,8 @@
  *                             marked `targetRenamedAt` (the new name stays
  *                             private on them too)
  *   users.adminSetBy          who made someone an admin
+ *   pushDevices               game-notification devices (server/push/
+ *                             devices.js): moved to the new name
  *   tournamentRecords         the tournament history (players, winners,
  *                             scoreboard usernames, the Cut for a buck
  *                             participants and winner, the host:
@@ -202,6 +204,10 @@ async function renameEverywhere(db, from, to, { selfId, now = new Date() }) {
     out.chainedTombstones = chained?.modifiedCount || 0;
     const setBy = await db.users.updateMany({ adminSetBy: from }, { $set: { adminSetBy: to } });
     out.adminSetBy = setBy?.modifiedCount || 0;
+    // Game-notification devices follow the account
+    if (db.pushDevices) {
+        out.pushDevices = (await db.pushDevices.updateMany({ username: from }, { $set: { username: to, updatedAt: now } }))?.modifiedCount || 0;
+    }
     return out;
 }
 

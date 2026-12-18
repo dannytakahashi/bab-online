@@ -554,6 +554,13 @@ const defs = {
     // getVoiceSameRoom / setVoiceSameRoom and gets voiceSameRoom /
     // voiceSameRoomHint (server/voice/sameRoom.js)
     clientCapSameRoom: konst('sameRoom'),
+    // Another, its own const (2026-12-17, game notifications): the client
+    // has the Settings switch "Notify me when someone starts a game" and
+    // sends c2s setPushDevice (s2c pushDevice); the server records the caps
+    // with each stored device, so a Get Your Bid lobby is announced only to
+    // devices whose app also sent getYourBid (contract/README.md "Game
+    // notifications")
+    clientCapNewGamePush: konst('newGamePush'),
     // voiceSameRoom.peers[]: another signed-in person of my voice room;
     // capable = every socket of theirs in the room has the cap sameRoom
     voiceSameRoomPeer: obj({ username: str(), capable: bool() }),
