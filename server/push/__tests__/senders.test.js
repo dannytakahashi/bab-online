@@ -63,7 +63,7 @@ describe('APNs sender (h2c fake)', () => {
 
     test('headers, a valid ES256 provider token and the payload', async () => {
         const sender = make({ now: () => 1_800_000_000_000 });
-        const res = await sender.send({ token: HEX, environment: 'production' }, { body: 'alice is starting a game!', lobbyId: 'lobby-1' });
+        const res = await sender.send({ token: HEX, environment: 'production' }, { body: 'alice is starting a game!', lobbyId: 'lobby-1', host: 'alice' });
         sender.close();
         expect(res).toEqual({ ok: true, status: 200, reason: null, remove: false });
         expect(requests).toHaveLength(1);
@@ -77,7 +77,7 @@ describe('APNs sender (h2c fake)', () => {
         expect(headers['apns-collapse-id']).toBe('new-game');
         expect(body).toEqual({
             aps: { alert: { body: 'alice is starting a game!' }, sound: 'default', 'thread-id': 'new-games' },
-            kind: 'newGame', lobbyId: 'lobby-1'
+            kind: 'newGame', lobbyId: 'lobby-1', host: 'alice'
         });
         const [scheme, jwt] = headers.authorization.split(' ');
         expect(scheme).toBe('bearer');
@@ -253,7 +253,7 @@ describe('FCM sender (HTTP fake)', () => {
 
     test('OAuth: an RS256 assertion for the firebase.messaging scope, then the v1 message', async () => {
         const sender = make({ now: () => 1_800_000_000_000 });
-        const res = await sender.send({ token: 'fcm-registration-token' }, { body: 'alice is starting a game!', lobbyId: 'lobby-1' });
+        const res = await sender.send({ token: 'fcm-registration-token' }, { body: 'alice is starting a game!', lobbyId: 'lobby-1', host: 'alice' });
         expect(res).toEqual({ ok: true, status: 200, reason: null, remove: false });
         expect(calls.map((c) => c.url)).toEqual(['/token', '/v1/projects/demo-project/messages:send']);
 
@@ -272,7 +272,7 @@ describe('FCM sender (HTTP fake)', () => {
             message: {
                 token: 'fcm-registration-token',
                 notification: { title: 'BAB Online', body: 'alice is starting a game!' },
-                data: { kind: 'newGame', lobbyId: 'lobby-1' },
+                data: { kind: 'newGame', lobbyId: 'lobby-1', host: 'alice' },
                 android: { ttl: '600s', priority: 'HIGH', collapse_key: 'new-game', notification: { channel_id: 'new_games', tag: 'new-game' } }
             }
         });

@@ -4,7 +4,7 @@
  * (scope firebase.messaging), cached until a minute before it expires;
  * then POST /v1/projects/<project_id>/messages:send.
  *
- * send(device, {body, lobbyId}) resolves (never rejects) to
+ * send(device, {body, lobbyId, host?}) resolves (never rejects) to
  *   {ok, status, reason, remove}
  * where `remove` says the registration token is dead: 404 whose details
  * carry UNREGISTERED (or that names the token), or 400 INVALID_ARGUMENT
@@ -21,11 +21,11 @@ const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const REQUEST_TIMEOUT_MS = 10000;
 
 /** The FCM v1 message for a new-game notification. */
-function message(token, { body, lobbyId }) {
+function message(token, { body, lobbyId, host }) {
     return {
         token,
         notification: { title: 'BAB Online', body },
-        data: { kind: 'newGame', lobbyId: String(lobbyId) },
+        data: { kind: 'newGame', lobbyId: String(lobbyId), ...(host && { host: String(host) }) },
         android: {
             ttl: '600s',
             priority: 'HIGH',

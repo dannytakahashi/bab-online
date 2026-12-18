@@ -5,7 +5,7 @@
  * iss = team id, kid = key id) is cached for 50 minutes (Apple refuses one
  * older than an hour and also one refreshed more than once in 20 minutes).
  *
- * send(device, {body, lobbyId}) resolves (never rejects) to
+ * send(device, {body, lobbyId, host?}) resolves (never rejects) to
  *   {ok, status, reason, remove}
  * where `remove` says the device token is dead: 410 Unregistered, or 400
  * BadDeviceToken / DeviceTokenNotForTopic (a token of another app or of the
@@ -47,11 +47,12 @@ function topicFor(topic, device) {
 }
 
 /** The APNs JSON body for a new-game notification. */
-function payload({ body, lobbyId }) {
+function payload({ body, lobbyId, host }) {
     return {
         aps: { alert: { body }, sound: 'default', 'thread-id': 'new-games' },
         kind: 'newGame',
-        lobbyId
+        lobbyId,
+        ...(host && { host })
     };
 }
 

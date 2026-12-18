@@ -223,7 +223,7 @@ async function sendForLobby(io, lobbyId, lobbyRef, host, { now = Date.now } = {}
     if (!names.length) return { skipped: 'nobody', recipients: [] };
 
     const chosen = new Set(names);
-    const notification = { body: `${host} is starting a game!`, lobbyId };
+    const notification = { body: `${host} is starting a game!`, lobbyId, host };
     const results = await mapLimit(rows.filter((r) => chosen.has(r.username)), SEND_CONCURRENCY, async (row) => {
         const res = await s[PLATFORM_SENDER[row.platform]].send(row, notification);
         if (res.remove) {

@@ -111,7 +111,7 @@ describe('the decision 5 s after createLobby', () => {
         await fire(DELAY - 1);
         expect(sent).toEqual([]);
         await fire(1);
-        expect(sent).toEqual([{ platform: 'apns', username: 'bob', token: HEX('b'), environment: 'production', body: 'alice is starting a game!', lobbyId: lobby.id }]);
+        expect(sent).toEqual([{ platform: 'apns', username: 'bob', token: HEX('b'), environment: 'production', body: 'alice is starting a game!', lobbyId: lobby.id, host: 'alice' }]);
     });
 
     test('createLobby\'s own emits are unchanged (lobbyCreated, lobbiesUpdated; nothing about push)', async () => {

@@ -744,7 +744,7 @@ opens the app into that lobby. The payloads:
 
   ```json
   { "aps": { "alert": { "body": "<host> is starting a game!" }, "sound": "default", "thread-id": "new-games" },
-    "kind": "newGame", "lobbyId": "<id>" }
+    "kind": "newGame", "lobbyId": "<id>", "host": "<host>" }
   ```
 
 - FCM HTTP v1 (`messages:send`):
@@ -752,13 +752,16 @@ opens the app into that lobby. The payloads:
   ```json
   { "message": { "token": "<token>",
       "notification": { "title": "BAB Online", "body": "<host> is starting a game!" },
-      "data": { "kind": "newGame", "lobbyId": "<id>" },
+      "data": { "kind": "newGame", "lobbyId": "<id>", "host": "<host>" },
       "android": { "ttl": "600s", "priority": "HIGH", "collapse_key": "new-game",
                    "notification": { "channel_id": "new_games", "tag": "new-game" } } } }
   ```
 
 A client routes on `kind == "newGame"` and reads `lobbyId`; it ignores
-other kinds. `lobbyId` is the lobby's id as in `joinLobby`.
+other kinds. `lobbyId` is the lobby's id as in `joinLobby`. `host` is the
+host's username (the name in the text), so a client can tell "already
+started" from "closed" when the join is refused (a started game gets a new
+id; `inProgressGames` lists its players by name).
 
 ## Snapshot v2
 
