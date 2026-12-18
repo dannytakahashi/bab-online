@@ -1,11 +1,15 @@
 /**
  * Profile Page Screen
  *
- * The player's own profile (stats, the tournament history, picture: upload
- * or choose an avatar, sign out, delete account) and another player's
+ * The player's own profile, two views under the title (Profile | Settings,
+ * components/ViewTabs.js): Profile is what there is to read (picture: upload
+ * or choose an avatar, Game History, stats, badges, the tournament history);
+ * Settings is the controls (This browser: Table sounds; Account: Change
+ * Password, Blocked Players, Admin for an admin; About: Privacy Policy,
+ * Terms of Use; Sign Out; Delete Account). And another player's profile
  * (stats, the tournament history, report, block),
  * each a kit Modal (item 18b: focus trap, Escape, focus restore); the
- * avatar picker, the report form and the block confirmation are kit
+ * avatar picker, the report form, the block and the sign-out confirmations are kit
  * Modals stacked on top. Classes from styles/screens.css; user text
  * (usernames, report reasons) only as text.
  */
@@ -18,6 +22,8 @@ import { createStatsScopeControl } from '../components/StatsScopeControl.js';
 import { createBadgesSection } from '../components/Badges.js';
 import { createTournamentHistorySection } from '../components/TournamentHistory.js';
 import { createSoundSwitch } from '../components/SoundToggle.js';
+import { createViewTabs } from '../components/ViewTabs.js';
+import { getBlockedUsers, onBlockedUsersChange } from '../../state/blockedUsers.js';
 import { showGameHistoryPage } from './GameHistoryPage.js';
 import { showAdminPanel } from './AdminPanel.js';
 import { isAdmin, onAdminChange } from '../../admin/adminApi.js';
@@ -35,6 +41,9 @@ let profileModal = null;
 let playerProfileModal = null;
 let pictureModal = null;
 let safetyModal = null;
+let signOutModal = null;
+/** Stops the open own profile's Blocked Players list following the block list. */
+let stopBlockedList = null;
 /** The stats section of the open own / other profile (scope control + region). */
 let ownStats = null;
 let playerStats = null;
@@ -356,10 +365,16 @@ export function showProfilePage(profile, socket, scope = getStatsScope(), badges
     id: 'profilePageOverlay',
     dialogId: 'profilePageModal',
     className: 'page-modal',
-    body: [hero, ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes, createAccountSection(socket, profile.username)],
+    body: createProfileViews(
+      [hero, createGameHistorySection(socket), ...section.nodes, ...badgeSection.nodes, ...createTournamentHistorySection(profile, 'profileTournaments').nodes],
+      createSettingsView(socket, profile.username),
+    ),
     onClose: () => {
       profileModal = null;
       removePictureSelector();
+      closeSignOutDialog();
+      stopBlockedList?.();
+      stopBlockedList = null;
       currentProfile = null;
       section.cancel();
       if (ownStats === section) ownStats = null;
@@ -380,7 +395,7 @@ export function updateProfileStats(profile, scope) {
 }
 
 /**
- * A full-width row of the Account section's list: one size and one left edge
+ * A full-width row of the own profile's lists: one size and one left edge
  * for every action. `kind` 'link' (a chevron: it goes somewhere), 'expand'
  * (a chevron that turns when its form is open) or 'plain'.
  */
@@ -395,35 +410,157 @@ function actionRow({ label, kind = 'plain', className = '', attrs = {}, onClick 
 }
 
 /**
- * The own profile's last section (owner 2026-11-28: "not at the bar" for four
- * loose buttons): the Account heading, one list of equal rows (Game History,
- * Sound effects, Admin for an admin, Change Password, Sign Out) and Delete
- * Account on its own below, quiet until it is opened. Game History, the sound
- * switch and Admin were the main room header's (2026-11-28).
+ * The own profile's two views under the title: the kit's two-view control
+ * "Profile | Settings" and one panel each. Both panels stay in the document,
+ * the one not chosen with `hidden`; every open starts on Profile.
+ *
+ * @param {Node[]} profileNodes
+ * @param {HTMLElement} settings - createSettingsView's panel
+ * @returns {Node[]} the modal's body
+ */
+function createProfileViews(profileNodes, settings) {
+  const profilePanel = el('div', { className: 'profile-view', attrs: { id: 'profileViewProfile' }, children: profileNodes });
+  const tabs = createViewTabs({
+    label: 'Profile page',
+    tabs: [
+      { key: 'profile', label: 'Profile', panel: profilePanel },
+      { key: 'settings', label: 'Settings', panel: settings },
+    ],
+  });
+  tabs.element.id = 'profileViewTabs';
+  tabs.element.classList.add('profile-view-tabs');
+  return [tabs.element, profilePanel, settings];
+}
+
+/** A group of the Settings view: a small label over one list of rows. */
+function settingsGroup(label, id, rows, hint = null) {
+  return el('section', {
+    className: 'settings-group',
+    attrs: { 'aria-labelledby': id },
+    children: [
+      el('h3', { className: 'section-label', text: label, attrs: { id } }),
+      el('div', { className: 'action-list', children: rows }),
+      hint ? el('p', { className: 'settings-hint', text: hint.text, attrs: { id: hint.id } }) : null,
+    ].filter(Boolean),
+  });
+}
+
+export const SOUND_HINT = 'Card, turn and trick sounds. The speaker at the table is the same switch.';
+
+/**
+ * The own profile's Settings view: what is kept in this browser (Table
+ * sounds), what follows the account (Change Password, Blocked Players,
+ * Admin for an admin), About (the two legal pages, each in a new tab), then
+ * Sign Out and, last and apart, Delete Account, quiet until it is opened.
  *
  * @param {Object} socket
  * @param {string} username - the signed-in player
  * @returns {HTMLElement}
  */
-function createAccountSection(socket, username) {
-  return el('section', {
-    className: 'profile-account',
-    attrs: { 'aria-labelledby': 'profileAccountTitle' },
+function createSettingsView(socket, username) {
+  return el('div', {
+    className: 'profile-view profile-settings',
+    attrs: { id: 'profileViewSettings' },
     children: [
-      el('h3', { className: 'section-title', text: 'Account', attrs: { id: 'profileAccountTitle' } }),
-      el('div', {
-        className: 'action-list',
-        children: [
-          createGameHistorySection(socket),
-          createSoundSwitch({ id: 'profileSoundSwitch' }),
-          createAdminRow(socket, username),
-          createPasswordChange(socket),
-          createSignOutButton(),
-        ],
-      }),
+      settingsGroup('This browser', 'profileBrowserTitle', [
+        // the hint is the switch's description, so a screen reader reads it too
+        createSoundSwitch({ id: 'profileSoundSwitch', describedBy: 'profileSoundHint' }),
+      ], { id: 'profileSoundHint', text: SOUND_HINT }),
+      settingsGroup('Account', 'profileAccountTitle', [
+        createPasswordChange(socket),
+        createBlockedPlayers(socket),
+        createAdminRow(socket, username),
+      ]),
+      settingsGroup('About', 'profileAboutTitle', [
+        legalLink('Privacy Policy', '/privacy', 'profilePrivacyLink'),
+        legalLink('Terms of Use', '/terms', 'profileTermsLink'),
+      ]),
+      el('div', { className: 'action-list settings-signout', children: [createSignOutButton()] }),
       createDangerZone(socket),
     ],
   });
+}
+
+export const NEW_TAB_NOTE = ' (opens in a new tab)';
+
+/**
+ * A legal page's row: a real link, opened in a new tab so the game stays.
+ * It says so: an arrow out (not the in-app chevron) for the eye, and
+ * NEW_TAB_NOTE in its name for a screen reader.
+ */
+function legalLink(label, href, id) {
+  return el('a', {
+    className: 'action-row action-row--external',
+    attrs: { id, href, target: '_blank', rel: 'noopener' },
+    children: [el('span', { text: label }), el('span', { className: 'visually-hidden', text: NEW_TAB_NOTE })],
+  });
+}
+
+/**
+ * Blocked Players: a row with the count that expands into the names, each
+ * with Unblock (c2s unblockUser {username} -> blockListUpdated, the same
+ * request as the player profile's Unblock). The list follows
+ * state/blockedUsers.js while the profile is open; a pressed Unblock waits
+ * for the server's answer (a refusal makes it usable again). While it waits
+ * it is aria-disabled, never `disabled`: a disabled button loses the focus
+ * to <body>, and the redraw could not put it back.
+ *
+ * @param {Object} socket
+ * @returns {HTMLElement}
+ */
+function createBlockedPlayers(socket) {
+  const count = el('span', { className: 'action-row__value', attrs: { id: 'blockedPlayersCount' } });
+  const toggle = el('button', {
+    className: 'action-row action-row--expand action-row--count',
+    attrs: { type: 'button', id: 'blockedPlayersToggle', 'aria-expanded': 'false', 'aria-controls': 'blockedPlayersList' },
+    children: [el('span', { className: 'action-row__label', text: 'Blocked Players' }), count],
+  });
+  const list = el('div', { className: 'blocked-list', attrs: { id: 'blockedPlayersList', hidden: true } });
+
+  const render = (names) => {
+    // The redraw makes new buttons: focus on an Unblock goes to the same
+    // name's new one (a refusal), or to the heading row once the name left
+    const active = document.activeElement;
+    const hadFocus = list.contains(active);
+    const focusedName = hadFocus ? active.dataset?.unblock ?? null : null;
+    let again = null;
+    count.textContent = String(names.length);
+    toggle.setAttribute('aria-label', `Blocked Players, ${names.length}`);
+    if (!names.length) {
+      list.replaceChildren(el('p', { className: 'blocked-list__empty', text: 'No blocked players.' }));
+    } else {
+      const ul = el('ul', { className: 'blocked-list__rows', attrs: { 'aria-label': 'Blocked players' } });
+      for (const name of names) {
+        const unblock = createButton({
+          label: 'Unblock',
+          variant: 'secondary',
+          size: 'sm',
+          attrs: { 'aria-label': `Unblock ${name}` },
+          onClick: () => {
+            if (unblock.getAttribute('aria-disabled') === 'true') return;
+            unblock.setAttribute('aria-disabled', 'true');
+            socket?.emit('unblockUser', { username: name });
+          },
+        });
+        unblock.dataset.unblock = name;
+        if (name === focusedName) again = unblock;
+        // a username only ever as text
+        ul.appendChild(el('li', { className: 'blocked-list__row', children: [el('span', { className: 'blocked-list__name', text: name }), unblock] }));
+      }
+      list.replaceChildren(ul);
+    }
+    if (hadFocus) (again || toggle).focus();
+  };
+  render(getBlockedUsers());
+  stopBlockedList?.();
+  stopBlockedList = onBlockedUsersChange(render);
+
+  toggle.addEventListener('click', () => {
+    list.hidden = !list.hidden;
+    toggle.setAttribute('aria-expanded', String(!list.hidden));
+  });
+
+  return el('section', { className: 'blocked-players', attrs: { id: 'profileBlockedPlayers', 'aria-label': 'Blocked players' }, children: [toggle, list] });
 }
 
 /**
@@ -442,13 +579,14 @@ onAdminChange((on) => {
   if (!row) return;
   const hadFocus = document.activeElement === row;
   row.hidden = !on;
-  // A hidden row cannot keep focus: the one before it takes it
-  if (hadFocus && !on) row.previousElementSibling?.focus();
+  // A hidden row cannot keep focus: the row before it takes it
+  if (hadFocus && !on) document.getElementById('blockedPlayersToggle')?.focus();
 });
 
 /**
  * Game history (owner 2026-11-28): the own profile's way into the player's
- * finished games, read back hand by hand (GameHistoryPage.js). Own profile
+ * finished games, read back hand by hand (GameHistoryPage.js); the Profile
+ * view's one link, right under the picture. Own profile
  * only: a game is shown to the players who were in it.
  *
  * @param {Object} socket
@@ -457,7 +595,7 @@ onAdminChange((on) => {
 export function createGameHistorySection(socket) {
   const btn = actionRow({ label: 'Game History', kind: 'link', attrs: { id: 'profileGameHistoryButton' }, onClick: () => showGameHistoryPage(socket) });
   return el('section', {
-    className: 'profile-history',
+    className: 'profile-history action-list',
     attrs: { id: 'profileGameHistory', 'aria-label': 'Game History' },
     children: [btn],
   });
@@ -465,7 +603,8 @@ export function createGameHistorySection(socket) {
 
 /**
  * Sign Out: the web client stays signed in across visits, so shared family
- * computers need an explicit way to switch players.
+ * computers need an explicit way to switch players. It asks first
+ * (openSignOutDialog).
  *
  * @returns {HTMLElement}
  */
@@ -474,12 +613,51 @@ export function createSignOutButton() {
     label: 'Sign Out',
     className: 'profile-signout',
     attrs: { id: 'profileSignOutButton' },
+    onClick: () => openSignOutDialog(signOut),
+  });
+}
+
+function signOut() {
+  clearAllSessionData();
+  // Reloading drops the socket; the server's disconnect flow cleans up
+  window.location.reload();
+}
+
+function closeSignOutDialog() {
+  signOutModal?.close('api');
+  signOutModal = null;
+}
+
+/**
+ * "Sign out?": a kit Modal confirmation over the profile, the title alone
+ * with Cancel and a danger "Sign Out" (Escape / Cancel stay signed in;
+ * focus starts on Cancel).
+ *
+ * @param {Function} onConfirm
+ */
+export function openSignOutDialog(onConfirm) {
+  closeSignOutDialog();
+  const cancel = createButton({ label: 'Cancel', variant: 'secondary', attrs: { id: 'signOutCancel' }, onClick: () => closeSignOutDialog() });
+  const confirm = createButton({
+    label: 'Sign Out',
+    variant: 'danger',
+    attrs: { id: 'signOutConfirm' },
     onClick: () => {
-      clearAllSessionData();
-      // Reloading drops the socket; the server's disconnect flow cleans up
-      window.location.reload();
+      closeSignOutDialog();
+      onConfirm();
     },
   });
+  signOutModal = openModal({
+    title: 'Sign out?',
+    id: 'signOutDialog',
+    className: 'page-modal',
+    actions: [cancel, confirm],
+    initialFocus: cancel,
+    onClose: () => {
+      signOutModal = null;
+    },
+  });
+  return signOutModal;
 }
 
 // The new-password rule (server setPassword.checkPasswordRule: 8-100;
@@ -747,6 +925,9 @@ export function removeProfilePage() {
   clearTimeout(passwordChange?.timer);
   passwordChange = null;
   removePictureSelector();
+  closeSignOutDialog();
+  stopBlockedList?.();
+  stopBlockedList = null;
   profileModal?.close('api');
   profileModal = null;
   document.getElementById('profilePageOverlay')?.remove();
@@ -831,7 +1012,7 @@ export function openBlockDialog(username, onConfirm) {
     title: `Block ${username}?`,
     id: 'blockUserDialog',
     className: 'page-modal',
-    body: el('p', { className: 'dialog-copy', text: 'You will no longer see their chat messages. You can unblock them from their profile.' }),
+    body: el('p', { className: 'dialog-copy', text: 'You will no longer see their chat messages. You can unblock them from their profile or from Settings on your own profile.' }),
     actions: [cancel, block],
     initialFocus: cancel,
     onClose: () => {

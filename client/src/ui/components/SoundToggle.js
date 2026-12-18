@@ -2,8 +2,8 @@
  * The sound effects toggle (audio/SoundManager.js): a kit icon button with
  * a speaker at the table, in the HUD's voice slot (first, left of the voice
  * buttons; under my box, or the corner for a spectator), and a labelled
- * On / Off row in the own profile's Account section (createSoundSwitch;
- * 2026-11-28: it was an icon in the main room's header). Every copy follows
+ * On / Off row, "Table sounds", in the own profile's Settings view under
+ * "This browser" (createSoundSwitch). Every copy follows
  * the one per-device setting.
  *
  * Like the microphone button, aria-pressed is the MUTED state (the kit draws
@@ -48,7 +48,7 @@ function pruneDetached() {
 function show(btn, muted) {
   btn.innerHTML = speakerIcon(muted);
   btn.setAttribute('aria-pressed', String(!!muted));
-  btn.setAttribute('aria-label', 'Mute sound effects');
+  btn.setAttribute('aria-label', 'Mute table sounds');
   btn.title = muted ? 'Sound off' : 'Sound on';
   btn.dataset.state = muted ? 'off' : 'on';
 }
@@ -63,7 +63,7 @@ function show(btn, muted) {
  * @returns {HTMLButtonElement}
  */
 export function createSoundToggle({ id = null, className = '', sound = getSoundManager() } = {}) {
-  const btn = createIconButton({ icon: speakerIcon(sound.muted), label: 'Mute sound effects', className: ['sound-btn', className].filter(Boolean).join(' '), pressed: sound.muted });
+  const btn = createIconButton({ icon: speakerIcon(sound.muted), label: 'Mute table sounds', className: ['sound-btn', className].filter(Boolean).join(' '), pressed: sound.muted });
   if (id) btn.id = id;
   show(btn, sound.muted);
   btn.addEventListener('click', () => {
@@ -103,20 +103,21 @@ function showSwitch(btn, muted) {
 }
 
 /**
- * The same setting as a full-width row, "Sound effects" with On / Off and a
+ * The same setting as a full-width row, "Table sounds" with On / Off and a
  * switch (role="switch", aria-checked = sound on); insert it at once, as
  * createSoundToggle.
  * @param {Object} [opts]
  * @param {string} [opts.id]
+ * @param {string} [opts.describedBy] - the id of the text that explains it (aria-describedby)
  * @param {Object} [opts.sound] - the SoundManager (tests)
  * @returns {HTMLButtonElement}
  */
-export function createSoundSwitch({ id = null, sound = getSoundManager() } = {}) {
+export function createSoundSwitch({ id = null, describedBy = null, sound = getSoundManager() } = {}) {
   const btn = el('button', {
     className: 'action-row action-row--switch',
-    attrs: { type: 'button', role: 'switch', 'aria-label': 'Sound effects', id },
+    attrs: { type: 'button', role: 'switch', 'aria-label': 'Table sounds', 'aria-describedby': describedBy, id },
     children: [
-      el('span', { text: 'Sound effects' }),
+      el('span', { text: 'Table sounds' }),
       // the state is aria-checked; the word and the track are for the eye
       el('span', {
         className: 'action-row__end',

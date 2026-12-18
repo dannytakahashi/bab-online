@@ -12,6 +12,17 @@ import { showMainRoom, removeMainRoom } from './MainRoom.js';
 import { createAdminApi, setIsAdmin, isAdmin } from '../../admin/adminApi.js';
 import { openModalCount } from '../kit/index.js';
 
+/** The own profile's Settings view, where the Admin row is. */
+const chooseSettings = () => document.querySelector('#profileViewTabs [data-tab="settings"]').click();
+/** Focus and click the Admin row as a person can: in the chosen view, not a hidden one. */
+function pressAdminRow() {
+  chooseSettings();
+  const row = document.getElementById('profileAdminButton');
+  expect(row.closest('[hidden]')).toBeNull();
+  row.focus();
+  row.click();
+}
+
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
@@ -130,8 +141,7 @@ describe('the Profile\'s Admin row (the main room\'s nav button before 2026-11-2
   it('opens the panel over the profile; closing it goes back to the row', async () => {
     setIsAdmin(true);
     showProfilePage({ username: 'Owner', stats: {} }, socket);
-    $('#profileAdminButton').focus();
-    $('#profileAdminButton').click();
+    pressAdminRow();
     await flush();
     expect($('#adminPanelOverlay')).not.toBeNull();
     removeAdminPanel();
@@ -143,13 +153,12 @@ describe('the Profile\'s Admin row (the main room\'s nav button before 2026-11-2
   it('the flag gone while the panel is open: the panel closes, the row hides, focus stays in the profile', async () => {
     setIsAdmin(true);
     showProfilePage({ username: 'Owner', stats: {} }, socket);
-    $('#profileAdminButton').focus();
-    $('#profileAdminButton').click();
+    pressAdminRow();
     await flush();
     setIsAdmin(false);
     expect($('#adminPanelOverlay')).toBeNull();
     expect($('#profileAdminButton').hidden).toBe(true);
-    expect(document.activeElement).toBe($('#profileSoundSwitch'));
+    expect(document.activeElement).toBe($('#blockedPlayersToggle'));
     removeProfilePage();
   });
 });
@@ -941,6 +950,8 @@ describe('focus after an action redraws its list', () => {
     showMainRoom({ onlineCount: 1 }, { emit: vi.fn(), on: vi.fn(), off: vi.fn() }, 'Owner');
     showProfilePage({ username: 'Owner', stats: {} }, { emit: vi.fn(), on: vi.fn(), off: vi.fn() });
     const entry = $('#profileAdminButton');
+    chooseSettings();
+    expect(entry.closest('[hidden]')).toBeNull();
     entry.focus();
     api = fakeApi({ listPlayers: { ok: false, error: 'forbidden', message: 'Not available.' } });
     await openPlayers();
@@ -948,7 +959,7 @@ describe('focus after an action redraws its list', () => {
     expect(document.activeElement).not.toBe(entry);
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement.hidden).toBe(false);
-    expect(document.activeElement).toBe($('#profileSoundSwitch'));
+    expect(document.activeElement).toBe($('#blockedPlayersToggle'));
     removeProfilePage();
   });
 });
