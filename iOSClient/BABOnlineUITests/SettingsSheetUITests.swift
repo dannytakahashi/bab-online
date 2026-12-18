@@ -14,7 +14,11 @@ final class SettingsSheetUITests: XCTestCase {
     }
 
     private func shot(_ name: String) {
-        let screenshot = XCUIScreen.main.screenshot()
+        // the Duo open lights its inner display, the last screen (XCUIScreen.main is black then;
+        // TEST_RUNNER_BAB_POSE as GameHistoryUITests)
+        let pose = ProcessInfo.processInfo.environment["BAB_POSE"] ?? ""
+        let screen = pose.isEmpty || pose == "closed" ? XCUIScreen.main : (XCUIScreen.screens.last ?? XCUIScreen.main)
+        let screenshot = screen.screenshot()
         let a = XCTAttachment(screenshot: screenshot)
         a.name = name
         a.lifetime = .keepAlways
