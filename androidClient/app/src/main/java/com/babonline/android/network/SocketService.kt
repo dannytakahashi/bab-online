@@ -63,6 +63,7 @@ class SocketService(
     var onSignedInConnectPush: (() -> Unit)? = null
     var onPushDeviceAck: ((on: Boolean, refused: String?) -> Unit)? = null
     var unregisterPushBeforeSessionEnd: (() -> Boolean)? = null
+    var onForcedLogoutPush: (() -> Unit)? = null
 
     /** Tap routing for "new game" push notifications (launch extras `kind=newGame`, `lobbyId`). */
     val newGameTapRouter = NewGameTapRouter(
@@ -1374,6 +1375,7 @@ class SocketService(
 
     private fun handleForceLogout() {
         stopRestoreRetry()
+        onForcedLogoutPush?.invoke()
         newGameTapRouter.onSignedOut()
         credentials.clearSessionToken(keepUsername = true)
         forgetVoiceOnSignOut()
@@ -3004,7 +3006,7 @@ class SocketService(
         return true
     }
 
-    fun onNewGameNotificationTap(kind: String?, lobbyId: String?): Boolean =
+    fun onNewGameNotificationTap(kind: String?, lobbyId: String?, host: String? = null): Boolean =
         newGameTapRouter.onNotificationIntent(
             kind = kind,
             lobbyId = lobbyId,
@@ -3012,6 +3014,7 @@ class SocketService(
             isSignedIn = store.auth.value.isSignedIn,
             canSendMainRoomActions = store.connection.value.canSendMainRoomActions,
             screen = store.screen.value,
+            host = host,
         )
 
     fun emitSetPushDevice(token: String, on: Boolean): Boolean {

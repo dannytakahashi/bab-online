@@ -112,6 +112,19 @@ class CredentialStore(context: Context) : CredentialStorage {
         editor.apply()
     }
 
+    override fun loadPendingOffPushToken(): String? =
+        prefs.getString(KEY_NEW_GAME_PUSH_PENDING_OFF_TOKEN, null)?.takeIf { it.isNotBlank() }
+
+    override fun savePendingOffPushToken(token: String?) {
+        val editor = prefs.edit()
+        if (token.isNullOrBlank()) {
+            editor.remove(KEY_NEW_GAME_PUSH_PENDING_OFF_TOKEN)
+        } else {
+            editor.putString(KEY_NEW_GAME_PUSH_PENDING_OFF_TOKEN, token)
+        }
+        editor.apply()
+    }
+
     override fun loadStatsScope(): StatsScope = StatsScope.fromWire(prefs.getString(KEY_STATS_SCOPE, null))
     override fun saveStatsScope(scope: StatsScope) = prefs.edit().putString(KEY_STATS_SCOPE, scope.wire).apply()
 
@@ -210,6 +223,7 @@ class CredentialStore(context: Context) : CredentialStorage {
         private const val KEY_VIBRATE_TURN = "vibrate_on_turn"
         private const val KEY_NEW_GAME_PUSH_ENABLED = "new_game_push_enabled"
         private const val KEY_NEW_GAME_PUSH_TOKEN = "new_game_push_token"
+        private const val KEY_NEW_GAME_PUSH_PENDING_OFF_TOKEN = "new_game_push_pending_off_token"
         private const val KEY_STATS_SCOPE = "stats_scope"
         private const val KEY_PENDING_CRASH = "pending_crash_report"
         private const val KEY_GATE_MSG = "update_gate_message"

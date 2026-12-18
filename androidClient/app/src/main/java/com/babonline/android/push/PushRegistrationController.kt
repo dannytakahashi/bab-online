@@ -12,6 +12,8 @@ interface PushStorage {
     fun saveNewGamePushEnabled(enabled: Boolean)
     fun loadPushToken(): String?
     fun savePushToken(token: String?)
+    fun loadPendingOffPushToken(): String? = null
+    fun savePendingOffPushToken(token: String?) {}
 }
 
 interface PushTokenProvider {
@@ -101,8 +103,11 @@ class PushRegistrationController(
     fun onPermissionDenied() {
         opGen += 1
         val prevToken = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
-        if ((state.enabled || state.lastRegisteredToken != null) && !prevToken.isNullOrBlank() && isSignedInConnected()) {
-            emitSetPushDevice(prevToken, false)
+        if ((state.enabled || state.lastRegisteredToken != null) && !prevToken.isNullOrBlank()) {
+            storage.savePendingOffPushToken(prevToken)
+            if (isSignedInConnected()) {
+                emitSetPushDevice(prevToken, false)
+            }
         }
         storage.saveNewGamePushEnabled(false)
         update {
@@ -144,9 +149,13 @@ class PushRegistrationController(
             }
             val oldToken = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
             storage.savePushToken(token)
+            if (storage.loadPendingOffPushToken() == token) {
+                storage.savePendingOffPushToken(null)
+            }
             update { it.copy(currentToken = token, busy = false) }
             if (isSignedInConnected()) {
                 if (!oldToken.isNullOrBlank() && oldToken != token) {
+                    storage.savePendingOffPushToken(oldToken)
                     emitSetPushDevice(oldToken, false)
                 }
                 emitSetPushDevice(token, true)
@@ -158,8 +167,11 @@ class PushRegistrationController(
     fun disable() {
         opGen += 1
         val token = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
-        if (!token.isNullOrBlank() && isSignedInConnected()) {
-            emitSetPushDevice(token, false)
+        if (!token.isNullOrBlank()) {
+            storage.savePendingOffPushToken(token)
+            if (isSignedInConnected()) {
+                emitSetPushDevice(token, false)
+            }
         }
         storage.saveNewGamePushEnabled(false)
         update {
@@ -175,18 +187,28 @@ class PushRegistrationController(
 
     /**
      * Called on every signed-in connect (`signIn`, `signUp`, `restoreSession`).
-     * Re-sends `{ platform: "android", token, on: true }` while the per-device switch is on.
+     * Re-sends `{ platform: "android", token, on: true }` while the per-device switch is on,
+     * and flushes any owed `{ on: false }` left over from an offline toggle or forced logout.
      */
     fun onSignedInConnect() {
         val available = tokenProvider.isAvailable
         val enabled = storage.loadNewGamePushEnabled()
         update { it.copy(isAvailable = available, enabled = enabled) }
-        if (!available || !enabled) return
+        val pendingOff = storage.loadPendingOffPushToken()
+        if (!available || !enabled) {
+            if (!pendingOff.isNullOrBlank() && isSignedInConnected()) {
+                emitSetPushDevice(pendingOff, false)
+            }
+            return
+        }
         if (!hasNotificationPermission()) {
             // Permission was revoked in OS settings while away: unregister token and turn switch off.
-            val prevToken = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
-            if (!prevToken.isNullOrBlank() && isSignedInConnected()) {
-                emitSetPushDevice(prevToken, false)
+            val prevToken = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken() ?: pendingOff
+            if (!prevToken.isNullOrBlank()) {
+                storage.savePendingOffPushToken(prevToken)
+                if (isSignedInConnected()) {
+                    emitSetPushDevice(prevToken, false)
+                }
             }
             storage.saveNewGamePushEnabled(false)
             update { it.copy(enabled = false, busy = false, lastRegisteredToken = null) }
@@ -200,8 +222,14 @@ class PushRegistrationController(
             val oldToken = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
             val token = fetched ?: oldToken ?: return@launch
             storage.savePushToken(token)
+            if (pendingOff == token) {
+                storage.savePendingOffPushToken(null)
+            } else if (!pendingOff.isNullOrBlank()) {
+                emitSetPushDevice(pendingOff, false)
+            }
             update { it.copy(currentToken = token, busy = false) }
-            if (!oldToken.isNullOrBlank() && oldToken != token) {
+            if (!oldToken.isNullOrBlank() && oldToken != token && oldToken != pendingOff) {
+                storage.savePendingOffPushToken(oldToken)
                 emitSetPushDevice(oldToken, false)
             }
             emitSetPushDevice(token, true)
@@ -230,10 +258,11 @@ class PushRegistrationController(
     fun unregisterBeforeSessionEnd(): Boolean {
         opGen += 1
         val token = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
-        val shouldUnregister = (state.enabled || state.lastRegisteredToken != null) &&
-            !token.isNullOrBlank() &&
-            isSignedInConnected()
-        val sent = if (shouldUnregister) {
+        val hasDevice = (state.enabled || state.lastRegisteredToken != null) && !token.isNullOrBlank()
+        if (hasDevice) {
+            storage.savePendingOffPushToken(token)
+        }
+        val sent = if (hasDevice && isSignedInConnected()) {
             emitSetPushDevice(token!!, false)
         } else {
             false
@@ -242,8 +271,21 @@ class PushRegistrationController(
         return sent
     }
 
+    /** Called on `s2c forceLogout` so an owed `{ on: false }` is flushed on next signed-in connect if needed. */
+    fun onServerForcedLogout() {
+        opGen += 1
+        val token = state.lastRegisteredToken ?: state.currentToken ?: storage.loadPushToken()
+        if ((state.enabled || state.lastRegisteredToken != null) && !token.isNullOrBlank()) {
+            storage.savePendingOffPushToken(token)
+        }
+        update { it.copy(busy = false, lastRegisteredToken = null) }
+    }
+
     /** Called on `s2c pushDevice { on, refused? }`. */
     fun onPushDeviceAck(on: Boolean, refused: String?) {
+        if (!on && refused == null) {
+            storage.savePendingOffPushToken(null)
+        }
         update { cur ->
             val nextRegistered = when {
                 on && refused == null -> cur.currentToken ?: storage.loadPushToken()

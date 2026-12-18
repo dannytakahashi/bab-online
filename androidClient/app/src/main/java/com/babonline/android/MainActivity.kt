@@ -201,9 +201,11 @@ class MainActivity : ComponentActivity() {
         if ((launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         val kind = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_KIND)
         val lobbyId = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_LOBBY_ID)
-        if (socketService.onNewGameNotificationTap(kind, lobbyId)) {
+        val host = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_HOST)
+        if (socketService.onNewGameNotificationTap(kind, lobbyId, host)) {
             launchIntent.removeExtra(NewGameTapRouter.EXTRA_KIND)
             launchIntent.removeExtra(NewGameTapRouter.EXTRA_LOBBY_ID)
+            launchIntent.removeExtra(NewGameTapRouter.EXTRA_HOST)
         }
     }
 

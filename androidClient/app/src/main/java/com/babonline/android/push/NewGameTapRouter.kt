@@ -9,6 +9,7 @@ import org.json.JSONObject
 data class PendingNewGameTap(
     val lobbyId: String,
     val createdAtElapsedMs: Long,
+    val host: String? = null,
 )
 
 sealed interface NewGameFailureNote {
@@ -32,6 +33,7 @@ class NewGameTapRouter(
 ) {
     private var pendingTap: PendingNewGameTap? = null
     private var inFlightLobbyId: String? = null
+    private var inFlightHost: String? = null
     private val seenLobbyPlayers = mutableMapOf<String, Set<String>>()
 
     val pendingLobbyIdForTest: String? get() = pendingTap?.lobbyId
@@ -65,8 +67,10 @@ class NewGameTapRouter(
         isSignedIn: Boolean,
         canSendMainRoomActions: Boolean,
         screen: AppScreen,
+        host: String? = null,
     ): Boolean {
         val targetLobbyId = extractLobbyId(kind, lobbyId) ?: return false
+        val trimmedHost = host?.trim()?.takeIf { it.isNotEmpty() }
         if (isUpdateGated) return true
 
         // Already in a lobby, game, tournament, or watching: just open the app.
@@ -77,7 +81,7 @@ class NewGameTapRouter(
         // Signed in and ready in the main room: join immediately.
         if (isSignedIn && canSendMainRoomActions && screen == AppScreen.MAIN_ROOM) {
             pendingTap = null
-            startJoin(targetLobbyId)
+            startJoin(targetLobbyId, trimmedHost)
             return true
         }
 
@@ -85,6 +89,7 @@ class NewGameTapRouter(
         pendingTap = PendingNewGameTap(
             lobbyId = targetLobbyId,
             createdAtElapsedMs = nowElapsedMs(),
+            host = trimmedHost,
         )
         return true
     }
@@ -118,17 +123,19 @@ class NewGameTapRouter(
         if (ageMs < 0L || ageMs > PENDING_TTL_MS) {
             return
         }
-        startJoin(pending.lobbyId)
+        startJoin(pending.lobbyId, pending.host)
     }
 
-    private fun startJoin(lobbyId: String) {
+    private fun startJoin(lobbyId: String, host: String? = null) {
         inFlightLobbyId = lobbyId
+        inFlightHost = host
         onJoinLobby(lobbyId)
     }
 
     /** Called when `lobbyCreated` or `spectatorJoined` succeeds. */
     fun onJoinSucceeded() {
         inFlightLobbyId = null
+        inFlightHost = null
     }
 
     /**
@@ -140,13 +147,16 @@ class NewGameTapRouter(
         inProgressGames: List<InProgressGame>,
     ): Boolean {
         val lobbyId = inFlightLobbyId ?: return false
+        val host = inFlightHost
         inFlightLobbyId = null
+        inFlightHost = null
 
         val note = classifyFailure(
             lobbyId = lobbyId,
             errorPayload = errorPayload,
             inProgressGames = inProgressGames,
             knownPlayers = seenLobbyPlayers[lobbyId],
+            host = host,
         )
         when (note) {
             NewGameFailureNote.NotOpenAnymore ->
@@ -159,16 +169,19 @@ class NewGameTapRouter(
 
     fun onDisconnected() {
         inFlightLobbyId = null
+        inFlightHost = null
     }
 
     fun onSignedOut() {
         inFlightLobbyId = null
+        inFlightHost = null
         pendingTap = null
         seenLobbyPlayers.clear()
     }
 
     fun clearAll() {
         inFlightLobbyId = null
+        inFlightHost = null
         pendingTap = null
     }
 
@@ -176,6 +189,7 @@ class NewGameTapRouter(
         const val KIND_NEW_GAME = "newGame"
         const val EXTRA_KIND = "kind"
         const val EXTRA_LOBBY_ID = "lobbyId"
+        const val EXTRA_HOST = "host"
         const val PENDING_TTL_MS = 10 * 60 * 1000L // 10 minutes
         const val NOTE_NOT_OPEN = "That game isn't open anymore."
         const val NOTE_ALREADY_STARTED = "That game has already started."
@@ -195,6 +209,7 @@ class NewGameTapRouter(
             errorPayload: JSONObject,
             inProgressGames: List<InProgressGame>,
             knownPlayers: Set<String>? = null,
+            host: String? = null,
         ): NewGameFailureNote {
             val rawMessage = errorPayload.optString("message", "")
             val payloadGameId = errorPayload.optString("gameId", "").takeIf { it.isNotEmpty() && !errorPayload.isNull("gameId") }
@@ -212,7 +227,16 @@ class NewGameTapRouter(
                 null
             }
 
-            val spectatableGameId = matchedById ?: matchedByPlayers ?: payloadGameId
+            val trimmedHost = host?.trim()?.takeIf { it.isNotEmpty() }
+            val matchedByHost = if (matchedById == null && matchedByPlayers == null && trimmedHost != null) {
+                inProgressGames.firstOrNull { g ->
+                    g.players.any { it.username.equals(trimmedHost, ignoreCase = true) }
+                }?.gameId
+            } else {
+                null
+            }
+
+            val spectatableGameId = matchedById ?: matchedByPlayers ?: matchedByHost ?: payloadGameId
             val messageIndicatesStarted =
                 rawMessage.contains("already started", ignoreCase = true) ||
                     rawMessage.contains("has started", ignoreCase = true) ||

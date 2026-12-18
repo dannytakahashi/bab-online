@@ -179,6 +179,7 @@ class BabApplication : Application() {
         socketService.onSignedInConnectPush = { pushController.onSignedInConnect() }
         socketService.onPushDeviceAck = { on, refused -> pushController.onPushDeviceAck(on, refused) }
         socketService.unregisterPushBeforeSessionEnd = { pushController.unregisterBeforeSessionEnd() }
+        socketService.onForcedLogoutPush = { pushController.onServerForcedLogout() }
 
         voiceManager = VoiceChatManager(
             context = applicationContext,

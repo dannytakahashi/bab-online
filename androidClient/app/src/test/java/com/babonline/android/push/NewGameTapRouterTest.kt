@@ -332,4 +332,57 @@ class NewGameTapRouterTest {
         val spectateEmit = transport.emitted.last { it.first == SocketEvents.Client.JOIN_AS_SPECTATOR }.second!!
         assertEquals("game-999", spectateEmit.getString("gameId"))
     }
+
+    @Test
+    fun refusedJoinMatchesStartedGameByPushHostExtraOnColdStart() {
+        var now = 1_000L
+        var alreadyStartedMsg: String? = null
+        var watchId: String? = null
+        val router = NewGameTapRouter(
+            nowElapsedMs = { now },
+            onJoinLobby = {},
+            onShowNotOpen = {},
+            onShowAlreadyStarted = { msg, gid ->
+                alreadyStartedMsg = msg
+                watchId = gid
+            },
+        )
+
+        // Cold-start tap carries host="Danny" (from FCM data.host); started game has a new gameId and no lobbyId match.
+        assertTrue(
+            router.onNotificationIntent(
+                kind = "newGame",
+                lobbyId = "lob-gone",
+                isUpdateGated = false,
+                isSignedIn = false,
+                canSendMainRoomActions = false,
+                screen = AppScreen.SIGN_IN,
+                host = "Danny",
+            ),
+        )
+        router.onEnteredMainRoom(
+            isUpdateGated = false,
+            isSignedIn = true,
+            canSendMainRoomActions = true,
+            screen = AppScreen.MAIN_ROOM,
+        )
+        val games = listOf(
+            InProgressGame(
+                gameId = "game-started-by-danny",
+                lobbyId = null,
+                players = listOf(
+                    InProgressGamePlayer(position = 1, username = "danny"),
+                    InProgressGamePlayer(position = 2, username = "Mary"),
+                ),
+            ),
+        )
+        assertTrue(
+            router.onJoinLobbyError(
+                JSONObject().put("handler", "joinLobby").put("message", "Lobby not found"),
+                games,
+            ),
+        )
+        assertEquals(NewGameTapRouter.NOTE_ALREADY_STARTED, alreadyStartedMsg)
+        assertEquals("game-started-by-danny", watchId)
+    }
 }

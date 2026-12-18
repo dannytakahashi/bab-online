@@ -28,11 +28,14 @@ class PushRegistrationControllerTest {
     private class FakePushStorage(
         private var enabled: Boolean = false,
         private var token: String? = null,
+        private var pendingOffToken: String? = null,
     ) : PushStorage {
         override fun loadNewGamePushEnabled(): Boolean = enabled
         override fun saveNewGamePushEnabled(enabled: Boolean) { this.enabled = enabled }
         override fun loadPushToken(): String? = token
         override fun savePushToken(token: String?) { this.token = token }
+        override fun loadPendingOffPushToken(): String? = pendingOffToken
+        override fun savePendingOffPushToken(token: String?) { this.pendingOffToken = token }
     }
 
     private class FakeTokenProvider(
@@ -328,5 +331,65 @@ class PushRegistrationControllerTest {
         scope.advanceTimeBy(400L)
         scope.runCurrent()
         assertNull(store.auth.value.username)
+    }
+
+    @Test
+    fun offlineDisablePersistsPendingOffAndFlushesOnNextSignedInConnect() = runTest {
+        val storage = FakePushStorage(enabled = true, token = "tok-offline")
+        val provider = FakeTokenProvider(isAvailable = true, nextToken = "tok-offline")
+        val sent = mutableListOf<Pair<String, Boolean>>()
+        var connected = false
+        val controller = PushRegistrationController(
+            scope = this,
+            storage = storage,
+            tokenProvider = provider,
+            emitSetPushDevice = { tok, on -> sent.add(tok to on); true },
+            isSignedInConnected = { connected },
+            onStateChanged = {},
+        )
+
+        // Toggle OFF while disconnected -> nothing emitted yet, but pending-off token is saved
+        controller.disable()
+        assertTrue(sent.isEmpty())
+        assertEquals("tok-offline", storage.loadPendingOffPushToken())
+
+        // Reconnect while still OFF -> flushes { on: false }
+        connected = true
+        controller.onSignedInConnect()
+        runCurrent()
+        assertEquals(listOf("tok-offline" to false), sent)
+
+        // Server ack clears pending-off so later reconnects don't re-send
+        controller.onPushDeviceAck(on = false, refused = null)
+        assertNull(storage.loadPendingOffPushToken())
+        sent.clear()
+        controller.onSignedInConnect()
+        runCurrent()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun forcedLogoutMarksPendingOffAndFlushesWhenSwitchIsTurnedOffBeforeReconnect() = runTest {
+        val storage = FakePushStorage(enabled = true, token = "tok-forced")
+        val provider = FakeTokenProvider(isAvailable = true, nextToken = "tok-forced")
+        val sent = mutableListOf<Pair<String, Boolean>>()
+        var connected = true
+        val controller = PushRegistrationController(
+            scope = this,
+            storage = storage,
+            tokenProvider = provider,
+            emitSetPushDevice = { tok, on -> sent.add(tok to on); true },
+            isSignedInConnected = { connected },
+            onStateChanged = {},
+        )
+
+        controller.onServerForcedLogout()
+        assertEquals("tok-forced", storage.loadPendingOffPushToken())
+
+        // If the user reconnects with switch still ON for the same token, it clears pending-off and sends on:true only
+        controller.onSignedInConnect()
+        runCurrent()
+        assertEquals(listOf("tok-forced" to true), sent)
+        assertNull(storage.loadPendingOffPushToken())
     }
 }
