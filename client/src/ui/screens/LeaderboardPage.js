@@ -353,7 +353,7 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
       setStatsScope(next);
     },
   });
-  scopeLine = createScopeFilterLine({ scope: currentScope, onChange: () => scopeControl.open() });
+  scopeLine = createScopeFilterLine({ scope: currentScope, onChange: () => scopeControl.open({ returnFocusTo: scopeLine.change }) });
   // chosen here, or on a profile open over this page: the view on screen
   // now; the other one when it is next chosen
   stopHearingScope = onStatsScopeChange((next) => {

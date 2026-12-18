@@ -1,7 +1,8 @@
 /**
  * The "Human games | Bot games | All games" segmented control at the top of
- * the Leaderboard, Records and Profile views (owner, 2026-11-13; the choice
- * itself lives in state/statsScope.js).
+ * the own and other players' profiles (owner, 2026-11-13; the choice itself
+ * lives in state/statsScope.js). The Stats page uses StatsScopeMenu.js since
+ * the 2026-12-18 redesign.
  *
  * WAI-ARIA radio group: one tab stop (the checked option, roving
  * tabindex), the arrow keys move AND select (wrapping), Home / End go to

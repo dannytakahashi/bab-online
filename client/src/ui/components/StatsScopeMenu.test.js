@@ -87,12 +87,44 @@ describe('StatsScopeMenu', () => {
     press('Tab');
     expect(m.isOpen()).toBe(false);
     m.open();
+    // the click closes it, not the mousedown (the Stats page's backdrop
+    // mousedown must still see it open)
     outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(m.isOpen()).toBe(true);
+    outside.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(m.isOpen()).toBe(false);
     m.open();
     outside.focus();
     expect(m.isOpen()).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('focus comes back to the button already named for the new choice', () => {
+    const { m } = mount({ value: 'human' });
+    const names = [];
+    m.button.addEventListener('focus', () => names.push(m.button.getAttribute('aria-label')));
+    m.button.click();
+    item(m, 'bots').click();
+    expect(names).toEqual(['Games counted: Bot games']);
+  });
+
+  it('open({ returnFocusTo }): Escape or a choice focuses that control while it is shown, else the button', () => {
+    const { m, outside } = mount({ value: 'bots' });
+    m.open({ returnFocusTo: outside });
+    press('Escape');
+    expect(document.activeElement).toBe(outside);
+    // remembered only until that close
+    m.open();
+    press('Escape');
+    expect(document.activeElement).toBe(m.button);
+    m.open({ returnFocusTo: outside });
+    item(m, 'all').click();
+    expect(document.activeElement).toBe(outside);
+    // hidden by the time it closes: the button
+    m.open({ returnFocusTo: outside });
+    outside.hidden = true;
+    press('Escape');
+    expect(document.activeElement).toBe(m.button);
   });
 
   it('setValue shows a choice without onChange; an unknown value is ignored', () => {
@@ -119,6 +151,7 @@ describe('the Showing line', () => {
     line.setScope('all');
     expect(line.element.querySelector('.scope-filter-line__text').textContent).toBe('Showing all games');
     const change = line.element.querySelector('button');
+    expect(change).toBe(line.change);
     expect(change.textContent).toBe('Change');
     change.click();
     expect(onChange).toHaveBeenCalledTimes(1);

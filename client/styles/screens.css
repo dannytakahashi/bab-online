@@ -2365,14 +2365,6 @@ a.action-row {
    place of a title, then the games-counted filter button
    (components/StatsScopeMenu.js) and the close button ---------- */
 
-.kit-modal__header-main {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-}
-
 .stats-modal .kit-modal__header-main {
     flex-wrap: wrap;
 }

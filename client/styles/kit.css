@@ -379,6 +379,15 @@
     margin: 0 0 var(--space-4);
 }
 
+/* openModal({ header }): the controls in place of a title */
+.kit-modal__header-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
 .kit-modal__header .kit-modal__title {
     margin: 0;
     min-width: 0;

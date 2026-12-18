@@ -216,6 +216,37 @@ describe('Leaderboard', () => {
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(document.getElementById('leaderboardPageModal')).toBeNull();
   });
+
+  it('a tap on the backdrop with the menu open closes the menu, not the page; the next one closes the page', () => {
+    showLeaderboardPage([], socket, 'human');
+    const backdrop = document.getElementById('leaderboardPageOverlay');
+    const tap = () => {
+      backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      backdrop.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    };
+    scopeButton().click();
+    tap();
+    expect(scopeButton().getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById('leaderboardPageModal')).not.toBeNull();
+    tap();
+    expect(document.getElementById('leaderboardPageModal')).toBeNull();
+  });
+
+  it('opened from Change: Escape goes back to Change; choosing Human games (the line hides) goes to the filter button', () => {
+    showLeaderboardPage([], socket, 'bots');
+    const change = scopeLine().querySelector('button');
+    change.click();
+    expect(document.activeElement).toBe(scopeItem('bots'));
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(change);
+    change.click();
+    scopeItem('all').click();
+    expect(document.activeElement).toBe(change);
+    change.click();
+    scopeItem('human').click();
+    expect(scopeLine().hidden).toBe(true);
+    expect(document.activeElement).toBe(scopeButton());
+  });
 });
 
 describe('Records', () => {

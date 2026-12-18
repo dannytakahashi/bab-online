@@ -14,10 +14,14 @@
  * are menuitemradio (one aria-checked). Opening it (click, Enter, Space,
  * ArrowDown, ArrowUp) focuses the checked item; ArrowUp / ArrowDown (with
  * wrap) / Home / End move, Enter / Space / a click choose and close, focus
- * back on the button. Escape closes it and puts focus back on the button;
- * Tab or a click elsewhere closes it. Escape is taken on the window in the
- * capture phase while the menu is open, so it closes the menu and not the
- * page (the kit Modal listens on the document).
+ * back on the control that opened it (the button, or the Showing line's
+ * Change while it is still shown). Escape closes it the same way; Tab or a
+ * click elsewhere closes it. Escape is taken on the window in the capture
+ * phase while the menu is open, so it closes the menu and not the page (the
+ * kit Modal listens on the document). The outside close waits for the
+ * `click`, not the mousedown: the Modal closes on a backdrop mousedown
+ * unless the menu is open (LeaderboardPage's dismissible), so one tap on the
+ * backdrop closes only the menu.
  */
 
 import { el, createButton } from '../kit/index.js';
@@ -85,6 +89,8 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
   }
 
   const isOpen = () => !menu.hidden;
+  // where focus goes back on close: open({ returnFocusTo }), else the button
+  let returnTo = null;
   const focusItem = (i) => entries[(i + entries.length) % entries.length].focus();
 
   function onWindowKey(e) {
@@ -109,13 +115,18 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
     if (isOpen() && !element.contains(e.target)) close();
   }
 
-  /** Open the menu with focus on the checked item (or the first / last: ArrowDown / ArrowUp on the button). */
-  function open({ at = null } = {}) {
+  /**
+   * Open the menu with focus on the checked item (or the first / last:
+   * ArrowDown / ArrowUp on the button). `returnFocusTo`: the control that
+   * opened it, focused again on close while it is still shown.
+   */
+  function open({ at = null, returnFocusTo = null } = {}) {
     if (!isOpen()) {
       menu.hidden = false;
       button.setAttribute('aria-expanded', 'true');
       window.addEventListener('keydown', onWindowKey, true);
-      document.addEventListener('mousedown', onOutside, true);
+      document.addEventListener('click', onOutside, true);
+      returnTo = returnFocusTo;
     }
     focusItem(at ?? STATS_SCOPES.indexOf(current));
   }
@@ -124,16 +135,24 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
     menu.hidden = true;
     button.setAttribute('aria-expanded', 'false');
     window.removeEventListener('keydown', onWindowKey, true);
-    document.removeEventListener('mousedown', onOutside, true);
-    if (focus && button.isConnected) button.focus();
+    document.removeEventListener('click', onOutside, true);
+    const back = returnTo;
+    returnTo = null;
+    if (!focus) return;
+    const target = back?.isConnected && !back.closest('[hidden]') ? back : button;
+    if (target.isConnected) target.focus();
   }
 
+  // the button's new name is set before focus comes back to it, so a screen
+  // reader reads the new choice; onChange runs first, so a Change button it
+  // hides (Human games) is not focused
   function choose(scope) {
+    if (scope !== current) {
+      current = scope;
+      render();
+      onChange?.(scope);
+    }
     close({ focus: true });
-    if (scope === current) return;
-    current = scope;
-    render();
-    onChange?.(scope);
   }
 
   button.addEventListener('click', () => (isOpen() ? close({ focus: true }) : open()));
@@ -170,10 +189,10 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
 /**
  * The line under the header while the choice is not Human games: "Showing
  * bot games" / "Showing all games" and a Change button (`onChange`: open the
- * menu). Hidden at the default.
+ * menu; pass `change` as its returnFocusTo). Hidden at the default.
  *
  * @param {{scope: string, onChange: Function}} o
- * @returns {{element: HTMLElement, setScope: (scope: string) => void}}
+ * @returns {{element: HTMLElement, change: HTMLElement, setScope: (scope: string) => void}}
  */
 export function createScopeFilterLine({ scope = DEFAULT_STATS_SCOPE, onChange }) {
   const text = el('span', { className: 'scope-filter-line__text' });
@@ -189,5 +208,5 @@ export function createScopeFilterLine({ scope = DEFAULT_STATS_SCOPE, onChange })
     text.textContent = showing || '';
   };
   setScope(scope);
-  return { element, setScope };
+  return { element, change, setScope };
 }
