@@ -54,7 +54,9 @@ struct NotificationsSettingsTab: View {
                 .disabled(push.asking)
                 .accessibilityIdentifier("settings.newGamePush")
                 if push.showsTestButton {
-                    // the test: a native button, the answer as the row's secondary text
+                    // the test: a native button, the answer as the row's secondary text (notifications
+                    // off in System Settings: the answer says so; the pane's one refused line has
+                    // the link once the switch goes off)
                     LabeledContent {
                         HStack(spacing: 8) {
                             if push.testing {
@@ -72,14 +74,6 @@ struct NotificationsSettingsTab: View {
                         if let result = push.testResult, !push.testing {
                             Text(GamePushCopy.result(result, device: .mac))
                                 .accessibilityIdentifier("settings.testPushResult")
-                        }
-                    }
-                    if push.testResult == .systemOff, !push.testing {
-                        LabeledContent {
-                            Link("Open System Settings\u{2026}", destination: TurnNotifications.settingsURL)
-                                .accessibilityIdentifier("settings.testPushOpenSettings")
-                        } label: {
-                            EmptyView()
                         }
                     }
                 }

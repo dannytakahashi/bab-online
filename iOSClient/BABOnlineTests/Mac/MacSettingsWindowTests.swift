@@ -425,12 +425,25 @@ final class MacSettingsWindowTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let size = MacSettingsView.Pane.notifications.size
-        func buttons(in root: NSView) -> [NSButton] {
-            func walk(_ v: NSView) -> [NSButton] {
-                ((v as? NSButton).map { $0 is NSSwitch ? [] : [$0] } ?? []) + v.subviews.flatMap(walk)
+        /// Pixels of a push button's grey fill (SwiftUI draws the Form's button itself, so it is
+        /// found in the picture) right of the middle and below `y` (points from the top).
+        func buttonPixels(_ image: CGImage, below y: CGFloat, scale: CGFloat) -> Int {
+            let w = image.width, h = image.height
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var n = 0
+            for row in min(h, Int(y * scale))..<h {
+                for col in (w / 2)..<w {
+                    let i = (row * w + col) * 4
+                    let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+                    if (50...80).contains(r), abs(r - g) < 6, abs(r - b) < 6 { n += 1 }
+                }
             }
-            return walk(root).filter { $0.title == NotificationSettingsCopy.testButton }
+            return n
         }
+        var withoutButton: Int?
         func spin(until done: () -> Bool) {
             let deadline = Date().addingTimeInterval(5)
             while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
@@ -482,21 +495,18 @@ final class MacSettingsWindowTests: XCTestCase {
             try png.write(to: url)
             print("[Settings] notifications test row \(state) -> \(url.path)")
 
-            let found = buttons(in: root)
             let toggles = switches(in: root)
             XCTAssertEqual(toggles.count, 3, "\(state): the pane's switches")
+            let newGames = try XCTUnwrap(toggles.last, state)
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(newGames.frame), "\(state): the switch is inside the pane")
+            // the button's fill under the New games switch: none for an older server
+            let fill = buttonPixels(image, below: newGames.frame.maxY + 4, scale: window.scale)
             if state == "oldServer" {
-                XCTAssertTrue(found.isEmpty, "an older server: no test button")
+                withoutButton = fill
                 continue
             }
-            let button = try XCTUnwrap(found.first, "\(state): the native button")
-            XCTAssertEqual(found.count, 1)
-            XCTAssertTrue(button.isEnabled, state)
-            let content = root.window?.contentView ?? root
-            var frame = button.convert(button.bounds, to: content)
-            if !content.isFlipped { frame.origin.y = content.bounds.height - frame.maxY }
-            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame), "\(state): the button at \(frame) is outside the pane")
-            XCTAssertGreaterThan(frame.minY, try XCTUnwrap(toggles.last).frame.minY, "\(state): under the New games switch")
+            XCTAssertGreaterThan(fill, try XCTUnwrap(withoutButton) + 3000, "\(state): the native button under the switch")
+            XCTAssertFalse(push.testing, state)
         }
     }
 
