@@ -122,13 +122,13 @@ describe('APNs sender (h2c fake)', () => {
         sender.close();
     });
 
-    test('403 ExpiredProviderToken drops the cached token: the next send signs a new one', async () => {
+    test('403 ExpiredProviderToken drops a provider token at least 20 minutes old: the next send signs a new one', async () => {
         let t = 1_800_000_000_000;
         const sender = make({ now: () => t });
         await sender.send({ token: HEX }, { body: 'x', lobbyId: 'l' });
         const first = requests[0].headers.authorization;
         answer = () => [403, { reason: 'ExpiredProviderToken' }];
-        t += 1000;
+        t += 20 * 60 * 1000;
         await sender.send({ token: HEX }, { body: 'x', lobbyId: 'l' });
         answer = () => [200, null];
         t += 1000;
@@ -136,6 +136,46 @@ describe('APNs sender (h2c fake)', () => {
         sender.close();
         expect(requests[1].headers.authorization).toBe(first);
         expect(requests[2].headers.authorization).not.toBe(first);
+    });
+
+    test('403 InvalidProviderToken: never re-signed more than once in 20 minutes (TooManyProviderTokenUpdates), one warning per token', async () => {
+        let t = 1_800_000_000_000;
+        const warn = jest.fn();
+        const sender = make({ now: () => t, log: { warn } });
+        answer = () => [403, { reason: 'InvalidProviderToken' }];
+        for (let i = 0; i < 5; i++) {
+            const res = await sender.send({ token: HEX }, { body: 'x', lobbyId: 'l' });
+            expect(res).toEqual({ ok: false, status: 403, reason: 'InvalidProviderToken', remove: false });
+            t += 1000;
+        }
+        expect(new Set(requests.map((r) => r.headers.authorization)).size).toBe(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toMatch(/APNS_KEY_ID/);
+        // 20 minutes after it was signed: one new token, and one more warning for it
+        t = 1_800_000_000_000 + 20 * 60 * 1000;
+        await sender.send({ token: HEX }, { body: 'x', lobbyId: 'l' });
+        await sender.send({ token: HEX }, { body: 'x', lobbyId: 'l' });
+        await sender.send({ token: HEX }, { body: 'x', lobbyId: 'l' });
+        sender.close();
+        const tokens = requests.map((r) => r.headers.authorization);
+        expect(new Set(tokens).size).toBe(2);
+        expect(tokens.at(-1)).not.toBe(tokens[0]);
+        expect(warn).toHaveBeenCalledTimes(2);
+    });
+
+    test('apns-topic: the configured topic, except a Debug Mac build (macos + sandbox) gets <topic>.dev', async () => {
+        const sender = make();
+        const rows = [
+            { platform: 'ios', environment: 'production' },
+            { platform: 'ios', environment: 'sandbox' },
+            { platform: 'macos', environment: 'production' },
+            { platform: 'macos', environment: 'sandbox' },
+        ];
+        for (const row of rows) await sender.send({ token: HEX, ...row }, { body: 'x', lobbyId: 'l' });
+        sender.close();
+        expect(requests.map((r) => r.headers['apns-topic'])).toEqual([
+            'com.bab-online.BABOnline', 'com.bab-online.BABOnline', 'com.bab-online.BABOnline', 'com.bab-online.BABOnline.dev'
+        ]);
     });
 
     test('sandbox and production rows go to their own origin', async () => {
@@ -250,13 +290,15 @@ describe('FCM sender (HTTP fake)', () => {
         expect(calls.filter((c) => c.url !== '/token').map((c) => c.headers.authorization)).toEqual(['Bearer access-1', 'Bearer access-1', 'Bearer access-2']);
     });
 
-    test('404 UNREGISTERED and 400 INVALID_ARGUMENT naming the token remove the device; other errors do not', async () => {
+    test('404 UNREGISTERED and 400 INVALID_ARGUMENT naming the token remove the device; other errors (a bare 404 NOT_FOUND too) do not', async () => {
         const sender = make();
         const cases = [
             [404, { error: { code: 404, status: 'NOT_FOUND', message: 'Requested entity was not found.', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }, true],
             [400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'The registration token is not a valid FCM registration token', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'INVALID_ARGUMENT' }] } }, true],
             [400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Invalid value', details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'message.token', description: 'Invalid registration token' }] }] } }, true],
             [400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Invalid JSON payload received.', details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'message.android.ttl' }] }] } }, false],
+            [404, { error: { code: 404, status: 'NOT_FOUND', message: 'Requested entity was not found.' } }, false],
+            [404, { error: { code: 404, status: 'NOT_FOUND', message: 'Requested entity was not found.', details: [] } }, false],
             [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } }, false],
             [503, { error: { code: 503, status: 'UNAVAILABLE', message: 'Try later' } }, false],
         ];

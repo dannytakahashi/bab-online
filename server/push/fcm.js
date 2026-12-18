@@ -6,8 +6,9 @@
  *
  * send(device, {body, lobbyId}) resolves (never rejects) to
  *   {ok, status, reason, remove}
- * where `remove` says the registration token is dead: 404 UNREGISTERED
- * (or NOT_FOUND), or 400 INVALID_ARGUMENT that names the token. A 401
+ * where `remove` says the registration token is dead: 404 whose details
+ * carry UNREGISTERED (or that names the token), or 400 INVALID_ARGUMENT
+ * that names the token; a bare 404 NOT_FOUND keeps the row. A 401
  * drops the cached access token. The message is contract/README.md "Game
  * notifications (push)". Never log a token.
  */
@@ -101,7 +102,10 @@ function createFcmSender(config, { now = Date.now, fetchImpl = (...a) => fetch(.
         const json = await res.json().catch(() => null);
         const error = json?.error || {};
         if (res.status === 401) access = null;
-        const remove = (res.status === 404 && (error.status === 'NOT_FOUND' || namesToken(error)))
+        // Only an answer about the token deletes the row: a bare 404
+        // NOT_FOUND (a wrong project path, say) would otherwise drop every
+        // Android device tried
+        const remove = (res.status === 404 && namesToken(error))
             || (res.status === 400 && error.status === 'INVALID_ARGUMENT' && namesToken(error));
         return { ok: false, status: res.status, reason: error.status || null, remove };
     }

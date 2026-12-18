@@ -10,11 +10,19 @@
  * where `remove` says the device token is dead: 410 Unregistered, or 400
  * BadDeviceToken / DeviceTokenNotForTopic (a token of another app or of the
  * other environment). 403 ExpiredProviderToken / InvalidProviderToken
- * drops the cached JWT so the next send signs a fresh one.
+ * drops the cached JWT so the next send signs a fresh one, but only once
+ * it is MIN_REFRESH_MS (20 min) old (Apple answers TooManyProviderTokenUpdates
+ * to faster refreshes); InvalidProviderToken also logs one warning per
+ * provider token (a wrong APNS_KEY_ID / APNS_TEAM_ID / key, not an expired
+ * one).
  *
  * The payload and headers are contract/README.md "Game notifications
  * (push)". A device row's environment picks the host: 'sandbox' (Debug
  * builds) api.sandbox.push.apple.com, anything else api.push.apple.com.
+ * The apns-topic is the configured topic, except a Debug Mac build
+ * (platform 'macos', environment 'sandbox'), whose bundle id is
+ * `<topic>.dev` (iOSClient project.pbxproj, Debug
+ * PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]).
  * Never log a device token or the JWT.
  */
 
@@ -22,12 +30,21 @@
 
 const http2 = require('http2');
 const { signJwt } = require('./jwt');
+const { createModuleLogger } = require('../utils/logger');
 
 const JWT_TTL_MS = 50 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10000;
 const EXPIRATION_S = 600;
 const DEAD_400 = new Set(['BadDeviceToken', 'DeviceTokenNotForTopic']);
 const STALE_JWT = new Set(['ExpiredProviderToken', 'InvalidProviderToken']);
+// Apple refuses a provider token refreshed more often than this
+const MIN_REFRESH_MS = 20 * 60 * 1000;
+const MAC_DEBUG_SUFFIX = '.dev';
+
+/** The apns-topic for a device row (a Debug Mac build has the .dev bundle id). */
+function topicFor(topic, device) {
+    return device?.platform === 'macos' && device?.environment === 'sandbox' ? `${topic}${MAC_DEBUG_SUFFIX}` : topic;
+}
 
 /** The APNs JSON body for a new-game notification. */
 function payload({ body, lobbyId }) {
@@ -40,12 +57,14 @@ function payload({ body, lobbyId }) {
 
 /**
  * @param {{key, keyId, teamId, topic, origins: {production, sandbox}}} config - server/push/config.js apns()
- * @param {{now?: () => number, timeoutMs?: number}} [options]
+ * @param {{now?: () => number, timeoutMs?: number, log?: {warn: Function}}} [options]
  */
-function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_MS, log = createModuleLogger('push') } = {}) {
     const { key, keyId, teamId, topic, origins } = config;
     let jwt = null;
     let jwtAt = 0;
+    // The JWT already warned about (one InvalidProviderToken warning each)
+    let warnedJwt = null;
     const sessions = new Map();
 
     function providerToken() {
@@ -75,13 +94,14 @@ function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_
     function send(device, notification) {
         const origin = device.environment === 'sandbox' ? origins.sandbox : origins.production;
         const body = JSON.stringify(payload(notification));
+        const sentJwt = providerToken();
         const headers = {
             ':method': 'POST',
             ':path': `/3/device/${device.token}`,
-            authorization: `bearer ${providerToken()}`,
+            authorization: `bearer ${sentJwt}`,
             'apns-push-type': 'alert',
             'apns-priority': '10',
-            'apns-topic': topic,
+            'apns-topic': topicFor(topic, device),
             'apns-expiration': String(Math.floor(now() / 1000) + EXPIRATION_S),
             'apns-collapse-id': 'new-game',
             'content-type': 'application/json'
@@ -115,7 +135,13 @@ function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_
                 } catch {
                     reason = null;
                 }
-                if (status === 403 && STALE_JWT.has(reason)) jwt = null;
+                if (status === 403 && STALE_JWT.has(reason) && jwt === sentJwt) {
+                    if (reason === 'InvalidProviderToken' && warnedJwt !== sentJwt) {
+                        warnedJwt = sentJwt;
+                        log.warn('APNs refused the provider token (InvalidProviderToken): check APNS_KEY, APNS_KEY_ID and APNS_TEAM_ID');
+                    }
+                    if (now() - jwtAt >= MIN_REFRESH_MS) jwt = null;
+                }
                 const remove = status === 410 || (status === 400 && DEAD_400.has(reason));
                 finish({ ok: status === 200, status, reason, remove });
             });
@@ -132,4 +158,4 @@ function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_
     return { platform: 'apns', send, close };
 }
 
-module.exports = { createApnsSender, payload, JWT_TTL_MS, EXPIRATION_S };
+module.exports = { createApnsSender, payload, topicFor, JWT_TTL_MS, MIN_REFRESH_MS, EXPIRATION_S };

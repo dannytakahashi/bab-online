@@ -382,3 +382,81 @@ describe('end to end with the real APNs sender (local h2c fake)', () => {
         }
     });
 });
+
+describe('shutdown and scale', () => {
+    test('a lobby whose 5 s end during a graceful shutdown sends nothing (lobbies do not survive a deploy)', async () => {
+        await device('bob');
+        createLobby(signIn('alice'));
+        jest.spyOn(require('../../utils/shutdown'), 'isShuttingDown').mockReturnValue(true);
+        await fire();
+        expect(sent).toEqual([]);
+    });
+
+    test('a shutdown that begins during the database reads stops the send too', async () => {
+        await device('bob');
+        const alice = signIn('alice');
+        const lobby = createLobby(alice);
+        for (const t of newGamePush._pending.values()) clearTimeout(t);
+        newGamePush._pending.clear();
+        const shutdown = require('../../utils/shutdown');
+        const find = mockDb.current.users.find.bind(mockDb.current.users);
+        jest.spyOn(mockDb.current.users, 'find').mockImplementation((...args) => {
+            jest.spyOn(shutdown, 'isShuttingDown').mockReturnValue(true);
+            return find(...args);
+        });
+        expect(await newGamePush.sendForLobby(io, lobby.id, lobby, 'alice')).toEqual({ skipped: 'shutdown' });
+        expect(sent).toEqual([]);
+        expect(newGamePush._lastSent.size).toBe(0);
+    });
+
+    test('the device query leaves out the host, members, online players and those inside the gap, and reads only the send fields', async () => {
+        for (const name of ['bob', 'carol', 'dave', 'erin']) await device(name);
+        signIn('carol'); // online
+        newGamePush._lastSent.set('dave', Date.now()); // told a moment ago
+        const alice = signIn('alice');
+        const bob = signIn('bob');
+        const lobby = createLobby(alice);
+        // bob joined and dropped: a member, offline
+        mainRoomHandlers.joinLobby(bob, io, { lobbyId: lobby.id });
+        gameManager.removeUserSocket(bob.id);
+        io.sockets.sockets.delete(bob.id);
+        const find = jest.spyOn(mockDb.current.pushDevices, 'find');
+        await fire();
+        expect(find).toHaveBeenCalledTimes(1);
+        const [filter, options] = find.mock.calls[0];
+        expect(new Set(filter.username.$nin)).toEqual(new Set(['alice', 'bob', 'carol', 'dave']));
+        expect(options.projection).toEqual({ _id: 0, username: 1, platform: 1, token: 1, environment: 1, caps: 1 });
+        expect(sent.map((s) => s.username)).toEqual(['erin']);
+    });
+
+    test('sends go out at most 20 at a time, and every device still gets one', async () => {
+        jest.useRealTimers();
+        const names = Array.from({ length: 45 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+        for (const [i, name] of names.entries()) await device(name, { token: i.toString(16).padStart(64, '0') });
+        let inFlight = 0;
+        let most = 0;
+        newGamePush._setSendersForTests({
+            apns: {
+                platform: 'apns',
+                close() {},
+                async send(d) {
+                    inFlight++;
+                    most = Math.max(most, inFlight);
+                    await new Promise((resolve) => setTimeout(resolve, 2));
+                    inFlight--;
+                    sent.push(d.username);
+                    return { ok: true, status: 200, reason: null, remove: false };
+                }
+            }
+        });
+        const alice = signIn('alice');
+        const lobby = createLobby(alice);
+        for (const t of newGamePush._pending.values()) clearTimeout(t);
+        newGamePush._pending.clear();
+        const out = await newGamePush.sendForLobby(io, lobby.id, lobby, 'alice');
+        expect(newGamePush.SEND_CONCURRENCY).toBe(20);
+        expect(most).toBe(20);
+        expect(out).toMatchObject({ sent: 45, failed: 0 });
+        expect([...sent].sort()).toEqual(names);
+    });
+});

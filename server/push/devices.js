@@ -15,8 +15,9 @@
  *     createdAt, updatedAt }
  *
  * Written by the setPushDevice handler (socket/pushHandlers.js), removed by
- * on:false, by a sender that learns the token is dead (newGamePush) and by
- * an account deletion; an admin rename or merge moves rows to the new name
+ * on:false, by a sender that learns the token is dead (newGamePush), by an
+ * admin's Sign out everywhere (socket/adminHandlers.js) and by an account
+ * deletion; an admin rename or merge moves rows to the new name
  * (server/admin/accountDelete.js, accountRename.js, accountMerge.js).
  * Never log a token.
  */
@@ -72,9 +73,21 @@ async function removeToken(coll, token) {
     return ((await coll.deleteOne({ token }))?.deletedCount || 0) > 0;
 }
 
-/** Every device of every account but `username`. */
-async function othersThan(coll, username) {
-    return coll.find({ username: { $ne: username } }).toArray();
+/** The fields a send needs (never the diagnostics). */
+const SEND_PROJECTION = Object.freeze({ _id: 0, username: 1, platform: 1, token: 1, environment: 1, caps: 1 });
+
+/**
+ * The devices of every account not in `excluded` (the host, the lobby's
+ * members, players online now or inside the gap): only the fields a send
+ * needs, so a lobby never loads the whole collection's documents.
+ */
+async function candidates(coll, excluded) {
+    return coll.find({ username: { $nin: [...new Set(excluded)] } }, { projection: SEND_PROJECTION }).toArray();
 }
 
-module.exports = { collection, register, unregister, removeToken, othersThan, MAX_DEVICES_PER_USER };
+/** Remove every device of `username` (an admin's Sign out everywhere). @returns {Promise<number>} */
+async function removeAccount(coll, username) {
+    return (await coll.deleteMany({ username }))?.deletedCount || 0;
+}
+
+module.exports = { collection, register, unregister, removeToken, candidates, removeAccount, SEND_PROJECTION, MAX_DEVICES_PER_USER };
