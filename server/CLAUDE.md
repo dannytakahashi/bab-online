@@ -91,7 +91,7 @@ Loads automatically when Claude reads a file under `server/`; the root `CLAUDE.m
 
 ## Game notifications
 
-- Game notifications (`server/push/`, `socket/pushHandlers.js`; detail `docs/claude/server-push.md`): `createLobby` arms one decision 5 s later (`pacing().NEW_GAME_PUSH_DELAY_MS`); it never changes createLobby's emits. Never a token or key in a log. The per-player gap (5 min) is in memory and resets on a deploy.
+- Game notifications (`server/push/`, `socket/pushHandlers.js`; detail `docs/claude/server-push.md`): `createLobby` arms one decision for the next timer tick (`pacing().NEW_GAME_PUSH_DELAY_MS`, 0); it never changes createLobby's emits. Never a token or key in a log. The per-player gap (5 min) is in memory and resets on a deploy.
 
 ## Get Your Bid
 

@@ -731,12 +731,14 @@ come; nothing on the web.
   account (false whenever refused); `refused` = a short reason ("Sign in
   first", "Invalid device", "Try again later") that clients need not show.
 
-**Off the socket.** When a signed-in player creates a lobby, about 5 s
-later the server sends "<host> is starting a game!" to the opted-in
-devices of other players (the rules — online players skipped, the lobby
-still open, public and not full, one per player per 5 minutes, blocks,
-the Get Your Bid cap, `NEW_GAME_PUSH=false` — are the server's). Tapping it
-opens the app into that lobby. The payloads:
+**Off the socket.** When a signed-in player creates a lobby, the server
+right away sends "<host> is starting a game!" to the opted-in devices of
+other players (the rules — online players skipped, one per player per 5
+minutes, blocks, the Get Your Bid cap, `NEW_GAME_PUSH=false` — are the
+server's). It is decided on the next timer tick after `createLobby`, so a
+lobby made private, filled or started afterwards has already been
+announced; a tap then gets the join's ordinary refusal. Tapping it opens
+the app into that lobby. The payloads:
 
 - APNs (HTTP/2, token auth; headers `apns-push-type: alert`,
   `apns-priority: 10`, `apns-topic: com.bab-online.BABOnline`,

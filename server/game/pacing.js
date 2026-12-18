@@ -106,12 +106,13 @@ const LEGACY = {
     // has been in the main room or watching the ambient game for this long,
     // the running game finishes and no new one starts (server/demo/ambientBots.js)
     AMBIENT_IDLE_MS: 10 * 60 * 1000,
-    // Game notifications (server/push/newGamePush.js, owner 2026-12-17):
-    // how long after createLobby the "<host> is starting a game!" push is
-    // decided (a lobby left, filled, made private or started by then sends
-    // nothing), and the least time between two of them to one player. Every
-    // profile; zero sends at once and keeps the gap (a window, not a delay)
-    NEW_GAME_PUSH_DELAY_MS: 5000,
+    // Game notifications (server/push/newGamePush.js): how long after
+    // createLobby the "<host> is starting a game!" push is decided (0: at
+    // once, on the next timer tick after createLobby's own emits, so a host
+    // about to fill the lobby with bots still tells people; owner
+    // 2026-12-18), and the least time between two of them to one player.
+    // Every profile; zero keeps the gap (a window, not a delay)
+    NEW_GAME_PUSH_DELAY_MS: 0,
     NEW_GAME_PUSH_GAP_MS: 5 * 60 * 1000,
 };
 

@@ -5,8 +5,9 @@
  * mainRoomHandlers.createLobby calls lobbyCreated(io, lobby) after its own
  * emits. Nothing is armed when sending is off (NEW_GAME_PUSH=false) or no
  * sender is configured (no APNs and no FCM credentials). Otherwise, after
- * pacing().NEW_GAME_PUSH_DELAY_MS (5 s), sendForLobby decides, and sends
- * nothing unless at that moment:
+ * pacing().NEW_GAME_PUSH_DELAY_MS (0: at once, on the next timer tick, after
+ * createLobby's own emits), sendForLobby decides, and sends nothing unless at
+ * that moment:
  *   - the lobby still exists (the same lobby object: not left, not started;
  *     a started game deletes it) and is not private (lobbyPrivacy);
  *   - it has an open seat (fewer members, bots included, than its seats:
