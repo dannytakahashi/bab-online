@@ -239,10 +239,12 @@ final class GameState: ObservableObject {
         guard let me = position, let book = bidBook else { return nil }
         return "\(book.bid(at: me) ?? "-")/\(book.bid(at: Positions.team(me)) ?? "-")"
     }
+    /// "opp1/opp2" bids, in the order the score bar names them (opp1 the next seat clockwise:
+    /// `ScoreBarView.seatTeams`), not by seat number: from seats 2 and 3 that swapped the two.
     var oppBids: String? {
         guard let me = position, let book = bidBook else { return nil }
-        let opp = me % 2 == 1 ? [2, 4] : [1, 3]
-        return "\(book.bid(at: opp[0]) ?? "-")/\(book.bid(at: opp[1]) ?? "-")"
+        let r = Positions.getRelativePositions(myPos: me)
+        return "\(book.bid(at: r.opp1) ?? "-")/\(book.bid(at: r.opp2) ?? "-")"
     }
     /// (my team's, theirs) bid totals once the bidding is over (a bore counts as the whole
     /// hand, each capped at it: BidTotals); nil while bidding.

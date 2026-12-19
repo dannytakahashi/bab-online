@@ -19,6 +19,35 @@ final class ScoreBarNamesTests: XCTestCase {
         XCTAssertTrue(ScoreBarView.seatTeamNames(position: 4, usernames: seated) == ("dan/bob", "ann/cat"))
     }
 
+    /// Each side's bids follow its names, from every seat (play test 2026-12-18: seat 3 read
+    /// "Zach/Sharon" over "1/3" when Zach bid 3 and Sharon 1). iOS's bar and the Mac toolbar
+    /// both read `teamBids` / `oppBids`.
+    func testEachSidesBidsAreInTheOrderOfItsNames() {
+        let names = [1: "ann", 2: "bob", 3: "cat", 4: "dan"]
+        let bids = ["ann": "1", "bob": "2", "cat": "3", "dan": "4"]
+        for me in 1...4 {
+            let g = GameState()
+            g.apply(.local(.identity(username: names[me]!, playerId: "sid-\(me)")))
+            g.apply(.local(.enterGameContext(gameId: "g1", tournamentId: nil)))
+            g.apply(T.ev("positionUpdate", [
+                "positions": [1, 2, 3, 4], "sockets": ["sid-1", "sid-2", "sid-3", "sid-4"],
+                "usernames": (1...4).map { ["username": names[$0]!] }, "pics": [1, 2, 3, 4], "seq": 1,
+            ]))
+            g.apply(T.ev("gameStart", [
+                "gameId": "g1", "hand": [T.card("spades", "A")], "trump": T.card("diamonds", "5"), "score1": 0, "score2": 0,
+                "dealer": 4, "position": me, "currentHand": 10, "seq": 2,
+            ]))
+            for seat in 1...4 {
+                g.apply(T.ev("bidReceived", ["bid": bids[names[seat]!]!, "position": seat, "seq": 2 + seat]))
+            }
+            let shown = ScoreBarView.seatTeams(position: g.position, usernames: g.players.teamNames)
+            XCTAssertEqual(g.position, me)
+            XCTAssertEqual(g.teamBids, shown.team.map { "\(bids[$0.first]!)/\(bids[$0.second]!)" }, "seat \(me)")
+            XCTAssertEqual(g.oppBids, shown.opp.map { "\(bids[$0.first]!)/\(bids[$0.second]!)" }, "seat \(me)")
+            XCTAssertNotNil(g.oppBids)
+        }
+    }
+
     /// A lazy or resigned seat is named by its owner in the team names (owner 2026-11-25; server
     /// #416, the web's teamPlayerDataOf): the score bar's sides, the bid chips' and the bidding /
     /// hand lines; the seat's own plate keeps the bot that plays it; a native bot keeps its persona.
