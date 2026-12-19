@@ -258,8 +258,6 @@ final class LeaderboardState: StatsLoader<[LeaderboardEntry]> {
 /// The Stats sheet's Records tab (`getRecords` -> `recordsResponse`).
 final class RecordsState: StatsLoader<GameRecords> {
     var calendar = Calendar.current
-    /// The period shown where one card fits across (phones; kept for the session, never on disk).
-    @Published var period: GameRecords.Period = .allTime
 
     init() {
         super.init(send: { LeaderboardEmitter.getRecords(scope: $0) })

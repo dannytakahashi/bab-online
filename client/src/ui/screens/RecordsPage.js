@@ -50,7 +50,7 @@ function createRecordEntry(label, tone, data, type) {
     entry.appendChild(el('div', { className: 'record__value', text: `${data.score} pts` }));
     entry.appendChild(el('div', { className: 'record__sub', text: data.players.join(' & ') }));
   } else if (type === 'bags') {
-    entry.appendChild(el('div', { className: 'record__value', text: `${data.bags} bags` }));
+    entry.appendChild(el('div', { className: 'record__value', text: `${data.bags} ${data.bags === 1 ? 'bag' : 'bags'}` }));
     entry.appendChild(el('div', { className: 'record__sub', text: data.players.join(' & ') }));
   } else if (type === 'win') {
     entry.appendChild(el('div', { className: 'record__value', text: `${data.margin} pt margin` }));

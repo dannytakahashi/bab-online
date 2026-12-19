@@ -225,15 +225,19 @@ final class StatsUITests: XCTestCase {
         sleep(1)
     }
 
-    /// Shows `title`'s card: a segment tap where one card fits across (phones), else nothing
-    /// (every card is on screen).
-    private func showPeriod(_ app: XCUIApplication, _ title: String) {
-        let picker = app.segmentedPickers["records.periods"]
-        if picker.exists {
-            picker.segments[title].tap()
-            XCTAssertTrue(picker.segments[title].isPickedSegment, title)
-        }
+    #if !os(macOS)
+    /// Scrolls to `period`'s header (allTime / thisYear / thisMonth) where the cards stack under
+    /// pinned headers (phones); nothing where every card is in the tree.
+    private func showPeriod(_ app: XCUIApplication, _ period: String) {
+        guard app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'records.title.'")).count > 0
+        else { return }
+        let title = element(app, "records.title.\(period)"), list = element(app, "records.list")
+        // up past the top first, then down: a lazy stack makes a section only near the page
+        for _ in 0..<8 where !(title.exists && title.isHittable) && !element(app, "records.title.allTime").isHittable { list.swipeDown() }
+        for _ in 0..<10 where !(title.exists && title.isHittable) { list.swipeUp() }
+        XCTAssertTrue(title.exists && title.isHittable, "\(period)'s header is reached by scrolling")
     }
+    #endif
 
     /// The Records tab has its data on screen: a period card (every layout shows one).
     @discardableResult
@@ -242,19 +246,14 @@ final class StatsUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: timeout)
     }
 
-    /// The game count shown for `period` (allTime / thisYear / thisMonth): one card at a time
-    /// shows the selected period's under the control ("records.total"; `title` is selected
-    /// first), side by side or stacked cards each show their own ("records.count.<period>").
-    /// nil when no count is shown for it.
-    private func countLabel(_ app: XCUIApplication, _ period: String, title: String) -> String? {
-        if app.segmentedPickers["records.periods"].exists {
-            showPeriod(app, title)
-            let line = element(app, "records.total")
-            return line.waitForExistence(timeout: 2) ? line.shownText : nil
-        }
+    /// The game count shown for `period` (allTime / thisYear / thisMonth; "records.count.<period>"),
+    /// scrolled to first; nil when no count is shown for it.
+    private func countLabel(_ app: XCUIApplication, _ period: String) -> String? {
         #if os(macOS)
         // the period's header may be out of the table's view: scrolled to by its title
         revealRecord(app, "records.period.\(period)")
+        #else
+        showPeriod(app, period)
         #endif
         let line = element(app, "records.count.\(period)")
         return line.exists ? line.shownText : nil
@@ -263,7 +262,7 @@ final class StatsUITests: XCTestCase {
     /// Waits until the All Time count reads `label` (a reply landing after a scope switch).
     private func waitForAllTimeCount(_ app: XCUIApplication, _ label: String, timeout: TimeInterval = 5) -> Bool {
         app.descendants(matching: .any)
-            .matching(Fixture.predicate("(identifier == 'records.total' OR identifier == 'records.count.allTime') AND label == %@", label))
+            .matching(Fixture.predicate("identifier == 'records.count.allTime' AND label == %@", label))
             .firstMatch.waitForExistence(timeout: timeout)
     }
 
@@ -340,6 +339,8 @@ final class StatsUITests: XCTestCase {
                 XCTAssertTrue(app.descendants(matching: .any).matching(Fixture.predicate("label == %@", label)).count > 0, label)
             }
             keepScreenshot(app, "stats-leaderboard-expanded")
+            element(app, "leaderboard.list").swipeUp()
+            keepScreenshot(app, "stats-leaderboard-scrolled")
         }
         app.terminate()
     }
@@ -354,10 +355,10 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(Fixture.hasStats(app, "Records", within: 2), "the title follows the tab")
         XCTAssertFalse(Fixture.hasStats(app, "Leaderboard"))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"), "All Time's count")
-        let picker = app.segmentedPickers["records.periods"]
+        XCTAssertFalse(app.segmentedPickers["records.periods"].exists, "no period control on any layout (owner 2026-12-19)")
         // The layout follows the width the tab gets, never the device (RecordsView.columns: as many
         // 230 pt cards as fit at the default text size, at most three). One across (phones, the
-        // closed Duo) shows the period picker; two or three across (the iPad, the open Duo at about
+        // closed Duo) stacks the cards under pinned headers; two or three across (the iPad, the open Duo at about
         // 951 pt, a Mac window) every card. Keyed off the idiom, this failed on the open Duo, a
         // phone as wide as a small iPad (2026-12-02). "records.list" is the full-width scroll view
         // whose width RecordsView feeds to `columns(for:)`.
@@ -365,26 +366,20 @@ final class StatsUITests: XCTestCase {
         let oneAcross = width < 508  // (width - 2 * 16 + 16) / (230 + 16) < 2
         if Fixture.isPad { XCTAssertFalse(oneAcross, "the iPad fits more than one card (\(width) pt)") }
         if oneAcross {
-            XCTAssertTrue(picker.exists, "one card across shows one period at a time (\(width) pt)")
-            XCTAssertTrue(picker.segments["All Time"].isPickedSegment, "All Time first, as the web")
-            XCTAssertFalse(element(app, "records.period.thisMonth").exists, "one card at a time")
+            XCTAssertTrue(element(app, "records.title.allTime").isHittable, "one card across: All Time first, as the web (\(width) pt)")
         } else {
-            XCTAssertFalse(picker.exists, "cards side by side: no picker (\(width) pt)")
             for period in ["allTime", "thisYear", "thisMonth"] {
                 XCTAssertTrue(element(app, "records.period.\(period)").exists, period)
             }
         }
         let allTime = element(app, "records.period.allTime")
-        // one card at a time: the control names the period and the card opens with its count;
-        // side by side each card keeps its title over its count
-        // by label: untitled, the count's accessibility value is the period's name
+        // stacked, the header above the card names the period; side by side each card its own
         XCTAssertEqual(allTime.staticTexts.matching(Fixture.predicate("label == %@", "All Time")).firstMatch.exists, !oneAcross,
                        "the card's title only beside the others")
         if oneAcross {
-            let total = element(app, "records.total")
-            XCTAssertTrue(total.exists && total.frame.minY >= allTime.frame.minY && total.frame.maxY <= allTime.frame.maxY,
-                          "the count is the card's header line")
-            XCTAssertEqual(total.value as? String, "All Time", "the card's one heading names its period to VoiceOver")
+            let title = element(app, "records.title.allTime"), count = element(app, "records.count.allTime")
+            XCTAssertLessThanOrEqual(title.frame.maxY, allTime.frame.minY, "the header sits above its card")
+            XCTAssertEqual(title.frame.midY, count.frame.midY, accuracy: 6, "the count opposite the title")
         }
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Highest Score"].shownText, "Highest Score, 610 pts, kim & ora")
         XCTAssertEqual(allTime.descendants(matching: .any)["records.Lowest Score"].shownText, "Lowest Score, -240 pts, jon & pat")
@@ -403,42 +398,32 @@ final class StatsUITests: XCTestCase {
         let anchor = allTime.descendants(matching: .any)["records.superlative.anchor"]
         for _ in 0..<4 where !anchor.isHittable { element(app, "records.list").swipeUp() }
         keepScreenshot(app, "stats-records-superlatives")
-        element(app, "records.list").swipeDown()
-        element(app, "records.list").swipeDown()
+        if oneAcross {
+            XCTAssertTrue(element(app, "records.title.allTime").isHittable, "All Time's header stays while its card scrolls")
+        }
         // owner 2026-11-14: each period says its own count (the one total never changed)
-        XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "317 games played")
-        if picker.exists { keepScreenshot(app, "stats-records-this-year") }
-        XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "0 games played")
-        XCTAssertEqual(countLabel(app, "allTime", title: "All Time"), "1,234 games played")
-        showPeriod(app, "This Year")
+        XCTAssertEqual(countLabel(app, "thisYear"), "317 games played")
+        if oneAcross { keepScreenshot(app, "stats-records-this-year") }
+        XCTAssertEqual(countLabel(app, "thisMonth"), "0 games played")
+        if oneAcross { keepScreenshot(app, "stats-records-this-month") }
+        XCTAssertEqual(countLabel(app, "allTime"), "1,234 games played")
+        showPeriod(app, "thisYear")
         let thisYear = element(app, "records.period.thisYear")
         XCTAssertEqual(thisYear.descendants(matching: .any)["records.Most Bags"].shownText, "Most Bags, no games yet",
                        "legacy games have no bag records")
         XCTAssertEqual(thisYear.descendants(matching: .any)["records.superlative.bagBoy"].shownText,
                        "Bag Boy, hal, kim, ned, 2.1 bags a game (+2 more)", "a tie: names joined with commas")
-        if picker.exists {
-            let yearAnchor = thisYear.descendants(matching: .any)["records.superlative.anchor"]
-            for _ in 0..<4 where !yearAnchor.isHittable { element(app, "records.list").swipeUp() }
-            keepScreenshot(app, "stats-records-this-year-superlatives")
-            element(app, "records.list").swipeDown()
-            element(app, "records.list").swipeDown()
-        }
-        showPeriod(app, "This Month")
+        showPeriod(app, "thisMonth")
         let thisMonth = element(app, "records.period.thisMonth")
         XCTAssertFalse(thisMonth.descendants(matching: .any)["records.superlatives"].exists, "no games: no Superlatives section")
-        XCTAssertEqual(thisMonth.staticTexts.matching(Fixture.predicate("label == %@", "This Month")).firstMatch.exists, !picker.exists,
+        XCTAssertEqual(thisMonth.staticTexts.matching(Fixture.predicate("label == %@", "This Month")).firstMatch.exists, !oneAcross,
                        "titled only beside the others")
         XCTAssertTrue(thisMonth.staticTexts["No games yet"].exists, "a period without games")
-        if picker.exists { keepScreenshot(app, "stats-records-this-month") }
-        // the tab (and the period) is kept for the session
+        // the tab is kept for the session
         closeStats(app)
         XCTAssertTrue(Fixture.statsPanel(app).waitForNonExistence(timeout: 5))
         Self.trophy(app).tap()
         XCTAssertTrue(waitForRecords(app), "reopens on Records")
-        if picker.exists {
-            XCTAssertTrue(picker.segments["This Month"].isPickedSegment, "and on the period last shown")
-            XCTAssertEqual(element(app, "records.total").shownText, "0 games played", "with that period's count")
-        }
         app.terminate()
         #endif
     }
@@ -474,16 +459,16 @@ final class StatsUITests: XCTestCase {
         XCTAssertFalse(element(app, "records.allTime.superlative.botFriends").exists, "absent from the reply")
         keepScreenshot(app, "stats-records-superlatives")
         // owner 2026-11-14: each period says its own count
-        XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "317 games played")
+        XCTAssertEqual(countLabel(app, "thisYear"), "317 games played")
         XCTAssertEqual(revealRecord(app, "records.thisYear.Most Bags").shownText, "Most Bags, no games yet",
                        "legacy games have no bag records")
         XCTAssertEqual(revealRecord(app, "records.thisYear.superlative.bagBoy").shownText,
                        "Bag Boy, hal, kim, ned, 2.1 bags a game (+2 more)", "a tie: names joined with commas")
-        XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "0 games played")
+        XCTAssertEqual(countLabel(app, "thisMonth"), "0 games played")
         XCTAssertEqual(revealRecord(app, "records.thisMonth.none").shownText, "No games yet", "a period without games")
         XCTAssertFalse(element(app, "records.thisMonth.superlatives").exists, "no games: no Superlatives section")
         keepScreenshot(app, "stats-records-this-month")
-        XCTAssertEqual(countLabel(app, "allTime", title: "All Time"), "1,234 games played")
+        XCTAssertEqual(countLabel(app, "allTime"), "1,234 games played")
         // the tab is kept for the session
         closeStats(app)
         XCTAssertTrue(Fixture.statsPanel(app).waitForNonExistence(timeout: 5))
@@ -541,9 +526,8 @@ final class StatsUITests: XCTestCase {
 
         chooseScope(app, "All games")
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")
-        XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "323 games played")
-        XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "6 games played")
-        showPeriod(app, "All Time")
+        XCTAssertEqual(countLabel(app, "thisYear"), "323 games played")
+        XCTAssertEqual(countLabel(app, "thisMonth"), "6 games played")
         app.terminate()
 
         app = Fixture.launch("main-room", extra: ["-uiStatsKeepScope", "YES"])
@@ -658,10 +642,10 @@ final class StatsUITests: XCTestCase {
         selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
         XCTAssertTrue(waitForAllTimeCount(app, "1,234 games played"))
-        XCTAssertNil(countLabel(app, "thisYear", title: "This Year"), "no count known for This Year")
+        XCTAssertNil(countLabel(app, "thisYear"), "no count known for This Year")
         XCTAssertTrue(element(app, "records.period.thisYear").exists, "the records still show")
-        XCTAssertNil(countLabel(app, "thisMonth", title: "This Month"))
-        XCTAssertEqual(countLabel(app, "allTime", title: "All Time"), "1,234 games played")
+        XCTAssertNil(countLabel(app, "thisMonth"))
+        XCTAssertEqual(countLabel(app, "allTime"), "1,234 games played")
         app.terminate()
     }
 
@@ -690,15 +674,7 @@ final class StatsUITests: XCTestCase {
         selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
         XCTAssertTrue(waitForAllTimeCount(app, "0 games played"))
-        if app.segmentedPickers["records.periods"].exists {
-            for title in ["All Time", "This Year", "This Month"] {
-                showPeriod(app, title)
-                XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "No games yet")).count, 1, title)
-                XCTAssertEqual(element(app, "records.total").shownText, "0 games played", title)
-            }
-        } else {
-            XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "No games yet")).count, 3)
-        }
+        XCTAssertEqual(app.staticTexts.matching(Fixture.predicate("label == %@", "No games yet")).count, 3)
         app.terminate()
     }
 
@@ -792,7 +768,7 @@ final class StatsUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The Records tab at the largest accessibility size: the cards stack (no period control) and
+    /// The Records tab at the largest accessibility size: the titled cards stack, no header pinned, and
     /// every superlative row is reachable, inside the window's width (it wraps, never runs off
     /// the side) and keeps its one VoiceOver label.
     func testRecordsSuperlativesLargeType() {

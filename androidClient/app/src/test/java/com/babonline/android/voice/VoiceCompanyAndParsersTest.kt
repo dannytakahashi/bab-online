@@ -177,7 +177,7 @@ class VoiceCompanyAndParsersTest {
                     "loserPlayers": ["cat", "dan"]
                   },
                   "mostBags": { "bags": 14, "players": ["ann", "bo"] },
-                  "leastBags": { "bags": 0, "players": ["cat", "dan"] },
+                  "leastBags": { "bags": 1, "players": ["cat", "dan"] },
                   "superlatives": [
                     { "id": "bagBoy", "title": "Bag Boy", "names": ["ann", "bo"], "detail": "2.4 bags a game" }
                   ]
@@ -199,7 +199,7 @@ class VoiceCompanyAndParsersTest {
         assertEquals("W: ann & bo", allTime.entries[2].detail)
         assertEquals(listOf("L: cat & dan"), allTime.entries[2].extraLines)
         assertEquals("14 bags", allTime.entries[3].value)
-        assertEquals("0 bags", allTime.entries[4].value)
+        assertEquals("1 bag", allTime.entries[4].value)
         assertEquals(1, allTime.superlatives.size)
         assertEquals("Bag Boy", allTime.superlatives[0].label)
         assertEquals("ann, bo", allTime.superlatives[0].holder)

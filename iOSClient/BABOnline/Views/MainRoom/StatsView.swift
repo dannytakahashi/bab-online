@@ -131,6 +131,15 @@ extension StatsScope {
     }
 }
 
+/// Behind a pinned header: the page's colour, reaching `s4` above it. The closed Duo pins a
+/// header 16 pt below the sheet's top edge, and the rows showed in that strip; unpinned, it
+/// covers only the gap over the header (`s4` under a Records card).
+struct PinnedHeaderBackground: View {
+    var body: some View {
+        Theme.background.padding(.top, -Theme.Space.s4)
+    }
+}
+
 // MARK: - Shared states
 
 /// Waiting for the first answer.
