@@ -94,6 +94,7 @@ fun SettingsScreen(
     onUpdateVolume: (Float) -> Unit,
     onUpdateVibrateOnTurn: (Boolean) -> Unit,
     onToggleNewGamePush: (Boolean) -> Unit = {},
+    onSendTestNotification: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
     onChangePassword: (String, String) -> Unit,
     onUnblockUser: (String) -> Unit,
@@ -147,6 +148,7 @@ fun SettingsScreen(
                 onUpdateVolume = onUpdateVolume,
                 onUpdateVibrateOnTurn = onUpdateVibrateOnTurn,
                 onToggleNewGamePush = onToggleNewGamePush,
+                onSendTestNotification = onSendTestNotification,
                 onOpenNotificationSettings = onOpenNotificationSettings,
                 onOpenChangePassword = { destination = SettingsDestination.ChangePassword },
                 onOpenBlockedUsers = { destination = SettingsDestination.BlockedUsers },
@@ -290,6 +292,7 @@ private fun SettingsTopLevelPage(
     onUpdateVolume: (Float) -> Unit,
     onUpdateVibrateOnTurn: (Boolean) -> Unit,
     onToggleNewGamePush: (Boolean) -> Unit,
+    onSendTestNotification: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenChangePassword: () -> Unit,
     onOpenBlockedUsers: () -> Unit,
@@ -471,6 +474,7 @@ private fun SettingsTopLevelPage(
                 pushState = pushState,
                 onToggle = onToggleNewGamePush,
                 onOpenNotificationSettings = onOpenNotificationSettings,
+                onSendTestNotification = onSendTestNotification,
             )
 
             HorizontalDivider(color = BabPalette.LineSubtle)
@@ -611,13 +615,15 @@ internal fun NewGameNotificationsSection(
     onToggle: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onSendTestNotification: () -> Unit = {},
 ) {
+    val switchEnabled = (pushState.isAvailable || pushState.enabled) && !pushState.busy
     Column(modifier = modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = {
                 Text(
                     text = "Notify me when someone starts a game",
-                    color = if (pushState.isAvailable) BabPalette.TextPrimary else BabPalette.TextDim,
+                    color = if (pushState.isAvailable || pushState.enabled) BabPalette.TextPrimary else BabPalette.TextDim,
                     softWrap = true,
                 )
             },
@@ -625,7 +631,7 @@ internal fun NewGameNotificationsSection(
                 Switch(
                     checked = pushState.enabled,
                     onCheckedChange = null,
-                    enabled = pushState.isAvailable && !pushState.busy,
+                    enabled = switchEnabled,
                 )
             },
             colors = settingsListItemColors(),
@@ -635,11 +641,79 @@ internal fun NewGameNotificationsSection(
                 .testTag("newGamePushSwitch")
                 .toggleable(
                     value = pushState.enabled,
-                    enabled = pushState.isAvailable && !pushState.busy,
+                    enabled = switchEnabled,
                     role = Role.Switch,
                     onValueChange = onToggle,
                 ),
         )
+        if (pushState.enabled && pushState.serverCanTest) {
+            ListItem(
+                headlineContent = {
+                    Text(
+                        text = if (pushState.testBusy) "Sending a test notification…" else "Send a test notification",
+                        color = if (pushState.testBusy) BabPalette.TextSecondary else BabPalette.Primary,
+                        fontWeight = FontWeight.Medium,
+                        softWrap = true,
+                    )
+                },
+                trailingContent = if (pushState.testBusy) {
+                    {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = BabPalette.Primary,
+                        )
+                    }
+                } else {
+                    null
+                },
+                colors = settingsListItemColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("sendTestPushRow")
+                    .clickable(enabled = !pushState.testBusy, onClick = onSendTestNotification),
+            )
+            if (!pushState.testResultMessage.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    key(pushState.testResultSeq) {
+                        Text(
+                            text = pushState.testResultMessage,
+                            color = if (pushState.testResultIsSent) BabPalette.Success else BabPalette.Warning,
+                            fontSize = 13.sp,
+                            softWrap = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("testPushResultNote")
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    if (pushState.testResultNeedsSettings) {
+                        OutlinedButton(
+                            onClick = onOpenNotificationSettings,
+                            border = BorderStroke(1.dp, BabPalette.Primary.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("openNotificationSettingsButton"),
+                        ) {
+                            Text(
+                                text = "Open Notification Settings",
+                                color = BabPalette.Primary,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                softWrap = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (pushState.permissionDenied) {
             Column(
                 modifier = Modifier

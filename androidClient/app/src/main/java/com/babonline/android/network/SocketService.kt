@@ -61,9 +61,11 @@ class SocketService(
 
     /** Push notification lifecycle callbacks wired by [BabApplication] (or tests). */
     var onSignedInConnectPush: (() -> Unit)? = null
-    var onPushDeviceAck: ((on: Boolean, refused: String?) -> Unit)? = null
+    var onPushDeviceAck: ((on: Boolean, refused: String?, caps: Set<String>) -> Unit)? = null
+    var onTestPushResult: ((JSONObject) -> Unit)? = null
     var unregisterPushBeforeSessionEnd: (() -> Boolean)? = null
     var onForcedLogoutPush: (() -> Unit)? = null
+    private var pendingTapSettleJob: Job? = null
 
     /** Tap routing for "new game" push notifications (launch extras `kind=newGame`, `lobbyId`). */
     val newGameTapRouter = NewGameTapRouter(
@@ -341,6 +343,8 @@ class SocketService(
         lobbyRejoinTimeoutJob?.cancel()
         tournamentRejoinTimeoutJob?.cancel()
         lobbyReturnFallbackJob?.cancel()
+        pendingTapSettleJob?.cancel()
+        pendingTapSettleJob = null
     }
 
     // ---------- Foreground / Background Presence ----------
@@ -365,7 +369,10 @@ class SocketService(
         voice?.onBackgroundChanged(false)
 
         // First ON_START on cold launch: connect() was just initiated by MainActivity.onCreate().
-        if (bgAt == null) return
+        if (bgAt == null) {
+            schedulePendingTapCheck()
+            return
+        }
 
         val elapsedBg = nowElapsedMs() - bgAt
         val conn = store.connection.value
@@ -384,6 +391,8 @@ class SocketService(
             val freshAttemptInFlight = s != null && (nowElapsedMs() - connectStartedAtElapsedMs) < 10_000L
             if ((s == null || !s.connected() || !conn.isConnected) && !freshAttemptInFlight) {
                 forceReconnect()
+            } else {
+                schedulePendingTapCheck()
             }
             return
         }
@@ -396,6 +405,8 @@ class SocketService(
 
         val probeId = "fg-${fgProbeCounter.incrementAndGet()}"
         fgProbeRequestId = probeId
+        pendingTapSettleJob?.cancel()
+        pendingTapSettleJob = null
         store.updateConnection { it.copy(isForegroundProbing = true) }
         emit(
             SocketEvents.Client.REQUEST_SNAPSHOT,
@@ -1077,8 +1088,20 @@ class SocketService(
         onJson(s, connGen, SocketEvents.Server.PUSH_DEVICE) { obj ->
             val on = obj.optBoolean("on", false)
             val refused = obj.optString("refused", "").takeIf { it.isNotEmpty() && !obj.isNull("refused") }
-            onPushDeviceAck?.invoke(on, refused)
+            val capsArr = obj.optJSONArray("caps")
+            val caps = if (capsArr != null) {
+                (0 until capsArr.length())
+                    .mapNotNull { i -> capsArr.optString(i, "").takeIf { it.isNotEmpty() } }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+            onPushDeviceAck?.invoke(on, refused, caps)
             pendingSignOutPushAck?.complete(Unit)
+        }
+        onJson(s, connGen, SocketEvents.Server.TEST_PUSH_RESULT) { obj ->
+            if (isUpdateGated) return@onJson
+            onTestPushResult?.invoke(obj)
         }
 
         // Admin
@@ -1375,6 +1398,8 @@ class SocketService(
 
     private fun handleForceLogout() {
         stopRestoreRetry()
+        pendingTapSettleJob?.cancel()
+        pendingTapSettleJob = null
         onForcedLogoutPush?.invoke()
         newGameTapRouter.onSignedOut()
         credentials.clearSessionToken(keepUsername = true)
@@ -1615,11 +1640,14 @@ class SocketService(
             )
         }
         newGameTapRouter.observeMainRoomLobbies(lobbies)
+        pendingTapSettleJob?.cancel()
+        pendingTapSettleJob = null
         newGameTapRouter.onEnteredMainRoom(
             isUpdateGated = isUpdateGated,
             isSignedIn = store.auth.value.isSignedIn,
             canSendMainRoomActions = store.connection.value.canSendMainRoomActions,
             screen = store.screen.value,
+            isForegroundProbing = store.connection.value.isForegroundProbing,
         )
     }
 
@@ -1900,8 +1928,13 @@ class SocketService(
                     emitJoinMainRoom()
                     return
                 }
-                if (store.screen.value != AppScreen.GAME) return
+                if (store.screen.value != AppScreen.GAME) {
+                    dispatchPendingTapIfReady()
+                    return
+                }
                 // On GAME with null snapshot from fg-probe: fall through to lost() + table exit if not ended
+            } else {
+                dispatchPendingTapIfReady()
             }
         }
 
@@ -3006,8 +3039,8 @@ class SocketService(
         return true
     }
 
-    fun onNewGameNotificationTap(kind: String?, lobbyId: String?, host: String? = null): Boolean =
-        newGameTapRouter.onNotificationIntent(
+    fun onNewGameNotificationTap(kind: String?, lobbyId: String?, host: String? = null): Boolean {
+        val handled = newGameTapRouter.onNotificationIntent(
             kind = kind,
             lobbyId = lobbyId,
             isUpdateGated = isUpdateGated,
@@ -3016,9 +3049,35 @@ class SocketService(
             screen = store.screen.value,
             host = host,
         )
+        if (handled && newGameTapRouter.hasPendingTap) {
+            schedulePendingTapCheck()
+        }
+        return handled
+    }
+
+    /** Schedules a settled check (0.75 s) to fire a pending warm tap once foreground probing finishes. */
+    private fun schedulePendingTapCheck(delayMs: Long = PENDING_TAP_SETTLE_MS) {
+        if (!newGameTapRouter.hasPendingTap) return
+        pendingTapSettleJob?.cancel()
+        pendingTapSettleJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            dispatchPendingTapIfReady()
+        }
+    }
+
+    /** Fires any pending new-game tap if settled in the main room and not foreground-probing. */
+    fun dispatchPendingTapIfReady(): Boolean =
+        newGameTapRouter.tryDispatchPending(
+            isUpdateGated = isUpdateGated,
+            isSignedIn = store.auth.value.isSignedIn,
+            canSendMainRoomActions = store.connection.value.canSendMainRoomActions,
+            isForegroundProbing = store.connection.value.isForegroundProbing,
+            screen = store.screen.value,
+        )
 
     fun emitSetPushDevice(token: String, on: Boolean): Boolean {
-        if (isUpdateGated || !store.connection.value.isConnected || !store.auth.value.isSignedIn) return false
+        val conn = store.connection.value
+        if (isUpdateGated || !conn.isConnected || !conn.isSessionReady || !store.auth.value.isSignedIn) return false
         val trimmed = token.trim()
         if (trimmed.isEmpty() || trimmed.length > 512) return false
         // Android never sends `environment` (Apple-only field in contract/src/c2s.js).
@@ -3028,6 +3087,19 @@ class SocketService(
                 .put("platform", PushRegistrationController.PLATFORM_ANDROID)
                 .put("token", trimmed)
                 .put("on", on),
+        )
+    }
+
+    fun emitTestPush(token: String, id: Int): Boolean {
+        val conn = store.connection.value
+        if (isUpdateGated || !conn.isConnected || !conn.isSessionReady || !store.auth.value.isSignedIn) return false
+        val trimmed = token.trim()
+        if (trimmed.isEmpty() || trimmed.length > 512) return false
+        return emit(
+            SocketEvents.Client.TEST_PUSH,
+            JSONObject()
+                .put("token", trimmed)
+                .put("id", id),
         )
     }
 
@@ -3073,6 +3145,8 @@ class SocketService(
 
     fun signOut() {
         val unregistered = unregisterPushBeforeSessionEnd?.invoke() == true
+        pendingTapSettleJob?.cancel()
+        pendingTapSettleJob = null
         newGameTapRouter.onSignedOut()
         credentials.clearSessionToken(keepUsername = true)
         forgetVoiceOnSignOut()
@@ -3591,6 +3665,9 @@ class SocketService(
 
     companion object {
         const val OFFLINE_RECONNECT_MSG = "Not connected. Reconnecting\u2026"
+
+        /** Settle delay after ON_START / warm notification tap before firing a pending lobby join. */
+        const val PENDING_TAP_SETTLE_MS = 750L
 
         /** How long "Take back control" waits for the seat to turn human before it can be tapped again. */
         const val TAKE_BACK_TIMEOUT_MS = 5_000L

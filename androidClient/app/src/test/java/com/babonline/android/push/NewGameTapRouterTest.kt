@@ -31,7 +31,7 @@ import org.junit.Test
 class NewGameTapRouterTest {
 
     @Test
-    fun signedInInMainRoomJoinsImmediately() {
+    fun notificationIntentAlwaysHoldsPendingAndJoinsOnlyAfterSettleCheck() {
         var now = 1_000L
         val joined = mutableListOf<String>()
         val router = NewGameTapRouter(
@@ -50,13 +50,40 @@ class NewGameTapRouterTest {
             screen = AppScreen.MAIN_ROOM,
         )
         assertTrue(handled)
+        // Must never join directly from onNewIntent before ON_START settles
+        assertTrue(joined.isEmpty())
+        assertEquals("lobby-42", router.pendingLobbyIdForTest)
+
+        // While foreground probing, settled check keeps it pending
+        assertFalse(
+            router.tryDispatchPending(
+                isUpdateGated = false,
+                isSignedIn = true,
+                canSendMainRoomActions = false,
+                isForegroundProbing = true,
+                screen = AppScreen.MAIN_ROOM,
+            ),
+        )
+        assertTrue(joined.isEmpty())
+        assertEquals("lobby-42", router.pendingLobbyIdForTest)
+
+        // Once settled in main room and not probing, joins once
+        assertTrue(
+            router.tryDispatchPending(
+                isUpdateGated = false,
+                isSignedIn = true,
+                canSendMainRoomActions = true,
+                isForegroundProbing = false,
+                screen = AppScreen.MAIN_ROOM,
+            ),
+        )
         assertEquals(listOf("lobby-42"), joined)
         assertNull(router.pendingLobbyIdForTest)
         assertEquals("lobby-42", router.inFlightLobbyIdForTest)
     }
 
     @Test
-    fun ignoresOtherKindsAndBlankLobbyIds() {
+    fun ignoresTestKindOtherKindsAndBlankLobbyIds() {
         val joined = mutableListOf<String>()
         val router = NewGameTapRouter(
             nowElapsedMs = { 1_000L },
@@ -65,6 +92,8 @@ class NewGameTapRouterTest {
             onShowAlreadyStarted = { _, _ -> },
         )
 
+        assertFalse(router.onNotificationIntent("test", null, false, true, true, AppScreen.MAIN_ROOM))
+        assertFalse(router.onNotificationIntent("test", "lobby-1", false, true, true, AppScreen.MAIN_ROOM))
         assertFalse(router.onNotificationIntent("other", "lobby-1", false, true, true, AppScreen.MAIN_ROOM))
         assertFalse(router.onNotificationIntent("newGame", "   ", false, true, true, AppScreen.MAIN_ROOM))
         assertFalse(router.onNotificationIntent(null, "lobby-1", false, true, true, AppScreen.MAIN_ROOM))
@@ -174,14 +203,19 @@ class NewGameTapRouterTest {
             onShowAlreadyStarted = { msg, gid -> startedNotes.add(msg to gid) },
         )
 
+        fun triggerJoin(lobbyId: String) {
+            router.onNotificationIntent("newGame", lobbyId, false, true, true, AppScreen.MAIN_ROOM)
+            assertTrue(router.tryDispatchPending(false, true, true, false, AppScreen.MAIN_ROOM))
+        }
+
         // 1. Lobby gone / private -> "That game isn't open anymore."
-        router.onNotificationIntent("newGame", "lob-gone", false, true, true, AppScreen.MAIN_ROOM)
-        assertTrue(router.onJoinLobbyError(JSONObject().put("message", "Lobby not found"), emptyList()))
+        triggerJoin("lob-gone")
+        assertTrue(router.onJoinLobbyError(JSONObject().put("code", "rejected").put("message", "Lobby not found"), emptyList()))
         assertEquals(listOf("That game isn't open anymore."), notOpenNotes)
 
         // 2. Lobby full -> "That game isn't open anymore."
-        router.onNotificationIntent("newGame", "lob-full", false, true, true, AppScreen.MAIN_ROOM)
-        assertTrue(router.onJoinLobbyError(JSONObject().put("message", "Lobby is full"), emptyList()))
+        triggerJoin("lob-full")
+        assertTrue(router.onJoinLobbyError(JSONObject().put("code", "rejected").put("message", "Lobby is full"), emptyList()))
         assertEquals(2, notOpenNotes.size)
         assertEquals("That game isn't open anymore.", notOpenNotes.last())
 
@@ -191,8 +225,8 @@ class NewGameTapRouterTest {
             lobbyId = "lob-started",
             players = listOf(InProgressGamePlayer(1, "Sam"), InProgressGamePlayer(2, "Jordan")),
         )
-        router.onNotificationIntent("newGame", "lob-started", false, true, true, AppScreen.MAIN_ROOM)
-        assertTrue(router.onJoinLobbyError(JSONObject().put("message", "Lobby not found"), listOf(liveGame)))
+        triggerJoin("lob-started")
+        assertTrue(router.onJoinLobbyError(JSONObject().put("code", "rejected").put("message", "Lobby not found"), listOf(liveGame)))
         assertEquals(listOf("That game has already started." to "game-55"), startedNotes)
 
         // 4. Game already started matched via previously observed lobby players -> Watch action
@@ -216,15 +250,62 @@ class NewGameTapRouterTest {
                 InProgressGamePlayer(4, "Sharon"),
             ),
         )
-        router.onNotificationIntent("newGame", "lob-seen", false, true, true, AppScreen.MAIN_ROOM)
-        assertTrue(router.onJoinLobbyError(JSONObject().put("message", "Lobby not found"), listOf(liveGameWithoutLobbyId)))
+        triggerJoin("lob-seen")
+        assertTrue(router.onJoinLobbyError(JSONObject().put("code", "rejected").put("message", "Lobby not found"), listOf(liveGameWithoutLobbyId)))
         assertEquals(listOf("That game has already started." to "game-77"), startedNotes)
 
         // 5. Game already started with no spectatable match -> note without Watch action
         startedNotes.clear()
-        router.onNotificationIntent("newGame", "lob-priv-started", false, true, true, AppScreen.MAIN_ROOM)
-        assertTrue(router.onJoinLobbyError(JSONObject().put("message", "That game has already started"), emptyList()))
+        triggerJoin("lob-priv-started")
+        assertTrue(router.onJoinLobbyError(JSONObject().put("code", "rejected").put("message", "That game has already started"), emptyList()))
         assertEquals(listOf("That game has already started." to null), startedNotes)
+    }
+
+    @Test
+    fun onJoinLobbyErrorClaimsOnlyRejectedWithinTenSeconds() {
+        var now = 2_000L
+        val notOpenNotes = mutableListOf<String>()
+        val router = NewGameTapRouter(
+            nowElapsedMs = { now },
+            onJoinLobby = {},
+            onShowNotOpen = { notOpenNotes.add(it) },
+            onShowAlreadyStarted = { _, _ -> },
+        )
+
+        // Non-rejected error (e.g. rateLimit) must NOT be claimed
+        router.onNotificationIntent("newGame", "lob-rl", false, true, true, AppScreen.MAIN_ROOM)
+        assertTrue(router.tryDispatchPending(false, true, true, false, AppScreen.MAIN_ROOM))
+        assertFalse(
+            router.onJoinLobbyError(
+                JSONObject().put("code", "rateLimit").put("message", "Too many requests"),
+                emptyList(),
+            ),
+        )
+        assertTrue("rateLimit must not show 'That game isn't open anymore.'", notOpenNotes.isEmpty())
+
+        // Rejected error arriving > 10 s after the tap's join must NOT be claimed
+        router.onNotificationIntent("newGame", "lob-late", false, true, true, AppScreen.MAIN_ROOM)
+        assertTrue(router.tryDispatchPending(false, true, true, false, AppScreen.MAIN_ROOM))
+        now += NewGameTapRouter.JOIN_ERROR_WINDOW_MS + 1L
+        assertFalse(
+            router.onJoinLobbyError(
+                JSONObject().put("code", "rejected").put("message", "Lobby not found"),
+                emptyList(),
+            ),
+        )
+        assertTrue("Stale rejected error (>10s) must not be claimed", notOpenNotes.isEmpty())
+
+        // Rejected error within 10 s IS claimed
+        router.onNotificationIntent("newGame", "lob-ok", false, true, true, AppScreen.MAIN_ROOM)
+        assertTrue(router.tryDispatchPending(false, true, true, false, AppScreen.MAIN_ROOM))
+        now += NewGameTapRouter.JOIN_ERROR_WINDOW_MS
+        assertTrue(
+            router.onJoinLobbyError(
+                JSONObject().put("code", "rejected").put("message", "Lobby not found"),
+                emptyList(),
+            ),
+        )
+        assertEquals(listOf(NewGameTapRouter.NOTE_NOT_OPEN), notOpenNotes)
     }
 
     @Test
@@ -378,11 +459,244 @@ class NewGameTapRouterTest {
         )
         assertTrue(
             router.onJoinLobbyError(
-                JSONObject().put("handler", "joinLobby").put("message", "Lobby not found"),
+                JSONObject().put("code", "rejected").put("handler", "joinLobby").put("message", "Lobby not found"),
                 games,
             ),
         )
         assertEquals(NewGameTapRouter.NOTE_ALREADY_STARTED, alreadyStartedMsg)
         assertEquals("game-started-by-danny", watchId)
+    }
+
+    private fun buildWarmTapHarness(nowMs: () -> Long): Triple<TestScope, MutableList<Pair<String, MutableList<Pair<String, JSONObject?>>>>, SocketService> {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val store = BabAppStore()
+        val transports = mutableListOf<Pair<String, MutableList<Pair<String, JSONObject?>>>>()
+        val liveTransports = mutableListOf<WarmFakeTransport>()
+        val creds = object : CredentialStorage {
+            override fun loadCredentials() = StoredCredentials("Alex", "tok")
+            override fun loadSavedUsername() = "Alex"
+            override fun saveCredentials(username: String, sessionToken: String) {}
+            override fun clearSessionToken(keepUsername: Boolean) {}
+            override fun loadStatsScope() = StatsScope.HUMAN
+            override fun saveStatsScope(scope: StatsScope) {}
+            override fun savePendingCrashReport(report: String?) {}
+            override fun loadPendingCrashReport(): String? = null
+        }
+        val service = SocketService(
+            scope = scope,
+            store = store,
+            credentials = creds,
+            nowElapsedMs = nowMs,
+            socketFactory = {
+                WarmFakeTransport("s-${liveTransports.size + 1}").also { t ->
+                    liveTransports.add(t)
+                    transports.add(t.id to t.emitted)
+                }
+            },
+        )
+        service.connect()
+        scope.runCurrent()
+        val t1 = liveTransports.first()
+        t1.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "Alex"))
+        scope.runCurrent()
+        t1.fire(
+            SocketEvents.Server.MAIN_ROOM_JOINED,
+            JSONObject()
+                .put("messages", JSONArray())
+                .put("lobbies", JSONArray())
+                .put("inProgressGames", JSONArray())
+                .put("tournaments", JSONArray())
+                .put("onlineCount", 1)
+                .put("onlineUsers", JSONArray().put("Alex")),
+        )
+        scope.runCurrent()
+        t1.emitted.clear()
+        return Triple(scope, transports, service)
+    }
+
+    private class WarmFakeTransport(override val id: String) : SocketTransport {
+        var isConnected = false
+        val listeners = mutableMapOf<String, MutableList<(Array<out Any?>) -> Unit>>()
+        val emitted = mutableListOf<Pair<String, JSONObject?>>()
+        override fun connected() = isConnected
+        override fun on(event: String, listener: (Array<out Any?>) -> Unit) {
+            listeners.getOrPut(event) { mutableListOf() }.add(listener)
+        }
+        override fun off() { listeners.clear() }
+        override fun emit(event: String, vararg args: Any) {
+            emitted.add(event to (args.firstOrNull() as? JSONObject))
+        }
+        override fun connect() { isConnected = true; fire(Socket.EVENT_CONNECT) }
+        override fun disconnect() { isConnected = false }
+        override fun close() { isConnected = false }
+        fun fire(event: String, vararg args: Any?) {
+            listeners[event]?.toList()?.forEach { it.invoke(args) }
+        }
+    }
+
+    @Test
+    fun warmTapWithLiveSocketJoinsOnceAfterSettle() {
+        var now = 10_000L
+        val (scope, transports, service) = buildWarmTapHarness { now }
+
+        // Short background (<25s keep-alive window) -> warm tap -> ON_START
+        service.onEnterBackground()
+        now += 5_000L
+        assertTrue(service.onNewGameNotificationTap("newGame", "lob-warm-1"))
+        service.onEnterForeground()
+        scope.runCurrent()
+
+        // Must NOT join synchronously before settle delay
+        assertTrue(transports[0].second.none { it.first == SocketEvents.Client.JOIN_LOBBY })
+
+        // Advance past 0.75s settle -> joins ONCE
+        scope.testScheduler.advanceTimeBy(SocketService.PENDING_TAP_SETTLE_MS + 10L)
+        scope.runCurrent()
+        val joins = transports[0].second.filter { it.first == SocketEvents.Client.JOIN_LOBBY }
+        assertEquals(1, joins.size)
+        assertEquals("lob-warm-1", joins.single().second!!.getString("lobbyId"))
+    }
+
+    @Test
+    fun warmTapWhileProbingWaitsUntilProbeAndMainRoomJoinedFinish() {
+        var now = 10_000L
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val store = BabAppStore()
+        val liveTransports = mutableListOf<WarmFakeTransport>()
+        val creds = object : CredentialStorage {
+            override fun loadCredentials() = StoredCredentials("Alex", "tok")
+            override fun loadSavedUsername() = "Alex"
+            override fun saveCredentials(username: String, sessionToken: String) {}
+            override fun clearSessionToken(keepUsername: Boolean) {}
+            override fun loadStatsScope() = StatsScope.HUMAN
+            override fun saveStatsScope(scope: StatsScope) {}
+            override fun savePendingCrashReport(report: String?) {}
+            override fun loadPendingCrashReport(): String? = null
+        }
+        val service = SocketService(
+            scope = scope,
+            store = store,
+            credentials = creds,
+            nowElapsedMs = { now },
+            socketFactory = { WarmFakeTransport("s-${liveTransports.size + 1}").also { liveTransports.add(it) } },
+        )
+        service.connect()
+        scope.runCurrent()
+        val t1 = liveTransports.first()
+        t1.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "Alex"))
+        scope.runCurrent()
+        t1.fire(
+            SocketEvents.Server.MAIN_ROOM_JOINED,
+            JSONObject()
+                .put("messages", JSONArray()).put("lobbies", JSONArray())
+                .put("inProgressGames", JSONArray()).put("tournaments", JSONArray())
+                .put("onlineCount", 1).put("onlineUsers", JSONArray().put("Alex")),
+        )
+        scope.runCurrent()
+        t1.emitted.clear()
+
+        // Backgrounded >= 25s -> warm tap -> ON_START triggers foreground probe
+        service.onEnterBackground()
+        now += 30_000L
+        assertTrue(service.onNewGameNotificationTap("newGame", "lob-probe-1"))
+        service.onEnterForeground()
+        scope.runCurrent()
+        assertTrue(store.connection.value.isForegroundProbing)
+
+        // Settle timer passes while probe is still in flight -> must wait!
+        scope.testScheduler.advanceTimeBy(SocketService.PENDING_TAP_SETTLE_MS + 10L)
+        scope.runCurrent()
+        assertTrue(t1.emitted.none { it.first == SocketEvents.Client.JOIN_LOBBY })
+        assertEquals("lob-probe-1", service.newGameTapRouter.pendingLobbyIdForTest)
+
+        // Probe answers with null snapshot -> emits joinMainRoom -> server sends mainRoomJoined -> joins ONCE!
+        val probeReqId = t1.emitted.first { it.first == SocketEvents.Client.REQUEST_SNAPSHOT }.second!!.getString("requestId")
+        t1.fire(SocketEvents.Server.STATE_SNAPSHOT, JSONObject().put("requestId", probeReqId).put("snapshot", JSONObject.NULL))
+        scope.runCurrent()
+        assertFalse(store.connection.value.isForegroundProbing)
+        assertTrue(t1.emitted.any { it.first == SocketEvents.Client.JOIN_MAIN_ROOM })
+        assertTrue("Must wait for mainRoomJoined after joinMainRoom", t1.emitted.none { it.first == SocketEvents.Client.JOIN_LOBBY })
+
+        t1.fire(
+            SocketEvents.Server.MAIN_ROOM_JOINED,
+            JSONObject()
+                .put("messages", JSONArray()).put("lobbies", JSONArray())
+                .put("inProgressGames", JSONArray()).put("tournaments", JSONArray())
+                .put("onlineCount", 1).put("onlineUsers", JSONArray().put("Alex")),
+        )
+        scope.runCurrent()
+        val joins = t1.emitted.filter { it.first == SocketEvents.Client.JOIN_LOBBY }
+        assertEquals(1, joins.size)
+        assertEquals("lob-probe-1", joins.single().second!!.getString("lobbyId"))
+    }
+
+    @Test
+    fun warmTapFollowedByReconnectStillJoinsOnceRestored() {
+        var now = 10_000L
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val store = BabAppStore()
+        val liveTransports = mutableListOf<WarmFakeTransport>()
+        val creds = object : CredentialStorage {
+            override fun loadCredentials() = StoredCredentials("Alex", "tok")
+            override fun loadSavedUsername() = "Alex"
+            override fun saveCredentials(username: String, sessionToken: String) {}
+            override fun clearSessionToken(keepUsername: Boolean) {}
+            override fun loadStatsScope() = StatsScope.HUMAN
+            override fun saveStatsScope(scope: StatsScope) {}
+            override fun savePendingCrashReport(report: String?) {}
+            override fun loadPendingCrashReport(): String? = null
+        }
+        val service = SocketService(
+            scope = scope,
+            store = store,
+            credentials = creds,
+            nowElapsedMs = { now },
+            socketFactory = { WarmFakeTransport("s-${liveTransports.size + 1}").also { liveTransports.add(it) } },
+        )
+        service.connect()
+        scope.runCurrent()
+        val t1 = liveTransports.first()
+        t1.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "Alex"))
+        scope.runCurrent()
+        t1.fire(
+            SocketEvents.Server.MAIN_ROOM_JOINED,
+            JSONObject()
+                .put("messages", JSONArray()).put("lobbies", JSONArray())
+                .put("inProgressGames", JSONArray()).put("tournaments", JSONArray())
+                .put("onlineCount", 1).put("onlineUsers", JSONArray().put("Alex")),
+        )
+        scope.runCurrent()
+        t1.emitted.clear()
+
+        // Backgrounded >= 25s -> warm tap -> ON_START probes stale socket -> probe times out (1.5s) -> forceReconnect()!
+        service.onEnterBackground()
+        now += 30_000L
+        assertTrue(service.onNewGameNotificationTap("newGame", "lob-reconn-1"))
+        service.onEnterForeground()
+        scope.runCurrent()
+
+        scope.testScheduler.advanceTimeBy(1_600L)
+        scope.runCurrent()
+        assertEquals(2, liveTransports.size)
+        assertTrue("Stale socket must not have received joinLobby", t1.emitted.none { it.first == SocketEvents.Client.JOIN_LOBBY })
+
+        val t2 = liveTransports[1]
+        t2.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "Alex"))
+        scope.runCurrent()
+        t2.fire(
+            SocketEvents.Server.MAIN_ROOM_JOINED,
+            JSONObject()
+                .put("messages", JSONArray()).put("lobbies", JSONArray())
+                .put("inProgressGames", JSONArray()).put("tournaments", JSONArray())
+                .put("onlineCount", 1).put("onlineUsers", JSONArray().put("Alex")),
+        )
+        scope.runCurrent()
+
+        val joins = t2.emitted.filter { it.first == SocketEvents.Client.JOIN_LOBBY }
+        assertEquals(1, joins.size)
+        assertEquals("lob-reconn-1", joins.single().second!!.getString("lobbyId"))
     }
 }

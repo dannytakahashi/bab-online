@@ -276,11 +276,16 @@ class PushRegistrationControllerTest {
             storage = creds,
             tokenProvider = provider,
             emitSetPushDevice = { tok, on -> service.emitSetPushDevice(tok, on) },
-            isSignedInConnected = { store.connection.value.isConnected && store.auth.value.isSignedIn },
+            isSignedInConnected = {
+                val c = store.connection.value
+                c.isConnected && c.isSessionReady && store.auth.value.isSignedIn
+            },
+            emitTestPush = { tok, id -> service.emitTestPush(tok, id) },
             onStateChanged = { next -> store.updatePush { next } },
         )
         service.onSignedInConnectPush = { push.onSignedInConnect() }
-        service.onPushDeviceAck = { on, refused -> push.onPushDeviceAck(on, refused) }
+        service.onPushDeviceAck = { on, refused, caps -> push.onPushDeviceAck(on, refused, caps) }
+        service.onTestPushResult = { payload -> push.onTestPushResult(payload) }
         service.unregisterPushBeforeSessionEnd = { push.unregisterBeforeSessionEnd() }
 
         service.connect()
@@ -391,5 +396,220 @@ class PushRegistrationControllerTest {
         runCurrent()
         assertEquals(listOf("tok-forced" to true), sent)
         assertNull(storage.loadPendingOffPushToken())
+    }
+
+    @Test
+    fun fetchTokenTimeoutFailsCleanlyAndReenablesSwitch() = runTest {
+        val hangingProvider = FcmPushTokenProvider(
+            firebaseInitialized = true,
+            timeoutMs = 15_000L,
+            rawTokenFetcher = {
+                kotlinx.coroutines.awaitCancellation()
+            },
+        )
+        val storage = FakePushStorage()
+        val failures = mutableListOf<String>()
+        val controller = PushRegistrationController(
+            scope = this,
+            storage = storage,
+            tokenProvider = hangingProvider,
+            emitSetPushDevice = { _, _ -> true },
+            isSignedInConnected = { true },
+            tokenTimeoutMs = 15_000L,
+            onStateChanged = {},
+            onFailureMessage = { failures.add(it) },
+        )
+
+        controller.enableAfterPermissionGranted()
+        runCurrent()
+        assertTrue(controller.currentState.busy)
+
+        // Advance 15 seconds -> times out and re-enables switch (off, not busy)
+        advanceTimeBy(15_001L)
+        runCurrent()
+        assertFalse(controller.currentState.busy)
+        assertFalse(controller.currentState.enabled)
+        assertFalse(storage.loadNewGamePushEnabled())
+        assertEquals(1, failures.size)
+    }
+
+    @Test
+    fun sessionReadyGateBlocksPushEmitsDuringSessionRestore() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val store = BabAppStore()
+        val creds = FakeCreds(StoredCredentials("Alex", "sess-1"))
+        val transports = mutableListOf<FakeSocketTransport>()
+        val service = SocketService(
+            scope = scope,
+            store = store,
+            credentials = creds,
+            socketFactory = { FakeSocketTransport("s-${transports.size + 1}").also { transports.add(it) } },
+        )
+        service.connect()
+        scope.runCurrent()
+
+        // Connected and signedIn flag set, but session restore NOT finished yet (isSessionReady == false)
+        store.updateAuth { it.copy(isSignedIn = true, username = "Alex") }
+        assertTrue(store.connection.value.isConnected)
+        assertFalse(store.connection.value.isSessionReady)
+        assertFalse(service.emitSetPushDevice("tok-1", true))
+        assertFalse(service.emitTestPush("tok-1", 1))
+
+        // Once session restore finishes (isSessionReady == true), emits succeed
+        store.updateConnection { it.copy(isSessionReady = true) }
+        assertTrue(service.emitSetPushDevice("tok-1", true))
+        assertTrue(service.emitTestPush("tok-1", 1))
+    }
+
+    @Test
+    fun pushDeviceAckCapsSetsServerCanTestAndMissingCapsClearsIt() = runTest {
+        val storage = FakePushStorage(enabled = true, token = "tok-cap")
+        val provider = FakeTokenProvider(isAvailable = true, nextToken = "tok-cap")
+        val controller = PushRegistrationController(
+            scope = this,
+            storage = storage,
+            tokenProvider = provider,
+            emitSetPushDevice = { _, _ -> true },
+            isSignedInConnected = { true },
+            onStateChanged = {},
+        )
+
+        assertFalse(controller.currentState.serverCanTest)
+        controller.onPushDeviceAck(on = true, refused = null, caps = setOf("testPush"))
+        assertTrue(controller.currentState.serverCanTest)
+
+        // Older server answer without caps key -> serverCanTest false
+        controller.onPushDeviceAck(on = true, refused = null, caps = emptySet())
+        assertFalse(controller.currentState.serverCanTest)
+    }
+
+    @Test
+    fun testPushResultMappingCoversEveryServerOutcome() {
+        val sent = PushRegistrationController.formatTestPushResult(
+            JSONObject()
+                .put("result", "tried")
+                .put("devices", org.json.JSONArray().put(JSONObject().put("platform", "android").put("outcome", "sent"))),
+        )
+        assertEquals("Sent. It should arrive in a few seconds.", sent.message)
+        assertTrue(sent.isSent)
+
+        val noDev = PushRegistrationController.formatTestPushResult(JSONObject().put("result", "noDevice"))
+        assertEquals("This phone isn't registered for notifications yet: turn the switch off and on again.", noDev.message)
+        assertFalse(noDev.isSent)
+
+        val rejected = PushRegistrationController.formatTestPushResult(
+            JSONObject()
+                .put("result", "tried")
+                .put("devices", org.json.JSONArray().put(JSONObject().put("platform", "android").put("outcome", "rejected").put("reason", "UNREGISTERED"))),
+        )
+        assertEquals("Google refused it (UNREGISTERED).", rejected.message)
+        assertFalse(rejected.isSent)
+
+        val failed = PushRegistrationController.formatTestPushResult(
+            JSONObject()
+                .put("result", "tried")
+                .put("devices", org.json.JSONArray().put(JSONObject().put("platform", "android").put("outcome", "failed").put("reason", "timeout"))),
+        )
+        assertEquals("The server couldn't get it to Google. Try again later.", failed.message)
+
+        val off = PushRegistrationController.formatTestPushResult(JSONObject().put("result", "off"))
+        assertEquals("Game notifications are off on the server.", off.message)
+
+        val notCfg = PushRegistrationController.formatTestPushResult(JSONObject().put("result", "notConfigured"))
+        assertEquals("The server can't send notifications to this phone yet.", notCfg.message)
+
+        val noSender = PushRegistrationController.formatTestPushResult(
+            JSONObject()
+                .put("result", "tried")
+                .put("devices", org.json.JSONArray().put(JSONObject().put("platform", "android").put("outcome", "noSender"))),
+        )
+        assertEquals("The server can't send notifications to this phone yet.", noSender.message)
+
+        val rateLimited = PushRegistrationController.formatTestPushResult(
+            JSONObject().put("result", "refused").put("refused", "Try again in a minute"),
+        )
+        assertEquals("Wait a minute before sending another test.", rateLimited.message)
+
+        val otherRefused = PushRegistrationController.formatTestPushResult(
+            JSONObject().put("result", "refused").put("refused", "Try again later"),
+        )
+        assertEquals("Couldn't send a test right now. Try again in a moment.", otherRefused.message)
+    }
+
+    @Test
+    fun sendTestNotificationChecksOsChannelNoTokenTimeoutAndStaleId() = runTest {
+        val storage = FakePushStorage(enabled = true, token = "tok-test-1")
+        val provider = FakeTokenProvider(isAvailable = true, nextToken = "tok-test-1")
+        var osChannelEnabled = false
+        val emittedTests = mutableListOf<Pair<String, Int>>()
+        val controller = PushRegistrationController(
+            scope = this,
+            storage = storage,
+            tokenProvider = provider,
+            emitSetPushDevice = { _, _ -> true },
+            isSignedInConnected = { true },
+            areNotificationsAndChannelEnabled = { osChannelEnabled },
+            emitTestPush = { tok, id -> emittedTests.add(tok to id); true },
+            testTimeoutMs = 20_000L,
+            onStateChanged = {},
+        )
+        controller.onPushDeviceAck(on = true, refused = null, caps = setOf("testPush"))
+
+        // 1. OS / channel notifications off -> sends nothing, shows Android Settings note + settings flag
+        controller.sendTestNotification()
+        assertTrue(emittedTests.isEmpty())
+        assertEquals("Notifications are off for BAB Online in Android Settings.", controller.currentState.testResultMessage)
+        assertTrue(controller.currentState.testResultNeedsSettings)
+
+        // 2. Enabled OS/channel but no token -> sends nothing, shows not-registered line
+        osChannelEnabled = true
+        storage.savePushToken(null)
+        val noTokenCtrl = PushRegistrationController(
+            scope = this,
+            storage = storage,
+            tokenProvider = provider,
+            emitSetPushDevice = { _, _ -> true },
+            isSignedInConnected = { true },
+            areNotificationsAndChannelEnabled = { true },
+            emitTestPush = { tok, id -> emittedTests.add(tok to id); true },
+            onStateChanged = {},
+        )
+        noTokenCtrl.sendTestNotification()
+        assertTrue(emittedTests.isEmpty())
+        assertEquals(
+            "This phone isn't registered for notifications yet: turn the switch off and on again.",
+            noTokenCtrl.currentState.testResultMessage,
+        )
+
+        // 3. Valid send -> shows busy, times out after 20s if no answer
+        storage.savePushToken("tok-test-1")
+        controller.sendTestNotification()
+        assertEquals(1, emittedTests.size)
+        val firstId = emittedTests.last().second
+        assertEquals("tok-test-1", emittedTests.last().first)
+        assertTrue(controller.currentState.testBusy)
+
+        advanceTimeBy(20_001L)
+        runCurrent()
+        assertFalse(controller.currentState.testBusy)
+        assertEquals("The server didn't answer. Try again in a moment.", controller.currentState.testResultMessage)
+
+        // 4. Second press -> stale response with firstId is ignored; matching id completes with sent
+        controller.sendTestNotification()
+        val secondId = emittedTests.last().second
+        assertTrue(controller.currentState.testBusy)
+        controller.onTestPushResult(JSONObject().put("id", firstId).put("result", "off"))
+        assertTrue("Stale id reply must be ignored", controller.currentState.testBusy)
+
+        controller.onTestPushResult(
+            JSONObject()
+                .put("id", secondId)
+                .put("result", "tried")
+                .put("devices", org.json.JSONArray().put(JSONObject().put("platform", "android").put("outcome", "sent"))),
+        )
+        assertFalse(controller.currentState.testBusy)
+        assertEquals("Sent. It should arrive in a few seconds.", controller.currentState.testResultMessage)
+        assertTrue(controller.currentState.testResultIsSent)
     }
 }
