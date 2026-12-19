@@ -285,7 +285,7 @@ class BotController {
         if (!job) return false;
         this.playOuts.delete(bot);
         if (job.values !== PLAY_OUT_PENDING && job.key === this.playOutKey(game, bot, hand)) return job.values;
-        playOutPool.note('late');
+        playOutPool.note(job.values === PLAY_OUT_PENDING ? 'late' : 'stale');
         return false;
     }
 

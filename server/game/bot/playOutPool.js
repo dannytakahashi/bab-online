@@ -8,8 +8,12 @@
  *   Workers spawn lazily, are unref'd while idle, and a job goes to the
  *   least-busy one.
  * - Nothing here fails a play: a full queue (MAX_PENDING), a worker that
- *   dies, cannot start or throws all answer `false`, which selectOptimalCard
- *   takes as "play the rule card".
+ *   dies, cannot start or throws, and a job past JOB_MS all answer `false`,
+ *   which selectOptimalCard takes as "play the rule card".
+ * - A job past JOB_MS is for a turn already played: the worker skips it when
+ *   it gets there. A worker that answered nothing in that time is replaced.
+ * - DEATHS_IN_A_ROW workers lost with no answer between them (one that
+ *   cannot load, say): no play-outs for COOL_DOWN_MS, then it tries again.
  * - Off under Jest unless BAB_PLAY_OUT_POOL=1: suites on fake timers would
  *   never see a worker answer, so server games there play the rule card on
  *   those tricks (as /help suggests). bot/__tests__/playOut*.test.js turn it on.
@@ -22,13 +26,19 @@ const path = require('path');
 const WORKER_FILE = path.join(__dirname, 'playOutWorker.js');
 /** Jobs in the pool at once; about 2 s of work for two workers. */
 const MAX_PENDING = 40;
+/** Longest a job is worth: past any think time plus BotController's wait. */
+const JOB_MS = 2000;
+const DEATHS_IN_A_ROW = 3;
+const COOL_DOWN_MS = 5 * 60 * 1000;
 
+let workerFile = WORKER_FILE;
 let workers = [];
 let nextId = 1;
 let pending = 0;
-let constructorFailed = false;
+let deaths = 0;
+let offUntil = 0;
 /** Plays left to the rule card since startup, by reason. */
-const failures = { busy: 0, died: 0, threw: 0, late: 0 };
+const failures = { busy: 0, died: 0, threw: 0, expired: 0, late: 0, stale: 0 };
 
 function poolSize() {
     const n = parseInt(process.env.BAB_PLAY_OUT_WORKERS, 10);
@@ -38,7 +48,7 @@ function poolSize() {
 /** Do the server's bots use the play-outs at all? */
 function enabled() {
     if (process.env.JEST_WORKER_ID && process.env.BAB_PLAY_OUT_POOL !== '1') return false;
-    return poolSize() > 0;
+    return poolSize() > 0 && Date.now() >= offUntil;
 }
 
 /** Loaded on the first warning only, as in BotStrategy.noteSearchError. */
@@ -56,8 +66,27 @@ function settle(entry, id, values) {
     if (!job) return;
     entry.jobs.delete(id);
     pending--;
+    clearTimeout(job.timer);
     if (entry.jobs.size === 0) entry.worker.unref();
-    job(values);
+    job.done(values);
+}
+
+/** A worker was lost, or never started. */
+function countDeath(reason) {
+    if (++deaths < DEATHS_IN_A_ROW) return;
+    deaths = 0;
+    offUntil = Date.now() + COOL_DOWN_MS;
+    require('../../utils/logger').gameLogger.error('Bot play-out workers keep dying; bots play the rule card for now', { reason, offMs: COOL_DOWN_MS });
+}
+
+/** The job took JOB_MS: give it up, and the worker too when it has gone quiet. */
+function expire(entry, id, startedAt) {
+    if (!entry.jobs.has(id)) return;
+    note('expired');
+    settle(entry, id, false);
+    if (entry.answeredAt >= startedAt || entry.dead) return;
+    entry.worker.terminate();
+    drop(entry, 'no answer');
 }
 
 function drop(entry, reason) {
@@ -68,14 +97,17 @@ function drop(entry, reason) {
         note('died', { reason });
         settle(entry, id, false);
     }
+    countDeath(reason);
 }
 
 function spawn() {
     const { Worker } = require('worker_threads');
-    const worker = new Worker(WORKER_FILE);
-    const entry = { worker, jobs: new Map(), dead: false };
+    const worker = new Worker(workerFile);
+    const entry = { worker, jobs: new Map(), dead: false, answeredAt: 0 };
     worker.unref();
     worker.on('message', ({ id, values, err }) => {
+        entry.answeredAt = Date.now();
+        deaths = 0;
         if (err !== undefined) {
             note('threw', { error: err });
             settle(entry, id, false);
@@ -95,12 +127,11 @@ function pickWorker() {
     for (const w of workers) {
         if (!best || w.jobs.size < best.jobs.size) best = w;
     }
-    if ((!best || best.jobs.size > 0) && workers.length < poolSize() && !constructorFailed) {
+    if ((!best || best.jobs.size > 0) && workers.length < poolSize()) {
         try {
             return spawn();
         } catch (error) {
-            constructorFailed = true;
-            warn('Bot play-out workers unavailable; bots play the rule card', { error: error.message });
+            countDeath(error.message);
         }
     }
     return best;
@@ -122,10 +153,13 @@ function start(args, done) {
     if (!entry) return done(false);
     const id = nextId++;
     pending++;
-    entry.jobs.set(id, done);
+    const now = Date.now();
+    const timer = setTimeout(expire, JOB_MS, entry, id, now);
+    timer.unref?.();
+    entry.jobs.set(id, { done, timer });
     entry.worker.ref();
     try {
-        entry.worker.postMessage({ id, args });
+        entry.worker.postMessage({ id, args, deadline: now + JOB_MS });
     } catch (error) {
         // Not plain data: never let that reach the turn
         note('threw', { error: error.message });
@@ -138,11 +172,21 @@ function start(args, done) {
 async function _shutdown() {
     const all = workers;
     workers = [];
-    for (const w of all) w.dead = true;
+    for (const w of all) {
+        w.dead = true;
+        for (const job of w.jobs.values()) clearTimeout(job.timer);
+    }
     await Promise.all(all.map(w => w.worker.terminate()));
     pending = 0;
-    constructorFailed = false;
+    deaths = 0;
+    offUntil = 0;
+    workerFile = WORKER_FILE;
     Object.keys(failures).forEach(k => { failures[k] = 0; });
+}
+
+/** Test helper: run `file` in place of the worker, until _shutdown. */
+function _setWorkerFile(file) {
+    workerFile = file;
 }
 
 /** Test helper: the live workers. */
@@ -150,4 +194,4 @@ function _workers() {
     return workers.map(w => ({ worker: w.worker, jobs: w.jobs.size }));
 }
 
-module.exports = { enabled, start, note, failures, MAX_PENDING, _shutdown, _workers };
+module.exports = { enabled, start, note, failures, MAX_PENDING, DEATHS_IN_A_ROW, COOL_DOWN_MS, _shutdown, _workers, _setWorkerFile };

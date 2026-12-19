@@ -131,6 +131,7 @@ The `docs/claude/server-*.md` files below never load on their own: open the one 
 | Bot players and personalities | `docs/claude/server-bots.md`, Bot players and personalities |
 | Bidding model | `docs/claude/server-bots.md`, Bidding model |
 | Play search | `docs/claude/server-bots.md`, Play search |
+| Play-outs of the 12- and 13-card hands | `docs/claude/server-bots.md`, Play-outs |
 | Decision traces | `docs/claude/server-bots.md`, Decision traces |
 | Bot faults and fallbacks | `docs/claude/server-bots.md`, Bot faults and fallbacks |
 | Table quips | `docs/claude/server-bots.md`, Table quips |

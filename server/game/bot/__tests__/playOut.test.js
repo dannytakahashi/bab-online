@@ -4,7 +4,10 @@
  * BotController.startPlayOut / takePlayOut).
  */
 
-const rules = require('../../rules');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { makeIo } = require('../../../testUtils/gameDriver');
 const cardMemory = require('../cardMemory');
 const { selectOptimalCard, evaluatePlayOut, getLegalCards } = require('../BotStrategy');
 const { SEARCH, searchCard } = require('../playSearch');
@@ -13,6 +16,7 @@ const playOutPool = require('../playOutPool');
 const controller = require('../BotController');
 const BotPlayer = require('../BotPlayer');
 const { Phase } = require('../../GamePhase');
+const pacing = require('../../pacing');
 
 const c = (rank, suit) => ({ rank, suit });
 
@@ -164,6 +168,7 @@ describe('the server', () => {
     });
 
     afterEach(async () => {
+        pacing.resetPacing();
         delete process.env.BAB_PLAY_OUT_POOL;
         delete process.env.BAB_PLAY_OUT_WORKERS;
         controller.cleanupGame('g');
@@ -179,7 +184,7 @@ describe('the server', () => {
     it('works the play out in a worker while the bot thinks: the same values as inline', async () => {
         expect(await played()).toEqual(evaluatePlayOut(...args));
         expect(playOutPool._workers()).toHaveLength(1);
-        expect(playOutPool.failures).toEqual({ busy: 0, died: 0, threw: 0, late: 0 });
+        expect(playOutPool.failures).toEqual({ busy: 0, died: 0, threw: 0, expired: 0, late: 0, stale: 0 });
     }, 20000);
 
     it('plays the rule card when the answer does not come in time', async () => {
@@ -195,6 +200,7 @@ describe('the server', () => {
         const pending = played();
         game.playedCards = [undefined, undefined, undefined, c('2', 'clubs')];
         expect(await pending).toBe(false);
+        expect(playOutPool.failures).toMatchObject({ late: 0, stale: 1 });
     });
 
     it('plays the rule card when the worker dies or throws', async () => {
@@ -215,6 +221,54 @@ describe('the server', () => {
         expect(playOutPool.failures.busy).toBe(3);
         expect(playOutPool._workers().length).toBeLessThanOrEqual(2);
     }, 20000);
+
+    it('stops trying for a while when its workers keep dying', async () => {
+        playOutPool._setWorkerFile('/nowhere/worker.js');
+        for (let i = 0; i < playOutPool.DEATHS_IN_A_ROW; i++) {
+            expect(playOutPool.enabled()).toBe(true);
+            expect(await new Promise(resolve => { playOutPool.start(args, resolve); })).toBe(false);
+        }
+        expect(playOutPool.enabled()).toBe(false);
+        expect(controller.startPlayOut(game, bot)).toBeNull();
+        const now = Date.now();
+        jest.spyOn(Date, 'now').mockReturnValue(now + playOutPool.COOL_DOWN_MS + 1);
+        expect(playOutPool.enabled()).toBe(true);
+    }, 20000);
+
+    it('gives up on a worker that goes quiet, and starts a new one', async () => {
+        const file = path.join(os.tmpdir(), `quiet-worker-${process.pid}.js`);
+        fs.writeFileSync(file, "require('worker_threads').parentPort.on('message', () => {});");
+        playOutPool._setWorkerFile(file);
+        expect(await new Promise(resolve => { playOutPool.start(args, resolve); })).toBe(false);
+        expect(playOutPool.failures.expired).toBe(1);
+        expect(playOutPool._workers()).toHaveLength(0);
+        fs.unlinkSync(file);
+    }, 20000);
+
+    it('is what the bots of a real game play on', async () => {
+        jest.restoreAllMocks();
+        pacing.setPacingForTests('zero');
+        const { abortGame } = require('../../../socket/gameLifecycle');
+        const ambient = require('../../../demo/ambientBots');
+        const taken = [];
+        const take = controller.takePlayOut.bind(controller);
+        jest.spyOn(controller, 'takePlayOut').mockImplementation((...a) => {
+            const answer = take(...a);
+            taken.push(answer);
+            return answer;
+        });
+        const decide = jest.spyOn(BotPlayer.prototype, 'decideCard');
+        const stubIo = makeIo([]);
+        const played = ambient.startBotGame(stubIo);
+        // The first hand has 12 cards: its first five tricks are play-out plays
+        while (taken.length < 20 && !played.isTerminal()) await new Promise(r => setTimeout(r, 20));
+        await abortGame(stubIo, played, 'test over');
+        ambient.stopAmbientActivity();
+        expect(taken.filter(Array.isArray).length).toBeGreaterThan(10);
+        expect(playOutPool.failures.stale).toBe(0);
+        const handed = decide.mock.calls.map(call => call[8].playOut);
+        expect(handed.slice(0, 20)).toEqual(taken.slice(0, 20));
+    }, 60000);
 
     it('can be turned off, and leaves the smaller hands alone', () => {
         process.env.BAB_PLAY_OUT_WORKERS = '0';
