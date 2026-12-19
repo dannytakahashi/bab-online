@@ -21,6 +21,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,26 +47,49 @@ fun StatsSheet(
     onInspectUser: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var tab by remember { mutableIntStateOf(0) } // 0=Leaderboard, 1=Records
-    var sortColumn by remember { mutableStateOf(LeaderboardColumn.WIN_RATE) }
-    var sortAsc by remember { mutableStateOf(LeaderboardColumn.WIN_RATE.defaultAscending) }
-    var expandedUser by remember { mutableStateOf<String?>(null) }
-    var periodIdx by remember { mutableIntStateOf(0) }
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = BabPalette.Surface1,
         contentColor = BabPalette.TextPrimary,
     ) {
-        Column(
+        StatsSheetContent(
+            profileState = profileState,
+            myUsername = myUsername,
+            onSelectScope = onSelectScope,
+            onRefresh = onRefresh,
+            onInspectUser = onInspectUser,
+            onDismiss = onDismiss,
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f)
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StatsSheetContent(
+    profileState: ProfileUiState,
+    myUsername: String?,
+    onSelectScope: (StatsScope) -> Unit,
+    onRefresh: () -> Unit,
+    onInspectUser: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var tab by remember { mutableIntStateOf(0) } // 0=Leaderboard, 1=Records
+    var sortColumn by remember { mutableStateOf(LeaderboardColumn.WIN_RATE) }
+    var sortAsc by remember { mutableStateOf(LeaderboardColumn.WIN_RATE.defaultAscending) }
+    var expandedUser by remember { mutableStateOf<String?>(null) }
+    var periodIdx by remember { mutableIntStateOf(0) }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     if (tab == 0) "Leaderboard" else "Records",
@@ -88,7 +115,7 @@ fun StatsSheet(
             ScopeSelector(selected = profileState.scope, onSelect = onSelectScope)
 
             if (tab == 0) {
-                // Sort controls matching all 8 server/iOS columns
+                // Sort controls matching all 9 server/iOS columns
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -96,7 +123,11 @@ fun StatsSheet(
                 ) {
                     var sortMenu by remember { mutableStateOf(false) }
                     Box {
-                        OutlinedButton(onClick = { sortMenu = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                        OutlinedButton(
+                            onClick = { sortMenu = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("leaderboardSortButton"),
+                        ) {
                             Text("Sort: ${sortColumn.title}", fontSize = 12.sp, color = BabPalette.TextPrimary)
                         }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, containerColor = BabPalette.Surface2) {
@@ -119,6 +150,7 @@ fun StatsSheet(
                     OutlinedButton(
                         onClick = { sortAsc = !sortAsc },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("leaderboardSortDirButton"),
                     ) {
                         Text(if (sortAsc) "Low → High" else "High → Low", fontSize = 12.sp, color = BabPalette.TextSecondary)
                     }
@@ -143,7 +175,8 @@ fun StatsSheet(
                     ) {
                         items(rankedRows, key = { (_, r) -> "${r.isPopulation}_${r.username}" }) { (rank, row) ->
                             val isSelf = !row.isPopulation && myUsername != null && row.username.equals(myUsername, ignoreCase = true)
-                            val isExpanded = expandedUser == "${row.isPopulation}_${row.username}"
+                            val rowKey = "${row.isPopulation}_${row.username}"
+                            val isExpanded = expandedUser == rowKey
                             val rankColor = when {
                                 row.isPopulation || rank == null -> BabPalette.TextDim
                                 rank == 1 -> BabPalette.Gold
@@ -157,9 +190,9 @@ fun StatsSheet(
                                 border = BorderStroke(1.dp, if (isSelf) BabPalette.Primary else BabPalette.LineSubtle),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .testTag("leaderboardRow_$rowKey")
                                     .clickable {
-                                        val k = "${row.isPopulation}_${row.username}"
-                                        expandedUser = if (expandedUser == k) null else k
+                                        expandedUser = if (expandedUser == rowKey) null else rowKey
                                     },
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,6 +226,8 @@ fun StatsSheet(
                                                 "${row.gamesPlayed} games · ${"%.1f".format(row.pointsPerGame)} pts/g · ${"%.1f".format(row.winRate)}% win",
                                                 color = BabPalette.TextDim,
                                                 fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         Text(
@@ -200,24 +235,57 @@ fun StatsSheet(
                                             color = BabPalette.Primary,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 16.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = if (sortColumn == LeaderboardColumn.RATING) {
+                                                Modifier.clearAndSetSemantics {
+                                                    contentDescription = LeaderboardColumn.RATING.spoken(row)
+                                                    testTag = "leaderboardRowValue_$rowKey"
+                                                }
+                                            } else {
+                                                Modifier.testTag("leaderboardRowValue_$rowKey")
+                                            },
                                         )
                                     }
 
                                     if (isExpanded) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                            MiniStatCell("Games", LeaderboardColumn.GAMES_PLAYED.format(row), Modifier.weight(1f))
+                                            MiniStatCell("Win %", LeaderboardColumn.WIN_RATE.format(row), Modifier.weight(1f))
+                                            MiniStatCell(
+                                                label = "Rating",
+                                                value = LeaderboardColumn.RATING.format(row),
+                                                modifier = Modifier.weight(1f),
+                                                spokenDescription = LeaderboardColumn.RATING.spoken(row),
+                                                cellTag = "leaderboardRatingCell_$rowKey",
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                             MiniStatCell("Pts/G", LeaderboardColumn.POINTS_PER_GAME.format(row), Modifier.weight(1f))
                                             MiniStatCell("Bids/G", LeaderboardColumn.BIDS_PER_GAME.format(row), Modifier.weight(1f))
                                             MiniStatCell("Trk/Bid", LeaderboardColumn.TRICKS_PER_BID.format(row), Modifier.weight(1f))
-                                            MiniStatCell("Set %", LeaderboardColumn.SET_RATE.format(row), Modifier.weight(1f))
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                            MiniStatCell("Set %", LeaderboardColumn.SET_RATE.format(row), Modifier.weight(1f))
                                             MiniStatCell("Drag", LeaderboardColumn.DRAG.format(row), Modifier.weight(1f))
                                             MiniStatCell("HSI", LeaderboardColumn.AVG_HSI.format(row), Modifier.weight(1f))
-                                            MiniStatCell("Win %", LeaderboardColumn.WIN_RATE.format(row), Modifier.weight(1f))
-                                            MiniStatCell("Games", "${row.gamesPlayed}", Modifier.weight(1f))
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if (rankedRows.isNotEmpty()) {
+                            item(key = "rating_note") {
+                                Text(
+                                    text = LeaderboardColumn.RATING_NOTE,
+                                    color = BabPalette.TextDim,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 12.dp, start = 4.dp, end = 4.dp)
+                                        .testTag("leaderboardRatingNote"),
+                                )
                             }
                         }
                     }
@@ -266,7 +334,6 @@ fun StatsSheet(
                     Text(profileState.recordsError ?: "No records available yet.", color = BabPalette.TextDim, fontSize = 14.sp)
                 }
             }
-        }
     }
 }
 
@@ -321,11 +388,42 @@ fun ScopeSelector(selected: StatsScope, onSelect: (StatsScope) -> Unit) {
 }
 
 @Composable
-private fun MiniStatCell(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(color = BabPalette.Surface2, shape = RoundedCornerShape(BabRadius.sm), modifier = modifier) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
-            Text(value, color = BabPalette.Primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(label, color = BabPalette.TextDim, fontSize = 10.sp)
+private fun MiniStatCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    spokenDescription: String? = null,
+    cellTag: String? = null,
+) {
+    val cellModifier = when {
+        spokenDescription != null -> modifier.clearAndSetSemantics {
+            contentDescription = spokenDescription
+            if (cellTag != null) testTag = cellTag
+        }
+        cellTag != null -> modifier.testTag(cellTag)
+        else -> modifier
+    }
+    Surface(color = BabPalette.Surface2, shape = RoundedCornerShape(BabRadius.sm), modifier = cellModifier) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = value,
+                color = BabPalette.Primary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = label,
+                color = BabPalette.TextDim,
+                fontSize = 10.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

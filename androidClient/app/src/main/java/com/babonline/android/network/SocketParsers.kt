@@ -263,6 +263,11 @@ object SocketParsers {
         return if (d != null && d.isFinite()) d else null
     }
 
+    private fun optNullableInt(obj: JSONObject, key: String): Int? =
+        optNullableDouble(obj, key)
+            ?.takeIf { kotlin.math.abs(it) < 1e15 }
+            ?.let { kotlin.math.round(it).toInt() }
+
     private fun optStringList(obj: JSONObject, key: String): List<String> {
         val arr = obj.optJSONArray(key) ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
@@ -296,6 +301,9 @@ object SocketParsers {
                 drag = optDoubleOrZero(r, "drag"),
                 faultsPerGame = optDoubleOrZero(r, "faultsPerGame"),
                 avgHsi = optDoubleOrZero(r, "avgHSI"),
+                rating = if (isPop) null else optNullableInt(r, "rating"),
+                ratingError = if (isPop) null else optNullableInt(r, "ratingError"),
+                ratingGames = if (isPop) null else optNullableInt(r, "ratingGames"),
             )
         }
     }

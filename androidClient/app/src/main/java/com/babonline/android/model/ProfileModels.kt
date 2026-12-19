@@ -154,6 +154,7 @@ enum class LeaderboardColumn(
 ) {
     GAMES_PLAYED("gamesPlayed", "Games", false),
     WIN_RATE("winRate", "Win %", false),
+    RATING("rating", "Rating", false),
     POINTS_PER_GAME("pointsPerGame", "Pts/Game", false),
     BIDS_PER_GAME("bidsPerGame", "Bids/Game", false),
     TRICKS_PER_BID("tricksPerBid", "Tricks/Bid", true),
@@ -164,6 +165,7 @@ enum class LeaderboardColumn(
     fun value(row: LeaderboardRow): Double = when (this) {
         GAMES_PLAYED -> row.gamesPlayed.toDouble()
         WIN_RATE -> row.winRate
+        RATING -> (row.rating ?: 0).toDouble()
         POINTS_PER_GAME -> row.pointsPerGame
         BIDS_PER_GAME -> row.bidsPerGame
         TRICKS_PER_BID -> row.tricksPerBid
@@ -175,8 +177,35 @@ enum class LeaderboardColumn(
     fun format(row: LeaderboardRow): String = when (this) {
         GAMES_PLAYED -> "${row.gamesPlayed}"
         WIN_RATE, SET_RATE -> "%.1f%%".format(Locale.US, value(row))
+        RATING -> when {
+            row.isPopulation -> "—"
+            row.rating != null -> if (row.ratingError != null) "${row.rating} ±${row.ratingError}" else "${row.rating}"
+            row.ratingGames != null && row.ratingGames > 0 -> "${row.ratingGames} of $RATED_GAMES"
+            else -> "—"
+        }
         TRICKS_PER_BID -> "%.2f".format(Locale.US, value(row))
         else -> "%.1f".format(Locale.US, value(row))
+    }
+
+    fun spoken(row: LeaderboardRow): String = when (this) {
+        RATING -> when {
+            row.isPopulation -> "No rating"
+            row.rating != null -> if (row.ratingError != null) {
+                "Rating ${row.rating}, plus or minus ${row.ratingError}"
+            } else {
+                "Rating ${row.rating}"
+            }
+            row.ratingGames != null && row.ratingGames > 0 ->
+                "Rating after $RATED_GAMES games, ${row.ratingGames} so far"
+            else -> "No rating"
+        }
+        else -> "$title ${format(row)}"
+    }
+
+    companion object {
+        const val RATED_GAMES = 30
+        const val RATING_NOTE =
+            "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes $RATED_GAMES games."
     }
 }
 
@@ -197,11 +226,16 @@ data class LeaderboardRow(
     val drag: Double = 0.0,
     val faultsPerGame: Double = 0.0,
     val avgHsi: Double = 0.0,
+    val rating: Int? = null,
+    val ratingError: Int? = null,
+    val ratingGames: Int? = null,
 ) {
     companion object {
         /**
-         * Stable sort matching iOS `LeaderboardSort.sorted`, keeping Population in sorted position
-         * and assigning 1-based ranks strictly to non-Population rows.
+         * Stable sort matching web `LeaderboardPage.js` and iOS `LeaderboardSort.sorted`, keeping
+         * Population in sorted position and assigning 1-based ranks strictly to non-Population rows.
+         * For [LeaderboardColumn.RATING], rated players always come first (ordered by `rating` in the
+         * chosen direction), followed by unrated rows ordered by `ratingGames` highest first (null = -1).
          */
         fun sortAndRank(
             rows: List<LeaderboardRow>,
@@ -209,13 +243,31 @@ data class LeaderboardRow(
             ascending: Boolean,
         ): List<Pair<Int?, LeaderboardRow>> {
             val ordered = rows.withIndex().sortedWith { a, b ->
-                val x = column.value(a.value)
-                val y = column.value(b.value)
-                if (x != y) {
-                    if (ascending) x.compareTo(y) else y.compareTo(x)
+                val cmp = if (column == LeaderboardColumn.RATING) {
+                    val aRated = !a.value.isPopulation && a.value.rating != null
+                    val bRated = !b.value.isPopulation && b.value.rating != null
+                    when {
+                        aRated != bRated -> if (aRated) -1 else 1
+                        aRated -> {
+                            val rCmp = a.value.rating!!.compareTo(b.value.rating!!)
+                            if (ascending) rCmp else -rCmp
+                        }
+                        else -> {
+                            val ag = if (a.value.isPopulation) -1 else (a.value.ratingGames ?: -1)
+                            val bg = if (b.value.isPopulation) -1 else (b.value.ratingGames ?: -1)
+                            bg.compareTo(ag)
+                        }
+                    }
                 } else {
-                    a.index.compareTo(b.index)
+                    val x = column.value(a.value)
+                    val y = column.value(b.value)
+                    if (x != y) {
+                        if (ascending) x.compareTo(y) else y.compareTo(x)
+                    } else {
+                        0
+                    }
                 }
+                if (cmp != 0) cmp else a.index.compareTo(b.index)
             }.map { it.value }
 
             var rankCounter = 0
