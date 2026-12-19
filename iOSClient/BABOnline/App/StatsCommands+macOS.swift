@@ -58,7 +58,7 @@ extension StatsScope {
     /// The pop-up button's and the View menu's name for the choice.
     static let macMenuTitle = "Games Counted"
 
-    /// The Mac's menu words (title case): Human Games, Bot Games, All Games.
+    /// The Mac's menu words (title case): All Games, Human Games, Bot Games.
     var macTitle: String {
         switch self {
         case .human: return "Human Games"

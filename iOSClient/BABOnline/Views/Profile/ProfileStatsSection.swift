@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A profile's statistics (the web's createStatsSection): the heading, the games counted
-/// (Humans / Bots / All, the Stats sheet's one choice) and the twelve-cell grid, with the
+/// (All / Humans / Bots, the Stats sheet's one choice) and the twelve-cell grid, with the
 /// note under an empty Bot games grid. The last numbers of a scope stay up while it refreshes
 /// or after a refresh fails; with none yet it shows the wait, or the failure and a retry.
 struct ProfileStatsSection: View {

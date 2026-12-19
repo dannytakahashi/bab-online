@@ -298,9 +298,8 @@ enum StatsWindowCopy {
     /// No row in the scope (the iOS sheet's words).
     static func empty(_ scope: StatsScope) -> (title: String, message: String) {
         switch scope {
-        case .human: return ("No Players Yet", "No players have completed games yet.")
+        case .all, .human: return ("No Players Yet", "No players have completed games yet.")
         case .bots: return ("No Bot Games Yet", StatsScope.botsFromNowNote)
-        case .all: return ("No Players Yet", "No players have completed games yet. " + StatsScope.botsFromNowNote)
         }
     }
 }

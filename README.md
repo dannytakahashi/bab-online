@@ -435,7 +435,7 @@ Your round score is your team's final score in that round's game. If you miss a 
 
 ### Stats: human games and bot games
 
-The Leaderboard, Records and Profile pages count **human games** by default: no added bot, and no bot in place of a disconnected player, at the table at the end (a player who used `/lazy` still counts as human). A switch on each page shows **Bot games** (solo games, tournament tables with filler bots, games that end with a bot in place of a disconnected player, and your wins with more than 3 `/help` uses or the tutorial) or **All games** (both added up). The choice is remembered on your device. Get Your Bid games are not counted. The oldest bot games were never kept.
+The Leaderboard, Records and Profile pages count **all games** by default. A switch on each page shows **Human games** (no added bot, and no bot in place of a disconnected player, at the table at the end; a player who used `/lazy` still counts as human) or **Bot games** (solo games, tournament tables with filler bots, games that end with a bot in place of a disconnected player, and your wins with more than 3 `/help` uses or the tutorial). The choice is remembered on your device. Get Your Bid games are not counted. The oldest bot games were never kept.
 
 ### Badges
 

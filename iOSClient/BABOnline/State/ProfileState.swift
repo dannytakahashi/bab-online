@@ -21,7 +21,7 @@ struct PictureNotice: Equatable {
 /// Profiles (iOS 1.2.2): my own in the Settings sheet (`getProfile` -> `profileResponse`, the
 /// picture changes `updateProfilePic` -> `profilePicUpdateResponse` and `uploadProfilePic` ->
 /// `profilePicUploadResponse`) and the one other player being looked at (`getPlayerProfile` ->
-/// `playerProfileResponse`). Stats are kept per scope (Humans / Bots / All, the Stats sheet's
+/// `playerProfileResponse`). Stats are kept per scope (All / Humans / Bots, the Stats sheet's
 /// choice); every request names its scope, so a success says which page it fills. Main thread
 /// only (the socket handler hops to it).
 ///
@@ -269,7 +269,7 @@ final class ProfileState: ObservableObject {
     /// to an earlier sheet is not shown under the open one.
     private var playerWaiting: [PlayerRequest] = []
     private var pictureRequest = 0
-    private var lastOwnScope: StatsScope = .human
+    private var lastOwnScope: StatsScope = .standard
     private var pendingUpload: PlatformImage?
     private var forgetObserver: NSObjectProtocol?
 

@@ -45,7 +45,7 @@ struct RecordsView: View {
                         StatsRefreshBanner(failure: failure) { state.request() }
                     }
                     if let records = state.load.value {
-                        if state.scope != .human, records.isEmpty { botsNote }
+                        if state.scope == .bots, records.isEmpty { botsNote }
                         // not lazy: every card shown is in the accessibility tree
                         let picks = columns == 1 && !typeSize.isAccessibilitySize
                         let periods = picks ? [state.period] : GameRecords.Period.allCases
@@ -86,7 +86,7 @@ struct RecordsView: View {
         .sensoryFeedback(.selection, trigger: state.period)
     }
 
-    /// Bots or All with no game yet: the server counts games with bots from its update on.
+    /// Bots with no game yet: the server counts games with bots from its update on.
     private var botsNote: some View {
         Text(StatsScope.botsFromNowNote)
             .font(.footnote)

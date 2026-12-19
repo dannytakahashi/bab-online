@@ -11,7 +11,8 @@ import Foundation
 /// all-time totalGames only).
 /// Human games are answered as today's server does (no `scope` echo); Bots and All as the
 /// scoped server does (`scope` echoed; bot games' records carry `withBots`). The saved scope
-/// starts at Humans in fixture mode unless `-uiStatsKeepScope YES` (the persistence test).
+/// starts at Humans in fixture mode unless `-uiStatsDefaultScope YES` (the app's default, All) or
+/// `-uiStatsKeepScope YES` (the persistence test).
 /// `-uiStatsHumanDelay <seconds>` answers Humans that much later (a late Humans reply landing
 /// after a switch to Bots, as a slow scoped server sends it: no echo).
 extension UIFixture {
@@ -26,8 +27,9 @@ extension UIFixture {
     static func seedStats(leaderboard: LeaderboardState, records: RecordsState) {
         guard isActive else { return }
         if !UserDefaults.standard.bool(forKey: "uiStatsKeepScope") {
-            leaderboard.select(.human)
-            records.select(.human)
+            let start: StatsScope = UserDefaults.standard.bool(forKey: "uiStatsDefaultScope") ? .standard : .human
+            leaderboard.select(start)
+            records.select(start)
         }
         var asked = (leaderboard: 0, records: 0)
         leaderboard.send = { [weak leaderboard] scope in

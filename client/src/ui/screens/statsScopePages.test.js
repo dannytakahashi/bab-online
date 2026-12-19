@@ -43,7 +43,6 @@ const pick = (scope) => {
   scopeButton().click();
   scopeItem(scope).click();
 };
-const scopeLine = () => document.querySelector('#leaderboardPageModal .scope-filter-line');
 
 const row = (username, gamesPlayed, extra = {}) => ({
   username, profilePic: 1, customProfilePic: null, gamesPlayed, winRate: 50, pointsPerGame: 100, bidsPerGame: 3,
@@ -87,11 +86,11 @@ afterEach(() => {
 describe('the main room asks with the device\'s scope', () => {
   const nav = (label) => [...document.querySelectorAll('nav.screen-nav button')].find((b) => b.textContent === label);
 
-  it('human by default, the saved choice after a switch', () => {
+  it('all games by default, the saved choice after a switch', () => {
     showMainRoom({ onlineCount: 1 }, socket, 'Bea');
     nav('Leaderboard').click();
     document.getElementById('mainRoomProfileButton').click();
-    expect(socket.sent).toEqual([['getLeaderboard', { scope: 'human' }], ['getProfile', { scope: 'human' }]]);
+    expect(socket.sent).toEqual([['getLeaderboard', { scope: 'all' }], ['getProfile', { scope: 'all' }]]);
     localStorage.setItem(STATS_SCOPE_KEY, 'bots');
     nav('Leaderboard').click();
     expect(socket.emitted('getLeaderboard').pop()).toEqual({ scope: 'bots' });
@@ -167,38 +166,33 @@ describe('Leaderboard', () => {
     const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     scopeButton().focus();
     press('ArrowDown');
-    expect(document.activeElement).toBe(scopeItem('human'));
+    expect(document.activeElement).toBe(scopeItem('all')); // the first
     press('ArrowDown');
     press('ArrowDown');
-    expect(document.activeElement).toBe(scopeItem('all'));
+    expect(document.activeElement).toBe(scopeItem('bots'));
     vi.advanceTimersByTime(500);
     expect(socket.sent).toEqual([]);
     document.activeElement.click(); // Enter / Space on a button
     vi.advanceTimersByTime(200);
-    expect(socket.sent).toEqual([['getLeaderboard', { scope: 'all' }]]);
-    expect(getStatsScope()).toBe('all');
+    expect(socket.sent).toEqual([['getLeaderboard', { scope: 'bots' }]]);
+    expect(getStatsScope()).toBe('bots');
   });
 
-  it('Human games shows no line and an outlined button; another choice fills it and says what is shown', () => {
-    showLeaderboardPage([], socket, 'human');
-    expect(scopeLine().hidden).toBe(true);
+  it('All games is an outlined button; another choice fills it; no line repeats the choice (owner 2026-12-19)', () => {
+    showLeaderboardPage([], socket, 'all');
+    const page = document.getElementById('leaderboardPageModal');
     expect(scopeButton().classList.contains('is-filtered')).toBe(false);
-    expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: Human games');
+    expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: All games');
     pick('bots');
-    expect(scopeLine().hidden).toBe(false);
-    expect(scopeLine().textContent).toBe('Showing bot games');
     expect(scopeButton().classList.contains('is-filtered')).toBe(true);
     expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: Bot games');
-    expect(scopeLine().querySelector('button')).toBeNull(); // the filter button is the one control
-    pick('all');
-    expect(scopeLine().textContent).toBe('Showing all games');
-    // a reply for another scope (a profile's switch) moves the line too
-    updateLeaderboardPage([], 'human');
-    expect(scopeLine().hidden).toBe(true);
-    // opened on a saved choice: the line is there from the start
+    expect(page.textContent).not.toContain('Showing');
+    // a reply for another scope (a profile's switch) moves the button too
+    updateLeaderboardPage([], 'all');
+    expect(scopeButton().classList.contains('is-filtered')).toBe(false);
+    // opened on a saved choice: filled from the start
     removeLeaderboardPage();
-    showLeaderboardPage([], socket, 'all');
-    expect(scopeLine().hidden).toBe(false);
+    showLeaderboardPage([], socket, 'human');
     expect(scopeButton().classList.contains('is-filtered')).toBe(true);
   });
 

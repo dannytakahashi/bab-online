@@ -28,7 +28,7 @@ import { showGameHistoryPage } from './GameHistoryPage.js';
 import { showAdminPanel } from './AdminPanel.js';
 import { isAdmin, onAdminChange } from '../../admin/adminApi.js';
 import {
-  getStatsScope, setStatsScope, isStatsScope, createScopeRequester, scopePayload, BOT_STATS_EMPTY_NOTE,
+  getStatsScope, setStatsScope, isStatsScope, createScopeRequester, scopePayload, BOT_STATS_EMPTY_NOTE, DEFAULT_STATS_SCOPE,
 } from '../../state/statsScope.js';
 
 /**
@@ -201,8 +201,8 @@ function createStatsGrid(stats = {}) {
 }
 
 /**
- * The statistics heading, the stats scope control (Human games | Bot games
- * | All games, state/statsScope.js) and the grid. Switching asks the server
+ * The statistics heading, the stats scope control (All games | Human games
+ * | Bot games, state/statsScope.js) and the grid. Switching asks the server
  * again (`request(scope)`); the reply replaces only the grid (update), so
  * the picture, the buttons and focus on the control stay as they are.
  *
@@ -212,7 +212,7 @@ function createStatsGrid(stats = {}) {
  * @param {string} regionId
  */
 function createStatsSection(stats, scope, request, regionId) {
-  let current = isStatsScope(scope) ? scope : 'human';
+  let current = isStatsScope(scope) ? scope : DEFAULT_STATS_SCOPE;
   const region = el('div', { className: 'scope-region', attrs: { id: regionId } });
   const fill = (st) => {
     const nodes = [];

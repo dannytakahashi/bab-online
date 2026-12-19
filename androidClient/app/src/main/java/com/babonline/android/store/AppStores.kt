@@ -102,7 +102,7 @@ data class SafetyUiState(
 )
 
 data class ProfileUiState(
-    val scope: StatsScope = StatsScope.HUMAN,
+    val scope: StatsScope = StatsScope.DEFAULT,
     val ownProfile: PlayerProfileData? = null,
     val ownProfileLoading: Boolean = false,
     val ownProfileError: String? = null,

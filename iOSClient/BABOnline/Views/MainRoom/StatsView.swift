@@ -3,11 +3,10 @@ import SwiftUI
 /// The main room's Stats sheet, opened by the trophy ("Leaderboard"): the web's Leaderboard and
 /// Records pages as two tabs of one sheet. The bar holds the page switch, a Leaderboard / Records
 /// segmented control in its centre in place of the title (`stats.tabs`; the navigation title stays
-/// the tab's name for VoiceOver and the UI tests), and the games counted as a filter menu (Human
-/// games / Bot games / All games, `StatsScope`, `stats.scope`: one choice for both tabs, saved on
-/// disk). The filter's symbol is filled when the choice is not Human games, and one line over the
-/// page then says what is shown (words only: the filter is the one control, owner 2026-12-19). At accessibility sizes the tabs are
-/// a row under the bar again (a segmented control in the bar does not grow with the text), with
+/// the tab's name for VoiceOver and the UI tests), and the games counted as a filter menu (All
+/// games / Human games / Bot games, `StatsScope`, `stats.scope`: one choice for both tabs, saved on
+/// disk). The filter's symbol is filled when the choice is not All games, the default; nothing
+/// else on the page repeats the choice (owner 2026-12-19). At accessibility sizes the tabs are a row under the bar again (a segmented control in the bar does not grow with the text), with
 /// the title back in the bar. Each tab asks the server when it appears and when the scope
 /// changes, keeps its last good data on screen while a refresh runs or after one fails, and
 /// refreshes on a pull. The close button is the system's (a symbol, so it also sits in the Duo's
@@ -37,11 +36,6 @@ struct StatsView: View {
                         .padding(.horizontal)
                         .padding(.vertical, Theme.Space.s2)
                         .frame(maxWidth: 480)
-                }
-                if leaderboardState.scope != .human {
-                    StatsScopeLine(scope: leaderboardState.scope)
-                        .padding(.horizontal, Theme.Space.s4)
-                        .frame(maxWidth: 1000)
                 }
                 Group {
                     switch leaderboardState.tab {
@@ -91,7 +85,7 @@ enum StatsLayout {
     static func tabsInBar(_ size: DynamicTypeSize) -> Bool { !size.isAccessibilitySize }
 }
 
-/// The games counted: the bar's filter menu (Human games / Bot games / All games). Its symbol is
+/// The games counted: the bar's filter menu (All games / Human games / Bot games). Its symbol is
 /// filled when the choice is not the default.
 struct StatsScopeMenu: View {
     @Binding var scope: StatsScope
@@ -102,7 +96,7 @@ struct StatsScopeMenu: View {
         } label: {
             Label(StatsScope.menuTitle, systemImage: scope.filterSymbol)
         }
-        .tint(scope == .human ? nil : Theme.primary)
+        .tint(scope == .standard ? nil : Theme.primary)
         // the choice in the label: a bar button drops a SwiftUI accessibilityValue
         .accessibilityLabel(scope.spokenMenuLabel)
         .accessibilityIdentifier("stats.scope")
@@ -121,20 +115,6 @@ struct StatsScopePicker: View {
     }
 }
 
-/// Bot games or All games: one line over the page saying so (the bar's filter changes it).
-struct StatsScopeLine: View {
-    let scope: StatsScope
-
-    var body: some View {
-        Text(scope.showingLine)
-            .font(.footnote)
-            .foregroundStyle(Theme.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, Theme.Space.s2)
-            .accessibilityIdentifier("stats.showing")
-    }
-}
-
 extension StatsScope {
     /// Under an empty Bots or All page: the server counts games with bots from its update on.
     static let botsFromNowNote = "Games with bots count from this update on."
@@ -145,18 +125,9 @@ extension StatsScope {
     /// What VoiceOver reads for the bar's filter: "Games counted, Human games".
     var spokenMenuLabel: String { "\(Self.menuTitle), \(spokenTitle)" }
 
-    /// The filter's symbol: filled when the choice is not Human games.
+    /// The filter's symbol: filled when the choice is not the default.
     var filterSymbol: String {
-        self == .human ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
-    }
-
-    /// The line over the page when the choice is not Human games ("" for Human games).
-    var showingLine: String {
-        switch self {
-        case .human: return ""
-        case .bots: return "Showing bot games"
-        case .all: return "Showing all games"
-        }
+        self == .standard ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
     }
 }
 

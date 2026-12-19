@@ -34,14 +34,18 @@ struct StatsLoad<Value: Equatable>: Equatable {
 }
 
 /// Which games the Stats sheet counts (owner 2026-11-13: games with bots are recorded from the
-/// server update that adds them; the standings default to games among people). One choice for
-/// both tabs, kept on disk (`UserDefaults` "statsScope").
+/// server update that adds them). All games unless the player picks another, listed All / Human /
+/// Bot (owner 2026-12-19; human games were the default before). One choice for both tabs, kept on
+/// disk once made (`UserDefaults` "statsScope").
 enum StatsScope: String, CaseIterable, Identifiable {
-    case human, bots, all
+    case all, human, bots
+
+    /// The choice until the player makes one.
+    static let standard: StatsScope = .all
 
     var id: String { rawValue }
 
-    /// The profile's Statistics segment label (Humans / Bots / All, short enough for three segments
+    /// The profile's Statistics segment label (All / Humans / Bots, short enough for three segments
     /// on the narrowest iPhone; VoiceOver and the Stats sheet's menu use spokenTitle, the Mac's
     /// Stats menus macTitle).
     var title: String {
@@ -67,9 +71,9 @@ enum StatsScope: String, CaseIterable, Identifiable {
 
     static let defaultsKey = "statsScope"
 
-    /// The saved choice; human games when there is none (or it is not one of the three).
+    /// The saved choice; all games when there is none (or it is not one of the three).
     static func saved(_ defaults: UserDefaults = .standard) -> StatsScope {
-        defaults.string(forKey: defaultsKey).flatMap(StatsScope.init(rawValue:)) ?? .human
+        defaults.string(forKey: defaultsKey).flatMap(StatsScope.init(rawValue:)) ?? standard
     }
 
     func save(_ defaults: UserDefaults = .standard) {
@@ -92,7 +96,7 @@ enum StatsScope: String, CaseIterable, Identifiable {
 /// that scope's page and never shows under the selected one, and switching back shows
 /// that scope's last numbers while they refresh. Main thread only (the socket handlers hop to it).
 class StatsLoader<Value: Equatable>: ObservableObject {
-    /// The games counted (Human games / Bot games / All games, shared by both tabs).
+    /// The games counted (All games / Human games / Bot games, shared by both tabs).
     @Published private(set) var scope: StatsScope
     @Published private var loads: [StatsScope: StatsLoad<Value>] = [:]
 
@@ -196,7 +200,7 @@ class StatsLoader<Value: Equatable>: ObservableObject {
             }
             return waiting.contains(scope) ? scope : waiting.first
         }
-        let target = waiting.contains(scope) ? scope : waiting.first
+        let target = waiting.contains(scope) ? scope : waiting.contains(.human) ? .human : waiting.first
         if target == .human { humanAwaited = max(0, humanAwaited - 1) }
         return target
     }

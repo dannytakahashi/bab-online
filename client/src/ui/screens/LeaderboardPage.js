@@ -7,12 +7,12 @@
  * usernames as text); Records is RecordsPage.js, asked for the first time it
  * is chosen. The view tabs are the modal's header (no title; the dialog is
  * named "Stats"), beside one "games counted" filter button
- * (components/StatsScopeMenu.js: Human games | Bot games | All games,
+ * (components/StatsScopeMenu.js: All games | Human games | Bot games,
  * state/statsScope.js), so the header is one row at every width (Stats
- * screen redesign, owner-approved 2026-12-18). At the default (Human games)
- * only the button shows; any other choice fills it and a line under the
- * header says "Showing bot games" / "Showing all games". The choice is shared: a switch re-asks the view on screen and
- * swaps it in place when the reply comes (main.js updateLeaderboardPage /
+ * screen redesign, owner-approved 2026-12-18). All games is the
+ * default; any other choice fills the button, and nothing else repeats it
+ * (owner 2026-12-19). The choice is shared: a switch re-asks the view on
+ * screen and swaps it in place when the reply comes (main.js updateLeaderboardPage /
  * updateRecordsPage), focus back on the filter button; the other view is
  * asked when it is next chosen.
  *
@@ -23,11 +23,11 @@
 
 import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
 import { el, openModal } from '../kit/index.js';
-import { createStatsScopeMenu, createScopeFilterLine } from '../components/StatsScopeMenu.js';
+import { createStatsScopeMenu } from '../components/StatsScopeMenu.js';
 import { createViewTabs } from '../components/ViewTabs.js';
 import { createRecordsPanel } from './RecordsPage.js';
 import {
-  getStatsScope, setStatsScope, onStatsScopeChange, isStatsScope, scopePayload, createScopeRequester, BOT_STATS_EMPTY_NOTE,
+  getStatsScope, setStatsScope, onStatsScopeChange, isStatsScope, scopePayload, createScopeRequester, BOT_STATS_EMPTY_NOTE, DEFAULT_STATS_SCOPE,
 } from '../../state/statsScope.js';
 
 /**
@@ -36,10 +36,9 @@ import {
 let currentSort = { column: 'winRate', ascending: false };
 let currentLeaderboard = null;
 let leaderboardModal = null;
-/** The open page's scope, its filter menu and line, and the table body (in-place updates). */
-let currentScope = 'human';
+/** The open page's scope, its filter menu, and the table body (in-place updates). */
+let currentScope = DEFAULT_STATS_SCOPE;
 let scopeControl = null;
-let scopeLine = null;
 let tableBody = null;
 /** username -> their player cell (avatar button + name) on the open page; a redraw moves it. */
 let playerCells = new Map();
@@ -320,7 +319,7 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
   currentLeaderboard = leaderboard;
   pageSocket = socket;
   pageMe = me;
-  currentScope = isStatsScope(scope) ? scope : 'human';
+  currentScope = isStatsScope(scope) ? scope : DEFAULT_STATS_SCOPE;
   currentSort = { column: 'winRate', ascending: false };
 
   // Table container with vertical scroll only (dimmed and aria-busy while
@@ -352,14 +351,12 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
       setStatsScope(next);
     },
   });
-  scopeLine = createScopeFilterLine({ scope: currentScope });
   // chosen here, or on a profile open over this page: the view on screen
   // now; the other one when it is next chosen
   stopHearingScope = onStatsScopeChange((next) => {
     if (next === currentScope) return;
     currentScope = next;
     scopeControl.setValue(next);
-    scopeLine.setScope(next);
     views[tabs.getValue()].ask(next, { debounced: true });
   });
   const table = el('table', { className: 'lb-table' });
@@ -429,7 +426,7 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
     id: 'leaderboardPageOverlay',
     dialogId: 'leaderboardPageModal',
     className: 'page-modal page-modal--wide stats-modal',
-    body: [scopeLine.element, leaderboardPanel, records.element],
+    body: [leaderboardPanel, records.element],
     onClose: () => {
       leaderboardModal = null;
       currentLeaderboard = null;
@@ -445,7 +442,6 @@ function forgetScopeUi() {
   tabs = null;
   scopeControl?.close();
   scopeControl = null;
-  scopeLine = null;
   tableBody = null;
   playerCells = new Map();
   pageSocket = null;
@@ -459,7 +455,6 @@ function adoptScope(scope) {
   if (!isStatsScope(scope)) return;
   currentScope = scope;
   scopeControl?.setValue(scope);
-  scopeLine?.setScope(scope);
 }
 
 /**

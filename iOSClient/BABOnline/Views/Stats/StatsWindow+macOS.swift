@@ -7,7 +7,7 @@ import AppKit
 /// background (no felt, no sidebar), the Leaderboard a sortable Table (LeaderboardTable) and Records
 /// a grouped Table (RecordsTable). The toolbar holds Leaderboard | Records as the system's
 /// segmented control in its centre (`stats.tabs`), and at its trailing end the games counted as a
-/// pop-up button (Human Games / Bot Games / All Games, `StatsScope`, `stats.scope`: a setting, so
+/// pop-up button (All Games / Human Games / Bot Games, `StatsScope`, `stats.scope`: a setting, so
 /// it no longer looks like the page switch) and Refresh (`stats.refresh`, the spinner while a
 /// request waits). The View menu has the same choices while this window is key (Leaderboard
 /// Cmd-1, Records Cmd-2, Games Counted: `StatsCommands`). The window's title is the page's name alone, no subtitle: a

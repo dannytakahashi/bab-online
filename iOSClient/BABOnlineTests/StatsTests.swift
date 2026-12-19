@@ -277,7 +277,7 @@ final class StatsTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = RecordsState(send: { _ in }, defaults: defaults)
-        XCTAssertEqual(state.scope, .human)
+        state.select(.human)  // the fixture's reply has no echo: Humans'
         state.request()
         state.apply(response: UIFixture.recordsFixture)
         let value = try XCTUnwrap(state.load.value)
@@ -396,7 +396,7 @@ final class StatsTests: XCTestCase {
             XCTAssertFalse(s.load.isLoading)
             XCTAssertEqual(s.load.failure, .noReply)
             // a late reply still lands
-            s.apply(response: ["success": true, "leaderboard": [["username": "kim"]]])
+            s.apply(response: ["success": true, "leaderboard": [["username": "kim"]], "scope": s.scope.rawValue])
             XCTAssertEqual(s.load.display, .content)
             XCTAssertNil(s.load.failure)
         }

@@ -1,5 +1,5 @@
 /**
- * The "Human games | Bot games | All games" segmented control at the top of
+ * The "All games | Human games | Bot games" segmented control at the top of
  * the own and other players' profiles (owner, 2026-11-13; the choice itself
  * lives in state/statsScope.js). The Stats page uses StatsScopeMenu.js since
  * the 2026-12-18 redesign.
@@ -21,7 +21,7 @@ import { STATS_SCOPES, STATS_SCOPE_LABELS, STATS_SCOPE_SHORT_LABELS, isStatsScop
 
 /**
  * @param {Object} options
- * @param {string} [options.value] - the selected scope (default 'human')
+ * @param {string} [options.value] - the selected scope (default 'all')
  * @param {(scope: string) => void} [options.onChange] - called when the user picks another scope
  * @param {string} [options.label] - accessible name of the group
  * @returns {{element: HTMLElement, getValue: () => string, setValue: (scope: string) => void}}

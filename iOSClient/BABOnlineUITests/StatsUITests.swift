@@ -77,7 +77,7 @@ final class StatsUITests: XCTestCase {
         ["Leaderboard", "Records"].first { isPickedTab(app, $0) } ?? "-"
     }
 
-    /// The games counted (Human games / Bot games / All games): iOS the bar's filter menu (its
+    /// The games counted (All games / Human games / Bot games): iOS the bar's filter menu (its
     /// label "Games counted, Human games": a bar button drops an accessibility value); macOS the
     /// Stats window toolbar's pop-up button (its value the choice).
     static func scopeControl(_ app: XCUIApplication) -> XCUIElement {
@@ -128,7 +128,7 @@ final class StatsUITests: XCTestCase {
         return item
     }
 
-    /// Picks `spoken` (Human games / Bot games / All games) from the games menu.
+    /// Picks `spoken` (All games / Human games / Bot games) from the games menu.
     static func chooseScope(_ app: XCUIApplication, _ spoken: String) {
         let item = openScopeMenu(app, spoken)
         #if os(macOS)
@@ -494,20 +494,19 @@ final class StatsUITests: XCTestCase {
     }
     #endif
 
-    /// The games counted: one menu for both tabs (Human games, Bot games, All games), Human games
-    /// first with the filter unfilled and no line, each scope's numbers (UIFixture+Stats), the
-    /// "Showing ..." line and its Change (iOS), the choice kept across launches.
+    /// The games counted: one menu for both tabs (All games, Human games, Bot games), All games
+    /// at first, each scope's numbers (UIFixture+Stats), the choice kept across launches.
     func testScopePicker() {
-        var app = openStats()
+        var app = openStats(["-uiStatsDefaultScope", "YES"])
         let scope = scopeControl(app)
         XCTAssertTrue(scope.waitForExistence(timeout: 5))
-        XCTAssertEqual(Self.pickedScope(app), "Human games", "Human games by default")
+        XCTAssertEqual(Self.pickedScope(app), "All games", "All games by default")
         XCTAssertTrue(element(app, "leaderboard.row.ivy").waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, "stats.showing").exists, "no line at the default")
-        keepScreenshot(app, "stats-scope-humans")
+        XCTAssertTrue(element(app, "leaderboard.row.ora").exists, "human and bot games")
+        keepScreenshot(app, "stats-scope-all")
         // the menu holds the three choices in their full words
-        Self.openScopeMenu(app, "Human games")
-        for other in ["Bot games", "All games"] {
+        Self.openScopeMenu(app, "All games")
+        for other in ["Human games", "Bot games"] {
             #if os(macOS)
             XCTAssertTrue(app.windows["stats"].menuItems[Self.scopeTitle(other)].exists, other)
             #else
@@ -518,15 +517,12 @@ final class StatsUITests: XCTestCase {
         #if os(macOS)
         app.typeKey(.escape, modifierFlags: [])
         #else
-        app.buttons["Human games"].firstMatch.tap()
+        app.buttons["All games"].firstMatch.tap()
         #endif
 
         chooseScope(app, "Bot games")
         XCTAssertTrue(element(app, "leaderboard.row.ora").waitForExistence(timeout: 5), "the bot-game rows")
         XCTAssertFalse(element(app, "leaderboard.row.ivy").exists, "no human-game row under Bots")
-        #if os(iOS)
-        XCTAssertEqual(element(app, "stats.showing").shownText, "Showing bot games", "one line says what is shown")
-        #endif
         keepScreenshot(app, "stats-scope-bots")
         selectTab(app, "Records")
         XCTAssertTrue(waitForRecords(app))
@@ -544,9 +540,6 @@ final class StatsUITests: XCTestCase {
         XCTAssertEqual(botFriends.shownText, "Some of my best friends are bots, ora, 4 solo games")
 
         chooseScope(app, "All games")
-        #if os(iOS)
-        XCTAssertEqual(element(app, "stats.showing").shownText, "Showing all games")
-        #endif
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")
         XCTAssertEqual(countLabel(app, "thisYear", title: "This Year"), "323 games played")
         XCTAssertEqual(countLabel(app, "thisMonth", title: "This Month"), "6 games played")

@@ -12,7 +12,7 @@ import PhotosUI
 ///   standard buttons Choose Photo… (a file panel) and Choose Avatar….
 /// - Game History opens its own window (MacWindowID.gameHistory), never a page pushed in
 ///   Settings; its button is on the pane's first screen.
-/// - Statistics: the system segmented picker (Humans / Bots / All, the Stats window's one choice)
+/// - Statistics: the system segmented picker (All / Humans / Bots, the Stats window's one choice)
 ///   and one row per statistic, the label left and the number right; Tournaments and Badges the
 ///   same way.
 struct ProfilePane: View {
@@ -288,7 +288,7 @@ struct AccountPaneStatRow: View {
 }
 
 /// The Statistics section, shared by Settings > Profile and another player's profile on the Mac
-/// (MacPlayerProfileForm): the system segmented picker (Humans / Bots / All, the Stats window's
+/// (MacPlayerProfileForm): the system segmented picker (All / Humans / Bots, the Stats window's
 /// one choice) and one row per statistic, the label left and the number right; the bots note,
 /// a refresh failure over the last numbers, a first failure with Try Again, or the spinner. The
 /// numbers and their requests are the caller's (each profile's own load).

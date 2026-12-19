@@ -1,6 +1,7 @@
 /**
- * Which games the stats pages show (owner, 2026-11-13): human games only
- * (the default), games with bots, or all games. One choice per device,
+ * Which games the stats pages show (owner, 2026-11-13): all games (the
+ * default, and first, since 2026-12-19; human games before), human games
+ * only, or games with bots. One choice per device,
  * shared by the Leaderboard, Records and both Profile views, kept in
  * localStorage. Storage can throw (private mode, blocked site data): every
  * access is wrapped and the choice then lives for this page only. The
@@ -8,9 +9,9 @@
  * getPlayerProfile {scope} and echoes it in the reply (server/utils/statsScope.js).
  */
 
-export const STATS_SCOPES = Object.freeze(['human', 'bots', 'all']);
+export const STATS_SCOPES = Object.freeze(['all', 'human', 'bots']);
 export const STATS_SCOPE_KEY = 'bab.statsScope';
-export const DEFAULT_STATS_SCOPE = 'human';
+export const DEFAULT_STATS_SCOPE = 'all';
 
 /** The labels the scope control shows (and screen readers read). */
 export const STATS_SCOPE_LABELS = Object.freeze({
@@ -63,10 +64,10 @@ function defaultStorage() {
 }
 
 /**
- * The current scope: the saved one, else this page's, else 'human'.
+ * The current scope: the saved one, else this page's, else 'all'.
  *
  * @param {Storage|null} [storage]
- * @returns {'human'|'bots'|'all'}
+ * @returns {'all'|'human'|'bots'}
  */
 export function getStatsScope(storage = defaultStorage()) {
   try {

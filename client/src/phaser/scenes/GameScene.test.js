@@ -546,7 +546,7 @@ describe('GameScene own avatar box (moved from main.js setGameScene)', () => {
       expect(info.hsiBox.textContent).toBe('HSI: --');
       el.click();
       // with the device's stats scope (state/statsScope.js; default human)
-      expect(window.socket.emit).toHaveBeenCalledWith('getPlayerProfile', { username: 'me', scope: 'human' });
+      expect(window.socket.emit).toHaveBeenCalledWith('getPlayerProfile', { username: 'me', scope: 'all' });
     } finally {
       delete window.socket;
     }

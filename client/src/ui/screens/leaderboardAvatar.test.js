@@ -161,7 +161,6 @@ describe('the leaderboard avatar button', () => {
     expect(sent).toContainEqual(['getLeaderboard', { scope: 'bots' }]);
     expect(sent).toHaveLength(2);
     expect(document.querySelector('#leaderboardPageModal [role="menuitemradio"][aria-checked="true"]').dataset.scope).toBe('bots');
-    expect(document.querySelector('#leaderboardPageModal .scope-filter-line').hidden).toBe(false);
     // closed, it hears nothing more
     removePlayerProfilePage();
     removeLeaderboardPage();

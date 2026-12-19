@@ -2,7 +2,7 @@ import XCTest
 import SwiftUI
 @testable import BAB_Online
 
-/// The games counted (Human games / Bot games / All games: StatsScope, StatsLoader): the default and
+/// The games counted (All games / Human games / Bot games: StatsScope, StatsLoader): the default and
 /// its persistence, the request payloads, and which page a reply lands on (its `scope` echo,
 /// or the selected scope for an older server that sends none).
 final class StatsScopeTests: XCTestCase {
@@ -22,6 +22,13 @@ final class StatsScopeTests: XCTestCase {
         LeaderboardState(send: sent, defaults: defaults)
     }
 
+    /// On Humans, where the request / reply tests start.
+    private func humans(_ sent: @escaping (StatsScope) -> Void = { _ in }) -> LeaderboardState {
+        let s = leaderboard(sent)
+        s.select(.human)
+        return s
+    }
+
     private func rows(_ names: String..., scope: String? = nil) -> [String: Any] {
         var reply: [String: Any] = ["success": true, "leaderboard": names.map { ["username": $0] }]
         if let scope { reply["scope"] = scope }
@@ -31,31 +38,30 @@ final class StatsScopeTests: XCTestCase {
     // MARK: - The choice
 
     func testLabelsAndPayloads() {
-        XCTAssertEqual(StatsScope.allCases, [.human, .bots, .all], "segment order")
-        XCTAssertEqual(StatsScope.allCases.map(\.title), ["Humans", "Bots", "All"])
-        XCTAssertEqual(StatsScope.allCases.map(\.spokenTitle), ["Human games", "Bot games", "All games"])
+        XCTAssertEqual(StatsScope.allCases, [.all, .human, .bots], "the menu's and the segments' order")
+        XCTAssertEqual(StatsScope.allCases.map(\.title), ["All", "Humans", "Bots"])
+        XCTAssertEqual(StatsScope.allCases.map(\.spokenTitle), ["All games", "Human games", "Bot games"])
         XCTAssertNil(StatsScope.human.payload, "Humans sends today's request: no payload")
         XCTAssertEqual(StatsScope.bots.payload as? [String: String], ["scope": "bots"])
         XCTAssertEqual(StatsScope.all.payload as? [String: String], ["scope": "all"])
     }
 
-    /// The Stats sheet's bar: the filter menu's words, its symbol filled off the default, the
-    /// line over the page, and the tabs in the bar's centre except at accessibility sizes.
-    func testTheFilterMenuAndItsLine() {
+    /// The Stats sheet's bar: the filter menu's words, its symbol filled off the default, and
+    /// the tabs in the bar's centre except at accessibility sizes.
+    func testTheFilterMenu() {
         XCTAssertEqual(StatsScope.menuTitle, "Games counted")
         XCTAssertEqual(StatsScope.bots.spokenMenuLabel, "Games counted, Bot games", "the bar's VoiceOver label carries the choice")
-        XCTAssertFalse(StatsScope.human.filterSymbol.hasSuffix(".fill"), "unfilled at the default")
+        XCTAssertFalse(StatsScope.all.filterSymbol.hasSuffix(".fill"), "unfilled at the default")
         XCTAssertTrue(StatsScope.bots.filterSymbol.hasSuffix(".fill"))
-        XCTAssertTrue(StatsScope.all.filterSymbol.hasSuffix(".fill"))
-        XCTAssertEqual(StatsScope.allCases.map(\.showingLine), ["", "Showing bot games", "Showing all games"])
+        XCTAssertTrue(StatsScope.human.filterSymbol.hasSuffix(".fill"))
         XCTAssertTrue(StatsLayout.tabsInBar(.large))
         XCTAssertTrue(StatsLayout.tabsInBar(.xxxLarge))
         XCTAssertFalse(StatsLayout.tabsInBar(.accessibility1), "a segmented control in the bar does not grow")
         #if os(macOS)
-        XCTAssertEqual(StatsScope.allCases.map(\.macTitle), ["Human Games", "Bot Games", "All Games"])
+        XCTAssertEqual(StatsScope.allCases.map(\.macTitle), ["All Games", "Human Games", "Bot Games"])
         XCTAssertEqual(StatsScope.macMenuTitle, "Games Counted")
         XCTAssertEqual(StatsTab.allCases.map(StatsTab.menuKey), ["1", "2"])
-        // greyed (no Stats window key) the submenu checks the saved choice, never Human Games
+        // greyed (no Stats window key) the submenu checks the saved choice, never the default
         XCTAssertEqual(StatsMenuItems.checkedScope(nil, saved: { .bots }), .bots)
         var shown = StatsScope.all, tab = StatsTab.records
         let key = StatsCommands(tab: Binding(get: { tab }, set: { tab = $0 }), scope: Binding(get: { shown }, set: { shown = $0 }))
@@ -63,20 +69,20 @@ final class StatsScopeTests: XCTestCase {
         #endif
     }
 
-    func testDefaultIsHumansAndTheChoiceIsSaved() {
+    func testDefaultIsAllAndTheChoiceIsSaved() {
         let s = leaderboard()
-        XCTAssertEqual(s.scope, .human, "nothing saved: human games")
+        XCTAssertEqual(s.scope, .all, "nothing saved: all games")
         s.select(.bots)
         XCTAssertEqual(defaults.string(forKey: StatsScope.defaultsKey), "bots")
         XCTAssertEqual(leaderboard().scope, .bots, "a new launch reads the saved choice")
         XCTAssertEqual(RecordsState(send: { _ in }, defaults: defaults).scope, .bots, "both tabs read the one choice")
         defaults.set("everything", forKey: StatsScope.defaultsKey)
-        XCTAssertEqual(leaderboard().scope, .human, "an unknown saved value: human games")
+        XCTAssertEqual(leaderboard().scope, .all, "an unknown saved value: all games")
     }
 
     func testEachScopeIsRequestedWithItsScope() {
         var sent: [StatsScope] = []
-        let s = leaderboard { sent.append($0) }
+        let s = humans { sent.append($0) }
         s.request()
         s.select(.bots)
         s.request()
@@ -103,7 +109,7 @@ final class StatsScopeTests: XCTestCase {
     /// Humans -> Bots -> Humans quickly on the scoped server: each scope's reply fills its own
     /// page, never the one selected when it lands.
     func testAReplyForAnotherScopeNeverShows() {
-        let s = leaderboard()
+        let s = humans()
         s.request()                              // human
         s.select(.bots)
         s.request()                              // bots
@@ -126,7 +132,7 @@ final class StatsScopeTests: XCTestCase {
 
     /// The Humans reply (no echo) lands after the Bots one: Bots keeps its rows.
     func testALateHumansReplyAfterTheBotsReply() {
-        let s = leaderboard()
+        let s = humans()
         s.request()
         s.select(.bots)
         s.request()
@@ -141,7 +147,7 @@ final class StatsScopeTests: XCTestCase {
     /// Switching back to Humans after its late reply landed: its rows, no timeout error.
     func testALateHumansReplyFinishesHumans() async {
         let s = await MainActor.run { () -> LeaderboardState in
-            let s = leaderboard()
+            let s = humans()
             s.timeout = 0.2
             s.request()
             s.select(.all)
@@ -164,7 +170,7 @@ final class StatsScopeTests: XCTestCase {
     /// echo has been seen: still Humans'.
     func testAHumansReplyAfterItsTimeoutStaysOnHumans() async {
         let s = await MainActor.run { () -> LeaderboardState in
-            let s = leaderboard()
+            let s = humans()
             s.timeout = 0.2
             s.request()
             return s
@@ -187,7 +193,7 @@ final class StatsScopeTests: XCTestCase {
     /// Once a reply has carried an echo, a reply without one is Humans' even when no Humans
     /// request is counted as waiting.
     func testAfterAnEchoAReplyWithoutOneIsHumans() {
-        let s = leaderboard()
+        let s = humans()
         s.select(.bots)
         s.request()
         s.apply(response: rows("ora", scope: "bots"))
@@ -201,7 +207,7 @@ final class StatsScopeTests: XCTestCase {
 
     /// A failure (never echoed): the selected page if it is waiting, else the waiting one.
     func testFailuresWithoutEcho() {
-        let s = leaderboard()
+        let s = humans()
         s.request()
         s.apply(response: rows("kim"))
         s.select(.bots)
@@ -237,7 +243,7 @@ final class StatsScopeTests: XCTestCase {
     /// Today's server ignores the payload and echoes nothing: Humans as before scopes, and a
     /// Bots / All request (answered with human games) gets its reply rather than a timeout.
     func testTodaysServerWithoutEcho() {
-        let s = leaderboard()
+        let s = humans()
         s.request()
         s.apply(response: rows("kim"))
         XCTAssertEqual(s.entries.map(\.username), ["kim"], "Humans: today's server, unchanged")
@@ -264,7 +270,7 @@ final class StatsScopeTests: XCTestCase {
     }
 
     func testAnUnknownEchoIsDropped() {
-        let s = leaderboard()
+        let s = humans()
         s.request()
         s.apply(response: rows("kim", scope: "robots"))
         s.apply(response: rows("kim", scope: "BOTS"))
@@ -280,7 +286,7 @@ final class StatsScopeTests: XCTestCase {
     /// A timeout ends only its own scope's request.
     func testTimeoutPerScope() async {
         let s = await MainActor.run { () -> LeaderboardState in
-            let s = leaderboard()
+            let s = humans()
             s.timeout = 0.2
             s.request()
             s.select(.bots)
@@ -299,7 +305,7 @@ final class StatsScopeTests: XCTestCase {
 
     /// Switching scope ends a pull to refresh on the old page.
     func testSwitchingEndsARefresh() async {
-        let s = await MainActor.run { leaderboard() }
+        let s = await MainActor.run { humans() }
         async let done: Void = s.refresh()
         try? await Task.sleep(nanoseconds: 50_000_000)
         await MainActor.run { s.select(.all) }
@@ -322,7 +328,7 @@ final class StatsScopeTests: XCTestCase {
         r.select(.all)
         r.request()
         r.apply(response: ["success": true, "scope": "all", "totalGames": 0, "records": ["allTime": NSNull()]])
-        XCTAssertEqual(r.load.value?.isEmpty, true, "no games yet: the bots note shows")
+        XCTAssertEqual(r.load.value?.isEmpty, true, "no games yet")
         r.select(.bots)
         XCTAssertEqual(r.load.value?.totalGames, 6, "Bots keeps its own records")
     }
