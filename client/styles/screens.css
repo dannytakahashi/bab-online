@@ -2678,6 +2678,16 @@ a.action-row {
     background: inherit;
 }
 
+/* the rating's margin of error, and the games still to go before one */
+.lb-rating { white-space: nowrap; }
+
+.lb-rating-error,
+.lb-rating--waiting {
+    color: var(--text-secondary);
+    font-size: var(--type-xs);
+    white-space: nowrap;
+}
+
 .lb-row--population {
     background: var(--surface-2);
     font-weight: var(--weight-bold);
@@ -2744,6 +2754,7 @@ a.action-row {
 .lb-col--player { width: 140px; }
 .lb-col--gamesPlayed { width: 60px; }
 .lb-col--winRate { width: 65px; }
+.lb-col--rating { width: 95px; }
 .lb-col--pointsPerGame { width: 75px; }
 .lb-col--bidsPerGame { width: 80px; }
 .lb-col--tricksPerBid { width: 80px; }

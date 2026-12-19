@@ -1,6 +1,6 @@
-# Server records: scorecard, game history, game notes and badges
+# Server records: scorecard, game history, skill rating, game notes and badges
 
-Never auto-loaded: open it for `server/game/scorecard.js`, `server/game/playHistory.js` and `socket/historyHandlers.js`, `socket/gameNotes.js`, `server/game/badges.js` and `socket/badgeAwards.js` (Life Raft and Table for One included), `server/admin/badgeBackfill.js` and `scripts/build-badges.py`. Rules every session needs are in `server/CLAUDE.md`; this file holds the detail. Keep it current in present tense; history goes in PR bodies, never here.
+Never auto-loaded: open it for `server/game/scorecard.js`, `server/game/playHistory.js` and `socket/historyHandlers.js`, `server/game/rating/`, `socket/gameNotes.js`, `server/game/badges.js` and `socket/badgeAwards.js` (Life Raft and Table for One included), `server/admin/badgeBackfill.js` and `scripts/build-badges.py`. Rules every session needs are in `server/CLAUDE.md`; this file holds the detail. Keep it current in present tense; history goes in PR bodies, never here.
 
 ## Scorecard
 
@@ -18,6 +18,17 @@ Never auto-loaded: open it for `server/game/scorecard.js`, `server/game/playHist
 - Requests: `getGameHistory {before?}` (Joi; rate limit 20 / 10 s) -> `gameHistoryResponse {success, games, more, before?}`: the asker's records with `plays` (filter `plays: {$exists: true}` and the name in `team1Players` / `team2Players`; indexes `history_team1_partial` / `history_team2_partial`, see `docs/claude/server-infra.md` Startup DB), newest first, `HISTORY_PAGE` 20 a page, `before` a completedAt in ms. `getGameDetail {gameId}` (rate limit 20 / 10 s) -> `gameDetailResponse {success, gameId, game}`: the list row plus `scorecard` (the record's rows) and `hands` (`decodePlays`: tricks with `cards` by position - 1 and `auto`, `botBids`, `timeoutBids`, `redeals`). `historyHandlers` exports `seatNames`, `playedBy`, `timeOf`.
 - Participants only (owner): a record the asker is not named in answers 'Game not found', exactly as a missing id; a socket that is not signed in gets 'User not found'. No clientHello cap (a client that never asks never gets a reply). Nothing is backfilled: games from before the feature (2026-11-28) have no plays.
 - Tests: `server/socket/__tests__/playHistory.test.js` (the module; a whole four-human game on the real handlers: every trick, the rules' winners, the dealt hands, a /lazy stretch, an all-zero redeal, the size; what records none; the requests, paging, a stranger), `server/game/persist/__tests__/gameCodec.fieldGuard.test.js`, `gameCodec.v1Hydrate.test.js`.
+
+## Skill rating
+
+- What it is (owner): luck out, skill in. Every bid and card a player chose alone is compared with what Mary (with her play-outs) would do from the same seat, knowing only what the seat knew; the difference is a change in the team's chance to win, 0 when they agree. A game's grade is the sum; a player's rating is the average grade on the chess scale with Mary at 1500, from 30 games (owner) with people or bots.
+- Files, `server/game/rating/`: `replay.js` (one hand as plain data, stepped by `rules.js`; `maryMove`), `worlds.js` (`sampleWorlds`: deals that fit the seat's view, shown voids and the bids; never reads the real unseen cards), `grade.js` (`gradeRecord(rec)` -> `{v, seats: {pos: {w, n, t}}}`: the sum, the seat's own moves, all its moves; `winChance`, `WIN_SPREAD`, `SAMPLES` 96), `version.js` (`RATING_V`), `ratingQueue.js` + `gradeWorker.js` (background), `ratings.js` (`ratePlayers`: records -> `{games, rating?, error?}` by name), `sim/ratingCheck.js` (does it measure skill: `server/game/bot/sim/README.md` "Skill rating").
+- Counted: a player's own moves only. Left out: a bot's or the bid clock's, moves after /help or with the tutorial on (`playHistory` help marks; in a game from before the marks a seat with more than 3 /help uses or the tutorial is left out whole), the bids of a redeal. A single legal card is worth 0. A game counts for `n / t`, so half a game played alone is half a game. Get Your Bid and games without `plays` / `botPlays` have no grade.
+- Storage: `gameRecords.rating`, by position (names from `statsDeltas.names`, so rename, merge and deletion need nothing). A record that does not replay under today's rules gets `{v, seats: {}}`.
+- Background: `ratingQueue.poke()` at startup (server/index.js, after connectDB) and after each recorded game finds every record with cards and no grade of this `RATING_V`, newest first, one at a time in a worker that lives only while there is work (3 to 12 s a game on a desktop, up to about a minute on Railway). `BAB_RATING=off` stops it; off under Jest unless `BAB_RATING=on`.
+- `RATING_V`: raise it with any change that changes a grade, INCLUDING the bots' bidding or card play (`BotStrategy.js`, `bidModel.js`, `playSearch.js`, `playOut.js`), so everyone is graded against the same Mary; every game is then graded again, and old grades keep showing until theirs is replaced.
+- Wire: `leaderboardResponse` player rows carry `ratingGames`, and `rating` + `ratingError` (95% either way) once rated; the same in every scope, never on the Population row. Read with the leaderboard's fill (60 s cache, invalidated by each new grade).
+- Tests: `server/game/rating/__tests__/rating.test.js`.
 
 ## Game notes
 

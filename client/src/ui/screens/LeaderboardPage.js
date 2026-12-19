@@ -132,6 +132,36 @@ function formatStatValue(value, type) {
   return value.toFixed(1);
 }
 
+/** Whole games the skill rating needs (server game/rating/ratings.js RATED_GAMES). */
+export const RATED_GAMES = 30;
+
+const isRated = (player) => Number.isFinite(player.rating);
+
+/** Rated players by rating, either way round; then the others, the nearest to a rating first. */
+function compareRatings(a, b) {
+  if (isRated(a) !== isRated(b)) return isRated(a) ? -1 : 1;
+  if (!isRated(a)) return (b.ratingGames ?? -1) - (a.ratingGames ?? -1);
+  return currentSort.ascending ? a.rating - b.rating : b.rating - a.rating;
+}
+
+/**
+ * The skill rating's cell: "1464 ±41" once rated, "22 of 30" games before
+ * that, a dash with none graded (or for the Population row).
+ */
+function ratingCell(player) {
+  if (isRated(player)) {
+    return el('span', {
+      className: 'lb-rating',
+      children: [
+        el('span', { text: String(player.rating) }),
+        ...(Number.isFinite(player.ratingError) ? [el('span', { className: 'lb-rating-error', text: ` ±${player.ratingError}` })] : []),
+      ],
+    });
+  }
+  if (player.ratingGames > 0) return el('span', { className: 'lb-rating--waiting', text: `${player.ratingGames} of ${RATED_GAMES}` });
+  return '—';
+}
+
 /**
  * Sort the leaderboard data based on current sort settings.
  *
@@ -141,6 +171,7 @@ function formatStatValue(value, type) {
 function sortLeaderboard(data) {
   const sorted = [...data];
   sorted.sort((a, b) => {
+    if (currentSort.column === 'rating') return compareRatings(a, b);
     const aVal = a[currentSort.column];
     const bVal = b[currentSort.column];
     const diff = currentSort.ascending ? aVal - bVal : bVal - aVal;
@@ -158,6 +189,7 @@ const COLUMNS = [
   { key: 'player', label: 'Player', sortable: false },
   { key: 'gamesPlayed', label: 'Games', sortable: true, type: 'integer', defaultAscending: false },
   { key: 'winRate', label: 'Win %', sortable: true, type: 'percent', defaultAscending: false },
+  { key: 'rating', label: 'Rating', sortable: true, type: 'rating', defaultAscending: false },
   { key: 'pointsPerGame', label: 'Pts/Game', sortable: true, type: 'decimal', defaultAscending: false },
   { key: 'bidsPerGame', label: 'Bids/Game', sortable: true, type: 'decimal', defaultAscending: false },
   { key: 'tricksPerBid', label: 'Tricks/Bid', sortable: true, type: 'ratio', defaultAscending: true },
@@ -273,6 +305,7 @@ function renderTableBody(tbody, data) {
     // Stats columns
     tr.appendChild(createDataCell(formatStatValue(player.gamesPlayed, 'integer')));
     tr.appendChild(createDataCell(formatStatValue(player.winRate, 'percent')));
+    tr.appendChild(createDataCell(ratingCell(player)));
     tr.appendChild(createDataCell(formatStatValue(player.pointsPerGame, 'decimal')));
     tr.appendChild(createDataCell(formatStatValue(player.bidsPerGame, 'decimal')));
     tr.appendChild(createDataCell(formatStatValue(player.tricksPerBid, 'ratio')));
@@ -298,6 +331,7 @@ function renderTableBody(tbody, data) {
 
 /** Under the table: the server ranks a player from 5 games in the chosen scope (profileHandlers LEADERBOARD_MIN_GAMES). */
 export const LEADERBOARD_MIN_NOTE = 'Players appear in the standings after 5 games.';
+export const RATING_NOTE = `Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes ${RATED_GAMES} games.`;
 
 /**
  * Show the leaderboard page (a kit Modal: Escape and the close button
@@ -399,7 +433,11 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
   const leaderboardPanel = el('div', {
     className: 'view-panel view-panel--leaderboard',
     attrs: { id: 'leaderboardPanel' },
-    children: [tableContainer, el('p', { className: 'scope-note lb-min-note', text: LEADERBOARD_MIN_NOTE })],
+    children: [
+      tableContainer,
+      el('p', { className: 'scope-note lb-min-note', text: LEADERBOARD_MIN_NOTE }),
+      el('p', { className: 'scope-note lb-rating-note', text: RATING_NOTE }),
+    ],
   });
   tabs = createViewTabs({
     label: 'Statistics view',

@@ -4,6 +4,8 @@
  */
 
 const { scorecardWire } = require('../game/scorecard');
+const { ratePlayers, RATING_PROJECTION } = require('../game/rating/ratings');
+const ratingQueue = require('../game/rating/ratingQueue');
 const { recordPlays, recordBotPlays } = require('../game/playHistory');
 const database = require('../database');
 const { getUsersCollection, getGameRecordsCollection } = database;
@@ -832,6 +834,8 @@ async function writeGameStats(game, prebuilt, onRecorded = null) {
                 record = await insertGameRecord(gameRecordsCollection, doc);
                 fresh = record === doc;
                 authLogger.info('Game result recorded', { gameId: game.gameId, withBots });
+                // Its grade for the skill rating, in the background
+                if (fresh) ratingQueue.poke();
                 // Game notes (owner 2026-12-06): a game kept in Game History
                 // tells its players, now that the record is there to hold them
                 if (fresh) {
@@ -932,6 +936,7 @@ async function recordEndedGame(record) {
     } finally {
         invalidateLeaderboard();
         invalidateRecords();
+        ratingQueue.poke();
     }
     return true;
 }
@@ -1075,6 +1080,23 @@ async function superlativeAccounts(scope) {
     }
 }
 
+/** Every player's skill rating (game/rating/ratings.js); none when they cannot be read: the rows still go out. */
+async function skillRatings() {
+    try {
+        const graded = await getGameRecordsCollection().find({ 'rating.v': { $exists: true } }, { projection: RATING_PROJECTION }).toArray();
+        return ratePlayers(graded);
+    } catch (error) {
+        authLogger.error('Could not read the skill ratings', { error: error.message });
+        return new Map();
+    }
+}
+
+/** A row's rating keys, the same in every scope: ratingGames, and rating + ratingError once rated. */
+function ratingKeys(r) {
+    if (!r) return { ratingGames: 0 };
+    return r.rating === undefined ? { ratingGames: r.games } : { ratingGames: r.games, rating: r.rating, ratingError: r.error };
+}
+
 /**
  * The leaderboard rows (one per player with at least LEADERBOARD_MIN_GAMES
  * games in `scope`, plus the Population average row over every player with
@@ -1084,6 +1106,7 @@ async function superlativeAccounts(scope) {
  */
 async function fillLeaderboard(scope = 'human') {
     const usersCollection = getUsersCollection();
+    const ratings = await skillRatings();
     const query = LEADERBOARD_QUERIES[scope] || LEADERBOARD_QUERIES.human;
 
     // Find all users with at least one game played in this scope
@@ -1117,7 +1140,8 @@ async function fillLeaderboard(scope = 'human') {
             setRate: totalHands > 0 ? (totalSets / totalHands) * 100 : 0,
             drag: gamesPlayed > 0 ? totalSetPoints / gamesPlayed : 0,
             faultsPerGame: gamesPlayed > 0 ? totalFaults / gamesPlayed : 0,
-            avgHSI: totalHands > 0 ? totalHSI / totalHands : 0
+            avgHSI: totalHands > 0 ? totalHSI / totalHands : 0,
+            ...ratingKeys(ratings.get(user.username))
         };
     });
 

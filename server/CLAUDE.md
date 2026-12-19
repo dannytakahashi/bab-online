@@ -42,7 +42,7 @@ Loads automatically when Claude reads a file under `server/`; the root `CLAUDE.m
 
 - Every bid and play, human or bot, goes through `GameState.applyBid` / `applyPlay` (a bot card is `checkPlay`ed first, so a bot's hand never reorders). A refused or throwing bot logs `gameLogger.error` and falls back to `rules.safeBid` / `rules.firstLegalCard`; never drop it silently.
 - Bot decisions are reproducible: the play search is seeded from the position with a node budget, never a clock or `Math.random`; quip rolls use `botController.chatRoll`, never `Math.random`, so seeded runs keep their RNG stream. Decision `trace` arguments are for /help only: bots never pass one and decide identically with one (`decisionTrace.test.js`).
-- Benchmark strategy changes with `npm run sim` against `sim/legacyStrategy.js`. Any bot-decision change (strategy, `playSearch.js`, `bidModel.js`) re-records the wire golden (`UPDATE_WIRE_GOLDEN=1`) and the iOS fixtures (`npm run ios:fixtures`). `bot/bidModel.js` is GENERATED: refit it after any bidding or card-play change (`sim/README.md`).
+- Benchmark strategy changes with `npm run sim` against `sim/legacyStrategy.js`. Any bot-decision change (strategy, `playSearch.js`, `bidModel.js`) re-records the wire golden (`UPDATE_WIRE_GOLDEN=1`) and the iOS fixtures (`npm run ios:fixtures`). It also raises `RATING_V` (`server/game/rating/version.js`), so every player's skill rating is measured against the same Mary. `bot/bidModel.js` is GENERATED: refit it after any bidding or card-play change (`sim/README.md`).
 - Every bot timer (lazy, resign and draw-leaver bots included) goes through `BotController.scheduleBotAction` / `sendBotChat`, keyed `${gameId}:${botSocketId}:...`, so `cancelBotActions` (`/active`) and `cleanupGame` clear it.
 - A bot turn or a server-only stage must move on by itself: the progress watchdog (`server/socket/progressWatchdog.js`) retries, then aborts. A human turn never arms it (the AFK watchdog owns slow humans).
 - `rules.handFaults` is the one source of faults (fault lines, `setsCaused`, scorecard, badges); a set bore is always at fault (owner).
@@ -138,6 +138,7 @@ The `docs/claude/server-*.md` files below never load on their own: open the one 
 | Lazy-bot timers | `docs/claude/server-bots.md`, Lazy-bot timers |
 | Scorecard | `docs/claude/server-records.md`, Scorecard |
 | Game history | `docs/claude/server-records.md`, Game history |
+| Skill rating | `docs/claude/server-records.md`, Skill rating |
 | Game notes | `docs/claude/server-records.md`, Game notes |
 | Badges: catalog and rules | `docs/claude/server-records.md`, Badges: catalog and rules |
 | Badges: tracker and awards | `docs/claude/server-records.md`, Badges: tracker and awards |

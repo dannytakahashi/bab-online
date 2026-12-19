@@ -619,3 +619,13 @@ worst; opening leads cost the most. Eight bot games at once on the server's
 own timers, two workers: 352 of 352 play-outs ready inside the bots' ordinary
 think time, longest event-loop delay 26 ms. `bidModel.js` is not refitted for
 it.
+
+## Skill rating (December 2026)
+
+`server/game/rating/` grades each bid and card a player chose against what
+Mary would have done (`docs/claude/server-records.md`, Skill rating).
+`server/game/rating/sim/ratingCheck.js` tests it on bots whose real strength
+can be measured: one in seat 1 with three Marys, against a fourth Mary on the
+same cards.
+
+RESULTS_PENDING

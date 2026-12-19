@@ -299,7 +299,10 @@ const defs = {
         winners: arr(str()),
         cutWinner: orNull(str()),
     }),
-    leaderboardRow: obj({ username: str(), gamesPlayed: num(), winRate: num() }, { open: true }),
+    leaderboardRow: obj({
+        username: str(), gamesPlayed: num(), winRate: num(),
+        rating: int(), ratingError: int({ minimum: 0 }), ratingGames: int({ minimum: 0 }),
+    }, { optional: ['rating', 'ratingError', 'ratingGames'], open: true }),
     // getRecords: per period (allTime / thisYear / thisMonth) null when no
     // game is recorded, else these five, each null until it has data (the
     // bag records skip legacy games without bags). Rows open, core required.
