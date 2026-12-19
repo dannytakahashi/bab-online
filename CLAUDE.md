@@ -76,7 +76,7 @@ bab-online/
 
 **Badges**: earned-only: a badge nobody earned is never shown or named (the catalog stays on the server). HUMAN games only, by the leaderboard's rule (exceptions Graduate and Table for One; never Get Your Bid); skill badges count only the player's own bids and cards. Cap `badges`; s2c `badgesAwarded`. Catalog `server/game/badges.js`, art `scripts/build-badges.py` (web, iOS and Android copies); `server/CLAUDE.md`, Badges; `docs/claude/server-records.md`.
 
-**Game history and notes**: `gameRecords.plays` for a finished base game that started with four people; `getGameHistory` / `getGameDetail` answer only a player of the game (anyone else 'Game not found'); notes (web only, cap `gameNotes`) go on that record by seat for 24 h after the game. `server/CLAUDE.md`, Game history; `docs/claude/server-records.md`.
+**Game history and notes**: `gameRecords.plays` for a finished base game that started with four people (one with a bot seat keeps `botPlays`, which no client sees); `getGameHistory` / `getGameDetail` answer only a player of the game (anyone else 'Game not found'); notes (web only, cap `gameNotes`) go on that record by seat for 24 h after the game. `server/CLAUDE.md`, Game history; `docs/claude/server-records.md`.
 
 **Safety**: `reportUser` → `reportUserResponse` (stored in `reports` collection); `blockUser`/`unblockUser` → `blockListUpdated`. Chat is profanity-filtered server-side; clients hide blocked users' messages.
 

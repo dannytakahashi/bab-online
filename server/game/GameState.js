@@ -2347,7 +2347,8 @@ class GameState {
         noteBadgeBid(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN,
             { key, tutorial: this._tutorialRecordOn(position), auto, bid: bidStr });
         // The play history: who really made this bid (game/playHistory.js)
-        playHistory.noteBid(this.playHistory, position, this.seats[position]?.controller === Controller.HUMAN, { auto });
+        playHistory.noteBid(this.playHistory, position, this.seats[position]?.controller === Controller.HUMAN,
+            { auto, helped: this._helpedWith(position, key) });
         return { ok: true, bid: bidStr };
     }
 
@@ -2360,6 +2361,17 @@ class GameState {
         const a = this.assist?.[position];
         const owner = this.seats[position]?.ownerUsername;
         return !!a && !!owner && a.tutorial === true && a.user === owner;
+    }
+
+    /**
+     * Was seat `position`'s owner shown advice for the decision `key` (a
+     * turnKey): /help on that turn, or the tutorial on? Marks the move in
+     * the play history.
+     */
+    _helpedWith(position, key) {
+        const a = this.assist?.[position];
+        const owner = this.seats[position]?.ownerUsername;
+        return !!a && !!owner && a.user === owner && (a.tutorial === true || a.lastHelpKey === key);
     }
 
     /** The open trick as rules.isLegalPlay reads it, for the seat at `position`. */
@@ -2436,7 +2448,8 @@ class GameState {
         noteBadgePlay(this.badgeTrack, position, this.seats[position]?.controller === Controller.HUMAN,
             { key, tutorial: this._tutorialRecordOn(position), card: { suit: card.suit, rank: card.rank } });
         // The play history: who really played this card (game/playHistory.js)
-        playHistory.notePlay(this.playHistory, position, this.seats[position]?.controller === Controller.HUMAN);
+        playHistory.notePlay(this.playHistory, position, this.seats[position]?.controller === Controller.HUMAN,
+            { helped: this._helpedWith(position, key) });
         if (card.suit === this.trump.suit || card.suit === 'joker') {
             this.isTrumpBroken = true;
         }

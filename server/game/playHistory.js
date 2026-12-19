@@ -23,18 +23,26 @@
  * both ways like the scorecard: a doc without it restores null and that
  * game keeps no history).
  *
- * The record (`gameRecords.plays`, profileHandlers.buildGameEndRecord) is
- * written only by `recordPlays`: a base game (never Get Your Bid) with no
- * NATIVE bot seat (owner: human games only; a game that started with four
- * people keeps its history when a seat was later taken by a lazy or resign
- * bot, and a /help-assisted game too) whose tracker saw every hand
- * completely. Otherwise nothing is written: a history is whole or absent.
+ * The record (profileHandlers.buildGameEndRecord) is written only for a base
+ * game (never Get Your Bid) whose tracker saw every hand completely.
+ * Otherwise nothing is written: a history is whole or absent. One of:
+ *   - `gameRecords.plays` (`recordPlays`): no NATIVE bot seat (owner: Game
+ *     History is human games only; a game that started with four people
+ *     keeps its history when a seat was later taken by a lazy or resign
+ *     bot, and a /help-assisted game too)
+ *   - `gameRecords.botPlays` (`recordBotPlays`, owner 2026-12-19): a game
+ *     with a native bot seat. The same shape, for grading play (the skill
+ *     rating) and nothing else: Game History, game notes and the badge
+ *     backfill read `plays` only, so no client ever sees these
  *
  * Stored compactly (about 1 KB a game), by position and never by name (so
  * an account rename, merge or deletion has nothing to rewrite here: the
  * names are the record's team lists):
- *   plays  {v: 1, hands: [hand]}            in play order
- *   hand   {n, t, bm?, rd?}
+ *   plays  {v: 1, hands: [hand], help?: 1}  in play order
+ *     help the game was marked for helped moves (`h`) from its first bid;
+ *          without it (a game from before 2026-12-19, or one that passed
+ *          through such a release) a missing `h` says nothing
+ *   hand   {n, t, bm?, rd?, h?}
  *     n    handNo 1..13 (the scorecard row's)
  *     t    the tricks, 11 characters each: lead position, winning position,
  *          the four cards by position (1..4, two characters each), and one
@@ -44,6 +52,11 @@
  *          timeout 0 (left out when every bid was the player's own)
  *     rd   the all-zero deals thrown away before this one, oldest first:
  *          [{b: [four bid strings], bm?}] (left out when none)
+ *     h    the moves the seat's human made after being shown advice for
+ *          that very decision (/help, or the tutorial on): one hex digit
+ *          for the bids, then one a trick, bit (position - 1) (left out
+ *          when none). Never on the wire: decodePlays gives them only when
+ *          asked
  *   card   rank then suit: '2'..'9', 'T', 'J', 'Q', 'K', 'A' and 'S', 'H',
  *          'D', 'C'; the jokers are 'XH' (HI) and 'XL' (LO)
  *
@@ -79,11 +92,16 @@ function decodeCard(code) {
 }
 
 const isPos = (p) => Number.isInteger(p) && p >= 1 && p <= SEATS;
-const newCur = () => ({ tricks: [], bm: {}, pm: {}, rd: [] });
+// hb / hc: who was helped with this bid / this trick's card; h: a digit a closed trick
+const newCur = () => ({ tricks: [], bm: {}, pm: {}, rd: [], hb: {}, hc: {}, h: '' });
+
+/** Positions marked in `m` as one hex digit, bit (position - 1). */
+const maskDigit = (m) => [1, 2, 3, 4].reduce((mask, p) => (m?.[p] ? mask | (1 << (p - 1)) : mask), 0).toString(16);
+const maskPositions = (digit) => [1, 2, 3, 4].filter((p) => parseInt(digit, 16) & (1 << (p - 1)));
 
 /** A new game's tracker. */
 function newTrack() {
-    return { v: V, hands: [], cur: newCur() };
+    return { v: V, hands: [], cur: newCur(), help: 1 };
 }
 
 function cleanMarks(m, allowed) {
@@ -113,6 +131,7 @@ function cleanHand(h) {
     if (Object.keys(bm).length > 0) out.bm = bm;
     const rd = cleanRedeals(h.rd);
     if (rd.length > 0) out.rd = rd;
+    if (typeof h.h === 'string' && /^[0-9a-f]+$/.test(h.h) && h.h.length === 1 + h.t.length / TRICK_LEN) out.h = h.h;
     return out;
 }
 
@@ -123,24 +142,43 @@ function normalizeTrack(v) {
     if (hands.some((h) => !h) || hands.length > 13) return null;
     const tricks = Array.isArray(v.cur.tricks) ? v.cur.tricks : null;
     if (!tricks || tricks.length > MAX_TRICKS || tricks.some((t) => typeof t !== 'string' || !TRICK_RE.test(t))) return null;
-    return {
+    // The help marks, whole or none: a doc without them (the release before
+    // drops them) goes on without the game's `help`
+    const h = v.cur.h;
+    const helped = v.help === 1 && typeof h === 'string' && /^[0-9a-f]*$/.test(h) && h.length === tricks.length;
+    const out = {
         v: V,
         hands,
-        cur: { tricks: [...tricks], bm: cleanMarks(v.cur.bm, ['b', 't']), pm: cleanMarks(v.cur.pm, [1]), rd: cleanRedeals(v.cur.rd) },
+        cur: {
+            tricks: [...tricks], bm: cleanMarks(v.cur.bm, ['b', 't']), pm: cleanMarks(v.cur.pm, [1]), rd: cleanRedeals(v.cur.rd),
+            hb: cleanMarks(v.cur.hb, [1]), hc: cleanMarks(v.cur.hc, [1]), h: helped ? h : '0'.repeat(tricks.length),
+        },
     };
+    if (helped) out.help = 1;
+    return out;
 }
 
-/** A bid was accepted: mark it when the seat's human did not make it. */
-function noteBid(track, position, human, { auto = false } = {}) {
+const mark = (m, position, on) => {
+    if (on) m[position] = 1;
+    else delete m[position];
+};
+
+/**
+ * A bid was accepted: mark it when the seat's human did not make it, and
+ * when they did after being shown advice for it (`helped`).
+ */
+function noteBid(track, position, human, { auto = false, helped = false } = {}) {
     if (!track || !isPos(position)) return;
+    mark(track.cur.hb, position, human && !auto && helped);
     if (auto) track.cur.bm[position] = 't';
     else if (!human) track.cur.bm[position] = 'b';
     else delete track.cur.bm[position];
 }
 
-/** A card was accepted: mark it when the seat's human did not play it. */
-function notePlay(track, position, human) {
+/** A card was accepted: the same two marks. */
+function notePlay(track, position, human, { helped = false } = {}) {
     if (!track || !isPos(position)) return;
+    mark(track.cur.hc, position, human && helped);
     if (human) delete track.cur.pm[position];
     else track.cur.pm[position] = 1;
 }
@@ -155,9 +193,7 @@ function noteRedeal(track, playerBids) {
     const entry = { b };
     if (Object.keys(track.cur.bm).length > 0) entry.bm = { ...track.cur.bm };
     if (track.cur.rd.length < MAX_REDEALS) track.cur.rd.push(entry);
-    track.cur.bm = {};
-    track.cur.pm = {};
-    track.cur.tricks = [];
+    track.cur = { ...newCur(), rd: track.cur.rd };
 }
 
 /**
@@ -175,12 +211,13 @@ function noteTrick(track, { lead, winner, cards }) {
         // there is none (recordPlays checks every hand's length)
         track.broken = true;
         track.cur.pm = {};
+        track.cur.hc = {};
         return;
     }
-    let mask = 0;
-    for (const p of [1, 2, 3, 4]) if (track.cur.pm[p]) mask |= 1 << (p - 1);
-    track.cur.tricks.push(`${lead}${winner}${codes.join('')}${mask.toString(16)}`);
+    track.cur.tricks.push(`${lead}${winner}${codes.join('')}${maskDigit(track.cur.pm)}`);
+    track.cur.h += maskDigit(track.cur.hc);
     track.cur.pm = {};
+    track.cur.hc = {};
 }
 
 /** The hand was scored: close it under its scorecard row's handNo. */
@@ -189,23 +226,27 @@ function noteHand(track, handNo) {
     const hand = { n: handNo, t: track.cur.tricks.join('') };
     if (Object.keys(track.cur.bm).length > 0) hand.bm = { ...track.cur.bm };
     if (track.cur.rd.length > 0) hand.rd = track.cur.rd;
+    const h = maskDigit(track.cur.hb) + track.cur.h;
+    if (/[^0]/.test(h)) hand.h = h;
     track.cur = newCur();
     const at = track.hands.findIndex((h) => h.n === handNo);
     if (at === -1) track.hands.push(hand);
     else track.hands[at] = hand;
 }
 
+const hasBotSeat = (game) => typeof game?.seatList === 'function' && game.seatList().some((s) => s && s.controller === 'bot');
+
 /**
- * The finished game's `plays` for its record, or null when it keeps none:
- * Get Your Bid, a native bot seat, no tracker, or a tracker that did not
- * see every hand of the scorecard whole (a game restored from a doc
- * without it, or through a release that drops it).
+ * The finished game's hands as stored, or null when it keeps none: Get
+ * Your Bid, no tracker, or a tracker that did not see every hand of the
+ * scorecard whole (a game restored from a doc without it, or through a
+ * release that drops it).
  */
-function recordPlays(game) {
+function wholePlays(game) {
     const track = game?.playHistory;
     if (!track || track.broken || game.mode === 'gyb' || (game.seatCount || SEATS) !== SEATS) return null;
     const seats = typeof game.seatList === 'function' ? game.seatList() : [];
-    if (seats.filter(Boolean).length !== SEATS || seats.some((s) => s && s.controller === 'bot')) return null;
+    if (seats.filter(Boolean).length !== SEATS) return null;
     const rows = Array.isArray(game.scorecard) ? game.scorecard : [];
     const total = game.handStats?.totalHands;
     if (rows.length === 0 || rows.length !== total || track.hands.length !== rows.length) return null;
@@ -215,8 +256,14 @@ function recordPlays(game) {
         if (!hand || hand.t.length !== TRICK_LEN * row.handSize) return null;
         hands.push(hand);
     }
-    return { v: V, hands };
+    return track.help === 1 ? { v: V, hands, help: 1 } : { v: V, hands };
 }
+
+/** The finished game's `plays` for its record, or null: never a game with a native bot seat. */
+const recordPlays = (game) => (hasBotSeat(game) ? null : wholePlays(game));
+
+/** The finished game's `botPlays` for its record, or null: only a game with a native bot seat. */
+const recordBotPlays = (game) => (hasBotSeat(game) ? wholePlays(game) : null);
 
 /**
  * A record's `plays` as the history viewer's wire shape, or null when it
@@ -224,8 +271,10 @@ function recordPlays(game) {
  *   {handNo, tricks: [{lead, winner, cards (by position - 1), auto
  *   (positions whose card the seat's human did not play)}], botBids,
  *   timeoutBids (positions), redeals: [{bids, botBids, timeoutBids}]}
+ * With `help` (server-side readers only) each hand also has `helpedBids`
+ * and each trick `helped`: the positions shown advice for that move.
  */
-function decodePlays(plays) {
+function decodePlays(plays, { help = false } = {}) {
     if (!plays || typeof plays !== 'object' || plays.v !== V || !Array.isArray(plays.hands)) return null;
     const marked = (bm, mark) => [1, 2, 3, 4].filter((p) => bm?.[p] === mark);
     const out = [];
@@ -234,17 +283,18 @@ function decodePlays(plays) {
         if (!h) return null;
         out.push({
             handNo: h.n,
-            tricks: h.t.match(/.{11}/g).map((t) => {
-                const mask = parseInt(t[10], 16);
+            tricks: h.t.match(/.{11}/g).map((t, i) => {
                 return {
                     lead: Number(t[0]),
                     winner: Number(t[1]),
-                    cards: [0, 1, 2, 3].map((i) => decodeCard(t.slice(2 + i * 2, 4 + i * 2))),
-                    auto: [1, 2, 3, 4].filter((p) => mask & (1 << (p - 1))),
+                    cards: [0, 1, 2, 3].map((k) => decodeCard(t.slice(2 + k * 2, 4 + k * 2))),
+                    auto: maskPositions(t[10]),
+                    ...(help ? { helped: h.h ? maskPositions(h.h[i + 1]) : [] } : {}),
                 };
             }),
             botBids: marked(h.bm, 'b'),
             timeoutBids: marked(h.bm, 't'),
+            ...(help ? { helpedBids: h.h ? maskPositions(h.h[0]) : [] } : {}),
             redeals: (h.rd || []).map((r) => ({ bids: [...r.b], botBids: marked(r.bm, 'b'), timeoutBids: marked(r.bm, 't') })),
         });
     }
@@ -253,5 +303,5 @@ function decodePlays(plays) {
 
 module.exports = {
     newTrack, normalizeTrack, noteBid, notePlay, noteRedeal, noteTrick, noteHand,
-    recordPlays, decodePlays, encodeCard, decodeCard, TRICK_LEN,
+    recordPlays, recordBotPlays, decodePlays, encodeCard, decodeCard, TRICK_LEN,
 };

@@ -28,6 +28,7 @@ const chatHandlers = require('../chatHandlers');
 const historyHandlers = require('../historyHandlers');
 const playHistory = require('../../game/playHistory');
 const rules = require('../../game/rules');
+const botController = require('../../game/bot/BotController');
 const { buildGameEndRecord } = require('../profileHandlers');
 const { validate } = require('../validators');
 const { Phase } = require('../../game/GamePhase');
@@ -93,7 +94,7 @@ describe('the tracker', () => {
         playHistory.noteTrick(t, { lead: 4, winner: 1, cards: [C('A', 'clubs'), C('3', 'clubs'), C('4', 'clubs'), C('5', 'clubs')] });
         playHistory.noteHand(t, 6);
         expect(t.hands).toEqual([{ n: 6, t: '342HTHKHXH2' + '41AC3C4C5C8', bm: { 2: 'b' }, rd: [{ b: ['0', '0', '0', '0'], bm: { 3: 't' } }] }]);
-        expect(t.cur).toEqual({ tricks: [], bm: {}, pm: {}, rd: [] });
+        expect(t.cur).toEqual({ tricks: [], bm: {}, pm: {}, rd: [], hb: {}, hc: {}, h: '' });
         expect(playHistory.decodePlays({ v: 1, hands: t.hands })).toEqual([{
             handNo: 6,
             tricks: [
@@ -122,6 +123,45 @@ describe('the tracker', () => {
         expect(playHistory.decodePlays({ v: 1, hands: [{ n: 1, t: 'x' }] })).toBeNull();
     });
 
+    test('moves made with help: a digit for the bids and one a trick, whole or not claimed', () => {
+        const t = playHistory.newTrack();
+        // the deal thrown away takes its marks with it
+        playHistory.noteBid(t, 1, true, { helped: true });
+        playHistory.noteRedeal(t, ['0', '0', '0', '0']);
+        playHistory.noteBid(t, 1, true);
+        playHistory.noteBid(t, 3, true, { helped: true });
+        // never a bot's move, nor the bid clock's
+        playHistory.noteBid(t, 2, false, { helped: true });
+        playHistory.noteBid(t, 4, true, { auto: true, helped: true });
+        const trick = (lead, suit) => playHistory.noteTrick(t, { lead, winner: lead, cards: ['A', '2', '3', '4'].map((x) => C(x, suit)) });
+        trick(1, 'spades');
+        playHistory.notePlay(t, 1, true, { helped: true });
+        playHistory.notePlay(t, 2, false, { helped: true });
+        playHistory.notePlay(t, 4, true, { helped: true });
+        trick(1, 'clubs');
+        const mid = JSON.parse(JSON.stringify(t));
+        expect(playHistory.normalizeTrack(mid)).toEqual(t);
+        playHistory.noteHand(t, 6);
+        expect(t.hands[0].h).toBe('409');
+        // the wire shape never has them
+        const wire = playHistory.decodePlays({ v: 1, hands: t.hands })[0];
+        expect(wire.helpedBids).toBeUndefined();
+        expect(wire.tricks.some((x) => 'helped' in x)).toBe(false);
+        const read = playHistory.decodePlays({ v: 1, hands: t.hands }, { help: true })[0];
+        expect(read.helpedBids).toEqual([3]);
+        expect(read.tricks.map((x) => x.helped)).toEqual([[], [1, 4]]);
+
+        // saved by a release that drops the marks: the game no longer claims them
+        for (const k of ['hb', 'hc', 'h']) delete mid.cur[k];
+        delete mid.help;
+        const back = playHistory.normalizeTrack(mid);
+        expect(back.help).toBeUndefined();
+        playHistory.notePlay(back, 1, true, { helped: true });
+        playHistory.noteTrick(back, { lead: 1, winner: 1, cards: ['A', '2', '3', '4'].map((x) => C(x, 'hearts')) });
+        playHistory.noteHand(back, 6);
+        expect(back.hands[0].h).toBe('0001');
+    });
+
     test('every hook is a no-op without a tracker (a game restored from a doc without one)', () => {
         expect(() => {
             playHistory.noteBid(null, 1, true);
@@ -142,19 +182,25 @@ const SUIT = (suit) => ['A', 'K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', 
 const FIRST_DEAL = [TOP_TRUMP, SUIT('hearts'), SUIT('diamonds'), SUIT('clubs')].map((h) => h.slice(0, 12));
 
 /** Four human seats in BIDDING on the first hand (12 cards), seat 1 holding the top trumps. */
-function table(tag = 'h') {
+function table(tag = 'h', { bots = [] } = {}) {
     seq++;
     const log = [];
     const io = makeIo(log);
-    const ids = [1, 2, 3, 4].map((n) => `ph${seq}-${tag}${n}`);
-    const names = ids.map((_id, i) => `${tag}${seq}_${i + 1}`);
+    const made = new Map(bots.map((pos) => [pos, botController.createBot(`🤖 ${seq}${pos}`, 'mary')]));
+    const ids = [1, 2, 3, 4].map((n) => made.get(n)?.socketId || `ph${seq}-${tag}${n}`);
+    const names = ids.map((_id, i) => made.get(i + 1)?.username || `${tag}${seq}_${i + 1}`);
     ids.forEach((id, i) => {
+        if (made.has(i + 1)) return;
         gameManager.registerUser(id, names[i]);
         mockDb.current.users._insert({ username: names[i], profilePic: i + 1 });
     });
     const sockets = ids.map((id) => makeSocket(id, log, io));
     const game = gameManager.createGame(ids);
-    ids.forEach((id, i) => game.addPlayer(id, names[i], i + 1, i + 1, false));
+    ids.forEach((id, i) => game.addPlayer(id, names[i], i + 1, i + 1, made.has(i + 1)));
+    for (const [pos, bot] of made) {
+        bot.position = pos;
+        botController.registerBot(game.gameId, bot);
+    }
     sockets.forEach((s) => s.join(game.roomName));
     game.entrants = null;
     game.currentHand = 12;
@@ -284,7 +330,17 @@ describe('a whole four-human game', () => {
         const controller = t.game.seats[3].controller;
         t.game.seats[3].controller = 'bot';
         expect(playHistory.recordPlays(t.game)).toBeNull();
-        expect(buildGameEndRecord(t.game).plays).toBeUndefined();
+        // kept apart, for grading play: no list, detail or note reads it
+        const botDoc = buildGameEndRecord(t.game);
+        expect(botDoc.plays).toBeUndefined();
+        expect(botDoc.botPlays).toEqual(recordOf(t).plays);
+        expect(recordOf(t).botPlays).toBeUndefined();
+        mockDb.current.gameRecords._insert({ ...recordOf(t), _id: 'bots', gameId: 'bots', plays: undefined, botPlays: botDoc.botPlays });
+        delete mockDb.current.gameRecords.docs.find((d) => d.gameId === 'bots').plays;
+        await historyHandlers.getGameHistory(t.sockets[0], t.io, {});
+        expect(replies(t, t.sockets[0], 'gameHistoryResponse').at(-1).games.map((g) => g.gameId)).toEqual([t.game.gameId]);
+        await historyHandlers.getGameDetail(t.sockets[0], t.io, { gameId: 'bots' });
+        expect(replies(t, t.sockets[0], 'gameDetailResponse').at(-1)).toMatchObject({ success: false, message: 'Game not found' });
         t.game.seats[3].controller = controller;
 
         // a seat a resign bot finished is still four people at the start
@@ -302,6 +358,41 @@ describe('a whole four-human game', () => {
         expect(playHistory.recordPlays(t.game)).toBeNull();
         t.game.playHistory = saved;
         expect(playHistory.recordPlays(t.game)).not.toBeNull();
+    }, 120000);
+
+    test('a move made after /help for that very turn, or with the tutorial on, is marked', async () => {
+        const t = table('s');
+        await chat(t, 1, '/help');
+        expect(t.game.assist[1].help).toBe(1);
+        // somebody else's record says nothing about this seat
+        Object.assign(t.game.assist[2], { user: 'someone else', tutorial: true });
+        Object.assign(t.game.assist[3], { user: t.names[2], tutorial: true });
+        for (const pos of [1, 2, 3]) {
+            t.game.currentTurn = pos;
+            expect(t.game.applyBid(pos, '1').ok).toBe(true);
+        }
+        expect(t.game.playHistory.cur.hb).toEqual({ 1: 1, 3: 1 });
+        // asked on an earlier turn: the card is the player's own
+        t.game.forcePhase('PLAYING');
+        t.game.currentTurn = 1;
+        const card = legalCards(t.game, t.ids[0])[0];
+        expect(t.game.applyPlay(1, card).ok).toBe(true);
+        expect(t.game.playHistory.cur.hc).toEqual({});
+    });
+
+    test('a real game of one person and three native bots keeps its cards as botPlays', async () => {
+        const t = table('b', { bots: [2, 3, 4] });
+        await playToEnd(t);
+        const rec = recordOf(t);
+        expect(rec.withBots).toBe(true);
+        expect(rec.plays).toBeUndefined();
+        const hands = playHistory.decodePlays(rec.botPlays, { help: true });
+        expect(rec.botPlays.help).toBe(1);
+        expect(hands.map((h) => h.tricks.length)).toEqual([...rules.HAND_PROGRESSION]);
+        for (const h of hands) {
+            expect(h.botBids).toEqual([2, 3, 4]);
+            for (const trick of h.tricks) expect(trick.auto).toEqual([2, 3, 4]);
+        }
     }, 120000);
 
     test('the bid clock\'s timeout bid is marked as the clock\'s, not the player\'s', () => {
