@@ -56,6 +56,13 @@ afterEach(() => {
   _resetStatsScopeForTests();
 });
 
+it('says "1 bag" for one bag and "bags" for any other count', () => {
+  const bags = { ...base, mostBags: { bags: 1, players: ['Ann'] }, leastBags: { bags: -5, players: ['Ben'] } };
+  openRecords({ allTime: bags, thisYear: null, thisMonth: null }, 1, fakeSocket(), 'all');
+  const values = [...boxes()[0].querySelectorAll('.record__value')].map((v) => v.textContent);
+  expect(values.slice(-2)).toEqual(['1 bag', '-5 bags']);
+});
+
 describe('Superlatives in each period box', () => {
   it('title, the names joined with ", " and the detail, in the server\'s order, after the team records', () => {
     openRecords({ allTime: { ...base, superlatives: SUPERLATIVES }, thisYear: null, thisMonth: null }, 10, fakeSocket(), 'all');

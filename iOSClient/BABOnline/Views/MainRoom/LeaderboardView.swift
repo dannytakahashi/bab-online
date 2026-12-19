@@ -116,7 +116,7 @@ struct LeaderboardView: View {
                     Group {
                         if table { tableHeader(column: column) } else { sortBar }
                     }
-                    .background(Theme.background)
+                    .background(PinnedHeaderBackground())
                 }
             }
             .padding(.top, Theme.Space.s2)

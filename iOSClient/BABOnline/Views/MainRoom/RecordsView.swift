@@ -4,16 +4,15 @@ import SwiftUI
 /// each with its game count, highest / lowest score, biggest win and most / least bags; same
 /// labels, tones and lines; "No games yet" for an empty period or record). The periods are
 /// cards on surface.s1 in an adaptive grid: three across where they fit (the iPad), each card
-/// with its own count under its title. Where only one fits (phones, the closed Duo) a
-/// segmented All Time / This Year / This Month control shows one card at a time, so This Month
-/// is one tap away rather than two cards down; the card then drops its title (the control names
-/// the period) and opens with the SELECTED period's count as its header line ("records.total";
-/// owner 2026-11-14: one total that never changed with the period). At accessibility sizes
-/// (where three segments cannot be read) the cards stack, each with its title and count. A count the reply does not give (a server from before periodGames: This Year
-/// and This Month) is not shown. Under a period's records, its superlatives (additive
-/// 2026-11-20) in a "Superlatives" section: each title, its names joined ", " and its detail,
-/// rendered generically (a title this build does not know shows the same way); no section
-/// when the period has none.
+/// with its own count under its title. Where only one fits (phones, the closed Duo) the three
+/// cards stack under one another, each under a header ("All Time", its count opposite) that
+/// stays at the top while its card scrolls: a card is taller than a phone's page, so its
+/// records always say which period they are (owner 2026-12-19; a period control before). At
+/// accessibility sizes the titled cards stack and nothing is pinned. A count the reply does not
+/// give (a server from before periodGames: This Year and This Month) is not shown. Under a
+/// period's records, its superlatives (additive 2026-11-20) in a "Superlatives" section: each
+/// title, its names joined ", " and its detail, rendered generically (a title this build does
+/// not know shows the same way); no section when the period has none.
 struct RecordsView: View {
     @EnvironmentObject var state: RecordsState
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -40,50 +39,71 @@ struct RecordsView: View {
             .refreshable { await state.refresh() }
         case .content:
             ScrollView {
-                VStack(spacing: Theme.Space.s4) {
-                    if let failure = state.load.failure, !state.load.isLoading {
-                        StatsRefreshBanner(failure: failure) { state.request() }
-                    }
-                    if let records = state.load.value {
-                        if state.scope == .bots, records.isEmpty { botsNote }
-                        // not lazy: every card shown is in the accessibility tree
-                        let picks = columns == 1 && !typeSize.isAccessibilitySize
-                        let periods = picks ? [state.period] : GameRecords.Period.allCases
-                        if picks { periodPicker }
-                        VStack(spacing: Theme.Space.s4) {
-                            ForEach(Array(stride(from: 0, to: periods.count, by: columns)), id: \.self) { start in
-                                HStack(alignment: .top, spacing: Theme.Space.s4) {
-                                    ForEach(periods[start..<min(start + columns, periods.count)]) { period in
-                                        // one at a time: the control names the period, the card opens with its count
-                                        PeriodCard(period: period, records: records.periods[period],
-                                                   games: records.games(in: period), titled: !picks)
-                                    }
-                                    // a short last row keeps the cards' width
-                                    ForEach(0..<max(0, start + columns - periods.count), id: \.self) { _ in
-                                        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if columns == 1, !typeSize.isAccessibilitySize {
+                    stack
+                } else {
+                    grid(columns: columns)
                 }
-                .padding(Theme.Space.s4)
-                .frame(maxWidth: 1000)
-                .frame(maxWidth: .infinity)
             }
             .refreshable { await state.refresh() }
             .accessibilityIdentifier("records.list")
         }
     }
 
-    /// One period at a time (one card across, standard type sizes); kept for the session.
-    private var periodPicker: some View {
-        Picker("Period", selection: $state.period) {
-            ForEach(GameRecords.Period.allCases) { Text($0.title).tag($0) }
+    /// Above the periods: the failed refresh's banner and the bots note.
+    @ViewBuilder
+    private var notices: some View {
+        if let failure = state.load.failure, !state.load.isLoading {
+            StatsRefreshBanner(failure: failure) { state.request() }
         }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("records.periods")
-        .sensoryFeedback(.selection, trigger: state.period)
+        if state.scope == .bots, state.load.value?.isEmpty == true { botsNote }
+    }
+
+    /// One card across: the periods one under another, each header pinned while its card scrolls.
+    private var stack: some View {
+        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+            VStack(spacing: Theme.Space.s4) { notices }
+                .padding(.horizontal, Theme.Space.s4)
+            if let records = state.load.value {
+                ForEach(GameRecords.Period.allCases) { period in
+                    Section {
+                        PeriodCard(period: period, records: records.periods[period], titled: false)
+                            .padding(.horizontal, Theme.Space.s4)
+                            .padding(.bottom, Theme.Space.s4)
+                    } header: {
+                        PeriodHeader(period: period, games: records.games(in: period))
+                    }
+                }
+            }
+        }
+        .padding(.vertical, Theme.Space.s2)
+    }
+
+    /// Two or three titled cards across (one at accessibility sizes).
+    private func grid(columns: Int) -> some View {
+        VStack(spacing: Theme.Space.s4) {
+            notices
+            if let records = state.load.value {
+                // not lazy: every card is in the accessibility tree
+                let periods = GameRecords.Period.allCases
+                VStack(spacing: Theme.Space.s4) {
+                    ForEach(Array(stride(from: 0, to: periods.count, by: columns)), id: \.self) { start in
+                        HStack(alignment: .top, spacing: Theme.Space.s4) {
+                            ForEach(periods[start..<min(start + columns, periods.count)]) { period in
+                                PeriodCard(period: period, records: records.periods[period], games: records.games(in: period))
+                            }
+                            // a short last row keeps the cards' width
+                            ForEach(0..<max(0, start + columns - periods.count), id: \.self) { _ in
+                                Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(Theme.Space.s4)
+        .frame(maxWidth: 1000)
+        .frame(maxWidth: .infinity)
     }
 
     /// Bots with no game yet: the server counts games with bots from its update on.
@@ -112,8 +132,47 @@ private struct GamesPlayedLine: View {
         (Text(count.formatted()).bold().foregroundColor(Theme.textPrimary)
             + Text(count == 1 ? " game played" : " games played").foregroundColor(Theme.textSecondary))
             .font(.subheadline)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+    }
+}
+
+/// A stacked card's header: the period, its game count opposite (under it where both do not
+/// fit on a line). The page's own colour behind it: the records scroll away under it.
+private struct PeriodHeader: View {
+    let period: GameRecords.Period
+    let games: Int?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s3) {
+                title
+                Spacer(minLength: 0)
+                count
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.s1) {
+                title
+                count
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Space.s4)
+        .padding(.vertical, Theme.Space.s2)
+        .background(PinnedHeaderBackground())
+    }
+
+    private var title: some View {
+        Text(period.title)
+            .font(.headline)
+            .foregroundStyle(Theme.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("records.title.\(period.rawValue)")
+    }
+
+    @ViewBuilder
+    private var count: some View {
+        if let games {
+            GamesPlayedLine(count: games)
+                .accessibilityIdentifier("records.count.\(period.rawValue)")
+        }
     }
 }
 
@@ -123,27 +182,21 @@ private struct PeriodCard: View {
     let records: GameRecords.PeriodRecords?
     /// The period's game count (nil: the reply has none for it, none shown).
     var games: Int?
-    /// The title over the count (cards side by side or stacked); false where the period control
-    /// shows one card at a time and names the period: the count is the header line alone.
+    /// The title over the count inside the card; false where a `PeriodHeader` sits above it.
     var titled = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s3) {
-            if titled || games != nil {
+            if titled {
                 VStack(spacing: Theme.Space.s1) {
-                    if titled {
-                        Text(period.title)
-                            .font(.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                    }
+                    Text(period.title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                     if let games {
                         GamesPlayedLine(count: games)
-                            .accessibilityAddTraits(titled ? [] : .isHeader)
-                            // untitled, the card's one heading still names its period: "6 games
-                            // played, All Time, heading" (the label stays the count)
-                            .accessibilityValue(titled ? "" : period.title)
-                            .accessibilityIdentifier(titled ? "records.count.\(period.rawValue)" : "records.total")
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("records.count.\(period.rawValue)")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .center)

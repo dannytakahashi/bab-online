@@ -131,6 +131,8 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(rows[2].lines, [.plain("610 - -95"), .winner("W: kim & ora"), .loser("L: pat & hal")])
         XCTAssertEqual(rows[2].spoken, "Biggest Win, 705 pt margin, 610 - -95, winners kim & ora, losers pat & hal")
         XCTAssertEqual(GameRecords.Period.allCases.map(\.title), ["All Time", "This Year", "This Month"])
+        let one = GameRecords.periodRecords(["mostBags": ["bags": 1, "players": ["kim"]], "leastBags": ["bags": -5, "players": ["jon"]]])
+        XCTAssertEqual(RecordRow.rows(one).suffix(2).map(\.value), ["1 bag", "-5 bags"])
     }
 
     /// periodGames (additive 2026-11-14): each period's count; owner: the one total never
@@ -364,13 +366,6 @@ final class StatsTests: XCTestCase {
         s.apply(response: ["success": true, "leaderboard": [["username": "kim"]]])
         XCTAssertEqual(s.sort, LeaderboardSort(column: .setRate, ascending: true), "a reply keeps the sort")
         XCTAssertEqual(s.expanded, ["kim"])
-
-        let r = RecordsState(send: { _ in })
-        XCTAssertEqual(r.period, .allTime, "the web's first box until changed")
-        r.period = .thisMonth
-        r.request()
-        r.apply(response: ["success": true])
-        XCTAssertEqual(r.period, .thisMonth)
     }
 
     func testFirstFailureAndRateLimit() {

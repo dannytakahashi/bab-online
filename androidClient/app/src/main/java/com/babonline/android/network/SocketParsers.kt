@@ -622,7 +622,7 @@ object SocketParsers {
                     entries.add(
                         RecordEntry(
                             label = label,
-                            value = "${formatNumber(num)} $unit",
+                            value = "${formatNumber(num)} ${if (unit == "bags" && num == 1.0) "bag" else unit}",
                             holder = holder,
                             tone = tone,
                         )

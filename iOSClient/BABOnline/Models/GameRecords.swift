@@ -198,7 +198,8 @@ struct RecordRow: Equatable, Identifiable {
 
     private static func team(_ label: String, _ tone: Tone, _ r: GameRecords.TeamRecord?, unit: String) -> RecordRow {
         guard let r else { return RecordRow(label: label, tone: tone, value: nil, lines: []) }
-        return RecordRow(label: label, tone: tone, value: "\(StatsWire.display(r.value)) \(unit)", lines: [.plain(names(r.players))])
+        return RecordRow(label: label, tone: tone, value: "\(StatsWire.display(r.value)) \(unit == "bags" && r.value == 1 ? "bag" : unit)",
+                         lines: [.plain(names(r.players))])
     }
 
     private static func win(_ w: GameRecords.WinRecord?) -> RecordRow {
