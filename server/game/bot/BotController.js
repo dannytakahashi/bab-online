@@ -196,6 +196,7 @@ class BotController {
         }
         this.gamesBots.get(gameId).set(bot.socketId, bot);
         bot.gameId = gameId;
+        playOutPool.warm();
         gameLogger.debug('Bot registered for game', { gameId, botSocketId: bot.socketId, botName: bot.username });
     }
 

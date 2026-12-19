@@ -182,8 +182,11 @@ describe('the server', () => {
     });
 
     it('works the play out in a worker while the bot thinks: the same values as inline', async () => {
+        // Seating the bot started the workers; on a slow machine they may still be loading
+        expect(playOutPool._workers()).toHaveLength(2);
+        await Promise.all([1, 2].map(() => new Promise(resolve => { playOutPool.start(args, resolve); })));
+        playOutPool.failures.expired = 0;
         expect(await played()).toEqual(evaluatePlayOut(...args));
-        expect(playOutPool._workers()).toHaveLength(1);
         expect(playOutPool.failures).toEqual({ busy: 0, died: 0, threw: 0, expired: 0, late: 0, stale: 0 });
     }, 20000);
 
@@ -205,7 +208,8 @@ describe('the server', () => {
 
     it('plays the rule card when the worker dies or throws', async () => {
         const pending = played();
-        playOutPool._workers()[0].worker.terminate();
+        const { worker } = playOutPool._workers().find(w => w.jobs === 1);
+        worker.terminate();
         expect(await pending).toBe(false);
         expect(playOutPool.failures.died).toBe(1);
 
@@ -219,10 +223,11 @@ describe('the server', () => {
         for (let i = 0; i < playOutPool.MAX_PENDING + 3; i++) playOutPool.start(args, (v) => answers.push(v));
         expect(answers).toEqual([false, false, false]);
         expect(playOutPool.failures.busy).toBe(3);
-        expect(playOutPool._workers().length).toBeLessThanOrEqual(2);
+        expect(playOutPool._workers()).toHaveLength(2);
     }, 20000);
 
     it('stops trying for a while when its workers keep dying', async () => {
+        await playOutPool._shutdown();
         playOutPool._setWorkerFile('/nowhere/worker.js');
         for (let i = 0; i < playOutPool.DEATHS_IN_A_ROW; i++) {
             expect(playOutPool.enabled()).toBe(true);
@@ -238,6 +243,7 @@ describe('the server', () => {
     it('gives up on a worker that goes quiet, and starts a new one', async () => {
         const file = path.join(os.tmpdir(), `quiet-worker-${process.pid}.js`);
         fs.writeFileSync(file, "require('worker_threads').parentPort.on('message', () => {});");
+        await playOutPool._shutdown();
         playOutPool._setWorkerFile(file);
         expect(await new Promise(resolve => { playOutPool.start(args, resolve); })).toBe(false);
         expect(playOutPool.failures.expired).toBe(1);
@@ -274,8 +280,8 @@ describe('the server', () => {
         process.env.BAB_PLAY_OUT_WORKERS = '0';
         expect(controller.startPlayOut(game, bot)).toBeNull();
         delete process.env.BAB_PLAY_OUT_WORKERS;
+        expect(controller.startPlayOut(game, bot)).not.toBeNull();
         game.currentHand = 11;
         expect(controller.startPlayOut(game, bot)).toBeNull();
-        expect(playOutPool._workers()).toHaveLength(0);
     });
 });

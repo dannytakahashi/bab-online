@@ -604,7 +604,9 @@ bids the same, Mary in every seat; points per hand for the pair, ± is 95%):
 percentage points of wins a game.
 
 The code as shipped (the search's own sampler and bid fit), fresh seeds: 13
-cards +1.54 ±0.47 (4000 deals).
+cards +1.54 ±0.47, 12 cards +0.57 ±0.39 (4000 deals each). 48 sampled deals in
+place of 24: +1.98 ±0.54 on 13 cards (3000 deals), not clearly better for twice
+the time.
 
 Tried and dropped: only the first three tricks (-0.17 ±0.68 on 13 cards) or
 only the later ones (+0.31 ±0.62); finishing each play-out with the exact

@@ -5,8 +5,9 @@
  * turn opens and reads the answer when its think time is over.
  *
  * - Pool size: BAB_PLAY_OUT_WORKERS (default 2; 0 turns the play-outs off).
- *   Workers spawn lazily, are unref'd while idle, and a job goes to the
- *   least-busy one.
+ *   Workers start with the first bot seated (warm: a cold start can outlast
+ *   a bot's think time), stay up, are unref'd while idle, and a job goes to
+ *   the least-busy one.
  * - Nothing here fails a play: a full queue (MAX_PENDING), a worker that
  *   dies, cannot start or throws, and a job past JOB_MS all answer `false`,
  *   which selectOptimalCard takes as "play the rule card".
@@ -22,6 +23,7 @@
 'use strict';
 
 const path = require('path');
+const { safeTimeout } = require('../../utils/safeTimer');
 
 const WORKER_FILE = path.join(__dirname, 'playOutWorker.js');
 /** Jobs in the pool at once; about 2 s of work for two workers. */
@@ -121,6 +123,16 @@ function spawn() {
     return entry;
 }
 
+/** Start every worker that is not up, ahead of the first job. */
+function warm() {
+    if (!enabled()) return;
+    try {
+        while (workers.length < poolSize()) spawn();
+    } catch (error) {
+        countDeath(error.message);
+    }
+}
+
 /** The least-busy live worker, spawning one while the pool is not full and every worker is busy. */
 function pickWorker() {
     let best = null;
@@ -154,7 +166,7 @@ function start(args, done) {
     const id = nextId++;
     pending++;
     const now = Date.now();
-    const timer = setTimeout(expire, JOB_MS, entry, id, now);
+    const timer = safeTimeout(() => expire(entry, id, now), JOB_MS, 'botPlayOut');
     timer.unref?.();
     entry.jobs.set(id, { done, timer });
     entry.worker.ref();
@@ -194,4 +206,4 @@ function _workers() {
     return workers.map(w => ({ worker: w.worker, jobs: w.jobs.size }));
 }
 
-module.exports = { enabled, start, note, failures, MAX_PENDING, DEATHS_IN_A_ROW, COOL_DOWN_MS, _shutdown, _workers, _setWorkerFile };
+module.exports = { enabled, warm, start, note, failures, MAX_PENDING, DEATHS_IN_A_ROW, COOL_DOWN_MS, _shutdown, _workers, _setWorkerFile };
