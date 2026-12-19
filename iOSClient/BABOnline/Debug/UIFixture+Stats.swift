@@ -130,10 +130,10 @@ extension UIFixture {
     /// as zeros) and one without a name (dropped).
     static let leaderboardFixture: [String: Any] = {
         func row(_ u: String, _ pic: Int, _ g: Int, _ w: Double, _ ppg: Double, _ bpg: Double, _ tpb: Double,
-                 _ set: Double, _ drag: Double, _ hsi: Double) -> [String: Any] {
+                 _ set: Double, _ drag: Double, _ hsi: Double, _ rating: [String: Any] = [:]) -> [String: Any] {
             ["username": u, "profilePic": pic, "customProfilePic": NSNull(), "gamesPlayed": g, "winRate": w,
              "pointsPerGame": ppg, "bidsPerGame": bpg, "tricksPerBid": tpb, "setRate": set, "drag": drag,
-             "faultsPerGame": 0.2, "avgHSI": hsi]
+             "faultsPerGame": 0.2, "avgHSI": hsi].merging(rating) { $1 }
         }
         var population = row("Population", 1, 27, 52.2, 197.8, 11.9, 1.06, 12.7, 68.8, 8.0)
         population["isPopulation"] = true
@@ -142,12 +142,12 @@ extension UIFixture {
         return [
             "success": true,
             "leaderboard": [
-                row("Christopher Johnson1", 45, 6, 66.7, 246.7, 11.7, 1.06, 7.7, 36.7, 8.8),
-                row("kim", 12, 42, 64.3, 225.0, 12.4, 1.05, 11.2, 58.1, 7.7),
-                row("ivy", 31, 51, 58.8, 231.4, 12.5, 1.02, 11.6, 60.4, 8.1),
+                row("Christopher Johnson1", 45, 6, 66.7, 246.7, 11.7, 1.06, 7.7, 36.7, 8.8, ["ratingGames": 6]),
+                row("kim", 12, 42, 64.3, 225.0, 12.4, 1.05, 11.2, 58.1, 7.7, ["ratingGames": 42, "rating": 1464, "ratingError": 41]),
+                row("ivy", 31, 51, 58.8, 231.4, 12.5, 1.02, 11.6, 60.4, 8.1, ["ratingGames": 51, "rating": 1512, "ratingError": 28]),
                 row("max", 3, 12, 58.3, 220.8, 12.5, 0.99, 9.6, 50.8, 8.3),
                 population,
-                row("hal", 31, 38, 50.0, 187.4, 12.0, 1.03, 14.2, 77.6, 7.5),
+                row("hal", 31, 38, 50.0, 187.4, 12.0, 1.03, 14.2, 77.6, 7.5, ["ratingGames": 22]),
                 row("ned", 20, 30, 50.0, 193.3, 12.0, 1.03, 11.3, 62.7, 8.7),
                 row("jon", 7, 25, 36.0, 156.0, 11.2, 1.07, 17.8, 104.0, 7.1),
                 ["username": "pat"],

@@ -76,9 +76,7 @@ struct LeaderboardComparator: SortComparator, Hashable {
 
     /// The order the column's values give the two rows (ties: the same).
     func compare(_ a: LeaderboardTableRow, _ b: LeaderboardTableRow) -> ComparisonResult {
-        let x = column.value(a.entry), y = column.value(b.entry)
-        if x == y { return .orderedSame }
-        return (x < y) == (order == .forward) ? .orderedAscending : .orderedDescending
+        column.order(a.entry, b.entry, ascending: order == .forward)
     }
 }
 
@@ -156,6 +154,7 @@ enum LeaderboardTableMetrics {
         switch c {
         case .gamesPlayed: return (44, 62)
         case .winRate, .setRate: return (48, 60)
+        case .rating: return (70, 84)
         case .pointsPerGame: return (56, 78)
         case .bidsPerGame: return (60, 84)
         case .tricksPerBid: return (60, 78)
@@ -165,7 +164,7 @@ enum LeaderboardTableMetrics {
     }
 
     /// Every column at its ideal width, with the Table's spacing after each, its insets either
-    /// side and a vertical scroller (998 pt; was 916, which left Avg HSI off the window's edge).
+    /// side and a vertical scroller (1099 pt; was 916, which left Avg HSI off the window's edge).
     static var idealTableWidth: CGFloat {
         let columns = [rank.ideal, player.ideal] + LeaderboardColumn.allCases.map { stat($0).ideal }
         return columns.reduce(0, +) + CGFloat(columns.count) * columnSpacing + 2 * tableInset + scroller
