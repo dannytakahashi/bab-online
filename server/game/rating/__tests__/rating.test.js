@@ -18,8 +18,8 @@ jest.mock('../../../database', () => ({
 
 const { ratePlayers, RATED_GAMES } = require('../ratings');
 const { gradeRecord, readRecord, winChance, WIN_SPREAD } = require('../grade');
-const { startHand, applyMove, maryMove, isForced, RULES_ONLY } = require('../replay');
-const { sampleWorlds, DECK } = require('../worlds');
+const { startHand, applyMove, maryMove, isForced, withHands, RULES_ONLY } = require('../replay');
+const { sampleWorlds, shownLimits, DECK } = require('../worlds');
 const { playGame } = require('../sim/ratingCheck');
 const { RATING_V } = require('../version');
 const queue = require('../ratingQueue');
@@ -147,6 +147,65 @@ describe('the grader', () => {
         expect(sampleWorlds(swapped, 12, mulberry32(1))).toEqual(worlds);
         expect(isForced(s)).toBe(false);
         expect(maryMove(swapped, RULES_ONLY)).toEqual(maryMove(s, RULES_ONLY));
+    });
+});
+
+describe('what a seat may know', () => {
+    const cards = (text) => text.split(' ').map((t) => {
+        if (t === 'HI' || t === 'LO') return { suit: 'joker', rank: t };
+        return { suit: { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' }[t.at(-1)], rank: t.slice(0, -1) };
+    });
+    const hand = (handSize, trump, hands, dealer = 4) => startHand({
+        handSize, trump: cards(trump)[0], dealer, score: [0, 0],
+        hands: Object.fromEntries(hands.map((h, i) => [i + 1, cards(h)])),
+    });
+    const play = (s, ...moves) => { for (const m of moves) applyMove(s, s.stage === 'bid' ? m : cards(m)[0]); return s; };
+
+    test('a HI joker lead caps the trumps of the leader\'s opponents, not the partner\'s', () => {
+        const t = play(hand(4, '2c', ['HI 3c Jc Qc', '9c 5c 6d 7d', '4c Ac 6h 7h', '10c 8c 2s 3s']),
+            '4', '0', '0', '0', 'HI', '9c', '4c', '10c');
+        const limits = shownLimits(t);
+        expect([1, 2, 3, 4].map((p) => limits[p].cap)).toEqual([Infinity, 9, Infinity, 10]);
+        t.turn = 3;
+        const worlds = sampleWorlds(t, 40, mulberry32(2));
+        expect(worlds).toHaveLength(40);
+        const value = (c) => ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', 'LO', 'HI'].indexOf(c.rank);
+        const trumps = (w, p) => w[p].filter((c) => c.suit === 'clubs' || c.suit === 'joker');
+        for (const w of worlds) {
+            expect(trumps(w, 2).every((c) => value(c) < 7)).toBe(true);
+            expect(trumps(w, 4).every((c) => value(c) < 8)).toBe(true);
+            // it led trump before trump was broken: nothing but trump
+            expect(trumps(w, 1)).toHaveLength(3);
+        }
+    });
+
+    test('a suit not followed is a void, and trump led once broken proves nothing', () => {
+        const t = play(hand(4, '2c', ['4h 3c 4s 5s', '9c 5c 6d 7d', '6h Ac 8h 7h', '10h 8c 2s 3s']),
+            '4', '0', '0', '0', '4h', '5c', '6h', '10h', '9c', '7h', '8c', '3c');
+        const limits = shownLimits(t);
+        expect(limits[2].voids).toEqual(new Set(['hearts']));
+        expect(limits[3].voids).toEqual(new Set(['clubs']));
+        expect(limits[1].voids.size).toBe(0);
+    });
+
+    test('a rainbow nobody has been told of yet does not weigh on a bid', () => {
+        const mine = 'As Ks 3h 4h';
+        const s = hand(4, 'Qs', [mine, '2c 3c 4c 5c', '2s 5h 6d 7c', '8c 9c 10c Jc']);
+        expect(s.rainbows).toEqual([1, 0]);
+        const flat = { ...s.hands, 3: cards('2d 5d 6d 7d') };
+        expect(withHands(s, flat).rainbows).toEqual([0, 0]);
+        play(s, '4', '0', '0', '0');
+        expect(withHands(s, flat).rainbows).toEqual([1, 0]);
+    });
+
+    test('the order the cards were played in is not in the hands Mary is asked about', () => {
+        const place = (c) => DECK.findIndex((d) => d.suit === c.suit && d.rank === c.rank);
+        for (const { deal } of readRecord(playGame(7, 1, 'mary', true))) {
+            for (const p of [1, 2, 3, 4]) {
+                const places = deal.hands[p].map(place);
+                expect(places).toEqual([...places].sort((a, b) => a - b));
+            }
+        }
     });
 });
 

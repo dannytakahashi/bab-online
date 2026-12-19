@@ -18,12 +18,16 @@ const emptyTable = () => [undefined, undefined, undefined, undefined];
 const teamOf = (position) => (position % 2 === 1 ? 1 : 2);
 const sameCard = (a, b) => a.suit === b.suit && a.rank === b.rank;
 
+/** Each team's rainbow hands ([team1, team2]) when these are dealt. */
+function rainbowsIn(hands, handSize, trump) {
+    return [1, 2].map((team) => (handSize === 4
+        ? POSITIONS.filter((p) => teamOf(p) === team && rules.isRainbow(hands[p], trump)).length : 0));
+}
+
 function startHand({ handSize, trump, dealer, hands, score }) {
     const firstBidder = (dealer % 4) + 1;
-    const rainbows = [1, 2].map((team) => (handSize === 4
-        ? POSITIONS.filter((p) => teamOf(p) === team && rules.isRainbow(hands[p], trump)).length : 0));
     return {
-        handSize, trump, score, firstBidder, rainbows,
+        handSize, trump, score, firstBidder, rainbows: rainbowsIn(hands, handSize, trump),
         hands: { ...hands },
         stage: 'bid', turn: firstBidder, bids: emptyTable(), bidCount: 0,
         table: emptyTable(), tableCount: 0, lead: null, leadCard: null, trumpBroken: false,
@@ -120,6 +124,11 @@ function maryMove(s, opts) {
 const TABLE_MARY = Object.freeze({ playOut: true });
 const RULES_ONLY = Object.freeze({ searchOptions: Object.freeze({ maxCards: 0 }) });
 
+/** `s` as it would be had `hands` been dealt: rainbows are only public once the bidding is over. */
+function withHands(s, hands) {
+    return { ...s, hands, rainbows: s.stage === 'bid' ? rainbowsIn(hands, s.handSize, s.trump) : s.rainbows };
+}
+
 /** Play `move` and then the hand out, quick Marys in all four seats: team 1's points less team 2's. */
 function playOutFrom(s, move) {
     const h = copyHand(s);
@@ -128,4 +137,4 @@ function playOutFrom(s, move) {
     return h.points[0] - h.points[1];
 }
 
-module.exports = { startHand, copyHand, applyMove, sameMove, isForced, maryBid, maryMove, playOutFrom, teamOf, TABLE_MARY, RULES_ONLY };
+module.exports = { startHand, copyHand, applyMove, sameMove, isForced, maryBid, maryMove, withHands, playOutFrom, teamOf, TABLE_MARY, RULES_ONLY };

@@ -21,8 +21,8 @@
 const { HAND_PROGRESSION } = require('../rules');
 const { decodePlays } = require('../playHistory');
 const { mulberry32 } = require('../bot/playSearch');
-const { startHand, applyMove, sameMove, isForced, maryMove, playOutFrom, teamOf, TABLE_MARY } = require('./replay');
-const { sampleWorlds } = require('./worlds');
+const { startHand, applyMove, sameMove, isForced, maryMove, withHands, playOutFrom, teamOf, TABLE_MARY } = require('./replay');
+const { sampleWorlds, DECK } = require('./worlds');
 const { RATING_V } = require('./version');
 
 /** Deals each move is played out on. */
@@ -52,6 +52,9 @@ function winChance(lead, handSize) {
     return normal(lead / WIN_SPREAD[handSize]);
 }
 
+const PLACE_IN_DECK = new Map(DECK.map((c, i) => [`${c.suit}${c.rank}`, i]));
+const placeOf = (c) => PLACE_IN_DECK.get(`${c.suit}${c.rank}`);
+
 function hash(text) {
     let h = 2166136261;
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
@@ -65,7 +68,7 @@ function moveValue(s, move, mary, random, samples) {
     const worlds = sampleWorlds(s, samples, random);
     let sum = 0;
     for (const hands of worlds) {
-        const there = { ...s, hands };
+        const there = withHands(s, hands);
         sum += winChance(lead + playOutFrom(there, move), s.handSize) - winChance(lead + playOutFrom(there, mary), s.handSize);
     }
     return worlds.length ? (sign * sum) / worlds.length : 0;
@@ -84,6 +87,8 @@ function readRecord(rec) {
         if (!row || !row.trump || !Array.isArray(row.bids) || h.tricks.length !== row.handSize) return null;
         const dealt = { 1: [], 2: [], 3: [], 4: [] };
         for (const trick of h.tricks) trick.cards.forEach((c, i) => dealt[i + 1].push(c));
+        // Mary breaks ties by the order of the hand, which must not be the order it was played in
+        for (const hand of Object.values(dealt)) hand.sort((a, b) => placeOf(a) - placeOf(b));
         const moves = [];
         for (let i = 1; i <= 4; i++) {
             const p = ((row.dealer - 1 + i) % 4) + 1;
