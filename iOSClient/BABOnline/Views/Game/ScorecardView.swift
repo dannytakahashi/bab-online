@@ -363,7 +363,7 @@ struct ScorecardTable: View {
                 if !row.hand.symbol.isEmpty {
                     Text(row.hand.symbol)
                         .font(row.hand.joker ? .caption2.bold() : .footnote)
-                        .foregroundColor(row.hand.red ? Theme.suitOnDark(.hearts) : Theme.textPrimary)
+                        .foregroundColor(Theme.trumpOnDark(row.hand))
                 }
             }
             .font(.footnote.monospacedDigit())
