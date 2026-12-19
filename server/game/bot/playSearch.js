@@ -48,6 +48,10 @@ const SEARCH = {
     trace: null
 };
 
+/** The solver's masks hold 32 live cards: 8 a seat. A higher `maxCards` would
+ *  silently drop cards, so searchCard never goes past this. */
+const SOLVER_MAX_CARDS = 8;
+
 const SUIT_ID = { spades: 0, hearts: 1, diamonds: 2, clubs: 3 };
 const SUITS = ['spades', 'hearts', 'diamonds', 'clubs'];
 const SIDE_RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
@@ -583,6 +587,14 @@ function sampleDeal(pos, rng) {
     return hands;
 }
 
+/** Sampler seed: a hash of what the bot sees, so one view always deals the same way. */
+function positionSeed(pos, hand, trump, position, handSize) {
+    let seed = 0x9E3779B9 ^ (position * 2654435761) ^ (handSize << 8) ^ cardCode(trump);
+    for (const c of hand) seed = (imul(seed ^ cardCode(c), 16777619) + 0x7F4A7C15) | 0;
+    for (const t of pos.table) seed = imul(seed ^ (cardCode(t.card) + 97), 16777619) | 0;
+    return seed ^ (pos.unseen.length * 40503);
+}
+
 const solver = new Solver();
 
 /**
@@ -618,7 +630,7 @@ function searchCard(q) {
     const opt = q.options ? { ...SEARCH, ...q.options } : SEARCH;
     const { hand, legal, ruleCard, playedCards, trump, trumpBroken, position, memory, handSize, playContext } = q;
     if (!trump || !ruleCard || !legal || legal.length < 2) return null;
-    if (hand.length > opt.maxCards || hand.length < 2) return null;
+    if (hand.length > min(opt.maxCards, SOLVER_MAX_CARDS) || hand.length < 2) return null;
 
     const isLeading = playedCards.every(c => c === undefined || c === null);
     if (isLeading && hand.length > opt.maxCardsLead) return null;
@@ -671,11 +683,7 @@ function searchCard(q) {
     }
 
     // Seed from the position so the same view always gives the same card
-    let seed = 0x9E3779B9 ^ (position * 2654435761) ^ (handSize << 8) ^ cardCode(trump);
-    for (const c of hand) seed = (imul(seed ^ cardCode(c), 16777619) + 0x7F4A7C15) | 0;
-    for (const t of pos.table) seed = imul(seed ^ (cardCode(t.card) + 97), 16777619) | 0;
-    seed ^= pos.unseen.length * 40503;
-    const rng = mulberry32(seed);
+    const rng = mulberry32(positionSeed(pos, hand, trump, position, handSize));
 
     // Draw candidate deals; with bid weighting keep the ones that fit the bids
     const want = opt.samples;
@@ -827,4 +835,4 @@ function pickByBidFit(deals, want, pos, q, opt, rng) {
     return keyed.slice(0, want).map(x => x.d);
 }
 
-module.exports = { searchCard, Solver, SEARCH, readPosition, sampleDeal, pickByBidFit, teamScore };
+module.exports = { searchCard, Solver, SEARCH, readPosition, sampleDeal, pickByBidFit, positionSeed, mulberry32, teamScore };

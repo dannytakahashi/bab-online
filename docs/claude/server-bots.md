@@ -1,6 +1,6 @@
 # Server bots: strategy, search, traces and quips
 
-Never auto-loaded: open it for `server/game/bot/` (`BotStrategy.js`, `personalities.js`, `cardMemory.js`, `bidModel.js`, `playSearch.js`, `BotController.js` with its bot timers, fallbacks and quips) and the decision traces /help reads. Rules every session needs are in `server/CLAUDE.md`; this file holds the detail. Keep it current in present tense; history goes in PR bodies, never here.
+Never auto-loaded: open it for `server/game/bot/` (`BotStrategy.js`, `personalities.js`, `cardMemory.js`, `bidModel.js`, `playSearch.js`, `playOut.js` with its worker pool, `BotController.js` with its bot timers, fallbacks and quips) and the decision traces /help reads. Rules every session needs are in `server/CLAUDE.md`; this file holds the detail. Keep it current in present tense; history goes in PR bodies, never here.
 
 ## Bot players and personalities
 
@@ -18,11 +18,21 @@ Never auto-loaded: open it for `server/game/bot/` (`BotStrategy.js`, `personalit
 ## Play search
 
 - With 7 cards or fewer in hand, card play is searched (`bot/playSearch.js`, called from `BotStrategy.selectOptimalCard`): the bot samples deals of the unseen cards consistent with shown voids, forced plays under a HI-joker lead, a last seat that lost a trick (a read only, since nothing forces a void last seat to ruff: lifted for good once that player shows a card above it, dropped when it leaves too few deals) and, by weighting, the bids; solves each exactly (all hands open) and plays the card with the best average hand score (own points minus the opponents' under the real contract). Last to play, it only considers winners when the trick can be won.
-- The rule-based card stands on an exact tie, above 7 cards, and when the bot's memory does not cover the whole hand (a contradiction or a gap). A lazy / resign / AFK bot seated mid-hand has full memory: `seatLifecycle.createSeatBot` replays `game.trickHistory` and the open trick (`tableView.openTrick`) through `BotPlayer.replayCardMemory` (`server/socket/__tests__/seatBotMemory.test.js`).
+- The rule-based card stands on an exact tie, above 7 cards (but see Play-outs), and when the bot's memory does not cover the whole hand (a contradiction or a gap). A lazy / resign / AFK bot seated mid-hand has full memory: `seatLifecycle.createSeatBot` replays `game.trickHistory` and the open trick (`tableView.openTrick`) through `BotPlayer.replayCardMemory` (`server/socket/__tests__/seatBotMemory.test.js`).
 - An exception inside the search plays the rule card, counts in `SEARCH.errors` (`simulate.js` prints `searchErrorCount`), and `BotStrategy.noteSearchError` logs a `gameLogger.warn` for the first and then at most one per 5 minutes (`SEARCH_ERROR_LOG`: error message, hand size and the count held back, never a card).
 - Determinism: the sampler is seeded from the position and the effort limit is a node count (`SEARCH` in playSearch.js: `maxCards` / `maxCardsLead` 7, `samples` 64, `minSamples` 8, `nodeBudget` 200000, `nodeHardCap` 300000; about 10 ms worst case on a laptop core), never a clock or `Math.random`, so sims, goldens and fixtures stay reproducible. Any change is a bot-decision change (re-record).
 - `Math.*` functions are bound to locals in playSearch.js on purpose: lookups through Jest's sandboxed global made the solver about 10x slower.
+- The solver's masks hold 32 live cards (8 a seat): `searchCard` never searches past that, whatever `maxCards` says.
 - `server/demo/__tests__/ambientGameVisibility.test.js` sets `SEARCH.maxCards = 0` for its full-cycle test (about 20,000 bot plays on fake timers).
+
+## Play-outs (12- and 13-card hands)
+
+- On hands dealt with 12 or 13 cards (`PLAY_OUT.minHandSize`), while a bot holds more cards than the exact search takes, `bot/playOut.js` samples 24 deals with the search's sampler (`readPosition`, `sampleDeal`, `pickByBidFit`, `positionSeed`), plays every legal card out to the end of the hand with rule-based Mary in all four seats, and replaces the rule card by the best average hand score when that beats it by `PLAY_OUT.margin` standard errors of the paired difference. Smaller hands gain nothing measurable (`sim/README.md` "Play-outs"). All personalities; not Get Your Bid.
+- Two halves. `BotStrategy.evaluatePlayOut` (slow, pure, plain data, no personality, no `Math.random`) gives each legal card's value per deal; `pickPlayOut` (instant) compares them with the bot's own rule card inside `selectOptimalCard`, so Mike's dice stay on the main thread and in order.
+- It is asked for with `opts.playOut`: the values, or `true` to work them out on the spot (`simulate.js` `deep:` specs). Every other caller gets the rule card on those tricks: `/help` (`assist/advise.js`) and the tests, so the wire golden and the iOS fixtures do not cover it.
+- The server: `BotController.startPlayOut` posts the job to `bot/playOutPool.js` (`worker_threads`, `BAB_PLAY_OUT_WORKERS` default 2, 0 = off; `playOutWorker.js`) when the bot's turn opens, so it runs during the think time. Not ready when that ends: the action re-arms every `PLAY_OUT_POLL_MS` 25 up to `PLAY_OUT_WAIT_MS` 500, then plays the rule card. An answer is used only for the exact view it was worked out from (`playOutKey`). A full queue (40), a dead worker or a throw answers `false` = the rule card; `playOutPool.failures {busy, died, threw, late}` counts them since startup (the first and every 100th of a kind is logged). Never worked out on the event loop.
+- Whether a job goes out depends on public state only (cards held, hand size), never on how many cards are legal.
+- Off under Jest unless `BAB_PLAY_OUT_POOL=1`. Tests: `server/game/bot/__tests__/playOut.test.js`.
 
 ## Decision traces
 

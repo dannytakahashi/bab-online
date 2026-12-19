@@ -6,7 +6,10 @@
  *  - bids: BotStrategy.calculateOptimalBid(..., 'mary', [], trace)
  *  - plays: BotStrategy.selectOptimalCard(..., 'mary', {trace, onError,
  *    searchOptions}) with the default search settings; budget 'rules'
- *    passes {maxCards: 0} (the rules-only fallback when the server is busy)
+ *    passes {maxCards: 0} (the rules-only fallback when the server is busy).
+ *    The early tricks of the 12- and 13-card hands are Mary's rule card: her
+ *    play-outs (bot/playOut.js) are too slow for this thread, and have no
+ *    words to explain them yet
  *
  * Never reads a GameState (seatView.js does), never mutates the view (the
  * strategy gets copies), never calls Math.random (Mary's paths draw none),

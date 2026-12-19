@@ -23,7 +23,8 @@
  *
  * playStyle flavors the rule-based play only. With 7 cards or fewer in hand
  * every personality plays the searched card (playSearch.js); its own
- * rule-based card is kept when the search finds nothing better.
+ * rule-based card is kept when the search finds nothing better. The same
+ * goes for the play-outs of the 12- and 13-card hands (playOut.js).
  */
 
 const PERSONALITIES = {

@@ -11,6 +11,8 @@ const { Phase } = require('../GamePhase');
 const pacing = require('../pacing');
 const { safeBid: fallbackBid, gybSafeBid, HAND_PROGRESSION, nextHandSize } = require('../rules');
 const gybStrategy = require('./gybStrategy');
+const { playOutEligible } = require('./playOut');
+const playOutPool = require('./playOutPool');
 const { isGyb } = require('../gameMode');
 
 const PLAY_STAGES = [Phase.PLAYING, Phase.TRICK_RESOLVING, Phase.HAND_RESOLVING];
@@ -114,6 +116,12 @@ function playRoll(game, salt) {
     return h / 0x100000000;
 }
 
+/** startPlayOut's `values` while the worker is on it. */
+const PLAY_OUT_PENDING = Symbol('pending');
+/** How long past its think time a bot waits for its play-out, and how often it looks. */
+const PLAY_OUT_WAIT_MS = 500;
+const PLAY_OUT_POLL_MS = 25;
+
 class BotController {
     constructor() {
         // Map of gameId -> Map of socketId -> BotPlayer
@@ -138,6 +146,10 @@ class BotController {
         // gameIds whose final deal was already considered for "alls we gotta
         // do is not be stupid" (said or not: once per game)
         this.notBeStupidGames = new Set();
+
+        // BotPlayer -> {key, values} of the play-out worked out while it
+        // "thinks" (startPlayOut)
+        this.playOuts = new WeakMap();
 
         // Roll for the table quips: (game, salt) -> [0, 1); tests replace it
         this.chatRoll = playRoll;
@@ -240,6 +252,44 @@ class BotController {
     }
 
     /**
+     * The slow half of a 12- or 13-card play (playOut.js), started in the
+     * worker pool as the bot's turn opens so it is ready when the think time
+     * ends. Whether one is started depends on public state only (cards held,
+     * hand size): a job goes out for a bot with a single legal card too.
+     * @returns {{key: string, values: *}|null} `values` PENDING until the
+     *   answer is in, then selectOptimalCard's `opts.playOut`; null when this
+     *   is not such a play (or the pool is off)
+     */
+    startPlayOut(game, bot) {
+        if (!playOutPool.enabled() || isGyb(game)) return null;
+        const hand = game.getHand(bot.socketId);
+        if (!hand || !playOutEligible(hand.length, game.currentHand)) return null;
+        const job = { key: this.playOutKey(game, bot, hand), values: PLAY_OUT_PENDING };
+        this.playOuts.set(bot, job);
+        playOutPool.start([
+            hand, game.playedCards, game.leadCard, game.leadPosition, game.trump, game.isTrumpBroken,
+            bot.position, bot.getMemorySnapshot(), game.currentHand, this.buildPlayContext(game)
+        ], (values) => { job.values = values; });
+        return job;
+    }
+
+    /** What the bot sees at this play: an answer is only used for the view it was worked out from. */
+    playOutKey(game, bot, hand) {
+        const cards = (list) => Array.from(list, c => (c ? c.suit + c.rank : '-')).join();
+        return [game.epoch, bot.position, game.leadPosition, game.isTrumpBroken, bot.cardMemory?.playedCards.length, cards(hand), cards(game.playedCards)].join('|');
+    }
+
+    /** selectOptimalCard's `opts.playOut` for a play being made now; false (the rule card) when the answer is late or for another view. */
+    takePlayOut(game, bot, hand) {
+        const job = this.playOuts.get(bot);
+        if (!job) return false;
+        this.playOuts.delete(bot);
+        if (job.values !== PLAY_OUT_PENDING && job.key === this.playOutKey(game, bot, hand)) return job.values;
+        playOutPool.note('late');
+        return false;
+    }
+
+    /**
      * Schedule a bot action with delay
      * @param {Object} io - Socket.IO server
      * @param {Object} game - GameState
@@ -270,13 +320,21 @@ class BotController {
         const actionKey = `${game.gameId}:${player.socketId}:${actionType}`;
 
         const epoch = game.epoch;
-        // (replaces any pending action under the same key)
-        this._arm(game, actionKey, delay, () => {
+        const playOut = actionType === 'play' ? this.startPlayOut(game, bot) : null;
+        let waited = 0;
+        const run = () => {
             // Never act into a game that ended/aborted after scheduling
             if (game.epoch !== epoch || game.isTerminal()) return;
             // ...or for a seat this bot no longer controls (/active, a new
             // lazy bot) or after the bot was released
             if (game.positions[currentPosition] !== bot.socketId || !this.getBot(game.gameId, bot.socketId)) return;
+            // The play-out is still being worked out: a little longer, then
+            // the rule card (a loaded server, never the ordinary case)
+            if (playOut && playOut.values === PLAY_OUT_PENDING && waited < PLAY_OUT_WAIT_MS) {
+                waited += PLAY_OUT_POLL_MS;
+                this._arm(game, actionKey, PLAY_OUT_POLL_MS, run);
+                return;
+            }
             // Contain failures: an uncaughtException here would exit the
             // whole server (see utils/shutdown.js), dropping every game
             // A throw may leave the game half-written: tainted (the persist
@@ -288,7 +346,9 @@ class BotController {
                 game.markTainted?.(true);
                 gameLogger.error('Bot action failed', { gameId: game.gameId, actionType, error: err.message, stack: err.stack });
             }
-        });
+        };
+        // (replaces any pending action under the same key)
+        this._arm(game, actionKey, delay, run);
     }
 
     /**
@@ -557,7 +617,8 @@ class BotController {
                 game.trump,
                 game.isTrumpBroken,
                 game.currentHand,
-                this.buildPlayContext(game)
+                this.buildPlayContext(game),
+                { playOut: this.takePlayOut(game, bot, hand) }
             );
         } catch (err) {
             failure = { error: err.message, stack: err.stack };
