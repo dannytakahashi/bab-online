@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.babonline.android.BabApplication
 import com.babonline.android.model.LeaderboardColumn
@@ -214,6 +215,13 @@ class LeaderboardRatingUiTest {
             listOf("No rating"),
             popRowVal.config.getOrNull(SemanticsProperties.ContentDescription),
         )
+
+        // The line under a name wraps beside a wide rating: its win % is never cut off
+        val details = byText(activity, "48 games \u00B7 368.0 pts/g \u00B7 64.5% win").single()
+        val layouts = mutableListOf<TextLayoutResult>()
+        details.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        val layout = layouts.single()
+        assertTrue("the whole line is shown", (0 until layout.lineCount).none { layout.isLineEllipsized(it) })
 
         // Expand maple's row and verify expanded Rating cell sits next to Win % on one line with TalkBack
         val mapleRow = tagged(activity, "leaderboardRow_false_maple")!!

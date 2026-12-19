@@ -226,8 +226,6 @@ internal fun StatsSheetContent(
                                                 "${row.gamesPlayed} games · ${"%.1f".format(row.pointsPerGame)} pts/g · ${"%.1f".format(row.winRate)}% win",
                                                 color = BabPalette.TextDim,
                                                 fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         Text(
@@ -406,24 +404,15 @@ private fun MiniStatCell(
     Surface(color = BabPalette.Surface2, shape = RoundedCornerShape(BabRadius.sm), modifier = cellModifier) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            modifier = Modifier.padding(6.dp),
         ) {
             Text(
                 text = value,
                 color = BabPalette.Primary,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = label,
-                color = BabPalette.TextDim,
-                fontSize = 10.sp,
-                maxLines = 1,
-                softWrap = false,
-            )
+            Text(text = label, color = BabPalette.TextDim, fontSize = 10.sp)
         }
     }
 }
