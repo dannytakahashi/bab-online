@@ -73,13 +73,13 @@ final class StatsTests: XCTestCase {
 
     func testColumnsMatchTheWeb() {
         XCTAssertEqual(LeaderboardColumn.allCases.map(\.title),
-                       ["Games", "Win %", "Pts/Game", "Bids/Game", "Tricks/Bid", "Set %", "Drag", "HSI"])
+                       ["Games", "Win %", "Rating", "Pts/Game", "Bids/Game", "Tricks/Bid", "Set %", "Drag", "HSI"])
         XCTAssertEqual(LeaderboardColumn.allCases.filter(\.defaultAscending), [.tricksPerBid, .setRate, .drag])
         let e = LeaderboardEntry.from(["username": "k", "gamesPlayed": 42, "winRate": 64.2857, "pointsPerGame": 225,
                                        "bidsPerGame": 12.38, "tricksPerBid": 1.0538, "setRate": 11.17, "drag": 58.09,
-                                       "avgHSI": 7.65])!
+                                       "avgHSI": 7.65, "ratingGames": 42, "rating": 1464, "ratingError": 41])!
         XCTAssertEqual(LeaderboardColumn.allCases.map { $0.format(e) },
-                       ["42", "64.3%", "225.0", "12.4", "1.05", "11.2%", "58.1", "7.7"])
+                       ["42", "64.3%", "1464 \u{00B1}41", "225.0", "12.4", "1.05", "11.2%", "58.1", "7.7"])
     }
 
     func testSortFollowsTheWeb() {
@@ -102,6 +102,30 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.username), ["b", "c", "pop", "a"])
         XCTAssertEqual((0..<sorted.count).map { LeaderboardEntry.rank(at: $0, in: sorted) }, [1, 2, nil, 3],
                        "the population row sorts by its averages and is never ranked")
+    }
+
+    /// The skill rating: the number and how sure it is, the games so far before that, a dash with
+    /// none (an older server sends no key); rated players first whichever way it sorts.
+    func testTheRatingColumnFollowsTheWeb() {
+        func row(_ name: String, _ d: [String: Any], win: Double = 50) -> LeaderboardEntry {
+            LeaderboardEntry.from(["username": name, "winRate": win].merging(d) { $1 })!
+        }
+        let rows = [row("none", [:]), row("near", ["ratingGames": 22]), row("low", ["ratingGames": 31, "rating": 1450, "ratingError": 40]),
+                    row("Population", ["isPopulation": true]), row("far", ["ratingGames": 3]),
+                    row("high", ["ratingGames": 90, "rating": 1512, "ratingError": 21]), row("zero", ["ratingGames": 0])]
+        let c = LeaderboardColumn.rating
+        XCTAssertEqual(rows.map(c.format), ["\u{2014}", "22 of 30", "1450 \u{00B1}40", "\u{2014}", "3 of 30", "1512 \u{00B1}21", "\u{2014}"])
+        XCTAssertEqual(rows.map(c.spoken), ["No rating", "Rating after 30 games, 22 so far", "Rating 1450, plus or minus 40", "No rating",
+                                            "Rating after 30 games, 3 so far", "Rating 1512, plus or minus 21", "No rating"])
+        XCTAssertEqual(LeaderboardColumn.winRate.spoken(rows[0]), "Win rate 50.0%")
+        var sort = LeaderboardSort()
+        sort.select(.rating)
+        XCTAssertFalse(sort.ascending, "the best first")
+        XCTAssertEqual(sort.sorted(rows).map(\.username), ["high", "low", "near", "far", "zero", "none", "Population"])
+        sort.select(.rating)
+        XCTAssertEqual(sort.sorted(rows).map(\.username), ["low", "high", "near", "far", "zero", "none", "Population"])
+        XCTAssertEqual(LeaderboardColumn.ratingNote,
+                       "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes 30 games.", "the web's note")
     }
 
     // MARK: - Records decoding and rows (the web RecordsPage)

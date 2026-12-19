@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The Stats sheet's Leaderboard tab: the web LeaderboardPage's rows, columns, formats and
-/// sort (LeaderboardColumn / LeaderboardSort), with avatars. Where the eight columns fit
+/// sort (LeaderboardColumn / LeaderboardSort), with avatars. Where the nine columns fit
 /// (the iPad, at most xxxLarge type) it is the web's table with sortable headers and a
 /// header pinned on scroll; elsewhere (phones, the Duo, large type) a list whose rows show
-/// the sorted stat and expand to all eight, sorted from a menu. Rows on surface.s1, the
+/// the sorted stat and expand to all nine, sorted from a menu. Rows on surface.s1, the
 /// population row on surface.s2 (the web's .lb-row--population), medal ranks 1-3.
 struct LeaderboardView: View {
     @EnvironmentObject var state: LeaderboardState
@@ -20,17 +20,20 @@ struct LeaderboardView: View {
     @ScaledMetric(relativeTo: .subheadline) private var rankWidth: CGFloat = 32
     @ScaledMetric(relativeTo: .subheadline) private var playerMinWidth: CGFloat = 130
 
-    /// The table's narrowest width: rank, player, the eight columns, the row padding.
+    /// A column's share of the stat width: "1464 \u{00B1}41" is wider than the other values.
+    private func share(_ column: LeaderboardColumn) -> CGFloat { column == .rating ? 1.2 : 1 }
+    private var shares: CGFloat { LeaderboardColumn.allCases.map(share).reduce(0, +) }
+
+    /// The table's narrowest width: rank, player, the nine columns, the row padding.
     private var tableMinWidth: CGFloat {
-        rankWidth + playerMinWidth + statWidth * CGFloat(LeaderboardColumn.allCases.count) + Theme.Space.s4 * 2 + Theme.Space.s2 * 2
+        rankWidth + playerMinWidth + statWidth * shares + Theme.Space.s4 * 2 + Theme.Space.s2 * 2
     }
 
     /// A stat column's width in the table: the extra room beyond a 240 pt player column is
-    /// shared by the eight columns, up to 1.5 times their minimum.
+    /// shared by the nine columns, up to 1.5 times their minimum.
     private func columnWidth(_ width: CGFloat) -> CGFloat {
         let fixed = rankWidth + max(playerMinWidth, 240) + Theme.Space.s4 * 2 + Theme.Space.s2 * 2
-        let share = (width - fixed) / CGFloat(LeaderboardColumn.allCases.count)
-        return min(max(statWidth, share), statWidth * 1.5)
+        return min(max(statWidth, (width - fixed) / shares), statWidth * 1.5)
     }
 
     var body: some View {
@@ -111,7 +114,15 @@ struct LeaderboardView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.divider, lineWidth: 1))
                     .padding(.horizontal, Theme.Space.s4)
-                    .padding(.bottom, Theme.Space.s6)
+                    Text(LeaderboardColumn.ratingNote)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, Theme.Space.s4)
+                        .padding(.top, Theme.Space.s3)
+                        .padding(.bottom, Theme.Space.s6)
+                        .accessibilityIdentifier("leaderboard.ratingNote")
                 } header: {
                     Group {
                         if table { tableHeader(column: column) } else { sortBar }
@@ -155,7 +166,7 @@ struct LeaderboardView: View {
                 .accessibilityHidden(true)
             ForEach(LeaderboardColumn.allCases) { column in
                 headerButton(column)
-                    .frame(width: width)
+                    .frame(width: width * share(column))
             }
         }
         .font(.caption.weight(.bold))
@@ -209,7 +220,7 @@ struct LeaderboardView: View {
                     .foregroundStyle(sort.column == column && !e.isPopulation ? Theme.primary : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .frame(width: width)
+                    .frame(width: width * share(column))
             }
         }
         .padding(.horizontal, Theme.Space.s2)
@@ -217,7 +228,7 @@ struct LeaderboardView: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenName(e, rank: rank))
-        .accessibilityValue(LeaderboardColumn.allCases.map { "\($0.spokenTitle) \($0.format(e))" }.joined(separator: ", "))
+        .accessibilityValue(LeaderboardColumn.allCases.map { $0.spoken(e) }.joined(separator: ", "))
         .modifier(AvatarProfileTarget(username: e.username, open: profileOpener(e)))
         .accessibilityIdentifier("leaderboard.row.\(e.isPopulation ? "population" : e.username)")
     }
@@ -341,7 +352,7 @@ struct LeaderboardView: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenName(e, rank: rank))
-            .accessibilityValue("\(column.spokenTitle) \(column.format(e)), \(second.spokenTitle) \(second.format(e))")
+            .accessibilityValue("\(column.spoken(e)), \(second.spoken(e))")
             .accessibilityHint(open ? "Hides the other stats" : "Shows all stats")
             .accessibilityAddTraits(.isButton)
             // the avatar opens the profile; the rest of the row still expands
@@ -400,7 +411,7 @@ private struct StatGrid: View {
                 .background(entry.isPopulation ? Theme.surfaceRaised : Theme.surfaceLight)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(c.spokenTitle) \(c.format(entry))")
+                .accessibilityLabel(c.spoken(entry))
             }
         }
         .accessibilityIdentifier("leaderboard.details.\(entry.isPopulation ? "population" : entry.username)")

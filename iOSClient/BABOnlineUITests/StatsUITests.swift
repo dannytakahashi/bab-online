@@ -288,7 +288,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertTrue(element(app, "leaderboard.row.kim").waitForExistence(timeout: 5), "rows from the reply")
         keepScreenshot(app, "stats-leaderboard")
         if Fixture.isPad {
-            XCTAssertTrue(isTable(app), "the iPad shows the eight-column table")
+            XCTAssertTrue(isTable(app), "the iPad shows the nine-column table")
         }
         // the server's order is win rate descending; the population row sits among the players,
         // unranked; a row with only a name is kept (zeros), a row without one dropped
@@ -304,6 +304,10 @@ final class StatsUITests: XCTestCase {
         XCTAssertEqual(rowOrder(app).first, "pat", "set rate ascending: 0.0% first")
         flipOrder(app, "setRate", title: "Set %")
         XCTAssertEqual(rowOrder(app).first, "jon", "set rate descending: 17.8% first")
+        // Rating: rated players first (1512, 1464), then the nearest to one (22 of 30, 6 of 30)
+        sort(app, "rating", title: "Rating")
+        XCTAssertEqual(Array(rowOrder(app).prefix(4)), ["ivy", "kim", "hal", "Christopher Johnson1"])
+        keepScreenshot(app, "stats-leaderboard-rating")
         // Games sorts descending first
         sort(app, "gamesPlayed", title: "Games")
         XCTAssertEqual(rowOrder(app).first, "ivy", "games descending: 51 first")
@@ -323,18 +327,18 @@ final class StatsUITests: XCTestCase {
             XCTAssertTrue(element(app, "leaderboard.sort.gamesPlayed").isSelected, "the sorted header is selected")
             // each header sits over its column: the rows' cells end 24 pt in from the list's
             // edge (the card's 16 pt inset, the row's own 8 pt), and so must the last header;
-            // the first starts where the eight equal columns start
+            // the first starts where the nine columns start (eight equal, Rating 1.2 of one)
             let list = element(app, "leaderboard.list").frame
             let first = element(app, "leaderboard.sort.gamesPlayed").frame, last = element(app, "leaderboard.sort.avgHSI").frame
             XCTAssertEqual(last.maxX, list.maxX - 24, accuracy: 1, "HSI header over its column (\(last) in \(list))")
-            XCTAssertEqual(first.minX, last.maxX - first.width * 8, accuracy: 1, "Games header over its column")
+            XCTAssertEqual(first.minX, last.maxX - first.width * 9.2, accuracy: 1, "Games header over its column")
             XCTAssertTrue(element(app, "leaderboard.row.kim").value.map { "\($0)" }?.contains("Tricks per bid 1.05") == true)
         } else {
             // a list row expands to every column
             element(app, "leaderboard.row.kim").tap()
             let details = element(app, "leaderboard.details.kim")
             XCTAssertTrue(details.waitForExistence(timeout: 3), "the row expands")
-            for label in ["Games played 42", "Win rate 64.3%", "Points per game 225.0", "Bids per game 12.4",
+            for label in ["Games played 42", "Win rate 64.3%", "Rating 1464, plus or minus 41", "Points per game 225.0", "Bids per game 12.4",
                           "Tricks per bid 1.05", "Set rate 11.2%", "Drag 58.1", "Hand strength index 7.7"] {
                 XCTAssertTrue(app.descendants(matching: .any).matching(Fixture.predicate("label == %@", label)).count > 0, label)
             }

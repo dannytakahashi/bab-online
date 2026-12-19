@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Mac's Leaderboard (2026-12-04; owner: "standard macOS parts for leaderboard stats/records
 /// too"): a native Table with the web's columns (rank, the player with their avatar, then the
-/// eight stats), every stat header sorting as the iOS sheet's headers do (`LeaderboardComparator`
+/// nine stats), every stat header sorting as the iOS sheet's headers do (`LeaderboardComparator`
 /// onto `LeaderboardState.sort`, so `LeaderboardSort` stays the only sorter and the sort is kept
 /// for the session), resizable columns and the system's alternating rows and selection. The
 /// population row sorts by its averages and is never ranked, as on iOS. A row's profile (any
@@ -114,8 +114,18 @@ struct LeaderboardTable: View {
         }
         .accessibilityIdentifier("leaderboard.list")
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let failure = state.load.failure, !state.load.isLoading {
-                StatsRefreshBar(failure: failure) { state.request() }
+            VStack(spacing: 0) {
+                if let failure = state.load.failure, !state.load.isLoading {
+                    StatsRefreshBar(failure: failure) { state.request() }
+                }
+                Text(LeaderboardColumn.ratingNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .background(.bar)
+                    .accessibilityIdentifier("leaderboard.ratingNote")
             }
         }
     }
@@ -171,7 +181,7 @@ struct LeaderboardTable: View {
             .monospacedDigit()
             .foregroundStyle(e.isPopulation ? .secondary : .primary)
             .lineLimit(1)
-            .accessibilityLabel("\(column.spokenTitle) \(column.format(e))")
+            .accessibilityLabel(column.spoken(e))
             .accessibilityIdentifier("leaderboard.cell.\(e.isPopulation ? "population" : e.username).\(column.rawValue)")
     }
 }

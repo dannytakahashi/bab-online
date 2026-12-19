@@ -19,6 +19,12 @@ struct LeaderboardEntry: Identifiable, Equatable {
     let drag: Double
     let faultsPerGame: Double
     let avgHSI: Double
+    /// The skill rating (server game/rating/ratings.js; Mary is 1500), nil until enough games.
+    let rating: Int?
+    /// The rating is 95% sure to be within this much of the number shown.
+    let ratingError: Int?
+    /// Whole games graded so far; nil with none (and on the population row).
+    let ratingGames: Int?
     /// The server's population-average row (profileHandlers getLeaderboard): shown, never ranked.
     let isPopulation: Bool
 
@@ -65,6 +71,9 @@ struct LeaderboardEntry: Identifiable, Equatable {
             drag: d("drag"),
             faultsPerGame: d("faultsPerGame"),
             avgHSI: d("avgHSI"),
+            rating: isPopulation ? nil : StatsWire.int(dict["rating"]),
+            ratingError: isPopulation ? nil : StatsWire.int(dict["ratingError"]),
+            ratingGames: isPopulation ? nil : StatsWire.int(dict["ratingGames"]),
             isPopulation: isPopulation
         )
     }
@@ -84,15 +93,21 @@ struct LeaderboardEntry: Identifiable, Equatable {
 /// A sortable leaderboard column: the web LeaderboardPage's COLUMNS (same order, labels,
 /// formats and preferred directions). The web shows no Faults/Game column, so neither does iOS.
 enum LeaderboardColumn: String, CaseIterable, Identifiable {
-    case gamesPlayed, winRate, pointsPerGame, bidsPerGame, tricksPerBid, setRate, drag, avgHSI
+    case gamesPlayed, winRate, rating, pointsPerGame, bidsPerGame, tricksPerBid, setRate, drag, avgHSI
 
     var id: String { rawValue }
+
+    /// Whole games the rating needs (server game/rating/ratings.js RATED_GAMES).
+    static let ratedGames = 30
+    /// The line under the rows (the web's RATING_NOTE).
+    static let ratingNote = "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes \(ratedGames) games."
 
     /// The web's header label.
     var title: String {
         switch self {
         case .gamesPlayed: return "Games"
         case .winRate: return "Win %"
+        case .rating: return "Rating"
         case .pointsPerGame: return "Pts/Game"
         case .bidsPerGame: return "Bids/Game"
         case .tricksPerBid: return "Tricks/Bid"
@@ -107,6 +122,7 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
         switch self {
         case .gamesPlayed: return "Games played"
         case .winRate: return "Win rate"
+        case .rating: return "Rating"
         case .pointsPerGame: return "Points per game"
         case .bidsPerGame: return "Bids per game"
         case .tricksPerBid: return "Tricks per bid"
@@ -129,6 +145,7 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
         switch self {
         case .gamesPlayed: return Double(e.gamesPlayed)
         case .winRate: return e.winRate
+        case .rating: return Double(e.rating ?? 0)
         case .pointsPerGame: return e.pointsPerGame
         case .bidsPerGame: return e.bidsPerGame
         case .tricksPerBid: return e.tricksPerBid
@@ -144,8 +161,34 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
         case .gamesPlayed: return "\(e.gamesPlayed)"
         case .winRate, .setRate: return String(format: "%.1f%%", value(e))
         case .tricksPerBid: return String(format: "%.2f", value(e))
+        case .rating:
+            // the web's ratingCell: "1464 ±41", "22 of 30" games before that, a dash with none
+            if let r = e.rating { return "\(r)" + (e.ratingError.map { " \u{00B1}\($0)" } ?? "") }
+            if let n = e.ratingGames, n > 0 { return "\(n) of \(Self.ratedGames)" }
+            return "\u{2014}"
         default: return String(format: "%.1f", value(e))
         }
+    }
+
+    /// The column and its value as VoiceOver says them.
+    func spoken(_ e: LeaderboardEntry) -> String {
+        guard self == .rating else { return "\(spokenTitle) \(format(e))" }
+        if let r = e.rating { return "Rating \(r)" + (e.ratingError.map { ", plus or minus \($0)" } ?? "") }
+        if let n = e.ratingGames, n > 0 { return "Rating after \(Self.ratedGames) games, \(n) so far" }
+        return "No rating"
+    }
+
+    /// How the column's values order two rows; `.orderedSame` keeps the server's order.
+    /// Rating (the web's compareRatings): rated players first whichever way it sorts, then the
+    /// others, the nearest to a rating first.
+    func order(_ a: LeaderboardEntry, _ b: LeaderboardEntry, ascending: Bool) -> ComparisonResult {
+        var x = value(a), y = value(b), up = ascending
+        if self == .rating, a.rating == nil || b.rating == nil {
+            if (a.rating == nil) != (b.rating == nil) { return a.rating != nil ? .orderedAscending : .orderedDescending }
+            (x, y, up) = (Double(a.ratingGames ?? -1), Double(b.ratingGames ?? -1), false)
+        }
+        if x == y { return .orderedSame }
+        return (x < y) == up ? .orderedAscending : .orderedDescending
     }
 }
 
@@ -168,9 +211,11 @@ struct LeaderboardSort: Equatable {
     /// Stable: ties keep the server's order (win rate descending), like the web's Array.sort.
     func sorted(_ rows: [LeaderboardEntry]) -> [LeaderboardEntry] {
         rows.enumerated().sorted { a, b in
-            let x = column.value(a.element), y = column.value(b.element)
-            if x != y { return ascending ? x < y : x > y }
-            return a.offset < b.offset
+            switch column.order(a.element, b.element, ascending: ascending) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return a.offset < b.offset
+            }
         }.map(\.element)
     }
 }
