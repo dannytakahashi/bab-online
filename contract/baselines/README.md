@@ -87,6 +87,7 @@ the test and the release step alike:
 | iOS 1.2.15 (89) | `ios-1.2.15-b89.*` | ee296c87 (branch release/1.2.15-b89, cut from main 8f933a3f; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the Mac 1.2.15 review in place of 88; iOS TestFlight only, as 1.2.16 (89) |
 | iOS 1.2.15 (90) | `ios-1.2.15-b90.*` | f7aebe46 (branch release/1.2.15-b90, cut from main 0d98cb5e; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the Mac 1.2.15 review in place of 89; the iOS 1.2.16 review |
 | iOS 1.2.15 (91) | `ios-1.2.15-b91.*` | 2c81faf3 (branch release/1.2.15-b91, cut from main 9ef9798e; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the Mac 1.2.15 and iOS 1.2.16 reviews in place of 90 |
+| iOS 1.2.15 (92) | `ios-1.2.15-b92.*` | c905af80 (branch release/1.2.15-b92, cut from main f816cfb6; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS 1.2.16 review in place of 91; the Mac TestFlight only |
 
 Retired 2026-12-01 (PR "Upgrade gate: require iOS build 58 (1.2.9)", merged
 once 1.2.9 (60) was live; owner decision 2026-11-30: everyone on 1.2.9 before
