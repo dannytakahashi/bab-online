@@ -4,7 +4,7 @@
  */
 
 const { scorecardWire } = require('../game/scorecard');
-const { recordPlays } = require('../game/playHistory');
+const { recordPlays, recordBotPlays } = require('../game/playHistory');
 const database = require('../database');
 const { getUsersCollection, getGameRecordsCollection } = database;
 const gameManager = require('../game/GameManager');
@@ -770,6 +770,10 @@ function buildGameEndRecord(game) {
     // four people and whose tracker saw every hand (else left out)
     const plays = recordPlays(game);
     if (plays) doc.plays = plays;
+    // A game with a native bot seat keeps the same under its own name
+    // (owner 2026-12-19, for the skill rating): Game History never shows it
+    const botPlays = recordBotPlays(game);
+    if (botPlays) doc.botPlays = botPlays;
     doc.statsDeltas = { bucket, byPosition, names };
     if (Object.keys(bags).length > 0) doc.statsDeltas.bags = bags;
     if (Object.keys(exact).length > 0) doc.statsDeltas.exact = exact;
