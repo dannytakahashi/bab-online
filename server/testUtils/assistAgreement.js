@@ -3,7 +3,9 @@
  * real GameState (assist/sim/stateGame.js), and at every bot decision
  * advise(seatView(game, pos)) must equal the bid or card the bot actually
  * chose, and cardMemory.fromHistory (inside seatView) must equal the bot's
- * own memory snapshot. Split over several test files (agreement*.test.js)
+ * own memory snapshot. The bots here play the rule card on the early tricks
+ * of the 12- and 13-card hands, as advise does; the server's bots also run
+ * play-outs there (bot/playOut.js), which /help does not. Split over several test files (agreement*.test.js)
  * so Jest runs the 200 games on several workers.
  */
 

@@ -21,7 +21,9 @@ npm run sim -- --team mary,danny --vs legacy:mary,legacy:mary
 ```
 
 Personality specs: `mary | sharon | danny | mike | zach`, optionally prefixed
-with `legacy:` to use `legacyStrategy.js` — a frozen June-2026 snapshot of
+with `deep:` for the bots as the server seats them, with the play-outs of the
+12- and 13-card hands ("Play-outs" below; about 1 s a game), or with
+`legacy:` to use `legacyStrategy.js` — a frozen June-2026 snapshot of
 `BotStrategy.js` kept as a fixed benchmark. Never edit the legacy file; its
 value is that it never changes.
 
@@ -311,8 +313,9 @@ Card play with 7 cards or fewer in hand is searched (`../playSearch.js`):
 the bot samples 64 deals of the unseen cards, solves each exactly with all
 hands open, and plays the card with the best average hand score (own points
 minus the opponents' under the real contract). The rule-based card stands
-on an exact tie, above 7 cards, and when the bot has not seen the whole
-hand. Last to play, only winners are considered when the trick can be won.
+on an exact tie, above 7 cards (but see "Play-outs" for the 12- and 13-card
+hands), and when the bot has not seen the whole hand. Last to play, only
+winners are considered when the trick can be won.
 
 Sampled deals respect shown voids, the forced play under a HI-joker lead, a
 last seat that lost a trick (it held nothing that would have won it), and
@@ -577,3 +580,42 @@ one process): 0 incidents, 0 exceptions, 0 search errors; mary vs legacy mary
 83.1%, vs legacy danny+zach 85.5% (±3.3; 84.4% / 85.6% before); sharon+mary
 48.0%, danny+mary 45.9%, mike+mary 48.5%, zach+mary 45.2% against mary+mary
 (±4.4; the paired runs above are the precise read for Danny and Zach).
+
+## Play-outs (December 2026)
+
+On the 12- and 13-card hands, above 7 cards held, the bot plays each legal
+card out on 24 sampled deals with rule-based Mary in all four seats
+(`../playOut.js`) and takes the best average hand score when it beats the rule
+card by 1.5 standard errors of the paired difference. `deep:` specs play it.
+
+The idea, on single hands (same deal played twice with the pairs swapped,
+bids the same, Mary in every seat; points per hand for the pair, ± is 95%):
+
+| Hand | Deals | Gain |
+|---|---|---|
+| 13 cards | 4000 | +1.30 ±0.49 |
+| 12 cards | 4000 | +0.83 ±0.42 |
+| 11 cards | 4000 | +0.31 ±0.41 |
+| 10 cards | 3000 | +0.07 ±0.35 |
+| 9 cards | 3000 | +0.06 ±0.26 |
+| 8 cards | 3000 | +0.02 ±0.17 |
+
+1600 whole games with it on both big hands: +2.7 ±1.1 points and +1.0 ±0.5
+percentage points of wins a game.
+
+The code as shipped (the search's own sampler and bid fit), fresh seeds: 13
+cards +1.54 ±0.47, 12 cards +0.57 ±0.39 (4000 deals each). 48 sampled deals in
+place of 24: +1.98 ±0.54 on 13 cards (3000 deals), not clearly better for twice
+the time.
+
+Tried and dropped: only the first three tricks (-0.17 ±0.68 on 13 cards) or
+only the later ones (+0.31 ±0.62); finishing each play-out with the exact
+solver (+1.63 ±1.04, slower, no better than the rules); win chance in place of
+points on the last hand (no better). Exact search at 8 cards: +0.01 ±0.23 at
+the shipped node budget, +0.25 ±0.33 at twenty times it.
+
+Cost: about 30 ms a decision on an idle laptop core, 100 ms at p99, 130 ms at
+worst; opening leads cost the most. Eight bot games at once on the server's
+own timers, two workers: 352 of 352 play-outs ready inside the bots' ordinary
+think time, longest event-loop delay 26 ms. `bidModel.js` is not refitted for
+it.

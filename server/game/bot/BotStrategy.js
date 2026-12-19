@@ -17,6 +17,7 @@ const {
 } = require('../rules');
 const { getBidStyle, getPlayStyle } = require('./personalities');
 const { searchCard, SEARCH } = require('./playSearch');
+const { playOutEligible, playOutValues, pickPlayOut } = require('./playOut');
 const { OWN_TRICKS, PARTNER_OVER, TEAM_SD, TEAM_SD_NO_TRUMP, SECOND_BID_PMF } = require('./bidModel');
 
 // (HAND_PROGRESSION, from rules.js, places a hand in the game for the phase)
@@ -2048,6 +2049,10 @@ function selectDiscard(cards, trump, hasTrumpInHand, memory = null, fullHand = n
  * @param {Function} [opts.onError] - (err, cardsInHand, handSize) for an
  *   error inside the search, in place of noteSearchError (which counts it in
  *   SEARCH.errors and logs it)
+ * @param {number[][]|true} [opts.playOut] - the play-outs of the big hands
+ *   (playOut.js): the values worked out ahead by evaluatePlayOut (the
+ *   server's bots, playOutPool.js), or true to work them out here and now
+ *   (tens of ms: the sim). Anything else plays the rule card there
  */
 function selectOptimalCard(hand, playedCards, leadCard, leadPosition, trump, trumpBroken, position, memory, handSize, playContext = null, personality = 'mary', opts) {
     const trace = opts?.trace;
@@ -2064,10 +2069,19 @@ function selectOptimalCard(hand, playedCards, leadCard, leadPosition, trump, tru
     // the rule-based card when it is clearly better; it returns null outside
     // its scope or when the bot's memory does not cover the whole hand
     const maxCards = opts?.searchOptions?.maxCards ?? SEARCH.maxCards;
-    if (!ruleCard || !trump || hand.length < 2 || hand.length > maxCards) return ruleCard;
+    if (!ruleCard || !trump || hand.length < 2) return ruleCard;
+    const playOut = opts?.playOut && playOutEligible(hand.length, handSize) ? opts.playOut : null;
+    if (hand.length > maxCards && !playOut) return ruleCard;
     try {
         const legal = getLegalCards(hand, leadCard, isLeading, trump, trumpBroken, position, leadPosition);
         if (legal.length < 2 || !legal.includes(ruleCard)) return ruleCard;
+        if (playOut) {
+            // Early tricks of the 12- and 13-card hands: sampled play-outs
+            const values = playOut === true
+                ? evaluatePlayOut(hand, playedCards, leadCard, leadPosition, trump, trumpBroken, position, memory, handSize, playContext)
+                : playOut;
+            return pickPlayOut(values, legal, ruleCard) || ruleCard;
+        }
         const found = searchCard({
             hand, legal, ruleCard, playedCards, leadPosition, trump, trumpBroken, position, memory, handSize, playContext,
             estimateTricks: (h) => estimateOwnTricks(h, trump, handSize),
@@ -2080,6 +2094,31 @@ function selectOptimalCard(hand, playedCards, leadCard, leadPosition, trump, tru
         (opts?.onError ?? noteSearchError)(err, hand.length, handSize);
         return ruleCard;
     }
+}
+
+const RULES_ONLY = { searchOptions: { maxCards: 0 } };
+const selectRuleCard = (...args) => selectOptimalCard(...args, 'mary', RULES_ONLY);
+
+/**
+ * The slow half of a big-hand play (playOut.playOutValues): what each legal
+ * card is worth over the sampled deals, from plain data only, so it can run
+ * in a worker (playOutPool.js) while the bot "thinks". Takes
+ * selectOptimalCard's arguments up to playContext; the personality has no
+ * part in it, and no Math.random is drawn.
+ * @returns {number[][]|null} for selectOptimalCard's `opts.playOut`; null
+ *   when there is nothing to work out (not such a play, one legal card, an
+ *   unclear position)
+ */
+function evaluatePlayOut(hand, playedCards, leadCard, leadPosition, trump, trumpBroken, position, memory, handSize, playContext) {
+    if (!trump || !playOutEligible(hand.length, handSize)) return null;
+    const isLeading = !leadCard || playedCards.every(c => c === undefined || c === null);
+    return playOutValues({
+        hand,
+        legal: getLegalCards(hand, leadCard, isLeading, trump, trumpBroken, position, leadPosition),
+        playedCards, leadPosition, trump, trumpBroken, position, memory, handSize, playContext,
+        estimateTricks: (h) => estimateOwnTricks(h, trump, handSize),
+        selectRuleCard
+    });
 }
 
 /**
@@ -2129,6 +2168,7 @@ module.exports = {
     selectFollow,
     selectDiscard,
     selectOptimalCard,
+    evaluatePlayOut,
     // Exported for testing
     isNoTrump,
     getNonTrumpScale,

@@ -144,9 +144,11 @@ class BotPlayer {
      * @param {number} handSize - Cards dealt per player this hand
      * @param {Object|null} playContext - Contract state (team bids/tricks/bores);
      *   see BotController.buildPlayContext. Null falls back to contract-blind play.
+     * @param {Object} [opts] - {playOut}: selectOptimalCard's, the play-outs
+     *   worked out ahead (BotController.startPlayOut)
      * @returns {Object} - Card to play
      */
-    decideCard(hand, playedCards, leadCard, leadPosition, trump, trumpBroken, handSize, playContext = null) {
+    decideCard(hand, playedCards, leadCard, leadPosition, trump, trumpBroken, handSize, playContext = null, opts = undefined) {
         return selectOptimalCard(
             hand,
             playedCards,
@@ -158,7 +160,8 @@ class BotPlayer {
             this.getMemorySnapshot(),
             handSize,
             playContext,
-            this.personality
+            this.personality,
+            opts
         );
     }
 

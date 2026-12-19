@@ -1,7 +1,8 @@
 /**
  * /help (plan H2c, sections 4.2-4.3; owner answers 2026-11-18): a seat
- * owner asks for the bid or card a Mary bot would choose in their seat, with
- * the reasons (server/game/assist: seatView -> advise -> explain). Carried
+ * owner asks for the bid or card a Mary bot would choose in their seat (her
+ * rule card where her bots run play-outs, bot/playOut.js), with the reasons
+ * (server/game/assist: seatView -> advise -> explain). Carried
  * by chatMessage: `/help` (chatHandlers.ownerCommand) and the exact line
  * `?help` (any case, surrounding spaces ignored; a compatibility path: no
  * client past the upgrade gate (iOS 58+, Android, web) sends it). Neither is

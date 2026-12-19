@@ -36,7 +36,9 @@
  *
  * Personality specs: mary | sharon | danny | mike | zach, with optional
  * `legacy:` prefix to use the frozen June-2026 strategy snapshot
- * (./legacyStrategy.js) — the fixed benchmark all tuning is measured against.
+ * (./legacyStrategy.js) — the fixed benchmark all tuning is measured against —
+ * or `deep:` for the bots as the server seats them, with the play-outs of the
+ * 12- and 13-card hands (../playOut.js; about 1 s a game, so off by default).
  *
  * Matchups are seat-balanced: half the games are played with the pair swapped
  * onto the other team, cancelling the first-bidder positional asymmetry, so
@@ -90,6 +92,14 @@ class LegacyBotPlayer extends BotPlayer {
     }
 }
 
+/** The bot the server seats: with the play-outs of the 12- and 13-card hands (playOut.js), worked out inline. */
+class DeepBotPlayer extends BotPlayer {
+    decideCard(...args) {
+        args[8] = { playOut: true };
+        return super.decideCard(...args);
+    }
+}
+
 /**
  * Bot that plays with an arbitrary strategy module (--baseline <file>), e.g. a
  * copy of BotStrategy.js taken before a change, for head-to-head A/B tests of
@@ -115,13 +125,13 @@ class BaselineBotPlayer extends BotPlayer {
 
 const NAMES = { mary: 'Mary', sharon: 'Sharon', danny: 'Danny', mike: 'Mike', zach: 'Zach' };
 
-/** spec: 'mary', 'legacy:mary' or 'base:mary' (needs --baseline) */
+/** spec: 'mary', 'deep:mary', 'legacy:mary' or 'base:mary' (needs --baseline) */
 function makeBot(spec, position, gameId) {
     const [prefix, rest] = spec.includes(':') ? spec.split(':') : [null, spec];
     const personality = rest;
     if (!NAMES[personality]) throw new Error(`Unknown personality spec: ${spec}`);
     if (prefix === 'base' && !baselineStrategy) throw new Error('base: specs require --baseline <strategy file>');
-    const Ctor = prefix === 'legacy' ? LegacyBotPlayer : prefix === 'base' ? BaselineBotPlayer : BotPlayer;
+    const Ctor = prefix === 'legacy' ? LegacyBotPlayer : prefix === 'deep' ? DeepBotPlayer : prefix === 'base' ? BaselineBotPlayer : BotPlayer;
     const bot = new Ctor(`🤖 ${NAMES[personality]}`, personality);
     bot.assignToGame(gameId, position, position);
     bot.statKey = spec; // legacy and current stats must not merge
