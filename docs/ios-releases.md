@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 85 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 93 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -88,6 +88,10 @@ The same file (owner 2026-12-01).
 ## History
 
 Newest first. "Still 1.2.x" means the version did not change. The current train is here; 1.2.11 and older are in `docs/ios-release-history.md`.
+
+### 1.2.17
+
+- **1.2.17 (93)**: archived from release/1.2.17-b93 (the version and build commit, main 8ebeeafd), for the iOS and Mac 1.2.17 reviews, after iOS 1.2.16 (92) and the Mac 1.2.15 (91) were released. Since 92: the leaderboard has a Rating column after Win % on iPhone, iPad and Mac ("1464 ±41" once rated, "22 of 30" games before that; rated players sort first; a note under the rows) (#658), shown from the server's skill rating (#657); wire: additive (`leaderboardRow` `rating`, `ratingError`, `ratingGames`)
 
 ### 1.2.15
 
