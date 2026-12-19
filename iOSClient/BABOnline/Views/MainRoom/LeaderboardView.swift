@@ -46,16 +46,12 @@ struct LeaderboardView: View {
     /// update that records them).
     private var emptyMessage: StatsMessageView {
         switch state.scope {
-        case .human:
+        case .all, .human:
             return StatsMessageView(symbol: "chart.bar", title: "No Players Yet",
                                     message: "No players have completed games yet.", identifier: "stats.empty")
         case .bots:
             return StatsMessageView(symbol: "chart.bar", title: "No Bot Games Yet",
                                     message: StatsScope.botsFromNowNote, identifier: "stats.empty")
-        case .all:
-            return StatsMessageView(symbol: "chart.bar", title: "No Players Yet",
-                                    message: "No players have completed games yet. " + StatsScope.botsFromNowNote,
-                                    identifier: "stats.empty")
         }
     }
 

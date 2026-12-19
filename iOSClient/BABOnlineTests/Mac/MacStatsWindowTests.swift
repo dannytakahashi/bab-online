@@ -282,7 +282,7 @@ final class MacStatsWindowTests: XCTestCase {
         XCTAssertEqual(StatsWindowCopy.empty(.human).title, "No Players Yet")
         XCTAssertEqual(StatsWindowCopy.empty(.bots).title, "No Bot Games Yet")
         XCTAssertEqual(StatsWindowCopy.empty(.bots).message, StatsScope.botsFromNowNote)
-        XCTAssertEqual(StatsWindowCopy.empty(.all).message, "No players have completed games yet. " + StatsScope.botsFromNowNote)
+        XCTAssertEqual(StatsWindowCopy.empty(.all).message, "No players have completed games yet.")
     }
 
     // MARK: The views

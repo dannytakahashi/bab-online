@@ -1,11 +1,10 @@
 /**
  * The Stats page's games-counted filter: a WAI-ARIA menu button whose
- * items are menuitemradio (Human games / Bot games / All games), the
- * button named for the current choice and filled when it is not Human
- * games; and the "Showing ..." line with Change.
+ * items are menuitemradio (All games / Human games / Bot games), the
+ * button named for the current choice and filled when it is not All games.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createStatsScopeMenu, createScopeFilterLine } from './StatsScopeMenu.js';
+import { createStatsScopeMenu } from './StatsScopeMenu.js';
 
 const key = (k) => new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
 const press = (k) => document.activeElement.dispatchEvent(key(k));
@@ -24,18 +23,18 @@ function mount(opts) {
 
 describe('StatsScopeMenu', () => {
   it('a menu button named for the choice; three menuitemradio, the choice checked; closed at first', () => {
-    const { m } = mount({ value: 'human' });
+    const { m } = mount({ value: 'all' });
     expect(m.button.getAttribute('aria-haspopup')).toBe('menu');
     expect(m.button.getAttribute('aria-expanded')).toBe('false');
     expect(m.button.getAttribute('aria-controls')).toBe(m.menu.id);
-    expect(m.button.getAttribute('aria-label')).toBe('Games counted: Human games');
+    expect(m.button.getAttribute('aria-label')).toBe('Games counted: All games');
     expect(m.button.classList.contains('is-filtered')).toBe(false);
     expect(m.menu.getAttribute('role')).toBe('menu');
     expect(m.menu.getAttribute('aria-label')).toBe('Games counted');
     expect(m.menu.hidden).toBe(true);
-    expect(items(m).map((i) => i.textContent.replace('✓', ''))).toEqual(['Human games', 'Bot games', 'All games']);
+    expect(items(m).map((i) => i.textContent.replace('✓', ''))).toEqual(['All games', 'Human games', 'Bot games']);
     expect(items(m).every((i) => i.tabIndex === -1)).toBe(true);
-    expect(checked(m)).toEqual(['human']);
+    expect(checked(m)).toEqual(['all']);
   });
 
   it('a click opens it on the checked item; choosing another calls onChange once, closes and gives focus back', () => {
@@ -62,22 +61,22 @@ describe('StatsScopeMenu', () => {
     const { m } = mount();
     m.button.focus();
     press('ArrowUp');
-    expect(document.activeElement).toBe(item(m, 'all'));
+    expect(document.activeElement).toBe(item(m, 'bots'));
     press('ArrowDown');
-    expect(document.activeElement).toBe(item(m, 'human'));
+    expect(document.activeElement).toBe(item(m, 'all'));
     press('ArrowUp');
-    expect(document.activeElement).toBe(item(m, 'all'));
+    expect(document.activeElement).toBe(item(m, 'bots'));
     press('Home');
-    expect(document.activeElement).toBe(item(m, 'human'));
-    press('End');
     expect(document.activeElement).toBe(item(m, 'all'));
+    press('End');
+    expect(document.activeElement).toBe(item(m, 'bots'));
     const esc = key('Escape');
     document.activeElement.dispatchEvent(esc);
     expect(esc.defaultPrevented).toBe(true);
     expect(m.isOpen()).toBe(false);
     expect(document.activeElement).toBe(m.button);
     press('ArrowDown');
-    expect(document.activeElement).toBe(item(m, 'human'));
+    expect(document.activeElement).toBe(item(m, 'all'));
   });
 
   it('Tab, a click elsewhere or focus leaving close it without choosing', () => {
@@ -108,54 +107,15 @@ describe('StatsScopeMenu', () => {
     expect(names).toEqual(['Games counted: Bot games']);
   });
 
-  it('open({ returnFocusTo }): Escape or a choice focuses that control while it is shown, else the button', () => {
-    const { m, outside } = mount({ value: 'bots' });
-    m.open({ returnFocusTo: outside });
-    press('Escape');
-    expect(document.activeElement).toBe(outside);
-    // remembered only until that close
-    m.open();
-    press('Escape');
-    expect(document.activeElement).toBe(m.button);
-    m.open({ returnFocusTo: outside });
-    item(m, 'all').click();
-    expect(document.activeElement).toBe(outside);
-    // hidden by the time it closes: the button
-    m.open({ returnFocusTo: outside });
-    outside.hidden = true;
-    press('Escape');
-    expect(document.activeElement).toBe(m.button);
-  });
-
   it('setValue shows a choice without onChange; an unknown value is ignored', () => {
     const onChange = vi.fn();
     const { m } = mount({ value: 'nope', onChange });
-    expect(m.getValue()).toBe('human');
+    expect(m.getValue()).toBe('all');
     m.setValue('bots');
     expect(checked(m)).toEqual(['bots']);
     expect(m.button.classList.contains('is-filtered')).toBe(true);
     m.setValue('x');
     expect(m.getValue()).toBe('bots');
     expect(onChange).not.toHaveBeenCalled();
-  });
-});
-
-describe('the Showing line', () => {
-  it('hidden at Human games; says what is shown otherwise, with Change', () => {
-    const onChange = vi.fn();
-    const line = createScopeFilterLine({ scope: 'human', onChange });
-    expect(line.element.hidden).toBe(true);
-    line.setScope('bots');
-    expect(line.element.hidden).toBe(false);
-    expect(line.element.querySelector('.scope-filter-line__text').textContent).toBe('Showing bot games');
-    line.setScope('all');
-    expect(line.element.querySelector('.scope-filter-line__text').textContent).toBe('Showing all games');
-    const change = line.element.querySelector('button');
-    expect(change).toBe(line.change);
-    expect(change.textContent).toBe('Change');
-    change.click();
-    expect(onChange).toHaveBeenCalledTimes(1);
-    line.setScope('human');
-    expect(line.element.hidden).toBe(true);
   });
 });

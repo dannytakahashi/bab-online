@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 final class MacProfileCacheFirstFrameTests: XCTestCase {
     private func reply(_ name: String, games: Int) -> [String: Any] {
-        ["success": true, "scope": "human",
+        ["success": true, "scope": StatsScope.standard.rawValue,
          "profile": ["username": name, "profilePic": 5,
                      "stats": ["gamesPlayed": games, "wins": games / 2, "losses": games - games / 2, "totalPoints": games * 210]] as [String: Any]]
     }
@@ -22,18 +22,21 @@ final class MacProfileCacheFirstFrameTests: XCTestCase {
         var sent: [String] = []
         s.sendPlayer = { sent.append("\($0):\($1.rawValue)") }
         if let games {
-            s.prefetch(["kim"], scope: .human)
+            s.prefetch(["kim"], scope: .standard)  // the games the inspector opens on
             s.applyPlayer(response: reply("kim", games: games))
         }
         return (s, { sent })
     }
+
+    /// No saved choice, whatever this machine's own defaults hold.
+    private let defaults = UserDefaults(suiteName: "first-frame-\(UUID().uuidString)")!
 
     private func firstFrame(_ s: ProfileState) throws -> Data {
         let view = MacProfileInspector(subject: .player("kim"), entry: .playersWindow)
             .environmentObject(s)
             .environmentObject(SafetyState())
             .environmentObject(AuthState())
-            .environmentObject(LeaderboardState())
+            .environmentObject(LeaderboardState(send: { _ in }, defaults: defaults))
             .environmentObject(RecordsState())
             .frame(width: MacProfileLayout.inspectorIdeal, height: 640)
             .environment(\.colorScheme, .dark)
@@ -60,13 +63,13 @@ final class MacProfileCacheFirstFrameTests: XCTestCase {
         XCTAssertNotEqual(page, try firstFrame(other), "the first frame draws the cached numbers themselves")
         XCTAssertEqual(page, try firstFrame(cached), "the same cached answer draws the same first frame")
         // no answer came after the prefetch's: the page drawn is the cache's (a check may be on its way)
-        XCTAssertEqual(sent().first, "kim:human")
-        XCTAssertEqual(cached.cached("kim")?.stats[.human]?.gamesPlayed, 42)
+        XCTAssertEqual(sent().first, "kim:\(StatsScope.standard.rawValue)")
+        XCTAssertEqual(cached.cached("kim")?.stats[.standard]?.gamesPlayed, 42)
 
         // what that frame is built from
         let preview = try XCTUnwrap(cached.preview("kim"))
-        XCTAssertEqual(preview.loads[.human]?.stats?.gamesPlayed, 42)
-        XCTAssertEqual(preview.loads[.human]?.isLoading, false)
+        XCTAssertEqual(preview.loads[.standard]?.stats?.gamesPlayed, 42)
+        XCTAssertEqual(preview.loads[.standard]?.isLoading, false)
         XCTAssertNil(empty.preview("kim"))
     }
 }

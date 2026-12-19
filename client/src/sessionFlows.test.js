@@ -682,18 +682,18 @@ describe('identity and errors', () => {
     const records = { allTime: null, thisYear: null, thisMonth: null };
     try {
       document.getElementById('mainRoomLeaderboardButton').click();
-      socket.fire('leaderboardResponse', { success: true, leaderboard: [], scope: 'human' });
+      socket.fire('leaderboardResponse', { success: true, leaderboard: [], scope: 'all' });
       document.querySelector('#leaderboardPageModal [data-tab="records"]').click();
-      expect(socket.emitted('getRecords')).toEqual([{ scope: 'human' }]);
+      expect(socket.emitted('getRecords')).toEqual([{ scope: 'all' }]);
       socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'bots' }); // not the choice
       expect(document.querySelector('.records-grid')).toBeNull();
       socket.fire('serverError', { code: 'rateLimit', message: 'Too many requests, please slow down', handler: 'getRecords' });
       document.getElementById('recordsRetryButton').click();
       expect(socket.emitted('getRecords')).toHaveLength(2);
-      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'human' });
+      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'all' });
       expect(document.querySelector('.records-total').textContent).toBe('4 games played');
       removeLeaderboardPage();
-      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'human' });
+      socket.fire('recordsResponse', { success: true, records, totalGames: 4, scope: 'all' });
       expect(document.querySelector('.kit-modal')).toBeNull();
     } finally {
       removeLeaderboardPage();
@@ -710,8 +710,8 @@ describe('identity and errors', () => {
     socket.clearEmits();
     try {
       document.getElementById('mainRoomProfileButton').click();
-      expect(socket.emitted('getProfile')).toEqual([{ scope: 'human' }]);
-      socket.fire('profileResponse', { success: true, profile: { username: 'me', profilePic: 3, stats: {} }, scope: 'human' });
+      expect(socket.emitted('getProfile')).toEqual([{ scope: 'all' }]);
+      socket.fire('profileResponse', { success: true, profile: { username: 'me', profilePic: 3, stats: {} }, scope: 'all' });
       document.getElementById('profileGameHistoryButton').click();
       expect(socket.emitted('getGameHistory')).toEqual([{}]);
       expect(document.querySelector('.history-note').textContent).toBe('Loading…');
@@ -753,7 +753,7 @@ describe('identity and errors', () => {
     const names = () => [...document.querySelectorAll('#blockedPlayersList .blocked-list__name')].map((n) => n.textContent);
     try {
       socket.fire('blockListUpdated', { success: true, blockedUsers: ['Cyrus', 'Zed'], silent: true });
-      socket.fire('profileResponse', { success: true, profile: { username: 'me', profilePic: 3, stats: {} }, scope: 'human' });
+      socket.fire('profileResponse', { success: true, profile: { username: 'me', profilePic: 3, stats: {} }, scope: 'all' });
       expect(names()).toEqual(['Cyrus', 'Zed']);
       socket.clearEmits();
       document.querySelector('#blockedPlayersList button').click();

@@ -64,9 +64,9 @@ describe('the header', () => {
   it('each control does its one thing', () => {
     show();
     $('mainRoomLeaderboardButton').click();
-    expect(sent('getLeaderboard')).toEqual([{ scope: 'human' }]);
+    expect(sent('getLeaderboard')).toEqual([{ scope: 'all' }]);
     $('mainRoomProfileButton').click();
-    expect(sent('getProfile')).toEqual([{ scope: 'human' }]);
+    expect(sent('getProfile')).toEqual([{ scope: 'all' }]);
     $('mainRoomOnlineCount').click();
     expect($('playerSearchPageOverlay')).not.toBeNull();
     expect($('playerSearchOnlineHeading').textContent).toBe('Online now · 2');

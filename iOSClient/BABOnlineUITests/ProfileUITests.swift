@@ -178,7 +178,7 @@ final class ProfileUITests: XCTestCase {
         let scope = app.segmentedPickers["profile.scope"]
         reveal(app, scope)
         XCTAssertEqual(scope.segments.count, 3)
-        XCTAssertTrue(scope.segments["Human games"].isPickedSegment, "Humans by default")
+        XCTAssertTrue(scope.segments["Human games"].isPickedSegment, "the fixture starts on Humans")
         reveal(app, element(app, "profile.stat.hsi"))
         for (id, value) in expected {
             XCTAssertEqual(stat(app, id), value, id)

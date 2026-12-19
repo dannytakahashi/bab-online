@@ -5,13 +5,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Which games the stats pages count, in the order shown. All games until the player picks another (owner 2026-12-19). */
 enum class StatsScope(val wire: String, val label: String) {
+    ALL("all", "All"),
     HUMAN("human", "Humans"),
-    BOTS("bots", "Bots"),
-    ALL("all", "All");
+    BOTS("bots", "Bots");
 
     companion object {
-        fun fromWire(raw: String?): StatsScope = entries.firstOrNull { it.wire == raw } ?: HUMAN
+        val DEFAULT = ALL
+
+        fun fromWire(raw: String?): StatsScope = entries.firstOrNull { it.wire == raw } ?: DEFAULT
     }
 }
 

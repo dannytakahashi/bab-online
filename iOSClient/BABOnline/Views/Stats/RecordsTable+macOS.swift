@@ -59,7 +59,7 @@ struct RecordsTable: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 // Bots or All with no game yet: the server counts games with bots from its update on
-                if state.scope != .human, records.isEmpty {
+                if state.scope == .bots, records.isEmpty {
                     StatsNoteBar(text: StatsScope.botsFromNowNote, identifier: "records.botsNote")
                 }
                 if let failure = state.load.failure, !state.load.isLoading {

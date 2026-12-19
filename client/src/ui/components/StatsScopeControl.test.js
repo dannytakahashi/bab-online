@@ -25,7 +25,7 @@ describe('StatsScopeControl', () => {
     const c = mount({ value: 'bots' });
     expect(c.element.getAttribute('role')).toBe('radiogroup');
     expect(c.element.getAttribute('aria-label')).toBe('Which games');
-    expect(radios(c).map((r) => r.textContent)).toEqual(['Human games', 'Bot games', 'All games']);
+    expect(radios(c).map((r) => r.textContent)).toEqual(['All games', 'Human games', 'Bot games']);
     expect(radios(c).every((r) => r.tagName === 'BUTTON' && r.type === 'button')).toBe(true);
     expect(checked(c)).toEqual(['bots']);
     expect(tabStops(c)).toEqual(['bots']);
@@ -35,7 +35,7 @@ describe('StatsScopeControl', () => {
   it('a phone-width control shows one word per option; the full label stays the name (no clipped "Human gam")', () => {
     const c = mount();
     // visible word first, the rest in .scope-control__more (visually hidden when narrow)
-    expect(radios(c).map((r) => r.firstChild.nodeValue)).toEqual(['Human', 'Bot', 'All']);
+    expect(radios(c).map((r) => r.firstChild.nodeValue)).toEqual(['All', 'Human', 'Bot']);
     expect(radios(c).map((r) => r.querySelector('.scope-control__more')?.textContent)).toEqual([' games', ' games', ' games']);
     expect(radios(c).every((r) => !r.hasAttribute('aria-label'))).toBe(true);
     // jsdom has no layout: pin the CSS that makes it fit (the container query
@@ -49,18 +49,18 @@ describe('StatsScopeControl', () => {
     expect(query[2]).not.toMatch(/display:\s*none|visibility:\s*hidden/);
   });
 
-  it('defaults to Human games (also for an unknown value)', () => {
-    expect(checked(mount())).toEqual(['human']);
-    expect(checked(mount({ value: 'weird' }))).toEqual(['human']);
+  it('defaults to All games (also for an unknown value)', () => {
+    expect(checked(mount())).toEqual(['all']);
+    expect(checked(mount({ value: 'weird' }))).toEqual(['all']);
   });
 
   it('a click selects and calls onChange once; clicking the checked option does nothing', () => {
     const onChange = vi.fn();
     const c = mount({ onChange });
     radios(c)[2].click();
-    expect(onChange.mock.calls).toEqual([['all']]);
-    expect(checked(c)).toEqual(['all']);
-    expect(tabStops(c)).toEqual(['all']);
+    expect(onChange.mock.calls).toEqual([['bots']]);
+    expect(checked(c)).toEqual(['bots']);
+    expect(tabStops(c)).toEqual(['bots']);
     radios(c)[2].click();
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -70,23 +70,23 @@ describe('StatsScopeControl', () => {
     const c = mount({ onChange });
     radios(c)[0].focus();
     radios(c)[0].dispatchEvent(key('ArrowRight'));
-    expect(checked(c)).toEqual(['bots']);
+    expect(checked(c)).toEqual(['human']);
     expect(document.activeElement).toBe(radios(c)[1]);
     document.activeElement.dispatchEvent(key('ArrowDown'));
-    expect(checked(c)).toEqual(['all']);
+    expect(checked(c)).toEqual(['bots']);
     document.activeElement.dispatchEvent(key('ArrowRight'));
-    expect(checked(c)).toEqual(['human']);
+    expect(checked(c)).toEqual(['all']);
     expect(document.activeElement).toBe(radios(c)[0]);
     document.activeElement.dispatchEvent(key('ArrowLeft'));
-    expect(checked(c)).toEqual(['all']);
-    document.activeElement.dispatchEvent(key('ArrowUp'));
     expect(checked(c)).toEqual(['bots']);
-    document.activeElement.dispatchEvent(key('Home'));
+    document.activeElement.dispatchEvent(key('ArrowUp'));
     expect(checked(c)).toEqual(['human']);
-    document.activeElement.dispatchEvent(key('End'));
+    document.activeElement.dispatchEvent(key('Home'));
     expect(checked(c)).toEqual(['all']);
+    document.activeElement.dispatchEvent(key('End'));
+    expect(checked(c)).toEqual(['bots']);
     expect(document.activeElement).toBe(radios(c)[2]);
-    expect(onChange.mock.calls.map(([s]) => s)).toEqual(['bots', 'all', 'human', 'all', 'bots', 'human', 'all']);
+    expect(onChange.mock.calls.map(([s]) => s)).toEqual(['human', 'bots', 'all', 'bots', 'human', 'all', 'bots']);
   });
 
   it('other keys are left alone (Tab leaves the group, letters do nothing)', () => {
@@ -102,10 +102,10 @@ describe('StatsScopeControl', () => {
   it('setValue shows a scope without calling onChange', () => {
     const onChange = vi.fn();
     const c = mount({ onChange });
-    c.setValue('all');
-    expect(checked(c)).toEqual(['all']);
+    c.setValue('bots');
+    expect(checked(c)).toEqual(['bots']);
     c.setValue('bogus');
-    expect(checked(c)).toEqual(['all']);
+    expect(checked(c)).toEqual(['bots']);
     expect(onChange).not.toHaveBeenCalled();
   });
 });

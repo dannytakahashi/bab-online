@@ -1,5 +1,5 @@
 /**
- * The device's stats scope choice (state/statsScope.js): default human,
+ * The device's stats scope choice (state/statsScope.js): default all,
  * kept in localStorage, every storage failure falls back to this page's
  * choice (never a throw), stale replies recognized, quick switches
  * coalesced.
@@ -38,10 +38,10 @@ afterEach(() => {
 });
 
 describe('getStatsScope / setStatsScope', () => {
-  it('defaults to human (nothing saved, or no storage at all)', () => {
-    expect(getStatsScope(memoryStorage())).toBe('human');
-    expect(getStatsScope(null)).toBe('human');
-    expect(getStatsScope()).toBe('human');
+  it('defaults to all (nothing saved, or no storage at all)', () => {
+    expect(getStatsScope(memoryStorage())).toBe('all');
+    expect(getStatsScope(null)).toBe('all');
+    expect(getStatsScope()).toBe('all');
   });
 
   it('remembers the choice on the device under bab.statsScope', () => {
@@ -61,17 +61,17 @@ describe('getStatsScope / setStatsScope', () => {
     expect(getStatsScope()).toBe('all');
   });
 
-  it('an invalid saved value is human; an invalid choice is ignored', () => {
-    expect(getStatsScope(memoryStorage({ 'bab.statsScope': 'everything' }))).toBe('human');
+  it('an invalid saved value is all; an invalid choice is ignored', () => {
+    expect(getStatsScope(memoryStorage({ 'bab.statsScope': 'everything' }))).toBe('all');
     const storage = memoryStorage();
     expect(setStatsScope('nope', storage)).toBe(false);
     expect(setStatsScope(undefined, storage)).toBe(false);
     expect(storage.data).toEqual({});
-    expect(getStatsScope(storage)).toBe('human');
+    expect(getStatsScope(storage)).toBe('all');
   });
 
   it('storage that throws never throws here: the choice lives for this page', () => {
-    expect(getStatsScope(throwing)).toBe('human');
+    expect(getStatsScope(throwing)).toBe('all');
     expect(setStatsScope('bots', throwing)).toBe(false);
     expect(getStatsScope(throwing)).toBe('bots');
     expect(getStatsScope(null)).toBe('bots');
@@ -79,19 +79,19 @@ describe('getStatsScope / setStatsScope', () => {
 
   it('a storage accessor that throws (blocked site data) falls back too', () => {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
-    expect(getStatsScope()).toBe('human');
+    expect(getStatsScope()).toBe('all');
     expect(setStatsScope('all')).toBe(false);
     expect(getStatsScope()).toBe('all');
   });
 
   it('lists the three scopes in control order', () => {
-    expect(STATS_SCOPES).toEqual(['human', 'bots', 'all']);
+    expect(STATS_SCOPES).toEqual(['all', 'human', 'bots']);
   });
 });
 
 describe('payloads and replies', () => {
   it('scopePayload carries the current choice, with extra fields', () => {
-    expect(scopePayload()).toEqual({ scope: 'human' });
+    expect(scopePayload()).toEqual({ scope: 'all' });
     setStatsScope('bots');
     expect(scopePayload()).toEqual({ scope: 'bots' });
     expect(scopePayload({ username: 'ann' })).toEqual({ username: 'ann', scope: 'bots' });
