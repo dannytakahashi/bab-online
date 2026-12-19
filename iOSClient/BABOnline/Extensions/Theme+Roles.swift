@@ -211,6 +211,13 @@ extension Theme {
         }
     }
 
+    /// A scorecard row's trump, on dark, in the four-colour deck's inks as the web's
+    /// (Scorecard.js `.is-<suit>`): the HI joker red, LO the text colour.
+    static func trumpOnDark(_ hand: Scorecard.HandLabel) -> Color {
+        guard let suit = hand.suit else { return textPrimary }
+        return suit == .joker ? (hand.hi ? suitOnDark(.hearts) : textPrimary) : suitOnDark(suit)
+    }
+
     /// A seat's avatar badge drawn in SwiftUI (SeatBadgeChip on the watching pill's avatar):
     /// `SK.badge*`'s colours.
     enum Badge {

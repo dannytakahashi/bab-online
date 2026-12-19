@@ -139,7 +139,7 @@ private struct GameHistorySheetMac: View {
         #endif
     }
 
-    /// "12 ♠" (red for hearts and diamonds), "8" with no trump; a redeal's size greyed. The row's
+    /// "12 ♠" (the suit in its ink, `MacSuitInk`), "8" with no trump; a redeal's size greyed. The row's
     /// VoiceOver sentence and the UI tests' identifier are on this cell (the others are hidden).
     @ViewBuilder
     private func handCell(_ l: GameHistoryMacPages.SheetLine) -> some View {
@@ -147,8 +147,7 @@ private struct GameHistorySheetMac: View {
             HStack(spacing: 3) {
                 Text("\(row.hand.size)").monospacedDigit()
                 if !row.hand.symbol.isEmpty {
-                    Text(row.hand.symbol)
-                        .foregroundStyle(row.hand.red ? Color.red : Color.primary)
+                    MacSuitText(text: row.hand.symbol, ink: MacSuitInk.trump(row.hand))
                         .font(row.hand.joker ? .caption.weight(.semibold) : .body)
                 }
             }
@@ -423,15 +422,44 @@ struct GameHistoryHandMacPage: View {
     }
 }
 
-/// A card as text: "Q♦", hearts and diamonds in the system red, the rest and the jokers in the
-/// label colour.
+/// The four-colour deck (owner 2026-12-18: the Mac's history had stayed red and black) on the
+/// Mac's system tables (the window is always dark): diamonds blue and clubs green in the deck's
+/// inks on dark, hearts the system red, spades and the jokers the label colour.
+enum MacSuitInk {
+    static func colour(_ suit: Suit) -> Color {
+        switch suit {
+        case .hearts: return .red
+        case .diamonds, .clubs: return Theme.suitOnDark(suit)
+        case .spades, .joker: return .primary
+        }
+    }
+
+    /// A hand's trump; a turned HI joker is red, as on the scorecard.
+    static func trump(_ hand: Scorecard.HandLabel) -> Color {
+        guard let suit = hand.suit else { return .primary }
+        return hand.hi ? .red : colour(suit)
+    }
+}
+
+/// A suit or card in its ink; in a selected row under the accent fill, the system's selected text
+/// colour (a blue diamond would vanish on it).
+private struct MacSuitText: View {
+    let text: String
+    let ink: Color
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        Text(text).foregroundStyle(prominence == .increased ? Color.primary : ink)
+    }
+}
+
+/// A card as text, in its suit's ink: "Q♦".
 private struct CardText: View {
     let face: GameHistory.Face
 
     var body: some View {
-        Text(face.text)
+        MacSuitText(text: face.text, ink: MacSuitInk.colour(face.suit))
             .monospacedDigit()
-            .foregroundStyle(GameHistoryMacPages.isRed(face) ? Color.red : Color.primary)
             .lineLimit(1)
             .fixedSize()
     }
@@ -550,9 +578,6 @@ enum GameHistoryMacPages {
         let end = cell.role == .boreSet ? ", set" : cell.role == .fault ? ", at fault" : ""
         return bidWords + took + end
     }
-
-    /// Red cards: hearts and diamonds.
-    static func isRed(_ face: GameHistory.Face) -> Bool { face.suit == .hearts || face.suit == .diamonds }
 
     /// The symbol and tooltip beside a bid the seat's player did not make.
     static func bidMark(_ by: GameHistory.By) -> (symbol: String, words: String)? {

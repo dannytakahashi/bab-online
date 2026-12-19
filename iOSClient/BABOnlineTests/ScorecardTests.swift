@@ -267,11 +267,16 @@ final class ScorecardTests: XCTestCase {
     }
 
     func testTheJokerHandAndTheSuitColours() {
-        XCTAssertEqual(Scorecard.handLabel(1, T.c("joker", "HI")), .init(size: 1, symbol: "HI", red: true, joker: true,
+        XCTAssertEqual(Scorecard.handLabel(1, T.c("joker", "HI")), .init(size: 1, symbol: "HI", suit: .joker, hi: true,
                                                                       spoken: "Hand 1, no trump, high joker"))
         XCTAssertEqual(Scorecard.handLabel(3, T.c("joker", "LO")).symbol, "LO")
-        XCTAssertTrue(Scorecard.handLabel(12, c("diamonds")).red)
-        XCTAssertFalse(Scorecard.handLabel(12, c("clubs")).red)
+        // the trump in the four-colour deck's inks, as the web's scorecard; HI red, LO the text colour
+        for suit in [Suit.spades, .hearts, .diamonds, .clubs] {
+            XCTAssertEqual(Theme.trumpOnDark(Scorecard.handLabel(12, c(suit.rawValue))), Theme.suitOnDark(suit), suit.rawValue)
+        }
+        XCTAssertEqual(Theme.trumpOnDark(Scorecard.handLabel(1, T.c("joker", "HI"))), Theme.suitOnDark(.hearts))
+        XCTAssertEqual(Theme.trumpOnDark(Scorecard.handLabel(1, T.c("joker", "LO"))), Theme.textPrimary)
+        XCTAssertEqual(Theme.trumpOnDark(Scorecard.handLabel(1, nil)), Theme.textPrimary)
     }
 
     func testTheHandInPlayBidsOnlyAndNotTwice() {

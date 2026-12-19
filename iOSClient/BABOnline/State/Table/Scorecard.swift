@@ -181,9 +181,12 @@ enum Scorecard {
         let size: Int
         /// ♥ ♠ ♦ ♣, or the turned joker's own index (HI / LO: the no-trump hand), or ""
         let symbol: String
-        let red: Bool
-        let joker: Bool
+        /// The turned card's suit, for its ink (`.joker` for HI / LO), nil with no card turned.
+        let suit: Suit?
+        /// The HI joker, drawn red (LO in the text colour), as the web's.
+        let hi: Bool
         let spoken: String
+        var joker: Bool { suit == .joker }
     }
 
     struct Row: Equatable, Identifiable {
@@ -220,16 +223,16 @@ enum Scorecard {
     }
 
     static func handLabel(_ size: Int, _ trump: Card?) -> HandLabel {
-        guard let trump else { return HandLabel(size: size, symbol: "", red: false, joker: false, spoken: "Hand \(size)") }
+        guard let trump else { return HandLabel(size: size, symbol: "", suit: nil, hi: false, spoken: "Hand \(size)") }
         switch trump.suit {
         case .joker:
             let hi = trump.rank == .hi
-            return HandLabel(size: size, symbol: hi ? "HI" : "LO", red: hi, joker: true,
+            return HandLabel(size: size, symbol: hi ? "HI" : "LO", suit: .joker, hi: hi,
                              spoken: "Hand \(size), no trump, \(hi ? "high" : "low") joker")
-        case .spades: return HandLabel(size: size, symbol: "\u{2660}", red: false, joker: false, spoken: "Hand \(size), spades")
-        case .hearts: return HandLabel(size: size, symbol: "\u{2665}", red: true, joker: false, spoken: "Hand \(size), hearts")
-        case .diamonds: return HandLabel(size: size, symbol: "\u{2666}", red: true, joker: false, spoken: "Hand \(size), diamonds")
-        case .clubs: return HandLabel(size: size, symbol: "\u{2663}", red: false, joker: false, spoken: "Hand \(size), clubs")
+        case .spades: return HandLabel(size: size, symbol: "\u{2660}", suit: .spades, hi: false, spoken: "Hand \(size), spades")
+        case .hearts: return HandLabel(size: size, symbol: "\u{2665}", suit: .hearts, hi: false, spoken: "Hand \(size), hearts")
+        case .diamonds: return HandLabel(size: size, symbol: "\u{2666}", suit: .diamonds, hi: false, spoken: "Hand \(size), diamonds")
+        case .clubs: return HandLabel(size: size, symbol: "\u{2663}", suit: .clubs, hi: false, spoken: "Hand \(size), clubs")
         }
     }
 

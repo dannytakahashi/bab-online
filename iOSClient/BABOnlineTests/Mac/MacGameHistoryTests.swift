@@ -1,6 +1,7 @@
 #if os(macOS)
 import XCTest
 import AppKit
+import SwiftUI
 @testable import BAB_Online
 
 /// The Mac Game History window's native list and pages (2026-12-04; GameHistoryTable+macOS,
@@ -204,16 +205,23 @@ final class MacGameHistoryTests: XCTestCase {
         XCTAssertTrue(GameHistoryMacPages.cellHelp(boreSet).hasSuffix(", set"), GameHistoryMacPages.cellHelp(boreSet))
     }
 
-    func testCardsAreTextRedOnlyForHeartsAndDiamonds() {
+    func testCardsAreTextInTheFourColourDecksInks() {
         func face(_ rank: Rank, _ suit: Suit) -> GameHistory.Face { GameHistory.face(Card(suit: suit, rank: rank)) }
         XCTAssertEqual(face(.queen, .diamonds).text, "Q\u{2666}")
         XCTAssertEqual(face(.ten, .clubs).text, "10\u{2663}")
         XCTAssertEqual(face(.hi, .joker).text, "HI\u{2605}")
-        XCTAssertTrue(GameHistoryMacPages.isRed(face(.queen, .diamonds)))
-        XCTAssertTrue(GameHistoryMacPages.isRed(face(.two, .hearts)))
-        XCTAssertFalse(GameHistoryMacPages.isRed(face(.ace, .spades)))
-        XCTAssertFalse(GameHistoryMacPages.isRed(face(.ten, .clubs)))
-        XCTAssertFalse(GameHistoryMacPages.isRed(face(.hi, .joker)), "a joker in the label colour")
+        XCTAssertEqual(MacSuitInk.colour(.hearts), .red)
+        XCTAssertEqual(MacSuitInk.colour(.spades), .primary)
+        XCTAssertEqual(MacSuitInk.colour(.joker), .primary, "a joker in the label colour")
+        XCTAssertEqual(MacSuitInk.colour(.diamonds), Theme.Palette.Card.blueOnDark.color)
+        XCTAssertEqual(MacSuitInk.colour(.clubs), Theme.Palette.Card.greenOnDark.color)
+        // a game's Hand column: the trump's ink, a turned HI joker red and LO the label colour
+        func trump(_ c: Card?) -> Color { MacSuitInk.trump(Scorecard.handLabel(5, c)) }
+        XCTAssertEqual(trump(Card(suit: .clubs, rank: .ten)), MacSuitInk.colour(.clubs))
+        XCTAssertEqual(trump(Card(suit: .diamonds, rank: .ten)), MacSuitInk.colour(.diamonds))
+        XCTAssertEqual(trump(Card(suit: .joker, rank: .hi)), .red)
+        XCTAssertEqual(trump(Card(suit: .joker, rank: .lo)), .primary)
+        XCTAssertEqual(trump(nil), .primary)
     }
 
     func testTheHandsMarksAndFootnote() throws {
