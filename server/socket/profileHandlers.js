@@ -1091,9 +1091,9 @@ async function skillRatings() {
     }
 }
 
-/** A row's rating keys, the same in every scope: ratingGames, and rating + ratingError once rated. */
+/** A row's rating keys, the same in every scope: none without a graded game, ratingGames, and rating + ratingError once rated. */
 function ratingKeys(r) {
-    if (!r) return { ratingGames: 0 };
+    if (!r) return {};
     return r.rating === undefined ? { ratingGames: r.games } : { ratingGames: r.games, rating: r.rating, ratingError: r.error };
 }
 

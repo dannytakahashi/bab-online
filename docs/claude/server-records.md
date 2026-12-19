@@ -27,7 +27,7 @@ Never auto-loaded: open it for `server/game/scorecard.js`, `server/game/playHist
 - Storage: `gameRecords.rating`, by position (names from `statsDeltas.names`, so rename, merge and deletion need nothing). A record that does not replay under today's rules gets `{v, seats: {}}`.
 - Background: `ratingQueue.poke()` at startup (server/index.js, after connectDB) and after each recorded game finds every record with cards and no grade of this `RATING_V`, newest first, one at a time in a worker that lives only while there is work (3 to 12 s a game on a desktop, up to about a minute on Railway). `BAB_RATING=off` stops it; off under Jest unless `BAB_RATING=on`.
 - `RATING_V`: raise it with any change that changes a grade, INCLUDING the bots' bidding or card play (`BotStrategy.js`, `bidModel.js`, `playSearch.js`, `playOut.js`), so everyone is graded against the same Mary; every game is then graded again, and old grades keep showing until theirs is replaced.
-- Wire: `leaderboardResponse` player rows carry `ratingGames`, and `rating` + `ratingError` (95% either way) once rated; the same in every scope, never on the Population row. Read with the leaderboard's fill (60 s cache, invalidated by each new grade).
+- Wire: `leaderboardResponse` player rows carry `ratingGames` (absent with no graded game), and `rating` + `ratingError` (95% either way) once rated; the same in every scope, never on the Population row. Read with the leaderboard's fill (60 s cache, invalidated by each new grade).
 - Tests: `server/game/rating/__tests__/rating.test.js`.
 
 ## Game notes

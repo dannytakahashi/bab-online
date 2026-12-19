@@ -300,7 +300,7 @@ describe('the leaderboard', () => {
         expect(row('ann')).toMatchObject({ ratingGames: 31, rating: 1465, ratingError: expect.any(Number) });
         expect(row('bob').ratingGames).toBe(4);
         expect(row('bob').rating).toBeUndefined();
-        expect(row('cat').ratingGames).toBe(0);
+        expect(Object.keys(row('cat')).some((k) => k.startsWith('rating'))).toBe(false);
         expect(Object.keys(row('Population')).some((k) => k.startsWith('rating'))).toBe(false);
         profileHandlers.invalidateLeaderboard();
     });
