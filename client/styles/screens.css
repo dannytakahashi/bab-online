@@ -2473,10 +2473,6 @@ a.action-row {
 
 /* the line under the header while the choice is not Human games */
 .scope-filter-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
     margin: calc(-1 * var(--space-2)) 0 var(--space-3);
     color: var(--text-secondary);
     font-size: var(--type-sm);
@@ -2484,10 +2480,6 @@ a.action-row {
 
 .scope-filter-line[hidden] {
     display: none;
-}
-
-.kit-btn.scope-filter-line__change {
-    color: var(--primary-base);
 }
 
 .view-panel--leaderboard {

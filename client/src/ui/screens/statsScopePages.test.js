@@ -179,23 +179,19 @@ describe('Leaderboard', () => {
     expect(getStatsScope()).toBe('all');
   });
 
-  it('Human games shows no line and an outlined button; another choice fills it and says what is shown, Change opens the menu', () => {
+  it('Human games shows no line and an outlined button; another choice fills it and says what is shown', () => {
     showLeaderboardPage([], socket, 'human');
     expect(scopeLine().hidden).toBe(true);
     expect(scopeButton().classList.contains('is-filtered')).toBe(false);
     expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: Human games');
     pick('bots');
     expect(scopeLine().hidden).toBe(false);
-    expect(scopeLine().textContent).toBe('Showing bot gamesChange');
+    expect(scopeLine().textContent).toBe('Showing bot games');
     expect(scopeButton().classList.contains('is-filtered')).toBe(true);
     expect(scopeButton().getAttribute('aria-label')).toBe('Games counted: Bot games');
-    const change = scopeLine().querySelector('button');
-    expect(change.getAttribute('aria-label')).toBe('Change games counted');
-    change.click();
-    expect(scopeButton().getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(scopeItem('bots'));
-    scopeItem('all').click();
-    expect(scopeLine().querySelector('.scope-filter-line__text').textContent).toBe('Showing all games');
+    expect(scopeLine().querySelector('button')).toBeNull(); // the filter button is the one control
+    pick('all');
+    expect(scopeLine().textContent).toBe('Showing all games');
     // a reply for another scope (a profile's switch) moves the line too
     updateLeaderboardPage([], 'human');
     expect(scopeLine().hidden).toBe(true);
@@ -230,22 +226,6 @@ describe('Leaderboard', () => {
     expect(document.getElementById('leaderboardPageModal')).not.toBeNull();
     tap();
     expect(document.getElementById('leaderboardPageModal')).toBeNull();
-  });
-
-  it('opened from Change: Escape goes back to Change; choosing Human games (the line hides) goes to the filter button', () => {
-    showLeaderboardPage([], socket, 'bots');
-    const change = scopeLine().querySelector('button');
-    change.click();
-    expect(document.activeElement).toBe(scopeItem('bots'));
-    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    expect(document.activeElement).toBe(change);
-    change.click();
-    scopeItem('all').click();
-    expect(document.activeElement).toBe(change);
-    change.click();
-    scopeItem('human').click();
-    expect(scopeLine().hidden).toBe(true);
-    expect(document.activeElement).toBe(scopeButton());
   });
 });
 

@@ -114,8 +114,8 @@ final class StatsUITests: XCTestCase {
 
     /// Opens the games menu (the bar's filter; the Mac's pop-up) and returns `spoken`'s item.
     @discardableResult
-    static func openScopeMenu(_ app: XCUIApplication, _ spoken: String, from control: XCUIElement? = nil) -> XCUIElement {
-        let opener = control ?? scopeControl(app)
+    static func openScopeMenu(_ app: XCUIApplication, _ spoken: String) -> XCUIElement {
+        let opener = scopeControl(app)
         XCTAssertTrue(opener.waitForExistence(timeout: 5), "the games menu's button")
         #if os(macOS)
         opener.click()
@@ -129,8 +129,8 @@ final class StatsUITests: XCTestCase {
     }
 
     /// Picks `spoken` (Human games / Bot games / All games) from the games menu.
-    static func chooseScope(_ app: XCUIApplication, _ spoken: String, from control: XCUIElement? = nil) {
-        let item = openScopeMenu(app, spoken, from: control)
+    static func chooseScope(_ app: XCUIApplication, _ spoken: String) {
+        let item = openScopeMenu(app, spoken)
         #if os(macOS)
         item.click()
         #else
@@ -543,11 +543,8 @@ final class StatsUITests: XCTestCase {
         #endif
         XCTAssertEqual(botFriends.shownText, "Some of my best friends are bots, ora, 4 solo games")
 
-        #if os(macOS)
         chooseScope(app, "All games")
-        #else
-        // the line's Change opens the same menu
-        Self.chooseScope(app, "All games", from: element(app, "stats.scopeChange"))
+        #if os(iOS)
         XCTAssertEqual(element(app, "stats.showing").shownText, "Showing all games")
         #endif
         XCTAssertTrue(waitForAllTimeCount(app, "1,240 games played"), "All asks again")

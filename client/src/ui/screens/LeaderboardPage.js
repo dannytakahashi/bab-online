@@ -11,8 +11,7 @@
  * state/statsScope.js), so the header is one row at every width (Stats
  * screen redesign, owner-approved 2026-12-18). At the default (Human games)
  * only the button shows; any other choice fills it and a line under the
- * header says "Showing bot games" / "Showing all games" with Change (opens
- * the menu). The choice is shared: a switch re-asks the view on screen and
+ * header says "Showing bot games" / "Showing all games". The choice is shared: a switch re-asks the view on screen and
  * swaps it in place when the reply comes (main.js updateLeaderboardPage /
  * updateRecordsPage), focus back on the filter button; the other view is
  * asked when it is next chosen.
@@ -353,7 +352,7 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
       setStatsScope(next);
     },
   });
-  scopeLine = createScopeFilterLine({ scope: currentScope, onChange: () => scopeControl.open({ returnFocusTo: scopeLine.change }) });
+  scopeLine = createScopeFilterLine({ scope: currentScope });
   // chosen here, or on a profile open over this page: the view on screen
   // now; the other one when it is next chosen
   stopHearingScope = onStatsScopeChange((next) => {

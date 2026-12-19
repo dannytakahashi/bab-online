@@ -6,7 +6,7 @@ import SwiftUI
 /// the tab's name for VoiceOver and the UI tests), and the games counted as a filter menu (Human
 /// games / Bot games / All games, `StatsScope`, `stats.scope`: one choice for both tabs, saved on
 /// disk). The filter's symbol is filled when the choice is not Human games, and one line over the
-/// page then says what is shown, with Change (the same menu). At accessibility sizes the tabs are
+/// page then says what is shown (words only: the filter is the one control, owner 2026-12-19). At accessibility sizes the tabs are
 /// a row under the bar again (a segmented control in the bar does not grow with the text), with
 /// the title back in the bar. Each tab asks the server when it appears and when the scope
 /// changes, keeps its last good data on screen while a refresh runs or after one fails, and
@@ -17,19 +17,12 @@ struct StatsView: View {
     @EnvironmentObject var recordsState: RecordsState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// VoiceOver on the bar's filter: set when Human games takes the "Showing ..." line, and its
-    /// Change with it, away.
-    @AccessibilityFocusState private var filterFocused: Bool
 
     /// The scope both tabs show (each state keeps its own copy for its requests).
     private var scope: Binding<StatsScope> {
         Binding(get: { leaderboardState.scope }, set: { s in
-            let lineGoes = s == .human && leaderboardState.scope != .human
             leaderboardState.select(s)
             recordsState.select(s)
-            // Change may have held VoiceOver's focus: move it to the filter, which now reads
-            // "Games counted, Human games", not wherever the system puts it (the sheet's top)
-            if lineGoes { DispatchQueue.main.async { filterFocused = true } }
         })
     }
 
@@ -46,7 +39,7 @@ struct StatsView: View {
                         .frame(maxWidth: 480)
                 }
                 if leaderboardState.scope != .human {
-                    StatsScopeLine(scope: scope)
+                    StatsScopeLine(scope: leaderboardState.scope)
                         .padding(.horizontal, Theme.Space.s4)
                         .frame(maxWidth: 1000)
                 }
@@ -73,7 +66,7 @@ struct StatsView: View {
                 if tabsInBar {
                     ToolbarItem(placement: .principal) { tabs.fixedSize() }
                 }
-                ToolbarItem(placement: .primaryAction) { StatsScopeMenu(scope: scope).accessibilityFocused($filterFocused) }
+                ToolbarItem(placement: .primaryAction) { StatsScopeMenu(scope: scope) }
             }
         }
         .sensoryFeedback(.selection, trigger: leaderboardState.tab)
@@ -128,29 +121,17 @@ struct StatsScopePicker: View {
     }
 }
 
-/// Bot games or All games: one line over the page saying so, with Change (the bar's menu).
+/// Bot games or All games: one line over the page saying so (the bar's filter changes it).
 struct StatsScopeLine: View {
-    @Binding var scope: StatsScope
+    let scope: StatsScope
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s2) {
-            Text(scope.showingLine)
-                .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("stats.showing")
-            Menu {
-                StatsScopePicker(scope: $scope)
-            } label: {
-                Text("Change")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.primary)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Change games counted")
-            .accessibilityIdentifier("stats.scopeChange")
-        }
+        Text(scope.showingLine)
+            .font(.footnote)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Theme.Space.s2)
+            .accessibilityIdentifier("stats.showing")
     }
 }
 

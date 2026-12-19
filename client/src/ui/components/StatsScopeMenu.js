@@ -5,7 +5,8 @@
  * lives in state/statsScope.js). The scope is a saved setting most players
  * never change, so at its default (Human games) only the button shows; any
  * other choice fills the button and the page says what it shows
- * (createScopeFilterLine, with a Change button that opens this menu).
+ * (createScopeFilterLine: words only, this button is the one control, owner
+ * 2026-12-19).
  * The profile keeps its segmented control (StatsScopeControl.js).
  *
  * The WAI-ARIA menu button pattern (as adminPlayers.js createActionMenu):
@@ -14,8 +15,7 @@
  * are menuitemradio (one aria-checked). Opening it (click, Enter, Space,
  * ArrowDown, ArrowUp) focuses the checked item; ArrowUp / ArrowDown (with
  * wrap) / Home / End move, Enter / Space / a click choose and close, focus
- * back on the control that opened it (the button, or the Showing line's
- * Change while it is still shown). Escape closes it the same way; Tab or a
+ * back on the button. Escape closes it the same way; Tab or a
  * click elsewhere closes it. Escape is taken on the window in the capture
  * phase while the menu is open, so it closes the menu and not the page (the
  * kit Modal listens on the document). The outside close waits for the
@@ -24,7 +24,7 @@
  * backdrop closes only the menu.
  */
 
-import { el, createButton } from '../kit/index.js';
+import { el } from '../kit/index.js';
 import { STATS_SCOPES, STATS_SCOPE_LABELS, isStatsScope, DEFAULT_STATS_SCOPE } from '../../state/statsScope.js';
 
 /** The button's and the menu's name. */
@@ -89,8 +89,6 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
   }
 
   const isOpen = () => !menu.hidden;
-  // where focus goes back on close: open({ returnFocusTo }), else the button
-  let returnTo = null;
   const focusItem = (i) => entries[(i + entries.length) % entries.length].focus();
 
   function onWindowKey(e) {
@@ -117,16 +115,14 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
 
   /**
    * Open the menu with focus on the checked item (or the first / last:
-   * ArrowDown / ArrowUp on the button). `returnFocusTo`: the control that
-   * opened it, focused again on close while it is still shown.
+   * ArrowDown / ArrowUp on the button).
    */
-  function open({ at = null, returnFocusTo = null } = {}) {
+  function open({ at = null } = {}) {
     if (!isOpen()) {
       menu.hidden = false;
       button.setAttribute('aria-expanded', 'true');
       window.addEventListener('keydown', onWindowKey, true);
       document.addEventListener('click', onOutside, true);
-      returnTo = returnFocusTo;
     }
     focusItem(at ?? STATS_SCOPES.indexOf(current));
   }
@@ -136,16 +132,11 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
     button.setAttribute('aria-expanded', 'false');
     window.removeEventListener('keydown', onWindowKey, true);
     document.removeEventListener('click', onOutside, true);
-    const back = returnTo;
-    returnTo = null;
-    if (!focus) return;
-    const target = back?.isConnected && !back.closest('[hidden]') ? back : button;
-    if (target.isConnected) target.focus();
+    if (focus && button.isConnected) button.focus();
   }
 
   // the button's new name is set before focus comes back to it, so a screen
-  // reader reads the new choice; onChange runs first, so a Change button it
-  // hides (Human games) is not focused
+  // reader reads the new choice
   function choose(scope) {
     if (scope !== current) {
       current = scope;
@@ -188,25 +179,18 @@ export function createStatsScopeMenu({ value = DEFAULT_STATS_SCOPE, onChange = n
 
 /**
  * The line under the header while the choice is not Human games: "Showing
- * bot games" / "Showing all games" and a Change button (`onChange`: open the
- * menu; pass `change` as its returnFocusTo). Hidden at the default.
+ * bot games" / "Showing all games". Hidden at the default.
  *
- * @param {{scope: string, onChange: Function}} o
- * @returns {{element: HTMLElement, change: HTMLElement, setScope: (scope: string) => void}}
+ * @param {{scope: string}} o
+ * @returns {{element: HTMLElement, setScope: (scope: string) => void}}
  */
-export function createScopeFilterLine({ scope = DEFAULT_STATS_SCOPE, onChange }) {
-  const text = el('span', { className: 'scope-filter-line__text' });
-  const change = createButton({
-    label: 'Change', variant: 'ghost', size: 'sm', className: 'scope-filter-line__change',
-    attrs: { 'aria-label': `Change ${GAMES_COUNTED_LABEL.toLowerCase()}` },
-    onClick: () => onChange(),
-  });
-  const element = el('p', { className: 'scope-filter-line', children: [text, change] });
+export function createScopeFilterLine({ scope = DEFAULT_STATS_SCOPE } = {}) {
+  const element = el('p', { className: 'scope-filter-line' });
   const setScope = (next) => {
     const showing = SCOPE_SHOWING_TEXT[next];
     element.hidden = !showing;
-    text.textContent = showing || '';
+    element.textContent = showing || '';
   };
   setScope(scope);
-  return { element, change, setScope };
+  return { element, setScope };
 }

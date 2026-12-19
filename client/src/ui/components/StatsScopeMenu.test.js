@@ -108,25 +108,6 @@ describe('StatsScopeMenu', () => {
     expect(names).toEqual(['Games counted: Bot games']);
   });
 
-  it('open({ returnFocusTo }): Escape or a choice focuses that control while it is shown, else the button', () => {
-    const { m, outside } = mount({ value: 'bots' });
-    m.open({ returnFocusTo: outside });
-    press('Escape');
-    expect(document.activeElement).toBe(outside);
-    // remembered only until that close
-    m.open();
-    press('Escape');
-    expect(document.activeElement).toBe(m.button);
-    m.open({ returnFocusTo: outside });
-    item(m, 'all').click();
-    expect(document.activeElement).toBe(outside);
-    // hidden by the time it closes: the button
-    m.open({ returnFocusTo: outside });
-    outside.hidden = true;
-    press('Escape');
-    expect(document.activeElement).toBe(m.button);
-  });
-
   it('setValue shows a choice without onChange; an unknown value is ignored', () => {
     const onChange = vi.fn();
     const { m } = mount({ value: 'nope', onChange });
@@ -141,20 +122,15 @@ describe('StatsScopeMenu', () => {
 });
 
 describe('the Showing line', () => {
-  it('hidden at Human games; says what is shown otherwise, with Change', () => {
-    const onChange = vi.fn();
-    const line = createScopeFilterLine({ scope: 'human', onChange });
+  it('hidden at Human games; says what is shown otherwise, with no second control', () => {
+    const line = createScopeFilterLine({ scope: 'human' });
     expect(line.element.hidden).toBe(true);
     line.setScope('bots');
     expect(line.element.hidden).toBe(false);
-    expect(line.element.querySelector('.scope-filter-line__text').textContent).toBe('Showing bot games');
+    expect(line.element.textContent).toBe('Showing bot games');
     line.setScope('all');
-    expect(line.element.querySelector('.scope-filter-line__text').textContent).toBe('Showing all games');
-    const change = line.element.querySelector('button');
-    expect(change).toBe(line.change);
-    expect(change.textContent).toBe('Change');
-    change.click();
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(line.element.textContent).toBe('Showing all games');
+    expect(line.element.querySelector('button')).toBeNull();
     line.setScope('human');
     expect(line.element.hidden).toBe(true);
   });
