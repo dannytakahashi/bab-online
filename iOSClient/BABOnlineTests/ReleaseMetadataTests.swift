@@ -83,8 +83,8 @@ final class ReleaseMetadataTests: XCTestCase {
     /// the mic and lets the voice panel grow to full height, and was released; build 67 is 1.2.12, the first Mac App Store
     /// build; 1.2.12 (80) was released on the Mac App Store 2026-12-10, so build 82 is 1.2.13; 1.2.13 (82) was released on the Mac
     /// App Store and App Store Connect refused 83 for 1.2.13, so build 84 is 1.2.14; 1.2.14 (84) was released on both stores,
-    /// so build 85 is 1.2.15).
-    static let minimumBuild = 85
+    /// so build 85 is 1.2.15; 1.2.16 (92) was released on iOS and 1.2.15 (91) on the Mac, so build 93 is 1.2.17 on both).
+    static let minimumBuild = 93
 
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }
 
@@ -102,8 +102,8 @@ final class ReleaseMetadataTests: XCTestCase {
     /// builds 3 to 6 went to App Store Connect and 1.2.0 (6) was released, so build 7 is 1.2.1.
     func testBuildIsNeverGatedByTheServer() throws {
         let build = try XCTUnwrap(Int(try XCTUnwrap(info("CFBundleVersion") as? String)))
-        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 (63) was released; 1.2.11 (66) was released; 1.2.12 (80) was released; 1.2.13 (82) was released; 1.2.14 (84) was released; 1.2.15 ships as build 85 or later and builds never go back")
-        XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.15", "1.2.14 (84) was released, so build 85 is 1.2.15")
+        XCTAssertGreaterThanOrEqual(build, Self.minimumBuild, "1.2.0 (6), 1.2.1 (9) and 1.2.2 (13) were released; 1.2.9 (60) was released; 1.2.10 (63) was released; 1.2.11 (66) was released; 1.2.12 (80) was released; 1.2.13 (82) was released; 1.2.14 (84) was released; 1.2.16 (92) was released; 1.2.17 ships as build 93 or later and builds never go back")
+        XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.2.17", "1.2.16 (92) was released, so build 93 is 1.2.17")
     }
 
     /// docs/ios-releases.md, which the owner follows to archive and upload, names the build
