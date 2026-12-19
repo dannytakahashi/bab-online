@@ -272,7 +272,7 @@ Then a divider and a SwiftUI `Table` with one row per hand (`GameHistoryMacPages
 
 | Column | Contents | Ideal width |
 |---|---|---|
-| Hand | e.g. "12 ♠"; hearts / diamonds in the system red; "HI" / "LO" for a turned joker | 52 |
+| Hand | e.g. "12 ♠"; the suit in the four-colour deck's ink (`MacSuitInk`), in a selected row the selected text colour; "HI" / "LO" for a turned joker | 52 |
 | Dealer | The dealer | 80 |
 | One per player, in the scorecard's order | e.g. "2 → 3"; red only at fault or a set bore (`atFault`); tooltip such as "Bid 2, took 1, at fault" (`cellHelp`) | 62 |
 | One per pair, named by its players (e.g. "ivy & hal") | The running total, preceded by the hand's points in secondary (`scoreParts`); numeric alignment | 116 |
@@ -298,7 +298,7 @@ Accessibility and DEBUG probes:
 - Player, with the row's sentence and DEBUG value on the name (`history.dealt.<pos>`).
 - Bid: red at fault. A `cpu` or `timer` symbol with a tooltip appears where a bot or the bid clock bid (`bidMark`).
 - Took.
-- The cards as text in reading order, e.g. "Q♦". Hearts / diamonds are red; the rest and the jokers use the label colour (`CardText`, `isRed`). This column takes the row's slack, so a short hand's columns stay together.
+- The cards as text in reading order, e.g. "Q♦". In the four-colour deck's inks: hearts red, diamonds blue, clubs green; spades and the jokers use the label colour (`CardText`, `MacSuitInk`). This column takes the row's slack, so a short hand's columns stay together.
 
 **Tricks section.** A bordered `Table` with alternating rows (`history.tricks`):
 - Columns: #, one per seat in the page's order, then "Trump broken".
@@ -310,7 +310,7 @@ Accessibility and DEBUG probes:
 - `Mac/MacGameHistoryTests`:
   - `testTheGamesTableHasARowPerHandAndOnePerRedeal`
   - `testTheGamesSummaryAndCellsAreWordsAndNames`
-  - `testCardsAreTextRedOnlyForHeartsAndDiamonds`
+  - `testCardsAreTextInTheFourColourDecksInks`
   - `testTheHandsMarksAndFootnote`: every symbol exists.
   - `testPreviousAndNextAreDisabledAtTheEnds`
   - `testTheMacPagesAreNativeAndIOSKeepsItsPages`: no felt, chips, rounded shapes, gold or bottom inset in the Mac pages; every UI-test id is present; iOS's pages are kept.
