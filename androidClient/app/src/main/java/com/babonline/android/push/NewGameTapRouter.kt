@@ -19,11 +19,15 @@ sealed interface NewGameFailureNote {
 
 /**
  * Pure state machine for tapping a "new game" push notification (`kind=newGame`, `lobbyId`):
- * - Signed in and in the main room -> join that lobby immediately via the existing `joinLobby` path.
- * - Not signed in yet / still connecting -> remember it (expires after 10 minutes) and join once in the main room.
+ * - Never joins directly from the launch/onNewIntent callback (a warm tap can arrive before
+ *   ON_START's foreground probe / reconnect runs). Always holds the tap as pending.
+ * - Fires from `onEnteredMainRoom`, or from a settled check after ON_START when
+ *   `canSendMainRoomActions && screen == MAIN_ROOM && !isForegroundProbing`.
  * - Already in a lobby, game, tournament, or watching -> ignore (just open the app).
- * - Refused join -> stay in main room with `"That game isn't open anymore."` or
- *   `"That game has already started."` (with a Watch action if a spectatable game matches).
+ * - `kind=test` -> ignored (just opens the app, no lobby join).
+ * - Refused join (`code == "rejected"` within 10 s of the tap's join) -> stay in main room with
+ *   `"That game isn't open anymore."` or `"That game has already started."` (with a Watch action
+ *   if a spectatable game matches).
  */
 class NewGameTapRouter(
     private val nowElapsedMs: () -> Long,
@@ -34,8 +38,10 @@ class NewGameTapRouter(
     private var pendingTap: PendingNewGameTap? = null
     private var inFlightLobbyId: String? = null
     private var inFlightHost: String? = null
+    private var inFlightStartedAtElapsedMs: Long? = null
     private val seenLobbyPlayers = mutableMapOf<String, Set<String>>()
 
+    val hasPendingTap: Boolean get() = pendingTap != null
     val pendingLobbyIdForTest: String? get() = pendingTap?.lobbyId
     val inFlightLobbyIdForTest: String? get() = inFlightLobbyId
 
@@ -59,13 +65,15 @@ class NewGameTapRouter(
 
     /**
      * Handles launch/onNewIntent extras. Returns true if recognized as a `newGame` notification tap.
+     * Never joins directly: always holds the tap as pending so ON_START foreground probes /
+     * reconnects can settle first.
      */
     fun onNotificationIntent(
         kind: String?,
         lobbyId: String?,
         isUpdateGated: Boolean,
         isSignedIn: Boolean,
-        canSendMainRoomActions: Boolean,
+        @Suppress("UNUSED_PARAMETER") canSendMainRoomActions: Boolean = false,
         screen: AppScreen,
         host: String? = null,
     ): Boolean {
@@ -78,14 +86,7 @@ class NewGameTapRouter(
             return true
         }
 
-        // Signed in and ready in the main room: join immediately.
-        if (isSignedIn && canSendMainRoomActions && screen == AppScreen.MAIN_ROOM) {
-            pendingTap = null
-            startJoin(targetLobbyId, trimmedHost)
-            return true
-        }
-
-        // Not signed in yet or still connecting: remember it (10-minute expiry).
+        // Always hold as pending (10-minute expiry); dispatched on mainRoomJoined or settled foreground check.
         pendingTap = PendingNewGameTap(
             lobbyId = targetLobbyId,
             createdAtElapsedMs = nowElapsedMs(),
@@ -105,6 +106,40 @@ class NewGameTapRouter(
     }
 
     /**
+     * Attempts to dispatch a pending tap when the app is settled in the main room and not
+     * foreground-probing. Keeps the tap pending if still connecting, signing in, or probing
+     * (unless expired or the player is now on a busy screen).
+     */
+    fun tryDispatchPending(
+        isUpdateGated: Boolean,
+        isSignedIn: Boolean,
+        canSendMainRoomActions: Boolean,
+        isForegroundProbing: Boolean,
+        screen: AppScreen,
+    ): Boolean {
+        val pending = pendingTap ?: return false
+        if (isUpdateGated) {
+            pendingTap = null
+            return false
+        }
+        val ageMs = nowElapsedMs() - pending.createdAtElapsedMs
+        if (ageMs < 0L || ageMs > PENDING_TTL_MS) {
+            pendingTap = null
+            return false
+        }
+        if (isSignedIn && isBusyScreen(screen)) {
+            pendingTap = null
+            return false
+        }
+        if (!isSignedIn || isForegroundProbing || !canSendMainRoomActions || screen != AppScreen.MAIN_ROOM) {
+            return false
+        }
+        pendingTap = null
+        startJoin(pending.lobbyId, pending.host)
+        return true
+    }
+
+    /**
      * Called when the player lands in the main room (`mainRoomJoined`).
      * Fires any unexpired pending tap.
      */
@@ -113,43 +148,50 @@ class NewGameTapRouter(
         isSignedIn: Boolean,
         canSendMainRoomActions: Boolean,
         screen: AppScreen,
-    ) {
-        val pending = pendingTap ?: return
-        pendingTap = null
-        if (isUpdateGated || !isSignedIn || !canSendMainRoomActions || screen != AppScreen.MAIN_ROOM) {
-            return
-        }
-        val ageMs = nowElapsedMs() - pending.createdAtElapsedMs
-        if (ageMs < 0L || ageMs > PENDING_TTL_MS) {
-            return
-        }
-        startJoin(pending.lobbyId, pending.host)
-    }
+        isForegroundProbing: Boolean = false,
+    ): Boolean = tryDispatchPending(
+        isUpdateGated = isUpdateGated,
+        isSignedIn = isSignedIn,
+        canSendMainRoomActions = canSendMainRoomActions,
+        isForegroundProbing = isForegroundProbing,
+        screen = screen,
+    )
 
     private fun startJoin(lobbyId: String, host: String? = null) {
         inFlightLobbyId = lobbyId
         inFlightHost = host
+        inFlightStartedAtElapsedMs = nowElapsedMs()
         onJoinLobby(lobbyId)
     }
 
     /** Called when `lobbyCreated` or `spectatorJoined` succeeds. */
     fun onJoinSucceeded() {
-        inFlightLobbyId = null
-        inFlightHost = null
+        clearInFlight()
     }
 
     /**
      * Intercepts a `serverError` for `handler == "joinLobby"` when a push-triggered join is in flight.
-     * Returns `true` if claimed (so the generic error toast should be suppressed).
+     * Claims ONLY `code == "rejected"` and only within [JOIN_ERROR_WINDOW_MS] (10 s) of the tap's join,
+     * so rateLimit/validation/stale errors fall through to normal error handling.
      */
     fun onJoinLobbyError(
         errorPayload: JSONObject,
         inProgressGames: List<InProgressGame>,
     ): Boolean {
         val lobbyId = inFlightLobbyId ?: return false
+        val startedAt = inFlightStartedAtElapsedMs
+        val elapsedMs = if (startedAt != null) nowElapsedMs() - startedAt else Long.MAX_VALUE
+        if (elapsedMs < 0L || elapsedMs > JOIN_ERROR_WINDOW_MS) {
+            clearInFlight()
+            return false
+        }
+        val code = errorPayload.optString("code", "").ifEmpty { errorPayload.optString("type", "") }
+        if (code != "rejected") {
+            clearInFlight()
+            return false
+        }
         val host = inFlightHost
-        inFlightLobbyId = null
-        inFlightHost = null
+        clearInFlight()
 
         val note = classifyFailure(
             lobbyId = lobbyId,
@@ -167,30 +209,35 @@ class NewGameTapRouter(
         return true
     }
 
-    fun onDisconnected() {
+    private fun clearInFlight() {
         inFlightLobbyId = null
         inFlightHost = null
+        inFlightStartedAtElapsedMs = null
+    }
+
+    fun onDisconnected() {
+        clearInFlight()
     }
 
     fun onSignedOut() {
-        inFlightLobbyId = null
-        inFlightHost = null
+        clearInFlight()
         pendingTap = null
         seenLobbyPlayers.clear()
     }
 
     fun clearAll() {
-        inFlightLobbyId = null
-        inFlightHost = null
+        clearInFlight()
         pendingTap = null
     }
 
     companion object {
         const val KIND_NEW_GAME = "newGame"
+        const val KIND_TEST = "test"
         const val EXTRA_KIND = "kind"
         const val EXTRA_LOBBY_ID = "lobbyId"
         const val EXTRA_HOST = "host"
         const val PENDING_TTL_MS = 10 * 60 * 1000L // 10 minutes
+        const val JOIN_ERROR_WINDOW_MS = 10_000L // 10 seconds
         const val NOTE_NOT_OPEN = "That game isn't open anymore."
         const val NOTE_ALREADY_STARTED = "That game has already started."
 

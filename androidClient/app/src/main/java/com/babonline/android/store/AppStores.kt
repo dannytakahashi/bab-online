@@ -217,6 +217,12 @@ data class PushUiState(
     val currentToken: String? = null,
     val lastRegisteredToken: String? = null,
     val lastAckOn: Boolean? = null,
+    val serverCanTest: Boolean = false,
+    val testBusy: Boolean = false,
+    val testResultMessage: String? = null,
+    val testResultIsSent: Boolean = false,
+    val testResultNeedsSettings: Boolean = false,
+    val testResultSeq: Long = 0L,
 )
 
 /**

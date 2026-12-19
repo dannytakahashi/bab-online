@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onToggleNewGamePush = { turnOn -> app.onToggleNewGamePush(turnOn) },
+                        onSendTestNotification = { app.pushController.sendTestNotification() },
                         onOpenNotificationSettings = { openNotificationSettings() },
                         onOpenStoreForUpdate = { safeUrl -> openStoreForUpdate(safeUrl) },
                     )
@@ -201,6 +202,11 @@ class MainActivity : ComponentActivity() {
         if (launchIntent == null) return
         if ((launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         val kind = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_KIND)
+        if (kind == NewGameTapRouter.KIND_TEST) {
+            // Test notification taps only open the app (never join a lobby).
+            launchIntent.removeExtra(NewGameTapRouter.EXTRA_KIND)
+            return
+        }
         val lobbyId = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_LOBBY_ID)
         val host = launchIntent.getStringExtra(NewGameTapRouter.EXTRA_HOST)
         if (socketService.onNewGameNotificationTap(kind, lobbyId, host)) {
@@ -255,6 +261,7 @@ private fun BabAppRoot(
     skipSplash: Boolean,
     onPickPhoto: () -> Unit,
     onToggleNewGamePush: (Boolean) -> Unit,
+    onSendTestNotification: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenStoreForUpdate: (String) -> Boolean,
 ) {
@@ -539,6 +546,7 @@ private fun BabAppRoot(
                     store.updateSoundPrefs { it.copy(vibrateOnTurn = vib) }
                 },
                 onToggleNewGamePush = onToggleNewGamePush,
+                onSendTestNotification = onSendTestNotification,
                 onOpenNotificationSettings = onOpenNotificationSettings,
                 onChangePassword = { cur, next -> socketService.changePassword(cur, next) },
                 onUnblockUser = { socketService.unblockUser(it) },

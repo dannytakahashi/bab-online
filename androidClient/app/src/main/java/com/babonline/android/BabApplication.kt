@@ -170,14 +170,17 @@ class BabApplication : Application() {
             emitSetPushDevice = { token, on -> socketService.emitSetPushDevice(token, on) },
             isSignedInConnected = {
                 val c = store.connection.value
-                c.isConnected && store.auth.value.isSignedIn && c.updateRequired == null
+                c.isConnected && c.isSessionReady && store.auth.value.isSignedIn && c.updateRequired == null
             },
             hasNotificationPermission = { PushConfig.hasNotificationPermission(applicationContext) },
+            areNotificationsAndChannelEnabled = { PushConfig.areNewGameNotificationsEnabled(applicationContext) },
+            emitTestPush = { token, id -> socketService.emitTestPush(token, id) },
             onStateChanged = { next -> store.updatePush { next } },
             onFailureMessage = { msg -> store.showToast(msg, isError = true) },
         )
         socketService.onSignedInConnectPush = { pushController.onSignedInConnect() }
-        socketService.onPushDeviceAck = { on, refused -> pushController.onPushDeviceAck(on, refused) }
+        socketService.onPushDeviceAck = { on, refused, caps -> pushController.onPushDeviceAck(on, refused, caps) }
+        socketService.onTestPushResult = { payload -> pushController.onTestPushResult(payload) }
         socketService.unregisterPushBeforeSessionEnd = { pushController.unregisterBeforeSessionEnd() }
         socketService.onForcedLogoutPush = { pushController.onServerForcedLogout() }
 

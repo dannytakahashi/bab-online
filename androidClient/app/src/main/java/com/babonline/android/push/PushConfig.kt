@@ -83,6 +83,17 @@ object PushConfig {
         return true
     }
 
+    /**
+     * Checks both app-level notification enablement (including POST_NOTIFICATIONS on API 33+)
+     * and that the `"new_games"` notification channel itself has not been silenced to IMPORTANCE_NONE.
+     */
+    fun areNewGameNotificationsEnabled(context: Context): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return true
+        val channel = nm.getNotificationChannel(CHANNEL_ID_NEW_GAMES)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
     fun buildNotificationSettingsIntent(packageName: String): Intent =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)

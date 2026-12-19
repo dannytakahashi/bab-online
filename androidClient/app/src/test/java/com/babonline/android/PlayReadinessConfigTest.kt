@@ -88,6 +88,14 @@ class PlayReadinessConfigTest {
         for (activity in activities) {
             assertNull("Must not lock screenOrientation for Android 16 large screens", activity.androidAttr("screenOrientation"))
         }
+
+        val metaData = doc.getElementsByTagName("meta-data").elements()
+            .associate { (it.androidAttr("name") ?: "") to it.androidAttr("value") }
+        assertEquals(
+            "Firebase Messaging auto-init must stay disabled until the player enables push",
+            "false",
+            metaData["firebase_messaging_auto_init_enabled"],
+        )
     }
 
     @Test

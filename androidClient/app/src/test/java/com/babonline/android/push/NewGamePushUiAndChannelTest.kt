@@ -1,5 +1,6 @@
 package com.babonline.android.push
 
+import android.Manifest
 import android.app.NotificationManager
 import android.os.Looper
 import android.view.View
@@ -31,7 +32,9 @@ import com.babonline.android.ui.profile.NewGameNotificationsSection
 import com.google.firebase.messaging.RemoteMessage
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -194,5 +197,154 @@ class NewGamePushUiAndChannelTest {
         actionBtn!!.config[SemanticsActions.OnClick].action?.invoke()
         assertTrue(dismissed)
         assertTrue(watched)
+    }
+
+    @Test
+    fun switchRemainsEnabledToTurnOffWhenUnavailableWhileOn() {
+        var toggledTo: Boolean? = null
+        val activity = show {
+            NewGameNotificationsSection(
+                pushState = PushUiState(
+                    isAvailable = false,
+                    enabled = true,
+                    busy = false,
+                ),
+                onToggle = { toggledTo = it },
+                onOpenNotificationSettings = {},
+            )
+        }
+
+        val switchNode = tagged(activity, "newGamePushSwitch")
+        assertNotNull(switchNode)
+        assertFalse("Switch must remain enabled to turn off", SemanticsProperties.Disabled in switchNode!!.config)
+        assertEquals(ToggleableState.On, switchNode.config.getOrNull(SemanticsProperties.ToggleableState))
+        switchNode.config[SemanticsActions.OnClick].action?.invoke()
+        assertEquals(false, toggledTo)
+    }
+
+    @Test
+    fun foregroundTestMessagePostsNotificationOnNewGamesChannelWithTestPushTag() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val shadowNm = shadowOf(nm)
+        nm.cancelAll()
+
+        val svc = Robolectric.buildService(BabFirebaseMessagingService::class.java).create().get()
+        val msg = RemoteMessage.Builder("sender@fcm.googleapis.com")
+            .setMessageId("m-test-1")
+            .addData("kind", "test")
+            .build()
+        svc.onMessageReceived(msg)
+
+        val posted = shadowNm.getNotification(
+            BabFirebaseMessagingService.TEST_NOTIFICATION_TAG,
+            BabFirebaseMessagingService.TEST_NOTIFICATION_ID,
+        )
+        assertNotNull("Expected foreground test notification with tag 'test-push'", posted)
+        assertEquals(PushConfig.CHANNEL_ID_NEW_GAMES, posted!!.channelId)
+        assertEquals("BAB Online", posted.extras.getString("android.title"))
+        assertEquals(
+            "Test notification: game notifications work on this device.",
+            posted.extras.getString("android.text"),
+        )
+    }
+
+    @Test
+    fun sendTestNotificationRowShowsOnlyWithSwitchOnAndCapAndDisplaysResultLiveRegion() {
+        // 1. Hidden when switch is off even if serverCanTest is true
+        var activity = show {
+            NewGameNotificationsSection(
+                pushState = PushUiState(isAvailable = true, enabled = false, serverCanTest = true),
+                onToggle = {},
+                onOpenNotificationSettings = {},
+            )
+        }
+        assertNull(tagged(activity, "sendTestPushRow"))
+        tearDown()
+
+        // 2. Hidden when switch is on but serverCanTest is false (older server)
+        activity = show {
+            NewGameNotificationsSection(
+                pushState = PushUiState(isAvailable = true, enabled = true, serverCanTest = false),
+                onToggle = {},
+                onOpenNotificationSettings = {},
+            )
+        }
+        assertNull(tagged(activity, "sendTestPushRow"))
+        tearDown()
+
+        // 3. Shown when enabled && serverCanTest; click triggers callback; result line uses Polite live region
+        var sentCount = 0
+        activity = show(fontScale = 2.0f) {
+            NewGameNotificationsSection(
+                pushState = PushUiState(
+                    isAvailable = true,
+                    enabled = true,
+                    serverCanTest = true,
+                    testResultMessage = PushRegistrationController.TEST_SENT_LINE,
+                    testResultIsSent = true,
+                ),
+                onToggle = {},
+                onOpenNotificationSettings = {},
+                onSendTestNotification = { sentCount += 1 },
+            )
+        }
+        val row = tagged(activity, "sendTestPushRow")
+        assertNotNull(row)
+        assertTrue("Row height should be >= 48dp", row!!.boundsInRoot.height >= 96f)
+        row.config[SemanticsActions.OnClick].action?.invoke()
+        assertEquals(1, sentCount)
+
+        val resultNote = tagged(activity, "testPushResultNote")
+        assertNotNull(resultNote)
+        assertEquals(LiveRegionMode.Polite, resultNote!!.config.getOrNull(SemanticsProperties.LiveRegion))
+        val resultText = resultNote.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
+        assertEquals("Sent. It should arrive in a few seconds.", resultText)
+        assertNull(tagged(activity, "openNotificationSettingsButton"))
+        tearDown()
+
+        // 4. When notifications/channel are off in OS Settings, shows note + Open Notification Settings button
+        var openedSettings = false
+        activity = show {
+            NewGameNotificationsSection(
+                pushState = PushUiState(
+                    isAvailable = true,
+                    enabled = true,
+                    serverCanTest = true,
+                    testResultMessage = PushRegistrationController.TEST_NOTIFICATIONS_OFF_LINE,
+                    testResultIsSent = false,
+                    testResultNeedsSettings = true,
+                ),
+                onToggle = {},
+                onOpenNotificationSettings = { openedSettings = true },
+            )
+        }
+        val offNote = tagged(activity, "testPushResultNote")
+        assertNotNull(offNote)
+        assertEquals(
+            "Notifications are off for BAB Online in Android Settings.",
+            offNote!!.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty(),
+        )
+        val openBtn = tagged(activity, "openNotificationSettingsButton")
+        assertNotNull(openBtn)
+        openBtn!!.config[SemanticsActions.OnClick].action?.invoke()
+        assertTrue(openedSettings)
+    }
+
+    @Test
+    fun areNewGameNotificationsEnabledDetectsDisabledChannel() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        PushConfig.createNotificationChannel(app)
+        assertTrue(PushConfig.areNewGameNotificationsEnabled(app))
+
+        val nm = app.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                PushConfig.CHANNEL_ID_NEW_GAMES,
+                PushConfig.CHANNEL_NAME_NEW_GAMES,
+                NotificationManager.IMPORTANCE_NONE,
+            ),
+        )
+        assertFalse(PushConfig.areNewGameNotificationsEnabled(app))
     }
 }

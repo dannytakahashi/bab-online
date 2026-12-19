@@ -103,6 +103,7 @@ object SocketEvents {
 
         // Game notifications (push; cap newGamePush)
         const val SET_PUSH_DEVICE = "setPushDevice"
+        const val TEST_PUSH = "testPush"
 
         // Admin
         const val ADMIN_REQUEST = "adminRequest"
@@ -241,6 +242,7 @@ object SocketEvents {
 
         // Game notifications (push; private, unsequenced)
         const val PUSH_DEVICE = "pushDevice"
+        const val TEST_PUSH_RESULT = "testPushResult"
 
         // Admin
         const val ADMIN_RESPONSE = "adminResponse"
