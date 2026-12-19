@@ -182,10 +182,16 @@ describe('the server', () => {
     });
 
     it('works the play out in a worker while the bot thinks: the same values as inline', async () => {
-        // Seating the bot started the workers; on a slow machine they may still be loading
+        // Seating the bot started the workers; on a slow machine they may still
+        // be loading, even past a job's time (they are then replaced): ask
+        // until both have answered, and think long enough for a slow answer
         expect(playOutPool._workers()).toHaveLength(2);
-        await Promise.all([1, 2].map(() => new Promise(resolve => { playOutPool.start(args, resolve); })));
-        playOutPool.failures.expired = 0;
+        let answers;
+        do {
+            answers = await Promise.all([1, 2].map(() => new Promise(resolve => { playOutPool.start(args, resolve); })));
+        } while (answers.includes(false));
+        for (const kind of Object.keys(playOutPool.failures)) playOutPool.failures[kind] = 0;
+        bot.getActionDelay.mockReturnValue(1400);
         expect(await played()).toEqual(evaluatePlayOut(...args));
         expect(playOutPool.failures).toEqual({ busy: 0, died: 0, threw: 0, expired: 0, late: 0, stale: 0 });
     }, 20000);

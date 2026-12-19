@@ -1014,7 +1014,7 @@ const s2c = {
         payload: okFail({ leaderboard: arr(ref('leaderboardRow')), avatarUrls: ref('avatarUrlsByUsername'), scope: statsScope }, { optional: ['avatarUrls', 'scope'], failScope: true }),
         status: 'active', to: 'self',
         added: ['avatarUrls', 'scope'],
-        notes: 'Every row has customProfilePic null; custom pictures are avatarUrls {username: url} (V1_REMOVALS #19 B, docs/avatars.md). iOS 1.2.0 (build 6, the App Store build) shows no leaderboard picture; the next iOS build (after 1.2.0 build 6) shows avatarUrls[username], else the stock profilePic, in Stats. ' + SCOPE_ECHO_NOTE,
+        notes: 'Skill rating (additive 2026-12-19; a player row, the same in every scope; never the Population row): ratingGames is the whole games graded so far (absent with none); rating (Mary, the strongest bot, is 1500) and ratingError (95% sure within that much either way) are present only from 30 of them on. Every row has customProfilePic null; custom pictures are avatarUrls {username: url} (V1_REMOVALS #19 B, docs/avatars.md). iOS 1.2.0 (build 6, the App Store build) shows no leaderboard picture; the next iOS build (after 1.2.0 build 6) shows avatarUrls[username], else the stock profilePic, in Stats. ' + SCOPE_ECHO_NOTE,
         clientReads: reads(W.board, I.board),
         emittedFrom: ['server/socket/profileHandlers.js:getLeaderboard'],
     },

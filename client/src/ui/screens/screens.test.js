@@ -332,6 +332,27 @@ describe('every dialog is a kit Modal', () => {
     expect([...document.querySelectorAll('.lb-player span')].map((s) => s.textContent)).toEqual(['a', 'b']);
   });
 
+  it('the Rating column: the number and how sure it is, games so far before that, unrated players last either way', () => {
+    const base = { gamesPlayed: 40, winRate: 50, pointsPerGame: 1, bidsPerGame: 1, tricksPerBid: 1, setRate: 1, drag: 1, avgHSI: 1 };
+    showLeaderboardPage([
+      { ...base, username: 'old' }, // a server from before ratings
+      { ...base, username: 'near', ratingGames: 22 },
+      { ...base, username: 'low', ratingGames: 31, rating: 1450, ratingError: 40 },
+      { ...base, username: 'far', ratingGames: 3 },
+      { ...base, username: 'high', ratingGames: 90, rating: 1512, ratingError: 21 },
+    ], socket);
+    const names = () => [...document.querySelectorAll('.lb-player span')].map((s) => s.textContent);
+    const cells = () => Object.fromEntries([...document.querySelectorAll('.lb-row')].map((tr) => [tr.querySelector('.lb-player span').textContent, tr.children[4].textContent]));
+    const sort = () => document.querySelector('th.lb-col--rating .lb-sort').click();
+    expect(document.querySelectorAll('#leaderboardPageModal thead th')[4].textContent).toBe('Rating');
+    sort();
+    expect(names()).toEqual(['high', 'low', 'near', 'far', 'old']);
+    expect(cells()).toEqual({ high: '1512 ±21', low: '1450 ±40', near: '22 of 30', far: '3 of 30', old: '—' });
+    sort();
+    expect(names()).toEqual(['low', 'high', 'near', 'far', 'old']);
+    expect(document.querySelector('.lb-rating-note').textContent).toBe("Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes 30 games.");
+  });
+
   it('the resignation offer: Wait keeps waiting, Replace with Bot confirms, playerReconnected for that seat closes it', () => {
     const onConfirm = vi.fn();
     showResignationDialog({ position: 2, username: 'bob', onConfirm });

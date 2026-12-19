@@ -160,6 +160,8 @@ function start() {
             if (persisting) {
                 liveStore.start({ io }).catch(err => logger.error('Live persist start failed', { error: err.message }));
             }
+            // Finished games not graded yet for the skill rating, in a worker
+            require('./game/rating/ratingQueue').poke();
             // End-of-game stats a previous process left half-applied
             return require('./socket/profileHandlers').resumePendingGameStats();
         })

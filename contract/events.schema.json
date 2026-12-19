@@ -1003,6 +1003,17 @@
         },
         "winRate": {
           "type": "number"
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "ratingError": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ratingGames": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -12723,7 +12734,7 @@
         "avatarUrls",
         "scope"
       ],
-      "notes": "Every row has customProfilePic null; custom pictures are avatarUrls {username: url} (V1_REMOVALS #19 B, docs/avatars.md). iOS 1.2.0 (build 6, the App Store build) shows no leaderboard picture; the next iOS build (after 1.2.0 build 6) shows avatarUrls[username], else the stock profilePic, in Stats. scope (additive 2026-11-13): the stats scope the request asked for (human | bots | all; an unknown value is human), echoed ONLY when the request carried a scope key, so a payload-less request (iOS, every shipped build) gets exactly the earlier reply. leaderboardResponse and recordsResponse failures echo it too (iOS 1.2.1 build 8 keeps a request in flight per scope and files a failure under the scope that asked); profile failures do not. The web client drops a reply whose scope is not its current choice (a stale reply after a fast switch).",
+      "notes": "Skill rating (additive 2026-12-19; a player row, the same in every scope; never the Population row): ratingGames is the whole games graded so far (absent with none); rating (Mary, the strongest bot, is 1500) and ratingError (95% sure within that much either way) are present only from 30 of them on. Every row has customProfilePic null; custom pictures are avatarUrls {username: url} (V1_REMOVALS #19 B, docs/avatars.md). iOS 1.2.0 (build 6, the App Store build) shows no leaderboard picture; the next iOS build (after 1.2.0 build 6) shows avatarUrls[username], else the stock profilePic, in Stats. scope (additive 2026-11-13): the stats scope the request asked for (human | bots | all; an unknown value is human), echoed ONLY when the request carried a scope key, so a payload-less request (iOS, every shipped build) gets exactly the earlier reply. leaderboardResponse and recordsResponse failures echo it too (iOS 1.2.1 build 8 keeps a request in flight per scope and files a failure under the scope that asked); profile failures do not. The web client drops a reply whose scope is not its current choice (a stale reply after a fast switch).",
       "clientReads": {
         "web": [
           "client/src/handlers/leaderboardHandlers.js:registerLeaderboardHandlers"
