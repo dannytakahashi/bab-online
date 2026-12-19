@@ -628,4 +628,27 @@ Mary would have done (`docs/claude/server-records.md`, Skill rating).
 can be measured: one in seat 1 with three Marys, against a fourth Mary on the
 same cards.
 
-RESULTS_PENDING
+Wins per 100 games against that Mary (± is 95%):
+
+| Seat 1 plays as | Really | Graded |
+|---|---|---|
+| `legacy` | -20.3 ±2.0 (2000 games) | -18.3 ±1.6 (300) |
+| `overbid` (one too many on half the hands) | -10.9 ±1.9 (2000) | -12.5 ±1.3 (300) |
+| `underbid` (one too few on half the hands) | -7.6 ±1.7 (2000) | -7.0 ±0.8 (300) |
+| `sloppy:0.2` (a random legal card one time in five) | -5.5 ±0.7 (8000) | -7.4 ±0.7 (600) |
+| `mike` | -2.4 ±1.2 (2000) | -3.7 ±0.8 (200) |
+| `sharon` | -1.8 ±1.2 (2000) | -2.2 ±0.7 (200) |
+| `danny` | 0.0 ±1.1 (2000) | -1.1 ±0.7 (200) |
+| `mary` | 0 | -0.5 ±0.3 (600) |
+
+The `mary` row is the offset of the test itself: "really" is against Mary
+without her play-outs, the grader's Mary has them. Past it the grader is
+about 1.4 ±1.0 too harsh on random mistakes (10 rating points), inside the
+error shown with a rating. One win in 100 is 7 rating points near 1500.
+
+On 34 real games, graded twice with different sampled deals: correlation of a
+seat's grades 0.67 with 24 deals, 0.90 with 96 (shipped). A soft last hand
+(`WIN_SPREAD[13]` 20, where the truth is a step) cuts the spread of a game's
+grade from 0.146 to 0.130.
+
+`spread` fits `WIN_SPREAD` for the other hands (2000 games between Marys).
