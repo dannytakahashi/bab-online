@@ -2681,6 +2681,40 @@ a.action-row {
 /* the rating's margin of error, and the games still to go before one */
 .lb-rating { white-space: nowrap; }
 
+/* a button for its tip (RatingTip.js), drawn as the plain value */
+.lb-rating-btn {
+    margin: 0;
+    padding: var(--space-2);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: help;
+}
+
+.lb-rating-btn:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+    border-radius: var(--radius-sm);
+}
+
+.rating-tip {
+    position: fixed;
+    z-index: var(--z-toast);
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-3);
+    color: var(--text-primary);
+    font-size: var(--type-sm);
+    line-height: 1.4;
+    text-align: left;
+    pointer-events: none;
+}
+
 .lb-rating-error,
 .lb-rating--waiting {
     color: var(--text-secondary);

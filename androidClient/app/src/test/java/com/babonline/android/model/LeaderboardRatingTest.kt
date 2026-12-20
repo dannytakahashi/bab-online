@@ -128,6 +128,30 @@ class LeaderboardRatingTest {
         assertEquals("No rating", LeaderboardColumn.RATING.spoken(pop))
     }
 
+    /** The web's words (RatingTip.test.js). */
+    @Test
+    fun explainRatingSaysWhatItMeans() {
+        val kim = LeaderboardRow(username = "kim")
+        fun words(row: LeaderboardRow, me: Boolean = false) = LeaderboardColumn.explainRating(row, me)
+        assertEquals(
+            "Your choices cost about 10 wins in 100. With Mary bots in the other three seats, your team would win about 40 games in 100 instead of 50. The true rating is very likely between 1401 and 1459.",
+            words(kim.copy(rating = 1430, ratingError = 29), me = true),
+        )
+        assertEquals(
+            "kim's choices cost about 5 wins in 100. With Mary bots in the other three seats, kim's team would win about 45 games in 100 instead of 50.",
+            words(kim.copy(rating = 1464)),
+        )
+        assertEquals(true, words(kim.copy(rating = 1493))!!.startsWith("kim's choices cost about 1 win in 100."))
+        assertEquals(
+            "kim's choices are about as good as the Mary bot's. With Mary bots in the other three seats, kim's team would win about 50 games in 100.",
+            words(kim.copy(rating = 1500)),
+        )
+        assertEquals(true, words(kim.copy(rating = 1512))!!.startsWith("kim's choices add about 2 wins in 100."))
+        assertEquals("8 more games until a first rating.", words(kim.copy(ratingGames = 22)))
+        assertNull(words(kim))
+        assertNull(words(kim.copy(isPopulation = true, rating = 1464)))
+    }
+
     @Test
     fun sortAndRankByRatingOrdersRatedFirstInBothDirectionsAndPreservesTiesAndUnrankedPopulation() {
         val rows = listOf(

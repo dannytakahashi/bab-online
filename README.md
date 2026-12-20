@@ -466,7 +466,7 @@ The leaderboard's **Rating** column measures how well you bid and play, not how 
 
 - Each bid and card you chose is compared with what the Mary bot, our strongest, would do from your seat, knowing only what you could see. The difference is how much it changed your team's chance to win.
 - Good or bad cards, who won, and your partner's mistakes don't count.
-- The Mary bot is 1500 by definition. "1464 ±41" means a rating of 1464, 95% sure to be within 41 points.
+- The Mary bot is 1500 by definition. "1464 ±41" means a rating of 1464, 95% sure to be within 41 points. Hover over a rating (web, Mac), tap it (iPad, or a tablet's browser) or open the player's row (iPhone, Android) to see what it means in games won.
 - A first rating takes 30 games, with people or bots; until then the column says how many are left ("8 to go"). It is the same whichever games the filter shows.
 - Moves a bot or the bid timer made for you, moves made after `/help` or with the tutorial on, Get Your Bid games, and games from before their cards were saved don't count.
 

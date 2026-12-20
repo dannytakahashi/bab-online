@@ -15,6 +15,8 @@ struct LeaderboardView: View {
     /// The sort and the expanded rows live on the state, so a tab switch (which rebuilds this
     /// view) keeps them for the session, like the tab itself.
     private var sort: LeaderboardSort { state.sort }
+    /// The table row whose rating is explained in a popover (the list says it in the open row).
+    @State private var explained: LeaderboardEntry.ID?
 
     @ScaledMetric(relativeTo: .subheadline) private var statWidth: CGFloat = 66
     @ScaledMetric(relativeTo: .subheadline) private var rankWidth: CGFloat = 32
@@ -214,13 +216,11 @@ struct LeaderboardView: View {
             PlayerLabel(entry: e, isMe: isMe(e))
                 .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(LeaderboardColumn.allCases) { column in
-                Text(column.format(e))
-                    .font(.subheadline.weight(e.isPopulation || sort.column == column ? .bold : .regular))
-                    .monospacedDigit()
-                    .foregroundStyle(sort.column == column && !e.isPopulation ? Theme.primary : Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(width: width * share(column))
+                if column == .rating, let words = LeaderboardColumn.explain(e, isMe: isMe(e)) {
+                    ratingButton(e, words: words, width: width * share(column))
+                } else {
+                    tableCell(e, column, width: width * share(column))
+                }
             }
         }
         .padding(.horizontal, Theme.Space.s2)
@@ -229,8 +229,45 @@ struct LeaderboardView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenName(e, rank: rank))
         .accessibilityValue(LeaderboardColumn.allCases.map { $0.spoken(e) }.joined(separator: ", "))
+        .accessibilityActions {
+            if LeaderboardColumn.explain(e, isMe: isMe(e)) != nil {
+                Button("Explain Rating") { explained = e.id }
+            }
+        }
         .modifier(AvatarProfileTarget(username: e.username, open: profileOpener(e)))
         .accessibilityIdentifier("leaderboard.row.\(e.isPopulation ? "population" : e.username)")
+    }
+
+    private func tableCell(_ e: LeaderboardEntry, _ column: LeaderboardColumn, width: CGFloat) -> some View {
+        Text(column.format(e))
+            .font(.subheadline.weight(e.isPopulation || sort.column == column ? .bold : .regular))
+            .monospacedDigit()
+            .foregroundStyle(sort.column == column && !e.isPopulation ? Theme.primary : Theme.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(width: width)
+    }
+
+    /// A rating in the table: a tap says what it means in a popover.
+    private func ratingButton(_ e: LeaderboardEntry, words: String, width: CGFloat) -> some View {
+        Button { explained = e.id } label: {
+            // the target reaches over the row's padding, and the row stays as tall as the others
+            tableCell(e, .rating, width: width)
+                .padding(.vertical, Theme.Space.s3)
+                .contentShape(Rectangle())
+                .padding(.vertical, -Theme.Space.s3)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: Binding(get: { explained == e.id }, set: { if !$0, explained == e.id { explained = nil } })) {
+            Text(words)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 300, alignment: .leading)
+                .padding(Theme.Space.s4)
+                .presentationCompactAdaptation(.popover)
+                .accessibilityIdentifier("leaderboard.ratingExplained")
+        }
     }
 
     // MARK: - List (compact width, large type)
@@ -360,10 +397,19 @@ struct LeaderboardView: View {
             .accessibilityIdentifier("leaderboard.row.\(e.isPopulation ? "population" : e.username)")
 
             if open {
-                StatGrid(entry: e, sorted: column)
-                    .padding(.horizontal, Theme.Space.s3)
-                    .padding(.bottom, Theme.Space.s3)
-                    .transition(.opacity)
+                VStack(alignment: .leading, spacing: Theme.Space.s2) {
+                    StatGrid(entry: e, sorted: column)
+                    if let words = LeaderboardColumn.explain(e, isMe: isMe(e)) {
+                        Text(words)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("leaderboard.ratingExplained")
+                    }
+                }
+                .padding(.horizontal, Theme.Space.s3)
+                .padding(.bottom, Theme.Space.s3)
+                .transition(.opacity)
             }
         }
     }

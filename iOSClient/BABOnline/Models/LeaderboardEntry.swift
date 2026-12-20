@@ -104,6 +104,23 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
         guard e.rating == nil, let n = e.ratingGames, n > 0 else { return nil }
         return max(1, ratedGames - n)
     }
+    /// What a rating means in words (the web's explainRating, RatingTip.js; the same words in
+    /// every client): the games in 100 won with Mary bots in the other three seats. nil with no
+    /// graded game and for the population row.
+    static func explain(_ e: LeaderboardEntry, isMe: Bool) -> String? {
+        guard !e.isPopulation else { return nil }
+        guard let rating = e.rating else {
+            return ratingGamesToGo(e).map { "\($0) more \($0 == 1 ? "game" : "games") until a first rating." }
+        }
+        let whose = isMe ? "Your" : "\(e.username)'s", team = isMe ? "your team" : "\(e.username)'s team"
+        let wins = Int((100 / (1 + pow(10, Double(1500 - rating) / 400))).rounded())
+        let off = abs(wins - 50), games = off == 1 ? "win" : "wins"
+        let seats = "With Mary bots in the other three seats, \(team) would win about \(wins) games in 100"
+        let text = wins < 50 ? "\(whose) choices cost about \(off) \(games) in 100. \(seats) instead of 50."
+            : wins > 50 ? "\(whose) choices add about \(off) \(games) in 100. \(seats) instead of 50."
+            : "\(whose) choices are about as good as the Mary bot's. \(seats)."
+        return text + (e.ratingError.map { " The true rating is very likely between \(rating - $0) and \(rating + $0)." } ?? "")
+    }
     /// The line under the rows (the web's RATING_NOTE).
     static let ratingNote = "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes \(ratedGames) games."
 

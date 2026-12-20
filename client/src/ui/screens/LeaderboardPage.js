@@ -24,6 +24,7 @@
 import { profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
 import { el, openModal } from '../kit/index.js';
 import { createStatsScopeMenu } from '../components/StatsScopeMenu.js';
+import { createRatingButton, explainRating, hideRatingTip, RATED_GAMES } from '../components/RatingTip.js';
 import { createViewTabs } from '../components/ViewTabs.js';
 import { createRecordsPanel } from './RecordsPage.js';
 import {
@@ -132,9 +133,6 @@ function formatStatValue(value, type) {
   return value.toFixed(1);
 }
 
-/** Whole games the skill rating needs (server game/rating/ratings.js RATED_GAMES). */
-export const RATED_GAMES = 30;
-
 const isRated = (player) => Number.isFinite(player.rating);
 
 /** Rated players by rating, either way round; then the others, the nearest to a rating first. */
@@ -147,11 +145,15 @@ function compareRatings(a, b) {
 /**
  * The skill rating's cell: "1464 ±41" once rated, "8 to go" (the
  * games left to a first rating) before that, a dash with none graded (or for the Population row).
+ * Each says what it means in a tip (RatingTip.js).
  */
 function ratingCell(player) {
+  if (player.isPopulation) return '—';
+  const text = explainRating(player, pageMe);
   if (isRated(player)) {
-    return el('span', {
+    return createRatingButton({
       className: 'lb-rating',
+      text,
       children: [
         el('span', { text: String(player.rating) }),
         ...(Number.isFinite(player.ratingError) ? [el('span', { className: 'lb-rating-error', text: ` ±${player.ratingError}` })] : []),
@@ -160,9 +162,7 @@ function ratingCell(player) {
   }
   if (player.ratingGames > 0) {
     const left = Math.max(1, RATED_GAMES - player.ratingGames);
-    const cell = el('span', { className: 'lb-rating--waiting', text: `${left} to go` });
-    cell.title = `${left} more ${left === 1 ? 'game' : 'games'} until a first rating`;
-    return cell;
+    return createRatingButton({ className: 'lb-rating--waiting', text, children: [el('span', { text: `${left} to go` })] });
   }
   return '—';
 }
@@ -328,6 +328,7 @@ function renderTableBody(tbody, data) {
     rows.push(el('tr', { children: [td] }));
   }
 
+  hideRatingTip(); // its cell is going
   tbody.replaceChildren(...rows);
   if (!focused) return;
   if (focused.isConnected) focused.focus({ preventScroll: true });
@@ -471,6 +472,7 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
     className: 'page-modal page-modal--wide stats-modal',
     body: [leaderboardPanel, records.element],
     onClose: () => {
+      hideRatingTip();
       leaderboardModal = null;
       currentLeaderboard = null;
       forgetScopeUi();

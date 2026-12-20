@@ -210,6 +210,33 @@ enum class LeaderboardColumn(
         /** The games left to a first rating, for a player with some graded. */
         private fun ratingGamesToGo(graded: Int): Int = (RATED_GAMES - graded).coerceAtLeast(1)
 
+        /**
+         * What a rating means in words (the web's `explainRating`, RatingTip.js; the same words in
+         * every client): the games in 100 won with Mary bots in the other three seats. Null with no
+         * graded game and for the Population row.
+         */
+        fun explainRating(row: LeaderboardRow, isMe: Boolean): String? {
+            if (row.isPopulation) return null
+            val rating = row.rating ?: run {
+                if (row.ratingGames == null || row.ratingGames <= 0) return null
+                val left = ratingGamesToGo(row.ratingGames)
+                return "$left more ${if (left == 1) "game" else "games"} until a first rating."
+            }
+            val whose = if (isMe) "Your" else "${row.username}'s"
+            val team = if (isMe) "your team" else "${row.username}'s team"
+            val wins = Math.round(100 / (1 + Math.pow(10.0, (1500 - rating) / 400.0))).toInt()
+            val off = Math.abs(wins - 50)
+            val games = if (off == 1) "win" else "wins"
+            val seats = "With Mary bots in the other three seats, $team would win about $wins games in 100"
+            val text = when {
+                wins < 50 -> "$whose choices cost about $off $games in 100. $seats instead of 50."
+                wins > 50 -> "$whose choices add about $off $games in 100. $seats instead of 50."
+                else -> "$whose choices are about as good as the Mary bot's. $seats."
+            }
+            val error = row.ratingError ?: return text
+            return "$text The true rating is very likely between ${rating - error} and ${rating + error}."
+        }
+
         const val RATING_NOTE =
             "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes $RATED_GAMES games."
     }

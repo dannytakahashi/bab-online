@@ -126,6 +126,16 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(sort.sorted(rows).map(\.username), ["high", "low", "near", "far", "zero", "none", "Population"])
         sort.select(.rating)
         XCTAssertEqual(sort.sorted(rows).map(\.username), ["low", "high", "near", "far", "zero", "none", "Population"])
+        // what it means, in the web's words (RatingTip.test.js)
+        let explain = { (d: [String: Any], me: Bool) in LeaderboardColumn.explain(row("kim", d), isMe: me) }
+        XCTAssertEqual(explain(["rating": 1430, "ratingError": 29], true), "Your choices cost about 10 wins in 100. With Mary bots in the other three seats, your team would win about 40 games in 100 instead of 50. The true rating is very likely between 1401 and 1459.")
+        XCTAssertEqual(explain(["rating": 1464], false), "kim's choices cost about 5 wins in 100. With Mary bots in the other three seats, kim's team would win about 45 games in 100 instead of 50.")
+        XCTAssertEqual(explain(["rating": 1493], false)?.hasPrefix("kim's choices cost about 1 win in 100."), true)
+        XCTAssertEqual(explain(["rating": 1500], false), "kim's choices are about as good as the Mary bot's. With Mary bots in the other three seats, kim's team would win about 50 games in 100.")
+        XCTAssertEqual(explain(["rating": 1512], false)?.hasPrefix("kim's choices add about 2 wins in 100."), true)
+        XCTAssertEqual(explain(["ratingGames": 22], true), "8 more games until a first rating.")
+        XCTAssertNil(explain([:], true))
+        XCTAssertNil(explain(["isPopulation": true, "rating": 1464], false))
         XCTAssertEqual(LeaderboardColumn.ratingNote,
                        "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes 30 games.", "the web's note")
     }

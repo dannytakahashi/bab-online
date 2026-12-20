@@ -349,10 +349,28 @@ describe('every dialog is a kit Modal', () => {
     sort();
     expect(names()).toEqual(['high', 'low', 'next', 'near', 'far', 'old']);
     expect(cells()).toEqual({ high: '1512 ±21', low: '1450 ±40', next: '1 to go', near: '8 to go', far: '27 to go', old: '—' });
-    expect([...document.querySelectorAll('.lb-rating--waiting')].map((s) => s.title)).toEqual([
-      '1 more game until a first rating', '8 more games until a first rating', '27 more games until a first rating',
-    ]);
+    // what a rating means: a tip on focus, a hover or a press
+    const tip = () => document.getElementById('ratingTip')?.textContent ?? null;
+    const [high, low, next] = document.querySelectorAll('.lb-rating-btn');
+    const mouse = (type) => Object.assign(new Event(type), { pointerType: 'mouse' });
+    expect(tip()).toBeNull();
+    high.dispatchEvent(mouse('pointerenter'));
+    expect(tip()).toBe("high's choices add about 2 wins in 100. With Mary bots in the other three seats, high's team would win about 52 games in 100 instead of 50. The true rating is very likely between 1491 and 1533.");
+    high.dispatchEvent(mouse('pointerleave'));
+    expect(tip()).toBeNull();
+    low.click();
+    expect(tip()).toContain("low's choices cost about 7 wins in 100.");
+    low.click();
+    expect(tip()).toBeNull();
+    next.focus();
+    expect(tip()).toBe('1 more game until a first rating.');
+    expect(next.getAttribute('aria-describedby')).toBe('ratingTip');
+    next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(tip()).toBeNull();
+    expect(document.getElementById('leaderboardPageModal')).not.toBeNull(); // Escape took the tip only
+    low.click();
     sort();
+    expect(tip()).toBeNull();
     expect(names()).toEqual(['low', 'high', 'next', 'near', 'far', 'old']);
     expect(document.querySelector('.lb-rating-note').textContent).toBe("Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes 30 games.");
   });
