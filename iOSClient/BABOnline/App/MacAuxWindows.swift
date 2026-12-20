@@ -40,8 +40,8 @@ enum MacAuxWindowRules {
     /// when the admin flag drops, on a `forbidden` answer and on sign-out, as the iOS sheet does.
     static func adminStaysOpen(isPresented: Bool) -> Bool { isPresented }
 
-    /// The Game History window's smallest size.
-    static let gameHistoryMinSize = CGSize(width: 520, height: 480)
+    /// The Game History window's smallest size: a hand with three coach rows still shows some tricks.
+    static let gameHistoryMinSize = CGSize(width: 520, height: 640)
 
     /// A Stats tab's symbol (the sidebar's until 2026-12-04; the window's switch is a segmented
     /// control of words now).
@@ -118,7 +118,7 @@ struct MacAuxWindows: Scene {
                 .preferredColorScheme(.dark)
         }
         // the game's table at its columns' ideal widths, and a hand's header, dealt hands and 13
-        // tricks with no scrolling (GameHistoryPages+macOS)
+        // tricks with no scrolling (GameHistoryPages+macOS); with the coach's rows the tables scroll
         .defaultSize(width: 820, height: 800)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
