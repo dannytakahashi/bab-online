@@ -251,9 +251,11 @@ struct LeaderboardView: View {
     /// A rating in the table: a tap says what it means in a popover.
     private func ratingButton(_ e: LeaderboardEntry, words: String, width: CGFloat) -> some View {
         Button { explained = e.id } label: {
+            // the target reaches over the row's padding, and the row stays as tall as the others
             tableCell(e, .rating, width: width)
-                .frame(minHeight: 44)
+                .padding(.vertical, Theme.Space.s3)
                 .contentShape(Rectangle())
+                .padding(.vertical, -Theme.Space.s3)
         }
         .buttonStyle(.plain)
         .popover(isPresented: Binding(get: { explained == e.id }, set: { if !$0, explained == e.id { explained = nil } })) {
