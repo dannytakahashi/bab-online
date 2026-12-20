@@ -633,8 +633,8 @@ Wins per 100 games against that Mary (± is 95%):
 | Seat 1 plays as | Really | Graded |
 |---|---|---|
 | `legacy` | -20.3 ±2.0 (2000 games) | -18.3 ±1.6 (300) |
-| `overbid` (one too many on half the hands) | -10.9 ±1.9 (2000) | -12.5 ±1.3 (300) |
-| `underbid` (one too few on half the hands) | -7.6 ±1.7 (2000) | -7.0 ±0.8 (300) |
+| `overbid` (one too many on half the hands) | -11.4 ±1.9 (2000) | -12.2 ±1.1 (400) |
+| `underbid` (one too few on half the hands) | -7.4 ±1.7 (2000) | -7.0 ±0.7 (400) |
 | `sloppy:0.2` (a random legal card one time in five) | -5.5 ±0.7 (8000) | -7.4 ±0.7 (600) |
 | `mike` | -2.4 ±1.2 (2000) | -3.7 ±0.8 (200) |
 | `sharon` | -1.8 ±1.2 (2000) | -2.2 ±0.7 (200) |
@@ -645,6 +645,28 @@ The `mary` row is the offset of the test itself: "really" is against Mary
 without her play-outs, the grader's Mary has them. Past it the grader is
 about 1.4 ±1.0 too harsh on random mistakes (10 rating points), inside the
 error shown with a rating. One win in 100 is 7 rating points near 1500.
+
+A weak partner (`--partner`, 2026-12-19): "really" is now against Mary beside
+the same partner, on the same cards (2000 games), "graded" is over 400.
+Beside these partners Mary's team wins 30, 31 and 35 games in 100, not 50.
+
+| Seat 1 | beside Mary: really, graded | beside `legacy` | beside `overbid:1` (always one too many) | beside `sloppy:0.5` |
+|---|---|---|---|---|
+| `mary` | 0, -0.5 | 0, -0.5 | 0, -0.5 | 0, -0.4 |
+| `legacy` | -20.3, -18.1 | -15.2, -17.4 | -8.7, -12.8 | -16.2, -17.0 |
+| `sloppy:0.2` | -4.3, -7.1 | -4.3, -6.7 | -8.2, -9.5 | -4.8, -7.3 |
+| `overbid` | -11.4, -12.2 | -3.8, -9.7 | -17.5, -11.8 | -12.3, -10.1 |
+
+(± about 2.0 really, 1.4 graded.) The partner moves a grade by 2.5 wins in 100
+or less, but for `legacy` beside the overbidder (5.3), where its low bids
+really do help. The grader expects a sound partner, so it misses part of how
+two styles fit: two overbidders are graded too kindly, an overbidder beside
+the cautious `legacy` too harshly, each by about 6.
+
+Adapting pays: `wary` (one less than Mary once its partner has bid) beside
+`overbid:1` really wins 5.6 ±0.8 more games in 100 than Mary (8000 games) and
+is graded +3.4 ±0.8 (600), above 1500. The same habit beside a Mary really
+costs 10.7 ±1.2 (4000) and is graded -7.5 ±0.8 (400).
 
 On 34 real games, graded twice with different sampled deals: correlation of a
 seat's grades 0.67 with 24 deals, 0.90 with 96 (shipped). A soft last hand

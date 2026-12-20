@@ -7,13 +7,16 @@
  *     the spread that best tells who went on to win from the lead after it
  *
  *   node server/game/rating/sim/ratingCheck.js player --player legacy
- *        [--games 300] [--graded 100] [--workers 8]
+ *        [--partner mary] [--games 300] [--graded 100] [--workers 8]
  *     one seat plays as --player, Marys in the other three. Prints how much
  *     more often that seat's team really wins than with a fourth Mary on the
  *     same cards (--games), and what the grader says of the first --graded
  *     of them. They should agree. Players: mary, sharon, danny, mike, legacy
  *     (sim/legacyStrategy.js), sloppy:<p> (a random legal card with chance
- *     p), overbid / underbid (one more / less than Mary on half the hands)
+ *     p), overbid / underbid (one more / less than Mary on half the hands;
+ *     overbid:<p> with chance p), wary (one less than Mary when the partner
+ *     has already bid). --partner gives the seat across from it one of these
+ *     too, in both games: does a weak partner move a rating?
  *
  * Results so far: server/game/bot/sim/README.md "Skill rating".
  */
@@ -46,9 +49,10 @@ function playerMove(s, player, random) {
         const legal = legalCards(s);
         return legal[Math.floor(random() * legal.length)];
     }
-    if (kind === 'overbid' || kind === 'underbid') {
+    if (kind === 'overbid' || kind === 'underbid' || kind === 'wary') {
         const mary = maryMove(s);
-        if (s.stage !== 'bid' || random() < 0.5 || String(mary).includes('B')) return mary;
+        if (s.stage !== 'bid' || String(mary).includes('B')) return mary;
+        if (kind === 'wary' ? s.bids[(s.turn + 1) % 4] === undefined : random() < 1 - Number(arg || 0.5)) return mary;
         const bid = String(Number(mary) + (kind === 'overbid' ? 1 : -1));
         return Number(bid) >= 0 && rules.isValidBid(bid, s.bids, s.handSize) ? bid : mary;
     }
@@ -69,9 +73,11 @@ function playerMove(s, player, random) {
     return legalCards(s).find((c) => card && c.suit === card.suit && c.rank === card.rank) || legalCards(s)[0];
 }
 
-/** One game on the cards of `seed`, as a gameRecords document (the grader's input), with `player` at `seat`. */
-function playGame(seed, seat, player, quick = false) {
+/** One game on the cards of `seed`, as a gameRecords document (the grader's input), with `player` at `seat` and `partner` across. */
+function playGame(seed, seat, player, quick = false, partner = 'mary') {
     const random = mulberry32((seed * 7919 + 17) | 0);
+    const partnerRandom = mulberry32((seed * 6101 + 29) | 0);
+    const across = ((seat + 1) % 4) + 1;
     let dealer = 1 + (seed % 4);
     let score = [0, 0];
     const rec = { gameId: `sim${seed}`, plays: { v: 1, help: 1, hands: [] }, scorecard: [], leads: [] };
@@ -91,7 +97,10 @@ function playGame(seed, seat, player, quick = false) {
             while (!s.points) {
                 const p = s.turn;
                 const bidding = s.stage === 'bid';
-                const move = p === seat ? playerMove(s, player, random) : maryMove(s, quick ? RULES_ONLY : undefined);
+                let move;
+                if (p === seat) move = playerMove(s, player, random);
+                else if (p === across && partner !== 'mary') move = playerMove(s, partner, partnerRandom);
+                else move = maryMove(s, quick ? RULES_ONLY : undefined);
                 const lead = s.lead;
                 applyMove(s, move);
                 if (bidding) continue;
@@ -117,12 +126,12 @@ function playGame(seed, seat, player, quick = false) {
 
 const won = (lead, seat) => (lead === 0 ? 0.5 : (lead > 0) === (seat % 2 === 1) ? 1 : 0);
 
-function job({ mode, seed, player, graded }) {
+function job({ mode, seed, player, partner, graded }) {
     if (mode === 'spread') return { leads: playGame(seed, 1, 'mary').leads };
     const seat = 1 + (Math.floor(seed / 4) % 4);
-    const rec = playGame(seed, seat, player);
-    const base = playGame(seed, seat, 'mary');
-    const out = { real: won(rec.leads.at(-1), seat) - won(base.leads.at(-1), seat) };
+    const rec = playGame(seed, seat, player, false, partner);
+    const base = playGame(seed, seat, 'mary', false, partner);
+    const out = { real: won(rec.leads.at(-1), seat) - won(base.leads.at(-1), seat), base: won(base.leads.at(-1), seat) };
     if (graded) {
         const r = gradeRecord(rec);
         if (!r) throw new Error(`game ${seed} does not replay`);
@@ -134,7 +143,7 @@ function job({ mode, seed, player, graded }) {
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 const spreadOf = (a) => Math.sqrt(mean(a.map((x) => (x - mean(a)) ** 2)));
 
-function report(mode, player, results) {
+function report(mode, { player, partner }, results) {
     if (mode === 'spread') {
         const normal = (x) => 0.5 * (1 + Math.sign(x) * Math.sqrt(1 - Math.exp((-2 * x * x) / Math.PI)));
         for (const [i, hand] of rules.HAND_PROGRESSION.slice(0, -1).entries()) {
@@ -153,13 +162,14 @@ function report(mode, player, results) {
     }
     const pct = (a) => `${(100 * mean(a)).toFixed(1)} ±${((196 * spreadOf(a)) / Math.sqrt(a.length)).toFixed(1)}`;
     const graded = results.filter((r) => r.w !== undefined).map((r) => r.w);
-    console.log(`${player}: really wins ${pct(results.map((r) => r.real))} of 100 games more than Mary (${results.length} games);`
+    const beside = partner === 'mary' ? '' : ` beside ${partner} (where Mary wins ${pct(results.map((r) => r.base))})`;
+    console.log(`${player}${beside}: really wins ${pct(results.map((r) => r.real))} of 100 games more than Mary (${results.length} games);`
         + ` graded ${graded.length ? pct(graded) : '-'} (${graded.length} games, spread of one game ${(100 * spreadOf(graded)).toFixed(1)})`);
 }
 
 function main() {
     const [mode, ...rest] = process.argv.slice(2);
-    const opt = { player: 'legacy', games: mode === 'spread' ? 2000 : 300, graded: 100, workers: 8 };
+    const opt = { player: 'legacy', partner: 'mary', games: mode === 'spread' ? 2000 : 300, graded: 100, workers: 8 };
     for (let i = 0; i < rest.length; i += 2) opt[rest[i].replace(/^--/, '')] = /^\d+$/.test(rest[i + 1]) ? Number(rest[i + 1]) : rest[i + 1];
     if (!['spread', 'player'].includes(mode)) throw new Error('spread or player');
     const results = [];
@@ -168,12 +178,12 @@ function main() {
         const worker = new Worker(__filename);
         const feed = () => {
             if (next >= opt.games) return worker.terminate();
-            worker.postMessage({ mode, seed: ++next, player: opt.player, graded: next <= opt.graded });
+            worker.postMessage({ mode, seed: ++next, player: opt.player, partner: opt.partner, graded: next <= opt.graded });
             return undefined;
         };
         worker.on('message', (r) => {
             results.push(r);
-            if (results.length === opt.games) report(mode, opt.player, results);
+            if (results.length === opt.games) report(mode, opt, results);
             feed();
         });
         worker.on('error', (error) => { console.error(error); process.exit(1); });
