@@ -96,7 +96,7 @@ class LeaderboardRatingTest {
         assertEquals(false, LeaderboardColumn.RATING.defaultAscending)
         assertEquals(30, LeaderboardColumn.RATED_GAMES)
         assertEquals(
-            "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes 30 games.",
+            "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes 30 games.",
             LeaderboardColumn.RATING_NOTE,
         )
 
@@ -109,8 +109,11 @@ class LeaderboardRatingTest {
         assertEquals("Rating 1520", LeaderboardColumn.RATING.spoken(ratedNoError))
 
         val waiting = LeaderboardRow(username = "ben", rating = null, ratingError = null, ratingGames = 22)
-        assertEquals("22 of 30", LeaderboardColumn.RATING.format(waiting))
-        assertEquals("Rating after 30 games, 22 so far", LeaderboardColumn.RATING.spoken(waiting))
+        assertEquals("8 to go", LeaderboardColumn.RATING.format(waiting))
+        assertEquals("8 more games until a first rating", LeaderboardColumn.RATING.spoken(waiting))
+        val next = LeaderboardRow(username = "fay", ratingGames = 29)
+        assertEquals("1 to go", LeaderboardColumn.RATING.format(next))
+        assertEquals("1 more game until a first rating", LeaderboardColumn.RATING.spoken(next))
 
         val zeroGames = LeaderboardRow(username = "eli", rating = null, ratingError = null, ratingGames = 0)
         assertEquals("—", LeaderboardColumn.RATING.format(zeroGames))

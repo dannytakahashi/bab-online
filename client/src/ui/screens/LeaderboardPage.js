@@ -145,8 +145,8 @@ function compareRatings(a, b) {
 }
 
 /**
- * The skill rating's cell: "1464 ±41" once rated, "22 of 30" games before
- * that, a dash with none graded (or for the Population row).
+ * The skill rating's cell: "1464 ±41" once rated, "8 to go" (the
+ * games left to a first rating) before that, a dash with none graded (or for the Population row).
  */
 function ratingCell(player) {
   if (isRated(player)) {
@@ -158,7 +158,12 @@ function ratingCell(player) {
       ],
     });
   }
-  if (player.ratingGames > 0) return el('span', { className: 'lb-rating--waiting', text: `${player.ratingGames} of ${RATED_GAMES}` });
+  if (player.ratingGames > 0) {
+    const left = Math.max(1, RATED_GAMES - player.ratingGames);
+    const cell = el('span', { className: 'lb-rating--waiting', text: `${left} to go` });
+    cell.title = `${left} more ${left === 1 ? 'game' : 'games'} until a first rating`;
+    return cell;
+  }
   return '—';
 }
 
@@ -331,7 +336,7 @@ function renderTableBody(tbody, data) {
 
 /** Under the table: the server ranks a player from 5 games in the chosen scope (profileHandlers LEADERBOARD_MIN_GAMES). */
 export const LEADERBOARD_MIN_NOTE = 'Players appear in the standings after 5 games.';
-export const RATING_NOTE = `Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes ${RATED_GAMES} games.`;
+export const RATING_NOTE = `Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes ${RATED_GAMES} games.`;
 
 /**
  * Show the leaderboard page (a kit Modal: Escape and the close button

@@ -104,7 +104,7 @@ final class StatsTests: XCTestCase {
                        "the population row sorts by its averages and is never ranked")
     }
 
-    /// The skill rating: the number and how sure it is, the games so far before that, a dash with
+    /// The skill rating: the number and how sure it is, the games to go before that, a dash with
     /// none (an older server sends no key); rated players first whichever way it sorts.
     func testTheRatingColumnFollowsTheWeb() {
         func row(_ name: String, _ d: [String: Any], win: Double = 50) -> LeaderboardEntry {
@@ -114,9 +114,11 @@ final class StatsTests: XCTestCase {
                     row("Population", ["isPopulation": true]), row("far", ["ratingGames": 3]),
                     row("high", ["ratingGames": 90, "rating": 1512, "ratingError": 21]), row("zero", ["ratingGames": 0])]
         let c = LeaderboardColumn.rating
-        XCTAssertEqual(rows.map(c.format), ["\u{2014}", "22 of 30", "1450 \u{00B1}40", "\u{2014}", "3 of 30", "1512 \u{00B1}21", "\u{2014}"])
-        XCTAssertEqual(rows.map(c.spoken), ["No rating", "Rating after 30 games, 22 so far", "Rating 1450, plus or minus 40", "No rating",
-                                            "Rating after 30 games, 3 so far", "Rating 1512, plus or minus 21", "No rating"])
+        XCTAssertEqual(rows.map(c.format), ["\u{2014}", "8 to go", "1450 \u{00B1}40", "\u{2014}", "27 to go", "1512 \u{00B1}21", "\u{2014}"])
+        XCTAssertEqual(rows.map(c.spoken), ["No rating", "8 more games until a first rating", "Rating 1450, plus or minus 40", "No rating",
+                                            "27 more games until a first rating", "Rating 1512, plus or minus 21", "No rating"])
+        let next = row("next", ["ratingGames": 29])
+        XCTAssertEqual([c.format(next), c.spoken(next)], ["1 to go", "1 more game until a first rating"])
         XCTAssertEqual(LeaderboardColumn.winRate.spoken(rows[0]), "Win rate 50.0%")
         var sort = LeaderboardSort()
         sort.select(.rating)
@@ -125,7 +127,7 @@ final class StatsTests: XCTestCase {
         sort.select(.rating)
         XCTAssertEqual(sort.sorted(rows).map(\.username), ["low", "high", "near", "far", "zero", "none", "Population"])
         XCTAssertEqual(LeaderboardColumn.ratingNote,
-                       "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes 30 games.", "the web's note")
+                       "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes 30 games.", "the web's note")
     }
 
     // MARK: - Records decoding and rows (the web RecordsPage)

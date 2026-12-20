@@ -304,7 +304,7 @@ final class StatsUITests: XCTestCase {
         XCTAssertEqual(rowOrder(app).first, "pat", "set rate ascending: 0.0% first")
         flipOrder(app, "setRate", title: "Set %")
         XCTAssertEqual(rowOrder(app).first, "jon", "set rate descending: 17.8% first")
-        // Rating: rated players first (1512, 1464), then the nearest to one (22 of 30, 6 of 30)
+        // Rating: rated players first (1512, 1464), then the nearest to one (8 to go, 24 to go)
         sort(app, "rating", title: "Rating")
         XCTAssertEqual(Array(rowOrder(app).prefix(4)), ["ivy", "kim", "hal", "Christopher Johnson1"])
         keepScreenshot(app, "stats-leaderboard-rating")

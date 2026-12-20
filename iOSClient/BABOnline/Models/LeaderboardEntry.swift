@@ -99,8 +99,13 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
 
     /// Whole games the rating needs (server game/rating/ratings.js RATED_GAMES).
     static let ratedGames = 30
+    /// The games left to a first rating; nil once rated, or with no game graded.
+    static func ratingGamesToGo(_ e: LeaderboardEntry) -> Int? {
+        guard e.rating == nil, let n = e.ratingGames, n > 0 else { return nil }
+        return max(1, ratedGames - n)
+    }
     /// The line under the rows (the web's RATING_NOTE).
-    static let ratingNote = "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes \(ratedGames) games."
+    static let ratingNote = "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes \(ratedGames) games."
 
     /// The web's header label.
     var title: String {
@@ -162,9 +167,9 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
         case .winRate, .setRate: return String(format: "%.1f%%", value(e))
         case .tricksPerBid: return String(format: "%.2f", value(e))
         case .rating:
-            // the web's ratingCell: "1464 ±41", "22 of 30" games before that, a dash with none
+            // the web's ratingCell: "1464 ±41", "8 to go" before that, a dash with none
             if let r = e.rating { return "\(r)" + (e.ratingError.map { " \u{00B1}\($0)" } ?? "") }
-            if let n = e.ratingGames, n > 0 { return "\(n) of \(Self.ratedGames)" }
+            if let n = Self.ratingGamesToGo(e) { return "\(n) to go" }
             return "\u{2014}"
         default: return String(format: "%.1f", value(e))
         }
@@ -174,7 +179,7 @@ enum LeaderboardColumn: String, CaseIterable, Identifiable {
     func spoken(_ e: LeaderboardEntry) -> String {
         guard self == .rating else { return "\(spokenTitle) \(format(e))" }
         if let r = e.rating { return "Rating \(r)" + (e.ratingError.map { ", plus or minus \($0)" } ?? "") }
-        if let n = e.ratingGames, n > 0 { return "Rating after \(Self.ratedGames) games, \(n) so far" }
+        if let n = Self.ratingGamesToGo(e) { return "\(n) more \(n == 1 ? "game" : "games") until a first rating" }
         return "No rating"
     }
 
