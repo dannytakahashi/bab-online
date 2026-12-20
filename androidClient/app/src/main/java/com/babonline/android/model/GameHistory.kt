@@ -49,7 +49,33 @@ object GameHistory {
     data class Detail(
         val game: Game,
         val hands: List<Hand>,
+        val coach: List<CoachMove>? = null,
     )
+
+    /** One half of a coach row: "You led" J♥, or "The Mary bot bids" 2. [face] is null for a bid. */
+    data class CoachChoice(val said: String, val what: String, val face: Face?, val spokenWhat: String) {
+        val text: String get() = "$said $what."
+        val spoken: String get() = "$said ${if (face != null) "the " else ""}$spokenWhat."
+    }
+
+    /**
+     * One of the viewer's own costliest moves and what the Mary bot does there. [trick] counts from 1, null for
+     * the bid; [cost] is in percentage points of the team's chance to win the game.
+     */
+    data class CoachMove(
+        val handIndex: Int,
+        val handSize: Int,
+        val trick: Int?,
+        val cost: Int,
+        val yours: CoachChoice,
+        val marys: CoachChoice,
+    ) {
+        val place: String get() = "Hand of $handSize \u00B7 ${if (trick == null) "Bid" else "Trick $trick"}"
+        val costText: String get() = "${ScorecardLedger.scoreText(-cost)}%"
+        val spoken: String
+            get() = "Hand of $handSize, ${if (trick == null) "bid" else "trick $trick"}. ${yours.spoken} " +
+                "${marys.spoken} It lowered your team's chance to win by $cost percent."
+    }
 
     data class Face(
         val rank: String,
@@ -126,6 +152,7 @@ object GameHistory {
         val players: List<HandPlayer>,
         val tricks: List<TrickRow>,
         val faults: List<String>,
+        val coach: List<CoachMove>,
     ) {
         val place: String get() = "Hand ${index + 1} of $count"
         val placeShort: String get() = "${index + 1} of $count"
@@ -178,7 +205,7 @@ object GameHistory {
         }
     }
 
-    fun isValidCard(c: Card): Boolean = c.isJoker == (c.rank == Rank.HI || c.rank == Rank.LO)
+    fun isValidCard(c: Card): Boolean = (c.suit == Suit.JOKER) == (c.rank == Rank.HI || c.rank == Rank.LO)
 
     private fun parseCard(obj: JSONObject?): Card? {
         if (obj == null) return null
@@ -289,8 +316,49 @@ object GameHistory {
                 parseHand(handsArr.optJSONObject(i), rows)?.let { add(it) }
             }
         }
-        return if (hands.isEmpty()) null else Detail(game = game, hands = hands)
+        if (hands.isEmpty()) return null
+        return Detail(game = game, hands = hands, coach = parseCoach(obj.optJSONArray("coach"), hands, game.position))
     }
+
+    /** The coach's moves in the order sent, unreadable ones left out; null shows no coach, empty "none cost much". */
+    private fun parseCoach(arr: JSONArray?, hands: List<Hand>, position: Int?): List<CoachMove>? {
+        if (arr == null || position == null) return null
+        val moves = (0 until arr.length()).mapNotNull { parseCoachMove(arr.optJSONObject(it), hands, position) }
+        // Moves were sent but none can be read: "none cost much" would be false
+        return moves.takeUnless { it.isEmpty() && arr.length() > 0 }
+    }
+
+    private fun parseCoachMove(obj: JSONObject?, hands: List<Hand>, position: Int): CoachMove? {
+        if (obj == null) return null
+        val no = optStrictInt(obj, "handNo") ?: return null
+        val index = hands.indexOfFirst { it.row.handNo == no }
+        val hand = hands.getOrNull(index) ?: return null
+        val cost = optStrictInt(obj, "cost")?.takeIf { it in 1..100 } ?: return null
+        val trickNo: Int?
+        val yours: CoachChoice
+        val marys: CoachChoice
+        if (obj.has("bid")) {
+            val bid = (obj.opt("bid") as? String)?.takeIf(ScorecardHand::isValidWireBid) ?: return null
+            val own = hand.row.normalizedBids()[position - 1] ?: return null
+            trickNo = null
+            yours = coachBid("You bid", own)
+            marys = coachBid("The Mary bot bids", bid)
+        } else {
+            val n = optStrictInt(obj, "trick") ?: return null
+            val trick = hand.tricks.getOrNull(n - 1) ?: return null
+            val card = parseCard(obj.optJSONObject("card")) ?: return null
+            val led = trick.lead == position
+            trickNo = n
+            yours = coachCard(if (led) "You led" else "You played", trick.cards[position - 1])
+            marys = coachCard(if (led) "The Mary bot leads" else "The Mary bot plays", card)
+        }
+        return CoachMove(index, hand.row.handSize, trickNo, cost, yours, marys)
+    }
+
+    private fun coachBid(said: String, bid: String) =
+        CoachChoice(said, bid, null, if (bid.contains("B")) ScorecardLedger.boreWords(bid) else bid)
+
+    private fun coachCard(said: String, card: Card) = face(card).let { CoachChoice(said, it.text, it, it.spoken) }
 
     private fun parseHand(obj: JSONObject?, rows: List<ScorecardHand>): Hand? {
         if (obj == null) return null
@@ -570,6 +638,8 @@ object GameHistory {
             players = players,
             tricks = tricks,
             faults = faults,
+            // In play order: the bid, then by trick
+            coach = detail.coach.orEmpty().filter { it.handIndex == index }.sortedBy { it.trick ?: 0 },
         )
     }
 }

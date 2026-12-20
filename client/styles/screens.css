@@ -1929,6 +1929,108 @@ a.action-row {
     font-weight: var(--weight-semibold);
 }
 
+/* The coach, under the scorecard and in a hand: a row per costly move,
+   the percentage at the trailing edge */
+.history-coach {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    margin: var(--space-4) 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-0);
+    text-align: left;
+}
+
+.history-coach__title {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.history-coach__text,
+.history-coach__private {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+.history-coach__private {
+    color: var(--text-dim);
+    font-size: var(--type-xs);
+}
+
+.history-coach__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.history-coach__row {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+div.history-coach__row {
+    padding: var(--space-1) 0;
+}
+
+button.history-coach__row {
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+
+button.history-coach__row:hover {
+    border-color: var(--text-dim);
+}
+
+.history-coach__where {
+    color: var(--text-secondary);
+    font-size: var(--type-sm);
+}
+
+.history-coach__moves {
+    display: flex;
+    flex-wrap: wrap;
+    grid-row: 2;
+    gap: var(--space-1) 0.35em;
+    min-width: 0;
+}
+
+/* a sentence never breaks before its card's full stop */
+.history-coach__sentence {
+    white-space: nowrap;
+}
+
+.history-coach__bid {
+    font-weight: var(--weight-semibold);
+}
+
+.history-coach__cost {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+}
+
 /* Game notes (ui/components/GameNotes.js): the results screen's panel and,
    read-only, under Game History's scorecard. Each player's notes in their
    own hue (--name-hue, the chat names' rule: 70% / 72% on surface 0) */

@@ -46,6 +46,13 @@ export function historyGame(over = {}) {
   };
 }
 
+/** bo's costliest moves of that game, as its `coach` carries them: the worst first, a card and two bids. */
+export const historyCoach = () => [
+  { handNo: 6, cost: 23, trick: 2, card: C('A', 'hearts') },
+  { handNo: 7, cost: 9, bid: '2B' },
+  { handNo: 6, cost: 4, bid: '0' },
+];
+
 /** The same game as a row of gameHistoryResponse.games. */
 export function historyRow(over = {}) {
   const { gameId, completedAt, names, position, scores } = historyGame();

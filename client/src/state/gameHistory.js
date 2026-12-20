@@ -13,6 +13,8 @@
  *   handModel   one hand: the four dealt hands (every dealt card is played,
  *               so a seat's hand is its cards in the tricks), the bids, and
  *               a row per trick with a column per seat
+ *   coachModel  the viewer's own costliest moves of the game and what the
+ *               Mary bot does there (the server's `coach`)
  *
  * Every model is seen from the viewer's own seat (`game.position`; seat 1
  * when the record no longer names it): me, my partner, then the two
@@ -22,7 +24,7 @@
  */
 
 import { seatLetter, seatsAround, team } from '../utils/positions.js';
-import { BY_WORDS, boreWords, buildScorecard, cellOf, handLabel, plainName, spokenNumber, validRow } from './scorecard.js';
+import { BY_WORDS, boreWords, buildScorecard, cellOf, handLabel, isBid, isBore, plainName, spokenNumber, validRow } from './scorecard.js';
 
 const SUITS = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' };
 const SUIT_WORDS = { spades: 'spades', hearts: 'hearts', diamonds: 'diamonds', clubs: 'clubs' };
@@ -171,13 +173,69 @@ export function sheetModel(game) {
   return { ...card, rows };
 }
 
+const bidMove = (bid) => ({ bid, bore: isBore(bid), words: isBore(bid) ? boreWords(bid) : bid });
+const cardMove = (card) => {
+  const face = cardFace(card);
+  return { face, words: `the ${face.spoken}` };
+};
+
+/** One entry of the server's `coach` beside the viewer's own move, or null when the page cannot say it. */
+function coachRow(game, entries, c) {
+  const index = entries.findIndex((e) => e.row.handNo === c?.handNo);
+  if (index < 0 || !isPos(game.position) || !Number.isInteger(c.cost) || c.cost < 1 || c.cost > 100) return null;
+  const { row, hand } = entries[index];
+  const seat = game.position - 1;
+  let trick = null;
+  let verbs;
+  let own;
+  let mary;
+  if (isBid(c.bid)) {
+    verbs = ['bid', 'bids'];
+    own = bidMove(String(row.bids[seat]));
+    mary = bidMove(c.bid);
+  } else {
+    const t = Number.isInteger(c.trick) ? hand.tricks[c.trick - 1] : null;
+    if (!t || !isCard(c.card)) return null;
+    trick = c.trick;
+    verbs = t.lead === game.position ? ['led', 'leads'] : ['played', 'plays'];
+    own = cardMove(t.cards[seat]);
+    mary = cardMove(c.card);
+  }
+  return {
+    index,
+    trick,
+    where: `Hand of ${row.handSize} · ${trick ? `Trick ${trick}` : 'Bid'}`,
+    verbs,
+    own,
+    mary,
+    cost: `−${c.cost}%`,
+    spoken: `Hand of ${row.handSize}, ${trick ? `trick ${trick}` : 'bid'}. You ${verbs[0]} ${own.words}. The Mary bot ${verbs[1]} ${mary.words}. It lowered your team's chance to win by ${c.cost} percent.`,
+  };
+}
+
+/**
+ * The coach: the viewer's costliest moves in the server's order, the worst
+ * first, each with its hand's `index` (handModel).
+ * @returns {null | Array<{index, trick: number|null, where, verbs: [string, string],
+ *   own: {bid, bore}|{face}, mary: {bid, bore}|{face}, cost, spoken}>} empty:
+ *   nothing cost much. null: nothing to show (no grade yet, an older server,
+ *   or no entry the page can read)
+ */
+export function coachModel(game) {
+  if (!Array.isArray(game?.coach)) return null;
+  const entries = handsOf(game);
+  const rows = game.coach.map((c) => coachRow(game, entries, c)).filter(Boolean);
+  return rows.length === 0 && game.coach.length > 0 ? null : rows;
+}
+
 /**
  * One hand, trick by trick.
  * @param {Object} game - gameDetailResponse.game
  * @param {number} index - the hand's index among the sheet's rows
  * @returns {null | {index, count, handNo, size, trump, trumpCard, dealerName,
  *   players: [{position, name, bid, by, took, fault, bore, boreSet, dealt: face[], spoken}],
- *   tricks: [{no, cells: [{position, face, led, won, auto}], note, spoken}], faults: string[]}}
+ *   tricks: [{no, cells: [{position, face, led, won, auto}], note, spoken}], faults: string[],
+ *   coach: the hand's coachModel rows in play order}}
  */
 export function handModel(game, index) {
   const all = handsOf(game);
@@ -240,5 +298,6 @@ export function handModel(game, index) {
     tricks,
     // the game log's own words for a set hand's faults
     faults: players.filter((p) => p.fault).map((p) => `Fault: ${plainName(p.name)} (bid ${p.bid}, took ${p.took})`),
+    coach: (coachModel(game) || []).filter((r) => r.index === index).sort((a, b) => (a.trick ?? 0) - (b.trick ?? 0)),
   };
 }

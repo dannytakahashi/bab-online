@@ -17,6 +17,8 @@
 import { seatsAround, seatLetter, team } from '../utils/positions.js';
 
 const BID_RE = /^(?:[0-9]|1[0-3]|[2-4]?B)$/;
+/** A bid as the wire spells it ("0" to "13", "B" to "4B"). */
+export const isBid = (b) => typeof b === 'string' && BID_RE.test(b);
 const int = (v) => Number.isInteger(v);
 const ints = (a, min, max) => Array.isArray(a) && a.length >= min && a.length <= max && a.every(int);
 
@@ -78,7 +80,7 @@ export function handLabel(handSize, trump) {
   return { size: handSize, symbol: '', suit: '', hi: false, joker: false, spoken: `Hand ${handSize}` };
 }
 
-const isBore = (b) => String(b).includes('B');
+export const isBore = (b) => String(b).includes('B');
 
 /**
  * A name without a bot persona's "🤖 " (the Dealer column, the Score

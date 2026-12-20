@@ -4,9 +4,9 @@
  * from the viewer's own seat.
  */
 import { describe, it, expect } from 'vitest';
-import { cardFace, sortHand, seatOrder, listRow, sheetModel, handModel, validGame, validDetail, dateLabel } from './gameHistory.js';
+import { cardFace, sortHand, seatOrder, listRow, sheetModel, handModel, coachModel, validGame, validDetail, dateLabel } from './gameHistory.js';
 import { buildScorecard } from './scorecard.js';
-import { historyGame, historyRow } from '../testing/historyGame.js';
+import { historyCoach, historyGame, historyRow } from '../testing/historyGame.js';
 
 const C = (rank, suit) => ({ rank, suit });
 
@@ -141,5 +141,55 @@ describe('a hand', () => {
     expect(h2.players.find((p) => p.name === 'cy').by).toBe('bot');
     expect(handModel(historyGame(), 2)).toBeNull();
     expect(handModel(historyGame(), -1)).toBeNull();
+  });
+});
+
+describe('the coach', () => {
+  const coached = (coach, over = {}) => historyGame({ coach, ...over });
+
+  it('puts each move beside the Mary bot\'s, the worst first, and says it in one sentence', () => {
+    const rows = coachModel(coached(historyCoach()));
+    expect(rows.map((r) => [r.index, r.trick, r.where, r.verbs, r.cost])).toEqual([
+      [0, 2, 'Hand of 2 · Trick 2', ['led', 'leads'], '−23%'],
+      [1, null, 'Hand of 1 · Bid', ['bid', 'bids'], '−9%'],
+      [0, null, 'Hand of 2 · Bid', ['bid', 'bids'], '−4%'],
+    ]);
+    expect(rows[0].own.face).toEqual(cardFace(C('3', 'clubs')));
+    expect(rows[0].mary.face).toEqual(cardFace(C('A', 'hearts')));
+    expect(rows[1]).toMatchObject({ own: { bid: '0', bore: false }, mary: { bid: '2B', bore: true } });
+    expect(rows.map((r) => r.spoken)).toEqual([
+      'Hand of 2, trick 2. You led the 3 of clubs. The Mary bot leads the ace of hearts. It lowered your team\'s chance to win by 23 percent.',
+      'Hand of 1, bid. You bid 0. The Mary bot bids a double bore. It lowered your team\'s chance to win by 9 percent.',
+      'Hand of 2, bid. You bid 1. The Mary bot bids 0. It lowered your team\'s chance to win by 4 percent.',
+    ]);
+  });
+
+  it('a card that followed is played, not led, and the moves are the asker\'s seat\'s', () => {
+    const [r] = coachModel(coached([{ handNo: 6, cost: 5, trick: 2, card: C('2', 'hearts') }], { position: 1 }));
+    expect(r.spoken).toContain('You played the low joker. The Mary bot plays the 2 of hearts.');
+  });
+
+  it('nothing cost much is an empty list; no key is nothing', () => {
+    expect(coachModel(coached([]))).toEqual([]);
+    expect(coachModel(historyGame())).toBeNull();
+    expect(coachModel(coached('x'))).toBeNull();
+  });
+
+  it('drops an entry it cannot read, and is nothing when none is left', () => {
+    const card = C('A', 'hearts');
+    const bad = [
+      null, 'x', {}, { handNo: 3, cost: 5, bid: '2' }, { handNo: 6, cost: '5', bid: '2' }, { handNo: 6, bid: '2' }, { handNo: 6, cost: 5 }, { handNo: 6, cost: 5, bid: 2 }, { handNo: 6, cost: 5, bid: '5B' },
+      { handNo: 6, cost: 5, trick: 0, card }, { handNo: 6, cost: 5, trick: 3, card }, { handNo: 6, cost: 5, card }, { handNo: 6, cost: 5, trick: 1 }, { handNo: 6, cost: 5, trick: 1, card: C('1', 'hearts') },
+    ];
+    expect(coachModel(coached([...bad, ...historyCoach()]))).toHaveLength(3);
+    for (const b of bad) expect(coachModel(coached([b])), JSON.stringify(b)).toBeNull();
+    expect(coachModel(coached(historyCoach(), { position: null }))).toBeNull();
+  });
+
+  it('a hand has its own moves in play order, the bid first', () => {
+    const g = coached([...historyCoach(), { handNo: 6, cost: 3, trick: 1, card: C('3', 'clubs') }]);
+    expect(handModel(g, 0).coach.map((r) => r.where)).toEqual(['Hand of 2 · Bid', 'Hand of 2 · Trick 1', 'Hand of 2 · Trick 2']);
+    expect(handModel(g, 1).coach.map((r) => r.cost)).toEqual(['−9%']);
+    expect(handModel(historyGame(), 0).coach).toEqual([]);
   });
 });

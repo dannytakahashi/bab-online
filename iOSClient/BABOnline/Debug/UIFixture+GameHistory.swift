@@ -15,7 +15,8 @@ import Foundation
 /// plays, server/game/playHistory.js, and scorecard rows): ivy (me, seat 1) & hal (3) against
 /// kim (2) & jon (4), 167 - 232: an all-zero redeal before hand 3 (jon's 0 the bid clock's: made
 /// up here), a hand a lazy seat's bot bid and played for kim (5), a set bore (6), faults, a bid
-/// the clock made (9, jon). Every other game opens the same hands. "fixture.sent" notes each
+/// the clock made (9, jon). Every other game opens the same hands. The coach has three moves of
+/// seat 1's (the games I sat there), none in `fx-2`, and is not sent for the rest. "fixture.sent" notes each
 /// request (`getGameHistory:<before or ->`, `getGameDetail:<id>`).
 extension UIFixture {
     static let gameHistoryMode: String = UserDefaults.standard.string(forKey: "uiGameHistory") ?? "ok"
@@ -115,8 +116,16 @@ extension UIFixture {
             return ["handNo": i + 1, "tricks": historyTricks(h.plays), "botBids": i == 4 ? [2] : [Int](),
                     "timeoutBids": i == 8 ? [4] : [Int](), "redeals": redeals]
         }
+        if id == "fx-2" { game["coach"] = [[String: Any]]() } else if game["position"] as? Int == 1 { game["coach"] = coachMoves }
         return game
     }
+
+    /// The worst first: a card led and the bid in hand 13, a card played in hand 1.
+    static let coachMoves: [[String: Any]] = [
+        ["handNo": 13, "cost": 23, "trick": 5, "card": historyCard("4D")],
+        ["handNo": 1, "cost": 11, "trick": 8, "card": historyCard("2H")],
+        ["handNo": 13, "cost": 6, "bid": "4"],
+    ]
 
     /// server/game/playHistory.js decodePlays: 11 characters a trick (lead, winner, the four cards
     /// by position, a hex digit masking the cards a bot played).

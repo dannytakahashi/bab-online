@@ -326,6 +326,74 @@ struct GameHistoryGameView: View {
         .padding(.vertical, Theme.Space.s2)
         // edge to edge: the closed Duo's page is about 374 pt and the columns need 350 of them
         .background(Theme.surface)
+
+        if let coach = GameHistory.coach(detail) {
+            GameHistoryCoachSection(rows: coach, openHand: openHand)
+                .padding(.horizontal, Theme.Space.s4)
+        }
+    }
+}
+
+/// My costliest choices of the game and what the Mary bot does there, each row opening its hand.
+private struct GameHistoryCoachSection: View {
+    let rows: [GameHistory.CoachRow]
+    let openHand: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s2) {
+            GameHistoryCoachTitle()
+            Text(rows.isEmpty ? GameHistory.coachNone : GameHistory.coachIntro)
+                .font(.footnote)
+                .foregroundStyle(HistoryInk.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(rows.isEmpty ? "history.coach.none" : "history.coach.intro")
+            if !rows.isEmpty { GameHistoryCoachPanel(rows: rows, openHand: openHand) }
+            Text(GameHistory.coachPrivate)
+                .font(.footnote)
+                .foregroundStyle(HistoryInk.dim)
+                .accessibilityIdentifier("history.coach.private")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The coach's rows on a felt card: buttons with a chevron on the game's page, plain on the hand's.
+private struct GameHistoryCoachPanel: View {
+    let rows: [GameHistory.CoachRow]
+    var openHand: ((Int) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 0) {
+                    if row.id != rows.first?.id {
+                        Rectangle().fill(HistoryInk.rule).frame(height: 1).padding(.leading, Theme.Space.s3)
+                    }
+                    if let openHand {
+                        Button { openHand(row.hand) } label: {
+                            HStack(spacing: Theme.Space.s2) {
+                                GameHistoryCoachRow(row: row)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(HistoryInk.dim)
+                            }
+                            .coachRowInset()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(row.spoken)
+                        .accessibilityHint("Opens the hand")
+                        .accessibilityIdentifier("history.coach.\(row.id)")
+                    } else {
+                        GameHistoryCoachRow(row: row)
+                            .coachRowInset()
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(row.spoken)
+                            .accessibilityIdentifier("history.hand.coach.\(row.id)")
+                    }
+                }
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     }
 }
 
@@ -386,6 +454,7 @@ struct GameHistoryHandView: View {
                     VStack(alignment: .leading, spacing: Theme.Space.s3) {
                         dealt(m)
                         faults(m)
+                        coach(m)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: Theme.Space.s3) {
@@ -397,6 +466,7 @@ struct GameHistoryHandView: View {
             } else {
                 dealt(m)
                 faults(m)
+                coach(m)
                 tricks(m)
                 legend
             }
@@ -470,6 +540,16 @@ struct GameHistoryHandView: View {
                 .foregroundStyle(Theme.error)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("history.fault")
+        }
+    }
+
+    @ViewBuilder
+    private func coach(_ m: GameHistory.HandModel) -> some View {
+        if !m.coach.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Space.s2) {
+                GameHistoryCoachTitle()
+                GameHistoryCoachPanel(rows: m.coach)
+            }
         }
     }
 
@@ -725,6 +805,14 @@ private struct LedMark: View {
 }
 
 private extension View {
+    /// A coach row's place on its card: at least a touch target tall, all of it tappable.
+    func coachRowInset() -> some View {
+        padding(.horizontal, Theme.Space.s3)
+            .padding(.vertical, Theme.Space.s2)
+            .frame(maxWidth: .infinity, minHeight: Theme.hitTarget, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
     /// The dealt hands' and the tricks' panel: a felt surface card.
     @ViewBuilder
     func cardPanel() -> some View {
@@ -749,13 +837,75 @@ private enum HistoryInk {
     static let primary = Color.primary
     static let secondary = Color.secondary
     static let dim = Color.secondary
+    static func suit(_ suit: Suit) -> Color { MacSuitInk.colour(suit) }
     #else
     static let primary = Theme.textPrimary
     static let secondary = Theme.textSecondary
     static let dim = Theme.textDim
     static let rule = Theme.divider
     static let chip = Theme.surfaceLight
+    static func suit(_ suit: Suit) -> Color { suit == .joker ? Theme.textPrimary : Theme.suitOnDark(suit) }
     #endif
+}
+
+struct GameHistoryCoachTitle: View {
+    var body: some View {
+        Text(GameHistory.coachTitle)
+            .font(.headline)
+            .foregroundStyle(HistoryInk.primary)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("history.coach.title")
+    }
+}
+
+/// Where the choice was, then what I did and what the Mary bot does, with the cost at the end (under
+/// them at the accessibility sizes). Whoever places it gives it the row's sentence.
+struct GameHistoryCoachRow: View {
+    let row: GameHistory.CoachRow
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    #if os(macOS)
+    // the Mac's tables' text size
+    private static let font = Font.body, placeFont = Font.subheadline
+    #else
+    private static let font = Font.subheadline, placeFont = Font.footnote
+    #endif
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: Theme.Space.s3))
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.place)
+                    .font(Self.placeFont)
+                    .foregroundStyle(HistoryInk.secondary)
+                Text(line)
+                    .font(Self.font)
+                    .foregroundStyle(HistoryInk.primary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(row.cost)
+                .font(Self.font.weight(.semibold).monospacedDigit())
+                .foregroundStyle(HistoryInk.primary)
+                .fixedSize()
+        }
+    }
+
+    /// One text, so it wraps as a sentence; a card in its suit's ink.
+    private var line: AttributedString {
+        row.line.reduce(into: AttributedString()) { out, piece in
+            var part = AttributedString(piece.text)
+            switch piece {
+            case .words: break
+            case .bid: part.inlinePresentationIntent = .stronglyEmphasized
+            case .card(let face):
+                part.inlinePresentationIntent = .stronglyEmphasized
+                part.foregroundColor = HistoryInk.suit(face.suit)
+            }
+            out += part
+        }
+    }
 }
 
 /// Its views in reading order, wrapping to the width; each line's are centred on it. A view wider

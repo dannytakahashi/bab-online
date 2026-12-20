@@ -5,12 +5,12 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import {
-  showGameHistoryPage, updateGameHistory, updateGameDetail, gameHistoryRequestFailed, closeGameHistoryPage, isGameHistoryOpen, HISTORY_EMPTY_NOTE,
+  showGameHistoryPage, updateGameHistory, updateGameDetail, gameHistoryRequestFailed, closeGameHistoryPage, isGameHistoryOpen, HISTORY_EMPTY_NOTE, COACH_INTRO, COACH_EMPTY, COACH_PRIVATE,
 } from './GameHistoryPage.js';
 import { showProfilePage, showPlayerProfilePage, removeProfilePage, removePlayerProfilePage } from './ProfilePage.js';
 import { showMainRoom, removeMainRoom } from './MainRoom.js';
 import { _resetStatsScopeForTests } from '../../state/statsScope.js';
-import { historyGame, historyRow } from '../../testing/historyGame.js';
+import { historyCoach, historyGame, historyRow } from '../../testing/historyGame.js';
 
 const makeSocket = () => ({ emit: vi.fn() });
 const page = () => document.querySelector('.history-modal');
@@ -36,11 +36,11 @@ afterEach(() => {
 });
 
 /** The page open on the fixture game's score sheet. */
-function openSheet(socket = makeSocket()) {
+function openSheet(socket = makeSocket(), over = {}) {
   showGameHistoryPage(socket);
   updateGameHistory({ success: true, games: [historyRow()], more: false });
   page().querySelector('.history-game').click();
-  updateGameDetail({ success: true, gameId: 'g-1', game: historyGame() });
+  updateGameDetail({ success: true, gameId: 'g-1', game: historyGame(over) });
   return socket;
 }
 
@@ -251,6 +251,63 @@ describe('a hand', () => {
     page().querySelector('.history-back').click();
     expect(page().querySelector('.scorecard')).not.toBeNull();
     expect(document.activeElement).toBe(page().querySelectorAll('.scorecard__open')[1]);
+  });
+});
+
+describe('the coach', () => {
+  const coach = () => page().querySelector('.history-coach');
+  const open = (over) => openSheet(makeSocket(), over);
+
+  it('lists the costliest moves between the scorecard and the notes', () => {
+    open({ coach: historyCoach(), notes: [{ position: 2, text: 'gg', at: 1 }] });
+    const following = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(following(page().querySelector('.history-legend'), coach())).toBe(true);
+    expect(following(coach(), page().querySelector('.game-notes'))).toBe(true);
+    expect(coach().querySelector('h3').textContent).toBe('Coach');
+    expect(texts('.history-coach__text')).toEqual([COACH_INTRO]);
+    expect(texts('.history-coach__private')).toEqual([COACH_PRIVATE]);
+    expect(texts('.history-coach__where')).toEqual(['Hand of 2 · Trick 2', 'Hand of 1 · Bid', 'Hand of 2 · Bid']);
+    expect(texts('.history-coach__sentence')).toEqual(['You led 3♣.', 'The Mary bot leads A♥.', 'You bid 0.', 'The Mary bot bids 2B.', 'You bid 1.', 'The Mary bot bids 0.']);
+    expect(texts('.history-coach__cost')).toEqual(['−23%', '−9%', '−4%']);
+    const row = coach().querySelector('button.history-coach__row');
+    expect(row.type).toBe('button');
+    expect(row.getAttribute('aria-label')).toBe('Hand of 2, trick 2. You led the 3 of clubs. The Mary bot leads the ace of hearts. It lowered your team\'s chance to win by 23 percent. Open hand');
+    expect([...row.children].every((n) => n.getAttribute('aria-hidden') === 'true')).toBe(true);
+  });
+
+  it('a row opens its hand and Back returns to it; after a step to another hand, to that hand\'s row', () => {
+    open({ coach: historyCoach() });
+    const rows = () => page().querySelectorAll('button.history-coach__row');
+    rows()[1].click();
+    expect(page().querySelector('.history-title__main').textContent).toBe('Hand of 1');
+    page().querySelector('.history-back').click();
+    expect(document.activeElement).toBe(rows()[1]);
+    rows()[1].click();
+    page().querySelector('[data-nav="prev"]').click();
+    page().querySelector('.history-back').click();
+    expect(document.activeElement).toBe(page().querySelectorAll('.scorecard__open')[0]);
+  });
+
+  it('a hand shows its own moves above the tricks, read-only, without the intro', () => {
+    open({ coach: historyCoach().slice(0, 1) });
+    page().querySelector('.scorecard__open').click();
+    expect(texts('.history-coach__where')).toEqual(['Hand of 2 · Trick 2']);
+    expect(coach().querySelector('button')).toBeNull();
+    expect(coach().querySelector('.history-coach__text')).toBeNull();
+    expect(coach().querySelector('.visually-hidden').textContent).toContain('You led the 3 of clubs.');
+    expect(coach().compareDocumentPosition(page().querySelector('.history-tricks')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    page().querySelector('[data-nav="next"]').click();
+    expect(coach()).toBeNull();
+  });
+
+  it('says so when nothing cost much, and shows nothing without the key', () => {
+    open({ coach: [] });
+    expect(texts('.history-coach__text')).toEqual([COACH_EMPTY]);
+    expect(texts('.history-coach__private')).toEqual([COACH_PRIVATE]);
+    expect(coach().querySelector('ul, button')).toBeNull();
+    closeGameHistoryPage();
+    open();
+    expect(coach()).toBeNull();
   });
 });
 

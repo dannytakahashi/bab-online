@@ -34,8 +34,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -383,6 +388,9 @@ private fun GameHistoryGameBody(
                         .background(BabPalette.Surface0)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 )
+                detail.coach?.let { moves ->
+                    HistoryGameCoach(moves, onOpenHand, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
             }
         }
         failure != null -> HistoryFailureView(failure, onRetry, modifier)
@@ -477,6 +485,13 @@ private fun GameHistoryHandBody(
                     model.faults.forEach { f ->
                         Text(f, color = BabPalette.DangerText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
+                }
+            }
+
+            if (model.coach.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HistoryCoachHeading()
+                    HistoryCoachRows(model.coach)
                 }
             }
 
@@ -614,6 +629,100 @@ private fun GameHistoryHandBody(
             }
         }
     }
+}
+
+@Composable
+private fun HistoryGameCoach(
+    moves: List<GameHistory.CoachMove>,
+    onOpenHand: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        HistoryCoachHeading()
+        Text(
+            text = if (moves.isEmpty()) {
+                "None of your choices cost much in this game."
+            } else {
+                "Your costliest choices, and what the Mary bot would do. " +
+                    "The percentage is how much each one lowered your team's chance to win."
+            },
+            color = BabPalette.TextSecondary,
+            fontSize = 13.sp,
+        )
+        if (moves.isNotEmpty()) HistoryCoachRows(moves, onOpenHand)
+        Text("Only you can see this.", color = BabPalette.TextDim, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun HistoryCoachHeading() {
+    Text(
+        text = "Coach",
+        color = BabPalette.TextPrimary,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { heading() },
+    )
+}
+
+/** The coach's moves, one row each; with [onOpenHand] a row is a button that opens its hand. */
+@Composable
+private fun HistoryCoachRows(
+    moves: List<GameHistory.CoachMove>,
+    onOpenHand: ((Int) -> Unit)? = null,
+) {
+    Surface(
+        color = BabPalette.Surface2,
+        shape = RoundedCornerShape(BabRadius.md),
+        border = BorderStroke(1.dp, BabPalette.LineSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            moves.forEachIndexed { i, move ->
+                if (i > 0) HorizontalDivider(color = BabPalette.LineSubtle)
+                val press = if (onOpenHand != null) {
+                    Modifier.clickable(role = Role.Button) { onOpenHand(move.handIndex) }
+                } else {
+                    Modifier
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(press)
+                        .clearAndSetSemantics { contentDescription = move.spoken }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(move.place, color = BabPalette.TextSecondary, fontSize = 12.sp)
+                        Text(
+                            text = buildAnnotatedString {
+                                appendCoachChoice(move.yours)
+                                append(" ")
+                                appendCoachChoice(move.marys)
+                            },
+                            color = BabPalette.TextPrimary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(move.costText, color = BabPalette.DangerText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    if (onOpenHand != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.ChevronRight, null, tint = BabPalette.TextDim, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun AnnotatedString.Builder.appendCoachChoice(choice: GameHistory.CoachChoice) {
+    append("${choice.said} ")
+    val ink = choice.face?.takeUnless { it.isJoker }?.let { suitColorOnDark(it.suit) } ?: BabPalette.TextPrimary
+    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(choice.what) }
+    append(".")
 }
 
 @Composable

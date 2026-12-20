@@ -7,10 +7,12 @@
  *   list   the games, newest first, 20 at a time ("Show more")
  *          c2s getGameHistory {before?} -> gameHistoryResponse
  *   game   one game's scorecard (ui/components/Scorecard.js, the results
- *          screen's), each row opening its hand
+ *          screen's), each row opening its hand, then the coach: the
+ *          player's own costliest moves beside the Mary bot's
  *          c2s getGameDetail {gameId} -> gameDetailResponse
- *   hand   one hand: the four dealt hands, then a row per trick with a
- *          column per seat (who led, who won, a card a bot played)
+ *   hand   one hand: the four dealt hands, the coach's moves in it, then a
+ *          row per trick with a column per seat (who led, who won, a card a
+ *          bot played)
  *
  * Only games the server kept plays for are listed: four people at the
  * start (never a game with a bot seat from the lobby), played since the
@@ -28,11 +30,14 @@
 
 import { el, createButton, openModal } from '../kit/index.js';
 import { byMark, renderScorecard } from '../components/Scorecard.js';
-import { listRow, sheetModel, handModel, validGame, validDetail, scoreText } from '../../state/gameHistory.js';
+import { listRow, sheetModel, handModel, coachModel, validGame, validDetail, scoreText } from '../../state/gameHistory.js';
 import { validNotes } from '../../state/gameNotes.js';
 import { createGameNotes } from '../components/GameNotes.js';
 
 export const HISTORY_EMPTY_NOTE = 'No games here yet. Games you finish with four players are kept from now on.';
+export const COACH_INTRO = "Your costliest choices, and what the Mary bot would do. The percentage is how much each one lowered your team's chance to win.";
+export const COACH_EMPTY = 'None of your choices cost much in this game.';
+export const COACH_PRIVATE = 'Only you can see this.';
 const LOAD_ERROR = 'Could not load your games. Try again.';
 const DETAIL_ERROR = 'Could not load that game. Try again.';
 
@@ -67,6 +72,46 @@ function bidNode(c) {
   else if (c.bore) classes.push('is-bore');
   else if (c.fault) classes.push('is-fault');
   return el('span', { className: classes.join(' '), attrs: hidden, children: [span('history-bid__value', c.bid ?? '–'), byMark(c.by)] });
+}
+
+/** "You led J♥.": one side of a coach row, in one piece where the row has room. */
+function coachSentence(words, move) {
+  let node;
+  if (move.face) node = cardNode(move.face);
+  else node = move.bore ? bidNode(move) : span('history-coach__bid', move.bid);
+  return el('span', { className: 'history-coach__sentence', children: [span('', `${words} `), node, span('', '.')] });
+}
+
+/**
+ * The coach's section: a row per move. With `onOpenHand` (the game page)
+ * each row is a button that opens its hand.
+ */
+function coachSection(rows, { intro = '', footer = '', onOpenHand = null } = {}) {
+  const section = el('section', { className: 'history-coach', children: [el('h3', { className: 'history-coach__title', text: 'Coach' })] });
+  if (intro) section.appendChild(el('p', { className: 'history-coach__text', text: intro }));
+  const ul = el('ul', { className: 'history-coach__list' });
+  rows.forEach((r, i) => {
+    const drawn = [
+      span('history-coach__where', r.where, hidden),
+      el('span', {
+        className: 'history-coach__moves',
+        attrs: hidden,
+        children: [coachSentence(`You ${r.verbs[0]}`, r.own), coachSentence(`The Mary bot ${r.verbs[1]}`, r.mary)],
+      }),
+      span('history-coach__cost', r.cost, hidden),
+    ];
+    let row;
+    if (onOpenHand) {
+      row = el('button', { className: 'history-coach__row', attrs: { type: 'button', 'aria-label': `${r.spoken} Open hand` }, children: drawn });
+      row.addEventListener('click', () => onOpenHand(r, i));
+    } else {
+      row = el('div', { className: 'history-coach__row', children: [span('visually-hidden', r.spoken), ...drawn] });
+    }
+    ul.appendChild(el('li', { children: [row] }));
+  });
+  if (rows.length) section.appendChild(ul);
+  if (footer) section.appendChild(el('p', { className: 'history-coach__private', text: footer }));
+  return section;
 }
 
 // ------------------------------------------------------------------ list
@@ -165,6 +210,14 @@ function gameView() {
 
   wrap.appendChild(renderScorecard(sheetModel(game), { onOpenHand: (r) => showHand(r.index) }));
   wrap.appendChild(el('p', { className: 'history-legend', text: 'Select a hand to see every trick.' }));
+  const coach = coachModel(game);
+  if (coach) {
+    wrap.appendChild(coachSection(coach, {
+      intro: coach.length ? COACH_INTRO : COACH_EMPTY,
+      footer: COACH_PRIVATE,
+      onOpenHand: (r, i) => showHand(r.index, 'back', i),
+    }));
+  }
   // the players' notes from the results screen, when the game has any
   if (validNotes(game.notes).length > 0) wrap.appendChild(createGameNotes({ names: game.names, notes: game.notes }).element);
   return wrap;
@@ -241,6 +294,7 @@ function handView() {
   }
   wrap.appendChild(dealt);
   for (const f of m.faults) wrap.appendChild(el('p', { className: 'history-fault', text: f }));
+  if (m.coach.length) wrap.appendChild(coachSection(m.coach));
 
   // a row per trick, a column per seat
   const table = el('table', { className: 'history-tricks', attrs: { role: 'presentation' } });
@@ -278,10 +332,12 @@ function handView() {
   return wrap;
 }
 
-function showHand(index, focus = 'back') {
+/** @param {number|null} [coachRow] - the coach row that opened it, where Back returns to */
+function showHand(index, focus = 'back', coachRow = null) {
   if (!page) return;
   page.view = 'hand';
   page.handIndex = index;
+  page.coachRow = coachRow;
   draw({ focus });
 }
 
@@ -291,7 +347,8 @@ function showSheet() {
   page.view = 'game';
   draw();
   const rows = page.body.querySelectorAll('.scorecard__open');
-  (rows[from] || page.modal.dialog).focus();
+  const coachRow = page.coachRow === null ? null : page.body.querySelectorAll('.history-coach__row')[page.coachRow];
+  (coachRow || rows[from] || page.modal.dialog).focus();
 }
 
 // ------------------------------------------------------------------ page
@@ -318,7 +375,7 @@ export function showGameHistoryPage(socket) {
   const body = el('div', { className: 'history-body' });
   const state = {
     socket, body, view: 'list', games: [], more: false, loaded: false, loadingMore: false, listError: false,
-    details: new Map(), gameId: null, handIndex: 0, detailError: '', modal: null,
+    details: new Map(), gameId: null, handIndex: 0, coachRow: null, detailError: '', modal: null,
   };
   page = state;
   state.modal = openModal({
