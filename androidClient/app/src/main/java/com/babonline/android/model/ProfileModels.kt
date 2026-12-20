@@ -180,7 +180,7 @@ enum class LeaderboardColumn(
         RATING -> when {
             row.isPopulation -> "—"
             row.rating != null -> if (row.ratingError != null) "${row.rating} ±${row.ratingError}" else "${row.rating}"
-            row.ratingGames != null && row.ratingGames > 0 -> "${row.ratingGames} of $RATED_GAMES"
+            row.ratingGames != null && row.ratingGames > 0 -> "${ratingGamesToGo(row.ratingGames)} to go"
             else -> "—"
         }
         TRICKS_PER_BID -> "%.2f".format(Locale.US, value(row))
@@ -195,8 +195,10 @@ enum class LeaderboardColumn(
             } else {
                 "Rating ${row.rating}"
             }
-            row.ratingGames != null && row.ratingGames > 0 ->
-                "Rating after $RATED_GAMES games, ${row.ratingGames} so far"
+            row.ratingGames != null && row.ratingGames > 0 -> {
+                val left = ratingGamesToGo(row.ratingGames)
+                "$left more ${if (left == 1) "game" else "games"} until a first rating"
+            }
             else -> "No rating"
         }
         else -> "$title ${format(row)}"
@@ -204,8 +206,12 @@ enum class LeaderboardColumn(
 
     companion object {
         const val RATED_GAMES = 30
+
+        /** The games left to a first rating, for a player with some graded. */
+        private fun ratingGamesToGo(graded: Int): Int = (RATED_GAMES - graded).coerceAtLeast(1)
+
         const val RATING_NOTE =
-            "Rating compares your bids and plays with Mary's, our strongest bot (1500). It takes $RATED_GAMES games."
+            "Rating compares your bids and plays with Mary's, our strongest bot (1500). A first rating takes $RATED_GAMES games."
     }
 }
 

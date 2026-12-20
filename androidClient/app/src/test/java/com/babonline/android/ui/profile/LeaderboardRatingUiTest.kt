@@ -202,7 +202,7 @@ class LeaderboardRatingUiTest {
         )
         val cedarRowVal = tagged(activity, "leaderboardRowValue_false_cedar")!!
         assertEquals(
-            listOf("Rating after 30 games, 22 so far"),
+            listOf("8 more games until a first rating"),
             cedarRowVal.config.getOrNull(SemanticsProperties.ContentDescription),
         )
         val birchRowVal = tagged(activity, "leaderboardRowValue_false_birch")!!
@@ -252,7 +252,7 @@ class LeaderboardRatingUiTest {
         tagged(activity, "leaderboardRow_false_cedar")!!.config[SemanticsActions.OnClick].action?.invoke()
         frames(10)
         assertEquals(
-            listOf("Rating after 30 games, 22 so far"),
+            listOf("8 more games until a first rating"),
             tagged(activity, "leaderboardRatingCell_false_cedar")!!
                 .config.getOrNull(SemanticsProperties.ContentDescription),
         )
