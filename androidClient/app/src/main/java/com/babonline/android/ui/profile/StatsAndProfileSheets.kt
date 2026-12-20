@@ -1,6 +1,7 @@
 package com.babonline.android.ui.profile
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +26,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +41,8 @@ import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
 import com.babonline.android.ui.components.BabAvatar
 import com.babonline.android.ui.components.BundledAssetImage
+import java.text.NumberFormat
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +76,7 @@ fun StatsSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun StatsSheetContent(
     profileState: ProfileUiState,
@@ -84,7 +91,6 @@ internal fun StatsSheetContent(
     var sortColumn by remember { mutableStateOf(LeaderboardColumn.WIN_RATE) }
     var sortAsc by remember { mutableStateOf(LeaderboardColumn.WIN_RATE.defaultAscending) }
     var expandedUser by remember { mutableStateOf<String?>(null) }
-    var periodIdx by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = modifier,
@@ -97,6 +103,55 @@ internal fun StatsSheetContent(
                     color = BabPalette.TextPrimary,
                     modifier = Modifier.weight(1f),
                 )
+                Box {
+                    var scopeMenuOpen by remember { mutableStateOf(false) }
+                    val isFiltered = profileState.scope != StatsScope.ALL
+                    IconButton(
+                        onClick = { scopeMenuOpen = true },
+                        modifier = Modifier.testTag("statsScopeFilterButton"),
+                    ) {
+                        Icon(
+                            imageVector = if (isFiltered) Icons.Filled.FilterAlt else Icons.Outlined.FilterAlt,
+                            contentDescription = "Games counted, ${profileState.scope.menuLabel}",
+                            tint = if (isFiltered) BabPalette.Primary else BabPalette.TextSecondary,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = scopeMenuOpen,
+                        onDismissRequest = { scopeMenuOpen = false },
+                        containerColor = BabPalette.Surface2,
+                    ) {
+                        StatsScope.entries.forEach { sc ->
+                            val selected = sc == profileState.scope
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        sc.menuLabel,
+                                        color = if (selected) BabPalette.Primary else BabPalette.TextPrimary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = BabPalette.Primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    onSelectScope(sc)
+                                    scopeMenuOpen = false
+                                },
+                                modifier = Modifier.testTag("statsScopeOption_${sc.wire}"),
+                            )
+                        }
+                    }
+                }
                 IconButton(onClick = onRefresh) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = BabPalette.TextSecondary)
                 }
@@ -111,8 +166,6 @@ internal fun StatsSheetContent(
                     Text("Records")
                 }
             }
-
-            ScopeSelector(selected = profileState.scope, onSelect = onSelectScope)
 
             if (tab == 0) {
                 // Sort controls matching all 9 server/iOS columns
@@ -289,42 +342,96 @@ internal fun StatsSheetContent(
                     }
                 }
             } else {
-                // Records Tab
+                // Records Tab: All Time, This Year, This Month stacked on one scrolling page with sticky headers
+                if (profileState.recordsError != null && profileState.records.isNotEmpty()) {
+                    Text(profileState.recordsError, color = BabPalette.DangerText, fontSize = 13.sp)
+                }
                 if (profileState.recordsLoading && profileState.records.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = BabPalette.Primary)
                     }
                 } else if (profileState.records.isNotEmpty()) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        profileState.records.forEachIndexed { idx, p ->
-                            SegmentedButton(
-                                selected = periodIdx == idx,
-                                onClick = { periodIdx = idx },
-                                shape = SegmentedButtonDefaults.itemShape(idx, profileState.records.size),
-                            ) { Text(p.title, fontSize = 12.sp) }
-                        }
-                    }
-                    val period = profileState.records.getOrNull(periodIdx) ?: profileState.records.first()
-                    Text("${period.gamesCount} games played", color = BabPalette.TextDim, fontSize = 12.sp)
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("recordsList"),
                     ) {
-                        items(period.entries) { rec ->
-                            RecordRowCard(rec)
-                        }
-                        if (period.superlatives.isNotEmpty()) {
-                            item {
-                                Text(
-                                    "SUPERLATIVES",
-                                    color = BabPalette.Gold,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 6.dp),
-                                )
+                        profileState.records.forEachIndexed { idx, period ->
+                            stickyHeader(key = "header_${period.periodKey}") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(BabPalette.Surface1)
+                                        .padding(top = if (idx == 0) 2.dp else 8.dp, bottom = 6.dp)
+                                        .testTag("recordsHeader_${period.periodKey}"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = period.title,
+                                            color = BabPalette.TextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .semantics { heading() },
+                                        )
+                                        Text(
+                                            text = formatGamesPlayed(period.gamesCount),
+                                            color = BabPalette.TextSecondary,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.testTag("recordsCount_${period.periodKey}"),
+                                        )
+                                    }
+                                    HorizontalDivider(
+                                        color = BabPalette.LineSubtle,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
                             }
-                            items(period.superlatives) { sup ->
-                                RecordRowCard(sup)
+
+                            if (period.entries.isEmpty() && period.superlatives.isEmpty()) {
+                                item(key = "empty_${period.periodKey}") {
+                                    Surface(
+                                        color = BabPalette.Surface0,
+                                        shape = RoundedCornerShape(BabRadius.md),
+                                        border = BorderStroke(1.dp, BabPalette.LineSubtle),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "No games yet",
+                                            color = BabPalette.TextDim,
+                                            fontSize = 13.sp,
+                                            fontStyle = FontStyle.Italic,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 14.dp)
+                                                .testTag("recordsEmpty_${period.periodKey}"),
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(period.entries) { rec ->
+                                    RecordRowCard(rec)
+                                }
+                                if (period.superlatives.isNotEmpty()) {
+                                    item(key = "sup_header_${period.periodKey}") {
+                                        Text(
+                                            "SUPERLATIVES",
+                                            color = BabPalette.Gold,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                    items(period.superlatives) { sup ->
+                                        RecordRowCard(sup)
+                                    }
+                                }
                             }
                         }
                     }
@@ -334,6 +441,10 @@ internal fun StatsSheetContent(
             }
     }
 }
+
+internal fun formatGamesPlayed(count: Int): String =
+    if (count == 1) "1 game played"
+    else "${NumberFormat.getIntegerInstance(Locale.US).format(count)} games played"
 
 @Composable
 private fun RecordRowCard(rec: RecordEntry) {

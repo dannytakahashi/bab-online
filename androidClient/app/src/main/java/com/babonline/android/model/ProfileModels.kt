@@ -6,10 +6,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Which games the stats pages count, in the order shown. All games until the player picks another (owner 2026-12-19). */
-enum class StatsScope(val wire: String, val label: String) {
-    ALL("all", "All"),
-    HUMAN("human", "Humans"),
-    BOTS("bots", "Bots");
+enum class StatsScope(val wire: String, val label: String, val menuLabel: String) {
+    ALL("all", "All", "All games"),
+    HUMAN("human", "Humans", "Human games"),
+    BOTS("bots", "Bots", "Bot games");
 
     companion object {
         val DEFAULT = ALL
