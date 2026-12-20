@@ -17,7 +17,8 @@ jest.mock('../../../database', () => ({
 }));
 
 const { ratePlayers, RATED_GAMES } = require('../ratings');
-const { gradeRecord, readRecord, winChance, WIN_SPREAD } = require('../grade');
+const { gradeRecord, readRecord, winChance, WIN_SPREAD, COACH_MOVES, COACH_COST } = require('../grade');
+const { coachWire } = require('../coach');
 const { startHand, applyMove, maryMove, isForced, withHands, RULES_ONLY } = require('../replay');
 const { sampleWorlds, shownLimits, DECK } = require('../worlds');
 const { playGame } = require('../sim/ratingCheck');
@@ -98,6 +99,41 @@ describe('the grader', () => {
         expect(mary).toBeGreaterThan(w);
         expect(Math.abs(mary)).toBeLessThan(0.15);
     }, 60000);
+
+    test('keeps the costliest moves of a seat, each a real choice Mary makes otherwise', () => {
+        const rec = playGame(3, 2, 'sloppy:0.5', true);
+        const grade = gradeRecord(rec, { samples: 6 });
+        const { m } = grade.seats[2];
+        expect(m.length).toBeGreaterThan(0);
+        expect(m.length).toBeLessThanOrEqual(COACH_MOVES);
+        expect(m.map((x) => x.c)).toEqual(m.map((x) => x.c).sort((a, b) => b - a));
+        for (const { h, t, m: mary, c } of m) {
+            expect(c).toBeGreaterThanOrEqual(COACH_COST);
+            const row = rec.scorecard.find((r) => r.handNo === h);
+            expect(t).toBeLessThanOrEqual(row.handSize);
+            if (t === 0) {
+                expect(rules.isValidBid(mary, [], row.handSize)).toBe(true);
+                expect(mary).not.toBe(row.bids[1]);
+            } else {
+                // a card the seat still held, not the one it played
+                const played = readRecord(rec).find((x) => x.handNo === h);
+                const held = played.moves.slice(4).map((x) => x.move);
+                const tricks = Array.from({ length: row.handSize }, (_, i) => held.slice(4 * i, 4 * i + 4).map(idOf));
+                expect(tricks.slice(0, t).flat()).not.toContain(idOf(mary));
+                expect(played.deal.hands[2].map(idOf)).toContain(idOf(mary));
+            }
+        }
+    }, 60000);
+
+    test('the coach\'s wire: whole wins in a hundred, the bid or the trick\'s card; nothing without a graded seat', () => {
+        const m = [{ h: 1, t: 8, m: { suit: 'spades', rank: '2' }, c: 0.2312 }, { h: 13, t: 0, m: '2', c: 0.02 }];
+        const rec = { rating: { seats: { 1: { w: 0, n: 1, t: 1, m }, 2: { w: 0, n: 1, t: 1 }, 3: { w: 0, n: 1, t: 1, m: [] } } } };
+        expect(coachWire(rec, 1)).toEqual([
+            { handNo: 1, cost: 23, trick: 8, card: { suit: 'spades', rank: '2' } }, { handNo: 13, cost: 2, bid: '2' },
+        ]);
+        expect([2, 3, 4].map((p) => coachWire(rec, p))).toEqual([null, [], null]);
+        expect(coachWire({}, 1)).toBeNull();
+    });
 
     test('moves made with help, by a bot or by the clock count for nothing', () => {
         const rec = playGame(5, 1, 'sloppy:0.5', true);

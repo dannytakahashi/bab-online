@@ -11,7 +11,8 @@
  *     time; `before` (a completedAt in ms, the last row's) pages back
  *   getGameDetail {gameId}    -> gameDetailResponse {success, gameId, game}
  *     one game: its scorecard rows and every hand's tricks (and the
- *     players' notes, gameNotes.js, when it has any)
+ *     players' notes, gameNotes.js, when it has any; and the asker's own
+ *     costliest moves, rating/coach.js, once the game is graded)
  *
  * A game the asker did not play in answers exactly like a game that does
  * not exist ('Game not found'): no id tells a stranger anything. Names are
@@ -23,6 +24,7 @@ const { getGameRecordsCollection } = require('../database');
 const gameManager = require('../game/GameManager');
 const { authLogger } = require('../utils/logger');
 const { decodePlays } = require('../game/playHistory');
+const { coachWire } = require('../game/rating/coach');
 
 const HISTORY_PAGE = 20;
 
@@ -30,7 +32,7 @@ const LIST_PROJECTION = Object.freeze({
     _id: 0, gameId: 1, completedAt: 1, team1Score: 1, team2Score: 1,
     team1Players: 1, team2Players: 1, 'statsDeltas.names': 1,
 });
-const DETAIL_PROJECTION = Object.freeze({ ...LIST_PROJECTION, scorecard: 1, plays: 1, notes: 1 });
+const DETAIL_PROJECTION = Object.freeze({ ...LIST_PROJECTION, scorecard: 1, plays: 1, notes: 1, 'rating.seats': 1 });
 
 /** The records `username` played in that kept their plays. */
 const playedBy = (username) => ({
@@ -122,6 +124,9 @@ async function getGameDetail(socket, io, data) {
         // Required here: gameNotes requires this module
         const notes = require('./gameNotes').notesWire(rec, socket.data?.blockedUsers);
         if (notes.length > 0) detail.notes = notes;
+        // The asker's own seat only, never another player's
+        const coach = detail.position === null ? null : coachWire(rec, detail.position);
+        if (coach) detail.coach = coach;
         socket.emit('gameDetailResponse', { success: true, gameId, game: detail });
     } catch (error) {
         authLogger.error('Error reading a game\'s history', { gameId, error: error.message });

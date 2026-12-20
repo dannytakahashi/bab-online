@@ -508,7 +508,20 @@ const defs = {
         // additive (2026-12-06, game notes): the players' notes, oldest
         // first; absent when the game has none
         notes: arr(ref('gameNote'), { minItems: 1, maxItems: 40 }),
-    }, { optional: ['notes'] }),
+        // additive (2026-12-19, the coach): the asker's own costliest moves,
+        // the worst first; empty when none cost much, absent until the game
+        // is graded (a minute or so after it ends) or with no move of theirs
+        coach: arr(ref('coachMove'), { maxItems: 3 }),
+    }, { optional: ['notes', 'coach'] }),
+    // One costly move of the asker's and what the Mary bot does there
+    // (server/game/rating/coach.js): `bid` is her bid, `card` her card to
+    // trick `trick` (from 1); the player's own is in the scorecard row or the
+    // hand's tricks. `cost`: how much it lowered their team's chance to win
+    // the game, in percentage points
+    coachMove: anyOf(
+        obj({ handNo: int({ minimum: 1, maximum: 13 }), cost: int({ minimum: 2, maximum: 100 }), bid: ref('bidString') }),
+        obj({ handNo: int({ minimum: 1, maximum: 13 }), cost: int({ minimum: 2, maximum: 100 }), trick: int({ minimum: 1, maximum: 13 }), card: ref('card') }),
+    ),
     // One note a player of a finished game wrote on its results screen
     // (server/socket/gameNotes.js): the author's seat, the text (filtered
     // like chat), when (ms)

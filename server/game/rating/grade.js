@@ -11,6 +11,9 @@
  * with the tutorial on, cards that were the only legal one, and the bids of
  * a deal thrown away (its cards are not kept).
  *
+ * The grade also keeps each seat's costliest moves, for the coach in Game
+ * History (coach.js).
+ *
  * Pure, deterministic (seeded by the game and the move) and slow (seconds a
  * game): the server runs it in a worker (ratingQueue.js). Anything here that
  * changes a grade raises RATING_V (version.js).
@@ -21,12 +24,22 @@
 const { HAND_PROGRESSION } = require('../rules');
 const { decodePlays } = require('../playHistory');
 const { mulberry32 } = require('../bot/playSearch');
-const { startHand, applyMove, sameMove, isForced, maryMove, withHands, playOutFrom, teamOf, TABLE_MARY } = require('./replay');
+const { startHand, copyHand, applyMove, sameMove, isForced, maryMove, withHands, playOutFrom, teamOf, TABLE_MARY } = require('./replay');
 const { sampleWorlds, DECK } = require('./worlds');
 const { RATING_V } = require('./version');
 
 /** Deals each move is played out on. */
 const SAMPLES = 96;
+/**
+ * The coach: at most COACH_MOVES a seat and game, each costing COACH_COST or
+ * more. The worst of many estimates looks worse than it is, so the
+ * COACH_LOOK worst are played out again on COACH_DEALS times the deals, new
+ * ones, and only that second number is kept.
+ */
+const COACH_MOVES = 3;
+const COACH_COST = 0.02;
+const COACH_LOOK = 5;
+const COACH_DEALS = 3;
 /** /help uses a seat may have in a game that did not mark them move by move (before 2026-12-19). */
 const UNMARKED_HELP = 3;
 
@@ -100,7 +113,7 @@ function readRecord(rec) {
                 moves.push({ move: trick.cards[p - 1], skip: trick.auto.includes(p) || trick.helped.includes(p) });
             }
         }
-        hands.push({ deal: { handSize: row.handSize, trump: row.trump, dealer: row.dealer, hands: dealt, score }, moves, points: row.points });
+        hands.push({ handNo: h.handNo, deal: { handSize: row.handSize, trump: row.trump, dealer: row.dealer, hands: dealt, score }, moves, points: row.points });
         score = row.scores;
     }
     return hands;
@@ -115,19 +128,36 @@ function unmarkedHelp(rec) {
 }
 
 /**
+ * A seat's costliest moves, the worst first: {h: handNo, t: the trick from
+ * 1, or 0 for the bid, m: what Mary does there, c: what it cost}.
+ */
+function costliest(list, gameId, samples) {
+    return list.filter((x) => x.value < 0).sort((a, b) => a.value - b.value).slice(0, COACH_LOOK)
+        .map(({ s, move, mary, handNo, i, k }) => ({
+            h: handNo,
+            t: k < 4 ? 0 : Math.floor((k - 4) / 4) + 1,
+            m: k < 4 ? String(mary) : { suit: mary.suit, rank: mary.rank },
+            c: Math.round(-1e4 * moveValue(s, move, mary, mulberry32(hash(`${gameId}|${i}|${k}|again`)), samples * COACH_DEALS)) / 1e4,
+        }))
+        .filter((x) => x.c >= COACH_COST).sort((a, b) => b.c - a.c).slice(0, COACH_MOVES);
+}
+
+/**
  * Grade one game.
  * @param {Object} rec - a gameRecords document: gameId, plays | botPlays, scorecard, statsDeltas.assist
- * @returns {{v: number, seats: Object}|null} seats {position: {w, n, t}}: `w`
+ * @returns {{v: number, seats: Object}|null} seats {position: {w, n, t, m}}: `w`
  *   the sum over the seat's own moves (a chance to win, so -0.05 is five
- *   points of a hundred), `n` how many of its `t` moves were its own; a
- *   seat with none is left out. null: the record does not replay
+ *   points of a hundred), `n` how many of its `t` moves were its own, `m`
+ *   the costliest of them (`costliest`, maybe none); a seat with no move of
+ *   its own is left out. null: the record does not replay
  */
 function gradeRecord(rec, { samples = SAMPLES } = {}) {
     const hands = readRecord(rec);
     if (!hands) return null;
     const left = unmarkedHelp(rec);
-    const seats = { 1: { w: 0, n: 0, t: 0 }, 2: { w: 0, n: 0, t: 0 }, 3: { w: 0, n: 0, t: 0 }, 4: { w: 0, n: 0, t: 0 } };
-    for (const [i, { deal, moves, points }] of hands.entries()) {
+    const seats = {};
+    for (const p of [1, 2, 3, 4]) seats[p] = { w: 0, n: 0, t: 0, unlike: [] };
+    for (const [i, { handNo, deal, moves, points }] of hands.entries()) {
         const s = startHand(deal);
         for (const [k, { move, skip }] of moves.entries()) {
             const seat = seats[s.turn];
@@ -136,7 +166,11 @@ function gradeRecord(rec, { samples = SAMPLES } = {}) {
                 seat.n++;
                 if (!isForced(s)) {
                     const mary = maryMove(s, TABLE_MARY);
-                    if (!sameMove(s, move, mary)) seat.w += moveValue(s, move, mary, mulberry32(hash(`${rec.gameId}|${i}|${k}`)), samples);
+                    if (!sameMove(s, move, mary)) {
+                        const value = moveValue(s, move, mary, mulberry32(hash(`${rec.gameId}|${i}|${k}`)), samples);
+                        seat.w += value;
+                        seat.unlike.push({ value, s: copyHand(s), move, mary, handNo, i, k });
+                    }
                 }
             }
             applyMove(s, move);
@@ -146,9 +180,9 @@ function gradeRecord(rec, { samples = SAMPLES } = {}) {
     }
     const out = {};
     for (const [p, seat] of Object.entries(seats)) {
-        if (seat.n > 0) out[p] = { w: Math.round(seat.w * 1e5) / 1e5, n: seat.n, t: seat.t };
+        if (seat.n > 0) out[p] = { w: Math.round(seat.w * 1e5) / 1e5, n: seat.n, t: seat.t, m: costliest(seat.unlike, rec.gameId, samples) };
     }
     return { v: RATING_V, seats: out };
 }
 
-module.exports = { SAMPLES, WIN_SPREAD, winChance, gradeRecord, readRecord };
+module.exports = { SAMPLES, COACH_MOVES, COACH_COST, WIN_SPREAD, winChance, gradeRecord, readRecord };

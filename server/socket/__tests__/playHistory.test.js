@@ -434,6 +434,18 @@ describe('getGameHistory / getGameDetail', () => {
         expect(detail.game.hands).toEqual(playHistory.decodePlays(rec.plays));
         expect(detail.game.hands).toHaveLength(13);
 
+        // the coach: once graded, each player gets their own costly moves and nobody else's
+        expect(detail.game).not.toHaveProperty('coach');
+        const costly = (h) => [{ h, t: 0, m: '1', c: 0.05 }];
+        recordOf(t).rating = { v: 2, seats: { 1: { w: 0, n: 1, t: 1, m: costly(1) }, 3: { w: 0, n: 1, t: 1, m: costly(3) } } };
+        const coachOf = async (socket) => {
+            await historyHandlers.getGameDetail(socket, t.io, { gameId: t.game.gameId });
+            return replies(t, socket, 'gameDetailResponse').at(-1).game.coach;
+        };
+        expect(await coachOf(me)).toEqual([{ handNo: 3, cost: 5, bid: '1' }]);
+        expect(await coachOf(t.sockets[0])).toEqual([{ handNo: 1, cost: 5, bid: '1' }]);
+        expect(await coachOf(t.sockets[1])).toBeUndefined();
+
         // someone who was not in it
         const stranger = makeSocket(`ph${seq}-stranger`, t.log, t.io);
         gameManager.registerUser(stranger.id, `stranger${seq}`);
