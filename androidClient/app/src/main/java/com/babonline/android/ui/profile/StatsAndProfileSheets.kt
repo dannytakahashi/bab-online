@@ -393,7 +393,7 @@ internal fun StatsSheetContent(
                                 }
                             }
 
-                            if (period.gamesCount <= 0 || (period.entries.isEmpty() && period.superlatives.isEmpty())) {
+                            if (period.entries.isEmpty() && period.superlatives.isEmpty()) {
                                 item(key = "empty_${period.periodKey}") {
                                     Surface(
                                         color = BabPalette.Surface0,
@@ -415,10 +415,7 @@ internal fun StatsSheetContent(
                                     }
                                 }
                             } else {
-                                items(
-                                    items = period.entries,
-                                    key = { rec -> "${period.periodKey}_entry_${rec.label}_${rec.holder}" },
-                                ) { rec ->
+                                items(period.entries) { rec ->
                                     RecordRowCard(rec)
                                 }
                                 if (period.superlatives.isNotEmpty()) {
@@ -431,10 +428,7 @@ internal fun StatsSheetContent(
                                             modifier = Modifier.padding(top = 4.dp),
                                         )
                                     }
-                                    items(
-                                        items = period.superlatives,
-                                        key = { sup -> "${period.periodKey}_sup_${sup.label}_${sup.holder}" },
-                                    ) { sup ->
+                                    items(period.superlatives) { sup ->
                                         RecordRowCard(sup)
                                     }
                                 }

@@ -308,4 +308,42 @@ class StatsSheetControlsAndRecordsTest {
         assertNull(tagged(activity, "recordsEmpty_allTime"))
         assertNull(tagged(activity, "recordsEmpty_thisYear"))
     }
+
+    @Test
+    fun recordsShowRepeatedTitlesAndPeriodsWithoutACount() {
+        // Two superlatives with the same title and player must not crash the list, and records
+        // show even when the server sent no count for their period
+        val twin = RecordEntry(label = "Lucky Duck", value = "", holder = "willow", tone = "gold")
+        val activity = showNarrow(qualifiers = "w360dp-h1800dp-port-xhdpi") {
+            StatsSheetContent(
+                profileState = ProfileUiState(
+                    records = listOf(
+                        PeriodRecords(
+                            periodKey = "allTime",
+                            title = "All Time",
+                            gamesCount = 0,
+                            entries = listOf(
+                                RecordEntry(label = "Highest Score", value = "510 pts", holder = "willow & cedar", tone = "success"),
+                            ),
+                            superlatives = listOf(twin, twin),
+                        ),
+                    ),
+                ),
+                myUsername = "maple",
+                onSelectScope = {},
+                onRefresh = {},
+                onInspectUser = {},
+                onDismiss = {},
+                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            )
+        }
+        var clickable: SemanticsNode? = byText(activity, "Records").first()
+        while (clickable != null && SemanticsActions.OnClick !in clickable.config) clickable = clickable.parent
+        clickable!!.config[SemanticsActions.OnClick].action?.invoke()
+        frames(10)
+
+        assertTrue(byText(activity, "510 pts").isNotEmpty())
+        assertEquals(2, byText(activity, "Lucky Duck").size)
+        assertNull(tagged(activity, "recordsEmpty_allTime"))
+    }
 }
