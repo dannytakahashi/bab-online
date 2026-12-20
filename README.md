@@ -2,6 +2,8 @@
 
 An online multiplayer trick-taking card game for the web, iPhone, iPad, Mac and Android. One Socket.IO server; the web client is Phaser 3, the Apple app (iPhone, iPad and Mac from one Xcode project) SwiftUI and SpriteKit, the Android app Kotlin and Jetpack Compose.
 
+**Play it**: [babonline.io](https://babonline.io) in a browser on a computer or tablet, the [App Store](https://apps.apple.com/app/id6759510890) (iPhone, iPad, Mac), or [Google Play](https://play.google.com/store/apps/details?id=com.babonline.android). It's free.
+
 ## Game Overview
 
 BAB (Back Alley Bridge) is a partnership trick-taking game where players bid on tricks and score points based on their performance. Players are divided into two teams (positions 1 & 3 vs positions 2 & 4) and play 13 hands. Bots can fill empty seats. There is also **Get Your Bid** (3 players, no teams) and tournaments of 1 to 5 rounds.
@@ -18,6 +20,7 @@ For complete game rules including bidding, scoring, and special mechanics, see [
 | Build | Vite (web), Xcode 27.2+ (iOS and macOS), Gradle with JDK 17 (Android) |
 | Backend | Node.js 26, Express.js 4.21.2, Socket.IO 4.8.1 |
 | Voice | WebRTC peer to peer; Cloudflare Realtime (SFU) in tournament lobbies, Cloudflare TURN |
+| Notifications | Apple Push Notification service (iPhone, iPad, Mac), Firebase Cloud Messaging (Android) |
 | Database | MongoDB (native driver) — accounts and stats, game and tournament records, reports, admin data, and games in progress |
 | Security | Content-Security-Policy and HSTS headers, Joi input validation, rate limits, bcryptjs |
 | Testing | Vitest (web), Jest (server), XCTest and XCUITest (iOS and macOS), JUnit and Compose UI tests (Android) |
@@ -75,7 +78,7 @@ xcodebuild -project iOSClient/BABOnline.xcodeproj -scheme BABOnline \
 ```
 
 - **Code**: every shared Swift file compiles for both platforms. Mac-only code is in whole-file `#if os(macOS)` files named `*+macOS.swift` (the platform seams are in `iOSClient/BABOnline/Platform/`) or in `#if os(macOS)` blocks. CI's `scripts/check-apple-platform.js` keeps UIKit and AppKit out of shared files.
-- **Playing on a Mac**: a click plays a card (Settings > Table can make it click to lift, click again to play), and the table can be played by keyboard alone: arrows and Return or Space in the hand, a digit (or B for a bore) and Return to bid, M to mute. The menus hold the game's actions with shortcuts, for example New Game (⌘N), Ready (⌘R), Add Bot (⌘B), Review Won Tricks (⌘T), Exit Game (⌘⌫) and Show Chat (⌥⌘I). Settings (⌘,) has Account, Sound, Voice and Table panes; Stats, Game History, Players and, for admins, Admin open in their own windows. The score sits in the window's toolbar (a click opens the scorecard), and hovering one of your team's won tricks shows its cards. When the app is not in front, the Dock icon bounces when the game needs you; a notification is optional.
+- **Playing on a Mac**: a click plays a card (Settings > Table can make it click to lift, click again to play), and the table can be played by keyboard alone: arrows and Return or Space in the hand, a digit (or B for a bore) and Return to bid, M to mute. The menus hold the game's actions with shortcuts, for example New Game (⌘N), Ready (⌘R), Add Bot (⌘B), Review Won Tricks (⌘T), Exit Game (⌘⌫) and Show Chat (⌥⌘I). Settings (⌘,) has Profile, Account, Table, Sound & Voice and Notifications panes; Stats, Game History, Players and, for admins, Admin open in their own windows. The score sits in the window's toolbar (a click opens the scorecard), and hovering one of your team's won tricks shows its cards. When the app is not in front, the Dock icon bounces when the game needs you; notifications are optional.
 - **Tests**: the unit tests also run on the Mac (`xcodebuild test ... -testPlan BABOnline -destination 'platform=macOS'`). The macOS UI tests (the `BABOnlineUI-macOS` test plan) move the real pointer and type on the real keyboard, so `iOSClient/scripts/mac-ui-tests.sh` refuses to run them outside a virtual machine. CI's `apple.yml` builds the Mac and iOS Simulator apps and runs the macOS unit tests on pull requests that touch the Apple app.
 - **Releasing**: iPhone, iPad and Mac share one App Store record and the project's one version and build number (the server's update gate reads the Mac's build like the iOS app's). The Mac archive and upload are in [docs/ios-releases.md](docs/ios-releases.md), "The Mac".
 - **Design notes**: `iOSClient/CLAUDE.md` ("macOS app") and `docs/claude/mac-app.md`, `mac-table.md`, `mac-lobbies.md` and `mac-testing.md`.
@@ -95,6 +98,7 @@ cd androidClient
 - **Tests**: JVM tests are in `app/src/test`, on-device tests in `app/src/androidTest` (`./gradlew connectedDebugAndroidTest`, with a device or emulator; two of them play a live game and need a server at the device's `localhost:3000`, for example `adb reverse tcp:3000 tcp:3000`).
 - **Contract**: the Kotlin tests read `contract/` (events, legality cases, snapshot fixtures). What a contract change must also do in Kotlin is in `contract/README.md`, "The Android app".
 - **CI**: the `android` job builds and tests it when its inputs changed: `androidClient/`, `contract/` or the web files it reads (`scripts/ci-android-gate.sh`, `scripts/ci-android-*.sh`).
+- **Notifications**: a build without Firebase settings works, with its notifications switch unavailable. `androidClient/RELEASE.md` says how to supply them; never commit them.
 - **Releasing** (Google Play): `androidClient/RELEASE.md`. Pass `-PversionCode=<N>`, one higher for every upload (an upload build without it fails); the server's Android update gate reads it ([docs/ios-releases.md](docs/ios-releases.md), "Update gates"). Never change the `User-Agent`, the `bab_online_prefs` preferences or the Keystore alias: installed apps would be signed out or could no longer be recognised.
 
 ### Environment Variables
@@ -111,7 +115,15 @@ CLOUDFLARE_TURN_API_TOKEN=...
 VOICE_SFU=tournament
 CF_SFU_APP_ID=...
 CF_SFU_APP_SECRET=...
+# Game notifications to the apps (optional; unset = none sent; docs/claude/server-push.md)
+APNS_KEY=...
+APNS_KEY_ID=...
+FCM_SERVICE_ACCOUNT=...
+# Grade finished games for the skill rating in the background (on unless off)
+BAB_RATING=on
 ```
+
+Never commit a key. `.env` is git-ignored; production's values are Railway service variables.
 
 ## Project Structure
 
@@ -217,12 +229,14 @@ bab-online/
 │   │   ├── ...                        # Scorecard, game history, badges, Cut for a buck, Get Your Bid
 │   │   ├── assist/                    # Bid and play advice (/help) and the tutorial
 │   │   ├── persist/                   # Saved live games, kept across a deploy
+│   │   ├── rating/                    # Skill rating: grades finished games in the background
 │   │   └── bot/                       # Bot player system
 │   │       ├── BotPlayer.js           # Bot player class with card memory
 │   │       ├── BotController.js       # Bot lifecycle and personality hooks
 │   │       ├── BotStrategy.js         # AI strategy (contract-aware, card-counting)
 │   │       ├── personalities.js       # Personality registry (bid + play styles)
 │   │       ├── bidModel.js, playSearch.js  # Fitted bid tables; endgame card search
+│   │       ├── playOut*.js            # Play-outs for the 12- and 13-card hands, in worker threads
 │   │       ├── sim/                   # Bot-vs-bot simulation harness (npm run sim)
 │   │       └── __tests__/             # Strategy tests + legality fuzz suite
 │   ├── socket/
@@ -242,8 +256,9 @@ bab-online/
 │   │   ├── validators.js              # Joi validation schemas
 │   │   ├── errorHandler.js            # Handler wrappers
 │   │   ├── rateLimiter.js             # Per-socket rate limiting
-│   │   └── ...                        # Voice, hints, play again, bid timer, game history and notes, private lobbies, renaming, admin
-│   ├── voice/                         # Voice rooms, TURN credentials, SFU
+│   │   └── ...                        # Voice, hints, play again, bid timer, game history and notes, private lobbies, renaming, notifications, admin
+│   ├── push/                          # Game notifications: who gets one, APNs and FCM senders
+│   ├── voice/                         # Voice rooms, TURN credentials, SFU, Same room
 │   ├── admin/                         # Admin panel and account tools
 │   ├── avatar/                        # Profile pictures
 │   ├── demo/                          # Ambient bot activity
@@ -373,7 +388,8 @@ The server always listens on port 3000 (`http://localhost:3000`); the `PORT` var
 5. **Bidding** - Bid on how many tricks your team will take
 6. **Play** - Take turns playing cards, following suit when possible
    - On the web and the Mac a click plays a card. On iPhone, iPad and Android a tap lifts it and a second tap plays it (the Mac can work this way too: Settings > Table)
-   - On the web and the Mac you can also play from the keyboard: the arrow keys move along your hand and Return plays the card (on the Mac a digit, or B for a bore, picks a bid and Return sends it)
+   - On the web and the Mac you can also play from the keyboard: a digit (or B for a bore) picks a bid and Return sends it, the arrow keys move along your hand and Return plays the card
+   - The suits have four colors, so they are easy to tell apart: spades black, hearts red, diamonds blue, clubs green
    - On the web and the Mac, point at your team's won tricks to see them again (on the Mac also Game > Review Won Tricks, ⌘T)
 7. **Score** - Points come from your bids and the tricks you took. The score bar opens a **Scorecard** of every hand
 8. **Play again** - After a casual game, **Return to Lobby** takes the same group back to their lobby; people who were watching the game come along too, while the lobby has room
@@ -381,6 +397,8 @@ The server always listens on port 3000 (`http://localhost:3000`); the `PORT` var
 ### Voice, advice and history
 
 - **Voice chat** works in game lobbies, at the table and in tournament lobbies whenever another person is there. You start muted until you first tap the mic.
+- **Same room**: if some of you sit together, voice chat can echo or squeal. Open the voice panel and turn on **Same room** for the people beside you: your devices stop playing each other's voices, and everyone else still hears you all.
+- **Game notifications** (iPhone, iPad, Mac and Android): turn on **Notify me when someone starts a game** in the app's settings (on the Mac, Settings > Notifications). It is off by default, for this device only, and you get at most one every 5 minutes, only while you are not online. Private lobbies send none. **Send a test notification** checks that it works.
 - **Advice**: on your turn, tap the lightbulb or type `/help` to see what our strongest bot would do. You get 3 free uses a game (unlimited if bots were added to the game). From the 4th use, or with the tutorial on, a win counts as a bot game for you.
 - **Tutorial**: tips and advice on your turns; after the 2-card hand, only for the trickier choices. It starts by itself in a new account's first game (not at a tournament table); the tutorial button or `/tutorial` turns it on or off. Get Your Bid has no advice or tutorial.
 - **Game History** (in your account page; on the Mac its own window, from View > Show Game History, ⌘Y, or Settings > Profile): read back your finished games card by card, if they started with four people (games from before this feature are not listed).
@@ -395,7 +413,7 @@ Type these in the game log chat input (autocomplete appears when you type `/`):
 | `/help` | Suggests a bid or a card on your turn, with a reason. Only you (and anyone watching your hand) see it; the table sees that you asked. |
 | `/tutorial` | Turns the tutorial on or off (the table is told). |
 | `/lazy` | A bot plays for you until you come back. You stay and watch your seat. |
-| `/active` | Take back control from the bot. |
+| `/active` | Take back control from the bot. The **Take back control** button at your seat does the same. |
 | `/leave` | A bot takes your seat for good (no rejoin) and you go back to the main room (or, at a tournament table, the tournament). If no other player is at the table or can come back, the game ends instead (at a tournament table you then score your team's running score or 0, whichever is lower, for that round). |
 
 On the Mac the Game menu has Ask a Bot for Advice (⌘/), Tutorial, and Exit Game… (⌘⌫), which asks first and then does what `/leave` does.
@@ -408,15 +426,15 @@ In a casual game you also watch one player's hand over their shoulder (read-only
 
 ### Disconnection & Resignation
 
-If a player disconnects, they have 60 seconds to return. After that, any remaining player can replace them with a bot; a replaced player who comes back watches their seat and can type `/active` to take it back.
+If a player disconnects, they have 60 seconds to return. After that, any remaining player can replace them with a bot; a replaced player who comes back watches their seat and can press **Take back control** (or type `/active`) to take it back.
 
 The game ends early at once if every player leaves for good, and after 60 seconds if every player is disconnected. A casual game whose players can all still come back (for example you plus three bots) waits 15 minutes, unless bots were already playing every player's seat.
 
-At a casual table with other people, a bot takes over for a player who sits on their turn for 90 seconds, until they type `/active`. Alone with bots you can take as long as you like to play a card. At a tournament table the other players get the "Replace with Bot" prompt instead, and it goes away as soon as the idle player acts.
+At a casual table with other people, a bot takes over for a player who sits on their turn for 90 seconds, until they press **Take back control** (or type `/active`). Alone with bots you can take as long as you like to play a card. At a tournament table the other players get the "Replace with Bot" prompt instead, and it goes away as soon as the idle player acts.
 
 ### Bid timer
 
-If you have not bid 10 seconds into your bidding turn, a 30-second timer starts: everyone at the table hears some "thinking music" and you see a countdown on your bid panel. When it runs out, you bid 0 (or 1 in Get Your Bid when 0 is your Forbidden Bid; "<name> ran out of time." in the game log); a bid at any time stops it. It applies in every game, casual and tournament, and only to players (bots bid at once). Running out twice in a row without bidding or playing a card yourself counts as idle: at a casual table a bot takes over your seat (type `/active` to return); at a tournament table the other players are offered to replace you. A solo game (you plus three bots) just bids 0 for you.
+If you have not bid 10 seconds into your bidding turn, a 30-second timer starts: everyone at the table hears some "thinking music" and you see a countdown on your bid panel. When it runs out, you bid 0 (or 1 in Get Your Bid when 0 is your Forbidden Bid; "<name> ran out of time." in the game log); a bid at any time stops it. It applies in every game, casual and tournament, and only to players (bots bid at once). Running out twice in a row without bidding or playing a card yourself counts as idle: at a casual table a bot takes over your seat (press **Take back control** to return); at a tournament table the other players are offered to replace you. A solo game (you plus three bots) just bids 0 for you.
 
 ### Tournaments
 
@@ -433,9 +451,26 @@ Create a tournament from the main room to compete across 1 to 5 rounds (the host
 
 Your round score is your team's final score in that round's game. If you miss a round, you score that round's lowest. If you disconnect after the tournament has begun, your scores are kept and you rejoin when you reconnect; before it begins, disconnecting takes you out, but you can join again. From the tournament lobby you can **Watch** the tables still playing. Final standings stay up for about 10 minutes, and profiles keep your tournament results.
 
-### Stats: human games and bot games
+### Stats, records and skill rating
 
-The Leaderboard, Records and Profile pages count **all games** by default. A switch on each page shows **Human games** (no added bot, and no bot in place of a disconnected player, at the table at the end; a player who used `/lazy` still counts as human) or **Bot games** (solo games, tournament tables with filler bots, games that end with a bot in place of a disconnected player, and your wins with more than 3 `/help` uses or the tutorial). The choice is remembered on your device. Get Your Bid games are not counted. The oldest bot games were never kept.
+**Stats** (the Leaderboard button on the web) has two views: the **Leaderboard**, which sorts by any column, and **Records**, with the best results of all time, this year and this month.
+
+Stats and profiles count **all games** by default. The filter on the Stats page and the switch on a profile can show only:
+
+- **Human games**: no added bot, and no bot in place of a disconnected player, at the table at the end. A player who used `/lazy` still counts as human.
+- **Bot games**: solo games, tournament tables with filler bots, games that end with a bot in place of a disconnected player, and your wins with more than 3 `/help` uses or the tutorial.
+
+The choice is remembered on your device. Get Your Bid games are not counted. The oldest bot games were never kept.
+
+The leaderboard's **Rating** column measures how well you bid and play, not how often you win:
+
+- Each bid and card you chose is compared with what the Mary bot, our strongest, would do from your seat, knowing only what you could see. The difference is how much it changed your team's chance to win.
+- Good or bad cards, who won, and your partner's mistakes don't count.
+- The Mary bot is 1500 by definition. "1464 ±41" means a rating of 1464, 95% sure to be within 41 points.
+- A first rating takes 30 games, with people or bots; until then the column says how many are left ("8 to go"). It is the same whichever games the filter shows.
+- Moves a bot or the bid timer made for you, moves made after `/help` or with the tutorial on, Get Your Bid games, and games from before their cards were saved don't count.
+
+How it is worked out, and how it was tested: [docs/claude/server-records.md](docs/claude/server-records.md), "Skill rating", and [server/game/bot/sim/README.md](server/game/bot/sim/README.md).
 
 ### Badges
 
@@ -480,8 +515,10 @@ The server uses a modular architecture with clear separation of concerns:
 - **TournamentState** - Per-tournament state managing players, rounds, scoring, and game distribution
 - **Deck** - Card deck with Fisher-Yates shuffle
 - **rules.js** - Pure functions for game logic (testable)
-- **BotController / BotStrategy** - AI bot system: contract-aware card play (bore execution/defense, set denial), card-counting trick play, hand-size-aware bidding, card memory, a search of the possible deals when few cards are left, and in-game chat. Five personalities layer measured bid/play variations over the optimal "Mary" baseline; strategy changes are benchmarked with the simulation harness (`npm run sim`) against a frozen snapshot
-- **Socket handlers** - Organized by domain (auth, main room, lobby, play again, game, chat and /help, profile, game history, reconnect and snapshots, tournament, voice and SFU, safety, admin)
+- **BotController / BotStrategy** - AI bot system: contract-aware card play (bore execution/defense, set denial), card-counting trick play, hand-size-aware bidding, card memory, a search of the possible deals when few cards are left, play-outs of sampled deals on the 12- and 13-card hands (in worker threads), and in-game chat. Five personalities layer measured bid/play variations over the optimal "Mary" baseline; strategy changes are benchmarked with the simulation harness (`npm run sim`) against a frozen snapshot
+- **Skill rating** (`game/rating/`) - A background worker replays each finished game and grades every bid and card a player chose against the Mary bot's
+- **Game notifications** (`push/`) - A new lobby notifies the players who asked for it and are not online, through APNs and FCM
+- **Socket handlers** - Organized by domain (auth, main room, lobby, play again, game, chat and /help, profile, game history, reconnect and snapshots, tournament, voice and SFU, notifications, safety, admin)
 - **Live persistence** (`game/persist/`) - With `LIVE_PERSIST=write` or `on` (default `off`), live games and tournaments are saved to MongoDB while they run; with `on`, a server that stops for a deploy (or crashes) hands them over, and the next server picks them up and plays on
 
 ### Web Client Architecture
@@ -513,7 +550,7 @@ One Xcode project and one multiplatform app target build the iPhone, iPad and Ma
 
 Mac only (the `+macOS.swift` files and `#if os(macOS)` code):
 
-- **App shell** - One main window that uses the iPad's regular layouts, a menu bar with keyboard shortcuts (`BABCommands`), a Settings window (Account, Sound, Voice, Table), and Stats, Game History, Players and Admin windows where iOS uses sheets (`MacAuxWindows`)
+- **App shell** - One main window that uses the iPad's regular layouts, a menu bar with keyboard shortcuts (`BABCommands`), a Settings window (Profile, Account, Table, Sound & Voice, Notifications), and Stats, Game History, Players and Admin windows where iOS uses sheets (`MacAuxWindows`)
 - **Table input** - Mouse clicks and hover on the same SpriteKit scene (by default a click plays a card, where iOS lifts it first and plays it on a second tap; Settings > Table can change it), a right-click seat menu, and keyboard play (arrows and Return or Space in the hand, a digit or B and Return to bid, M to mute)
 - **Table window** - The score sits in the window toolbar, and the game log and chat in an inspector beside the table
 - **Presence** - `AppPresence` follows sleep, the screen lock and user switching instead of the scene phase; App Nap is held off in a lobby, at a table or in voice (`AppNapGuard`); the Dock icon bounces (and, if turned on, a notification appears) when the game needs you and the app is not active
@@ -574,6 +611,7 @@ The most used events. The full list, with every payload, is in [contract/](contr
 | `searchPlayers` | Search players by name |
 | `getGameHistory` / `getGameDetail` | List finished games / read one back |
 | `watchHand` | Watch a player's hand over their shoulder |
+| `setPushDevice` / `testPush` | Turn game notifications on or off for this device / send it a test one |
 | `voiceOffer` / `voiceAnswer` / `voiceIceCandidate` | Set up a direct voice call (tournament lobby voice uses the `sfu*` events) |
 
 | Server → Client | Description |
@@ -612,7 +650,7 @@ The most used events. The full list, with every payload, is in [contract/](contr
 | `spectatorJoined` | Spectator joined the game |
 | `profileResponse` | User profile data |
 | `badgesAwarded` | The badges you just earned (private, after a game) |
-| `leaderboardResponse` | Leaderboard data |
+| `leaderboardResponse` | Leaderboard data, with each player's skill rating |
 | `tournamentCreated` | Tournament created, show lobby |
 | `tournamentJoined` | Joined tournament, show lobby |
 | `tournamentSettingsUpdated` | The host changed the number of rounds or renamed the tournament (`{totalRounds, by, name?}`) |
@@ -622,6 +660,7 @@ The most used events. The full list, with every payload, is in [contract/](contr
 | `tournamentRoundComplete` | All games in round finished |
 | `tournamentComplete` | Tournament finished, final results (`winners[]` includes ties) |
 | `tournamentCancelled` | The host ended the tournament |
+| `pushDevice` / `testPushResult` | Whether notifications are on for this device / how the test went |
 | `deleteAccountResponse` | Account deletion result |
 | `reportUserResponse` | Report acknowledgement |
 | `blockListUpdated` | Current block list after block/unblock |
