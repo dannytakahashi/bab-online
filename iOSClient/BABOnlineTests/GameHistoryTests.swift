@@ -243,6 +243,69 @@ final class GameHistoryTests: XCTestCase {
         XCTAssertNil(GameHistory.hand(try detail(), index: -1))
     }
 
+    // MARK: - The coach
+
+    /// Hand 6: I (bo, seat 2) bid 1, led the ace of hearts, then the 3 of clubs; hand 7: I bid 0
+    /// and played the 2 of spades to al's lead.
+    private func coached(_ coach: Any, _ over: [String: Any] = [:]) throws -> GameHistory.Detail {
+        try XCTUnwrap(GameHistory.Detail.from(json(historyGame(over.merging(["coach": coach]) { $1 }))))
+    }
+
+    func testTheCoachSaysWhatIDidAndWhatMaryDoes() throws {
+        let d = try coached([
+            ["handNo": 6, "cost": 23, "trick": 2, "card": card("LO", "joker")],
+            ["handNo": 7, "cost": 11, "trick": 1, "card": card("10", "diamonds")],
+            ["handNo": 6, "cost": 6, "bid": "2B"],
+        ])
+        let rows = try XCTUnwrap(GameHistory.coach(d))
+        XCTAssertEqual(rows.map(\.place), ["Hand of 2 \u{00B7} Trick 2", "Hand of 1 \u{00B7} Trick 1", "Hand of 2 \u{00B7} Bid"])
+        XCTAssertEqual(rows.map { $0.line.map(\.text).joined() }, ["You led 3\u{2663}. The Mary bot leads LO\u{2605}.",
+                                                                 "You played 2\u{2660}. The Mary bot plays 10\u{2666}.",
+                                                                 "You bid 1. The Mary bot bids 2B."])
+        XCTAssertEqual(rows.map(\.cost), ["\u{2212}23%", "\u{2212}11%", "\u{2212}6%"])
+        XCTAssertEqual(rows.map(\.hand), [0, 1, 0], "the hand each row opens")
+        XCTAssertEqual(rows.map(\.spoken), [
+            "Hand of 2, trick 2. You led the 3 of clubs. The Mary bot leads the low joker. It lowered your team's chance to win by 23 percent.",
+            "Hand of 1, trick 1. You played the 2 of spades. The Mary bot plays the 10 of diamonds. It lowered your team's chance to win by 11 percent.",
+            "Hand of 2, bid. You bid 1. The Mary bot bids a double bore. It lowered your team's chance to win by 6 percent.",
+        ])
+        // a hand's own, in play order
+        XCTAssertEqual(GameHistory.hand(d, index: 0)?.coach.map(\.trick), [0, 2])
+        XCTAssertEqual(GameHistory.hand(d, index: 1)?.coach.map(\.trick), [1])
+    }
+
+    func testTheCoachReadsMyOwnMoveFromEverySeat() throws {
+        let coach: [[String: Any]] = [["handNo": 6, "cost": 9, "trick": 1, "card": card("3", "spades")], ["handNo": 7, "cost": 4, "bid": "1"]]
+        let mine = ["You played 2\u{2665}. The Mary bot plays 3\u{2660}.", "You led A\u{2665}. The Mary bot leads 3\u{2660}.",
+                    "You played 10\u{2665}. The Mary bot plays 3\u{2660}.", "You played K\u{2665}. The Mary bot plays 3\u{2660}."]
+        for seat in 1...4 {
+            let rows = try XCTUnwrap(GameHistory.coach(try coached(coach, ["position": seat])))
+            XCTAssertEqual(rows.map { $0.line.map(\.text).joined() }, [mine[seat - 1], "You bid \(seat == 1 ? "B" : "0"). The Mary bot bids 1."], "seat \(seat)")
+        }
+    }
+
+    func testNoCostlyMoveIsNotTheSameAsNoCoach() throws {
+        XCTAssertEqual(GameHistory.coach(try coached([Any]())), [])
+        XCTAssertNil(GameHistory.coach(try detail()), "an older server, or not graded yet")
+        XCTAssertNil(GameHistory.coach(try coached(NSNull())))
+        XCTAssertEqual(GameHistory.hand(try detail(), index: 0)?.coach, [])
+    }
+
+    func testACoachMoveThatCannotBeDrawnIsLeftOut() throws {
+        let good: [String: Any] = ["handNo": 6, "cost": 5, "bid": "0"]
+        let bad: [Any] = [
+            "x", ["cost": 5, "bid": "1"], ["handNo": 5, "cost": 5, "bid": "1"], ["handNo": 6, "bid": "1"], ["handNo": 6, "cost": "5", "bid": "1"],
+            ["handNo": 6, "cost": 0, "bid": "1"], ["handNo": 6, "cost": 5, "bid": "5B"], ["handNo": 6, "cost": 5], ["handNo": 6, "cost": 5, "trick": 1],
+            ["handNo": 6, "cost": 5, "trick": 0, "card": card("2", "clubs")], ["handNo": 6, "cost": 5, "trick": 3, "card": card("2", "clubs")],
+            ["handNo": 6, "cost": 5, "trick": 1, "card": card("HI", "clubs")],
+        ]
+        for b in bad {
+            XCTAssertNil(GameHistory.coach(try coached([b])), "\(b)")
+            XCTAssertEqual(GameHistory.coach(try coached([b, good]))?.map(\.trick), [0], "\(b)")
+        }
+        XCTAssertNil(GameHistory.coach(try coached([good], ["position": NSNull()])), "no seat of mine to read my move from")
+    }
+
     func testNoWordNamesATeam() throws {
         for seat in 1...4 {
             let d = try detail(["position": seat]), sheet = GameHistory.sheet(d)
@@ -272,6 +335,13 @@ final class GameHistoryTests: XCTestCase {
         }
         XCTAssertEqual(GameHistory.sheet(d).redeals.keys.sorted(), [3])
         XCTAssertEqual(d.hands[4].tricks.map(\.auto), Array(repeating: [2], count: 4))
+        // the coach's cards were in my hand at that trick
+        let moves = try XCTUnwrap(d.coach)
+        XCTAssertEqual(GameHistory.coach(d)?.map { $0.line[0] }, [.words("You led "), .words("You played "), .words("You bid ")])
+        for case .card(let card, let trick) in moves.map(\.mary) {
+            let hand = try XCTUnwrap(moves.first { $0.mary == .card(card, trick: trick) }).hand
+            XCTAssertTrue(d.hands[hand].tricks.dropFirst(trick).contains { $0.cards[0] == card }, "\(card)")
+        }
     }
 
     // MARK: - Requests and replies

@@ -64,17 +64,56 @@ enum GameHistory {
         func by(_ position: Int) -> By { GameHistory.by(botBids, timeoutBids, position) }
     }
 
+    /// One of my own costliest moves (contract $defs.coachMove) and what the Mary bot does there;
+    /// mine is in the hand's row or trick.
+    struct CoachMove: Equatable {
+        enum Choice: Equatable {
+            case bid(String)
+            /// Tricks from 1.
+            case card(Card, trick: Int)
+        }
+        /// The hand's place in `Detail.hands`.
+        let hand: Int
+        /// How much it lowered my team's chance to win the game, in percentage points.
+        let cost: Int
+        let mary: Choice
+
+        /// 0 for the bid: play order within a hand.
+        var trick: Int { if case .card(_, let trick) = mary { return trick } else { return 0 } }
+    }
+
     /// A whole game (contract $defs.historyGameDetail), only the hands that can be drawn.
     struct Detail: Equatable {
         let game: Game
         let hands: [Hand]
+        /// The costliest first; empty when none cost much; nil (show nothing) when not sent or
+        /// when none of those sent can be drawn.
+        let coach: [CoachMove]?
 
         /// nil when there is nothing to draw (the list row's fields and one whole hand at least).
         static func from(_ any: Any?) -> Detail? {
             guard let game = Game.from(any), let d = any as? [String: Any] else { return nil }
             let rows = Scorecard.rows(fromJSON: d["scorecard"]) ?? []
             let hands = (d["hands"] as? [Any] ?? []).compactMap { hand($0, rows) }
-            return hands.isEmpty ? nil : Detail(game: game, hands: hands)
+            return hands.isEmpty ? nil : Detail(game: game, hands: hands, coach: coach(d["coach"], game, hands))
+        }
+
+        private static func coach(_ any: Any?, _ game: Game, _ hands: [Hand]) -> [CoachMove]? {
+            guard let sent = any as? [Any] else { return nil }
+            let moves = game.position == nil ? [] : sent.compactMap { coachMove($0, hands) }
+            return moves.isEmpty && !sent.isEmpty ? nil : moves
+        }
+
+        private static func coachMove(_ any: Any, _ hands: [Hand]) -> CoachMove? {
+            guard let d = any as? [String: Any], let no = GameHistory.int(d["handNo"]),
+                  let hand = hands.firstIndex(where: { $0.row.handNo == no }),
+                  let cost = GameHistory.int(d["cost"]), (1...100).contains(cost) else { return nil }
+            if let bid = d["bid"] as? String {
+                return ScorecardRow.isBid(bid) ? CoachMove(hand: hand, cost: cost, mary: .bid(bid)) : nil
+            }
+            guard let trick = GameHistory.int(d["trick"]), hands[hand].tricks.indices.contains(trick - 1),
+                  let card = (d["card"] as? [String: Any]).flatMap(Card.from), isCard(card) else { return nil }
+            return CoachMove(hand: hand, cost: cost, mary: .card(card, trick: trick))
         }
 
         private static func hand(_ any: Any, _ rows: [ScorecardRow]) -> Hand? {
@@ -305,6 +344,8 @@ enum GameHistory {
         let tricks: [TrickRow]
         /// The game log's own words for a set hand's faults.
         let faults: [String]
+        /// My costliest moves in this hand, in play order.
+        let coach: [CoachRow]
 
         /// "Hand 3 of 13"
         var place: String { "Hand \(index + 1) of \(count)" }
@@ -354,6 +395,76 @@ enum GameHistory {
         }
         return HandModel(index: index, count: detail.hands.count, handNo: row.handNo, size: row.handSize, trump: row.trump.map(face),
                          dealer: (1...4).contains(row.dealer) ? plain(row.dealer) : "", players: players, tricks: tricks,
-                         faults: players.filter(\.fault).map { "Fault: \(Scorecard.plainName($0.name)) (bid \($0.bid), took \($0.took))" })
+                         faults: players.filter(\.fault).map { "Fault: \(Scorecard.plainName($0.name)) (bid \($0.bid), took \($0.took))" },
+                         coach: (coach(detail) ?? []).filter { $0.hand == index }.sorted { $0.trick < $1.trick })
+    }
+
+    // MARK: - The coach
+
+    static let coachTitle = "Coach"
+    static let coachIntro = "Your costliest choices, and what the Mary bot would do. The percentage is how much each one lowered "
+        + "your team's chance to win."
+    static let coachNone = "None of your choices cost much in this game."
+    static let coachPrivate = "Only you can see this."
+
+    /// A stretch of a coach row's line: plain words, or a bid or card to make stand out.
+    enum CoachPiece: Equatable {
+        case words(String), bid(String), card(Face)
+
+        var text: String {
+            switch self {
+            case .words(let s), .bid(let s): return s
+            case .card(let face): return face.text
+            }
+        }
+    }
+
+    struct CoachRow: Equatable, Identifiable {
+        /// The hand page this row opens (`hand(_:index:)`).
+        let hand: Int
+        /// 0 for the bid.
+        let trick: Int
+        /// "Hand of 12 · Trick 8", "Hand of 13 · Bid"
+        let place: String
+        /// "You led J♥. The Mary bot leads 2♠."
+        let line: [CoachPiece]
+        /// "−23%" (a true minus)
+        let cost: String
+        let spoken: String
+        var id: String { "\(hand).\(trick)" }
+    }
+
+    /// The game's coach rows in the order sent; nil shows nothing.
+    static func coach(_ detail: Detail) -> [CoachRow]? {
+        guard let moves = detail.coach, let me = detail.game.position else { return nil }
+        return moves.map { coachRow($0, detail.hands[$0.hand], me) }
+    }
+
+    private static func coachRow(_ move: CoachMove, _ hand: Hand, _ me: Int) -> CoachRow {
+        let did: String, does: String, when: String
+        let mine: CoachPiece, marys: CoachPiece
+        switch move.mary {
+        case .bid(let bid):
+            (did, does, when) = ("bid", "bids", "Bid")
+            (mine, marys) = (.bid(hand.row.bids[me - 1]), .bid(bid))
+        case .card(let card, let no):
+            let trick = hand.tricks[no - 1]
+            (did, does) = trick.lead == me ? ("led", "leads") : ("played", "plays")
+            when = "Trick \(no)"
+            (mine, marys) = (.card(face(trick.cards[me - 1])), .card(face(card)))
+        }
+        func said(_ piece: CoachPiece) -> String {
+            switch piece {
+            case .words(let s): return s
+            case .bid(let bid): return bid.contains("B") ? Scorecard.boreWords(bid) : bid
+            case .card(let face): return "the \(face.spoken)"
+            }
+        }
+        let size = hand.row.handSize
+        return CoachRow(hand: move.hand, trick: move.trick, place: "Hand of \(size) \u{00B7} \(when)",
+                        line: [.words("You \(did) "), mine, .words(". The Mary bot \(does) "), marys, .words(".")],
+                        cost: "\u{2212}\(move.cost)%",
+                        spoken: "Hand of \(size), \(when.lowercased()). You \(did) \(said(mine)). The Mary bot \(does) \(said(marys)). "
+                            + "It lowered your team's chance to win by \(move.cost) percent.")
     }
 }

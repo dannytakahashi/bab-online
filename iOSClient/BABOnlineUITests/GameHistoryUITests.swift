@@ -182,7 +182,8 @@ final class GameHistoryUITests: XCTestCase {
         guard let root = try? app.snapshot() else { return XCTFail("\(tag): no snapshot") }
         var labels: [String] = []
         func walk(_ s: XCUIElementSnapshot) {
-            if s.identifier.hasPrefix("history") || s.identifier.hasPrefix("scorecard") {
+            // the coach says "your team's chance to win" (owner): it names no pair
+            if s.identifier.hasPrefix("history") && !s.identifier.contains("coach") || s.identifier.hasPrefix("scorecard") {
                 #if os(macOS)
                 labels.append([s.label, s.title, s.value as? String ?? ""].first { !$0.isEmpty } ?? "")
                 #else
@@ -273,6 +274,46 @@ final class GameHistoryUITests: XCTestCase {
         openGame(app)
         XCTAssertEqual(sent(app).filter { $0 == "getGameHistory:-" }.count, 1, "\(sent(app))")
         XCTAssertEqual(sent(app).filter { $0 == "getGameDetail:fx-1" }.count, 1, "\(sent(app))")
+        app.terminate()
+    }
+
+    /// My costliest moves under the scorecard, each opening its hand, where that hand's are in play
+    /// order above the tricks; a game where nothing cost much says so.
+    func testTheCoachOnAGameAndItsHand() {
+        let app = launch()
+        openHistory(app)
+        openGame(app)
+        let led = any(app, "history.coach.12.5"), note = any(app, "history.coach.private")
+        reveal(app, note)
+        XCTAssertEqual(note.shownText, "Only you can see this.")
+        XCTAssertEqual(any(app, "history.coach.title").shownText, "Coach")
+        XCTAssertEqual(led.label, "Hand of 13, trick 5. You led the 6 of hearts. The Mary bot leads the 4 of diamonds. "
+            + "It lowered your team's chance to win by 23 percent.")
+        XCTAssertEqual(any(app, "history.coach.0.8").label, "Hand of 12, trick 8. You played the 10 of hearts. The Mary bot plays the 2 of hearts. "
+            + "It lowered your team's chance to win by 11 percent.")
+        XCTAssertEqual(any(app, "history.coach.12.0").label, "Hand of 13, bid. You bid 2. The Mary bot bids 4. "
+            + "It lowered your team's chance to win by 6 percent.")
+        checkInside(app, led, "a coach row")
+        if !Fixture.isMac { XCTAssertGreaterThanOrEqual(led.frame.height, 43.5, "a row is a touch target") }
+        shot("coach-game")
+
+        led.tap()
+        XCTAssertTrue(Fixture.hasAccountPage(app, "Hand 13 of 13", within: 5), "the row opens its hand")
+        let bid = any(app, "history.hand.coach.12.0"), card = any(app, "history.hand.coach.12.5")
+        reveal(app, card)
+        XCTAssertTrue(bid.exists && card.exists)
+        XCTAssertLessThan(bid.frame.maxY, card.frame.minY + 1, "in play order")
+        XCTAssertFalse(any(app, "history.hand.coach.0.8").exists, "only this hand's")
+        shot("coach-hand")
+        back(app, to: "Game")
+        back(app, to: "Game History")
+
+        openGame(app, "fx-2")
+        let none = any(app, "history.coach.none")
+        reveal(app, none)
+        XCTAssertEqual(none.shownText, "None of your choices cost much in this game.")
+        reveal(app, note)
+        shot("coach-none")
         app.terminate()
     }
 

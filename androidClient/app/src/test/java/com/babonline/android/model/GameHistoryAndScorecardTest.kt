@@ -154,6 +154,75 @@ class GameHistoryAndScorecardTest {
         assertEquals("LO\u2605", cy.dealt.first().text)
     }
 
+    private fun coachOf(coach: Any?, position: Int? = 2): List<GameHistory.CoachMove>? =
+        GameHistory.parseDetail(sampleDetailJson(position = position).put("coach", coach))!!.coach
+
+    private fun coachMove(handNo: Any = 1, cost: Any = 23) = JSONObject().put("handNo", handNo).put("cost", cost)
+
+    @Test
+    fun coachPairsTheViewersMovesWithWhatTheMaryBotDoes() {
+        val sent = JSONArray()
+            .put(coachMove().put("trick", 2).put("card", cardJson("joker", "HI")))
+            .put(coachMove(cost = 9).put("trick", 1).put("card", cardJson("spades", "J")))
+            .put(coachMove(cost = 4).put("bid", "2B"))
+        val detail = GameHistory.parseDetail(sampleDetailJson(position = 2).put("coach", sent))!!
+        val moves = detail.coach!!
+        // The game page keeps the order sent
+        assertEquals(
+            listOf("Hand of 2 \u00B7 Trick 2", "Hand of 2 \u00B7 Trick 1", "Hand of 2 \u00B7 Bid"),
+            moves.map { it.place },
+        )
+        assertEquals(listOf("\u221223%", "\u22129%", "\u22124%"), moves.map { it.costText })
+        assertEquals(
+            listOf(
+                "You played 3\u2663\uFE0E. The Mary bot plays HI\u2605.",
+                "You led 9\u2660\uFE0E. The Mary bot leads J\u2660\uFE0E.",
+                "You bid 1. The Mary bot bids 2B.",
+            ),
+            moves.map { "${it.yours.text} ${it.marys.text}" },
+        )
+        assertEquals(
+            listOf(
+                "Hand of 2, trick 2. You played the 3 of clubs. The Mary bot plays the high joker. " +
+                    "It lowered your team's chance to win by 23 percent.",
+                "Hand of 2, trick 1. You led the 9 of spades. The Mary bot leads the jack of spades. " +
+                    "It lowered your team's chance to win by 9 percent.",
+                "Hand of 2, bid. You bid 1. The Mary bot bids a double bore. " +
+                    "It lowered your team's chance to win by 4 percent.",
+            ),
+            moves.map { it.spoken },
+        )
+        // The hand page has them in play order
+        assertEquals(listOf(null, 1, 2), GameHistory.hand(detail, 0)!!.coach.map { it.trick })
+    }
+
+    @Test
+    fun coachIsReadLeniently() {
+        val good = coachMove().put("bid", "2")
+        val bad = listOf(
+            "x",
+            JSONObject.NULL,
+            coachMove(),
+            coachMove(handNo = 7).put("bid", "2"),
+            coachMove(cost = "9").put("bid", "2"),
+            coachMove(cost = 0).put("bid", "2"),
+            coachMove().put("bid", 2),
+            coachMove().put("bid", "5B"),
+            coachMove().put("trick", 0).put("card", cardJson("spades", "J")),
+            coachMove().put("trick", 3).put("card", cardJson("spades", "J")),
+            coachMove().put("trick", 1),
+            coachMove().put("trick", 1).put("card", cardJson("spades", "HI")),
+        )
+        assertEquals(listOf("You bid 1."), coachOf(JSONArray(bad + good))!!.map { it.yours.text })
+        bad.forEach { assertNull("$it", coachOf(JSONArray(listOf(it)))) }
+
+        assertEquals(emptyList<GameHistory.CoachMove>(), coachOf(JSONArray()))
+        assertNull(coachOf(null))
+        assertNull(coachOf("x"))
+        assertNull(coachOf(JSONArray(listOf(good)), position = null))
+        assertTrue(GameHistory.hand(GameHistory.parseDetail(sampleDetailJson())!!, 0)!!.coach.isEmpty())
+    }
+
     @Test
     fun gameHistoryStorePaginationTimeoutRateLimitAndRestore() {
         var ready = true

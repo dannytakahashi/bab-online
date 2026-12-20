@@ -277,7 +277,8 @@ final class MacGameHistoryTests: XCTestCase {
         }
         // every identifier the UI tests read on these pages
         for id in ["\"scorecard\"", "scorecard.row.", "history.game.header", "history.hand.header", "history.dealt.", "history.trick.",
-                   "history.tricks", "history.fault", "history.previous", "history.next", "history.detail", "history.hand\""] {
+                   "history.tricks", "history.fault", "history.previous", "history.next", "history.detail", "history.hand\"",
+                   "history.coach.", "history.hand.coach."] {
             XCTAssertTrue(pages.contains(id), id)
         }
     }

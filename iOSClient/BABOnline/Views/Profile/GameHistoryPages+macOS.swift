@@ -53,6 +53,14 @@ private struct GameHistorySheetMac: View {
                 .padding(.vertical, 14)
             Divider()
             table(sheet.model, lines)
+            if let coach = GameHistory.coach(detail) {
+                Divider()
+                GameHistoryCoachMac(rows: coach, openHand: openHand)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    // a short window shortens the table, which scrolls
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -206,6 +214,71 @@ private struct GameHistorySheetMac: View {
     }
 }
 
+/// My costliest choices and what the Mary bot does there, under the game's table: a group box with
+/// a row each, a click opening its hand.
+private struct GameHistoryCoachMac: View {
+    let rows: [GameHistory.CoachRow]
+    let openHand: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GameHistoryCoachTitle()
+            Text(rows.isEmpty ? GameHistory.coachNone : GameHistory.coachIntro)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(rows.isEmpty ? "history.coach.none" : "history.coach.intro")
+            if !rows.isEmpty {
+                GameHistoryCoachBox(rows: rows, openHand: openHand)
+            }
+            Text(GameHistory.coachPrivate)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("history.coach.private")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The coach's rows: buttons with the tables' chevron on the game's page, plain on the hand's.
+private struct GameHistoryCoachBox: View {
+    let rows: [GameHistory.CoachRow]
+    var openHand: ((Int) -> Void)?
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if row.id != rows.first?.id { Divider() }
+                        if let openHand {
+                            Button { openHand(row.hand) } label: {
+                                HStack(spacing: 8) {
+                                    GameHistoryCoachRow(row: row)
+                                    Image(systemName: GameHistoryOpening.symbol)
+                                        .imageScale(.small)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(GameHistoryOpening.hand.chevronHelp)
+                            .accessibilityLabel(row.spoken)
+                            .accessibilityHint(GameHistoryOpening.hand.hint)
+                            .accessibilityIdentifier("history.coach.\(row.id)")
+                        } else {
+                            GameHistoryCoachRow(row: row)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(row.spoken)
+                                .accessibilityIdentifier("history.hand.coach.\(row.id)")
+                        }
+                    }
+                }
+            }
+            .padding(4)
+        }
+    }
+}
+
 // MARK: - A hand
 
 /// One hand on the Mac: Previous / Next Hand as a pair of toolbar buttons (Command-Left /
@@ -260,6 +333,12 @@ struct GameHistoryHandMacPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Dealt").font(.headline)
                 GroupBox { dealt(m) }
+            }
+            if !m.coach.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    GameHistoryCoachTitle()
+                    GameHistoryCoachBox(rows: m.coach)
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tricks").font(.headline)

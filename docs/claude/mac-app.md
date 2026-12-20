@@ -262,7 +262,7 @@ The table is not sortable; it is paged newest first by the server's cursor.
 
 ### Game History window: game and hand pages (Mac)
 
-On the Mac, `GameHistoryRoute.page` shows `GameHistoryGameMacPage` / `GameHistoryHandMacPage` (`Views/Profile/GameHistoryPages+macOS.swift`). iOS's `GameHistoryGameView` / `GameHistoryHandView` (chips, legend, steppers) are `#if !os(macOS)` and unchanged. The window opens at 820 x 800 (`App/MacAuxWindows.swift` `.defaultSize`), so a game's columns sit at their ideal widths and a hand's 13 tricks show without scrolling.
+On the Mac, `GameHistoryRoute.page` shows `GameHistoryGameMacPage` / `GameHistoryHandMacPage` (`Views/Profile/GameHistoryPages+macOS.swift`). iOS's `GameHistoryGameView` / `GameHistoryHandView` (chips, legend, steppers) are `#if !os(macOS)` and unchanged. The window opens at 820 x 800 (`App/MacAuxWindows.swift` `.defaultSize`), so a game's columns sit at their ideal widths and a hand's 13 tricks show without scrolling (with coach rows above them, the tricks' table scrolls).
 
 **Game page.**
 
@@ -282,6 +282,7 @@ A long name's header ends in "…".
 - A redeal is a greyed row showing its size, the four bids, and "Redealt" in the first pair's column. It opens nothing.
 - There are no two-level headers, chips or team colours.
 - A click selects. A double click, Return (`onKeyPress(.return)`) or "Open Hand" opens the hand (`GameHistoryMacPages.opening`: only a hand row; the window pushes once).
+- Under the table, the coach (`GameHistoryCoachMac`; model and words as iOS, `docs/claude/ios-screens.md`, Game history): a `GroupBox` with a row per move, each a plain button with the tables' chevron that opens its hand on one click. The hand page shows that hand's rows, not buttons, between Dealt and Tricks (`GameHistoryCoachBox`).
 
 Accessibility and DEBUG probes:
 - The Hand cell carries `scorecard.row.<handNo>` and the row's sentence ("... Redealt once first."). In DEBUG it also carries `ScorecardTable.probe(row)` (`exposesValueOnMac`). The other cells are hidden.
