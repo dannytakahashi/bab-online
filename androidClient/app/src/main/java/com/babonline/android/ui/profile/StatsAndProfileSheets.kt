@@ -321,6 +321,14 @@ internal fun StatsSheetContent(
                                             MiniStatCell("Drag", LeaderboardColumn.DRAG.format(row), Modifier.weight(1f))
                                             MiniStatCell("HSI", LeaderboardColumn.AVG_HSI.format(row), Modifier.weight(1f))
                                         }
+                                        LeaderboardColumn.explainRating(row, isSelf)?.let { words ->
+                                            Text(
+                                                text = words,
+                                                color = BabPalette.TextSecondary,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.testTag("leaderboardRatingExplained_$rowKey"),
+                                            )
+                                        }
                                     }
                                 }
                             }

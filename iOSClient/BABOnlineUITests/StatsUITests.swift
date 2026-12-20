@@ -333,6 +333,13 @@ final class StatsUITests: XCTestCase {
             XCTAssertEqual(last.maxX, list.maxX - 24, accuracy: 1, "HSI header over its column (\(last) in \(list))")
             XCTAssertEqual(first.minX, last.maxX - first.width * 9.2, accuracy: 1, "Games header over its column")
             XCTAssertTrue(element(app, "leaderboard.row.kim").value.map { "\($0)" }?.contains("Tricks per bid 1.05") == true)
+            // a tap on a rating says what it means
+            let cell = CGPoint(x: element(app, "leaderboard.sort.rating").frame.midX, y: element(app, "leaderboard.row.kim").frame.midY)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cell.x, dy: cell.y)).tap()
+            let words = element(app, "leaderboard.ratingExplained")
+            XCTAssertTrue(words.waitForExistence(timeout: 3), "the rating explained")
+            XCTAssertTrue(words.shownText.hasPrefix("kim's choices cost about 5 wins in 100."), words.shownText)
+            keepScreenshot(app, "stats-leaderboard-rating-explained")
         } else {
             // a list row expands to every column
             element(app, "leaderboard.row.kim").tap()
@@ -342,6 +349,7 @@ final class StatsUITests: XCTestCase {
                           "Tricks per bid 1.05", "Set rate 11.2%", "Drag 58.1", "Hand strength index 7.7"] {
                 XCTAssertTrue(app.descendants(matching: .any).matching(Fixture.predicate("label == %@", label)).count > 0, label)
             }
+            XCTAssertTrue(element(app, "leaderboard.ratingExplained").shownText.hasPrefix("kim's choices cost about 5 wins in 100."))
             keepScreenshot(app, "stats-leaderboard-expanded")
             element(app, "leaderboard.list").swipeUp()
             keepScreenshot(app, "stats-leaderboard-scrolled")

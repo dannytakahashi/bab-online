@@ -181,6 +181,8 @@ struct LeaderboardTable: View {
             .monospacedDigit()
             .foregroundStyle(e.isPopulation ? .secondary : .primary)
             .lineLimit(1)
+            // a rating says what it means under a resting pointer (an empty tooltip shows none)
+            .help(column == .rating ? LeaderboardColumn.explain(e, isMe: LeaderboardTableRows.isMe(e, me: authState.username)) ?? "" : "")
             .accessibilityLabel(column.spoken(e))
             .accessibilityIdentifier("leaderboard.cell.\(e.isPopulation ? "population" : e.username).\(column.rawValue)")
     }

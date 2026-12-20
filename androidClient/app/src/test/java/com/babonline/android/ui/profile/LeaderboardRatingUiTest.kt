@@ -248,6 +248,14 @@ class LeaderboardRatingUiTest {
             ratingCell.boundsInRoot.left >= winPctLabel!!.boundsInRoot.right,
         )
 
+        // What the rating means, under the stats
+        val explained = tagged(activity, "leaderboardRatingExplained_false_maple")
+        assertNotNull("Expected the rating explained in the open row", explained)
+        assertTrue(
+            explained!!.config[SemanticsProperties.Text].joinToString { it.text }
+                .startsWith("Your choices cost about 5 wins in 100."),
+        )
+
         // Expand cedar and birch to verify their expanded TalkBack descriptions too
         tagged(activity, "leaderboardRow_false_cedar")!!.config[SemanticsActions.OnClick].action?.invoke()
         frames(10)
