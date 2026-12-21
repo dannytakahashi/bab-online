@@ -412,7 +412,8 @@ right page is at least 240 pt and the left one 375 pt (the open Duo in landscape
 portrait, ~325 pt pages) the table spans both pages with its cluster and
 every seat on the wider page, or ignores the fold when that would crowd the
 seats. The open Duo in landscape without a fold docks the log as a 320 pt
-side panel (the Log button collapses it); the iPad keeps the drawer.
+side panel (the Log button collapses it), and so does a wide iPad window (SideColumnRules.fits:
+landscape); an iPad in portrait or a small window keeps the drawer.
 
 Pose procedure (the Duo's pose cannot be scripted: the iOS 27.2 SDK has no
 posture API in XCTest, `simctl` has no posture command, and powering the

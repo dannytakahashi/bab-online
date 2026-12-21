@@ -57,11 +57,10 @@ enum ExitIcon {
 /// stopped reaching the table's measurements after the root's first (zero-size)
 /// layout pass.
 private struct GameScreen: View {
-    /// The system shows the vertical bar: Leave / Log are toolbar items there.
+    /// Leave / Log are in a column at the side: the system's vertical bar (toolbar items) or, on a
+    /// wide iPad, the app's own (`drawsColumn`).
     let bar: VerticalBarContext
     private var usesVerticalBar: Bool { bar.usesVerticalBar }
-    /// The window's top safe-area inset, measured outside the navigation
-    /// container; nil without one (before iOS 27.1).
 
     @EnvironmentObject var gameState: GameState
     @EnvironmentObject var appState: AppState
@@ -332,17 +331,10 @@ private struct GameScreen: View {
             .sideColumn(bar, shows: showsBarControls, showsRest: showsLogButton || askInBar || tutorialInBar || micInBar) {
                 leaveBarButton
             } rest: {
-                if micInBar { micBarButton }
-                if showsLogButton { logBarButton }
+                if micInBar { micColumnButton }
+                if showsLogButton { logColumnButton }
                 if askInBar { askBarButton.foregroundStyle(Theme.gold) }
-                if tutorialInBar {
-                    Button { tutorialShowsOn ? tutorialOff() : requestTutorialOn() } label: {
-                        Label(tutorialShowsOn ? TutorialRules.chipText : TutorialRules.barOffText, systemImage: "graduationcap.fill")
-                    }
-                    .foregroundStyle(tutorialShowsOn ? Theme.primary : Theme.textPrimary)
-                    .disabled(tutorialSwitchDisabled)
-                    .accessibilityIdentifier("tutorial.chip")
-                }
+                if tutorialInBar { tutorialColumnButton }
             }
             #endif
             // the Mac's menus (BABCommands: Game, Voice, View) and the table's bare keys
@@ -1186,6 +1178,50 @@ private struct GameScreen: View {
         #endif
         .id(voiceOverOn ? 0 : unread)
     }
+
+    #if os(iOS)
+    // The app's own column (a wide iPad): the bar's items, with the badge, tint and state the
+    // system draws for a toolbar item drawn here.
+
+    private var logColumnButton: some View {
+        let unread = logIsOpen ? 0 : gameState.unreadChatCount
+        return Button(action: toggleLog) {
+            Label(logLabel, systemImage: logSymbol)
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 {
+                        Text("\(unread)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(Theme.dangerForeground)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Theme.danger, in: Capsule())
+                            .offset(x: 10, y: -8)
+                    }
+                }
+        }
+        .disabled(gameState.phase == .draw)
+        .accessibilityIdentifier("log")
+        .accessibilityLabel(logLabel)
+        .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
+    }
+
+    private var micColumnButton: some View {
+        let listenOnly = voiceManager.isListenOnly || (isPureSpectator && fixtureSpectatorVoice == "denied")
+        let tint = VoiceBarButton.tint(listenOnly: listenOnly, muted: voiceManager.isSelfMuted, speaking: voiceManager.isSelfSpeaking)
+        return micBarButton.foregroundStyle(tint ?? Theme.textPrimary)
+    }
+
+    private var tutorialColumnButton: some View {
+        Button { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } } label: {
+            Label(tutorialShowsOn ? TutorialRules.chipText : TutorialRules.barOffText, systemImage: "graduationcap.fill")
+        }
+        .foregroundStyle(tutorialShowsOn ? Theme.primary : Theme.textPrimary)
+        .disabled(tutorialSwitchDisabled)
+        .accessibilityHint(tutorialShowsOn ? TutorialRules.chipHint : TutorialRules.barOnHint)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityIdentifier("tutorial.chip")
+    }
+    #endif
 
     /// The log button's words: "Game log" (iOS); on the Mac the inspector toggle's, as the main
     /// room's and the lobbies' ("Show Chat" / "Hide Chat", View's item with them).

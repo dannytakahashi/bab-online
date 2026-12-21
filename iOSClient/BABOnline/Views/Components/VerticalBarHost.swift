@@ -9,7 +9,7 @@ struct VerticalBarContext: Equatable {
     /// The window's top safe-area inset, measured outside the navigation
     /// container; nil without one (before iOS 27.1).
     var windowTopInset: CGFloat?
-    /// The app draws the column itself (`SideColumn`): a wide iPad, where the system has no
+    /// The app draws the column itself (SideColumn+iOS.swift): a wide iPad window, where the system has no
     /// vertical bar. `usesVerticalBar` is true too: the screen's controls are in the column.
     var drawsColumn = false
     /// The controls go to the system's bar as toolbar items.
@@ -40,26 +40,10 @@ struct VerticalBarHost<Screen: View>: View {
         if #available(iOS 27.1, *) {
             VerticalBarStack(screen: screen)
         } else {
-            PadColumnReader { drawsColumn in
+            SideColumnReader { drawsColumn in
                 screen(VerticalBarContext(usesVerticalBar: drawsColumn, windowTopInset: nil, drawsColumn: drawsColumn))
             }
         }
-    }
-}
-
-/// Whether the app draws the column: an iPad window wider than tall with room for the table, the
-/// docked log and the column (the open Duo in landscape's shape); everything else keeps its header
-/// and corner buttons.
-struct PadColumnReader<Content: View>: View {
-    @ViewBuilder let content: (Bool) -> Content
-    @State private var drawsColumn = false
-
-    var body: some View {
-        content(drawsColumn)
-            .onGeometryChange(for: Bool.self, of: { g in
-                let i = g.safeAreaInsets
-                return SideColumn.fits(CGSize(width: g.size.width + i.leading + i.trailing, height: g.size.height + i.top + i.bottom))
-            }) { drawsColumn = $0 }
     }
 }
 
@@ -71,7 +55,7 @@ private struct VerticalBarStack<Screen: View>: View {
     @State private var windowTopInset: CGFloat = 0
 
     var body: some View {
-        PadColumnReader { drawsColumn in
+        SideColumnReader { drawsColumn in
             NavigationStack {
                 screen(VerticalBarContext(usesVerticalBar: verticalEdge != nil || drawsColumn, windowTopInset: windowTopInset,
                                           drawsColumn: verticalEdge == nil && drawsColumn))

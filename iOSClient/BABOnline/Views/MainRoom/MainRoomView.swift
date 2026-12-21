@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The main room. Where the system shows the vertical bar (the iPhone Duo), the
 /// header's controls are toolbar items in that column (VerticalBarHost) and the
-/// lobby list starts at the top; on the Mac they are the window toolbar's items
+/// lobby list starts at the top; a wide iPad window has the same column drawn by the app
+/// (SideColumn+iOS.swift); on the Mac they are the window toolbar's items
 /// (`macToolbar`, Mac PR4b) and the lobby list starts under it; everywhere else the
 /// header row is unchanged.
 struct MainRoomView: View {
@@ -102,7 +103,7 @@ private struct MainRoomScreen: View {
             #endif
         }
         #if os(iOS)
-        .sideColumn(bar) { columnTop } rest: { columnRest }
+        .sideColumn(bar) { columnNewGame } rest: { columnRest }
         #endif
         #if os(iOS)
         // a tap beside the chat field puts the keyboard away. Not on the Mac (audit item 2): a
@@ -417,9 +418,15 @@ private struct MainRoomScreen: View {
     }
 
     #if os(iOS)
-    /// The same controls in the app's own column (a wide iPad).
-    private var columnTop: some View {
-        ForEach(MainRoomControls.barItems(.play), id: \.self) { barControl($0).foregroundStyle(color($0, in: .bar)) }
+    /// The same controls in the app's own column (a wide iPad): New Game with its word, which the
+    /// system's bar cannot show.
+    private var columnNewGame: some View {
+        Menu { newGameChoices } label: {
+            SideColumnWordLabel(title: MainRoomControls.title(.newGame), symbol: MainRoomControls.icon(.newGame),
+                                color: color(.newGame, in: .bar))
+        }
+        .accessibilityLabel(MainRoomControls.title(.newGame))
+        .controlTraits(.newGame)
     }
 
     @ViewBuilder private var columnRest: some View {
