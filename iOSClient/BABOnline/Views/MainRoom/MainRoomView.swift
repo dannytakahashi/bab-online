@@ -97,8 +97,13 @@ private struct MainRoomScreen: View {
         .modifier(HingeTick(tick: $hingeTick))
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
-            if bar.usesVerticalBar { barControls }
+            #if os(iOS)
+            if bar.usesSystemBar { barControls }
+            #endif
         }
+        #if os(iOS)
+        .sideColumn(bar) { columnTop } rest: { columnRest }
+        #endif
         #if os(iOS)
         // a tap beside the chat field puts the keyboard away. Not on the Mac (audit item 2): a
         // click on the room's background would take the keys from the game list (its arrow keys
@@ -410,6 +415,25 @@ private struct MainRoomScreen: View {
             }
         }
     }
+
+    #if os(iOS)
+    /// The same controls in the app's own column (a wide iPad).
+    private var columnTop: some View {
+        ForEach(MainRoomControls.barItems(.play), id: \.self) { barControl($0).foregroundStyle(color($0, in: .bar)) }
+    }
+
+    @ViewBuilder private var columnRest: some View {
+        ForEach(MainRoomControls.barItems(.browse), id: \.self) { barControl($0).foregroundStyle(color($0, in: .bar)) }
+        Button(action: { showOnlineUsers = true }) {
+            Label("\(mainRoomState.onlineCount) online", systemImage: "person.2.fill")
+        }
+        if authState.isAdmin {
+            Button(action: openAdmin) { Label("Admin", systemImage: "shield.lefthalf.filled") }
+                .accessibilityIdentifier("mainRoom.admin")
+        }
+        Button(action: openAccount) { Label("Account settings", systemImage: "gearshape.fill") }
+    }
+    #endif
 
     /// One of the bar's actions (the vertical bar lays out symbols only).
     @ViewBuilder

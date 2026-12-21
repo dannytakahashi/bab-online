@@ -214,14 +214,21 @@ private struct GameLobbyScreen: View {
         }
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
-            if bar.usesVerticalBar {
+            #if os(iOS)
+            if bar.usesSystemBar {
                 ToolbarItem(placement: .barLeading) {
                     Button(action: leaveLobby) {
                         Label("Leave", systemImage: "chevron.left")
                     }
                 }
             }
+            #endif
         }
+        #if os(iOS)
+        .sideColumn(bar, showsRest: false) {
+            Button(action: leaveLobby) { Label("Leave", systemImage: "chevron.left") }
+        } rest: { EmptyView() }
+        #endif
         #if os(macOS)
         // the Mac: Leave and the mic in the window's toolbar (the lobby's name is its title)
         .toolbar {

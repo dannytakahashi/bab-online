@@ -152,7 +152,8 @@ private struct TournamentLobbyScreen: View {
         }
         .verticalBarChrome(bar, showsBarControls: bar.usesVerticalBar)
         .toolbar {
-            if bar.usesVerticalBar {
+            #if os(iOS)
+            if bar.usesSystemBar {
                 if showsFinal {
                     ToolbarItem(placement: .barLeading) {
                         Button(action: returnToMainRoom) {
@@ -171,7 +172,21 @@ private struct TournamentLobbyScreen: View {
                     }
                 }
             }
+            #endif
         }
+        #if os(iOS)
+        .sideColumn(bar, showsRest: !showsFinal && !TournamentLobbyMenu.items(menuEntry, on: .trailing).isEmpty) {
+            if showsFinal {
+                Button(action: returnToMainRoom) { Label("Main Room", systemImage: "chevron.left") }
+            } else {
+                ForEach(TournamentLobbyMenu.items(menuEntry, on: .leading), id: \.self) { entryButton($0) }
+            }
+        } rest: {
+            ForEach(TournamentLobbyMenu.items(menuEntry, on: .trailing), id: \.self) {
+                entryButton($0).foregroundStyle(Theme.error)
+            }
+        }
+        #endif
         #if os(macOS)
         // the Mac: Leave / Stop Watching (Main Room on the results), the mic and the host's End
         // Tournament in the window's toolbar (the tournament's name is the window's title)
