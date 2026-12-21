@@ -8,8 +8,8 @@ struct WonTrick: Equatable {
     var cards: [PlayedCard]
 }
 
-/// Looking back at the tricks won this hand (the Mac's trick review, owner 2026-12-05; the web's
-/// TrickManager hover fan). Pure: which pile each won trick sits on (TrickHistoryNode's rows,
+/// Looking back at the tricks won this hand (the Mac's trick review, owner 2026-12-05; iOS's,
+/// TrickReviewTouch, 2026-12-21; the web's TrickManager hover fan). Pure: which pile each won trick sits on (TrickHistoryNode's rows,
 /// in the order they were won), which piles a viewer may look at, and the words VoiceOver and the
 /// popover use. The rule is the web's (`TrickManager.completeTrick` / `restoreTrickHistory`:
 /// `faceUp = mine || this._isSpectatorMode`): a seat (a lazy owner too) looks only at its own

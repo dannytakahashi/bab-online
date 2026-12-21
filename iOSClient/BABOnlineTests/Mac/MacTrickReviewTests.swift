@@ -128,8 +128,8 @@ final class MacTrickReviewTests: XCTestCase {
         XCTAssertEqual(m.cards.map(\.led), [true, false, false, false])
         XCTAssertEqual(m.cards.map(\.won), [false, false, false, true], "the winner marked")
         XCTAssertEqual(m.label, "Trick 1, won by ivy")
-        XCTAssertEqual(TrickReviewCard.spoken(m.cards[3]), "ivy: 9 of Diamonds, won the trick")
-        XCTAssertEqual(TrickReviewCard.spoken(m.cards[0]), "kim: 5 of Diamonds, led")
+        XCTAssertEqual(m.cards[3].spoken, "ivy: 9 of Diamonds, won the trick")
+        XCTAssertEqual(m.cards[0].spoken, "kim: 5 of Diamonds, led")
         // the next icon along the row: the same review moves on, never closing in between
         hover(try icon(.team, 1, in: scene), scene)
         XCTAssertEqual(review.open?.key, TrickReview.Key(row: .team, index: 1))
