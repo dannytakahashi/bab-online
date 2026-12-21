@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +22,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
+import com.babonline.android.push.GamePushAskCopy
 import com.babonline.android.store.MainRoomUiState
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
@@ -27,7 +30,7 @@ import com.babonline.android.theme.suitColorOnDark
 import com.babonline.android.ui.components.ChatPanel
 import com.babonline.android.ui.components.GybChip
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainRoomScreen(
     state: MainRoomUiState,
@@ -50,6 +53,9 @@ fun MainRoomScreen(
     onInspectUser: (String) -> Unit,
     onReportUser: (String, String?) -> Unit,
     onBlockUser: (String) -> Unit,
+    showPushAsk: Boolean = false,
+    onPushAskTurnOn: () -> Unit = {},
+    onPushAskNotNow: () -> Unit = {},
 ) {
     var newGameMenuExpanded by remember { mutableStateOf(false) }
 
@@ -175,6 +181,9 @@ fun MainRoomScreen(
                         state = state,
                         myUsername = myUsername,
                         canSendActions = canSendActions,
+                        showPushAsk = showPushAsk,
+                        onPushAskTurnOn = onPushAskTurnOn,
+                        onPushAskNotNow = onPushAskNotNow,
                         onJoinLobby = onJoinLobby,
                         onSpectateGame = onSpectateGame,
                         onJoinTournament = onJoinTournament,
@@ -203,6 +212,9 @@ fun MainRoomScreen(
                         state = state,
                         myUsername = myUsername,
                         canSendActions = canSendActions,
+                        showPushAsk = showPushAsk,
+                        onPushAskTurnOn = onPushAskTurnOn,
+                        onPushAskNotNow = onPushAskNotNow,
                         onJoinLobby = onJoinLobby,
                         onSpectateGame = onSpectateGame,
                         onJoinTournament = onJoinTournament,
@@ -235,6 +247,9 @@ private fun LobbyBrowserPane(
     state: MainRoomUiState,
     myUsername: String?,
     canSendActions: Boolean,
+    showPushAsk: Boolean,
+    onPushAskTurnOn: () -> Unit,
+    onPushAskNotNow: () -> Unit,
     onJoinLobby: (String) -> Unit,
     onSpectateGame: (String) -> Unit,
     onJoinTournament: (String) -> Unit,
@@ -243,17 +258,9 @@ private fun LobbyBrowserPane(
 ) {
     val isEmpty = state.lobbies.isEmpty() && state.inProgressGames.isEmpty() && state.tournaments.isEmpty()
 
-    if (isEmpty) {
+    if (isEmpty && !showPushAsk) {
         Box(modifier = modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(Suit.SPADES, Suit.HEARTS, Suit.DIAMONDS, Suit.CLUBS).forEach { suit ->
-                        Text(suit.textSymbol, color = suitColorOnDark(suit), fontSize = 26.sp)
-                    }
-                }
-                Text("No games available", color = BabPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Create one to get started!", color = BabPalette.TextDim, fontSize = 14.sp)
-            }
+            EmptyMainRoomPlaceholder()
         }
         return
     }
@@ -263,6 +270,28 @@ private fun LobbyBrowserPane(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier,
     ) {
+        if (showPushAsk) {
+            item(key = "push_ask") {
+                GamePushAskCard(
+                    onTurnOn = onPushAskTurnOn,
+                    onNotNow = onPushAskNotNow,
+                )
+            }
+        }
+
+        if (isEmpty) {
+            item(key = "empty_room") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyMainRoomPlaceholder()
+                }
+            }
+        }
+
         if (state.lobbies.isNotEmpty()) {
             item { SectionLabel("Open Lobbies") }
             items(state.lobbies, key = { "lob_${it.id}" }) { lobby ->
@@ -295,6 +324,112 @@ private fun LobbyBrowserPane(
                     enabled = canSendActions,
                     onSpectate = { onSpectateGame(game.gameId) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyMainRoomPlaceholder() {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(Suit.SPADES, Suit.HEARTS, Suit.DIAMONDS, Suit.CLUBS).forEach { suit ->
+                Text(suit.textSymbol, color = suitColorOnDark(suit), fontSize = 26.sp)
+            }
+        }
+        Text("No games available", color = BabPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Create one to get started!", color = BabPalette.TextDim, fontSize = 14.sp)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GamePushAskCard(
+    onTurnOn: () -> Unit,
+    onNotNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = BabPalette.Surface1,
+        shape = RoundedCornerShape(BabRadius.md),
+        border = BorderStroke(1.dp, BabPalette.Gold.copy(alpha = 0.6f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(GamePushAskCopy.TAG_CARD),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = BabPalette.Gold,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(22.dp),
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {},
+                ) {
+                    Text(
+                        text = GamePushAskCopy.TITLE,
+                        color = BabPalette.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        softWrap = true,
+                    )
+                    Text(
+                        text = GamePushAskCopy.DETAIL,
+                        color = BabPalette.TextSecondary,
+                        fontSize = 13.sp,
+                        softWrap = true,
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedButton(
+                    onClick = onNotNow,
+                    border = BorderStroke(1.dp, BabPalette.LineStrong),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BabPalette.TextSecondary),
+                    shape = RoundedCornerShape(BabRadius.sm),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(GamePushAskCopy.TAG_NOT_NOW),
+                ) {
+                    Text(
+                        text = GamePushAskCopy.NOT_NOW,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Button(
+                    onClick = onTurnOn,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BabPalette.Gold,
+                        contentColor = BabPalette.TextOnPrimary,
+                    ),
+                    shape = RoundedCornerShape(BabRadius.sm),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(GamePushAskCopy.TAG_TURN_ON),
+                ) {
+                    Text(
+                        text = GamePushAskCopy.TURN_ON,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }
