@@ -93,6 +93,7 @@ the test and the release step alike:
 | iOS 1.2.17 (95) | `ios-1.2.17-b95.*` | a3440615 (branch release/1.2.17-b95, cut from main db922809; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS and Mac 1.2.17 reviews in place of 94 |
 | iOS 1.2.17 (96) | `ios-1.2.17-b96.*` | e9f08775 (branch release/1.2.17-b96, cut from main 2a9ec18a; iOS and the Mac from one commit; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS and Mac 1.2.17 reviews in place of 95 |
 | iOS 1.2.17 (97) | `ios-1.2.17-b97.*` | 5da099de (branch release/1.2.17-b97, cut from main 922c2fcc; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS 1.2.18 review, uploaded as 1.2.18 (97) |
+| iOS 1.2.17 (98) | `ios-1.2.17-b98.*` | fb64e994 (branch release/1.2.17-b98, cut from main acdd832b; the `stateSnapshot.requestId` waiver's reason holds as for 60) | Mac TestFlight only, uploaded as 1.2.18 (98) |
 
 Retired 2026-12-01 (PR "Upgrade gate: require iOS build 58 (1.2.9)", merged
 once 1.2.9 (60) was live; owner decision 2026-11-30: everyone on 1.2.9 before
