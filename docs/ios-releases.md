@@ -91,7 +91,7 @@ Newest first. "Still 1.2.x" means the version did not change. The current train 
 
 ### 1.2.18
 
-- **1.2.18 (99)**: archived from release/1.2.18-b99 (the version and build commit, main 1019d603), for the Mac 1.2.18 review, after the Mac 1.2.17 (96) was released; the repo goes to 1.2.18 (iOS 1.2.18 shipped as 1.2.17 (97) and the Mac TestFlight 1.2.18 as 1.2.17 (98), stamped 1.2.18 on the archive command line); no iOS upload. Since 96 in the Mac review: the main room asks once about game notifications ("Get a notification when someone starts a game?", Not Now / Turn On; after a finished game or once the room stays empty for 3 s; Turn On is the Settings switch's own path; #671); the Mac empty room's suits glide with the chat tray (#674); wire: unchanged
+- **1.2.18 (99)**: archived from release/1.2.18-b99 (0c9260e4, main 1019d603), for the Mac 1.2.18 review, after the Mac 1.2.17 (96) was released; the repo goes to 1.2.18 (iOS 1.2.18 shipped as 1.2.17 (97) and the Mac TestFlight 1.2.18 as 1.2.17 (98), stamped 1.2.18 on the archive command line); no iOS upload. Since 96 in the Mac review: the main room asks once about game notifications ("Get a notification when someone starts a game?", Not Now / Turn On; after a finished game or once the room stays empty for 3 s; Turn On is the Settings switch's own path; #671); the Mac empty room's suits glide with the chat tray (#674); wire: unchanged
 
 ### 1.2.17
 
