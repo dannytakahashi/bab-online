@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.babonline.android.model.StatsScope
+import com.babonline.android.push.GamePushAskStorage
 import com.babonline.android.push.PushStorage
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -25,7 +26,7 @@ data class StoredUpdateRequired(
     val versionCode: Int,
 )
 
-interface CredentialStorage : PushStorage {
+interface CredentialStorage : PushStorage, GamePushAskStorage {
     fun loadCredentials(): StoredCredentials?
     fun loadSavedUsername(): String?
     fun saveCredentials(username: String, sessionToken: String)
@@ -124,6 +125,13 @@ class CredentialStore(context: Context) : CredentialStorage {
         }
         editor.apply()
     }
+
+    override fun loadNewGamePushAskDue(): Boolean = prefs.getBoolean(KEY_NEW_GAME_PUSH_ASK_DUE, false)
+    override fun saveNewGamePushAskDue(due: Boolean) = prefs.edit().putBoolean(KEY_NEW_GAME_PUSH_ASK_DUE, due).apply()
+
+    override fun loadNewGamePushAskAnswered(): Boolean = prefs.getBoolean(KEY_NEW_GAME_PUSH_ASK_ANSWERED, false)
+    override fun saveNewGamePushAskAnswered(answered: Boolean) =
+        prefs.edit().putBoolean(KEY_NEW_GAME_PUSH_ASK_ANSWERED, answered).apply()
 
     override fun loadStatsScope(): StatsScope = StatsScope.fromWire(prefs.getString(KEY_STATS_SCOPE, null))
     override fun saveStatsScope(scope: StatsScope) = prefs.edit().putString(KEY_STATS_SCOPE, scope.wire).apply()
@@ -224,6 +232,8 @@ class CredentialStore(context: Context) : CredentialStorage {
         private const val KEY_NEW_GAME_PUSH_ENABLED = "new_game_push_enabled"
         private const val KEY_NEW_GAME_PUSH_TOKEN = "new_game_push_token"
         private const val KEY_NEW_GAME_PUSH_PENDING_OFF_TOKEN = "new_game_push_pending_off_token"
+        private const val KEY_NEW_GAME_PUSH_ASK_DUE = "newGamePushAskDue"
+        private const val KEY_NEW_GAME_PUSH_ASK_ANSWERED = "newGamePushAskAnswered"
         private const val KEY_STATS_SCOPE = "stats_scope"
         private const val KEY_PENDING_CRASH = "pending_crash_report"
         private const val KEY_GATE_MSG = "update_gate_message"

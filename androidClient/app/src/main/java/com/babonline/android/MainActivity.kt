@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
+import com.babonline.android.model.GamePhase
 import com.babonline.android.network.ServerConfig
 import com.babonline.android.network.SocketService
 import com.babonline.android.platform.AvatarHelper
@@ -171,6 +172,13 @@ class MainActivity : ComponentActivity() {
                         onSendTestNotification = { app.pushController.sendTestNotification() },
                         onOpenNotificationSettings = { openNotificationSettings() },
                         onOpenStoreForUpdate = { safeUrl -> openStoreForUpdate(safeUrl) },
+                        pushAskShows = app.pushAskController.shows,
+                        onPushAskTurnOn = { app.pushAskController.onTurnOn() },
+                        onPushAskNotNow = { app.pushAskController.onNotNow() },
+                        onGameResultsShown = { app.pushAskController.onGameResultsShown() },
+                        onMainRoomListObserved = { inMainRoom, isSessionReady, isListEmpty ->
+                            app.pushAskController.onMainRoomListObserved(inMainRoom, isSessionReady, isListEmpty)
+                        },
                     )
                 }
             }
@@ -264,6 +272,11 @@ private fun BabAppRoot(
     onSendTestNotification: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenStoreForUpdate: (String) -> Boolean,
+    pushAskShows: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    onPushAskTurnOn: () -> Unit,
+    onPushAskNotNow: () -> Unit,
+    onGameResultsShown: () -> Unit,
+    onMainRoomListObserved: (inMainRoom: Boolean, isSessionReady: Boolean, isListEmpty: Boolean) -> Unit,
 ) {
     val screen by store.screen.collectAsState()
     val auth by store.auth.collectAsState()
@@ -278,6 +291,7 @@ private fun BabAppRoot(
     val voice by store.voice.collectAsState()
     val soundPrefs by store.soundPrefs.collectAsState()
     val pushState by store.push.collectAsState()
+    val showPushAsk by pushAskShows.collectAsState()
     val gameHistory by store.gameHistory.state.collectAsState()
     val toast by store.toast.collectAsState()
     val badgeQueue by store.badgeQueue.collectAsState()
@@ -342,6 +356,25 @@ private fun BabAppRoot(
         }
     }
 
+    val gameResultsShowing = !isUpdateGated && screen == AppScreen.GAME && table.phase == GamePhase.ENDED && table.gameEnd != null
+    LaunchedEffect(gameResultsShowing) {
+        if (gameResultsShowing) {
+            onGameResultsShown()
+        }
+    }
+
+    val inMainRoom = !isUpdateGated && screen == AppScreen.MAIN_ROOM
+    val mainRoomEmpty = mainRoom.lobbies.isEmpty() && mainRoom.inProgressGames.isEmpty() && mainRoom.tournaments.isEmpty()
+    LaunchedEffect(
+        inMainRoom,
+        connection.isSessionReady,
+        mainRoom.lobbies,
+        mainRoom.inProgressGames,
+        mainRoom.tournaments,
+    ) {
+        onMainRoomListObserved(inMainRoom, connection.isSessionReady, mainRoomEmpty)
+    }
+
     // Upgrade Gate rule 1: compose ONLY the full-screen opaque UpdateRequiredScreen (no Crossfade,
     // sheets, dialogs, splash, or competing BackHandlers behind or above it).
     connection.updateRequired?.let { req ->
@@ -397,6 +430,9 @@ private fun BabAppRoot(
                     isAdmin = auth.isAdmin,
                     canSendActions = connection.canSendMainRoomActions,
                     blockedUsers = safety.blockedUsers,
+                    showPushAsk = showPushAsk,
+                    onPushAskTurnOn = onPushAskTurnOn,
+                    onPushAskNotNow = onPushAskNotNow,
                     onCreateLobby = { mode -> socketService.createLobby(mode = mode) },
                     onCreateTournament = { socketService.createTournament() },
                     onJoinLobby = { socketService.joinLobby(it) },

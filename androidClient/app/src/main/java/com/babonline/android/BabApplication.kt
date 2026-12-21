@@ -12,6 +12,7 @@ import com.babonline.android.platform.CredentialStore
 import com.babonline.android.platform.HapticManager
 import com.babonline.android.platform.SoundManager
 import com.babonline.android.push.FcmPushTokenProvider
+import com.babonline.android.push.GamePushAskController
 import com.babonline.android.push.PushConfig
 import com.babonline.android.push.PushRegistrationController
 import com.babonline.android.store.BabAppStore
@@ -43,6 +44,8 @@ class BabApplication : Application() {
     lateinit var voiceManager: VoiceChatManager
         private set
     lateinit var pushTokenProvider: FcmPushTokenProvider
+        private set
+    lateinit var pushAskController: GamePushAskController
         private set
     lateinit var pushController: PushRegistrationController
         private set
@@ -163,6 +166,11 @@ class BabApplication : Application() {
         PushConfig.createNotificationChannel(applicationContext)
         val firebaseReady = PushConfig.ensureFirebaseInitialized(applicationContext)
         pushTokenProvider = FcmPushTokenProvider(firebaseInitialized = firebaseReady)
+        pushAskController = GamePushAskController(
+            scope = appScope,
+            storage = credentials,
+            onTurnOnPush = { onToggleNewGamePush(true) },
+        )
         pushController = PushRegistrationController(
             scope = appScope,
             storage = credentials,
@@ -175,7 +183,10 @@ class BabApplication : Application() {
             hasNotificationPermission = { PushConfig.hasNotificationPermission(applicationContext) },
             areNotificationsAndChannelEnabled = { PushConfig.areNewGameNotificationsEnabled(applicationContext) },
             emitTestPush = { token, id -> socketService.emitTestPush(token, id) },
-            onStateChanged = { next -> store.updatePush { next } },
+            onStateChanged = { next ->
+                store.updatePush { next }
+                pushAskController.onPushStateChanged(next)
+            },
             onFailureMessage = { msg -> store.showToast(msg, isError = true) },
         )
         socketService.onSignedInConnectPush = { pushController.onSignedInConnect() }
