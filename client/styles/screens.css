@@ -2667,6 +2667,21 @@ button.history-coach__row:hover {
 
 /* ---------- Leaderboard ---------- */
 
+/* The two lines under the table: one caption block, set left under the table's edge */
+.lb-notes {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-3);
+    padding-inline: var(--space-2);
+}
+
+.lb-notes .scope-note {
+    margin: 0;
+    text-align: left;
+}
+
 .lb-scroll {
     flex: 1;
     min-height: 0;
