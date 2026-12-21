@@ -105,6 +105,8 @@ struct NotificationsSettingsTab: View {
             asking = true
             Task { @MainActor in
                 let granted = await settings.enableTurnNotifications(authorize: TurnNotifications.requestAuthorization)
+                // the same system permission: the main room's game notifications question follows it
+                await GamePushAsk.shared.checkPermission()
                 notificationsDenied = !granted
                 asking = false
             }

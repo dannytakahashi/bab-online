@@ -40,6 +40,8 @@ struct GameEndView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        // a finished game: the next main room asks about game notifications (GamePushAsk)
+        .onAppear { GamePushAsk.shared.gameFinished() }
     }
 
     private var card: some View {

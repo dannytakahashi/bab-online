@@ -123,7 +123,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 
 ## iOS game notifications
 
-- "Notify me when someone starts a game" is a per-device switch, off by default; the permission prompt shows only when it is turned on (`GamePushSettings`). `on: false` goes out before a sign-out while the socket is still signed in. A tapped notification goes through `NewGameTaps` and joins only from the main room (`NewGameRoute`), and only once the app is in front and settled (a `joinMainRoom` after it would take the player out of the lobby). One notification center delegate per platform: iOS `AppDelegate`, Mac `MacNotificationClicks`; never add another. Detail: `docs/claude/ios-screens.md`, Game notifications.
+- "Notify me when someone starts a game" is a per-device switch, off by default; the permission prompt shows only when it is turned on (`GamePushSettings`). `on: false` goes out before a sign-out while the socket is still signed in. A tapped notification goes through `NewGameTaps` and joins only from the main room (`NewGameRoute`), and only once the app is in front and settled (a `joinMainRoom` after it would take the player out of the lobby). One notification center delegate per platform: iOS `AppDelegate`, Mac `MacNotificationClicks`; never add another. The main room asks once per device (`GamePushAsk`, `GamePushAskCard` at the top of the game list): Turn On is the switch's own path, Not Now or the switch ever on answers it for good; never the system's prompt at launch. Detail: `docs/claude/ios-screens.md`, Game notifications.
 
 ## iOS settings sheet
 

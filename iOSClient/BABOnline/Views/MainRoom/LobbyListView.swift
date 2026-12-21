@@ -5,13 +5,48 @@ struct LobbyListView: View {
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var tournamentState: TournamentState
     @ObservedObject private var socketService = SocketService.shared
+    /// The one-time game notifications question at the top of the list (`GamePushAsk`).
+    @ObservedObject private var pushAsk = GamePushAsk.shared
     #if os(macOS)
     /// The Mac list's selected row (`MacLobbyList`, audit item 2).
     @State private var selection: MainRoomRowID?
     #endif
 
     var body: some View {
+        rooms
+            // the question is due once the room stays empty, with the session up, for
+            // `GamePushAsk.emptyWait` (the lists arrive a moment after the room shows)
+            .task(id: isEmpty && socketService.canSendMainRoomActions) {
+                guard isEmpty, socketService.canSendMainRoomActions else { return }
+                try? await Task.sleep(for: GamePushAsk.emptyWait)
+                guard !Task.isCancelled else { return }
+                pushAsk.roomStayedEmpty()
+            }
+            .task { await pushAsk.checkPermission() }
+            // back from Settings: an allowed or refused permission shows or hides the card
+            .onReceive(NotificationCenter.default.publisher(for: AppPresence.becomeActiveNotification)) { _ in
+                Task { @MainActor in await pushAsk.checkPermission() }
+            }
+    }
+
+    @ViewBuilder
+    private var rooms: some View {
         #if os(macOS)
+        VStack(spacing: 0) {
+            if pushAsk.shows {
+                GamePushAskCard(ask: pushAsk)
+                Divider()
+            }
+            macRooms
+        }
+        #else
+        iosRooms
+        #endif
+    }
+
+    #if os(macOS)
+    @ViewBuilder
+    private var macRooms: some View {
         if isEmpty {
             macEmptyState
         } else {
@@ -24,8 +59,14 @@ struct LobbyListView: View {
                 rowView(row)
             }
         }
-        #else
+    }
+    #else
+    private var iosRooms: some View {
         ScrollView {
+            // the question needs no session: it sits outside the rows' session gate
+            if pushAsk.shows {
+                GamePushAskCard(ask: pushAsk)
+            }
             LazyVStack(spacing: 1) {
                 if isEmpty {
                     emptyState
@@ -67,8 +108,8 @@ struct LobbyListView: View {
             // Join / Spectate wait for the session and a foreground probe (SocketService.canSendMainRoomActions); the list still scrolls
             .disabled(!socketService.canSendMainRoomActions)
         }
-        #endif
     }
+    #endif
 
     private var isEmpty: Bool {
         mainRoomState.lobbies.isEmpty && mainRoomState.inProgressGames.isEmpty && mainRoomState.tournaments.isEmpty
