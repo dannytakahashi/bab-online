@@ -441,8 +441,13 @@ export function showLeaderboardPage(leaderboard, socket, scope = getStatsScope()
     attrs: { id: 'leaderboardPanel' },
     children: [
       tableContainer,
-      el('p', { className: 'scope-note lb-min-note', text: LEADERBOARD_MIN_NOTE }),
-      el('p', { className: 'scope-note lb-rating-note', text: RATING_NOTE }),
+      el('div', {
+        className: 'lb-notes',
+        children: [
+          el('p', { className: 'scope-note lb-min-note', text: LEADERBOARD_MIN_NOTE }),
+          el('p', { className: 'scope-note lb-rating-note', text: RATING_NOTE }),
+        ],
+      }),
     ],
   });
   tabs = createViewTabs({
