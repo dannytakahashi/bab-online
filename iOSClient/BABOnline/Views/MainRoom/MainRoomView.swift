@@ -54,8 +54,10 @@ private struct MainRoomScreen: View {
                 // laid out in place, never animated: the room arrives inside ContentView's 0.3 s
                 // screen animation, and in it the empty room's suits and title grew out of the
                 // window's top-left corner to the middle (owner 2026-12-05). The screen's own
-                // crossfade is ContentView's and stays. MacEmptyRoomUITests
-                .transaction { $0.animation = nil }
+                // crossfade is ContentView's and stays. MacEmptyRoomUITests. The chat tray's
+                // slide is let through (`macTraySlide`): the empty room's suits glide to the new
+                // middle with the tray instead of jumping there (owner 2026-12-20)
+                .transaction { if !$0.macTraySlide { $0.animation = nil } }
             #else
             // Regular width (iPad, the open Duo): side by side; compact: stacked.
             // One AnyLayout keeps the children's identity (and the chat field's

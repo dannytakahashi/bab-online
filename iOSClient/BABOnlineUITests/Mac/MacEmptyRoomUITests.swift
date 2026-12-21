@@ -249,6 +249,50 @@ final class MacEmptyRoomUITests: XCTestCase {
                       width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
     }
 
+    /// Opening the chat tray moves the middle of the list's area left by half the tray: the
+    /// suits glide there with the tray (`Transaction.macTraySlide`), never jump. Window
+    /// screenshots through the slide; the diamond's box (`diamondInk`) must be seen part way,
+    /// clear of both its start and its end, and never move back.
+    func testTheSuitsGlideWithTheChatTray() {
+        // closed by its toggle, not by `-macMainRoomInspectorClosed`: a launch argument outranks
+        // the toggle's own write, so the chat could never open again
+        let app = launch(size: "1180x820")
+        let toggle = app.buttons["mainRoom.inspector"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the chat toggle")
+        toggle.click()
+        XCTAssertTrue(app.textFields["mainRoomChatField"].waitForNonExistence(timeout: 3), "the chat hidden")
+        Thread.sleep(forTimeInterval: 0.8)
+        assertCentred(app, "chat closed", chatOpen: false)
+        let window = Fixture.mainWindow(app)
+        let frame = window.frame
+        let toolbarBottom = window.toolbars.firstMatch.frame.maxY - frame.minY
+        // left of where the open tray starts, so its chat never counts
+        let right = frame.width - 302  // MacTrayRules.chatWidth 300 (the app's, not visible here)
+        func diamond() -> CGRect? {
+            Self.diamondInk(window.screenshot(), windowWidth: frame.width, top: toolbarBottom, right: right)
+        }
+        guard let start = diamond() else { return XCTFail("no diamond before the tray opens") }
+        toggle.click()
+        var xs: [CGFloat] = []
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < 1.0 { if let b = diamond() { xs.append(b.midX) } }
+        XCTAssertTrue(app.textFields["mainRoomChatField"].waitForExistence(timeout: 3), "the chat shown")
+        Thread.sleep(forTimeInterval: 0.3)
+        guard let end = diamond() else { return XCTFail("no diamond after the tray opened") }
+        let trace = ([start.midX] + xs + [end.midX]).map { String(Int($0)) }.joined(separator: " ")
+        print("[empty-room] the diamond's midX through the slide: \(trace)")
+        XCTAssertLessThan(end.midX, start.midX - 100, "the middle moved left by half the tray (\(trace))")
+        XCTAssertTrue(xs.contains { $0 < start.midX - 8 && $0 > end.midX + 8 },
+                      "the suits jumped to the new middle instead of gliding (\(trace))")
+        var last = start.midX
+        for x in xs {
+            XCTAssertLessThanOrEqual(x, last + 2, "the suits moved back (\(trace))")
+            last = min(last, x)
+        }
+        assertCentred(app, "chat opened")
+        app.terminate()
+    }
+
     /// The chat closed (`macMainRoomInspectorClosed`, the View > Hide Chat state): centred
     /// across the whole window.
     func testTheEmptyRoomIsCentredAcrossTheWindowWithTheChatClosed() {
