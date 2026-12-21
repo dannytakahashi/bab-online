@@ -63,10 +63,11 @@ struct LobbyListView: View {
     #else
     private var iosRooms: some View {
         ScrollView {
+            // the question needs no session: it sits outside the rows' session gate
+            if pushAsk.shows {
+                GamePushAskCard(ask: pushAsk)
+            }
             LazyVStack(spacing: 1) {
-                if pushAsk.shows {
-                    GamePushAskCard(ask: pushAsk)
-                }
                 if isEmpty {
                     emptyState
                 } else {

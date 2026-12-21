@@ -150,6 +150,28 @@ final class GamePushAskTests: XCTestCase {
         XCTAssertTrue(a.shows)
     }
 
+    func testARefusalFromTheSettingsSwitchHidesIt() async {
+        center.grants = false
+        let p = push()
+        let a = ask(p)
+        a.gameFinished()
+        await a.checkPermission()
+        XCTAssertTrue(a.shows)
+        await p.set(true)  // the Settings switch: the system's prompt, Don't Allow
+        for _ in 0..<20 where a.permission != .denied { await Task.yield() }
+        XCTAssertEqual(a.permission, .denied, "read again once the prompt is answered")
+        XCTAssertFalse(a.shows)
+    }
+
+    func testTheFixturesTurnOnNeverAsksTheSystem() async {
+        let p = push()
+        let a = ask(p, fixture: .shown)
+        await a.turnOn()
+        XCTAssertEqual(center.asked, 0)
+        XCTAssertFalse(p.isOn)
+        XCTAssertFalse(a.shows)
+    }
+
     func testFixtures() async {
         let hidden = ask(fixture: .hidden)
         hidden.gameFinished()

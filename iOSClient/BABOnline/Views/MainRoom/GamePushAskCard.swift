@@ -22,7 +22,8 @@ struct GamePushAskCard: View {
                     .foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(GamePushAskCopy.spoken)
             .accessibilityIdentifier("mainRoom.pushAsk.text")
             Spacer(minLength: Theme.Space.s3)
             Button(GamePushAskCopy.notNow) { ask.notNow() }
@@ -55,7 +56,8 @@ struct GamePushAskCard: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(GamePushAskCopy.spoken)
                 .accessibilityIdentifier("mainRoom.pushAsk.text")
             }
             HStack(spacing: Theme.Space.s2) {

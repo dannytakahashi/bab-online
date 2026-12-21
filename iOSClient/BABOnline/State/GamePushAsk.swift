@@ -71,6 +71,17 @@ final class GamePushAsk: ObservableObject {
                 if on { self.markAnswered() }
             }
             .store(in: &watchers)
+        // the system's prompt answered from the Settings switch: read the permission again (the
+        // Mac's prompt never makes the app inactive, so no become-active read follows it)
+        self.push.$asking
+            .removeDuplicates()
+            .dropFirst()
+            .filter { !$0 }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                Task { @MainActor in await self.checkPermission() }
+            }
+            .store(in: &watchers)
     }
 
     /// The card shows (`GamePushAskRules.shows`).
@@ -93,6 +104,8 @@ final class GamePushAsk: ObservableObject {
     /// Turn On: the Settings switch's own path (the system's prompt, then registration).
     func turnOn() async {
         markAnswered()
+        // a fixture's card never raises the system's prompt or keeps the switch
+        guard persists else { return }
         await push.set(true)
     }
 
@@ -120,15 +133,19 @@ enum GamePushAskRules {
     }
 }
 
-/// UI fixture mode for the card: `-uiGamePushAsk YES` shows it in a fixture; any other fixture
-/// never shows it (so no screen's layout changes under a test); outside fixtures, `.none`.
+/// Test launches and the card: `-uiGamePushAsk YES` shows it in a fixture; any other fixture, and
+/// a DEBUG `-serverURL` launch (the Live UI tests, agent runs), never shows it, so no screen's
+/// layout changes under a test and nothing is kept on the test device; otherwise `.none`.
 enum GamePushAskFixture {
     case none, hidden, shown
 
     static var current: GamePushAskFixture {
         #if DEBUG
-        guard UIFixture.isActive else { return .none }
-        return UserDefaults.standard.bool(forKey: "uiGamePushAsk") ? .shown : .hidden
+        let defaults = UserDefaults.standard
+        let asked = defaults.bool(forKey: "uiGamePushAsk")
+        if UIFixture.isActive { return asked ? .shown : .hidden }
+        if defaults.string(forKey: "serverURL") != nil, !asked { return .hidden }
+        return .none
         #else
         return .none
         #endif
@@ -141,4 +158,6 @@ enum GamePushAskCopy {
     static let detail = "Only while you're not in BAB Online. You can change this in Settings."
     static let turnOn = "Turn On"
     static let notNow = "Not Now"
+    /// The title and the line read as one element (a combined group reads empty on the Mac).
+    static var spoken: String { "\(title) \(detail)" }
 }
