@@ -2,38 +2,6 @@
 import SwiftUI
 import AppKit
 
-/// What the trick review's popover shows (pure, from the store: TrickReview's words).
-struct TrickReviewModel: Equatable {
-    struct Played: Equatable {
-        var card: Card
-        var position: Int
-        var name: String
-        var led: Bool
-        var won: Bool
-    }
-
-    var key: TrickReview.Key
-    var number: Int
-    var winner: String
-    var cards: [Played]
-    /// "Trick 3, won by kim" (the popover's spoken title, the icon's VoiceOver label).
-    var label: String
-    /// The cards in play order with who played each (VoiceOver's value).
-    var value: String
-
-    init(_ item: TrickReview.Item, _ s: TableState) {
-        let t = item.trick
-        key = item.key
-        number = t.number
-        winner = TrickReview.name(t.winner, s)
-        cards = t.cards.enumerated().map { i, c in
-            Played(card: c.card, position: c.position, name: TrickReview.name(c.position, s), led: i == 0, won: c.position == t.winner)
-        }
-        label = TrickReview.label(t, s)
-        value = TrickReview.value(t, s)
-    }
-}
-
 /// The popover's content (macOS): the trick's number and winner, then its cards as the table
 /// draws them, in play order, each over the name of who played it, the lead marked by Game
 /// History's triangle and the winning card by the accent colour's ring and a checkmark (the
@@ -130,16 +98,8 @@ struct TrickReviewCard: View {
         }
         .frame(width: column)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(c))
+        .accessibilityLabel(c.spoken)
         .accessibilityIdentifier("trickReview.card.\(i)")
-    }
-
-    /// "hal: Jack of Diamonds, led" / "ivy: 9 of Diamonds, won the trick".
-    static func spoken(_ c: TrickReviewModel.Played) -> String {
-        var words = "\(c.name): \(c.card.displayName)"
-        if c.led { words += ", led" }
-        if c.won { words += ", won the trick" }
-        return words
     }
 }
 #endif
@@ -158,7 +118,7 @@ struct TrickReviewAccessibility: View {
     var body: some View {
         let solo = state.table.seats == 3
         ForEach(TrickReview.reviewable(state), id: \.key) { item in
-            let rect = layout.window(Self.iconRect(item.key, layout: layout, solo: solo))
+            let rect = layout.window(layout.trickIconRect(item.key, solo: solo))
             Color.clear
                 .frame(width: rect.width, height: rect.height)
                 .accessibilityElement()
@@ -172,14 +132,6 @@ struct TrickReviewAccessibility: View {
                 .allowsHitTesting(false)
                 .offset(x: rect.minX, y: rect.minY)
         }
-    }
-
-    /// An icon's rect in the scene (the layout's history block: TrickHistoryNode's rows).
-    static func iconRect(_ key: TrickReview.Key, layout: TableLayout, solo: Bool) -> CGRect {
-        let icon = solo ? TrickHistoryNode.soloIcon : TableLayout.historyIcon
-        let x = layout.historyOrigin.x + CGFloat(key.index) * layout.historySpacing
-        let y = layout.historyOrigin.y + TrickHistoryNode.rowY(key.row.rawValue, solo: solo)
-        return CGRect(x: x - icon.width / 2, y: y - icon.height / 2, width: icon.width, height: icon.height)
     }
 }
 #endif

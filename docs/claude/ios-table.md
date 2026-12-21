@@ -262,6 +262,16 @@ Server and wire: docs/claude/assist.md "The tutorial". Words and rules: `State/T
 - A tap is one touch that went down on the scene itself and lifted on the same seat (tap count 1) with no touchable card under it (a hand card, `CardSpriteNode`, takes its own touch-down and UIKit forwards only the end to the scene). No node is added or made interactive.
 - Seats have no VoiceOver profile action (VoiceOver reaches profiles from the chat menus and the online list). My own seat has no avatar on the table (the render model draws only the other seats'), so there is no own-seat tap.
 
+### Looking back at won tricks (trick review)
+
+- iOS only (the Mac's hover popover: `docs/claude/mac-table.md`, Trick review). `Views/Game/TrickReviewLayer+iOS.swift`, last in GameContainerView's `layoutOverlays`; decisions and placement are pure in `Views/Game/TrickReviewTouch.swift`; the model is `TrickReviewModel` (shared with the Mac), the tricks and who may look `State/Table/TrickReview.swift`.
+- The icons are about 11 pt apart on a phone, so the whole history block is one target (`hitRect`, at least 44 pt): a tap opens the pile's latest trick (again: closes), a finger sliding along it (`slideDistance` 8) shows the trick nearest it, and the card's arrows step through the tricks the viewer may look at. A seat's touch on the opponents' row means its own pile; a pure spectator's takes the row under it.
+- Nothing is modal. `OutsideTouch` (a recognizer on the window that fails at once) closes the review on a touch-down anywhere else and leaves the touch to its target, so a hand card still lifts or plays. It also closes on `TrickReview.Signature` and under the log drawer.
+- Placement: always next to the pile, never over it or my hand: the first spot above or left of it that covers nothing (`regular` size first), else the compact card above it. The trick's four slots count occupied or not, so the card never jumps as cards land; on phones and the closed Duo it covers part of them.
+- Its cards are rank and suit alone (`TrickReviewFace`), not the table's art, whose rank is 5 pt at this size.
+- VoiceOver: one button per pile ("Tricks won by ivy and hal", its count; `history.pile.<row>`), then the card's title, cards and arrows; the escape gesture closes.
+- Tests: `TrickReviewTouchTests` (every listed pane, hand size and two type sizes), `TrickReviewTouchUITests` (`trick-mid-lead3 -uiTrickReview YES`).
+
 ## Score bar, scorecard and card art
 
 ### Scorecard

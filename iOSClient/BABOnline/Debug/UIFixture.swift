@@ -626,6 +626,10 @@ enum UIFixture {
         case SocketEvents.Client.lobbyChat:
             // a line sent from the game lobby's chat (a Return there sends it, never Ready)
             message = "lobbyChat:\(data["message"] as? String ?? "-")"
+        case SocketEvents.Client.playCard where trickReviewMode:
+            // -uiTrickReview YES: the trick finished as the server would (UIFixture+TrickReview)
+            message = playCardSent(data)
+            answerTrickReviewPlay(data)
         #if os(macOS)
         case SocketEvents.Client.leaveLobby:
             // the Mac's Game > Leave Lobby (Cmd-Delete; LobbyControlsTests)
@@ -638,11 +642,7 @@ enum UIFixture {
             // the Mac's keyboard play (MacKeyboardPlayUITests): the bid the panel sent
             message = "playerBid:\(data["bid"].map { "\($0)" } ?? "-")"
         case SocketEvents.Client.playCard:
-            // the card the hand sent ("Q_clubs", Card.id)
-            let card = data["card"] as? [String: Any]
-            message = "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
-            // -uiTrickReview YES: the trick finished as the server would (UIFixture+TrickReview)
-            answerTrickReviewPlay(data)
+            message = playCardSent(data)
         case SocketEvents.Client.joinLobby where name == "main-room-cards",
              SocketEvents.Client.joinAsSpectator where name == "main-room-cards":
             // the Mac: a row's Join / Rejoin / Spectate (its button, a double click, Return, the
@@ -661,6 +661,12 @@ enum UIFixture {
             probe.sent = probe.sent == "-" ? message : probe.sent + "|" + message
             emulateLobby(event, data)
         }
+    }
+
+    /// The card the hand sent ("playCard:Q_clubs", Card.id).
+    private static func playCardSent(_ data: [String: Any]) -> String {
+        let card = data["card"] as? [String: Any]
+        return "playCard:\(card?["rank"] as? String ?? "-")_\(card?["suit"] as? String ?? "-")"
     }
 
     /// `game-lobby-bots`' lobby (no server in fixture mode).

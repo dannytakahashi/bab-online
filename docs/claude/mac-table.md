@@ -163,7 +163,7 @@ Mac only; iOS's `ScoreBarView` and its sheet are unchanged (the Mac's lines ther
 
 ## Trick review (won-trick popover)
 
-macOS only; iOS behaviour unchanged; no wire or server change. The Mac counterpart of the web's `TrickManager` hover fan, but as a native popover (system material and arrow, as Xcode's and Calendar's hover popovers), per the Mac-native rule. The game window's title is unchanged by it.
+macOS only (iOS has its own: `docs/claude/ios-table.md`, Looking back at won tricks); no wire or server change. The Mac counterpart of the web's `TrickManager` hover fan, but as a native popover (system material and arrow, as Xcode's and Calendar's hover popovers), per the Mac-native rule. The game window's title is unchanged by it.
 
 - Store: the table store keeps the hand's won tricks (`ScoreSlice.wonTricks` / `wonTricksUnknown` in `State/Table/TableState.swift`, `WonTrick` and the logic in `State/Table/TrickReview.swift`, shared with iOS; docs/ios-table-store.md "Won tricks").
 - Presentation: hovering a won-trick icon the viewer may look at shows that trick in an AppKit `NSPopover` anchored on the icon (`SpriteKit/GameSKScene+TrickReview+macOS.swift`, `TrickReviewPresenter`; content `Views/Game/TrickReviewCard+macOS.swift`: "Trick 3" / "Won by hal", the four cards in play order with the card art, each over its player's name, the lead marked by Game History's triangle, the winner by an accent ring and a checkmark).

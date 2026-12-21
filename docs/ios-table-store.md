@@ -28,12 +28,12 @@ taps / bid overlay ──> ActionCoordinator.play / .bid ──> .local(.submitP
 - The scene renders the model idempotently; animations carry `dealSeq` /
   `TrickKey`. Tests swap `InstantAnimator` for `LiveAnimator`.
 
-## Won tricks (the Mac's trick review, 2026-12-05)
+## Won tricks (the trick review, 2026-12-05)
 
 `ScoreSlice.wonTricks` keeps the current deal's completed tricks (`WonTrick`: its number in
 the hand, the winner, its cards in play order with who played each; `State/Table/TrickReview.swift`),
-for the Mac's trick review (docs/claude/mac-table.md, "Trick review (won-trick popover)"); iOS stores them and
-shows nothing new. No wire change: every source was already sent.
+for the Mac's trick review (docs/claude/mac-table.md, "Trick review (won-trick popover)") and iOS's
+(docs/claude/ios-table.md, "Looking back at won tricks (trick review)"). No wire change: every source was already sent.
 
 - Live: `trickComplete` appends the trick in play (`keepWonTrick`, numbered by the tricks kept so far, never two under one number even when a snapshot's `trick.number` disagrees with its history; `trickNo` only while the deal's tricks are unknown),
   always, so each pile's icons (TrickHistoryNode, from `scores.tricks` / `tricksByPosition`)

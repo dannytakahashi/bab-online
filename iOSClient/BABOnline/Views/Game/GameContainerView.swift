@@ -840,6 +840,13 @@ private struct GameScreen: View {
                     if showsTable && showsAssistColumn {
                         assistColumn(layout, full: full)
                     }
+                    #if os(iOS)
+                    // the won tricks: a tap on the pile shows the latest one's cards, over the rest
+                    if showsTable {
+                        TrickReviewLayer(state: gameState.state, layout: layout, covered: showGameLog)
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    }
+                    #endif
                 }
                 .frame(width: full.width, height: full.height, alignment: .topLeading)
                 #if os(macOS)
