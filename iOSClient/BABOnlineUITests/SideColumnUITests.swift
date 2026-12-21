@@ -53,7 +53,6 @@ final class SideColumnUITests: XCTestCase {
         let app = launch("main-room")
         let newGame = Fixture.newGameButton(app)
         assertInColumn(app, newGame, "New Game")
-        XCTAssertGreaterThan(newGame.frame.height, 56, "its word is under its symbol")
         let trophy = app.buttons["Leaderboard"].firstMatch, settings = app.buttons["Account settings"].firstMatch
         assertInColumn(app, trophy, "Leaderboard")
         assertInColumn(app, settings, "Settings")

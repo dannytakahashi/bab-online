@@ -7,7 +7,7 @@ import SwiftUI
 /// a safe-area inset as wide as the Duo's, so a screen lays out beside it as it does beside the bar.
 /// Which windows: `SideColumnRules.fits`; every other iPad window keeps its header and corner buttons.
 extension View {
-    /// `top`: the control on its own (a circle; a rounded pill where it has a word); `rest`: the
+    /// `top`: the control on its own (a circle); `rest`: the
     /// capsule's. `shows`: the screen has controls now (without any, no column and no room for it:
     /// the results stay centred).
     func sideColumn<Top: View, Rest: View>(_ bar: VerticalBarContext, shows: Bool = true, showsRest: Bool = true,
@@ -60,27 +60,6 @@ struct SideColumnButtonStyle: ButtonStyle {
             .hoverEffect(.highlight)
             .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.6 : 1)
             .accessibilityShowsLargeContentViewer()
-    }
-}
-
-/// A symbol with its word under it, both in the pill (the main room's New Game: a new
-/// player needs to read it; owner 2026-11-16, 2026-12-21).
-struct SideColumnWordLabel: View {
-    let title: String
-    let symbol: String
-    let color: Color
-
-    var body: some View {
-        VStack(spacing: Theme.Space.s1) {
-            Image(systemName: symbol)
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(color)
-        .padding(.vertical, Theme.Space.s3)
-        .frame(width: SideColumnRules.width - 10)
     }
 }
 

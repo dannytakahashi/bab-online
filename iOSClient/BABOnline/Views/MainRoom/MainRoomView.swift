@@ -418,15 +418,10 @@ private struct MainRoomScreen: View {
     }
 
     #if os(iOS)
-    /// The same controls in the app's own column (a wide iPad): New Game with its word, which the
-    /// system's bar cannot show.
+    /// The same controls in the app's own column (a wide iPad), symbols only as in the bar (owner
+    /// 2026-12-21: no word under New Game).
     private var columnNewGame: some View {
-        Menu { newGameChoices } label: {
-            SideColumnWordLabel(title: MainRoomControls.title(.newGame), symbol: MainRoomControls.icon(.newGame),
-                                color: color(.newGame, in: .bar))
-        }
-        .accessibilityLabel(MainRoomControls.title(.newGame))
-        .controlTraits(.newGame)
+        barControl(.newGame).foregroundStyle(color(.newGame, in: .bar))
     }
 
     @ViewBuilder private var columnRest: some View {
