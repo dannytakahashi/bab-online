@@ -254,7 +254,14 @@ final class MacEmptyRoomUITests: XCTestCase {
     /// screenshots through the slide; the diamond's box (`diamondInk`) must be seen part way,
     /// clear of both its start and its end, and never move back.
     func testTheSuitsGlideWithTheChatTray() {
-        let app = launch(size: "1180x820", extra: ["-macMainRoomInspectorClosed", "YES"])
+        // closed by its toggle, not by `-macMainRoomInspectorClosed`: a launch argument outranks
+        // the toggle's own write, so the chat could never open again
+        let app = launch(size: "1180x820")
+        let toggle = app.buttons["mainRoom.inspector"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the chat toggle")
+        toggle.click()
+        XCTAssertTrue(app.textFields["mainRoomChatField"].waitForNonExistence(timeout: 3), "the chat hidden")
+        Thread.sleep(forTimeInterval: 0.8)
         assertCentred(app, "chat closed", chatOpen: false)
         let window = Fixture.mainWindow(app)
         let frame = window.frame
@@ -265,8 +272,6 @@ final class MacEmptyRoomUITests: XCTestCase {
             Self.diamondInk(window.screenshot(), windowWidth: frame.width, top: toolbarBottom, right: right)
         }
         guard let start = diamond() else { return XCTFail("no diamond before the tray opens") }
-        let toggle = app.buttons["mainRoom.inspector"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the chat toggle")
         toggle.click()
         var xs: [CGFloat] = []
         let t0 = Date()
