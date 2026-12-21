@@ -30,6 +30,9 @@ struct MacTray<Tray: View>: ViewModifier {
         HStack(spacing: 0) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // marks the slide, so content that keeps other animations out (the empty main
+                // room) still moves with the tray (`Transaction.macTraySlide`)
+                .transaction(value: isPresented) { $0.macTraySlide = true }
             if isPresented {
                 HStack(spacing: 0) {
                     Divider()
@@ -44,6 +47,13 @@ struct MacTray<Tray: View>: ViewModifier {
         .clipped()
         .animation(MacTrayRules.animation(reduceMotion: reduceMotion), value: isPresented)
     }
+}
+
+extension Transaction {
+    /// The update is a MacTray opening or closing. Content that turns animations off for its
+    /// subtree (`.transaction { $0.animation = nil }`, the main room's list) keeps this one, so
+    /// it moves to its new place with the tray instead of jumping there.
+    @Entry var macTraySlide = false
 }
 
 /// MacTray's numbers and rules (MacTrayShiftTests).
