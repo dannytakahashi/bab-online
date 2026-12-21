@@ -192,7 +192,8 @@ final class MacVoiceRoutingTests: XCTestCase {
         XCTAssertEqual(a.audioRebinds, 1, "one rebind for the switch's two changes")
         try await waitUntil("the rebind ran") { a.audioRebindsDone == 1 }
         try await waitUntil("the old call closed: no stream left, so the module stopped playout") { !da.isPlaying }
-        XCTAssertEqual(offers.count, 2, "the call offered again")
+        // the offer is made asynchronously: it may come after the old call has stopped
+        try await waitUntil("the call offered again") { offers.count == 2 }
         XCTAssertEqual(a.peerInfos["B"]?.username, "bob", "the peer's row stays")
         XCTAssertTrue(r.listening, "the routing stays claimed across the rebind")
         b.handleOffer(fromSocketId: "A", offer: offers[1], username: "amy")
