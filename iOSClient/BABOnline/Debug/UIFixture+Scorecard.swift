@@ -21,6 +21,7 @@ import Foundation
 /// `-uiScorecardNone YES`: no `scorecard` key anywhere (an older server).
 /// `-uiScorecardWidth <pt>`: the table no wider than that (the narrowest game-end card, the
 /// closed Duo's ~350 pt, on any phone: review of PR #455, "Dea…" there).
+/// `-uiScorecardBots YES`: every other seat is a bot by name ("🤖 Sharon"), as in a game with bots.
 extension UIFixture {
     static let scorecardMode: Bool = isActive && UserDefaults.standard.bool(forKey: "uiScorecard")
     static let scorecardNone: Bool = isActive && UserDefaults.standard.bool(forKey: "uiScorecardNone")
@@ -122,6 +123,16 @@ extension UIFixture {
     /// The table snapshot moved on to the hand after `scorecardHands` rows, with those rows.
     static func editScorecard(_ snap: inout [String: Any]) {
         if scorecardNone { snap.removeValue(forKey: "scorecard"); return }
+        if scorecardMode, UserDefaults.standard.bool(forKey: "uiScorecardBots"), var seats = snap["seats"] as? [[String: Any]] {
+            let me = (snap["viewer"] as? [String: Any])?["position"] as? Int
+            let bots = [1: "\u{1F916} Sharon", 2: "\u{1F916} Mary", 3: "\u{1F916} Danny", 4: "\u{1F916} Mike"]
+            for i in seats.indices {
+                guard let p = seats[i]["position"] as? Int, p != me, let bot = bots[p] else { continue }
+                seats[i]["username"] = bot
+                if seats[i]["ownerUsername"] is String { seats[i]["ownerUsername"] = bot }
+            }
+            snap["seats"] = seats
+        }
         guard scorecardMode, var deal = snap["deal"] as? [String: Any], deal["handNo"] as? Int == 1 else { return }
         let n = scorecardHands
         let rows = classicScorecard(n)
