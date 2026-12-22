@@ -164,6 +164,22 @@ final class ScorecardUITests: XCTestCase {
 
     // MARK: - Mid-game
 
+    /// A game with bots (`-uiScorecardBots YES`): "🤖 Sharon" does not fit a phone's column, so the
+    /// bots' marks go over their names, which are then whole; the rest of the table is as before.
+    func testBotsMarksGoOverTheirNamesWhereTheyDoNotFit() {
+        for width in [nil, "350"] {
+            let app = launch("game-end", ["-uiScorecardBots", "YES"] + (width.map { ["-uiScorecardWidth", $0] } ?? []))
+            let seg = app.buttons["Scorecard"]
+            XCTAssertTrue(seg.waitForExistence(timeout: 5))
+            seg.tap()
+            XCTAssertTrue(any(app, "scorecard").waitForExistence(timeout: 5))
+            checkWholeLabels(app, "bots at \(width ?? "the card's width")")
+            if width != nil || Fixture.isPhone { XCTAssertTrue(layout(app).contains("bots=stacked"), layout(app)) }
+            shot("bots\(width.map { "-\($0)" } ?? "")")
+            app.terminate()
+        }
+    }
+
     func testTheScoreBarOpensTheSheetWithTheHandInPlay() {
         let app = launch("trick-mid-lead3")
         let entry = any(app, "scoreBar.scorecard")

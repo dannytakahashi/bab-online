@@ -81,10 +81,10 @@ describe('Game History\'s options', () => {
 });
 
 describe('the table', () => {
-  it('pairs over their players, a Score column per pair, the cells as the mockup', () => {
+  it('a line per pair over its players (no name on it), a Score column per pair, the cells as the mockup', () => {
     const node = renderScorecard(buildScorecard({ rows: ROWS, me: 1, name: (p) => NAMES[p] }));
     const pairs = [...node.querySelectorAll('.scorecard__pair')].map((n) => [n.textContent, n.className.includes('is-team-a') ? 'a' : 'b']);
-    expect(pairs).toEqual([['ivy & hal', 'a'], ['kim & jon', 'b']]);
+    expect(pairs).toEqual([['', 'a'], ['', 'b']]);
     expect([...node.querySelectorAll('.scorecard__player')].map((n) => n.textContent)).toEqual(['ivy', 'hal', 'kim', 'jon']);
     const rows = node.querySelectorAll('tbody tr');
     expect(rows).toHaveLength(4);
@@ -161,7 +161,7 @@ describe('the table', () => {
     const heads = [...node.querySelectorAll('.scorecard__pairname')];
     expect(heads.map((h) => [...h.querySelectorAll('.scorecard__line')].map((l) => l.textContent))).toEqual([['ivy &', 'hal'], ['Mike &', 'jon']]);
     expect(heads.map((h) => h.textContent)).toEqual(['ivy & hal', 'Mike & jon']);
-    expect(node.querySelector('.scorecard__pair.is-team-b').textContent).toBe('🤖 Mike & jon');
+    expect(node.querySelector('.scorecard__player.is-team-b').textContent).toBe('🤖 Mike');
   });
 });
 

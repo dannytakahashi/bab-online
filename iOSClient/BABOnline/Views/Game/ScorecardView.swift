@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The scorecard (owner 2026-11-27; the model is `Scorecard.model`, State/Table/Scorecard.swift):
-/// one row per hand, "bid → took" per player under each pair's names, then each pair's score:
+/// one row per hand, "bid → took" per player, a line in each pair's colour over its two players'
+/// names (no pair's name over it, owner 2026-12-21: theirs under it say it), then each pair's score:
 /// the hand's points small and muted ABOVE the new total (a ledger; none on the first hand).
 ///
 /// Colours, and only for these: gold = extra tricks (`Theme.gold`, the over-trick pip's), a red
@@ -16,7 +17,8 @@ import SwiftUI
 /// players give up `playerComfortW`, and the Dealer column grows to the dealers' names where the
 /// players keep it (`ScorecardWidths.solve`); the players share the rest. Where even the minimums do not fit (the accessibility
 /// sizes) the Hand column stays pinned and the rest scrolls sideways at full widths; never
-/// clipped. Long names end in "…".
+/// clipped. Long names end in "…"; where a bot's name does not fit with its mark, every bot's mark
+/// goes on a line of its own over the name (`stacksBots`), in the room under the pair's line.
 /// VoiceOver: the drawn table is hidden; each row is one element over it reading the row's
 /// sentence ("Hand 12, hearts. Dealer kim. ivy bid 3, took 3. ...", `scorecard.row.<handNo>`).
 ///
@@ -43,6 +45,7 @@ struct ScorecardTable: View {
     @ScaledMetric(relativeTo: .caption) private var pairH: CGFloat = 20
     @ScaledMetric(relativeTo: .caption) private var pairTwoH: CGFloat = 34
     @ScaledMetric(relativeTo: .caption) private var headH: CGFloat = 22
+    @ScaledMetric(relativeTo: .caption) private var botH: CGFloat = 14
     @State private var width: CGFloat = 0
     /// Natural (one-line) widths of the headers and dealer names, by `MeasureKey`.
     @State private var measured: [String: CGFloat] = [:]
@@ -76,11 +79,16 @@ struct ScorecardTable: View {
             one: model.scoreColumns.indices.map { m("score.\($0).one") },
             two: model.scoreColumns.indices.map { i in model.scoreColumns[i].lines.indices.map { m("score.\(i).line\($0)") }.max() ?? 0 },
             players: nPlayers, twoLineAllowed: !model.solo,
-            pairs: model.pairs.indices.map { m("pair.\($0)") },
+            names: model.players.indices.map { m("player.\($0)") }.max() ?? 0,
             dealerNames: dealerNames.map { m("dealer.\($0)") }.max() ?? 0, dealerHead: m("dealer.head"),
             playerNames: openHand == nil ? 0 : model.players.indices.map { m("player.\($0)") }.max() ?? 0))
     }
     private var topH: CGFloat { widths.twoLine ? pairTwoH : pairH }
+    /// A bot's "🤖 Sharon" does not fit its column: the marks go over the names ("Sharon" does).
+    private func stacksBots(_ wd: ScorecardWidths) -> Bool {
+        wd.fits && model.players.indices.contains { Self.isBot(model.players[$0].name) && (measured["player.\($0)"] ?? 0) + 2 > wd.player + 0.5 }
+    }
+    private static func isBot(_ name: String) -> Bool { Scorecard.plainName(name) != name }
     /// A row that opens its hand is a touch target.
     private var rowH: CGFloat { openHand == nil ? plainRowH : max(plainRowH, Theme.hitTarget) }
     private func thrownAway(_ row: Scorecard.Row) -> [Scorecard.Redeal] { row.current ? [] : redeals[row.handNo] ?? [] }
@@ -120,8 +128,8 @@ struct ScorecardTable: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scorecard")
         #if DEBUG
-        .accessibilityValue(Self.layoutProbe(wd) + " " + headProbe + redealProbe)
-        .macContainerValueProbe("scorecard", Self.layoutProbe(wd) + " " + headProbe + redealProbe)
+        .accessibilityValue(Self.layoutProbe(wd) + " " + headProbe + " bots=\(stacksBots(wd) ? "stacked" : "inline")" + redealProbe)
+        .macContainerValueProbe("scorecard", Self.layoutProbe(wd) + " " + headProbe + " bots=\(stacksBots(wd) ? "stacked" : "inline")" + redealProbe)
         #endif
     }
 
@@ -155,12 +163,9 @@ struct ScorecardTable: View {
     private var measurer: some View {
         ZStack(alignment: .topLeading) {
             measure("dealer.head", "Dealer", .caption.weight(.semibold))
-            ForEach(model.pairs.indices, id: \.self) { measure("pair.\($0)", model.pairs[$0].label, .caption.weight(.semibold)) }
             ForEach(dealerNames, id: \.self) { measure("dealer.\($0)", $0, .caption) }
-            if openHand != nil {
-                ForEach(model.players.indices, id: \.self) { i in
-                    measure("player.\(i)", model.players[i].name, .caption.weight(model.players[i].mine ? .bold : .semibold))
-                }
+            ForEach(model.players.indices, id: \.self) { i in
+                measure("player.\(i)", model.players[i].name, .caption.weight(model.players[i].mine ? .bold : .semibold))
             }
             ForEach(model.scoreColumns.indices, id: \.self) { i in
                 measure("score.\(i).one", model.scoreColumns[i].label, .caption.weight(.semibold))
@@ -279,25 +284,27 @@ struct ScorecardTable: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
     }
 
-    /// The pairs' names over their two players (underlined in the pair's colour), and over each
-    /// Score column its pair's names (one line, or two: "ivy &" / "hal"); in Get Your Bid each
-    /// player's name over their Score column (the players' own names head their bid columns).
+    /// A line in each pair's colour over its two players (the base game), the bots' marks under it
+    /// where they are stacked, and over each Score column its pair's names (one line, or two:
+    /// "ivy &" / "hal"); in Get Your Bid each player's name over their Score column (the players'
+    /// own names head their bid columns).
     private func pairRow(_ cols: [Col], _ wd: ScorecardWidths) -> some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        let stacks = stacksBots(wd)
+        return HStack(alignment: .bottom, spacing: 0) {
             ForEach(cols, id: \.self) { c in
                 switch c {
                 case .hand, .dealer:
                     Color.clear.frame(width: w(c, wd), height: topH)
                 case .player(let i):
                     if model.solo {
-                        Color.clear.frame(width: wd.player, height: topH)
+                        botMarks([i], wd, stacks).frame(width: wd.player, height: topH, alignment: .bottom)
                     } else if i % 2 == 0, model.pairs.indices.contains(i / 2) {
-                        // the pair's label spans its two players: drawn by its first column
-                        let pair = model.pairs[i / 2]
-                        headText(pair.label, colour: Theme.team(pair.colour), weight: .semibold)
-                            .frame(width: wd.player * 2 - 4, height: pairH - 2)
-                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.team(pair.colour)).frame(height: 2) }
-                            .frame(width: wd.player * 2, height: topH, alignment: .bottom)
+                        // the pair's line spans its two players: drawn by its first column
+                        VStack(spacing: 0) {
+                            Rectangle().fill(Theme.team(model.pairs[i / 2].colour)).frame(width: wd.player * 2 - 4, height: 2)
+                            botMarks([i, i + 1], wd, stacks)
+                        }
+                        .frame(width: wd.player * 2, height: topH, alignment: .bottom)
                     }
                 case .score(let i):
                     let col = model.scoreColumns[i]
@@ -316,8 +323,23 @@ struct ScorecardTable: View {
         }
     }
 
+    /// The bots' marks over their names (nothing unless they are stacked).
+    @ViewBuilder
+    private func botMarks(_ players: [Int], _ wd: ScorecardWidths, _ stacks: Bool) -> some View {
+        if stacks {
+            HStack(spacing: 0) {
+                ForEach(players, id: \.self) { i in
+                    Text(model.players.indices.contains(i) && Self.isBot(model.players[i].name) ? "\u{1F916}" : "")
+                        .font(.caption2)
+                        .frame(width: wd.player, height: botH, alignment: .bottom)
+                }
+            }
+        }
+    }
+
     private func headRow(_ cols: [Col], _ wd: ScorecardWidths) -> some View {
-        HStack(spacing: 0) {
+        let stacks = stacksBots(wd)
+        return HStack(spacing: 0) {
             ForEach(cols, id: \.self) { c in
                 Group {
                     switch c {
@@ -326,7 +348,7 @@ struct ScorecardTable: View {
                     case .dealer: headText("Dealer", colour: Theme.textDim, report: "dealer").padding(.leading, ScorecardWidths.dealerGap)
                     case .player(let i):
                         let p = model.players[i]
-                        headText(p.name, colour: Theme.team(p.colour), weight: p.mine ? .bold : .semibold)
+                        headText(stacks ? Scorecard.plainName(p.name) : p.name, colour: Theme.team(p.colour), weight: p.mine ? .bold : .semibold)
                     case .score:
                         // "Score" under every Score column's names, both modes
                         headText("Score", colour: Theme.textDim)
@@ -344,7 +366,7 @@ struct ScorecardTable: View {
             .font(.caption.weight(weight))
             .foregroundColor(colour)
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            .minimumScaleFactor(ScorecardWidths.headScale)
             .truncationMode(.tail)
             #if DEBUG
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Self.space)) }) { f in
@@ -508,8 +530,8 @@ struct ScorecardWidths: Equatable {
         var two: [CGFloat]
         var players: Int
         var twoLineAllowed: Bool
-        /// each pair's label over its two players (the base game; used where the table scrolls)
-        var pairs: [CGFloat] = []
+        /// the widest player's name (used where the table scrolls: every name whole)
+        var names: CGFloat = 0
         /// the widest dealer's name alone (`dealerCut`: the cells have no scale factor)
         var dealerNames: CGFloat = 0
         /// the "Dealer" heading's natural width (the column's floor where the table fits; 0
@@ -525,6 +547,8 @@ struct ScorecardWidths: Equatable {
     /// The Dealer column's leading gap, so "Hand" and "Dealer" never touch (review of PR #455:
     /// "HandDealer" at AX5).
     static let dealerGap: CGFloat = 4
+    /// How far a heading may shrink before it ends in "…".
+    static let headScale: CGFloat = 0.8
 
     /// A dealer's name longer than its column (its 1 pt padding each side and the gap).
     private static func namesCut(_ i: Input, _ dealer: CGFloat) -> Bool { i.dealerNames > 0 && i.dealerNames + 2 + dealerGap > dealer + 0.5 }
@@ -543,9 +567,9 @@ struct ScorecardWidths: Equatable {
         let minTotal = i.hand + floor + i.scoreMin * nS + i.playerMin * n
         if i.width > 0, minTotal > i.width + 0.5 {
             // scrolls: nothing need be squeezed (a dealer past the cap still ends in "…"); the
-            // players as wide as half their pair's label
-            let pairHalf = ((i.pairs.max() ?? 0) + pad) / 2
-            return ScorecardWidths(fits: false, dealer: wantDealer, player: max(i.playerMin, i.playerComfort, pairHalf), scores: wantOne,
+            // players as wide as the widest of their names
+            let named = i.names > 0 ? i.names + pad : 0
+            return ScorecardWidths(fits: false, dealer: wantDealer, player: max(i.playerMin, i.playerComfort, named), scores: wantOne,
                                    twoLine: false, labelsCut: false, dealerCut: namesCut(i, wantDealer), headCut: headCut(i, wantDealer))
         }
         guard i.width > 0 else {
@@ -571,11 +595,13 @@ struct ScorecardWidths: Equatable {
         } else {
             let base = i.twoLineAllowed ? wantTwo : wantOne
             twoLine = i.twoLineAllowed
-            let budget = max(i.scoreMin * nS, comfortBudget)
+            let budget = max(i.scoreMin * nS, minBudget)  // the players at their minimum already
             let need = base.map { $0 - i.scoreMin }.reduce(0, +)
             let extra = max(0, budget - i.scoreMin * nS)
             scores = base.map { need > 0 ? i.scoreMin + extra * ($0 - i.scoreMin) / need : i.scoreMin }
-            cut = true
+            // the headings shrink a little before they are cut (`headScale`)
+            let natural = i.twoLineAllowed ? i.two : i.one
+            cut = zip(scores, natural).contains { $0 + 0.5 < $1 * headScale + 2 }
         }
         let dealer = min(wantDealer, max(floor, rest - scores.reduce(0, +) - i.playerComfort * n))
         let player = max(i.playerMin, (rest - dealer - scores.reduce(0, +)) / n)

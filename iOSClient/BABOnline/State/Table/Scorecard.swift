@@ -259,7 +259,7 @@ enum Scorecard {
         }
         let players = pairs.flatMap { p in p.positions.map { Player(position: $0, name: n($0), colour: p.colour, mine: $0 == me) } }
         return (players, pairs, pairs.map { p in
-            // the Score column's names without the bot mark (the pair's header over its players keeps it)
+            // the Score column's names without the bot mark (its player's column header keeps it)
             let a = plainName(n(p.positions[0])), b = plainName(n(p.positions[1]))
             return ScoreColumn(index: p.teamIndex, label: "\(a) & \(b)", lines: ["\(a) &", b], spoken: p.spoken, colour: p.colour)
         })

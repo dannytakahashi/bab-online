@@ -1,7 +1,8 @@
 /**
  * The scorecard table (owner 2026-11-27; the model is state/scorecard.js):
- * one row per completed hand, "bid → took" per player under each pair's
- * names, the pairs' running scores with the hand's points above them.
+ * one row per completed hand, "bid → took" per player, a line in each pair's
+ * colour over its two players' names (no pair's name over it, owner
+ * 2026-12-21), the pairs' running scores with the hand's points above them.
  *
  * Where it shows:
  *   - the results modal's "Summary | Scorecard" control (ScoreModal.js,
@@ -144,7 +145,7 @@ export function renderScorecard(model, { onOpenHand = null } = {}) {
   table.appendChild(colgroup);
 
   const thead = el('thead', { attrs: hidden });
-  // the pairs over their players (Get Your Bid: nothing, its players' names
+  // each pair's line over its players (Get Your Bid: none, its players' names
   // head their bid columns), then over each Score column its names, with
   // "Score" under them in the next row, both modes
   const grp = el('tr', { className: 'scorecard__groups' });
@@ -153,7 +154,7 @@ export function renderScorecard(model, { onOpenHand = null } = {}) {
     grp.appendChild(el('th', { attrs: { colspan: String(model.players.length) } }));
   } else {
     for (const g of model.groups) {
-      grp.appendChild(el('th', { className: `scorecard__pair is-team-${g.letter}`, attrs: { colspan: '2', title: g.label }, text: g.label }));
+      grp.appendChild(el('th', { className: `scorecard__pair is-team-${g.letter}`, attrs: { colspan: '2' } }));
     }
   }
   for (const s of model.scores) {

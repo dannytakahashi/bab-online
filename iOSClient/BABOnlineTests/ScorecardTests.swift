@@ -228,14 +228,19 @@ final class ScorecardTests: XCTestCase {
         XCTAssertTrue(long.fits); XCTAssertTrue(long.labelsCut)
         XCTAssertGreaterThanOrEqual(long.player, 44)
         XCTAssertEqual(34 + long.dealer + long.scores.reduce(0, +) + long.player * 4, 360, accuracy: 0.5)
+        // the closed Duo's 350 pt with "Sharon &": a hair over the room, so the players go to their
+        // minimum and the names shrink a little, none cut
+        let near = widths(350, one: [90, 100], two: [36, 54], dealer: 39, head: 39)
+        XCTAssertTrue(near.fits); XCTAssertTrue(near.twoLine); XCTAssertFalse(near.labelsCut, "\(near.scores)")
+        XCTAssertGreaterThanOrEqual(near.player, 44)
         // too narrow for the minimums: scrolls, every label whole
         var axIn = ScorecardWidths.Input(width: 300, hand: 34, dealerMin: 36, dealerMax: 84, dealerWant: 38, playerMin: 44,
                                          playerComfort: 48, scoreMin: 44, one: [90, 96], two: [50, 52], players: 4, twoLineAllowed: true)
-        axIn.pairs = [150, 170]
+        axIn.names = 82
         let ax = ScorecardWidths.solve(axIn)
         XCTAssertFalse(ax.fits); XCTAssertFalse(ax.labelsCut)
         XCTAssertEqual(ax.scores, [96, 102])
-        XCTAssertEqual(ax.player, 88, "scrolling, each pair's label spans its two players whole")
+        XCTAssertEqual(ax.player, 88, "scrolling, every player's name whole")
         // Get Your Bid: three single names, never two lines
         let gyb = widths(360, one: [20, 22, 30], two: [20, 22, 30], players: 3, twoLine: false)
         XCTAssertTrue(gyb.fits); XCTAssertFalse(gyb.twoLine); XCTAssertFalse(gyb.labelsCut)

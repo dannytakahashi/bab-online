@@ -148,7 +148,7 @@ describe('a game\'s scorecard', () => {
     page().querySelector('.history-game').click();
     updateGameDetail({ success: true, gameId: 'g-1', game: historyGame({ position }) });
     grab();
-    expect(texts('.scorecard__pair')).toEqual(PAIRS[position]);
+    expect(texts('.scorecard__player')).toEqual(PAIRS[position].flatMap((p) => p.split(' & ')));
     expect([...page().querySelectorAll('.scorecard__pair')].map((n) => n.className)).toEqual(LETTERS[position].map((l) => `scorecard__pair is-team-${l}`));
     expect(texts('.scorecard__pairname')).toEqual(PAIRS[position]);
     expect([...page().querySelectorAll('.history-title__main .history-score')].map((n) => n.className)).toEqual(LETTERS[position].map((l) => `history-score is-team-${l}`));

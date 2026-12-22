@@ -126,54 +126,51 @@ fun ScorecardLedgerTable(
         val chevronW = if (onSelectRow != null) 16.dp else 0.dp
 
         Column(modifier = Modifier.fillMaxWidth().horizontalScroll(scrollH)) {
-        // Pair group header row (Classic mode only)
-        if (!model.solo && model.pairs.isNotEmpty()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .background(BabPalette.Surface2, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                    .padding(top = 6.dp, bottom = 2.dp, start = 6.dp, end = 6.dp),
-            ) {
-                Spacer(Modifier.width(handW + dealerW))
-                model.pairs.forEach { pair ->
-                    Text(
-                        text = pair.label,
-                        color = teamColorFor(pair.colour),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(playerW * pair.positions.size),
-                    )
+        // Column headers row: a line in each pair's colour over its two players' names (no pair's
+        // name on it: theirs under it say it); a bot's mark on its own line over its name, so
+        // "Sharon" fits where "🤖 Sharon" would be cut
+        val anyBot = model.players.any { ScorecardLedger.plainName(it.name) != it.name }
+        val nameColumn: @Composable (ScorecardLedger.PlayerCol) -> Unit = { p ->
+            val plain = ScorecardLedger.plainName(p.name)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(playerW).padding(horizontal = 2.dp)) {
+                if (anyBot) {
+                    Text(text = if (plain != p.name) "\uD83E\uDD16" else "", fontSize = 9.sp, maxLines = 1)
                 }
-                Spacer(Modifier.width(scoreW * model.scoreColumns.size + chevronW))
-            }
-        }
-
-        // Column headers row
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier
-                .background(
-                    BabPalette.Surface2,
-                    if (model.solo) RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp) else RoundedCornerShape(0.dp),
-                )
-                .padding(vertical = 6.dp, horizontal = 6.dp),
-        ) {
-            Text("Hand", color = BabPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(handW))
-            Text("Dealer", color = BabPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(dealerW))
-            model.players.forEach { p ->
                 Text(
-                    text = p.name,
-                    color = if (p.mine) BabPalette.TextPrimary else BabPalette.TextSecondary,
+                    text = plain,
+                    color = teamColorFor(p.colour),
                     fontSize = 10.sp,
                     fontWeight = if (p.mine) FontWeight.Bold else FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(playerW).padding(horizontal = 2.dp),
                 )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier
+                .background(BabPalette.Surface2, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                .padding(vertical = 6.dp, horizontal = 6.dp),
+        ) {
+            Text("Hand", color = BabPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(handW))
+            Text("Dealer", color = BabPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(dealerW))
+            if (model.solo || model.pairs.isEmpty()) {
+                model.players.forEach { nameColumn(it) }
+            } else {
+                model.pairs.forEach { pair ->
+                    Column(modifier = Modifier.width(playerW * pair.positions.size)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp)
+                                .height(2.dp)
+                                .background(teamColorFor(pair.colour)),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Row { model.players.filter { it.position in pair.positions }.forEach { nameColumn(it) } }
+                    }
+                }
             }
             model.scoreColumns.forEach { sc ->
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(scoreW).padding(horizontal = 2.dp)) {

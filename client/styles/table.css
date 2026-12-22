@@ -2338,7 +2338,8 @@ body > #spectating-indicator.is-lazy.has-action {
     text-overflow: ellipsis;
 }
 .scorecard__groups th { padding-bottom: 0; font-size: var(--type-sm); }
-.scorecard__pair { border-bottom: 2px solid currentColor; }
+/* each pair's line over its two players, a gap between the two */
+.scorecard__pair { background: linear-gradient(currentColor, currentColor) center bottom / calc(100% - 8px) 2px no-repeat; }
 .scorecard th.scorecard__pairname { white-space: normal; vertical-align: bottom; line-height: 1.2; }
 .scorecard__line { display: inline-block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
 .scorecard th.scorecard__dealerhead { padding-left: var(--space-1); }
