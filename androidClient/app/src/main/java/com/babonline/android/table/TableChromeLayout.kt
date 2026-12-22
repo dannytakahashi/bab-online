@@ -14,17 +14,39 @@ data class AssistSlot(val rect: TableRect, val align: Align, val docked: Boolean
 /** Horizontal room and bottom padding of the Watching pill or the "Take back control" bar; [alignEnd]: against my row. */
 data class PillSlot(val left: Float, val right: Float, val bottomPad: Float, val alignEnd: Boolean = false)
 
-enum class LastTrickPill { BESIDE_FULL, BESIDE_SHORT, BELOW }
-
 /**
  * How "Take back control" is drawn: the line "A bot is playing for you." over the button (tall panes),
  * beside it (short wide panes, where the bar is one button high), or the button alone (no room for the line).
  */
 enum class TakeBackStyle { STACKED, INLINE, BUTTON }
 
+/** Sizes (dp) for the trick review card. */
+data class TrickReviewMetrics(
+    val cardWidth: Float,
+    val column: Float,
+    val arrow: Float,
+    val pad: Float = 8f,
+    val titleGap: Float = 6f,
+    val nameGap: Float = 4f,
+) {
+    val cardHeight: Float get() = cardWidth * 1.45f
+
+    companion object {
+        val COMPACT = TrickReviewMetrics(cardWidth = 42f, column = 57f, arrow = 40f)
+        val REGULAR = TrickReviewMetrics(cardWidth = 60f, column = 80f, arrow = 44f)
+    }
+}
+
+/** Placed trick review card: its chosen [metrics] and table-pane rectangle [rect] (dp). */
+data class TrickReviewPlace(
+    val metrics: TrickReviewMetrics,
+    val rect: TableRect,
+)
+
 /**
  * Pure geometry (dp) of what floats over the table: bid boxes, the Watching and /lazy pill, the tip
- * and advice column, the Last trick pill. Text widths are estimates that grow with the font scale.
+ * and advice column, the won-trick piles and the trick review card. Text widths are estimates that
+ * grow with the font scale.
  */
 object TableChromeLayout {
     const val BID_BOX_W = 52f
@@ -295,29 +317,292 @@ object TableChromeLayout {
         )
     }
 
-    /** "Last trick" goes beside Exit only where it ends before the partner's dealer chip. */
-    fun lastTrickPill(
-        layout: ComputedTableLayout,
-        mode: GameMode,
-        hasSpectatorChip: Boolean,
-        fontScale: Float,
-    ): LastTrickPill {
-        val shortPortrait = !layout.isCompactHeight && layout.paneHeight <= 680f
-        if (!isWideLandscape(layout) && !shortPortrait) return LastTrickPill.BELOW
-        if (mode == GameMode.GYB) return LastTrickPill.BESIDE_FULL
-        val start = exitRowRight(layout, hasSpectatorChip, fontScale) + 8f
-        val dealerChipLeft = avatarCenterX(layout, RelativeSeat.TOP) - ringBox(layout) / 2f - 18f
-        return when {
-            start + maxOf(48f, 20f + 52f * fontScale) <= dealerChipLeft - 2f -> LastTrickPill.BESIDE_FULL
-            start + maxOf(48f, 14f + 21f * fontScale) <= dealerChipLeft - 2f -> LastTrickPill.BESIDE_SHORT
-            else -> LastTrickPill.BELOW
-        }
-    }
-
     /** Right edge of Exit and, with spectators, their chip. */
     fun exitRowRight(layout: ComputedTableLayout, hasSpectatorChip: Boolean, fontScale: Float): Float {
         val exitRight = layout.leftSafeDp + 10f + 40f + 24f * fontScale
         return if (hasSpectatorChip) exitRight + 8f + maxOf(48f, 39f + 14f * fontScale) else exitRight
+    }
+
+    // --- Won-trick piles and trick review card ---
+
+    const val TRICK_REVIEW_SLIDE_DP = 8f
+    const val TRICK_REVIEW_GAP = 6f
+    const val TRICK_REVIEW_SIDE_INSET = 6f
+    const val TRICK_PILE_MIN_TARGET = 48f
+
+    /**
+     * Visual rectangle of the won-trick piles (`TrickHistoryPiles` in `TableCanvas.kt`), value for value.
+     * Classic: 2 rows (OPP on top, TEAM below), 9x13 dp slots, 2 dp gap, 2 dp row padding, 6 dp row gap (40 dp drawn, 44 dp nominal).
+     * GYB: 3 rows (OPP2, OPP, TEAM top-to-bottom), 8x9 dp slots, 2 dp gap, 2 dp row padding, 3 dp row gap (45 dp drawn, 46 dp nominal).
+     */
+    fun trickPileRect(
+        layout: ComputedTableLayout,
+        mode: GameMode,
+        isPlainSpectator: Boolean,
+        iAmDealer: Boolean,
+        maxSlots: Int = 13,
+    ): TableRect {
+        val handTopY = handTop(layout)
+        val pileHeight = if (mode == GameMode.GYB) 46f else 44f
+        val leftSeatBottom = (layout.seatPositions[RelativeSeat.LEFT]?.y ?: 0f) + (layout.avatarDiameter + 18f) / 2f + 22f
+        val pileY = when {
+            isPlainSpectator && layout.isCompactHeight -> {
+                // Landscape plain spectator (r5-table-7): sit below left seat nameplate, near bottom-left
+                maxOf(leftSeatBottom + 4f, layout.paneHeight - layout.bottomSafeDp - pileHeight - 10f)
+                    .coerceAtMost(layout.paneHeight - layout.bottomSafeDp - pileHeight - 4f)
+            }
+            isPlainSpectator -> {
+                (layout.spectatorBottomPlateTopDp - pileHeight - 14f)
+                    .coerceAtLeast(leftSeatBottom + 8f)
+            }
+            layout.isCompactHeight -> {
+                (handTopY - pileHeight - (if (iAmDealer) 22f else 6f))
+                    .coerceAtLeast(layout.topSafeDp + 72f)
+            }
+            else -> {
+                (handTopY - pileHeight - (if (iAmDealer) 28f else 12f))
+                    .coerceAtLeast(layout.topSafeDp + 100f)
+            }
+        }
+        val slots = maxSlots.coerceIn(1, 13)
+        val slotStep = if (mode == GameMode.GYB) 10f else 11f
+        val drawnWidth = 2f + slots * slotStep
+        val drawnHeight = if (mode == GameMode.GYB) 45f else 40f
+        return TableRect(
+            left = layout.leftSafeDp + 10f,
+            top = pileY,
+            width = drawnWidth,
+            height = drawnHeight,
+        )
+    }
+
+    /** Exact rectangle of one row in `TrickHistoryPiles` for [slots] slots (1..13). */
+    fun trickRowRect(pile: TableRect, mode: GameMode, row: TrickReview.Row, slots: Int): TableRect {
+        val order = TrickReview.visualRowOrder(mode)
+        val rowIndex = order.indexOf(row).coerceAtLeast(0)
+        val clampedSlots = slots.coerceIn(1, 13)
+        return if (mode == GameMode.GYB) {
+            val rowH = 13f
+            val rowGap = 3f
+            TableRect(pile.left, pile.top + rowIndex * (rowH + rowGap), 2f + clampedSlots * 10f, rowH)
+        } else {
+            val rowH = 17f
+            val rowGap = 6f
+            TableRect(pile.left, pile.top + rowIndex * (rowH + rowGap), 2f + clampedSlots * 11f, rowH)
+        }
+    }
+
+    /** Exact rectangle of one trick slot (0-based [index]) inside [row] of `TrickHistoryPiles`. */
+    fun trickSlotRect(pile: TableRect, mode: GameMode, row: TrickReview.Row, index: Int): TableRect {
+        val rowRect = trickRowRect(pile, mode, row, (index + 1).coerceAtLeast(1))
+        return if (mode == GameMode.GYB) {
+            TableRect(rowRect.left + 2f + index * 10f, rowRect.top + 2f, 8f, 9f)
+        } else {
+            TableRect(rowRect.left + 2f + index * 11f, rowRect.top + 2f, 9f, 13f)
+        }
+    }
+
+    /**
+     * Touch target covering the whole won-trick pile block: at least 48 x 48 dp,
+     * never covering the player's hand.
+     */
+    fun trickPileHitRect(
+        layout: ComputedTableLayout,
+        pile: TableRect,
+        isPlainSpectator: Boolean,
+    ): TableRect {
+        val targetW = maxOf(pile.width, TRICK_PILE_MIN_TARGET)
+        val targetH = maxOf(pile.height, TRICK_PILE_MIN_TARGET)
+        val maxRight = (layout.paneWidth - layout.rightSafeDp).coerceAtLeast(layout.leftSafeDp + targetW)
+        val left = pile.left.coerceAtMost(maxRight - targetW).coerceAtLeast(layout.leftSafeDp)
+        val maxBottom = if (!isPlainSpectator) {
+            handTop(layout)
+        } else {
+            layout.paneHeight - layout.bottomSafeDp
+        }
+        val top = (pile.centerY - targetH / 2f)
+            .coerceAtMost(maxBottom - targetH)
+            .coerceAtLeast(layout.topSafeDp)
+        return TableRect(left = left, top = top, width = targetW, height = targetH)
+    }
+
+    /** Card dimensions (dp) for [TrickReviewMetrics] at [fontScale] with [cards] columns and optional [arrows]. */
+    fun trickReviewCardSize(
+        metrics: TrickReviewMetrics,
+        cards: Int,
+        fontScale: Float,
+        arrows: Boolean,
+    ): Pair<Float, Float> {
+        val line = 16f * fontScale.coerceAtLeast(1f)
+        val width = cards * metrics.column + if (arrows) 2f * metrics.arrow else 2f * metrics.pad
+        val height = 2f * metrics.pad + 2f * line + metrics.titleGap + metrics.cardHeight + metrics.nameGap
+        return width to height
+    }
+
+    /**
+     * Places the trick review card next to [pile], never over [pile] or [hand], inside the table
+     * pane and below the score bar.
+     *
+     * First choice: directly above the pile, or beside it (left or right), where it covers none of
+     * [soft] (all trick slots occupied or not, visible seats, my row) — trying regular size first,
+     * then compact. Otherwise (most phones): directly above the pile, on whichever of the two
+     * horizontal edges covers less of [soft]; only when there is not enough vertical room above the
+     * pile (short landscape panes), beside the pile clear of the pile and hand.
+     */
+    fun trickReviewPlace(
+        layout: ComputedTableLayout,
+        mode: GameMode,
+        pile: TableRect,
+        handCount: Int,
+        arrows: Boolean,
+        fontScale: Float,
+        isPlainSpectator: Boolean = false,
+        hasMic: Boolean = true,
+    ): TrickReviewPlace? {
+        val cards = mode.seatCount
+        val innerLeft = layout.leftSafeDp + TRICK_REVIEW_SIDE_INSET
+        val innerRight = (layout.paneWidth - layout.rightSafeDp - TRICK_REVIEW_SIDE_INSET).coerceAtLeast(innerLeft + 1f)
+        val innerTop = layout.topSafeDp
+        val innerBottom = (layout.paneHeight - layout.bottomSafeDp).coerceAtLeast(innerTop + 1f)
+        val inner = TableRect(innerLeft, innerTop, innerRight - innerLeft, innerBottom - innerTop)
+
+        val hand = if (handCount > 0 && !isPlainSpectator) handRect(layout, handCount) else null
+        val soft = buildList {
+            // Count every trick slot whether currently occupied or empty so the card never jumps as cards land.
+            for (pt in layout.trickSlots.values) {
+                add(TableRect(pt.x - layout.trickCardWidth / 2f, pt.y - layout.trickCardHeight / 2f, layout.trickCardWidth, layout.trickCardHeight))
+            }
+            for (slot in seatSlots(mode)) {
+                add(seatPlate(layout, slot, fontScale))
+            }
+            if (isPlainSpectator) {
+                add(seatPlate(layout, RelativeSeat.BOTTOM, fontScale))
+            } else {
+                add(myRow(layout, mode, isPureSpectator = false, hasMic = hasMic, fontScale = fontScale))
+            }
+        }
+
+        val primary = buildList {
+            add(TrickReviewMetrics.REGULAR)
+            add(TrickReviewMetrics.COMPACT)
+            val compactW = trickReviewCardSize(TrickReviewMetrics.COMPACT, cards, fontScale, arrows).first
+            if (compactW > inner.width) {
+                val arrowW = if (arrows) minOf(40f, (inner.width * 0.14f).coerceAtLeast(32f)) else 0f
+                val sideW = if (arrows) 2f * arrowW else 2f * TrickReviewMetrics.COMPACT.pad
+                val colW = ((inner.width - sideW) / cards).coerceAtLeast(36f)
+                val cardW = minOf(TrickReviewMetrics.COMPACT.cardWidth, (colW - 6f).coerceAtLeast(28f))
+                add(TrickReviewMetrics(cardWidth = cardW, column = colW, arrow = if (arrows) arrowW else TrickReviewMetrics.COMPACT.arrow))
+            }
+        }
+
+        placeTrickReviewCard(
+            pile = pile,
+            options = primary.map { it to trickReviewCardSize(it, cards, fontScale, arrows) },
+            hand = hand,
+            soft = soft,
+            inner = inner,
+        )?.let { return it }
+
+        // Tight height fallback only when regular/compact cannot fit above or beside the pile
+        // (e.g., short split-screen panes with large font scales and side insets).
+        val aboveAvailH = (pile.top - TRICK_REVIEW_GAP - inner.top).coerceAtLeast(0f)
+        val besideAvailH = ((hand?.top ?: inner.bottom) - inner.top).coerceAtLeast(0f)
+        val base = primary.last()
+        val line = 16f * fontScale.coerceAtLeast(1f)
+        val tightOptions = listOf(aboveAvailH, besideAvailH).distinct().mapNotNull { targetH ->
+            if (targetH < 64f) return@mapNotNull null
+            val pad = 4f
+            val titleGap = 2f
+            val nameGap = 2f
+            val availCardH = (targetH - 2f * pad - 2f * line - titleGap - nameGap).coerceAtLeast(18f)
+            val cardW = minOf(base.cardWidth, (availCardH / 1.45f).coerceAtLeast(14f))
+            val m = TrickReviewMetrics(
+                cardWidth = cardW,
+                column = base.column,
+                arrow = base.arrow,
+                pad = pad,
+                titleGap = titleGap,
+                nameGap = nameGap,
+            )
+            m to trickReviewCardSize(m, cards, fontScale, arrows)
+        }
+        return placeTrickReviewCard(
+            pile = pile,
+            options = tightOptions,
+            hand = hand,
+            soft = soft,
+            inner = inner,
+        )
+    }
+
+    internal fun placeTrickReviewCard(
+        pile: TableRect,
+        options: List<Pair<TrickReviewMetrics, Pair<Float, Float>>>,
+        hand: TableRect?,
+        soft: List<TableRect>,
+        inner: TableRect,
+    ): TrickReviewPlace? {
+        var bestAbove: TrickReviewPlace? = null
+        var bestBeside: TrickReviewPlace? = null
+
+        for ((metrics, size) in options) {
+            val (w, h) = size
+            if (w > inner.width + 0.01f || h > inner.height + 0.01f) continue
+
+            fun clampX(x: Float): Float = x.coerceIn(inner.left, (inner.right - w).coerceAtLeast(inner.left))
+
+            val aboveY = pile.top - TRICK_REVIEW_GAP - h
+            val besideBottom = if (hand != null) minOf(pile.bottom, hand.top) else minOf(pile.bottom, inner.bottom)
+            val besideY = (besideBottom - h).coerceAtLeast(inner.top)
+
+            val spots = buildList {
+                if (aboveY >= inner.top - 0.01f) {
+                    val y = aboveY.coerceAtLeast(inner.top)
+                    add(TableRect(clampX(pile.left), y, w, h) to true)
+                    add(TableRect(clampX(pile.right - w), y, w, h) to true)
+                }
+                val leftX = pile.left - TRICK_REVIEW_GAP - w
+                if (leftX >= inner.left - 0.01f && besideY + h <= inner.bottom + 0.01f && besideY < pile.bottom && besideY + h > pile.top) {
+                    add(TableRect(leftX.coerceAtLeast(inner.left), besideY, w, h) to false)
+                }
+                val rightX = pile.right + TRICK_REVIEW_GAP
+                if (rightX + w <= inner.right + 0.01f && besideY + h <= inner.bottom + 0.01f && besideY < pile.bottom && besideY + h > pile.top) {
+                    add(TableRect(rightX, besideY, w, h) to false)
+                }
+            }
+
+            var leastAbove: Pair<Float, TrickReviewPlace>? = null
+            var leastBeside: Pair<Float, TrickReviewPlace>? = null
+
+            for ((rect, isAbove) in spots) {
+                if (coveredArea(rect, listOf(pile)) > 0.5f) continue
+                if (hand != null && coveredArea(rect, listOf(hand)) > 0.5f) continue
+                val cost = coveredArea(rect, soft)
+                if (cost <= 0.5f) return TrickReviewPlace(metrics, rect)
+                if (isAbove) {
+                    if (leastAbove == null || cost < leastAbove.first - 0.5f) {
+                        leastAbove = cost to TrickReviewPlace(metrics, rect)
+                    }
+                } else {
+                    if (leastBeside == null || cost < leastBeside.first - 0.5f) {
+                        leastBeside = cost to TrickReviewPlace(metrics, rect)
+                    }
+                }
+            }
+            if (leastAbove != null) bestAbove = leastAbove.second
+            if (leastBeside != null) bestBeside = leastBeside.second
+        }
+        return bestAbove ?: bestBeside
+    }
+
+    private fun coveredArea(rect: TableRect, keeps: List<TableRect>): Float {
+        var total = 0f
+        for (k in keeps) {
+            val ix = minOf(rect.right, k.right) - maxOf(rect.left, k.left)
+            val iy = minOf(rect.bottom, k.bottom) - maxOf(rect.top, k.top)
+            if (ix > 0f && iy > 0f) total += ix * iy
+        }
+        return total
     }
 
     fun isWideLandscape(layout: ComputedTableLayout): Boolean = layout.isCompactHeight && !layout.isCompactWidth
@@ -396,7 +681,6 @@ object TableChromeLayout {
                 else addAll(sidePlateParts(layout, slot, fontScale, sideNameChars))
             }
             if (bidSheet == null) {
-                add(TableRect(exitRight, chromeTop, 28f + 52f * fontScale, 48f)) // Last trick
                 add(TableRect(layout.leftSafeDp + 10f, handTop - 66f, 147f, 60f)) // trick tracks
                 add(TableRect(hand.left, handTop - 22f, 18f, 18f)) // my dealer chip
             }

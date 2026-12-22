@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -239,16 +240,24 @@ class SmokeAndroidTest {
             rule.onAllNodes(selectedMatcher).onFirst().performTouchInput {
                 click(androidx.compose.ui.geometry.Offset(width * 0.14f, height * 0.5f))
             }
-            // Wait until Trick 1 completes and "Last trick" button appears
+            // Wait until Trick 1 completes (our next play turn arrives or our team's pile becomes tappable)
             rule.waitUntil(25_000L) {
-                rule.onAllNodesWithText("Last trick").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodes(playableMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithTag("history.pile.team").fetchSemanticsNodes().isNotEmpty()
             }
             Thread.sleep(500L)
             saveScreenshot("08c_after_trick1")
-            rule.onNodeWithText("Last trick").performClick()
-            Thread.sleep(300L)
-            saveScreenshot("08b_last_trick")
-            rule.onNodeWithText("Last trick").performClick()
+            // "Last trick" pill is gone; if our team won trick 1, verify tapping the pile opens trick review
+            assertTrue(rule.onAllNodesWithText("Last trick").fetchSemanticsNodes().isEmpty())
+            if (rule.onAllNodesWithTag("history.pile.team").fetchSemanticsNodes().isNotEmpty()) {
+                rule.onNodeWithTag("history.pile.team").performClick()
+                rule.waitUntil(3_000L) {
+                    rule.onAllNodesWithTag("trickReview").fetchSemanticsNodes().isNotEmpty()
+                }
+                Thread.sleep(300L)
+                saveScreenshot("08b_trick_review")
+                rule.onNodeWithTag("history.pile.team").performClick()
+            }
 
             // 9. Open Game Log drawer & Scorecard (verify live trump, bid, and trick-won lines!)
             rule.onNodeWithContentDescription("Game Log").performClick()
