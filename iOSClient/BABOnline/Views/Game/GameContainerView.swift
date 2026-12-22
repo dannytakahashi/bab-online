@@ -9,7 +9,7 @@ import SpriteKit
 struct GameContainerView: View {
     var body: some View {
         VerticalBarHost { bar in
-            GameScreen(usesVerticalBar: bar.usesVerticalBar, windowTopInset: bar.windowTopInset)
+            GameScreen(bar: bar)
         }
     }
 }
@@ -57,11 +57,10 @@ enum ExitIcon {
 /// stopped reaching the table's measurements after the root's first (zero-size)
 /// layout pass.
 private struct GameScreen: View {
-    /// The system shows the vertical bar: Leave / Log are toolbar items there.
-    let usesVerticalBar: Bool
-    /// The window's top safe-area inset, measured outside the navigation
-    /// container; nil without one (before iOS 27.1).
-    let windowTopInset: CGFloat?
+    /// Leave / Log are in a column at the side: the system's vertical bar (toolbar items) or, on a
+    /// wide iPad, the app's own (`drawsColumn`).
+    let bar: VerticalBarContext
+    private var usesVerticalBar: Bool { bar.usesVerticalBar }
 
     @EnvironmentObject var gameState: GameState
     @EnvironmentObject var appState: AppState
@@ -234,6 +233,14 @@ private struct GameScreen: View {
 
     /// Leave / Log as toolbar items in the vertical bar instead of the corner buttons.
     private var showsBarControls: Bool { controlsInBar && tableChromeUp }
+    /// They are toolbar items (the Duo's bar, the Mac's toolbar), not the app's own column.
+    private var showsToolbarControls: Bool {
+        #if os(iOS)
+        return showsBarControls && !bar.drawsColumn
+        #else
+        return showsBarControls
+        #endif
+    }
 
     /// The table's controls (Exit, Log, /help, the tutorial switch, my mic) are toolbar items
     /// instead of the felt's corner buttons: the Duo's vertical bar, or the Mac window's toolbar
@@ -271,10 +278,9 @@ private struct GameScreen: View {
                 Text(TutorialRules.confirmMessage)
             }
             // the table keeps the window's own top inset (VerticalBarHost)
-            .verticalBarChrome(VerticalBarContext(usesVerticalBar: usesVerticalBar, windowTopInset: windowTopInset),
-                               showsBarControls: showsBarControls)
+            .verticalBarChrome(bar, showsBarControls: showsBarControls)
             .toolbar {
-                if showsBarControls {
+                if showsToolbarControls {
                     ToolbarItem(placement: .barLeading) { leaveBarButton.macHelp(leaveHelp) }
                     #if os(macOS)
                     // macOS puts `.primaryAction` items (barTrailing) on the toolbar's LEADING side,
@@ -320,6 +326,17 @@ private struct GameScreen: View {
                 }
                 #endif
             }
+            #if os(iOS)
+            // a wide iPad: the same controls in the app's own column, in the bar's order
+            .sideColumn(bar, shows: showsBarControls, showsRest: showsLogButton || askInBar || tutorialInBar || micInBar) {
+                leaveBarButton
+            } rest: {
+                if micInBar { micColumnButton }
+                if showsLogButton { logColumnButton }
+                if askInBar { askBarButton.foregroundStyle(Theme.gold) }
+                if tutorialInBar { tutorialColumnButton }
+            }
+            #endif
             // the Mac's menus (BABCommands: Game, Voice, View) and the table's bare keys
             // (TableKeyboard: M, hold `, the bid panel's keys, Esc); nothing on iOS
             .macCommands(table: tableCommands, inspector: InspectorCommand(isOpen: logIsOpen, enabled: tableChromeUp && gameState.phase != .draw,
@@ -590,6 +607,15 @@ private struct GameScreen: View {
 
     // MARK: - Fold and dock (27-4)
 
+    /// The app draws the column (a wide iPad): the log docks as on the open Duo.
+    private var drawsColumn: Bool {
+        #if os(iOS)
+        return bar.drawsColumn
+        #else
+        return false
+        #endif
+    }
+
     private func dockMode(_ p: GeometryProxy) -> Dock {
         guard showsTable || gameState.phase == .draw else { return .none }
         // the draw for deal: the log is docked only in book pose, its own page beside the
@@ -607,7 +633,7 @@ private struct GameScreen: View {
         }
         let i = p.safeAreaInsets
         let w = p.size.width + i.leading + i.trailing, h = p.size.height + i.top + i.bottom
-        if !drawing, DeviceClass.current == .phone, hSizeClass == .regular, vSizeClass == .regular,
+        if !drawing, DeviceClass.current == .phone || drawsColumn, hSizeClass == .regular, vSizeClass == .regular,
            w > h, w - 320 >= 560 {
             return .side
         }
@@ -1152,6 +1178,50 @@ private struct GameScreen: View {
         #endif
         .id(voiceOverOn ? 0 : unread)
     }
+
+    #if os(iOS)
+    // The app's own column (a wide iPad): the bar's items, with the badge, tint and state the
+    // system draws for a toolbar item drawn here.
+
+    private var logColumnButton: some View {
+        let unread = logIsOpen ? 0 : gameState.unreadChatCount
+        return Button(action: toggleLog) {
+            Label(logLabel, systemImage: logSymbol)
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 {
+                        Text("\(unread)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(Theme.dangerForeground)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Theme.danger, in: Capsule())
+                            .offset(x: 10, y: -8)
+                    }
+                }
+        }
+        .disabled(gameState.phase == .draw)
+        .accessibilityIdentifier("log")
+        .accessibilityLabel(logLabel)
+        .accessibilityValue(unread > 0 ? "\(unread) unread" : "")
+    }
+
+    private var micColumnButton: some View {
+        let listenOnly = voiceManager.isListenOnly || (isPureSpectator && fixtureSpectatorVoice == "denied")
+        let tint = VoiceBarButton.tint(listenOnly: listenOnly, muted: voiceManager.isSelfMuted, speaking: voiceManager.isSelfSpeaking)
+        return micBarButton.foregroundStyle(tint ?? Theme.textPrimary)
+    }
+
+    private var tutorialColumnButton: some View {
+        Button { if tutorialShowsOn { tutorialOff() } else { requestTutorialOn() } } label: {
+            Label(tutorialShowsOn ? TutorialRules.chipText : TutorialRules.barOffText, systemImage: "graduationcap.fill")
+        }
+        .foregroundStyle(tutorialShowsOn ? Theme.primary : Theme.textPrimary)
+        .disabled(tutorialSwitchDisabled)
+        .accessibilityHint(tutorialShowsOn ? TutorialRules.chipHint : TutorialRules.barOnHint)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityIdentifier("tutorial.chip")
+    }
+    #endif
 
     /// The log button's words: "Game log" (iOS); on the Mac the inspector toggle's, as the main
     /// room's and the lobbies' ("Show Chat" / "Hide Chat", View's item with them).

@@ -687,7 +687,7 @@ final class MacSettingsWindowTests: XCTestCase {
         // suits follow (MacTray's `macTraySlide`), then iOS's branch
         XCTAssertTrue(src.contains("                .transaction { if !$0.macTraySlide { $0.animation = nil } }\n            #else"))
         // the gears
-        XCTAssertEqual(count("Button(action: openAccount)"), 3, "the header's, the Duo bar's and the toolbar's")
+        XCTAssertEqual(count("Button(action: openAccount)"), 4, "the header's, the Duo bar's, the iPad column's and the toolbar's")
         XCTAssertEqual(count("showAccountSettings = true"), 1, "only openAccount's iOS half")
         XCTAssertTrue(src.contains("#if os(macOS)\n        MacSettingsView.select(.profile)\n        openSettings()\n        #else\n        showAccountSettings = true"))
         XCTAssertTrue(src.contains("#if os(iOS)\n        // the Settings sheet"), "the Settings sheet is iOS's")

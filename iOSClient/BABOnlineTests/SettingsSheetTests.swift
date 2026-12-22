@@ -157,8 +157,8 @@ final class SettingsSheetTests: XCTestCase {
             XCTAssertFalse(text.contains("openAdmin"), file)
             XCTAssertFalse(text.contains("isAdmin"), file)
         }
-        XCTAssertEqual(try source("BABOnline/Views/MainRoom/MainRoomView.swift").components(separatedBy: "\"mainRoom.admin\"").count - 1, 3,
-                       "the header's, the Duo bar's and the Mac toolbar's shield")
+        XCTAssertEqual(try source("BABOnline/Views/MainRoom/MainRoomView.swift").components(separatedBy: "\"mainRoom.admin\"").count - 1, 4,
+                       "the header's, the Duo bar's, the iPad column's and the Mac toolbar's shield")
     }
 
     /// The forms are pages of their own, with the fields, rules, messages and requests the sheet

@@ -9,6 +9,11 @@ struct VerticalBarContext: Equatable {
     /// The window's top safe-area inset, measured outside the navigation
     /// container; nil without one (before iOS 27.1).
     var windowTopInset: CGFloat?
+    /// The app draws the column itself (SideColumn+iOS.swift): a wide iPad window, where the system has no
+    /// vertical bar. `usesVerticalBar` is true too: the screen's controls are in the column.
+    var drawsColumn = false
+    /// The controls go to the system's bar as toolbar items.
+    var usesSystemBar: Bool { usesVerticalBar && !drawsColumn }
 
     static let none = VerticalBarContext(usesVerticalBar: false, windowTopInset: nil)
 }
@@ -35,7 +40,9 @@ struct VerticalBarHost<Screen: View>: View {
         if #available(iOS 27.1, *) {
             VerticalBarStack(screen: screen)
         } else {
-            screen(.none)
+            SideColumnReader { drawsColumn in
+                screen(VerticalBarContext(usesVerticalBar: drawsColumn, windowTopInset: nil, drawsColumn: drawsColumn))
+            }
         }
     }
 }
@@ -48,8 +55,11 @@ private struct VerticalBarStack<Screen: View>: View {
     @State private var windowTopInset: CGFloat = 0
 
     var body: some View {
-        NavigationStack {
-            screen(VerticalBarContext(usesVerticalBar: verticalEdge != nil, windowTopInset: windowTopInset))
+        SideColumnReader { drawsColumn in
+            NavigationStack {
+                screen(VerticalBarContext(usesVerticalBar: verticalEdge != nil || drawsColumn, windowTopInset: windowTopInset,
+                                          drawsColumn: verticalEdge == nil && drawsColumn))
+            }
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { windowTopInset = $0 }
         #if DEBUG
@@ -73,7 +83,7 @@ extension View {
         self
             .safeAreaPadding(.top, context.windowTopInset ?? 0)
             .ignoresSafeArea(.container, edges: context.windowTopInset == nil ? [] : .top)
-            .toolbar(showsBarControls ? .automatic : .hidden, for: .navigationBar)
+            .toolbar(showsBarControls && !context.drawsColumn ? .automatic : .hidden, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
