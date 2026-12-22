@@ -237,33 +237,19 @@ fun CardTableSurface(
         if (showTrickPiles) {
             val bottomSeatPosForDealer = table.myPosition ?: table.shoulderPosition
             val iAmDealer = bottomSeatPosForDealer != null && table.dealer == bottomSeatPosForDealer && !showBottomAsSeatPlate
-            val pileHeight = if (table.mode == GameMode.GYB) 46f else 44f
-            val leftSeatBottom = (layout.seatPositions[RelativeSeat.LEFT]?.y ?: 0f) + (layout.avatarDiameter + 18f) / 2f + 22f
-            val pileY = when {
-                showBottomAsSeatPlate && layout.isCompactHeight -> {
-                    // Landscape plain spectator (r5-table-7): sit below left seat nameplate, near bottom-left
-                    maxOf(leftSeatBottom + 4f, layout.paneHeight - layout.bottomSafeDp - pileHeight - 10f)
-                        .coerceAtMost(layout.paneHeight - layout.bottomSafeDp - pileHeight - 4f)
-                }
-                showBottomAsSeatPlate -> {
-                    (layout.spectatorBottomPlateTopDp - pileHeight - 14f)
-                        .coerceAtLeast(leftSeatBottom + 8f)
-                }
-                layout.isCompactHeight -> {
-                    (handTopY - pileHeight - (if (iAmDealer) 22f else 6f))
-                        .coerceAtLeast(layout.topSafeDp + 72f)
-                }
-                else -> {
-                    (handTopY - pileHeight - (if (iAmDealer) 28f else 12f))
-                        .coerceAtLeast(layout.topSafeDp + 100f)
-                }
-            }
+            val pileRect = TableChromeLayout.trickPileRect(
+                layout = layout,
+                mode = table.mode,
+                isPlainSpectator = showBottomAsSeatPlate,
+                iAmDealer = iAmDealer,
+                maxSlots = TrickReview.maxPileSlots(table),
+            )
             TrickHistoryPiles(
                 table = table,
                 modifier = Modifier
                     .offset(
-                        x = (layout.leftSafeDp + 10f).dp,
-                        y = pileY.dp,
+                        x = pileRect.left.dp,
+                        y = pileRect.top.dp,
                     )
                     .zIndex(25f),
             )
@@ -1105,12 +1091,12 @@ private fun TrickHistoryPiles(
     table: TableState,
     modifier: Modifier = Modifier,
 ) {
+    val viewPos = TrickReview.viewPosition(table)
     if (table.mode == GameMode.GYB) {
-        val viewerPos = table.shoulderPosition ?: table.myPosition ?: 1
-        val nextPos = (viewerPos % 3) + 1
-        val thirdPos = ((viewerPos + 1) % 3) + 1
+        val nextPos = Positions.nextClockwise(viewPos, 3)
+        val thirdPos = Positions.nextClockwise(nextPos, 3)
         // Bottom to top: mine, next, third (rendered top-to-bottom in Column: third, next, mine)
-        val rows = listOf(thirdPos, nextPos, viewerPos)
+        val rows = listOf(thirdPos, nextPos, viewPos)
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = modifier.clearAndSetSemantics {},
@@ -1129,8 +1115,7 @@ private fun TrickHistoryPiles(
             }
         }
     } else {
-        val anchorPos = table.shoulderPosition ?: table.myPosition ?: 1
-        val myTeam = Positions.teamOf(anchorPos)
+        val myTeam = Positions.teamOf(viewPos)
         val oppTeam = if (myTeam == 1) 2 else 1
         val myWon = if (myTeam == 1) table.tricks.team1 else table.tricks.team2
         val oppWon = if (oppTeam == 1) table.tricks.team1 else table.tricks.team2

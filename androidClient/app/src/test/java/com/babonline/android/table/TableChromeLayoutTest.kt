@@ -82,7 +82,8 @@ class TableChromeLayoutTest {
                     assertTrue("${p.name} $rect", rect.width.isFinite() && rect.top.isFinite() && rect.height > 0f)
                 }
                 TableChromeLayout.pillSlot(l, mode, false, true, true, p.nav, font)
-                TableChromeLayout.lastTrickPill(l, mode, true, font)
+                val pile = TableChromeLayout.trickPileRect(l, mode, isPlainSpectator = false, iAmDealer = false)
+                TableChromeLayout.trickPileHitRect(l, pile, isPlainSpectator = false)
             }
         }
     }
@@ -467,24 +468,130 @@ class TableChromeLayoutTest {
     }
 
     @Test
-    fun lastTrickNeverReachesTheDealerChip() {
-        for (p in panes().filter { it.mode == GameMode.CLASSIC }) for (chip in listOf(false, true)) {
-            val l = p.layout()
-            val style = TableChromeLayout.lastTrickPill(l, p.mode, chip, p.font)
-            if (style == LastTrickPill.BELOW) continue
-            val w = if (style == LastTrickPill.BESIDE_FULL) maxOf(48f, 20f + 52f * p.font) else maxOf(48f, 14f + 21f * p.font)
-            val right = TableChromeLayout.exitRowRight(l, chip, p.font) + 8f + w
-            val chipLeft = TableChromeLayout.avatarCenterX(l, RelativeSeat.TOP) - TableChromeLayout.ringBox(l) / 2f - 18f
-            assertTrue("${p.name} chip $chip: $right over $chipLeft", right <= chipLeft)
+    fun trickPileRectMatchesLegacyCoordinatesValueForValue() {
+        fun legacyPileY(l: ComputedTableLayout, mode: GameMode, isPlainSpectator: Boolean, iAmDealer: Boolean): Float {
+            val handTopY = l.handCenterY - l.handCardHeight / 2f
+            val pileHeight = if (mode == GameMode.GYB) 46f else 44f
+            val leftSeatBottom = (l.seatPositions[RelativeSeat.LEFT]?.y ?: 0f) + (l.avatarDiameter + 18f) / 2f + 22f
+            return when {
+                isPlainSpectator && l.isCompactHeight ->
+                    maxOf(leftSeatBottom + 4f, l.paneHeight - l.bottomSafeDp - pileHeight - 10f)
+                        .coerceAtMost(l.paneHeight - l.bottomSafeDp - pileHeight - 4f)
+                isPlainSpectator ->
+                    (l.spectatorBottomPlateTopDp - pileHeight - 14f).coerceAtLeast(leftSeatBottom + 8f)
+                l.isCompactHeight ->
+                    (handTopY - pileHeight - (if (iAmDealer) 22f else 6f)).coerceAtLeast(l.topSafeDp + 72f)
+                else ->
+                    (handTopY - pileHeight - (if (iAmDealer) 28f else 12f)).coerceAtLeast(l.topSafeDp + 100f)
+            }
         }
-        fun at360(font: Float, chip: Boolean): LastTrickPill {
-            val l = Pane(360f, 640f, GameMode.CLASSIC, font, 0f).layout()
-            return TableChromeLayout.lastTrickPill(l, GameMode.CLASSIC, chip, font)
+
+        for (p in panes()) for (spec in listOf(false, true)) for (dealer in listOf(false, true)) {
+            val l = TableLayoutSolver.compute(
+                paneWidthDp = p.w, paneHeightDp = p.h, mode = p.mode, scoreBarHeightDp = p.scoreBar,
+                topInsetDp = 24f, bottomInsetDp = p.nav, leftInsetDp = p.leftInset, rightInsetDp = p.rightInset,
+                isPlainSpectator = spec,
+            )
+            val rect = TableChromeLayout.trickPileRect(l, p.mode, isPlainSpectator = spec, iAmDealer = dealer)
+            assertEquals("${p.name} left", l.leftSafeDp + 10f, rect.left, 0.001f)
+            assertEquals("${p.name} top spec=$spec dealer=$dealer", legacyPileY(l, p.mode, spec, dealer), rect.top, 0.001f)
+            assertEquals(if (p.mode == GameMode.GYB) 45f else 40f, rect.height, 0.001f)
+            val hit = TableChromeLayout.trickPileHitRect(l, rect, isPlainSpectator = spec)
+            assertTrue("${p.name} hit width >= 48: $hit", hit.width >= 48f)
+            assertTrue("${p.name} hit height >= 48: $hit", hit.height >= 48f)
+            if (!spec) {
+                assertTrue("${p.name} hit clears hand: $hit vs handTop=${TableChromeLayout.handTop(l)}", hit.bottom <= TableChromeLayout.handTop(l) + 0.01f)
+            }
         }
-        assertEquals(LastTrickPill.BESIDE_SHORT, at360(1f, chip = false))
-        assertEquals(LastTrickPill.BELOW, at360(1f, chip = true))
-        assertEquals(LastTrickPill.BELOW, at360(1.5f, chip = false))
-        assertEquals(LastTrickPill.BELOW, at360(2f, chip = false))
+    }
+
+    @Test
+    fun trickReviewCardFitsEveryPaneClearOfPileAndHand() {
+        val reviewPanes = sizes.flatMap { (w, h) ->
+            listOf(1f, 1.3f, 1.5f).flatMap { font ->
+                GameMode.entries.flatMap { mode ->
+                    listOf(
+                        Pane(w, h, mode, font, 0f),
+                        Pane(w, h, mode, font, 20f),
+                        Pane(w, h, mode, font, -24f),
+                        Pane(w, h, mode, font, 0f, rightInset = 48f, leftInset = 36f),
+                    )
+                }
+            }
+        }
+        val adjGap = TableChromeLayout.TRICK_REVIEW_GAP + 0.5f
+
+        for (p in reviewPanes) {
+            for ((isSpec, handCounts) in listOf(false to (1..13).toList(), true to listOf(0))) {
+                val l = TableLayoutSolver.compute(
+                    paneWidthDp = p.w, paneHeightDp = p.h, mode = p.mode, scoreBarHeightDp = p.scoreBar,
+                    topInsetDp = 24f, bottomInsetDp = p.nav, leftInsetDp = p.leftInset, rightInsetDp = p.rightInset,
+                    isPlainSpectator = isSpec,
+                )
+                for (dealer in if (isSpec) listOf(false) else listOf(false, true)) {
+                    val pile = TableChromeLayout.trickPileRect(l, p.mode, isPlainSpectator = isSpec, iAmDealer = dealer, maxSlots = 6)
+                    val hit = TableChromeLayout.trickPileHitRect(l, pile, isPlainSpectator = isSpec)
+                    for (count in handCounts) {
+                        for (arrows in listOf(false, true)) {
+                            val tag = "${p.name} spec=$isSpec dealer=$dealer hand=$count arrows=$arrows"
+                            val place = TableChromeLayout.trickReviewPlace(
+                                layout = l,
+                                mode = p.mode,
+                                pile = hit,
+                                handCount = count,
+                                arrows = arrows,
+                                fontScale = p.font,
+                                isPlainSpectator = isSpec,
+                                hasMic = !isSpec,
+                            )
+                            assertNotNull("no place: $tag", place)
+                            val card = place!!.rect
+                            // Inside the table pane and below the score bar
+                            assertTrue("$tag inside left/right: $card in [${l.leftSafeDp}, ${p.w - l.rightSafeDp}]",
+                                card.left >= l.leftSafeDp - 0.01f && card.right <= p.w - l.rightSafeDp + 0.01f)
+                            assertTrue("$tag below score bar and above bottom safe: $card in [${l.topSafeDp}, ${p.h - l.bottomSafeDp}]",
+                                card.top >= l.topSafeDp - 0.01f && card.bottom <= p.h - l.bottomSafeDp + 0.01f)
+                            // Clear of the pile and next to it
+                            assertClear("$tag pile", card, hit)
+                            val expandedPile = TableRect(hit.left - adjGap, hit.top - adjGap, hit.width + 2 * adjGap, hit.height + 2 * adjGap)
+                            assertTrue("$tag next to pile: $card vs $hit", overlaps(card, expandedPile))
+                            // Clear of the hand
+                            if (count > 0) {
+                                val hand = TableChromeLayout.handRect(l, count)
+                                assertClear("$tag hand", card, hand)
+                                assertClear("$tag pile hit vs hand", hit, hand)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun trickReviewCardPrefersRegularOnWideTabletsAndCompactAbovePileOnPhones() {
+        // 1280x800 wide tablet pane: regular size fits cleanly above the pile covering nothing
+        val tablet = Pane(1280f, 800f, GameMode.CLASSIC, 1f, 0f).layout()
+        val tabletPile = TableChromeLayout.trickPileHitRect(tablet, TableChromeLayout.trickPileRect(tablet, GameMode.CLASSIC, false, false, 4), false)
+        val tabletPlace = TableChromeLayout.trickReviewPlace(tablet, GameMode.CLASSIC, tabletPile, handCount = 10, arrows = true, fontScale = 1f)!!
+        assertEquals(TrickReviewMetrics.REGULAR, tabletPlace.metrics)
+        assertTrue("above pile on tablet", tabletPlace.rect.bottom <= tabletPile.top)
+
+        // 960x800 (beside a 320 dp docked log): compact covers nothing where regular would touch the trick
+        val docked = Pane(960f, 800f, GameMode.CLASSIC, 1f, 0f).layout()
+        val dockedPile = TableChromeLayout.trickPileHitRect(docked, TableChromeLayout.trickPileRect(docked, GameMode.CLASSIC, false, false, 4), false)
+        val dockedPlace = TableChromeLayout.trickReviewPlace(docked, GameMode.CLASSIC, dockedPile, handCount = 10, arrows = true, fontScale = 1f)!!
+        assertEquals(TrickReviewMetrics.COMPACT, dockedPlace.metrics)
+        assertTrue("above pile beside docked log", dockedPlace.rect.bottom <= dockedPile.top)
+        assertClear("clear of trick beside docked log", dockedPlace.rect, TableChromeLayout.trickRect(docked))
+
+        // 360x640 narrow portrait phone: compact size fits cleanly above the pile inside 360 dp
+        val narrow = Pane(360f, 640f, GameMode.CLASSIC, 1f, 0f).layout()
+        val narrowPile = TableChromeLayout.trickPileHitRect(narrow, TableChromeLayout.trickPileRect(narrow, GameMode.CLASSIC, false, false, 4), false)
+        val narrowPlace = TableChromeLayout.trickReviewPlace(narrow, GameMode.CLASSIC, narrowPile, handCount = 10, arrows = true, fontScale = 1f)!!
+        assertEquals(TrickReviewMetrics.COMPACT, narrowPlace.metrics)
+        assertTrue("fits inside 360 dp: ${narrowPlace.rect}", narrowPlace.rect.left >= 0f && narrowPlace.rect.right <= 360f)
+        assertTrue("above pile on 360x640", narrowPlace.rect.bottom <= narrowPile.top)
     }
 
     @Test

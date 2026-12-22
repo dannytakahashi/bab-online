@@ -19,6 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -39,10 +42,11 @@ import com.babonline.android.store.LeaveOutcomeCalculator
 import com.babonline.android.store.VoiceUiState
 import com.babonline.android.table.AssistSlot
 import com.babonline.android.table.CardTableSurface
-import com.babonline.android.table.LastTrickPill
 import com.babonline.android.table.TableChromeLayout
 import com.babonline.android.table.TableLayoutSolver
+import com.babonline.android.table.TablePoint
 import com.babonline.android.table.TableRect
+import com.babonline.android.table.TrickReview
 import com.babonline.android.table.showBidBoxes
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
@@ -88,6 +92,17 @@ fun GameScreen(
     var scorecardOpen by remember { mutableStateOf(false) }
     var leaveDialogOpen by remember { mutableStateOf(false) }
     var tutorialConfirmOpen by remember { mutableStateOf(false) }
+    var openTrickReview by remember { mutableStateOf<TrickReview.Key?>(null) }
+
+    // Auto-close trick review when a new trick is won, a new hand is dealt, the game ends,
+    // the viewer changes who they watch, or the log drawer opens.
+    val trickReviewSignature = remember(table) { TrickReview.Signature.from(table) }
+    LaunchedEffect(trickReviewSignature) {
+        openTrickReview = null
+    }
+    LaunchedEffect(logDrawerOpen) {
+        if (logDrawerOpen) openTrickReview = null
+    }
 
     // Auto-close sliding log drawer when game ends so Back isn't swallowed by a hidden drawer (`table-6`).
     LaunchedEffect(table.phase) {
@@ -108,6 +123,7 @@ fun GameScreen(
 
     BackHandler {
         when {
+            openTrickReview != null -> openTrickReview = null
             logDrawerOpen -> logDrawerOpen = false
             table.phase == GamePhase.ENDED -> onReturnFromGameEnd()
             else -> leaveDialogOpen = true
@@ -186,7 +202,65 @@ fun GameScreen(
 
         val fullModalCoveringTable = (table.phase == GamePhase.ENDED && table.gameEnd != null) || table.unreadableReason != null
 
-        Row(modifier = Modifier.fillMaxSize()) {
+        val bottomSeatPosForPile = table.myPosition ?: table.shoulderPosition
+        val iAmDealerForPile = bottomSeatPosForPile != null && table.dealer == bottomSeatPosForPile && !isPlainSpectator
+        val trickPileRect = remember(layout, table.mode, isPlainSpectator, iAmDealerForPile, table.tricks, table.teamBids, table.seats, table.handSize) {
+            TableChromeLayout.trickPileRect(
+                layout = layout,
+                mode = table.mode,
+                isPlainSpectator = isPlainSpectator,
+                iAmDealer = iAmDealerForPile,
+                maxSlots = TrickReview.maxPileSlots(table),
+            )
+        }
+        val trickPileHitRect = remember(layout, trickPileRect, isPlainSpectator) {
+            TableChromeLayout.trickPileHitRect(layout, trickPileRect, isPlainSpectator)
+        }
+        val reviewableCount = remember(table) { TrickReview.reviewable(table).size }
+        val trickReviewPlace = remember(layout, table.mode, trickPileHitRect, handCount, reviewableCount, fontScale, isPlainSpectator, seatHasMic, openTrickReview) {
+            if (openTrickReview == null || reviewableCount == 0) {
+                null
+            } else {
+                TableChromeLayout.trickReviewPlace(
+                    layout = layout,
+                    mode = table.mode,
+                    pile = trickPileHitRect,
+                    handCount = handCount,
+                    arrows = reviewableCount > 1,
+                    fontScale = fontScale,
+                    isPlainSpectator = isPlainSpectator,
+                    hasMic = seatHasMic,
+                )
+            }
+        }
+        val latestOpenTrickReview by rememberUpdatedState(openTrickReview)
+        val latestPileHitRect by rememberUpdatedState(trickPileHitRect)
+        val latestTrickCardRect by rememberUpdatedState(trickReviewPlace?.rect)
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                // Watch for any touch down outside the open trick review card and pile without consuming it,
+                // so hand cards still lift/play, seats open profiles, and buttons work in one tap.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (latestOpenTrickReview != null && event.type == PointerEventType.Press) {
+                                val pos = event.changes.firstOrNull { it.pressed && !it.previousPressed }?.position
+                                if (pos != null) {
+                                    val ptDp = TablePoint(pos.x / this@pointerInput.density, pos.y / this@pointerInput.density)
+                                    val insideKeep = latestPileHitRect.contains(ptDp) ||
+                                        (latestTrickCardRect?.contains(ptDp) == true)
+                                    if (!insideKeep) {
+                                        openTrickReview = null
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+        ) {
             // Table Pane
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 // Underlying table + chrome (clear all descendant semantics when GameEnd or UnreadableTable modal covers it, r4-ui-3)
@@ -231,96 +305,40 @@ fun GameScreen(
                         .zIndex(300f),
                 )
 
-                // 3. Top-left Exit pill + Spectator badge + Last Trick preview
-                var showLastTrick by remember { mutableStateOf(false) }
-                val lastTrick = table.trickHistory.lastOrNull()
-                LaunchedEffect(table.handNo, table.phase) {
-                    if (table.phase != GamePhase.PLAYING) showLastTrick = false
-                }
+                // 3. Top-left Exit pill + Spectator badge
                 val chromeTopDp = (effectiveScoreBarDp + 8f).dp
-                val lastTrickPill = TableChromeLayout.lastTrickPill(layout, table.mode, table.spectatorCount > 0, fontScale)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(top = chromeTopDp, start = (leftSafeDp + 10f).dp)
                         .zIndex(310f),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (table.phase != GamePhase.ENDED) {
-                            Surface(
-                                onClick = { leaveDialogOpen = true },
-                                color = BabPalette.Surface1.copy(alpha = 0.85f),
-                                shape = RoundedCornerShape(BabRadius.pill),
-                                border = BorderStroke(1.dp, BabPalette.LineStrong),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
-                                    Text("Exit", color = BabPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-
-                        SpectatorBadgeChip(
-                            table = table,
-                            voice = voice,
-                            myUsername = myUsername,
-                            onInspectUser = onInspectUser,
-                        )
-
-                        // "Last trick" beside Exit in wide landscape and short portrait while it clears the partner's dealer chip
-                        if (lastTrickPill != LastTrickPill.BELOW && lastTrick != null && table.phase == GamePhase.PLAYING) {
-                            val ultraTight = lastTrickPill == LastTrickPill.BESIDE_SHORT
-                            Surface(
-                                onClick = { showLastTrick = !showLastTrick },
-                                color = BabPalette.Surface1.copy(alpha = 0.85f),
-                                shape = RoundedCornerShape(BabRadius.pill),
-                                border = BorderStroke(1.dp, if (showLastTrick) BabPalette.Gold else BabPalette.LineSubtle),
-                            ) {
-                                Text(
-                                    text = if (ultraTight) "Last" else "Last trick",
-                                    color = if (showLastTrick) BabPalette.Gold else BabPalette.TextSecondary,
-                                    fontSize = if (ultraTight) 10.sp else 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(
-                                        horizontal = if (ultraTight) 7.dp else 10.dp,
-                                        vertical = 5.dp,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
-                    if (lastTrickPill == LastTrickPill.BELOW && lastTrick != null && table.phase == GamePhase.PLAYING) {
+                    if (table.phase != GamePhase.ENDED) {
                         Surface(
-                            onClick = { showLastTrick = !showLastTrick },
+                            onClick = { leaveDialogOpen = true },
                             color = BabPalette.Surface1.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(BabRadius.pill),
-                            border = BorderStroke(1.dp, if (showLastTrick) BabPalette.Gold else BabPalette.LineSubtle),
+                            border = BorderStroke(1.dp, BabPalette.LineStrong),
                         ) {
-                            Text(
-                                text = "Last trick",
-                                color = if (showLastTrick) BabPalette.Gold else BabPalette.TextSecondary,
-                                fontSize = if (layout.isCompactHeight) 10.sp else 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = if (layout.isCompactHeight) 3.dp else 4.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = BabPalette.TextPrimary, modifier = Modifier.size(16.dp))
+                                Text("Exit", color = BabPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
-                    if (showLastTrick && lastTrick != null && table.phase == GamePhase.PLAYING) {
-                        LastTrickPopup(
-                            trick = lastTrick,
-                            seats = table.seats,
-                            seatCount = table.seatCount,
-                        )
-                    }
+
+                    SpectatorBadgeChip(
+                        table = table,
+                        voice = voice,
+                        myUsername = myUsername,
+                        onInspectUser = onInspectUser,
+                    )
                 }
 
                 // 4. D6: Top-right controls — Chat (Game Log) FIRST, then Tutorial cap below it.
@@ -603,6 +621,17 @@ fun GameScreen(
                         }
                     }
                 }
+
+                // 9b. Won-trick review layer (tap / slide on the pile; non-modal card next to the pile)
+                TrickReviewLayer(
+                    table = table,
+                    pileRect = trickPileRect,
+                    pileHitRect = trickPileHitRect,
+                    openKey = openTrickReview,
+                    place = trickReviewPlace,
+                    onOpenKeyChange = { openTrickReview = it },
+                    modifier = Modifier.zIndex(370f),
+                )
 
                 // 10. Draw Phase Overlay
                 if (table.phase == GamePhase.DRAWING) {

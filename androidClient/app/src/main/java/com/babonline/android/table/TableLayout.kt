@@ -11,6 +11,9 @@ data class TableRect(val left: Float, val top: Float, val width: Float, val heig
     val bottom: Float get() = top + height
     val centerX: Float get() = left + width / 2f
     val centerY: Float get() = top + height / 2f
+
+    fun contains(point: TablePoint): Boolean =
+        point.x in left..right && point.y in top..bottom
 }
 
 /**
