@@ -143,7 +143,7 @@ class SeqGateAndReducerTest {
         assertTrue(handEnd.log.any { it.message == "--- HAND COMPLETE ---" })
         assertTrue(handEnd.log.any { it.message.contains("ann/cat") && it.message.contains("→ 50") })
 
-        // Unread badge counts ONLY other players' chat (not system log lines or own chat)
+        // Unread badge counts ONLY other players' chat (not system log lines, own chat or a bot's)
         assertEquals(0, handEnd.unreadLogCount)
         val sysEntry = TableReducer.onGameLogEntry(handEnd, "Redealing…", "system", null, null, null, logOpen = false).state
         assertEquals(0, sysEntry.unreadLogCount)
@@ -151,6 +151,10 @@ class SeqGateAndReducerTest {
         assertEquals(0, ownChat.unreadLogCount)
         val otherChat = TableReducer.onChatMessage(ownChat, 3, "cat", "hey!", isSpectator = false, logOpen = false, myUsername = "ann").state
         assertEquals(1, otherChat.unreadLogCount)
+        val botChat = TableReducer.onChatMessage(otherChat, 2, "🤖 Zach", "you sandbaggers", isSpectator = false, logOpen = false, myUsername = "ann").state
+        assertEquals(1, botChat.unreadLogCount)
+        assertEquals("you sandbaggers", botChat.log.last().message)
+        assertTrue(botChat.chatBubbles.any { it.message == "you sandbaggers" })
     }
 
     @Test

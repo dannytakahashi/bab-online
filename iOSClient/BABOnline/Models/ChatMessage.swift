@@ -23,6 +23,9 @@ struct ChatMessage: Identifiable, Equatable {
     /// log), drawn like the /help notice, in its gold (owner 2026-12-07; the avatar cap's green until then) (owner 2026-11-23: "a tutorial
     /// note in the log for parity"). Only the live tag moves the cap (SeatBadges.swift).
     var isTutorial = false
+    /// A bot's table talk: the server names every bot "🤖 …" (one that covers a player's seat
+    /// too), which no player's name can be. Shown, but never unread (owner 2026-12-23).
+    var isFromBot: Bool { username.hasPrefix("\u{1F916}") }
 
     enum MessageType: String, Equatable {
         case player

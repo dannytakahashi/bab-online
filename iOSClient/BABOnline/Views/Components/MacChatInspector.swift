@@ -87,11 +87,11 @@ struct MacChatUnread: Equatable {
         seenAt = messages.last?.timestamp
     }
 
-    /// Whether a line counts: someone else's chat, never mine (another device of mine) and never
-    /// the room's own lines (System, a fault, a /help notice, a tutorial note, a private answer).
+    /// Whether a line counts: someone else's chat, never mine (another device of mine), never a
+    /// bot's and never the room's own lines (System, a fault, a /help notice, a tutorial note, a private answer).
     static func counts(_ m: ChatMessage, me: String) -> Bool {
         guard m.type == .player || m.type == .spectator else { return false }
-        guard !m.isPrivate, !m.isFault, !m.isHelp, !m.isTutorial else { return false }
+        guard !m.isFromBot, !m.isPrivate, !m.isFault, !m.isHelp, !m.isTutorial else { return false }
         return m.username != "System" && !m.username.isEmpty && m.username != me
     }
 
