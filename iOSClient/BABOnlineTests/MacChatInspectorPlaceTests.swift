@@ -23,11 +23,12 @@ final class MacChatInspectorPlaceTests: XCTestCase {
         ChatMessage(username: who, message: text, type: type, timestamp: base.addingTimeInterval(s))
     }
 
-    /// Someone else's chat counts; mine, the room's lines and private rows never do.
+    /// Someone else's chat counts; mine, a bot's, the room's lines and private rows never do.
     func testOnlyOtherPeoplesChatCounts() {
         XCTAssertTrue(MacChatUnread.counts(line("hal", at: 0), me: "ivy"))
         XCTAssertTrue(MacChatUnread.counts(line("hal", at: 0, type: .spectator), me: "ivy"), "a watcher's line")
         XCTAssertFalse(MacChatUnread.counts(line("ivy", at: 0), me: "ivy"), "mine (another device)")
+        XCTAssertFalse(MacChatUnread.counts(line("\u{1F916} Zach", at: 0), me: "ivy"), "a bot's line")
         XCTAssertFalse(MacChatUnread.counts(line("System", "kim is ready", at: 0, type: .system), me: "ivy"))
         XCTAssertFalse(MacChatUnread.counts(line("kim", "kim joined", at: 0, type: .system), me: "ivy"), "a system line with a name")
         XCTAssertFalse(MacChatUnread.counts(line("System", at: 0), me: "ivy"), "a player-typed line named System")

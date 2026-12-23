@@ -967,12 +967,15 @@ object TableReducer {
             isSpectator = isSpectator,
         )
         val isMine = myUsername != null && username.equals(myUsername, ignoreCase = true)
+        // The server names every bot "🤖 …", which no player's name can be: its table talk
+        // shows in the log and over the seat but never badges the chat icon.
+        val isBot = username.startsWith("🤖")
         return ReduceResult(
             state.copy(
                 log = (state.log + entry).takeLast(500),
                 unreadLogCount = when {
                     logOpen -> 0
-                    isMine -> state.unreadLogCount
+                    isMine || isBot -> state.unreadLogCount
                     else -> state.unreadLogCount + 1
                 },
                 chatBubbles = (state.chatBubbles.filterNot { it.position == position && it.isSpectator == isSpectator } + bubble).takeLast(6),

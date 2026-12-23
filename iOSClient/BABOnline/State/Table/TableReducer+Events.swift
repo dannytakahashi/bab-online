@@ -247,8 +247,10 @@ extension TableReducer {
             let isSpectator = p.isSpectator ?? (p.type == "spectator")
             let message = p.message ?? ""
             let pos = Position.valid(p.position)
-            s.log.entries.append(ChatMessage(username: p.username ?? "", message: message, type: isSpectator ? .spectator : .player, position: pos))
-            if !mine { s.log.unread += 1 }
+            let line = ChatMessage(username: p.username ?? "", message: message, type: isSpectator ? .spectator : .player, position: pos)
+            s.log.entries.append(line)
+            // only other people's lines: a bot's table talk never badges the chat icon
+            if !mine, !line.isFromBot { s.log.unread += 1 }
             if isSpectator {
                 // a pure spectator's line, and a watching owner's (sent without a position): by the badge
                 fx.append(.animate(.spectatorChatBubble(username: p.username ?? "", message: message)))

@@ -127,6 +127,10 @@ final class ReducerUnitTests: XCTestCase {
         let fx = TableReducer.reduce(&s, T.ev("chatMessage", ["username": "me", "message": "yo", "position": 1, "type": "player", "seq": 4], mine: true))
         XCTAssertEqual(s.log.unread, 1, "my own line is never unread")
         XCTAssertEqual(fx.animations, [.chatBubble(position: 1, message: "yo")])
+        let bot = TableReducer.reduce(&s, T.ev("chatMessage", ["username": "\u{1F916} Zach", "message": "you sandbaggers", "position": 2, "isSpectator": false, "seq": 5]))
+        XCTAssertEqual(s.log.unread, 1, "a bot's line is never unread")
+        XCTAssertEqual(s.log.entries.last?.message, "you sandbaggers", "but it is in the log")
+        XCTAssertEqual(bot.animations, [.chatBubble(position: 2, message: "you sandbaggers")], "and over the seat")
         TableReducer.reduce(&s, .local(.chatRead))
         XCTAssertEqual(s.log.unread, 0)
     }
