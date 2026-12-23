@@ -1001,8 +1001,9 @@ const NOT_MERGED = { mergedInto: { $exists: false } };
 
 /**
  * Games a player needs in a scope before they get a ranked leaderboard row
- * there (one lucky win shouldn't top the board). Players below it still
- * count toward that scope's Population row; records and profiles ignore it.
+ * there (one lucky win shouldn't top the board). Players below it don't
+ * count toward that scope's Population row either (owner 2026-12-23: it
+ * averages the players listed); records and profiles ignore it.
  * The same number as SUPERLATIVE_MIN_GAMES, by definition: the All Time
  * account superlatives are meant to be won by the ranked leaderboard players
  * (owner 2026-11-24), so the two minimums are one constant.
@@ -1099,8 +1100,8 @@ function ratingKeys(r) {
 
 /**
  * The leaderboard rows (one per player with at least LEADERBOARD_MIN_GAMES
- * games in `scope`, plus the Population average row over every player with
- * a game there), sorted by win rate. Cached
+ * games in `scope`, plus the Population row, the average of those players),
+ * sorted by win rate; empty when no player has enough games. Cached
  * for 60 s per scope; invalidated when stats change (recordGameStats,
  * account deletion, a profile picture change, an admin merge or rename).
  */
@@ -1145,13 +1146,13 @@ async function fillLeaderboard(scope = 'human') {
         };
     });
 
-    // Population averages over everyone with a game in this scope; only
-    // players with LEADERBOARD_MIN_GAMES or more get a row of their own
-    const everyone = leaderboard;
-    const rows = everyone.filter(p => p.gamesPlayed >= leaderboardMinGames);
-    if (everyone.length > 0) {
-        const n = everyone.length;
-        const sum = (key) => everyone.reduce((acc, p) => acc + p[key], 0);
+    // Only players with LEADERBOARD_MIN_GAMES or more get a row, and the
+    // Population row averages exactly those players
+    const listed = leaderboard.filter(p => p.gamesPlayed >= leaderboardMinGames);
+    const rows = [...listed];
+    if (listed.length > 0) {
+        const n = listed.length;
+        const sum = (key) => listed.reduce((acc, p) => acc + p[key], 0);
         rows.push({
             username: 'Population',
             isPopulation: true,

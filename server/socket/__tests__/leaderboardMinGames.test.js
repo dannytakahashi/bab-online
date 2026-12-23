@@ -2,8 +2,9 @@
  * The leaderboard minimum (owner 2026-11-14): a player gets a ranked row in
  * a scope only from LEADERBOARD_MIN_GAMES (5) games in that scope. Players
  * below it are left out (not listed unranked, so every shipped client is
- * right as is) but still count toward that scope's Population row. Profiles
- * are unaffected.
+ * right as is) and don't count toward that scope's Population row either
+ * (owner 2026-12-23: it averages the players listed). Profiles are
+ * unaffected.
  */
 
 const { createMemoryDb } = require('../../testUtils/memoryDb');
@@ -39,7 +40,7 @@ beforeEach(() => {
     seed([
         // exactly the minimum: ranked
         { username: 'Ann', profilePic: 2, stats: stats(5, 1) },
-        // one short, and a perfect record: not ranked, yet in Population
+        // one short, and a perfect record: not ranked, not in Population
         { username: 'Ben', profilePic: 3, stats: stats(4, 4) },
         // bot games only
         { username: 'Cat', profilePic: 4, botStats: stats(6, 3) },
@@ -64,29 +65,28 @@ test('the minimum is 5', () => {
     expect(profile.LEADERBOARD_MIN_GAMES).toBe(5);
 });
 
-test('human: 5 games is ranked, 4 is not; Population averages every human player', async () => {
+test('human: 5 games is ranked, 4 is not; Population averages only the ranked players', async () => {
     const res = await board();
     expect(res.success).toBe(true);
-    // sorted by win rate as before: Population 40 % above Ann 20 %
-    expect(names(res)).toEqual(['Population', 'Ann']);
+    expect(names(res)).toEqual(['Ann', 'Population']);
     const pop = population(res);
-    // Ann 20 %, Ben 100 %, Dan 0 %: Ben's unranked games still move the average
-    expect(pop.winRate).toBeCloseTo(avg(20, 100, 0));
-    expect(pop.gamesPlayed).toBe(Math.round(avg(5, 4, 3)));
+    // Ann alone: Ben's 100 % and Dan's 0 % (both unranked) don't move it
+    expect(pop.winRate).toBeCloseTo(20);
+    expect(pop.gamesPlayed).toBe(5);
     // the ranked row is the full row, as before
-    expect(res.leaderboard[1]).toMatchObject({ username: 'Ann', gamesPlayed: 5, winRate: 20 });
+    expect(res.leaderboard[0]).toMatchObject({ username: 'Ann', gamesPlayed: 5, winRate: 20 });
 });
 
 test('each scope counts its own games', async () => {
     const bots = await board({ scope: 'bots' });
     expect(bots.scope).toBe('bots');
-    expect(names(bots)).toEqual(['Population', 'Cat']);
-    expect(population(bots).winRate).toBeCloseTo(avg(50, 100));
+    expect(names(bots)).toEqual(['Cat', 'Population']);
+    expect(population(bots).winRate).toBeCloseTo(50);
 
     const all = await board({ scope: 'all' });
     expect(names(all).sort()).toEqual(['Ann', 'Cat', 'Dan', 'Population']);
     expect(all.leaderboard.find(r => r.username === 'Dan').gamesPlayed).toBe(5);
-    expect(population(all).gamesPlayed).toBe(Math.round(avg(5, 4, 6, 5)));
+    expect(population(all).gamesPlayed).toBe(Math.round(avg(5, 6, 5)));
 });
 
 test('the 5th game puts a player on the board (on the next fill)', async () => {
@@ -94,16 +94,17 @@ test('the 5th game puts a player on the board (on the next fill)', async () => {
     await mockDb.current.users.updateOne({ username: 'Ben' }, { $set: { stats: stats(5, 4) } });
     profile.invalidateLeaderboard();
     const res = await board();
-    // Ben 80 %, Population 33.3 % (Ann 20, Ben 80, Dan 0), Ann 20 %
+    // Ben 80 %, Population 50 % (Ann and Ben, never Dan), Ann 20 %
     expect(names(res)).toEqual(['Ben', 'Population', 'Ann']);
+    expect(population(res).winRate).toBeCloseTo(avg(20, 80));
 });
 
-test('nobody at the minimum: only the Population row; nobody with a game: empty', async () => {
+test('nobody at the minimum, or nobody with a game: empty (no Population row)', async () => {
     seed([{ username: 'Ann', stats: stats(2, 1) }, { username: 'Ben', stats: stats(1, 0) }]);
     profile._resetCachesForTests();
     const res = await board();
-    expect(names(res)).toEqual(['Population']);
-    expect(population(res).winRate).toBeCloseTo(avg(50, 0));
+    expect(res.success).toBe(true);
+    expect(res.leaderboard).toEqual([]);
 
     seed([{ username: 'Ann' }]);
     profile._resetCachesForTests();
