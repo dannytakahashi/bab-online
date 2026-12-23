@@ -15,7 +15,7 @@ How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 
 
 - Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
-- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 99 (`minimumBuild`), and checks that the history below names the current build.
+- `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 103 (`minimumBuild`), and checks that the history below names the current build.
 
 ## Archive and upload
 
@@ -88,6 +88,10 @@ The same file (owner 2026-12-01).
 ## History
 
 Newest first. "Still 1.2.x" means the version did not change. The current train is here; 1.2.11 and older are in `docs/ios-release-history.md`.
+
+### 1.2.19
+
+- **1.2.19 (103)**: archived from release/1.2.19-b103 (the version and build commit, main 6d78cd0b), for the Mac 1.2.19 review, after the Mac 1.2.18 (99) and iOS 1.2.19 (102) were released; the repo goes to 1.2.19; no iOS upload. Since 99 on the Mac: the scorecard has no pair's name over its coloured line (the players' names under it say it) and a bot's mark goes over its name where the two do not fit (#682); the iOS changes since (won tricks #676, the iPad's layout #679) change nothing on the Mac; wire: unchanged
 
 ### 1.2.18
 
