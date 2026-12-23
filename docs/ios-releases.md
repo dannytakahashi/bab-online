@@ -91,7 +91,7 @@ Newest first. "Still 1.2.x" means the version did not change. The current train 
 
 ### 1.2.19
 
-- **1.2.19 (104)**: archived from release/1.2.19-b104 (the build commit, main 7d2b99f1), for iOS 1.2.20 (the version stamped on the command line; the repo stays 1.2.19 while the Mac 1.2.19 is in review) and the Mac 1.2.19. Since 103 on the Mac and 102 on iOS: a bot's table talk never counts on the chat icon's unread badge, only other people's lines (#686); wire: unchanged
+- **1.2.19 (104)**: archived from release/1.2.19-b104 (2c1b380c, main 7d2b99f1), for iOS 1.2.20 (the version stamped on the command line; the repo stays 1.2.19 while the Mac 1.2.19 is in review) and the Mac 1.2.19. Since 103 on the Mac and 102 on iOS: a bot's table talk never counts on the chat icon's unread badge, only other people's lines (#686); wire: unchanged
 - **1.2.19 (103)**: archived from release/1.2.19-b103 (dfc0874a, main 6d78cd0b), for the Mac 1.2.19 review, after the Mac 1.2.18 (99) and iOS 1.2.19 (102) were released; the repo goes to 1.2.19; no iOS upload. Since 99 on the Mac: the scorecard has no pair's name over its coloured line (the players' names under it say it) and a bot's mark goes over its name where the two do not fit (#682); the iOS changes since (won tricks #676, the iPad's layout #679) change nothing on the Mac; wire: unchanged
 
 ### 1.2.18
