@@ -4,6 +4,9 @@ struct MainRoomChatView: View {
     /// The online count beside the title: the main room's header row is not
     /// shown in the vertical bar, whose Online button shows a symbol only.
     var showsOnlineCount = false
+    /// The header's height beside it (regular width): the title row is as tall, so the rules under
+    /// both are one line; nil: the row's own height.
+    var titleHeight: CGFloat? = nil
 
     @EnvironmentObject var mainRoomState: MainRoomState
     @EnvironmentObject var authState: AuthState
@@ -27,6 +30,7 @@ struct MainRoomChatView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
+            .frame(minHeight: titleHeight)
 
             Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
 

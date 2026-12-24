@@ -400,7 +400,7 @@ private struct GameScreen: View {
                         if case .book(let hinge) = mode {
                             Color.black.frame(width: hinge.width).ignoresSafeArea()  // the scene never spans the hinge
                         } else {
-                            Separator(vertical: true)
+                            ColumnSeparator()
                         }
                         GameLogPanel(style: .docked, chatFocus: $chatFocused)
                             // a named container (every row, the field and the buttons stay

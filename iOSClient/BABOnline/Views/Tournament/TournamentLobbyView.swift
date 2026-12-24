@@ -126,7 +126,7 @@ private struct TournamentLobbyScreen: View {
                         if let hinge {
                             Color.clear.frame(width: hinge.upperBound - hinge.lowerBound)
                         } else {
-                            Divider().background(Theme.inputBorder)
+                            ColumnSeparator()
                         }
                         rightPanel
                             .frame(maxWidth: .infinity)
@@ -300,6 +300,9 @@ private struct TournamentLobbyScreen: View {
         }
     }
 
+    /// The left column's header above its rule (header()): the chat's title row is as tall.
+    @State private var wideHeaderHeight: CGFloat = 0
+
     /// The chat's minimum in the right column; the scoreboard and the active
     /// tables above it scroll inside the rest when they are taller.
     private static let chatMinHeight: CGFloat = 240
@@ -325,7 +328,7 @@ private struct TournamentLobbyScreen: View {
             }
             .padding(.vertical, Theme.Space.s3)
         } chat: {
-            TournamentChatView(showsTitle: true)
+            TournamentChatView(showsTitle: true, titleHeight: hasStandings ? nil : wideHeaderHeight)
         }
     }
 
@@ -649,6 +652,7 @@ private struct TournamentLobbyScreen: View {
                 }
             }
             .padding(controlsOnly && !hasControls ? 0 : Theme.Space.s4)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { wideHeaderHeight = $0 }
             // the voice panel tip, once (VoicePanelTip): just under the header, off its mic
             .overlay(alignment: .bottom) {
                 VoicePanelTipToast()
