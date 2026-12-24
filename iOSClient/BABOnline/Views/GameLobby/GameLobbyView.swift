@@ -332,6 +332,7 @@ private struct GameLobbyScreen: View {
             ScrollView {
             layout {
                 VStack(spacing: 0) {
+                VStack(spacing: 0) {
                 // Header (LobbyHeaderView: one row, the count under the title, or wrapped;
                 // in the vertical bar Leave is a toolbar item and the title leads)
                 LobbyHeaderView(title: lobbyState.lobbyName.isEmpty ? "Game Lobby" : lobbyState.lobbyName,
@@ -341,7 +342,6 @@ private struct GameLobbyScreen: View {
                                 leave: leaveLobby,
                                 openVoicePanel: { showVoicePanel = true })
                 .padding()
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
                 // the voice panel tip, once (VoicePanelTip): just under the header, off its mic
                 .overlay(alignment: .bottom) {
                     VoicePanelTipToast()
@@ -351,6 +351,10 @@ private struct GameLobbyScreen: View {
 
                 // Get Your Bid: the mode above the seats (the web's lobbyMode line)
                 if lobbyState.mode == .gyb { GybModeBanner().padding(.horizontal).padding(.bottom, Theme.Space.s2) }
+                }
+                // all of it above the rule: the chat's title row is as tall, so the rules meet
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
+                .zIndex(1)
 
                 Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
 
@@ -406,12 +410,9 @@ private struct GameLobbyScreen: View {
                 Spacer(minLength: 0)
                 #else
                 // Chat - takes remaining space (wide: the right column, under a title
-                // row as tall as the header, beside a 1 pt rule)
+                // row as tall as the header, beside the ColumnSeparator below)
                 LobbyChatView(titleHeight: wide ? headerHeight : nil)
                     .frame(minHeight: 120, maxHeight: .infinity)
-                    .overlay(alignment: .leading) {
-                        if wide && hinge == nil { Separator(vertical: true) }  // the hinge divides a book fold
-                    }
                 #endif
 
                 // Ready button ("Table full — you'll watch" once 4 others hold the table)
@@ -440,6 +441,10 @@ private struct GameLobbyScreen: View {
             .scrollDismissesKeyboard(.interactively)
             #if os(iOS)
             .modifier(KeyboardEndScroll(active: wide, bottomInset: g.safeAreaInsets.bottom))
+            // outside the scroll view, so it reaches the window's edges (the hinge divides a book fold)
+            .overlay(alignment: .topLeading) {
+                if wide && hinge == nil { ColumnSeparator().offset(x: LobbySplitLayout.leftWidth(g.size.width)) }
+            }
             #endif
             }
             .modifier(HingeTick(tick: $hingeTick))
@@ -599,8 +604,8 @@ private struct KeyboardEndScroll18: ViewModifier {
 /// stacked one's partner in an AnyLayout: the top part and Ready (at the bottom)
 /// share the left column, the chat fills the right column's full height.
 private struct LobbySplitLayout: Layout {
-    /// The left column's share of the width (the main room's lobby browser's).
-    var leftFraction: CGFloat = 0.55
+    /// The left column's width: the main room's lobby browser's share.
+    static func leftWidth(_ width: CGFloat) -> CGFloat { (width * 0.55).rounded() }
     /// A book fold's hinge (FoldReader.bookHinge, the same x as the bounds): the
     /// left column ends at it and the chat starts after it, so neither spans it.
     var hinge: ClosedRange<CGFloat>? = nil
@@ -611,7 +616,7 @@ private struct LobbySplitLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 3 else { return }
-        let left = hinge?.lowerBound ?? (bounds.width * leftFraction).rounded()
+        let left = hinge?.lowerBound ?? Self.leftWidth(bounds.width)
         let chatX = hinge?.upperBound ?? left
         let top = subviews[0], chat = subviews[1], ready = subviews[2]
         let topHeight = top.sizeThatFits(ProposedViewSize(width: left, height: nil)).height

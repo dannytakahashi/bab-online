@@ -25,7 +25,10 @@ private struct MainRoomScreen: View {
     @ObservedObject private var socketService = SocketService.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.displayScale) private var displayScale
     @State private var hingeTick = 0
+    /// The header row's height: the chat's title row beside it is as tall, so their rules meet.
+    @State private var headerHeight: CGFloat = 0
     @State private var showLeaderboard = false
     @State private var showOnlineUsers = false
     #if os(iOS)
@@ -75,9 +78,11 @@ private struct MainRoomScreen: View {
                         .frame(width: wide ? (hinge?.lowerBound ?? geo.size.width * 0.55) : nil)
                         .frame(maxHeight: wide ? .infinity : geo.size.height * 0.55)
                     Separator(vertical: wide)
+                        .ignoresSafeArea(.container, edges: wide ? .vertical : [])  // edge to edge, as ColumnSeparator
                         .opacity(hinge == nil ? 1 : 0)
-                        .padding(.horizontal, hinge.map { max(0, ($0.upperBound - $0.lowerBound) / 2 - 0.5) } ?? 0)
-                    MainRoomChatView(showsOnlineCount: bar.usesVerticalBar)
+                        .padding(.horizontal, hinge.map { max(0, ($0.upperBound - $0.lowerBound - Separator.thickness(displayScale)) / 2) } ?? 0)
+                    MainRoomChatView(showsOnlineCount: bar.usesVerticalBar,
+                                     titleHeight: wide && !bar.usesVerticalBar ? headerHeight : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -297,6 +302,7 @@ private struct MainRoomScreen: View {
                     lobbyHeader(.icons)
                 }
                 .padding()
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
 
                 Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
             }

@@ -4,6 +4,9 @@ struct TournamentChatView: View {
     /// A "Chat" section title above the messages, styled like "Players" and
     /// "Scoreboard" (the wide lobby's right column).
     var showsTitle = false
+    /// The header's height beside it (the wide lobby with nothing above the chat): "Chat" is that
+    /// column's header, as in the game lobby, so the rules under both are one line.
+    var titleHeight: CGFloat? = nil
     /// The Mac's window inspector (macChatInspector): the main room chat's "Chat" header row in
     /// place of the caption title, so the three inspectors look alike. False everywhere on iOS.
     var inspectorHeader = false
@@ -25,6 +28,15 @@ struct TournamentChatView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 10)
+            } else if let titleHeight, titleHeight > 0 {
+                HStack {
+                    Text("Chat")
+                        .font(.headline)
+                        .foregroundColor(Theme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal)
+                .frame(minHeight: titleHeight)
             } else if showsTitle {
                 HStack {
                     Text("Chat")
