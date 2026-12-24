@@ -2,7 +2,8 @@ import XCTest
 
 /// At regular width (the iPad, the open Duo) in portrait, the header beside the chat and the chat's
 /// title row are equally tall, so the rules under them are one line: "Chat" is level with the
-/// header's own words in the main room, the game lobby and the tournament lobby.
+/// header's own words in the main room, the game lobby and the tournament lobby. XCTest cannot turn
+/// the Duo: stand it open in portrait first (docs/ios-table-store.md, Pose procedure), else it skips.
 final class HeaderRulesUITests: XCTestCase {
     override func setUpWithError() throws {
         try MacUIGuard.require(.device)
