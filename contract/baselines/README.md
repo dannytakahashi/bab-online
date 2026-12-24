@@ -100,6 +100,7 @@ the test and the release step alike:
 | iOS 1.2.18 (102) | `ios-1.2.18-b102.*` | 761e82aa (branch release/1.2.18-b102, cut from main 9107bfb8; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the iOS 1.2.19 review, uploaded as 1.2.19 (102), in place of 101 |
 | iOS 1.2.19 (103) | `ios-1.2.19-b103.*` | dfc0874a (branch release/1.2.19-b103, cut from main 6d78cd0b; the `stateSnapshot.requestId` waiver's reason holds as for 60) | the Mac 1.2.19 review |
 | iOS 1.2.19 (104) | `ios-1.2.19-b104.*` | 2c1b380c (branch release/1.2.19-b104, cut from main 7d2b99f1; the `stateSnapshot.requestId` waiver's reason holds as for 60) | iOS 1.2.20 (104) and the Mac 1.2.19 (104) |
+| iOS 1.2.19 (105) | `ios-1.2.19-b105.*` | 585a1da8 (branch release/1.2.19-b105, cut from main 101b9a80; the `stateSnapshot.requestId` waiver's reason holds as for 60) | iOS 1.2.21 (105) |
 
 Retired 2026-12-01 (PR "Upgrade gate: require iOS build 58 (1.2.9)", merged
 once 1.2.9 (60) was live; owner decision 2026-11-30: everyone on 1.2.9 before
