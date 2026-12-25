@@ -335,8 +335,8 @@ function joinLobby(socket, io, data, { viaPassword = false, trusted = false } = 
 function joinAsSpectator(socket, io, data, { fromLobby = false, resolved = false } = {}) {
     const { gameId } = data;
     playAgain.endLingering(io, socket.id, 'joinAsSpectator');
-    // Off the tournament lobby screen: out of its voice room
-    tournamentVoice.leaveSocket(io, socket.id);
+    // Off the tournament lobby screen (or a table's score screen): out of its voice room
+    tournamentVoice.leaveSocket(io, socket.id, { exceptGame: gameId });
 
     // The ambient demo game is "not found" outside its audience (owner,
     // 2026-11-14: AMBIENT_CHAT_USERS, default test1), the same reply as an
@@ -417,7 +417,8 @@ function joinAsSpectator(socket, io, data, { fromLobby = false, resolved = false
 
     // A casual game's voice room, for a capable client (voiceSettings; it
     // joins muted and asks for the mic only when its player taps to
-    // unmute). Nothing for a legacy client, a tournament table or the
+    // unmute). At a tournament table only a member of that tournament
+    // (tableVoice.admitWatcher). Nothing for a legacy client or the
     // ambient demo
     gameVoice.admitVoiceSpectator(io, game, socket.id, { fromLobby, announce: true });
 

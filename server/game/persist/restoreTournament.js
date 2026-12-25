@@ -224,6 +224,7 @@ function onRestoreAbandon(io, t) {
     socketLogger.warn('Restored tournament: nobody came back, tearing it down', { tournamentId: t.tournamentId, ms: RESTORE_ABANDON_MS });
     const { abortGame, emitLobbiesUpdated } = require('../../socket/gameLifecycle');
     const tables = gm.deleteTournament(t.tournamentId);
+    require('../../voice/tournamentVoice').closeRoom(io, t);
     for (const game of tables) {
         abortGame(io, game, 'Tournament cancelled').catch((err) =>
             socketLogger.error('abortGame failed', { gameId: game.gameId, error: err.message }));

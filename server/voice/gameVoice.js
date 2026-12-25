@@ -6,6 +6,10 @@
  * spectatorsCanTalk is always true on the wire and every voice spectator's
  * canTalk is true). docs/claude/voice.md, "Spectator voice".
  *
+ * A tournament's table comes through the same functions (its watchers are in
+ * `game.voiceSpectators` too), but its room is tableVoice.js's: an SFU room
+ * or a mesh, watched only by the tournament's members, with no casualVoice.
+ *
  * Audio never reaches the server: this module only decides who is announced
  * to whom (voicePeerList / voicePeerJoined / voicePeerLeft), who may signal
  * whom (voiceHandlers.authorize -> voiceRoomOf) and what each capable
@@ -28,6 +32,8 @@
 
 const gameManager = require('../game/GameManager');
 const clientInfo = require('../socket/clientInfo');
+// lazy: the voice modules require each other
+const tableVoice = () => require('./tableVoice');
 const { Controller, Presence } = require('../game/SeatState');
 const { socketLogger } = require('../utils/logger');
 
@@ -38,7 +44,7 @@ const isCasual = (game) => !!(game && game.casualVoice && !game.isTerminal?.());
 
 function ioFor(game, io) {
     if (io && game?.casualVoice) game.casualVoice.lastIo = io;
-    return io || game?.casualVoice?.lastIo || null;
+    return io || game?.casualVoice?.lastIo || (game?.tournamentId ? tableVoice().ioOf(game) : null);
 }
 
 /** Has the live socket `sid` announced casualSpectators? */
@@ -107,11 +113,15 @@ const isMember = (game, sid) => gameVoiceMembers(game).some((m) => m.socketId ==
  * (on its lobby screen with the cap tournamentVoice:
  * server/voice/tournamentVoice.js), `sfu:<id>` for an admitted member of a
  * tournament's SFU room (server/voice/sfu/sfuRoom.js: no mesh signal is
- * relayed there); null otherwise.
+ * relayed there), `sfu:<id>/<gameId>` for one of a table's SFU room (an
+ * owner, a watcher, or either on the score screen after the game:
+ * tableVoice.js); null otherwise.
  */
 function voiceRoomOf(socketId) {
     const lobbyId = gameManager.playerLobbies.get(socketId);
     if (lobbyId !== undefined) return `lobby:${lobbyId}`;
+    const table = tableVoice().roomOf(socketId);
+    if (table !== null) return table;
     const gameId = gameManager.playerGames.get(socketId);
     if (gameId !== undefined) return `game:${gameId}`;
     const watched = gameManager.spectatorGames.get(socketId);
@@ -137,13 +147,16 @@ function mayTalk(game, sid) {
 }
 
 /**
- * The voiceSettings payload for `sid`, or null (not a casual game). Every
+ * The voiceSettings payload for `sid`, or null (no voice settings here: the
+ * ambient demo, a tournament table with no voice yet). A tournament table's
+ * is tableVoice.settingsFor (the same fields, host null). Every
  * field stays on the wire (shipped iOS 12-15 and cached web tabs read
  * them): spectatorsCanTalk is always true, canChange always false (there is
  * no switch to change, so those clients hide their in-game one), canTalk
  * true for a player and a voice spectator.
  */
 function settingsFor(game, sid) {
+    if (game?.tournamentId) return tableVoice().settingsFor(game, sid);
     if (!isCasual(game)) return null;
     const cv = game.casualVoice;
     let role = 'none';
@@ -173,15 +186,23 @@ function sendVoiceSettings(io, game, sid) {
  * Every capable socket in the game's voice room gets voiceSettings. Call
  * after anything that changes who is in it: an owner dropping / returning,
  * an entrant leaving (a socket's role can change; the other fields are
- * fixed now that nobody can switch spectator talk).
+ * fixed now that nobody can switch spectator talk). At a tournament table it
+ * first brings the room in line (tableVoice.refresh, whose options and
+ * answer these are).
  */
-function refreshVoice(io, game) {
-    if (!isCasual(game)) return;
+function refreshVoice(io, game, opts) {
+    if (game?.tournamentId) {
+        const did = tableVoice().refresh(io, game, opts);
+        tableVoice().sendSettings(io, game);
+        return did;
+    }
+    if (!isCasual(game)) return undefined;
     io = ioFor(game, io);
-    if (!io) return;
+    if (!io) return undefined;
     const targets = new Set(gameVoiceMembers(game).map((m) => m.socketId));
     for (const sid of game.voiceSpectators.keys()) targets.add(sid);
     for (const sid of targets) sendVoiceSettings(io, game, sid);
+    return undefined;
 }
 
 /** The loaded block lists of two sockets say they must not be paired (a missing list never excludes). */
@@ -200,6 +221,14 @@ function spectatorsInOrder(game) {
         .map(([socketId, e]) => ({ socketId, username: e.username, entry: e }));
 }
 
+/** The players a spectator's mesh calls go to: at a tournament table only those whose client has voice there. */
+function playersFor(io, game) {
+    const all = gameVoiceMembers(game);
+    if (!game.tournamentId) return all;
+    const { tableCapable } = require('./tournamentVoice');
+    return all.filter((m) => tableCapable(io, m.socketId));
+}
+
 /**
  * Announce `sid` (a newly admitted spectator) to the room: voicePeerList to
  * it (it offers, avoiding glare) and voicePeerJoined to each listed peer.
@@ -208,7 +237,7 @@ function spectatorsInOrder(game) {
  */
 function announceSpectator(io, game, sid, username) {
     const me = game.voiceSpectators.get(sid);
-    const peers = gameVoiceMembers(game).filter((m) => m.socketId !== sid);
+    const peers = playersFor(io, game).filter((m) => m.socketId !== sid);
     for (const s of spectatorsInOrder(game)) {
         if (s.socketId !== sid && s.entry.order < me.order) peers.push({ socketId: s.socketId, username: s.username });
     }
@@ -225,10 +254,11 @@ function announceSpectator(io, game, sid, username) {
  * A newer socket of the same user replaces an older entry (a reload's
  * half-open socket). `fromLobby`: one of the lobby's extras (logged);
  * `announce` false at the lobby start (the lobby mesh already connects
- * every pair).
+ * every pair). A tournament table's watcher: tableVoice.admitWatcher.
  * @returns {boolean} admitted
  */
 function admitVoiceSpectator(io, game, sid, { fromLobby = false, announce = true } = {}) {
+    if (game?.tournamentId) return tableVoice().admitWatcher(io, game, sid);
     if (!isCasual(game) || !game.isSpectator?.(sid)) return false;
     io = ioFor(game, io);
     if (!io || !capable(io, sid)) return false;
@@ -269,14 +299,20 @@ function admitVoiceSpectator(io, game, sid, { fromLobby = false, announce = true
  * becoming a seat owner, or a newer socket replaced it): every voice member
  * and remaining spectator gets a private voicePeerLeft for it, never the
  * room. `bothWays` also tells `sid` to drop each of those peers (a spectator
- * turning into an owner must re-connect from the owner's peer list).
+ * turning into an owner must re-connect from the owner's peer list). At a
+ * tournament's SFU table there are no such calls: the room follows, or, with
+ * `sync` false (the caller refreshes it), only the row goes.
  */
-function removeVoiceSpectator(io, game, sid, { bothWays = false } = {}) {
+function removeVoiceSpectator(io, game, sid, { bothWays = false, sync = true } = {}) {
     if (!game?.voiceSpectators?.has(sid)) return false;
     io = ioFor(game, io);
     game.voiceSpectators.delete(sid);
+    if (tableVoice().isSfuTable(game)) {
+        if (sync) tableVoice().watcherLeft(io, game, sid);
+        return true;
+    }
     if (!io || game.isTerminal?.()) return true;
-    const peers = new Set(gameVoiceMembers(game).map((m) => m.socketId));
+    const peers = new Set(playersFor(io, game).map((m) => m.socketId));
     for (const other of game.voiceSpectators.keys()) peers.add(other);
     peers.delete(sid);
     for (const p of peers) {
@@ -292,10 +328,14 @@ function removeVoiceSpectator(io, game, sid, { bothWays = false } = {}) {
  * transition that announces it (a draw-phase disconnect or /leave): its
  * peers get a private voicePeerLeft, so up to 7 stale calls do not hang
  * until ICE gives up. Every game (not only casual ones): entrants are voice
- * peers today too.
+ * peers today too. An SFU table has no such calls: its room follows.
  */
 function playerLeftVoice(io, game, sid) {
     if (!io || !game || game.isTerminal?.()) return;
+    if (tableVoice().isSfuTable(game)) {
+        refreshVoice(io, game);
+        return;
+    }
     const peers = new Set(gameVoiceMembers(game).map((m) => m.socketId));
     for (const s of game.voiceSpectators?.keys() || []) peers.add(s);
     peers.delete(sid);
@@ -308,10 +348,12 @@ function playerLeftVoice(io, game, sid) {
  * tabs still send it): nothing changes (spectators always may talk, owner
  * 2026-11-18); the sender gets its voiceSettings back (spectatorsCanTalk
  * true, canChange false) so a switch waiting for its echo settles on, never
- * an error toast.
- * @returns {boolean} answered (a casual game the socket is in)
+ * an error toast. At a tournament table only a socket that got a
+ * voiceSettings there is answered.
+ * @returns {boolean} answered
  */
 function answerSpectatorsCanTalk(io, game, sid) {
+    if (game?.tournamentId) return tableVoice().wasTold(game, sid) && sendVoiceSettings(io, game, sid);
     if (!isCasual(game)) return false;
     sendVoiceSettings(io, game, sid);
     return true;
@@ -341,8 +383,9 @@ function endBlockedCall(io, aSid, bSid) {
     return true;
 }
 
-/** Drop the socket-keyed voice state of a retired game (GameManager._retire). */
+/** Drop the socket-keyed voice state of a retired game (GameManager._retire); a tournament table's SFU room goes on for the score screen. */
 function retire(game) {
+    if (game?.tournamentId) tableVoice().gameOver(game);
     game?.voiceSpectators?.clear();
 }
 
@@ -358,6 +401,8 @@ module.exports = {
     settingsFor,
     sendVoiceSettings,
     refreshVoice,
+    spectatorsInOrder,
+    announceSpectator,
     admitVoiceSpectator,
     removeVoiceSpectator,
     playerLeftVoice,

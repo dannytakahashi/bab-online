@@ -423,19 +423,21 @@ function onGraceExpired(io, game, pos) {
  */
 function leaveSpectatingFor(io, game, pos, sid, event) {
     if (!SeatState.checkEdge(game.seat(pos), event).ok) return;
-    dropSpectatorVoice(io, sid);
+    dropSpectatorVoice(io, sid, game);
     gameManager.leaveSpectating(io, sid);
 }
 
 /**
- * A voice spectator (casual game) about to be a voice member as an owner
- * drops its spectator-era calls both ways first: as an owner it connects
- * again from the owner's peer list (a web client ignores a list entry it is
- * "already connected" to). No-op for any other socket.
+ * A voice spectator about to be a voice member of `game` as an owner drops
+ * its spectator-era calls both ways first: as an owner it connects again from
+ * the owner's peer list (a web client ignores a list entry it is "already
+ * connected" to). In the SFU room of this very table it keeps its place and
+ * its session instead (`sync` false: the caller's refresh finds the owner).
+ * No-op for any other socket.
  */
-function dropSpectatorVoice(io, sid) {
+function dropSpectatorVoice(io, sid, game) {
     const watched = gameManager.games.get(gameManager.spectatorGames.get(sid));
-    if (watched) gameVoice.removeVoiceSpectator(io, watched, sid, { bothWays: true });
+    if (watched) gameVoice.removeVoiceSpectator(io, watched, sid, { bothWays: true, sync: watched !== game });
 }
 
 /**
@@ -443,20 +445,21 @@ function dropSpectatorVoice(io, sid) {
  * connected owners at their seats and, in a casual game, the voice
  * spectators (who always hear the players; a loaded block list leaves a
  * pair out, among the owners too) get voicePeerJoined, and the owner gets
- * them all in voicePeerList (it offers). At a tournament table only
- * table-capable sockets (tournamentVoice.tableCapable) and not during the
- * seating's reveal hold. Then every capable socket of the room gets
- * voiceSettings (the controller of spectator talk may have changed).
+ * them all in voicePeerList (it offers). Then every capable socket of the
+ * room gets voiceSettings (the controller of spectator talk may have changed).
+ * At a tournament table (tableVoice.refresh) the pairs are announced only
+ * when it is a mesh, and only between table-capable sockets
+ * (tournamentVoice.tableCapable); its SFU room sends the owner a roster, and
+ * during the seating's reveal hold nobody is told (tableVoice.open connects
+ * every owner right after it).
  */
 function announceOwnerVoice(io, game, pos, socket, username) {
     const peers = [];
     const tournamentVoice = require('../voice/tournamentVoice');
-    // A tournament table (server/voice/tournamentVoice.js): only table-capable
-    // sockets on both ends, as at its seating, and nobody during the reveal
-    // hold (announceTable lists every connected owner right after it)
     const tournament = !!game.tournamentId;
-    const listOwners = !tournament || (tournamentVoice.tableCapable(io, socket.id) && !tournamentVoice.seatingHeld(game));
-    for (const s of listOwners ? game.seatList() : []) {
+    const did = tournament ? require('../voice/tableVoice').refresh(io, game, { carrierTo: socket.id }) : 'mesh';
+    const lists = did === 'mesh' && (!tournament || tournamentVoice.tableCapable(io, socket.id));
+    for (const s of lists ? game.seatList() : []) {
         if (s.position === pos || s.presence !== Presence.CONNECTED) continue;
         if (s.controller !== Controller.HUMAN && s.ownerView !== 'seat') continue;
         if (tournament && !tournamentVoice.tableCapable(io, s.ownerSocketId)) continue;
@@ -466,7 +469,7 @@ function announceOwnerVoice(io, game, pos, socket, username) {
         peers.push({ socketId: s.ownerSocketId, username: ownerName });
         io.to(s.ownerSocketId).emit('voicePeerJoined', { socketId: socket.id, username });
     }
-    for (const [sid, e] of game.voiceSpectators || []) {
+    for (const [sid, e] of (lists && game.voiceSpectators) || []) {
         if (sid === socket.id || gameVoice.blockedPair(io, socket.id, username, sid, e.username)) continue;
         peers.push({ socketId: sid, username: e.username });
         io.to(sid).emit('voicePeerJoined', { socketId: socket.id, username });
@@ -576,7 +579,7 @@ function reconnectEntrant(io, game, socket, username) {
     }
     // A socket watching any table (this one or another) stops watching
     // first: a mapped socket is never a pure spectator (leaveSpectatingFor)
-    dropSpectatorVoice(io, socket.id);
+    dropSpectatorVoice(io, socket.id, game);
     gameManager.leaveSpectating(io, socket.id);
     gameManager.playerGames.set(socket.id, game.gameId);
     game.joinToRoom(io, socket.id);
@@ -613,7 +616,7 @@ function voicePeersLeft(io, game, sid, except) {
  * seat. Nothing re-announces a casual table's voice at seating, so without
  * this a player who reloaded during the draw had no voice all game. A
  * tournament table has no voice before seating: its humans are announced to
- * each other at seating (tournamentVoice.announceTable, after the reveal
+ * each other at seating (tableVoice.open, after the reveal
  * hold), this entrant among them now that it is connected.
  */
 function announceEntrantVoice(io, game, socket, username) {
@@ -651,8 +654,9 @@ function watchSeat(io, game, pos, socket, username, { via }) {
     if (prev) {
         // The demoted socket (lazy at its seat: a voice member) leaves the
         // voice room: its calls end both ways (the newer socket watches and
-        // holds no voice; nothing announced it)
-        if (voiceBefore.has(prev)) {
+        // holds no voice; nothing announced it). Not in a tournament
+        // table's SFU room: the newer socket takes its place there, below
+        if (voiceBefore.has(prev) && !require('../voice/tableVoice').isSfuTable(game)) {
             const peers = new Set(gameVoice.gameVoiceMembers(game).map(m => m.socketId));
             for (const sid of game.voiceSpectators?.keys() || []) peers.add(sid);
             peers.delete(prev);
@@ -663,8 +667,9 @@ function watchSeat(io, game, pos, socket, username, { via }) {
             }
         }
         unmap(game, prev);
-        // It was in the voice room: voiceSettings again to the rest
-        if (voiceBefore.has(prev)) gameVoice.refreshVoice(io, game);
+        // It was in the voice room: voiceSettings again to the rest (a
+        // tournament table's room after the carrier, below)
+        if (voiceBefore.has(prev) && !game.tournamentId) gameVoice.refreshVoice(io, game);
         // A parked socket (sessionIdentity: superseded by this one) is not
         // watching anything: it leaves like a gone one
         const prevSocket = io.sockets.sockets.get(prev);
@@ -693,6 +698,8 @@ function watchSeat(io, game, pos, socket, username, { via }) {
     const state = carrierFor(game, socket, extra);
     socketLogger.info('Owner watching bot-controlled seat', { username, gameId: game.gameId, position: pos, via });
     socket.emit('rejoinSuccess', state);
+    // A tournament table: an owner watching is in its SFU room (tableVoice.js)
+    if (game.tournamentId) gameVoice.refreshVoice(io, game, { carrierTo: socket.id });
     if (via === 'rejoin') {
         game.broadcast(io, 'playerReconnected', { position: pos, username });
         logEntry(io, game, `${username} reconnected.`);
@@ -949,7 +956,7 @@ function goActive(io, game, pos, socket) {
     botController.unregisterBot(game.gameId, bot.socketId);
     unmap(game, bot.socketId);
     // defensive: owners are never spectators (nor voice spectators)
-    if (ownerView === 'watch') dropSpectatorVoice(io, socket.id);
+    if (ownerView === 'watch') dropSpectatorVoice(io, socket.id, game);
     gameManager.leaveSpectating(null, socket.id);
 
     // One room broadcast: a stock number or null (V1_REMOVALS #19: no

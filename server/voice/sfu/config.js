@@ -7,9 +7,13 @@
  *   VOICE_SFU             off (default) | tournament. tournament: a
  *                         tournament's voice room (the lobby screen, between
  *                         rounds) is an SFU room when its first member enters
- *                         (and the app credentials below are set); tables,
- *                         lobbies and casual games stay on the peer-to-peer
- *                         mesh. Anything else counts as off (one warning).
+ *                         (and the app credentials below are set), and so is
+ *                         a tournament table's (VOICE_SFU_TABLES); lobbies and
+ *                         casual games stay on the peer-to-peer mesh. Anything
+ *                         else counts as off (one warning).
+ *   VOICE_SFU_TABLES      on (default) | off: tournament tables stay on the
+ *                         mesh, the tournament's lobby room is not affected.
+ *                         Read when a table's voice opens (tableVoice.js)
  *   CF_SFU_APP_ID         the Cloudflare Realtime SFU app id (goes in the API path)
  *   CF_SFU_APP_SECRET     its secret (the Bearer token; never logged, never
  *                         sent to a client). Both unset with the flag on: the
@@ -95,6 +99,9 @@ function sfuEnabled(env = process.env) {
     return false;
 }
 
+/** A tournament table's voice may be an SFU room: sfuEnabled and VOICE_SFU_TABLES not off. */
+const tablesEnabled = (env = process.env) => sfuEnabled(env) && String(env?.VOICE_SFU_TABLES ?? '').trim().toLowerCase() !== 'off';
+
 function intEnv(env, key, def, min, max) {
     const raw = env?.[key];
     if (typeof raw !== 'string' || !/^\s*\d+\s*$/.test(raw)) return def;
@@ -120,6 +127,7 @@ module.exports = {
     flagOn,
     appConfig,
     sfuEnabled,
+    tablesEnabled,
     roomMax,
     graceMs,
     timeoutMs,

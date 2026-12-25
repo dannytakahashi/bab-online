@@ -107,6 +107,7 @@ const UPDATE_LINES = {
 const UPDATE_LINE_OTHER = 'Update the app to use voice in this tournament lobby.';
 
 const lazyGameVoice = () => require('./gameVoice');
+const tableVoice = () => require('./tableVoice');
 const lazyLiveness = () => require('../socket/tournamentLiveness');
 const sfuConfig = require('./sfu/config');
 const sfuRoom = require('./sfu/sfuRoom');
@@ -184,7 +185,6 @@ function iosBuild(socket) {
  * @returns {number} pairs announced
  */
 function announceTable(io, game) {
-    seatingPending.delete(game);
     if (!io || !game?.tournamentId || game.isTerminal?.()) return 0;
     const { gameVoiceMembers, blockedPair } = lazyGameVoice();
     const humans = gameVoiceMembers(game).filter((m) => tableCapable(io, m.socketId));
@@ -212,6 +212,11 @@ function announceTable(io, game) {
  * past its seating.
  */
 const seatingPending = new WeakSet();
+
+/** The reveal hold is over: the table's owners may be connected. */
+function releaseSeating(game) {
+    seatingPending.delete(game);
+}
 
 /** handleDrawComplete, the seats made and the reveal hold begun (a tournament table only). */
 function holdSeating(game) {
@@ -358,6 +363,8 @@ function enter(io, t, sid) {
     if (t.phase === 'complete' && !clientInfo.socketHasCap(io, sid, 'cutForABuck')) return false;
     const username = t.players.get(sid)?.username ?? gameManager.getUserBySocketId(sid)?.username ?? null;
     if (!username) return false;
+    // Out of every table's room: a finished table's score screen, a watched table, a seat left behind
+    tableVoice().leaveOtherRooms(io, t, username);
     // Another room this socket was in (a finished tournament's) goes first
     leaveSocket(io, sid, { except: t });
     const room = record(t);
@@ -435,18 +442,22 @@ function leaveUser(io, t, username, keepSid) {
     return stale.length > 0 && leave(io, t, stale);
 }
 
-/** `sid` leaves whatever tournament room holds it (but `except`). */
-function leaveSocket(io, sid, { except = null } = {}) {
+/**
+ * `sid` leaves whatever tournament room holds it (but `except`), a table's
+ * included (tableVoice.leaveSocket; `exceptGame`: it goes to watch that table).
+ */
+function leaveSocket(io, sid, { except = null, exceptGame = null } = {}) {
     let left = false;
     for (const t of gameManager.tournaments.values()) {
         if (t === except || !t.voiceRoom?.members.has(sid)) continue;
         left = leave(io, t, sid) || left;
     }
-    return left;
+    return tableVoice().leaveSocket(io, sid, { exceptGame }) || left;
 }
 
-/** Everyone leaves (cancel, the results window's end). */
+/** Everyone leaves, the tables' rooms too (cancel, the results window's end). */
 function closeRoom(io, t) {
+    tableVoice().closeAll(io, t);
     if (!t?.voiceRoom) return;
     const sfuLeft = isSfu(t) && t.voiceRoom.sfu && t.voiceRoom.sfu.entries.size > 0;
     if (t.voiceRoom.members.size === 0 && !sfuLeft) return;
@@ -483,6 +494,7 @@ module.exports = {
     tableCapable,
     announceTable,
     holdSeating,
+    releaseSeating,
     seatingHeld,
     admitted,
     enter,

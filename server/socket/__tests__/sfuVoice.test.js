@@ -265,7 +265,7 @@ describe('the mesh is never in an SFU room', () => {
         expect(meshSince(ctx, 0)).toEqual([]);
     });
 
-    test('a round seats the members: out of the SFU room (out / left), and their table stays a mesh (announced at seating)', async () => {
+    test('a round seats the members: out of the SFU room (out / left), and their table is a mesh while they lack sfuTables (tableVoice.test.js has the rest)', async () => {
         const ctx = await tournament(['sfu', 'sfu']);
         const [a, b] = ctx.sockets;
         await joinVoice(ctx, a, { publish: true });
@@ -721,12 +721,12 @@ describe('refusals', () => {
         expect(since(ctx, 0, 'serverError')).toEqual([]);
     });
 
-    test('rate limits: sfuSession 6 a minute, the rest 300 per 10 s together; rate_limited with retryAfterMs', async () => {
+    test('rate limits: sfuSession 12 a minute, the rest 300 per 10 s together; rate_limited with retryAfterMs', async () => {
         const ctx = await tournament(['sfu', 'sfu']);
         const [a] = ctx.sockets;
-        for (let i = 0; i < 6; i++) expect((await ask(ctx, a, 'sfuSession')).ok).toBe(true);
+        for (let i = 0; i < 12; i++) expect((await ask(ctx, a, 'sfuSession')).ok).toBe(true);
         expect(await ask(ctx, a, 'sfuSession')).toMatchObject({ ok: false, error: { code: 'rate_limited', retryable: true, retryAfterMs: 1000 } });
-        expect(fake.callsOf('sessions/new')).toHaveLength(6);
+        expect(fake.callsOf('sessions/new')).toHaveLength(12);
         for (let i = 0; i < 300; i++) await sfu.sfuLeave(a, ctx.io, { requestId: `l${i}` });
         expect(await ask(ctx, a, 'sfuLeave')).toMatchObject({ ok: false, error: { code: 'rate_limited' } });
         expect(rateLimiter.limits.sfuCall).toEqual({ max: 300, windowMs: 10000 });
