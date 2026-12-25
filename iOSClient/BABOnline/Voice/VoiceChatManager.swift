@@ -642,7 +642,8 @@ final class VoiceChatManager: ObservableObject {
     }
 
     /// Counts the room changes: the tournament lobby's onChange key (`TournamentVoice.lobbyWord`)
-    /// reports the room's company again after each one, even when it reads the same.
+    /// and the table's (`TableVoiceCompany`) report the room's company again after each one, even
+    /// when it reads the same.
     @Published private(set) var roomChanges = 0
 
     /// Who the server announced to this socket in the tournament room, by socket id (voicePeerList

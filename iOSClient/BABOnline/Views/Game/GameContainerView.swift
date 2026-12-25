@@ -2442,7 +2442,8 @@ private struct TableVoiceCompany: View {
         let spectators = VoiceCompany.spectatorsInVoice(gameId: gameState.gameId, casualVoiceGameId: voice.casualVoiceGameId)
         let sfuMembers = gameState.gameId != nil && gameState.gameId == voice.sfuTableGameId ? voice.sfuMemberNames : nil
         if let lobby {
-            Observed(lobby: lobby, gameState: gameState, appState: appState, spectators: spectators, sfuMembers: sfuMembers)
+            Observed(lobby: lobby, gameState: gameState, appState: appState, spectators: spectators, sfuMembers: sfuMembers,
+                     rooms: rooms)
         } else {
             report(VoiceCompany.table(gameState.players, seats: gameState.table.seats, me: me, spectators: spectators,
                                       sfuMembers: sfuMembers))
@@ -2450,6 +2451,14 @@ private struct TableVoiceCompany: View {
     }
 
     private var me: String? { gameState.username ?? SocketService.shared.authState?.username }
+    private var rooms: Int { voice.roomChanges }
+
+    /// The onChange key: a room change clears the gate's words, so the company is told again after
+    /// one even when it reads the same (a watcher seated at their next table with this screen up).
+    private struct Word: Equatable {
+        var room: Int
+        var company: Bool?
+    }
 
     /// Only while the table is the screen: fading out, its room is the next screen's to tell about.
     static func tell(_ company: Bool?, on screen: AppState.Screen) {
@@ -2461,7 +2470,7 @@ private struct TableVoiceCompany: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .onChange(of: company, initial: true) { _, c in TableVoiceCompany.tell(c, on: appState.screen) }
+            .onChange(of: Word(room: rooms, company: company), initial: true) { _, w in TableVoiceCompany.tell(w.company, on: appState.screen) }
     }
 
     private struct Observed: View {
@@ -2470,6 +2479,7 @@ private struct TableVoiceCompany: View {
         let appState: AppState
         let spectators: Bool
         let sfuMembers: [String]?
+        let rooms: Int
 
         var body: some View {
             let me = gameState.username ?? SocketService.shared.authState?.username
@@ -2480,7 +2490,7 @@ private struct TableVoiceCompany: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .onChange(of: company, initial: true) { _, c in TableVoiceCompany.tell(c, on: appState.screen) }
+                .onChange(of: Word(room: rooms, company: company), initial: true) { _, w in TableVoiceCompany.tell(w.company, on: appState.screen) }
         }
     }
 }
