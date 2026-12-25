@@ -9,6 +9,11 @@ enum SfuPolicy {
     /// it, and the server flag `VOICE_SFU=tournament`, the tournament lobby's voice room is an SFU
     /// room. A server with the flag off ignores it (the mesh exactly as before).
     static let cap = "sfuVoice"
+    /// The clientHello cap for a tournament table's SFU room (contract `$defs.clientCapSfuTables`,
+    /// server/voice/tableVoice.js), sent only together with `cap`: this app keys its room by
+    /// `SfuRoomKey` and takes `sfuRoster` / `sfuMember` with a `gameId`. A server that does not
+    /// know it ignores it (tables stay on the mesh).
+    static let tablesCap = "sfuTables"
     /// This app's one published track per session (step 4).
     static let trackName = "mic"
     /// The SFU's STUN server (step 3; what the spike and the server's smoke run used).
@@ -84,8 +89,16 @@ struct SfuTrackKey: Hashable {
     var trackName: String
 }
 
+/// Which SFU room: a tournament's lobby room (`gameId` nil) or one of its tables' (the players and
+/// the tournament's members watching it).
+struct SfuRoomKey: Hashable {
+    var tournamentId: String
+    var gameId: String?
+}
+
 /// s2c sfuRoster: the room as this member sees it (to one socket when it enters, comes back on a
-/// new socket, draws its lobby again, is let in from the line or put in it, or leaves).
+/// new socket, draws its lobby again, gets a table's full state, is let in from the line or put
+/// in it, or leaves).
 struct SfuRoster: Equatable {
     enum Status: String { case admitted, waiting, out }
     struct Me: Equatable {
@@ -94,6 +107,8 @@ struct SfuRoster: Equatable {
         var state: SfuMemberRecord.State
     }
     var tournamentId: String
+    /// The table's room (additive, only with `SfuPolicy.tablesCap`); nil: the lobby's.
+    var gameId: String?
     var bootId: String
     var rev: Int
     var status: Status
@@ -101,6 +116,8 @@ struct SfuRoster: Equatable {
     var graceMs: Int?
     var me: Me?
     var members: [SfuMemberRecord]
+
+    var room: SfuRoomKey { SfuRoomKey(tournamentId: tournamentId, gameId: gameId) }
 
     static func from(_ any: Any?) -> SfuRoster? {
         guard let d = any as? [String: Any], let tournamentId = d["tournamentId"] as? String,
@@ -112,7 +129,8 @@ struct SfuRoster: Equatable {
                     state: SfuMemberRecord.State(rawValue: s["state"] as? String ?? "") ?? .live)
         }
         let members = (d["members"] as? [Any] ?? []).compactMap(SfuMemberRecord.from)
-        return SfuRoster(tournamentId: tournamentId, bootId: bootId, rev: Self.int(d["rev"]) ?? 0, status: status,
+        return SfuRoster(tournamentId: tournamentId, gameId: SfuMemberRecord.nonEmpty(d["gameId"]), bootId: bootId,
+                         rev: Self.int(d["rev"]) ?? 0, status: status,
                          cap: Self.int(d["cap"]), graceMs: Self.int(d["graceMs"]), me: me, members: members)
     }
 
@@ -127,18 +145,21 @@ struct SfuRoster: Equatable {
 /// s2c sfuMember: one other member's new record (apply it as an upsert; `left` removes).
 struct SfuMemberEvent: Equatable {
     var tournamentId: String
+    /// The table's room; nil: the lobby's (`SfuRoster.gameId`).
+    var gameId: String?
     var bootId: String
     var rev: Int
     var event: String
     var member: SfuMemberRecord
 
     var isLeft: Bool { event == "left" }
+    var room: SfuRoomKey { SfuRoomKey(tournamentId: tournamentId, gameId: gameId) }
 
     static func from(_ any: Any?) -> SfuMemberEvent? {
         guard let d = any as? [String: Any], let tournamentId = d["tournamentId"] as? String,
               let event = d["event"] as? String, let member = SfuMemberRecord.from(d["member"]) else { return nil }
-        return SfuMemberEvent(tournamentId: tournamentId, bootId: d["bootId"] as? String ?? "",
-                              rev: SfuRoster.int(d["rev"]) ?? 0, event: event, member: member)
+        return SfuMemberEvent(tournamentId: tournamentId, gameId: SfuMemberRecord.nonEmpty(d["gameId"]),
+                              bootId: d["bootId"] as? String ?? "", rev: SfuRoster.int(d["rev"]) ?? 0, event: event, member: member)
     }
 }
 

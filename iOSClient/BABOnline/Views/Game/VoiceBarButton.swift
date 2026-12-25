@@ -16,7 +16,8 @@ enum MicSpot: Equatable {
 
     /// - barControls: the vertical bar is in use and shows the table's items (in the game).
     /// - seatVoice: a seat's mic is up (voice running, not a pure spectator).
-    /// - spectatorVoice: a pure spectator's mic is up (a casual game's spectator voice).
+    /// - spectatorVoice: a pure spectator's mic is up (voiceSettings role spectator: a casual
+    ///   game, a tournament table a member watches).
     /// - accessibilityText: an accessibility Dynamic Type size (AX1 to AX5). The bar then turns
     ///   a touch and hold on its items into the system's Large Content Viewer, and lifting the
     ///   finger fires the item's tap, so a hold on a bar mic would mute or unmute it (the owner's

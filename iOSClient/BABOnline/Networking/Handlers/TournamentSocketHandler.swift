@@ -160,13 +160,26 @@ final class TournamentSocketHandler {
         }
     }
 
-    /// sfuRoster (VOICE_SFU=tournament; SFU step 1): this tournament room is an SFU room. The
+    /// sfuRoster (VOICE_SFU=tournament; SFU step 1). With a `gameId` it is a table's room, for the
+    /// table on screen only (its players and the members watching it; the table's gameId says
+    /// which, since an app launched into its seat holds no tournament state), and draws no line;
+    /// an `out` always goes through (the transport drops one for a room it does not hold).
+    /// Without one it is the tournament lobby's: this tournament room is an SFU room. The
     /// transport takes it (SfuVoice), and its line is the over-cap notice's: "Voice is full
     /// (N people)" while waiting (N = the roster's cap), gone once admitted or out. Only for this
     /// app's tournament, the notice only on its lobby screen (the web's rule).
     @MainActor
     func handleSfuRoster(_ dict: [String: Any]) {
         guard let roster = SfuRoster.from(dict) else { return }
+        if let gameId = roster.gameId {
+            guard roster.status == .out || (appState.screen == .game && gameState.gameId == gameId) else {
+                print("[Tournament] sfuRoster for a table not on screen: ignored")
+                return
+            }
+            voice().applySfuRoster(roster)
+            VoiceSocketHandler.sameRoomSync()
+            return
+        }
         guard roster.tournamentId == tournamentState.tournamentId else {
             voice().sfuRoomGone(why: "a roster for another tournament")
             return
@@ -222,6 +235,23 @@ final class TournamentSocketHandler {
         // Cut for a buck's result (absent: no cut ran, or it ended before a winner)
         tournamentState.cutResult = CutResult.from(dict["cutForABuck"])
         tournamentState.cut = nil
+    }
+
+    /// tournamentGameAssignment: my seat at this round's table. The upgrade gate also sends it, with
+    /// a game that does not exist, to end a gated app's voice under its update screen
+    /// (server/socket/upgradeGate.js, sendVoiceEnd): voice must end here and must not start again
+    /// while no screen names anyone (SfuVoiceTests, testTheUpgradeGatesVoiceEnd...). Internal for that test.
+    @MainActor
+    func handleGameAssignment(_ dict: [String: Any]) {
+        // off the tournament voice room to this round's table (TournamentVoice); its
+        // line too (the server says nothing when a seat takes a member out of it). A
+        // seat wants voice: a member who watched a table without voice until now did not,
+        // and the table's screen stays up
+        voice().changeRoom()
+        voice().ensureStarted()
+        tournamentState.voiceFullCap = nil
+        Self.routeGameAssignment(dict, to: gameState)
+        print("[Tournament] Game assigned: \(dict["gameId"] as? String ?? "")")
     }
 
     func register() {
@@ -318,14 +348,7 @@ final class TournamentSocketHandler {
 
         socket.on(SocketEvents.Server.tournamentGameAssignment) { [weak self] data, _ in
             guard let self, let dict = data.first as? [String: Any] else { return }
-            DispatchQueue.main.async {
-                // off the tournament voice room to this round's table (TournamentVoice); its
-                // line too (the server says nothing when a seat takes a member out of it)
-                self.voice().changeRoom()
-                self.tournamentState.voiceFullCap = nil
-                Self.routeGameAssignment(dict, to: self.gameState)
-                print("[Tournament] Game assigned: \(dict["gameId"] as? String ?? "")")
-            }
+            DispatchQueue.main.async { self.handleGameAssignment(dict) }
         }
 
         socket.on(SocketEvents.Server.tournamentGameComplete) { [weak self] data, _ in

@@ -95,6 +95,10 @@ enum ClientHello {
     /// room on the Cloudflare SFU (`SfuVoice`: sfuRoster / sfuMember / sfuReply, the c2s sfu*
     /// requests) when the server's `VOICE_SFU=tournament` makes it an SFU room; a server with the
     /// flag off ignores it, and the room is the mesh exactly as before.
+    /// `sfuTables` (`SfuPolicy.tablesCap`, $defs.clientCapSfuTables; only with `sfuVoice`): this
+    /// build takes a tournament table's SFU room (sfuRoster / sfuMember with a gameId): its
+    /// players' voice, and the voice of a member watching it. A server that does not know it
+    /// keeps tables on the mesh, with no voice for a watcher.
     /// `rotatePartners` (the build after 1.2.8 (54); `RotatePartnersCopy.cap`,
     /// $defs.clientCapRotatePartners): this build shows the game lobby's "Rotate partners" switch,
     /// so the option stays on when the host role lands here (the server turns it off under a host
@@ -109,7 +113,7 @@ enum ClientHello {
     /// someone starts a game" is on, and opens a tapped newGame notification's lobby.
     static let caps = ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", ShoulderRules.cap,
                        TournamentVoice.cap, TournamentPairingRules.cap, TournamentVoice.statusCap, Badges.cap, CutForABuck.cap,
-                       GybRules.cap, SfuPolicy.cap, RotatePartnersCopy.cap, SameRoomState.cap, NewGamePush.cap]
+                       GybRules.cap, SfuPolicy.cap, SfuPolicy.tablesCap, RotatePartnersCopy.cap, SameRoomState.cap, NewGamePush.cap]
 
     /// The client's name (Mac PR3: the macOS app says "macos", with every cap of the iOS
     /// app; the server reads caps and logs the name, and its upgrade gate reads the iOS build

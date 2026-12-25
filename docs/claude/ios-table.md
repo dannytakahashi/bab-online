@@ -129,7 +129,7 @@ Detail: `docs/ios-table-store.md` "Bid clock", contract/README.md "Bid clock".
 
 ### Same room in the voice panel
 
-- Each other person's row in `VoicePanelSheet` has a house button after the mute (`voiceSameRoom.<name>`, label "Same room as <name>", value On / Off) once the server answered for the room (`SameRoomSync.available`), the tag "Same room" while on, and the old-app line under a grouped person whose app lacks the cap. The house is `.buttonStyle(.borderless)` with its own 44 pt content shape: a second default-style button in a List row would fire with the row's tap. An SFU member with no track gets a name-and-house row. Turning down is the remote track's `isEnabled`, never the manual mute (`VoiceChatManager.plays`). Rules and wire: docs/claude/voice.md, Same room.
+- Each other person's row in `VoicePanelSheet` has a house button after the mute (`voiceSameRoom.<name>`, label "Same room as <name>", value On / Off) once the server answered for the room (`SameRoomSync.available`), the tag "Same room" while on, and the old-app line under a grouped person whose app lacks the cap. The house is `.buttonStyle(.borderless)` with its own 44 pt content shape: a second default-style button in a List row would fire with the row's tap. An SFU member with no track gets a name-and-house row, under "Watching" when they watch (`VoicePanelRows`). Turning down is the remote track's `isEnabled`, never the manual mute (`VoiceChatManager.plays`). Rules and wire: docs/claude/voice.md, Same room.
 - Tests: `SameRoomTests`, `SameRoomVoiceTests`, `LobbyParityUITests.testTheVoicePanelsSameRoomButtonsAndOldAppLine` (`-uiSameRoom YES`).
 
 ### Voice panel sheet heights

@@ -26,10 +26,11 @@ protocol SfuVoiceOwner: AnyObject {
     func sfuRoomChanged()
 }
 
-/// The Cloudflare SFU transport for the tournament lobby's voice room (PR 3, iOS; owner
-/// 2026-11-26: the SFU when the server's `VOICE_SFU=tournament` is on, no small cap; tables and
-/// every other room stay on the peer-to-peer mesh). It follows docs/claude/voice.md "The client
-/// protocol" step by step:
+/// The Cloudflare SFU transport for a tournament's voice rooms: its lobby's, and each table's (the
+/// players and the members watching it) while the server makes that table an SFU room. Every other
+/// room is the peer-to-peer mesh, a tournament table whose server or player needs it included. One
+/// room at a time, named by its key (`room`: tournament, and the game of a table). It follows
+/// docs/claude/voice.md "The client protocol" step by step:
 ///
 /// 1. The room is an SFU room when an `sfuRoster` comes (VoiceSocketHandler); a mesh event while a
 ///    session is held closes the PeerConnection first (no sfuLeave).
@@ -97,7 +98,8 @@ final class SfuVoice {
     private let hooks: Hooks
 
     // MARK: The room
-    private(set) var tournamentId: String?
+    /// The room the last roster was for (kept after `out`); nil before one and after `forgetRoom`.
+    private(set) var room: SfuRoomKey?
     private(set) var bootId: String?
     private(set) var rev = 0
     private(set) var status: Status = .none
@@ -232,6 +234,8 @@ final class SfuVoice {
         return nil
     }
     var holdsSession: Bool { sessionId != nil }
+    /// Admitted (or in line) at this table's room: its gameId, nil in the lobby's room or in none.
+    var tableGameId: String? { isAdmitted || isWaiting ? room?.gameId : nil }
     /// The session's connection state (as WebRTC reports it, or as a unit test set it).
     var connectionState: RTCPeerConnectionState? { pc == nil ? nil : (testState ?? pc?.connectionState) }
     var isConnected: Bool { connectionState == .connected }
@@ -252,14 +256,22 @@ final class SfuVoice {
     // MARK: - The room (s2c)
 
     func applyRoster(_ r: SfuRoster) {
+        if r.status == .out, r.room != room {
+            // a room I hold no more (a late one after a move): the room I am in stays
+            log("roster: out of a room not held, ignored")
+            return
+        }
         awaitingRoster = false
         awaitToken &+= 1
         needsRoster = false
         defer { flushParked() }
-        if let t = tournamentId, t != r.tournamentId, holdsSession {
-            end(leave: false, why: "another tournament's room")
+        if let held = room, held != r.room {
+            // another tournament, or this one's lobby / a table: the server took me out of the old
+            // room, so its session ends (with a request of it still on its way too), no sfuLeave
+            end(leave: false, why: "another room")
+            members = [:]
         }
-        tournamentId = r.tournamentId
+        room = r.room
         let newBoot = bootId != nil && bootId != r.bootId
         bootId = r.bootId
         rev = r.rev
@@ -322,7 +334,7 @@ final class SfuVoice {
     }
 
     func applyMember(_ e: SfuMemberEvent) {
-        guard e.tournamentId == tournamentId, status == .admitted else { return }
+        guard e.room == room, status == .admitted else { return }
         let before = members[e.member.username]
         if e.isLeft {
             members[e.member.username] = nil
@@ -344,11 +356,13 @@ final class SfuVoice {
         armIdle()
     }
 
-    /// A tournamentJoined of the tournament whose room this session is in (step 11): keep the
-    /// session and the members for the roster that follows in the same handler.
-    func awaitRoster(tournamentId id: String?) {
-        guard let id, id == tournamentId else {
-            end(leave: false, why: "another tournament")
+    /// The room this session is in was entered again (step 11: a tournamentJoined of the same
+    /// tournament's lobby, a table's rejoinSuccess on a new socket): keep the session and the
+    /// members for the roster that follows in the same handler. Another room (a tournamentJoined
+    /// with a table's session held): the session ends.
+    func awaitRoster(for key: SfuRoomKey) {
+        guard key == room else {
+            end(leave: false, why: "another room")
             forgetRoom()
             return
         }
@@ -365,7 +379,7 @@ final class SfuVoice {
     }
 
     /// The room is a mesh (voicePeerList / voicePeerJoined / tournamentVoiceStatus) or gone (a
-    /// table, tournamentLeft, the main room): `pc.close()`, no sfuLeave (step 1).
+    /// room change, tournamentLeft, the main room): `pc.close()`, no sfuLeave (step 1).
     func meshOrGone(why: String) {
         guard holdsSession || status != .none else { return }
         end(leave: false, why: why)
@@ -379,7 +393,7 @@ final class SfuVoice {
         flushParked()
         members = [:]
         status = .none
-        tournamentId = nil
+        room = nil
         holdUntil = nil
         refused.removeAll()
         owner?.sfuRoomChanged()

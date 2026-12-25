@@ -23,7 +23,7 @@ final class TournamentVoiceTests: XCTestCase {
         for cap in ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", "shoulderView"] {
             XCTAssertEqual(caps?.contains(cap), true, cap)
         }
-        XCTAssertLessThanOrEqual(caps?.count ?? 99, 16, "the contract's maxItems")
+        XCTAssertLessThanOrEqual(caps?.count ?? 99, 32, "the contract's maxItems")
     }
 
     // MARK: - Who is in the tournament room
@@ -247,7 +247,7 @@ final class TournamentVoiceTests: XCTestCase {
             m.setCompany(m.tournamentCompany(me: "me"), from: .tournament)
         }
         func lobbyGone(to screen: AppState.Screen) {
-            TournamentVoice.lobbyGone(screen: screen, watching: false, voice: m)
+            TournamentVoice.lobbyGone(screen: screen, voice: m)
         }
         func showTable() {  // GameContainerView's onAppear + TableVoiceCompany before seating
             m.ensureStarted()
@@ -312,13 +312,15 @@ final class TournamentVoiceTests: XCTestCase {
         try await roomChanges(appearFirst: false)
     }
 
-    func testACancelOrWatchingATableEndsTournamentVoice() async throws {
+    /// A cancel ends voice at the lobby's exit. Watching a table ends the lobby's room in the
+    /// socket's order (`enterWatch`), and the exit that follows leaves the table's voice alone.
+    func testACancelEndsTournamentVoiceAndWatchingEndsTheLobbysRoom() async throws {
         let m = VoiceChatManager.silent()
         managers.append(m)
         m.ensureStarted()
         m.setCompany(true, from: .tournament)
         try await waitUntil("started") { m.isActive }
-        TournamentVoice.lobbyGone(screen: .mainRoom, watching: false, voice: m)  // tournamentCancelled
+        TournamentVoice.lobbyGone(screen: .mainRoom, voice: m)  // tournamentCancelled
         XCTAssertFalse(m.isActive)
         m.setCompany(true, from: .table)
         XCTAssertFalse(m.isActive, "not wanted after a cancel")
@@ -326,11 +328,18 @@ final class TournamentVoiceTests: XCTestCase {
         m.ensureStarted()
         m.setCompany(true, from: .tournament)
         try await waitUntil("started again") { m.isActive }
-        // a member who watches another table: a tournament table admits no spectator into voice
-        TournamentVoice.lobbyGone(screen: .game, watching: true, voice: m)
-        m.setCompany(true, from: .table)
-        try await Task.sleep(nanoseconds: 100_000_000)
+        // a member who watches a table: spectatorJoined, then the table screen, then the exit
+        m.enterWatch()
         XCTAssertFalse(m.isActive)
+        XCTAssertNil(m.gate.company)
+        m.setCompany(true, from: .table)
+        TournamentVoice.lobbyGone(screen: .game, voice: m)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(m.isActive, "nothing starts until the table's voiceSettings")
+        m.ensureStarted()  // role spectator
+        try await waitUntil("voice at the watched table") { m.isActive }
+        TournamentVoice.lobbyGone(screen: .game, voice: m)
+        XCTAssertTrue(m.isActive, "a late exit of the lobby leaves it alone")
 
         // a tournament spectator's way back from a table: the table's own shutdown runs
         let spectator = TournamentState()

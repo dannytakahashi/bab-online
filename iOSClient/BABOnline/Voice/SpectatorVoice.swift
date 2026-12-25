@@ -1,7 +1,9 @@
 import Foundation
 
-/// s2c `voiceSettings` (private, unsequenced; server/voice/gameVoice.js `settingsFor`): what
-/// a casual game's voice room says to this socket. Only a socket that sent the
+/// s2c `voiceSettings` (private, unsequenced; server/voice/gameVoice.js `settingsFor`): what a
+/// casual game's voice room, or a tournament table's (server/voice/tableVoice.js: every member of
+/// its SFU room; on the mesh only while a member watches it with voice), says to this socket. Only
+/// a socket that sent the
 /// casualSpectators cap (1.2.2, build 12) gets it, at the start, on spectating and when a seat
 /// owner drops, returns or reclaims. Since 2026-11-18 (owner: "we don't need the spectator
 /// voice host toggle") spectators always may talk: the server always sends spectatorsCanTalk
@@ -94,7 +96,10 @@ extension VoiceSocketHandler {
     ///   start: no mic prompt on Spectate. A lobby extra's lobby session carries on, its mute
     ///   as it was.
     /// - A player's voice is started by the table.
-    /// - role none: no slot (the pill says so).
+    /// - role none: no slot (the pill says so). A spectator's running voice ends (a tournament
+    ///   table that went from the SFU to the mesh had no place left): there is nobody to reach.
+    ///   To an owner who watches a bot play the seat (`VoiceCompany.watchesWithoutVoice`) it is
+    ///   not "full": voice stops at once, unsaid, and stays wanted for `/active`.
     /// A copy for another game than the table's (a late one after leaving) is ignored.
     @MainActor
     static func applyVoiceSettings(_ dict: [String: Any], manager: VoiceChatManager, gameState: GameState,
@@ -106,8 +111,14 @@ extension VoiceSocketHandler {
             return
         }
         // voice is full (role none): one info toast when it becomes so (the pill keeps saying it)
-        if s.role == .none, manager.settings?.role != VoiceSettings.Role.none { notify(NoticeText.voiceFull) }
+        let noPlace = VoiceCompany.watchesWithoutVoice(isLazy: gameState.isLazy, settings: s)
+        if s.role == .none, !noPlace, manager.settings?.role != VoiceSettings.Role.none { notify(NoticeText.voiceFull) }
+        if s.role == .none, gameState.isSpectator, !gameState.isLazy { manager.shutdown() }
         manager.settings = s
+        if noPlace {
+            manager.setCompany(false, from: .table)  // before the table's next render: no offer starts it again
+            manager.suspend()
+        }
         manager.casualVoiceGameId = s.gameId
         if s.role == .spectator, !manager.isActive { start(manager) }
         print("[Voice] voiceSettings: \(s.role.rawValue)")

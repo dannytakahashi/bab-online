@@ -289,7 +289,7 @@ final class ClientHelloTests: XCTestCase {
         // (Get Your Bid lobbies and tables); PR 3: sfuVoice (the tournament room on the Cloudflare SFU);
         // the build after 1.2.8 (54): rotatePartners (the game lobby's Rotate partners switch);
         // the build after 1.2.13 (82): sameRoom (Same room voice); newGamePush (game notifications)
-        XCTAssertEqual(p["caps"] as? [String], ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", "shoulderView", "tournamentVoice", "tournamentPairings", "tournamentVoiceStatus", "badges", "cutForABuck", "getYourBid", "sfuVoice", "rotatePartners", "sameRoom", "newGamePush"])
+        XCTAssertEqual(p["caps"] as? [String], ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", "shoulderView", "tournamentVoice", "tournamentPairings", "tournamentVoiceStatus", "badges", "cutForABuck", "getYourBid", "sfuVoice", "sfuTables", "rotatePartners", "sameRoom", "newGamePush"])
         // contract/src/c2s.js clientHello: client ^[a-z0-9-]+$ (1-16), version 1-32, build <= 64, caps <= 32
         XCTAssertNotNil((p["client"] as? String)?.range(of: #"^[a-z0-9-]{1,16}$"#, options: .regularExpression))
         XCTAssertLessThanOrEqual((ClientHello.payload(version: String(repeating: "9", count: 50), build: "1")["version"] as? String)?.count ?? 99, 32)

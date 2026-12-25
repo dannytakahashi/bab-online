@@ -183,7 +183,7 @@ class GameSKScene: SKScene, TableRenderer {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] (socketId, isSpeaking) in
                 guard let self, socketId != "self" else { return }
-                let username = VoiceChatManager.shared.peerInfos[socketId]?.username
+                let username = VoiceChatManager.shared.speakerName(socketId)
                 guard let pos = self.lastModel?.seat(forVoicePeer: socketId, username: username) else { return }
                 self.opponentManager?.setSpeaking(position: pos, speaking: isSpeaking)
             }
