@@ -110,16 +110,20 @@ const SERVER = path.join(__dirname, '../../..');
 // Tournament v2 (2026-11-25, Cut for a buck): state.finalWinners,
 // finalMembers, cut (its SAVED.cut / SAVED.cutEngine lists) and cutResult;
 // hydrate still reads v1 (READ_VERSIONS [1, 2], tournamentCodec.test.js).
+// Tournament v2 re-pinned on 2026-12-25 for state.hostAway (the host who
+// dropped and gets the role back): the release before drops the extra key
+// (whoever covers keeps the role), and a v2 doc without it restores here as
+// nobody away.
 const PINNED = {
     game: { 1: '53c0d6fe0850bbdc', 2: 'b185d520afa14216', 3: '7001ab06bf0c20ae' },
-    tournament: { 1: 'a116c48a7c168758', 2: '91f0f59cc99be667' },
+    tournament: { 1: 'a116c48a7c168758', 2: '02ff2090d9a28671' },
 };
 
 // sha256 of the encoding shape (docShape / tournamentDocShape below,
 // collected over every doc of the coverage runs), per codec version
 const PINNED_SHAPE = {
     game: { 1: '26ba3747585567ba', 2: '8ff2c04e4dd526ac', 3: '7c5551dde8b98158' },
-    tournament: { 1: '7429f2b6873ce9b9', 2: 'e8f6d08863c394b3' },
+    tournament: { 1: '7429f2b6873ce9b9', 2: '9dbda06cf15b5c2d' },
 };
 
 const hash = (o) => crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16);

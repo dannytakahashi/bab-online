@@ -23,6 +23,8 @@
  *   CutEngine.toSaved() or null in the gather}; the open round's draws are
  *   never saved) and cutResult (the complete phase: the cut's result, or
  *   null). READ_VERSIONS [1, 2]: a v1 doc hydrates with all four null.
+ *   hostAway (2026-12-25, optional: an older doc has none, null): the host
+ *   who dropped and gets the role back.
  * It is null (the store keeps the last good doc) when the tournament fails
  * a check: completedGames within games, currentRound matching rounds,
  * finite scores, the creator a member (or no members), a known phase.
@@ -68,7 +70,9 @@ const SAVED = deepFreeze({
         'currentRound', 'totalRounds', 'players', 'scoreboard', 'rounds', 'messages',
         'readyDeadlineAt', 'handedOffThisWait', 'completedAt',
         // v2: Cut for a buck
-        'finalWinners', 'finalMembers', 'cut', 'cutResult'
+        'finalWinners', 'finalMembers', 'cut', 'cutResult',
+        // The dropped host who gets the role back (2026-12-25; optional)
+        'hostAway'
     ],
     player: ['username', 'pic'],
     round: ['roundNumber', 'games', 'completedGames'],
@@ -250,6 +254,7 @@ function serialize(t, { getGame = defaultGetGame } = {}) {
         finalMembers: json(t.finalMembers),
         cut: encodeCut(t.cut),
         cutResult: json(t.cutResult),
+        hostAway: t.hostAway ?? null,
         tableScores: tableScoresOf(t, getGame)
     };
     return { v: TOURNAMENT_CODEC_V, tournamentId: t.tournamentId, phase, state };
@@ -314,6 +319,7 @@ function hydrate(doc) {
         throw new TournamentCodecError('malformed', { tournamentId: doc.tournamentId, cut: err.message });
     }
     t.cutResult = json(s.cutResult);
+    t.hostAway = typeof s.hostAway === 'string' ? s.hostAway : null;
     const why = refusal(t);
     if (why) throw new TournamentCodecError('invalid', { tournamentId: doc.tournamentId, why });
     return { tournament: t, tableScores: json(s.tableScores) || {} };

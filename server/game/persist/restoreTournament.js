@@ -199,7 +199,7 @@ function onHostGraceEnd(io, t) {
     if (host && host.connected !== false) return;
     if (t.getConnectedPlayerCount() === 0) return;
     const oldName = host?.username ?? t.creatorUsername;
-    const next = t.transferCreator();
+    const next = t.coverForHost(oldName);
     if (!next || next.username === oldName) return;
     socketLogger.info('Restored tournament: the host did not come back, role handed on', { tournamentId: t.tournamentId });
     t.broadcast(io, 'tournamentPlayerLeft', {

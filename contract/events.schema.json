@@ -13169,9 +13169,10 @@
         "server/socket/tournamentHandlers.js:leaveTournament",
         "server/socket/queueHandlers.js:handleDisconnect",
         "server/socket/tournamentHandlers.js:releaseStaleTournamentSeat",
-        "server/socket/tournamentLiveness.js:handOffHost"
+        "server/socket/tournamentLiveness.js:handOffHost",
+        "server/socket/tournamentLiveness.js:announceHostChange"
       ],
-      "notes": "username is absent when the leaver had no registered user (user?.username). reason 'hostIdle' (additive 2026-11-15): nobody left; the idle host (username, still a member) handed the role to newCreator (tournamentLiveness.handOffHost). Web and iOS 1.2.0 read only players and newCreator, which is what moves Begin / Cancel: web toasts \"X is now the tournament host\" and drops the old host's controls, iOS 1.2.0 sets creatorUsername (the old host's buttons go, the new host's appear); iOS from 1.2.2 (build 10) also shows the web's toast when newCreator differs from the host it had (reason is still not read: the idle hand-off's tournamentMessage notice says why)."
+      "notes": "username is absent when the leaver had no registered user (user?.username), and when nobody left: a member came back and the host role moved with it (2026-12-25, the host who had dropped is host again: announceHostChange). reason 'hostIdle' (additive 2026-11-15): nobody left; the idle host (username, still a member) handed the role to newCreator (tournamentLiveness.handOffHost). Web and iOS 1.2.0 read only players and newCreator, which is what moves Begin / Cancel: web toasts \"X is now the tournament host\" and drops the old host's controls, iOS 1.2.0 sets creatorUsername (the old host's buttons go, the new host's appear); iOS from 1.2.2 (build 10) also shows the web's toast when newCreator differs from the host it had (reason is still not read: the idle hand-off's tournamentMessage notice says why)."
     },
     "tournamentReadyUpdate": {
       "payload": {

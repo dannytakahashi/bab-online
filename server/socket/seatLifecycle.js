@@ -127,6 +127,7 @@ function reattachTournament(io, socket, gameId, username) {
 
     // Scope the reattach to THIS game's tournament — the same username can
     // linger as a ghost entry in an older tournament
+    const hostBefore = gameManager.getTournamentById(tournamentId)?.creatorUsername;
     const tournament = gameManager.reattachTournamentPlayer(socket.id, username, tournamentId);
     if (tournament) {
         socket.join(tournament.roomName);
@@ -134,13 +135,14 @@ function reattachTournament(io, socket, gameId, username) {
         // the carrier, whichever socket of theirs is in it (this one, back
         // in the lobby first; another tab on that screen)
         require('../voice/tournamentVoice').leaveUser(io, tournament, username);
-        // Let lobby viewers see the reconnect (and any creator handoff)
+        // Let lobby viewers see the reconnect
         const state = tournament.getClientState();
         tournament.broadcast(io, 'tournamentPlayerJoined', {
             username,
             players: state.players,
             scoreboard: state.scoreboard
         });
+        require('./tournamentLiveness').announceHostChange(io, tournament, hostBefore);
         socketLogger.info('Tournament membership reattached on rejoin', {
             username, tournamentId: tournament.tournamentId, gameId
         });

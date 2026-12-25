@@ -186,6 +186,29 @@ function handOffHost(io, t) {
     refreshHostIdle(io, t);
 }
 
+/**
+ * After a member came back (a reattach, or a join in the lobby): when that
+ * moved the host role (the host who had dropped takes it again, or the first
+ * one back covers for a host who is away), tell the room. Nobody left, so
+ * tournamentPlayerLeft carries no username: every client reads players and
+ * newCreator.
+ * @param {string|undefined} hostBefore - t.creatorUsername before they came
+ */
+function announceHostChange(io, t, hostBefore) {
+    if (!t || hostBefore === undefined || t.creatorUsername === hostBefore) return;
+    socketLogger.info('Tournament host role moved on a return', {
+        tournamentId: t.tournamentId, from: hostBefore, to: t.creatorUsername, phase: t.phase
+    });
+    t.broadcast(io, 'tournamentPlayerLeft', {
+        players: t.getClientState().players,
+        newCreator: t.creatorUsername
+    });
+    // The idle clock was the other host's
+    t.clearTimer('hostIdle');
+    refreshHostIdle(io, t);
+    require('./gameLifecycle').emitLobbiesUpdated(io);
+}
+
 /** Past the deadline: start the round the idle host has not begun. */
 function startForIdleHost(io, t) {
     const name = t.players.get(t.createdBy)?.username;
@@ -207,6 +230,7 @@ module.exports = {
     readyUpdatePayload,
     armReadyDeadline,
     refreshHostIdle,
+    announceHostChange,
     noteActivity,
     hostIdleCondition,
 };

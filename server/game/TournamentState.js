@@ -19,6 +19,10 @@ class TournamentState {
         this.name = name || `${creatorUsername}'s Tournament`;
         this.createdBy = creatorSocketId;
         this.creatorUsername = creatorUsername;
+        // The host whose dropped connection passed the role on, until they
+        // are back and take it again (owner 2026-12-25; coverForHost,
+        // _hostReturns). Not after a leave or an idle hand-off: null then
+        this.hostAway = null;
         this.createdAt = Date.now();
 
         // Phase: 'lobby' | 'starting' (a round start is in flight) |
@@ -104,6 +108,8 @@ class TournamentState {
                 roundDetails: []
             };
         }
+        // The host whose drop in the lobby removed them joins again
+        this._hostReturns(username, socketId);
         this.logAction('addPlayer', { socketId, username });
         this._changed();
     }
@@ -134,6 +140,7 @@ class TournamentState {
             if (player.username === username) {
                 if (oldSocketId === newSocketId) {
                     player.connected = true;
+                    this._hostReturns(username, newSocketId);
                     this.recoverCreatorIfDisconnected();
                     this._changed();
                     return { oldSocketId };
@@ -147,12 +154,13 @@ class TournamentState {
                 if (wasCreator) {
                     this.createdBy = newSocketId;
                 }
+                const hostBack = this._hostReturns(username, newSocketId);
                 // A restored tournament's ghost is back (deploy survival
                 // PR 6; never set otherwise)
                 if (this.restored) {
                     require('./persist/restoreTournament').noteReattach(this, {
                         wasGhost: oldSocketId.startsWith(`restored:${this.tournamentId}:`),
-                        isCreator: wasCreator
+                        isCreator: wasCreator || hostBack
                     });
                 }
                 this.recoverCreatorIfDisconnected();
@@ -167,7 +175,8 @@ class TournamentState {
     /**
      * If the creator role is stuck on a disconnected/missing socket (e.g.
      * everyone dropped at once, so no transfer happened at disconnect time),
-     * hand it to a connected player so Begin/Cancel work again.
+     * hand it to a connected player so Begin/Cancel work again (until the
+     * host is back: coverForHost).
      */
     recoverCreatorIfDisconnected() {
         const creatorEntry = this.players.get(this.createdBy);
@@ -175,8 +184,39 @@ class TournamentState {
             // A restored tournament's host grace (deploy survival PR 6): a
             // ghost host keeps the role until it ends (restoreTournament)
             if (creatorEntry && this.restored?.hostGraceUntil != null && Date.now() < this.restored.hostGraceUntil) return;
-            this.transferCreator();
+            if (creatorEntry) this.coverForHost();
+            else this.transferCreator();
         }
+    }
+
+    /**
+     * The host's connection dropped: another member covers, and the host
+     * takes the role again when they are back. The first host away is the one
+     * who gets it, also when whoever covers drops or hands it on meanwhile.
+     * @param {string} [host] - default: the host now
+     * @returns {{ socketId: string, username: string } | null} who hosts now
+     */
+    coverForHost(host = this.creatorUsername) {
+        const away = this.hostAway ?? host;
+        const next = this.transferCreator();
+        this.noteHostAway(away);
+        return next;
+    }
+
+    /** `username` gets the role back when they return (no-op while they hold it). */
+    noteHostAway(username) {
+        this.hostAway = username && username !== this.creatorUsername ? username : null;
+        this._changed();
+    }
+
+    /** A member is here with `socketId`: the host who was away takes the role again. */
+    _hostReturns(username, socketId) {
+        if (this.hostAway === null || this.hostAway !== username) return false;
+        this.hostAway = null;
+        this.createdBy = socketId;
+        this.creatorUsername = username;
+        this.logAction('hostReturns', { username });
+        return true;
     }
 
     getConnectedPlayerCount() {
@@ -193,6 +233,8 @@ class TournamentState {
 
         this.players.delete(socketId);
         this.readyPlayers.delete(socketId);
+        // Left for good (a drop in the lobby notes them again after this)
+        if (this.hostAway === player.username) this.hostAway = null;
 
         this.logAction('removePlayer', { socketId, username: player.username });
         this._changed();
