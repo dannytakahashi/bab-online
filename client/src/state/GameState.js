@@ -228,8 +228,6 @@ export class GameState {
     // a snapshot without viewer.shoulder keeps it, its hand area paused
     this.shoulder = null;
     this.shoulderHold = null;
-    // A tournament table (snapshot `tournament`): no shoulder view there
-    this.tournamentTable = false;
     this._redealPending = false;
     // Bumped by every applied change (renderers compare it)
     this.version = 0;
@@ -1430,7 +1428,6 @@ export class GameState {
     // the over-the-shoulder view: the snapshot's viewer.shoulder (the wire
     // keeps viewer.position null: the table is drawn from the watched seat
     // here); without one, a paused table keeps the held seat (no cards)
-    this.tournamentTable = !!snap.tournament;
     const sh = this.isSpectator ? validShoulder(snap.viewer?.shoulder) : null;
     if (!this.isSpectator || !sameGame) this.shoulderHold = null;
     const hold = !sh && this.isSpectator ? this.shoulderHold : null;

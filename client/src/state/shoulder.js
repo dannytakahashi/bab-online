@@ -17,8 +17,6 @@
  *     the first human seat in seat order (seat 1 if none), or the seat the
  *     person picked for this game (an avatar click; sessionStorage
  *     `bab.shoulder`), or nothing after "Table view" for this game;
- *   - never at a tournament table (snapshot `tournament`, or the
- *     `tournament` refusal): no shoulder UI there at all;
  *   - the own-seat rule: a spectator whose username owns a seat here (a
  *     second tab) watches only that seat (seatOwners, or the `own_seat`
  *     refusal's ownPosition: switched to silently);
@@ -226,7 +224,6 @@ export class ShoulderWatch {
     this.gameId = null;
     this.selected = null; // the seat watched or wanted (the selection)
     this.ownSeat = null; // the own-seat rule's seat
-    this.blocked = false; // a tournament table
     this.paused = false;
     this.waitingDeal = false; // not_dealt: send at the first gameStart
     this.lastSent = undefined;
@@ -248,10 +245,10 @@ export class ShoulderWatch {
     if (this.gameId) writeChoice(this._storage?.(), this.gameId, choice);
   }
 
-  /** Is the shoulder view offered here (a pure spectator, not at a tournament table)? */
+  /** Is the shoulder view offered here (a pure spectator, at any table)? */
   allowed() {
     const s = this._state();
-    return !!s && !!s.isSpectator && !s.isLazy && !this.blocked && !s.tournamentTable;
+    return !!s && !!s.isSpectator && !s.isLazy;
   }
 
   /** The seat to watch now (null: the plain table view). */
@@ -300,7 +297,6 @@ export class ShoulderWatch {
     const s = this._state();
     if (!snap || !s) return;
     this._noteGame(snap.gameId || s.gameId);
-    if (snap.tournament) this.blocked = true;
     if (!this.allowed()) {
       this._clearSelection();
       return;
@@ -356,7 +352,7 @@ export class ShoulderWatch {
 
   /**
    * watchHandRefused {gameId, position, reason, message, ownPosition?}.
-   * @returns {string|null} what happened: 'own_seat' (switched), 'paused', 'blocked', 'later', 'dropped'; null: ignored
+   * @returns {string|null} what happened: 'own_seat' (switched), 'paused', 'later', 'dropped'; null: ignored
    */
   onRefused(data) {
     const s = this._state();
@@ -377,10 +373,6 @@ export class ShoulderWatch {
         this._hold(this.selected);
         this._onView?.();
         return 'paused';
-      case 'tournament':
-        this.blocked = true;
-        this._clearSelection();
-        return 'blocked';
       case 'not_dealt':
         this.waitingDeal = true;
         return 'later';
@@ -415,7 +407,7 @@ export class ShoulderWatch {
   /**
    * An avatar was clicked: 'watch' (watchHand to that seat went out) or
    * 'profile' (the caller opens the profile: the watched seat itself, a
-   * seat the own-seat rule keeps out, a tournament table, not a spectator).
+   * seat the own-seat rule keeps out, not a spectator).
    */
   avatarClick(position) {
     const s = this._state();
@@ -471,7 +463,7 @@ export class ShoulderWatch {
     this._hold(null);
   }
 
-  /** Drop the selection and the view (a stop, a tournament table, not a spectator). */
+  /** Drop the selection and the view (a stop, not a spectator). */
   _clearSelection() {
     const s = this._state();
     this.selected = null;

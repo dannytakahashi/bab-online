@@ -422,7 +422,7 @@ On the Mac the Game menu has Ask a Bot for Advice (⌘/), Tutorial, and Exit Gam
 
 Click **Spectate** on a game in progress in the main room. You see the tricks, bids, scores and chat, and can chat; in a casual game you can use voice too.
 
-In a casual game you also watch one player's hand over their shoulder (read-only), with any advice they get. Tap or click another player's picture to switch, or **Table view** to see no hand. The table can see who is watching whose hand. Hands stay hidden at tournament tables. Type `/leave` to stop watching.
+You also watch one player's hand over their shoulder (read-only), with any advice they get. Tap or click another player's picture to switch, or **Table view** to see no hand. The table can see who is watching whose hand. Type `/leave` to stop watching.
 
 ### Disconnection & Resignation
 

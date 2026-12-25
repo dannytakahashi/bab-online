@@ -43,7 +43,6 @@ extension UIFixture {
     static let refusalMessages: [String: String] = [
         "not_spectating": "You are not watching this game.",
         "unavailable": "This table is paused or over. Try again in a moment.",
-        "tournament": "Hands are hidden at tournament tables.",
         "not_dealt": "The cards have not been dealt yet.",
         "own_seat": "You have a seat at this table: you can watch only your own hand.",
     ]

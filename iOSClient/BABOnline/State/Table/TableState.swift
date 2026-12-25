@@ -95,8 +95,6 @@ struct HandWatch: Equatable {
     var selected: Int?
     /// The own-seat rule's seat, from an `own_seat` refusal (the seat records say it too).
     var ownSeat: Int?
-    /// A `tournament` refusal: nothing more is offered for this game.
-    var blocked = false
     /// The table is paused (an `unavailable` refusal, or the room's pause line): the selection
     /// stays and is sent again after "Game resumed." and after the next full state.
     var paused = false

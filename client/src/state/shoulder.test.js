@@ -353,26 +353,27 @@ describe('ShoulderWatch: what is sent, and when', () => {
     expect(positions()).toEqual([1]);
   });
 
-  it('never at a tournament table: nothing sent, every avatar a profile', () => {
+  it('a tournament table is like any other: the default watch, an avatar switches', () => {
     const raw = fullRaw();
     raw.tournament = { tournamentId: 'tour-1', name: 'Friday', roundNumber: 1, totalRounds: 4 };
-    const snap = parseSnapshotV2(raw);
-    expect(snap.ok).toBe(true);
-    gs.applySnapshot(snap.snapshot);
-    expect(gs.tournamentTable).toBe(true);
-    watch.afterFullState(snap.snapshot);
-    expect(sent).toEqual([]);
-    expect(watch.allowed()).toBe(false);
-    expect(watch.avatarClick(2)).toBe('profile');
+    const snap = parse(raw);
+    gs.applySnapshot(snap);
+    watch.afterFullState(snap);
+    expect(positions()).toEqual([1]);
+    expect(watch.avatarClick(2)).toBe('watch');
+    expect(positions()).toEqual([1, 2]);
   });
 
-  it('the tournament refusal drops the view and offers nothing more', () => {
-    const reply = parse(replyRaw());
-    gs.applySnapshot(reply);
-    watch.afterReply(reply);
-    expect(watch.onRefused({ gameId: reply.gameId, position: 3, reason: 'tournament', message: 'x' })).toBe('blocked');
-    expect(gs.shoulder).toBeNull();
-    expect(watch.avatarClick(3)).toBe('profile');
+  it('a reason this page does not act on (not_spectating, an older server\'s tournament) drops the view', () => {
+    for (const reason of ['not_spectating', 'tournament']) {
+      const reply = parse(replyRaw());
+      gs.applySnapshot(reply);
+      watch.afterReply(reply);
+      expect(watch.onRefused({ gameId: reply.gameId, position: 3, reason, message: 'x' })).toBe('dropped');
+      expect(gs.shoulder).toBeNull();
+      expect(watch.selected).toBeNull();
+    }
+    expect(sent).toEqual([]);
   });
 
   it('the own-seat rule: my username\'s seat only (seatOwners), and the own_seat refusal switches silently', () => {
@@ -506,7 +507,7 @@ describe('ShoulderWatch: what is sent, and when', () => {
     const reply = parse(replyRaw());
     gs.applySnapshot(reply);
     watch.afterReply(reply);
-    expect(watch.onRefused({ gameId: '00000000-0000-4000-8000-000000000009', position: 1, reason: 'tournament', message: 'x' })).toBeNull();
+    expect(watch.onRefused({ gameId: '00000000-0000-4000-8000-000000000009', position: 1, reason: 'not_spectating', message: 'x' })).toBeNull();
     expect(gs.shoulder).toEqual({ position: 2, paused: false });
     watch.ended();
     expect(watch.selected).toBeNull();

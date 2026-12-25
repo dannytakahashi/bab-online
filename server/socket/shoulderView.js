@@ -5,12 +5,14 @@
  * table that seat sees (its hand and HSI, its /help and tutorial cards as
  * they come; the bid clock and bid bubble are public already).
  *
- * Fairness (owner): never at a tournament table; a spectating socket whose
- * username owns a seat at this table (gone seats included: a player's
- * second tab, a demoted older socket, a /leave'd owner watching) may watch
- * only that seat; the table sees who watches which hand
- * (spectatorsUpdated / snapshot `watching` entries carry `shoulder`, to
- * capable sockets only). Being watched changes no stats.
+ * Fairness (owner): a spectating socket whose username owns a seat at this
+ * table (gone seats included: a player's second tab, a demoted older
+ * socket, a /leave'd owner watching) may watch only that seat; the table
+ * sees who watches which hand (spectatorsUpdated / snapshot `watching`
+ * entries carry `shoulder`, to capable sockets only). Being watched changes
+ * no stats. A tournament table has the same rules as a casual one: a member
+ * with a seat at another table, or whose table is over, is an ordinary
+ * watcher here.
  *
  * State: `game.shoulders` (socketId -> position), DERIVED (gameCodec): it
  * goes with the socket's spectator entry (GameState.removeSpectator: leave,
@@ -38,11 +40,7 @@
  * mirrored hint. A table that is suspended (the LIVE_PERSIST self-fence)
  * or frozen (handed off) is `unavailable`: nothing about a hand goes out
  * of it, even on the direct socket.emit paths the suspended emit gate does
- * not cover. A tournament table is known by `game.tournamentId` (set when
- * the round creates it and at hydrate), which outlives the
- * GameManager.tournamentGames entry a cancel or delete removes while the
- * table still lives (a cancel while suspended defers its abort to the
- * thaw).
+ * not cover.
  */
 
 'use strict';
@@ -59,12 +57,12 @@ const PRE_DEAL = new Set([Phase.CREATED, Phase.DRAWING, Phase.DRAW_RESOLVING, Ph
 
 /**
  * watchHandRefused reasons and the messages clients may show ('capability'
- * is internal: a socket without the cap gets no reply at all).
+ * is internal: a socket without the cap gets no reply at all). The
+ * contract also lists 'tournament', which is no longer sent.
  */
 const REFUSALS = Object.freeze({
     not_spectating: 'You are not watching this game.',
     unavailable: 'This table is paused or over. Try again in a moment.',
-    tournament: 'Hands are hidden at tournament tables.',
     not_dealt: 'The cards have not been dealt yet.',
     own_seat: 'You have a seat at this table: you can watch only your own hand.',
 });
@@ -89,11 +87,6 @@ function ownSeatOf(game, sid) {
     return game.seatByUsername(recorded) || game.seatByUsername(authed) || null;
 }
 
-/** A tournament table: the game's own mark, or (older callers) the map. */
-function isTournamentTable(game) {
-    return !!game.tournamentId || gameManager.tournamentGames.has(game.gameId);
-}
-
 /** Suspended (self-fence), frozen (handed off) or terminal: no hand goes out. */
 function isUnavailable(game) {
     return !!game.isSuspended || !!game.frozen || game.isTerminal();
@@ -102,8 +95,8 @@ function isUnavailable(game) {
 /**
  * Why `socket` may not watch `position` (null = stop watching) at `game`,
  * or null when it may. Order: the cap, a pure spectator of that game, a
- * stop (always allowed), a table that is suspended / frozen / over, a
- * tournament table, not dealt, the own-seat rule.
+ * stop (always allowed), a table that is suspended / frozen / over, not
+ * dealt, the own-seat rule.
  * @returns {{reason: string, ownPosition?: number}|null}
  */
 function refusal(game, socket, position) {
@@ -111,7 +104,6 @@ function refusal(game, socket, position) {
     if (!game || !isPureSpectator(game, socket.id)) return { reason: 'not_spectating' };
     if (position === null) return null; // a stop exposes nothing: always accepted
     if (isUnavailable(game)) return { reason: 'unavailable' };
-    if (isTournamentTable(game)) return { reason: 'tournament' };
     if (PRE_DEAL.has(game.stage)) return { reason: 'not_dealt' };
     const own = ownSeatOf(game, socket.id);
     if (own && own !== position) return { reason: 'own_seat', ownPosition: own };
@@ -228,7 +220,6 @@ module.exports = {
     CAP,
     REFUSALS,
     refusal,
-    isTournamentTable,
     isUnavailable,
     watchedPosition,
     watchedPositionOf,

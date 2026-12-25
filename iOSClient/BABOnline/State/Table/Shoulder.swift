@@ -16,7 +16,6 @@ import Foundation
 //     watchHand reply itself) and on the first deal: watch the first human seat in seat order
 //     (seat 1 if none), or the person's pick for this game (an avatar tap; `Identity.watchChoices`,
 //     in memory), or nothing after "Table view" for this game (it wins over every default);
-//   - never at a tournament table (`tournamentId`, or the `tournament` refusal): no shoulder UI;
 //   - the own-seat rule: a spectator whose username owns a seat here (a player's other device)
 //     watches only that seat (the seat records, or the `own_seat` refusal's ownPosition);
 //   - the paused rule: while the table is paused (an `unavailable` refusal, or between the
@@ -66,9 +65,9 @@ enum ShoulderRules {
         return (1...s.table.seats).first { s.players.seats[$0]?.ownerUsername == me }
     }
 
-    /// Is the shoulder view offered here: a pure spectator, not at a tournament table, not refused for the game.
+    /// Is the shoulder view offered here: a pure spectator, at any table.
     static func allowed(_ s: TableState) -> Bool {
-        s.table.viewer.role == .spectator && s.table.tournamentId == nil && !s.table.watch.blocked
+        s.table.viewer.role == .spectator
     }
 
     /// The person's pick for this game, if any.
@@ -90,8 +89,8 @@ enum ShoulderRules {
     }
 
     /// What a tap on seat `pos`'s avatar does: watch it, or open its player's profile (the
-    /// watched seat itself, a seat the own-seat rule keeps out, a tournament table, a seat
-    /// owner, before the first deal).
+    /// watched seat itself, a seat the own-seat rule keeps out, a seat owner, before the first
+    /// deal).
     enum Tap: Equatable { case watch, profile }
 
     static func tap(_ s: TableState, position pos: Int) -> Tap {
@@ -115,7 +114,7 @@ extension TableReducer {
         fx.append(.watchHand(gameId: gameId, position: position))
     }
 
-    /// The watched seat's view goes (a stop, a tournament table, not a spectator any more).
+    /// The watched seat's view goes (a stop, not a spectator any more).
     static func stopWatchView(_ s: inout TableState) {
         guard s.table.viewer.shoulder != nil else { return }
         s.table.viewer.shoulder = nil
@@ -184,8 +183,6 @@ extension TableReducer {
             clearWatchedHints(&s)
             return
         }
-        if snap.tournament != nil { s.table.watch.blocked = true }
-        guard ShoulderRules.allowed(s) else { clearWatchSelection(&s); return }
         let served = snap.viewer.shoulder.flatMap { Position.valid($0.position) }
         if let served {
             s.table.watch.selected = served
@@ -257,9 +254,6 @@ extension TableReducer {
             guard let sel = s.table.watch.selected else { return }
             s.table.watch.paused = true
             holdWatch(&s, sel)
-        case "tournament":
-            s.table.watch.blocked = true
-            clearWatchSelection(&s)
         case "not_dealt":
             s.table.watch.waitingDeal = true
         default:

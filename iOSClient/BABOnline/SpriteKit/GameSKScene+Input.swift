@@ -37,7 +37,7 @@ extension GameSKScene {
 
     /// A tapped seat: a pure spectator watches it over the shoulder where that is allowed
     /// (State/Table/Shoulder.swift `ShoulderRules.tap`), else its player's profile opens (the
-    /// watched seat itself, a tournament table, a seat owner, the own-seat rule's other seats).
+    /// watched seat itself, a seat owner, the own-seat rule's other seats).
     func seatTapped(position: Int, name: String) {
         if let gs = gameState, ShoulderRules.tap(gs.state, position: position) == .watch {
             watchSeat(position)

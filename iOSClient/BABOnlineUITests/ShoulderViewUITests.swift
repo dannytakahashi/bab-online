@@ -256,17 +256,16 @@ final class ShoulderViewUITests: XCTestCase {
         XCTAssertEqual(pill(app).label, "Watching kim's hand")
     }
 
-    func testATournamentTableHasNoShoulderView() {
+    func testATournamentTableIsWatchedLikeAnyOther() {
         let app = launch("tournament-game", ["-uiAsSpectator", "YES", "-uiShoulder", "auto"])
-        XCTAssertTrue(app.staticTexts["Spectating"].waitForExistence(timeout: 8))
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertFalse(pill(app).exists)
-        XCTAssertFalse(sent(app).contains { $0.hasPrefix("watchHand:") }, "nothing sent: \(sent(app))")
-        XCTAssertTrue(Fixture.probe(app, "table.shoulder").hasPrefix("watch=- "))
+        XCTAssertTrue(pill(app).waitForExistence(timeout: 8))
+        XCTAssertTrue(pill(app).label.hasPrefix("Watching "), pill(app).label)
+        XCTAssertEqual(sent(app).filter { $0.hasPrefix("watchHand:") }, ["watchHand:2"], "the first human seat")
+        XCTAssertTrue(waitProbe(app, "table.shoulder") { $0.hasPrefix("watch=2 ") }.contains("readOnly=1"))
     }
 
-    func testATournamentRefusalDropsTheView() {
-        let app = launch(["-uiShoulder", "auto", "-uiShoulderRefuse", "tournament"])
+    func testANotSpectatingRefusalDropsTheView() {
+        let app = launch(["-uiShoulder", "auto", "-uiShoulderRefuse", "not_spectating"])
         XCTAssertTrue(app.staticTexts["Spectating"].waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertFalse(pill(app).exists)

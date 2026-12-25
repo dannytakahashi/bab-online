@@ -333,8 +333,8 @@ final class ShoulderViewTests: XCTestCase {
         XCTAssertEqual(s.table.watch.ownSeat, 3)
         XCTAssertEqual(s.table.watch.selected, 3)
         // another game's refusal is not mine
-        fx = TableReducer.reduce(&s, T.ev("watchHandRefused", ["gameId": "other", "position": 3, "reason": "tournament", "message": "m"]))
-        XCTAssertFalse(s.table.watch.blocked)
+        fx = TableReducer.reduce(&s, T.ev("watchHandRefused", ["gameId": "other", "position": 3, "reason": "not_spectating", "message": "m"]))
+        XCTAssertEqual(s.table.watch.selected, 3)
         // after Table view: only noted
         TableReducer.reduce(&s, .local(.watchTableView))
         fx = TableReducer.reduce(&s, T.ev("watchHandRefused", ["gameId": gameId, "position": 1, "reason": "own_seat",
@@ -404,24 +404,46 @@ final class ShoulderViewTests: XCTestCase {
         XCTAssertEqual(s.table.viewer.position, 2)
     }
 
-    func testNeverAtATournamentTable() throws {
-        // a spectator of a tournament table: nothing sent, every avatar a profile
+    func testATournamentTableIsLikeAnyOther() throws {
+        // the default watch, the served hand, a tap on another avatar
         var (s, fx) = try joined("tournament-game")
         XCTAssertNotNil(s.table.tournamentId)
+        XCTAssertEqual(watches(fx), [2], "the first human seat (seat 1 is a bot)")
+        _ = try reply(&s, "tournament-game", pos: 2)
+        XCTAssertEqual(s.table.viewer.watchedSeat, 2)
+        XCTAssertEqual(s.table.hand.count, 12)
+        XCTAssertFalse(TableRenderModel(s).isSpectator, "drawn as the watched seat's own table")
+        XCTAssertEqual(ShoulderRules.watchableSeats(s), [1, 3, 4])
+        XCTAssertEqual(watches(TableReducer.reduce(&s, .local(.watchSeat(3)))), [3])
+        // the next deal's hand
+        fx = TableReducer.reduce(&s, T.ev("gameStart", ["gameId": gid(s), "hand": [Any](), "trump": T.card("clubs", "5"),
+                                                        "score1": 0, "score2": 0, "dealer": 1, "currentHand": 10, "seq": seq(s),
+                                                        "shoulder": ["position": 3, "hand": cards(10), "hsi": 88.0] as [String: Any]]))
         XCTAssertEqual(watches(fx), [])
-        XCTAssertFalse(ShoulderRules.allowed(s))
-        XCTAssertEqual((1...4).map { ShoulderRules.tap(s, position: $0) }, [.profile, .profile, .profile, .profile])
-        XCTAssertEqual(watches(TableReducer.reduce(&s, .local(.watchSeat(2)))), [])
-        XCTAssertTrue(TableRenderModel(s).isSpectator)
+        XCTAssertEqual(s.table.viewer.watchedSeat, 3)
+        XCTAssertEqual(s.table.hand.count, 10)
+        XCTAssertNotNil(s.table.tournamentId)
 
-        // a `tournament` refusal (a table whose tournament the client did not know): the view goes, nothing more
-        (s, _) = try joined()
-        _ = try reply(&s, pos: 1)
-        fx = TableReducer.reduce(&s, T.ev("watchHandRefused", ["gameId": gid(s), "position": 2, "reason": "tournament", "message": "m"]))
-        XCTAssertTrue(s.table.watch.blocked)
-        XCTAssertNil(s.table.viewer.watchedSeat)
-        XCTAssertEqual(watches(try fullState(&s)), [])
-        XCTAssertEqual(ShoulderRules.tap(s, position: 2), .profile)
+        // off to the tournament lobby (leftGame): nothing of the watch is left
+        let game = gid(s)
+        TableReducer.reduce(&s, T.ev("leftGame"))
+        XCTAssertEqual(s.table.watch, HandWatch())
+        XCTAssertNil(s.table.viewer.shoulder)
+        XCTAssertEqual(s.table.hand, [])
+        // the same table again: the pick is remembered and asked for
+        XCTAssertEqual(s.table.me.watchChoices[game], .seat(3))
+    }
+
+    func testAnUnknownRefusalDropsTheView() throws {
+        // not_spectating, or a reason this build does not act on (an older server's `tournament`)
+        for reason in ["not_spectating", "tournament"] {
+            var (s, _) = try joined()
+            _ = try reply(&s, pos: 1)
+            let fx = TableReducer.reduce(&s, T.ev("watchHandRefused", ["gameId": gid(s), "position": 2, "reason": reason, "message": "m"]))
+            XCTAssertEqual(watches(fx), [])
+            XCTAssertNil(s.table.watch.selected)
+            XCTAssertNil(s.table.viewer.watchedSeat)
+        }
     }
 
     func testBeforeTheFirstDealItWaitsForTheDeal() throws {

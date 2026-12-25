@@ -9,8 +9,8 @@
  * (testUtils/shoulderCheck.js) checks every emit to every receiver:
  * no socket without the cap ever gets shoulder data; a watcher gets only
  * its watched seat's hand, HSI and hints; no seat owner gets another seat's
- * hand (and, with OWNER_HSI 'own', HSI); never at a tournament table nor
- * against the own-seat rule. After every emit no game.shoulders entry is
+ * hand (and, with OWNER_HSI 'own', HSI); never against the own-seat rule.
+ * After every emit no game.shoulders entry is
  * stale (a socket that is no longer a pure spectator of that game, or that
  * dropped the cap). Every chaos oracle still holds.
  *
