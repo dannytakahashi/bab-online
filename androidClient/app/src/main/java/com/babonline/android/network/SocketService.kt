@@ -3388,7 +3388,7 @@ class SocketService(
 
     private fun desiredWatchSeat(table: TableState): Int? {
         val gid = table.gameId ?: return null
-        if (!table.isPureSpectator || table.tournamentId != null) return null
+        if (!table.isPureSpectator) return null
         if (watchChoices.containsKey(gid) && watchChoices[gid] == null) return null
         val myUser = store.auth.value.username.orEmpty()
         val ownSeat = watchOwnSeatByGame[gid] ?: if (myUser.isNotEmpty()) {
@@ -3408,7 +3408,7 @@ class SocketService(
 
     private fun syncAutoWatchAfterFullState(table: TableState, servedPosition: Int?, isWatchReply: Boolean) {
         val gid = table.gameId ?: return
-        if (!table.isPureSpectator || table.tournamentId != null) return
+        if (!table.isPureSpectator) return
         if (isWatchReply) {
             if (servedPosition != null) watchSelectedByGame[gid] = servedPosition else watchSelectedByGame.remove(gid)
             return
@@ -3428,7 +3428,7 @@ class SocketService(
 
     private fun syncAutoWatchAfterDeal(table: TableState, servedPosition: Int?) {
         val gid = table.gameId ?: return
-        if (!table.isPureSpectator || table.tournamentId != null) return
+        if (!table.isPureSpectator) return
         val want = desiredWatchSeat(table)
         if (want != null && want != servedPosition) {
             watchSelectedByGame[gid] = want

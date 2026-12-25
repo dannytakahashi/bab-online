@@ -278,7 +278,7 @@ fun GameScreen(
                     onPlayCard = onPlayCard,
                     onIllegalCardTap = onIllegalCardTap,
                     onTapSeat = { pos ->
-                        if (table.isPureSpectator && table.tournamentId == null) {
+                        if (table.isPureSpectator) {
                             onWatchHand(pos)
                         } else {
                             table.seats[pos]?.let { s -> onInspectUser(s.ownerName) }

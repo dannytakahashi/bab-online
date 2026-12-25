@@ -2004,4 +2004,103 @@ class SocketServiceReplayTest {
         runCurrent()
         assertTrue(h.sameRoomEmits().isEmpty())
     }
+
+    @Test
+    fun tournamentSpectatorWatchesFirstHumanSwitchesRestoresAndKeepsTableView() = runTest {
+        val h = Harness(this)
+        h.connectAndSignIn("watcher")
+
+        fun tournSnap(seq: Int, shoulderPos: Int? = null): JSONObject {
+            val viewer = JSONObject().put("role", "spectator").put("canAct", false)
+            if (shoulderPos != null) {
+                viewer.put(
+                    "shoulder",
+                    JSONObject()
+                        .put("position", shoulderPos)
+                        .put("hand", JSONArray().put(JSONObject().put("suit", "hearts").put("rank", "K"))),
+                )
+            }
+            return JSONObject()
+                .put("v", 2)
+                .put("gameId", "g-tourn-watch")
+                .put("seq", seq)
+                .put("stage", "PLAYING")
+                .put("viewer", viewer)
+                .put("tournament", JSONObject().put("tournamentId", "t-1").put("name", "Club Cup").put("roundNumber", 1).put("totalRounds", 3))
+                .put("deal", JSONObject().put("handNo", 1).put("handSize", 12).put("dealer", 1).put("dealSeq", 1))
+                .put("trump", JSONObject().put("suit", "spades").put("rank", "A"))
+                .put(
+                    "seats",
+                    JSONArray()
+                        .put(JSONObject().put("position", 1).put("username", "Mary").put("controller", "bot").put("isBot", true))
+                        .put(JSONObject().put("position", 2).put("username", "bob").put("ownerUsername", "bob").put("controller", "human").put("presence", "connected"))
+                        .put(JSONObject().put("position", 3).put("username", "cat").put("ownerUsername", "cat").put("controller", "human").put("presence", "connected"))
+                        .put(JSONObject().put("position", 4).put("username", "dan").put("ownerUsername", "dan").put("controller", "human").put("presence", "connected")),
+                )
+        }
+
+        // 1. Joining a tournament table as a watcher auto-watches the first human seat (seat 2, skipping bot at seat 1)
+        h.latestSocket.emitted.clear()
+        h.latestSocket.fire(SocketEvents.Server.SPECTATOR_JOINED, JSONObject().put("snapshot", tournSnap(seq = 1)))
+        runCurrent()
+        assertEquals("t-1", h.store.table.value.tournamentId)
+        val autoWatch = h.latestSocket.emitted.firstOrNull { it.first == SocketEvents.Client.WATCH_HAND }?.second
+        assertNotNull("Tournament watcher must auto-emit watchHand for first human seat", autoWatch)
+        assertEquals("g-tourn-watch", autoWatch!!.optString("gameId"))
+        assertEquals(2, autoWatch.optInt("position"))
+
+        // 2. Switching to another seat (seat 3) emits watchHand(3) and updates shoulderPosition on reply
+        h.latestSocket.emitted.clear()
+        h.service.watchHand(3)
+        runCurrent()
+        val switchEmit = h.latestSocket.emitted.firstOrNull { it.first == SocketEvents.Client.WATCH_HAND }?.second
+        assertNotNull(switchEmit)
+        assertEquals(3, switchEmit!!.optInt("position"))
+        h.latestSocket.fire(SocketEvents.Server.STATE_SNAPSHOT, JSONObject().put("snapshot", tournSnap(seq = 2, shoulderPos = 3)))
+        runCurrent()
+        assertEquals(3, h.store.table.value.shoulderPosition)
+
+        // 3. Full state after a reconnect (shoulder null) asks for the chosen seat (3) again
+        h.latestSocket.emitted.clear()
+        h.latestSocket.fire(SocketEvents.Server.SPECTATOR_JOINED, JSONObject().put("snapshot", tournSnap(seq = 3, shoulderPos = null)))
+        runCurrent()
+        val restoreWatch = h.latestSocket.emitted.firstOrNull { it.first == SocketEvents.Client.WATCH_HAND }?.second
+        assertNotNull("Reconnect full state must re-request the chosen seat", restoreWatch)
+        assertEquals(3, restoreWatch!!.optInt("position"))
+
+        // 4. Choosing "Table view" stays chosen on the next deal and on a subsequent full state
+        h.latestSocket.emitted.clear()
+        h.service.watchHand(null)
+        runCurrent()
+        val tableViewEmit = h.latestSocket.emitted.firstOrNull { it.first == SocketEvents.Client.WATCH_HAND }?.second
+        assertNotNull(tableViewEmit)
+        assertTrue(tableViewEmit!!.isNull("position"))
+        assertNull(h.store.table.value.shoulderPosition)
+
+        h.latestSocket.emitted.clear()
+        h.latestSocket.fire(
+            SocketEvents.Server.GAME_START,
+            JSONObject()
+                .put("seq", 4)
+                .put("gameId", "g-tourn-watch")
+                .put("dealer", 2)
+                .put("currentHand", 2)
+                .put("handSize", 10)
+                .put("dealSeq", 2)
+                .put("trump", JSONObject().put("suit", "clubs").put("rank", "9")),
+        )
+        runCurrent()
+        assertFalse(
+            "Explicit Table view must stay chosen on the next deal",
+            h.latestSocket.emitted.any { it.first == SocketEvents.Client.WATCH_HAND },
+        )
+        assertNull(h.store.table.value.shoulderPosition)
+
+        h.latestSocket.fire(SocketEvents.Server.SPECTATOR_JOINED, JSONObject().put("snapshot", tournSnap(seq = 5, shoulderPos = null)))
+        runCurrent()
+        assertFalse(
+            "Explicit Table view must stay chosen after reconnect full state too",
+            h.latestSocket.emitted.any { it.first == SocketEvents.Client.WATCH_HAND },
+        )
+    }
 }
