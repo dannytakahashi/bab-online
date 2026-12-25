@@ -25,7 +25,8 @@
  *                         past it holds the rest)
  *   VOICE_SFU_GRACE_MS    how long a dropped member's session stays listed as
  *                         "reconnecting" (default 38000, 5000..120000)
- *   VOICE_SFU_TIMEOUT_MS  one Cloudflare call's timeout (default 8000, 1000..30000)
+ *   VOICE_SFU_TIMEOUT_MS  one Cloudflare call's timeout (default 8000, 1000..30000);
+ *                         a new session waits at most SESSION_TIMEOUT_MS (3000) of it
  *
  * The mesh's own limit (owner 2026-11-26: "keep 8 as the direct limit"):
  * with the flag on, every peer-to-peer room is at most MESH_MAX_WITH_SFU (8)
@@ -46,6 +47,7 @@ const ROOM_MAX_MIN = 2;
 const ROOM_MAX_MAX = 100000;
 const GRACE_DEFAULT_MS = 38000;
 const TIMEOUT_DEFAULT_MS = 8000;
+const SESSION_TIMEOUT_MS = 3000;
 
 const warned = new Set();
 function warnOnce(key, msg, meta) {
@@ -114,6 +116,11 @@ const roomMax = (env = process.env) => intEnv(env, 'VOICE_SFU_ROOM_MAX', ROOM_MA
 const graceMs = (env = process.env) => intEnv(env, 'VOICE_SFU_GRACE_MS', GRACE_DEFAULT_MS, 5000, 120000);
 /** One Cloudflare call's timeout: above Cloudflare's own 5 s wait for connectivity, so a dead session answers 410 first. */
 const timeoutMs = (env = process.env) => intEnv(env, 'VOICE_SFU_TIMEOUT_MS', TIMEOUT_DEFAULT_MS, 1000, 30000);
+/**
+ * sessions/new only: it waits on no peer (~160 ms, 440 ms at most in 206 calls, 2026-12-25), so one that
+ * never answers is given up early and the client asks again. Every move between rooms makes a session.
+ */
+const sessionTimeoutMs = (env = process.env) => Math.min(SESSION_TIMEOUT_MS, timeoutMs(env));
 
 module.exports = {
     DEFAULT_API_BASE,
@@ -123,6 +130,7 @@ module.exports = {
     ROOM_MAX_MAX,
     GRACE_DEFAULT_MS,
     TIMEOUT_DEFAULT_MS,
+    SESSION_TIMEOUT_MS,
     mode,
     flagOn,
     appConfig,
@@ -131,5 +139,6 @@ module.exports = {
     roomMax,
     graceMs,
     timeoutMs,
+    sessionTimeoutMs,
     _resetWarningsForTests: () => warned.clear(),
 };

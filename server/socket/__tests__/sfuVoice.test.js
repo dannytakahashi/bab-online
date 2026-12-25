@@ -237,6 +237,8 @@ describe('the flag', () => {
         expect(sfuConfig.graceMs({})).toBe(38000);
         expect(sfuConfig.graceMs({ VOICE_SFU_GRACE_MS: '1' })).toBe(5000);
         expect(sfuConfig.timeoutMs({})).toBe(8000);
+        expect(sfuConfig.sessionTimeoutMs({})).toBe(3000);
+        expect(sfuConfig.sessionTimeoutMs({ VOICE_SFU_TIMEOUT_MS: '2000' })).toBe(2000);
         expect(sfuConfig.appConfig({ CF_SFU_APP_ID: 'bad id!', CF_SFU_APP_SECRET: 'x' })).toBeNull();
         // the fake base is ignored in production
         expect(sfuConfig.appConfig({ CF_SFU_APP_ID: 'a', CF_SFU_APP_SECRET: 'x', CF_SFU_API_BASE: 'http://x.invalid', NODE_ENV: 'production' }).base).toBe('https://rtc.live.cloudflare.com');
@@ -1090,6 +1092,22 @@ describe('Cloudflare failures and the queue', () => {
         process.env.CF_SFU_APP_SECRET = 'not-the-fake-secret';
         expect(await ask(ctx, a, 'sfuSession')).toMatchObject({ ok: false, error: { code: 'cloudflare_error', status: 401 } });
         expect(logs.some((l) => l.msg === 'Voice SFU: Cloudflare call failed' && l.meta.op === 'sessions/new' && l.meta.code === 'timeout')).toBe(true);
+    });
+
+    test('a new session that never answers is given up after 3 s, any other call after 8 s', async () => {
+        delete process.env.VOICE_SFU_TIMEOUT_MS;
+        fake.fail = () => 'hang';
+        const settled = [];
+        const session = cf.newSession().then((r) => { settled.push('session'); return r; });
+        const closed = cf.close('s1', ['0'], { force: true }).then((r) => { settled.push('close'); return r; });
+        await jest.advanceTimersByTimeAsync(2900);
+        expect(settled).toEqual([]);
+        await jest.advanceTimersByTimeAsync(200);
+        expect(settled).toEqual(['session']);
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(settled).toEqual(['session', 'close']);
+        expect((await session).error.code).toBe('timeout');
+        expect((await closed).error.code).toBe('timeout');
     });
 
     test('one serial queue per session: calls never overlap and keep their order; a new session supersedes the old one\'s queued work', async () => {
