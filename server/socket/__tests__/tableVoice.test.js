@@ -566,7 +566,7 @@ describe('an SFU table: the watchers', () => {
         expect(sentTo(ctx, 0, 'voiceSettings').map((s) => s.role)).not.toContain('none');
     });
 
-    test('a reload or a drop: reconnecting, then admitted by username though the tournament holds no socket of theirs', async () => {
+    test('a reload or a drop: reconnecting, then admitted by username', async () => {
         const ctx = await withFree();
         const [w] = ctx.free;
         watch(ctx, w);
@@ -574,11 +574,36 @@ describe('an SFU table: the watchers', () => {
         await kill(ctx.io, w);
         expect(sfuRoom.stateOf(entryOf(host(ctx), w))).toBe('reconnecting');
         const back = again(ctx, w);
-        expect(gameManager.playerTournaments.has(back.id)).toBe(false);
         const mark = ctx.log.length;
         watchAgain(ctx, back);
         expect(flow(ctx, mark, back)).toEqual(['spectatorJoined', 'table:admitted', 'settings:spectator']);
         expect(sentTo(ctx, mark, 'sfuRoster', back)[0].self).toMatchObject({ sessionId: s.sessionId, state: 'reconnecting' });
+    });
+
+    test('a watcher back from a reload is the tournament\'s member again: not "reconnecting", and the next round seats them', async () => {
+        const ctx = await withFree();
+        const [w] = ctx.free;
+        watch(ctx, w);
+        await kill(ctx.io, w);
+        expect(ctx.t.getPlayerByUsername(w.username).connected).toBe(false);
+        const back = again(ctx, w);
+        const mark = ctx.log.length;
+        watchAgain(ctx, back);
+        expect(ctx.t.getPlayerByUsername(w.username)).toMatchObject({ socketId: back.id, connected: true });
+        expect(gameManager.playerTournaments.get(back.id)).toBe(ctx.t.tournamentId);
+        const told = sentTo(ctx, mark, 'tournamentPlayerJoined');
+        expect(told.at(-1).players.find((p) => p.username === w.username).connected).toBe(true);
+        // another tab of theirs that watches too takes nothing from this one
+        const tab = again(ctx, w);
+        watchAgain(ctx, tab);
+        expect(ctx.t.getPlayerByUsername(w.username).socketId).toBe(back.id);
+        // the slow table ends; the next round has a seat for them, still watching its score screen
+        await gameLifecycle.abortGame(ctx.io, ctx.table, 'test');
+        for (const s of ctx.owners) tournamentHandlers.returnToTournament(s, ctx.io);
+        ctx.sockets = ctx.sockets.map((s) => (s === w ? back : s));
+        const tables = await toDraw(ctx);
+        expect(tables.flatMap((g) => entrantsOf(ctx, g)).map((s) => s.username)).toContain(w.username);
+        await toBidding(ctx);
     });
 
     test('a dropped watcher back in the lobby (iPhone): the table\'s place goes at once', async () => {

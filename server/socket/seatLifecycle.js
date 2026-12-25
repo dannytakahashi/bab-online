@@ -152,6 +152,19 @@ function reattachTournament(io, socket, gameId, username) {
 }
 
 /**
+ * A member of a tournament comes back to WATCHING one of its tables (the web
+ * re-spectates with joinAsSpectator after a reload, a drop or a deploy, and
+ * never passes the lobby): their entry, left disconnected by the old socket,
+ * goes to this one, so the lobby does not list them as reconnecting and the
+ * next round seats them. An entry another live socket holds stays there.
+ */
+function reattachWatcher(io, socket, gameId, username) {
+    const tournament = gameManager.getTournamentById(gameManager.tournamentGames.get(gameId));
+    if (tournament?.getPlayerByUsername(username)?.connected !== false) return;
+    reattachTournament(io, socket, gameId, username);
+}
+
+/**
  * The private line to the sender of a seat command (/lazy, /active, /leave,
  * a spectator's reclaiming /active, forceResign) held by a suspended table
  * (holdForThaw). Sent with socket.emit as a serverError (unsequenced, never
@@ -1162,6 +1175,7 @@ module.exports = {
     createSeatBot,
     openTrick, // re-exported from game/tableView.js (its home)
     reattachTournament,
+    reattachWatcher,
     disconnectOwner,
     onGraceExpired,
     reconnectOwner,
