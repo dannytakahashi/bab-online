@@ -112,6 +112,11 @@ const { socketLogger } = require('../utils/logger');
  *                     (server/voice/sfu/sfuRoom.js) and is told once how to
  *                     get it (tournamentVoice.noteOldClient). The web sends
  *                     it, and iOS from build 58
+ *   sfuTables         the client handles sfuRoster / sfuMember with a gameId,
+ *                     a tournament table's own SFU room (2026-12-25;
+ *                     voice/tableVoice.js). It counts only with sfuVoice; a
+ *                     socket without both never gets a payload with a gameId
+ *                     (shipped iOS would take it for its lobby's room)
  *   rotatePartners    the client shows the game lobby's "Rotate partners"
  *                     switch (2026-11-28; the web and iOS from the build
  *                     after 1.2.8 (54)): when the host role lands on a
@@ -136,7 +141,7 @@ const { socketLogger } = require('../utils/logger');
  *                     each device, so a Get Your Bid lobby is announced
  *                     only to devices whose app also sent getYourBid
  */
-const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes', 'sameRoom', 'newGamePush'];
+const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'sfuTables', 'rotatePartners', 'gameNotes', 'sameRoom', 'newGamePush'];
 
 /** clientHello (Joi-validated by syncHandler('clientHello')). */
 function handle(socket, io, data) {

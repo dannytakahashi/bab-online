@@ -83,6 +83,9 @@ class TournamentState {
         // members on the tournament lobby screen with the cap tournamentVoice,
         // socketId -> {username, order}; never saved (members enter again)
         this.voiceRoom = { order: 0, members: new Map() };
+        // Its tables' voice (server/voice/tableVoice.js): gameId -> host; a
+        // table's outlives its game for the score screen; never saved
+        this.voiceTables = new Map();
 
         this._debugMode = process.env.NODE_ENV !== 'production';
     }

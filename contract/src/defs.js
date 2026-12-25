@@ -559,6 +559,14 @@ const defs = {
     // a member gets voice, and nobody there is ever a mesh peer
     // (docs/claude/voice.md "SFU voice (server)")
     clientCapSfuVoice: konst('sfuVoice'),
+    // Another, its own const (2026-12-25, tournament table voice): the client
+    // handles sfuRoster / sfuMember with a gameId, the SFU room of one
+    // tournament table (its players and the members watching it). Sent only
+    // together with sfuVoice; without it a socket never gets a payload with
+    // a gameId (shipped iOS would take a table's roster for its lobby's) and
+    // its table stays on the mesh (contract/README.md "Client capabilities",
+    // docs/claude/voice.md "SFU voice (server)")
+    clientCapSfuTables: konst('sfuTables'),
     // Another, its own const (2026-11-28, Rotate partners): the client shows
     // the game lobby's "Rotate partners" switch; when the host role lands
     // on a connected member without it, the option turns off (that host

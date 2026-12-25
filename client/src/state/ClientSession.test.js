@@ -176,6 +176,41 @@ describe('enterTable / exitTable', () => {
     expect(t.session.tableGeneration).toBeGreaterThan(gen);
   });
 
+  it('tableGameId: the table on screen and its score screen; a player before gameStart by the id noted at allPlayersReady', () => {
+    expect(t.session.tableGameId).toBeNull();
+    t.session.noteTableGame('g1');
+    expect(t.session.tableGameId).toBeNull(); // still the lobby
+    t.session.enterTable(ROLE.PLAYER, null); // startDraw
+    expect(t.gameState.gameId).toBeNull();
+    expect(t.session.tableGameId).toBe('g1');
+    t.session.noteDeal({ gameId: 'g1', position: 2 });
+    expect(t.session.tableGameId).toBe('g1');
+    t.session.endGame();
+    expect(t.session.tableGameId).toBe('g1');
+    t.session.exitTable(EXIT.GAME_END_RETURN);
+    expect(t.session.tableGameId).toBeNull();
+    t.session.enterTable(ROLE.SPECTATOR, 'g2');
+    expect(t.session.tableGameId).toBe('g2');
+  });
+
+  it.each([['player', ROLE.PLAYER], ['watcher', ROLE.SPECTATOR]])('the next round\'s id, noted on a %s\'s score screen, survives to its draw', (_name, role) => {
+    t.session.enterTable(role, 'g1');
+    t.session.endGame();
+    t.session.noteTableGame('g2');
+    expect(t.session.tableGameId).toBe('g1'); // the score screen is still g1's
+    t.session.exitTable(EXIT.NEW_TABLE, { route: false });
+    t.session.enterTable(ROLE.PLAYER, null);
+    expect(t.session.tableGameId).toBe('g2');
+    expect(sessionStorage.getItem('gameId')).toBe('g2');
+  });
+
+  it('a watcher at a live table notes no seat of another game', () => {
+    t.session.enterTable(ROLE.SPECTATOR, 'g1');
+    t.session.noteTableGame('g2');
+    expect(t.session.tableGameId).toBe('g1');
+    expect(sessionStorage.getItem('gameId')).toBeNull();
+  });
+
   it('setRole switches between player and lazy at the same table', () => {
     t.session.enterTable(ROLE.PLAYER, 'g1');
     const gen = t.session.tableGeneration;

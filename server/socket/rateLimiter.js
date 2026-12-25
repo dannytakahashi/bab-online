@@ -188,7 +188,8 @@ class RateLimiter {
             // the handler: over the limit the reply is sfuReply {error:
             // rate_limited, retryAfterMs}, never serverError). sfuSession:
             // one per voice start, per reconnect that needs a new session
-            // and per 410; 6 a minute holds a bad network's retries.
+            // per 410 and per move between a tournament's lobby and its
+            // tables; 12 a minute holds a bad network's retries too.
             // sfuCall: every other SFU op of one socket together (push,
             // pull, renegotiate, close, ICE restart, resume, leave).
             // Cloudflare allows 50 calls per second per session; a join to
@@ -198,7 +199,7 @@ class RateLimiter {
             // close per leaver: 300 per 10 s (30 a second on average, under
             // Cloudflare's per-session limit) is a DoS guard that a big
             // room's churn never meets (docs/claude/voice.md "SFU voice (server)")
-            sfuSession: { max: 6, windowMs: 60000 },
+            sfuSession: { max: 12, windowMs: 60000 },
             sfuCall: { max: 300, windowMs: 10000 },
             // "Spectators can talk" (lobby host / in-game controller): one per
             // tap; the game coalesces changes to one per 3 s anyway

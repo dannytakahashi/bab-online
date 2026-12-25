@@ -32,7 +32,8 @@
  *                     connectivity; each such call waits ~5 s first). The
  *                     session is dead: make a new one, never retry on it.
  *   timeout           no answer within config.timeoutMs() (default 8 s, above
- *                     Cloudflare's own 5 s wait, so a dead session answers 410)
+ *                     Cloudflare's own 5 s wait, so a dead session answers 410;
+ *                     sessions/new: config.sessionTimeoutMs(), 3 s)
  *   network           fetch failed (DNS, reset)
  *   cloudflare_error  any other non-2xx, or a 2xx with a top-level errorCode
  *                     (retryable for 5xx, 406, 409 and 429)
@@ -101,12 +102,12 @@ function normalize(json) {
  * One Cloudflare call. Never rejects.
  * @returns {Promise<{ok, status, body, error, ms}>}
  */
-async function call(method, subpath, body, { env = process.env } = {}) {
+async function call(method, subpath, body, { env = process.env, timeoutMs = config.timeoutMs(env) } = {}) {
     const cfg = config.appConfig(env);
     const t0 = Date.now();
     if (!cfg) return { ok: false, status: null, body: null, error: { code: 'unavailable', status: null, cfCode: null, retryable: false }, ms: 0 };
     const ac = new AbortController();
-    const timer = safeTimeout(() => ac.abort(), config.timeoutMs(env), 'sfuFetchTimeout');
+    const timer = safeTimeout(() => ac.abort(), timeoutMs, 'sfuFetchTimeout');
     if (timer && typeof timer.unref === 'function') timer.unref();
     let res;
     let text;
@@ -148,7 +149,7 @@ const badResponse = (r) => ({ ...r, ok: false, body: null, error: { code: 'bad_r
 
 /** POST sessions/new -> {sessionId}. */
 async function newSession(opts) {
-    const r = await call('POST', '/sessions/new', undefined, opts);
+    const r = await call('POST', '/sessions/new', undefined, { ...opts, timeoutMs: config.sessionTimeoutMs(opts?.env) });
     if (!r.ok) return r;
     const sessionId = typeof r.body?.sessionId === 'string' ? r.body.sessionId : null;
     if (!sessionId || !ID_RE.test(sessionId)) return badResponse(r);

@@ -14,9 +14,10 @@
  *     would reach everyone), other than the sender;
  *   - both sockets are signed in and in the same voice room
  *     (gameVoice.voiceRoomOf): a lobby (playerLobbies), or a game (playerGames:
- *     entrants, seat owners incl. a lazy/resigned owner's socket; plus, in a
- *     casual game, the capable spectators admitted to its voice room,
- *     game.voiceSpectators) — exactly the peers voicePeerList /
+ *     entrants, seat owners incl. a lazy/resigned owner's socket; plus the
+ *     spectators admitted to its voice room, game.voiceSpectators: capable
+ *     ones of a casual game, a tournament's members at a table on the
+ *     mesh) — exactly the peers voicePeerList /
  *     voicePeerJoined announce. Any other pure spectator is refused (a
  *     legacy client never starts voice for one);
  *   - neither user has blocked the other (socket.data.blockedUsers, loaded

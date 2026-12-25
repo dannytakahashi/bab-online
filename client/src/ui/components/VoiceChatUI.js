@@ -725,7 +725,7 @@ function updateOverlayPlayers() {
     els.row.classList.toggle('is-unavailable', unavailable);
     els.unavailableBadge.classList.toggle('is-on', unavailable);
 
-    // Watchers (a casual game's spectators in voice); "listening only": my
+    // Watchers (the spectators in this table's voice); "listening only": my
     // own row while the microphone is refused
     const watcher = !!talkView.isWatcher?.(entry.username);
     const listening = entry.isSelf && isListenOnlyView();

@@ -237,6 +237,8 @@ describe('the flag', () => {
         expect(sfuConfig.graceMs({})).toBe(38000);
         expect(sfuConfig.graceMs({ VOICE_SFU_GRACE_MS: '1' })).toBe(5000);
         expect(sfuConfig.timeoutMs({})).toBe(8000);
+        expect(sfuConfig.sessionTimeoutMs({})).toBe(3000);
+        expect(sfuConfig.sessionTimeoutMs({ VOICE_SFU_TIMEOUT_MS: '2000' })).toBe(2000);
         expect(sfuConfig.appConfig({ CF_SFU_APP_ID: 'bad id!', CF_SFU_APP_SECRET: 'x' })).toBeNull();
         // the fake base is ignored in production
         expect(sfuConfig.appConfig({ CF_SFU_APP_ID: 'a', CF_SFU_APP_SECRET: 'x', CF_SFU_API_BASE: 'http://x.invalid', NODE_ENV: 'production' }).base).toBe('https://rtc.live.cloudflare.com');
@@ -265,7 +267,7 @@ describe('the mesh is never in an SFU room', () => {
         expect(meshSince(ctx, 0)).toEqual([]);
     });
 
-    test('a round seats the members: out of the SFU room (out / left), and their table stays a mesh (announced at seating)', async () => {
+    test('a round seats the members: out of the SFU room (out / left), and their table is a mesh while they lack sfuTables (tableVoice.test.js has the rest)', async () => {
         const ctx = await tournament(['sfu', 'sfu']);
         const [a, b] = ctx.sockets;
         await joinVoice(ctx, a, { publish: true });
@@ -721,12 +723,12 @@ describe('refusals', () => {
         expect(since(ctx, 0, 'serverError')).toEqual([]);
     });
 
-    test('rate limits: sfuSession 6 a minute, the rest 300 per 10 s together; rate_limited with retryAfterMs', async () => {
+    test('rate limits: sfuSession 12 a minute, the rest 300 per 10 s together; rate_limited with retryAfterMs', async () => {
         const ctx = await tournament(['sfu', 'sfu']);
         const [a] = ctx.sockets;
-        for (let i = 0; i < 6; i++) expect((await ask(ctx, a, 'sfuSession')).ok).toBe(true);
+        for (let i = 0; i < 12; i++) expect((await ask(ctx, a, 'sfuSession')).ok).toBe(true);
         expect(await ask(ctx, a, 'sfuSession')).toMatchObject({ ok: false, error: { code: 'rate_limited', retryable: true, retryAfterMs: 1000 } });
-        expect(fake.callsOf('sessions/new')).toHaveLength(6);
+        expect(fake.callsOf('sessions/new')).toHaveLength(12);
         for (let i = 0; i < 300; i++) await sfu.sfuLeave(a, ctx.io, { requestId: `l${i}` });
         expect(await ask(ctx, a, 'sfuLeave')).toMatchObject({ ok: false, error: { code: 'rate_limited' } });
         expect(rateLimiter.limits.sfuCall).toEqual({ max: 300, windowMs: 10000 });
@@ -1090,6 +1092,22 @@ describe('Cloudflare failures and the queue', () => {
         process.env.CF_SFU_APP_SECRET = 'not-the-fake-secret';
         expect(await ask(ctx, a, 'sfuSession')).toMatchObject({ ok: false, error: { code: 'cloudflare_error', status: 401 } });
         expect(logs.some((l) => l.msg === 'Voice SFU: Cloudflare call failed' && l.meta.op === 'sessions/new' && l.meta.code === 'timeout')).toBe(true);
+    });
+
+    test('a new session that never answers is given up after 3 s, any other call after 8 s', async () => {
+        delete process.env.VOICE_SFU_TIMEOUT_MS;
+        fake.fail = () => 'hang';
+        const settled = [];
+        const session = cf.newSession().then((r) => { settled.push('session'); return r; });
+        const closed = cf.close('s1', ['0'], { force: true }).then((r) => { settled.push('close'); return r; });
+        await jest.advanceTimersByTimeAsync(2900);
+        expect(settled).toEqual([]);
+        await jest.advanceTimersByTimeAsync(200);
+        expect(settled).toEqual(['session']);
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(settled).toEqual(['session', 'close']);
+        expect((await session).error.code).toBe('timeout');
+        expect((await closed).error.code).toBe('timeout');
     });
 
     test('one serial queue per session: calls never overlap and keep their order; a new session supersedes the old one\'s queued work', async () => {

@@ -259,6 +259,16 @@ export class ClientSession {
   get hasTable() { return this._screen === SCREEN.TABLE || this._screen === SCREEN.GAME_END; }
   get isSpectator() { return this.hasTable && this._role === ROLE.SPECTATOR; }
   get gameId() { return this._gameState?.gameId || null; }
+  /**
+   * The game of the table on screen, its score screen included; null off
+   * the table. A player's gameState.gameId is null from startDraw to
+   * gameStart: noteTableGame stored the id at allPlayersReady.
+   */
+  get tableGameId() {
+    if (this._screen === SCREEN.GAME_END) return this.endedGameId;
+    if (this._screen === SCREEN.TABLE) return this.gameId || this.persistedGameId || null;
+    return null;
+  }
   get persistedGameId() { return this._storage.getItem(STORAGE.GAME); }
   get persistedSpectateId() { return this._storage.getItem(STORAGE.SPECTATE); }
   get persistedTournamentId() { return this._storage.getItem(STORAGE.TOURNAMENT); }
@@ -424,10 +434,12 @@ export class ClientSession {
    * draw had nothing to rejoin and landed in the main room (live check
    * 2026-11-26). rejoinGame then takes the entrant over
    * (seatLifecycle.reconnectEntrant); a game gone meanwhile answers
-   * rejoinFailed and the restore routes on as before.
+   * rejoinFailed and the restore routes on as before. On a score screen
+   * (a tournament's next round, also for someone who watched that table) it
+   * is the next table's id, which exitTable keeps.
    */
   noteTableGame(gameId) {
-    if (!gameId || this.isSpectator) return;
+    if (!gameId || (this.isSpectator && this._screen !== SCREEN.GAME_END)) return;
     this._storage.removeItem(STORAGE.SPECTATE);
     this._socketManager?.setGameId?.(gameId);
   }
@@ -460,6 +472,10 @@ export class ClientSession {
    */
   exitTable(reason, { to = null, route = true, data = undefined } = {}) {
     this.tableGeneration++;
+    // An id stored while a score screen is up is the next table's (endGame
+    // cleared the finished game's; noteTableGame): kept for its draw
+    const next = this._screen === SCREEN.GAME_END && (reason === EXIT.NEW_TABLE || reason === EXIT.GAME_END_RETURN)
+      ? this.persistedGameId : null;
     this._teardown(reason);
     this._role = null;
     this._pendingSpectate = null;
@@ -469,6 +485,7 @@ export class ClientSession {
     // Per-game state only: username and tournamentId are session identity
     this._gameState?.reset?.();
     this._clearPersistedIds();
+    this.noteTableGame(next);
 
     if (!route) return null;
     // A tab that watches a tournament goes back to watching it, also after

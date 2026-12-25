@@ -5,7 +5,9 @@
  * page, with the server's shoulder payloads built from seat 1's own log: the
  * default watch after its full state, the served hand, the next deal,
  * switching by an avatar, then /leave to the tournament lobby and back to
- * the table with nothing stale.
+ * the table with nothing stale. Its voice there is the table's SFU room
+ * (docs/claude/voice.md "Tournament voice"): who talks lights up as in a
+ * casual game's voice.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
@@ -93,6 +95,40 @@ describe('a tournament table\'s spectator looks over a player\'s shoulder', () =
     document.querySelector('#opponent-avatar-partner').click();
     expect(watchSent()).toEqual([{ gameId: rec.gameId, position: 3 }]);
     expect(page.socket.emitted('getPlayerProfile')).toEqual([]);
+  });
+
+  it('voice on the SFU: the mic button by the eye; a player speaking lights the seat, another watcher the eye, my own voice my mic', async () => {
+    const { gameId } = rec;
+    const row = (username) => ({ username, sessionId: null, trackName: null, state: 'live' });
+    page.socket.fire('sfuRoster', {
+      tournamentId: 't1', gameId, bootId: 'boot1', rev: 1, status: 'admitted', cap: 100, graceMs: 38000,
+      self: { sessionId: null, trackName: null, state: 'live' }, members: ['ios_tia', 'zed'].map(row),
+    });
+    page.socket.fire('voiceSettings', { gameId, host: null, spectatorsCanTalk: true, role: 'spectator', canTalk: true, canChange: false });
+    await vi.waitFor(() => expect(page.voice.onSpeakingChange).toHaveBeenCalled());
+    const say = page.voice.onSpeakingChange.mock.calls.at(-1)[0];
+    await vi.waitFor(() => expect(document.getElementById('voice-mute-btn')).not.toBeNull());
+    const mute = document.getElementById('voice-mute-btn');
+    expect(mute.closest('.hud-voice')).not.toBeNull();
+    expect(page.voice.connectToPeer).not.toHaveBeenCalled();
+    page.socket.fire('spectatorsUpdated', { gameId, spectators: [{ username: 'ios_tom', pic: 12 }, { username: 'zed', pic: 3 }], count: 2 });
+    replay.advance(50);
+    const eye = () => document.querySelector('#table-hud > .hud-spectators .spectator-badge');
+    const lit = () => [...document.querySelectorAll('.voice-speaking')];
+    say('sfu:ios_tia', true);
+    expect(lit()).toHaveLength(1);
+    expect(eye().classList.contains('voice-speaking')).toBe(false);
+    expect(lit()[0].id).toBe('player-avatar-container'); // still over ios_tia's shoulder
+    say('sfu:ios_tia', false);
+    expect(lit()).toEqual([]);
+    say('sfu:zed', true);
+    expect(lit()).toEqual([eye()]);
+    expect(eye().getAttribute('aria-label')).toBe('2 people watching. zed is talking');
+    say('sfu:zed', false);
+    say('self', true);
+    expect(lit()).toEqual([mute]);
+    say('self', false);
+    expect(lit()).toEqual([]);
   });
 
   it('/leave goes to the tournament lobby with nothing kept; the table again asks for the seat picked', () => {

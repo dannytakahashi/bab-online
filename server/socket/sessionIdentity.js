@@ -198,6 +198,8 @@ function confirmSupersede(io, old, bySocket) {
     gameManager.leaveMainRoom(old.id);
     old.leave?.('mainRoom');
     gameManager.leaveSpectating(io, old.id);
+    // Nor in the voice of a finished tournament table (its score screen)
+    require('../voice/tableVoice').leaveSocket(io, old.id);
     // A lobby seat waits for the newest socket (or Use here) for its grace
     const { lobbySeatSuspended, lobbySeatExpired } = require('./lobbyHandlers');
     const held = gameManager.suspendLobbySeat(old.id, (expired) => lobbySeatExpired(io, expired));

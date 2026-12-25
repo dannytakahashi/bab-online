@@ -600,6 +600,19 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   `unsent` and listed for no platform until the web (PR 2) and iOS (PR 3)
   send them (`contract/layout.json` excludes them). docs/claude/voice.md
   "SFU voice (server)" is the client protocol.
+- `sfuTables` (`$defs.clientCapSfuTables`; 2026-12-25, tournament table
+  voice): the client handles `sfuRoster` / `sfuMember` with a `gameId`, the
+  SFU room of one tournament table (its players and the tournament members
+  watching it). Send it only together with `sfuVoice`, and only from a client
+  that does all of it: keys its SFU room by `(tournamentId, gameId)`, uses a
+  payload with a `gameId` only at that table (its score screen included) and
+  one without only on the tournament lobby, ends the held session when the
+  room changes, on `out` and on a mesh event, and starts a tournament
+  watcher's voice from `voiceSettings`. A socket without it never gets a
+  `gameId`, its lobby payloads are byte-identical to before, and a table with
+  a connected player who has table voice but not this cap stays on the mesh.
+  Two optional keys, no new event and no changed c2s (the server knows the
+  room from the socket).
 - `sameRoom` (`$defs.clientCapSameRoom`): the client turns down the people
   marked as in its physical room ("Same room", docs/claude/voice.md). Only
   such a socket's c2s `getVoiceSameRoom` / `setVoiceSameRoom` are answered
