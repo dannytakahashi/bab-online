@@ -213,6 +213,7 @@ export function createFakeSfu() {
     members: vi.fn(() => [...sfu.roster.keys()].map((username) => ({ username, state: 'live' }))),
     bindTable: vi.fn((o) => { sfu.table = o; }),
     enterRoom: vi.fn((place = 'lobby') => { sfu.place = place; sfu.mode = null; sfu.notify(); }),
+    awaitRoster: vi.fn(),
     exitRoom: vi.fn(() => { sfu.place = null; sfu.gameId = null; sfu.mode = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
     onMeshEvent: vi.fn(() => { sfu.meshEvents++; sfu.mode = 'mesh'; sfu.gameId = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
     onRoster: vi.fn((d) => {

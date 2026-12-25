@@ -874,6 +874,11 @@ function initializeApp() {
     voiceGate.update();
   });
 
+  /** I watch a bot play my seat and the server said I have no voice here (voiceSettings role none). */
+  function watchesWithoutVoice() {
+    return session.role === ROLE.LAZY && voiceSettings?.role === 'none';
+  }
+
   function hasVoiceCompany() {
     const screen = session.screen;
     if (screen === SCREEN.LOBBY) return lobbyOthers.size > 0;
@@ -888,7 +893,11 @@ function initializeApp() {
     if (session.hasTable) {
       // the table's SFU room: another player or watcher listed in it
       if (voiceManager.sfu.mode === 'sfu') return voiceManager.sfu.hasCompany();
-      const spectatorsInVoice = !!watcherVoiceGameId && watcherVoiceGameId === session.tableGameId;
+      // a bot plays my seat at a mesh table: no voice for me until /active
+      if (watchesWithoutVoice()) return false;
+      // (a tournament's game names itself to a player only at gameStart)
+      const tableId = gameState.tournamentId ? session.tableGameId : gameState.gameId;
+      const spectatorsInVoice = !!watcherVoiceGameId && watcherVoiceGameId === tableId;
       const { known, names } = gameState.otherHumans({ spectators: spectatorsInVoice });
       if (names.size > 0) return true;
       // a lobby's table before its seating (no positionUpdate or snapshot
@@ -1227,7 +1236,9 @@ function initializeApp() {
    * role player, spectator (voice starts when not running, muted unless
    * unmuted by hand earlier in this tab: a lobby
    * extra's lobby session just carries on with its mute as it was) or none
-   * (voice is full: watch and chat only). spectatorsCanTalk / canTalk /
+   * (a watcher: voice is full, watch and chat only; the owner of a seat a
+   * bot plays, at a tournament's mesh table: no voice until /active, so it
+   * stops but stays wanted). spectatorsCanTalk / canTalk /
    * canChange are always true / true / false now and not read.
    */
   function onVoiceSettings(data) {
@@ -1248,8 +1259,10 @@ function initializeApp() {
     }
     if (data.gameId) watcherVoiceGameId = data.gameId;
     voiceSettings = { ...data };
-    voiceFull = data.role === 'none';
-    if (data.role === 'none' && prev?.role !== 'none') showInfo('Voice is full (8 people). You can still watch and chat.');
+    const lazy = watchesWithoutVoice();
+    if (lazy && (voiceManager.active || voiceLifecycle.starting)) suspendVoice();
+    voiceFull = data.role === 'none' && !lazy;
+    if (voiceFull && prev?.role !== 'none') showInfo('Voice is full (8 people). You can still watch and chat.');
     applyVoiceSettings();
     // this table's watchers count from now on (a player alone with bots
     // and a watcher)
@@ -1565,6 +1578,8 @@ function initializeApp() {
           // event says. Not again for a rejoin or a new role at the same
           // table (another table's teardown left the place first)
           if (voiceManager.sfu.place !== 'table') voiceManager.sfu.enterRoom('table');
+          // ... there, on a new socket: the held room waits for its roster
+          else voiceManager.sfu.awaitRoster();
           if (ctx.reenter) return;
           clearAuthScreens();
           removeMainRoom();

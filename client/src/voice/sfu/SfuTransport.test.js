@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  SfuTransport, PULL_BATCH, PULL_RETRY_MAX, PULL_SLOW_RETRY_MS, BOOT_HOLD_MS, BUSY_STUCK_MS, ICE_RESTART_MAX_AWAY_MS, STALL_COOLDOWN_MS, CONNECT_TIMEOUT_MS, bundleTagOf, classifyError,
+  SfuTransport, PULL_BATCH, PULL_RETRY_MAX, PULL_SLOW_RETRY_MS, BOOT_HOLD_MS, AWAIT_ROSTER_MS, BUSY_STUCK_MS, ICE_RESTART_MAX_AWAY_MS, STALL_COOLDOWN_MS, CONNECT_TIMEOUT_MS, bundleTagOf, classifyError,
 } from './SfuTransport.js';
 import { REPLY_TIMEOUT_MS, SerialQueue } from './sfuRequests.js';
 import { FakeSfuPC, createFakeSfuServer } from '../../testing/fakeSfu.js';
@@ -2103,6 +2103,58 @@ describe('a tournament table\'s room (gameId)', () => {
     expect(t.session).toBe(s);
     expect(server.sent('sfuResume')).toHaveLength(1);
     expect(server.sent('sfuSession')).toHaveLength(1);
+  });
+
+  it('back on a new socket with no roster: after a while the room and its session are gone (no sfuLeave), the old list is no company', async () => {
+    const { t, server } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    t.start();
+    t.onRoster(server.roster([A], G1));
+    await settle();
+    const { pc } = t.session;
+    const changed = vi.fn();
+    t.onChange(changed);
+    // the same socket (a new role at the table): nothing to wait for
+    t.awaitRoster();
+    await settle(AWAIT_ROSTER_MS + 100);
+    expect(t.hasCompany()).toBe(true);
+    t.onSocketDisconnect();
+    server.socket.id = 'sock-2';
+    t.awaitRoster();
+    // dropped again meanwhile: the wait starts over with the next carrier
+    await settle(AWAIT_ROSTER_MS - 1000);
+    t.onSocketDisconnect();
+    server.socket.id = 'sock-3';
+    t.awaitRoster();
+    await settle(AWAIT_ROSTER_MS - 1000);
+    expect(t.hasCompany()).toBe(true);
+    changed.mockClear();
+    await settle(1100);
+    expect(pc.connectionState).toBe('closed');
+    expect(t.session).toBe(null);
+    expect(t.mode).toBe(null);
+    expect(t.hasCompany()).toBe(false);
+    expect(changed).toHaveBeenCalled();
+    expect(server.sent('sfuLeave')).toHaveLength(0);
+    // a player comes back: the mesh; or the room opens after all
+    t.onRoster(server.roster([A], { ...G1, bootId: 'boot2' }));
+    expect(t.hasCompany()).toBe(true);
+  });
+
+  it.each([
+    ['the roster', (t, server) => t.onRoster(server.roster([A], { ...G1, rev: 4 })), 'sfu'],
+    ['a mesh event', (t) => t.onMeshEvent(), 'mesh'],
+    ['the table left', (t) => t.exitRoom(), null],
+  ])('%s ends that wait', async (_, act, mode) => {
+    const { t, server } = setup({ place: 'table', table: 'g1' });
+    t.onRoster(server.roster([A], G1));
+    server.socket.id = 'sock-2';
+    t.awaitRoster();
+    act(t, server);
+    const changed = vi.fn();
+    t.onChange(changed);
+    await settle(AWAIT_ROSTER_MS + 100);
+    expect(changed).not.toHaveBeenCalled();
+    expect(t.mode).toBe(mode);
   });
 
   it('the lobby\'s roster at a table whose room I hold says that room is over for me; without one, or with "out", nothing', async () => {

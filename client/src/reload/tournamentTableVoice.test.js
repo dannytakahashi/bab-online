@@ -188,6 +188,7 @@ describe('a player at a tournament table on the SFU', () => {
     socket.fire('rejoinSuccess', clientState({ gameId: 'g7', names: ['me', 'bob', '🤖 Mary', '🤖 Pat'], tournamentId: 't1' }));
     expect(sfu.enterRoom).not.toHaveBeenCalled();
     expect(sfu.mode).toBe('sfu');
+    expect(sfu.awaitRoster).toHaveBeenCalled();
     socket.fire('sfuRoster', roster(['bob'], { gameId: 'g7', rev: 4 }));
     socket.fire('voiceSettings', settings('g7', 'player'));
     await settle();
@@ -211,6 +212,38 @@ describe('a player at a tournament table on the SFU', () => {
     expect(page.session.role).toBe('player');
     expect(page.voice.initialize).toHaveBeenCalledTimes(1);
     expect(page.voice.shutdown).not.toHaveBeenCalled();
+  });
+
+  it('a watching owner whose table moves to the mesh (role none): voice and the mic button go at once, nothing says "full"; /active starts them again', async () => {
+    socket.fire('rejoinSuccess', clientState({ gameId: 'g7', isLazy: true, names: ['me', 'bob', '🤖 Mary', '🤖 Pat'], tournamentId: 't1' }));
+    socket.fire('sfuRoster', roster(['bob'], { gameId: 'g7' }));
+    socket.fire('voiceSettings', settings('g7'));
+    await settle();
+    expect(muteButton()).not.toBeNull();
+    quiet();
+    socket.fire('sfuRoster', roster([], { gameId: 'g7', status: 'out', rev: 3 }));
+    socket.fire('voiceSettings', settings('g7', 'none'));
+    await settle();
+    expect(page.voice.active).toBe(false);
+    expect(muteButton()).toBeNull();
+    expect(document.querySelector('.kit-toast')).toBeNull();
+    expect(pill()).not.toMatch(/full/);
+    // back on a new socket, still watching: none again, though bob sits there
+    socket.reconnect(nextSocketId());
+    socket.fire('restoreSessionResponse', { success: true, username: 'me', blockedUsers: [], activeGameId: 'g7', activeTournamentId: 't1' });
+    sfu.exitRoom(); // the real one: AWAIT_ROSTER_MS with no roster
+    socket.fire('rejoinSuccess', clientState({ gameId: 'g7', isLazy: true, names: ['me', 'bob', '🤖 Mary', '🤖 Pat'], tournamentId: 't1' }));
+    socket.fire('voiceSettings', settings('g7', 'none'));
+    await settle();
+    expect(page.voice.active).toBe(false);
+    quiet();
+    socket.fire('restorePlayerState', clientState({ gameId: 'g7', names: ['me', 'bob', '🤖 Mary', '🤖 Pat'], tournamentId: 't1' }));
+    socket.fire('voicePeerList', { peers: [{ socketId: 's-bob', username: 'bob' }] });
+    socket.fire('voiceSettings', settings('g7', 'player'));
+    await settle();
+    expect(page.voice.active).toBe(true);
+    expect(page.voice.initialize).toHaveBeenCalledTimes(1);
+    expect(muteButton()).not.toBeNull();
   });
 });
 

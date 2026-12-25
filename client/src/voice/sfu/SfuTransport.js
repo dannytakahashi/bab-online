@@ -71,6 +71,12 @@ export const STALL_COOLDOWN_MS = 10000;
 /** Step 12: after a new bootId, close no pull of a member who is missing or has no session yet. */
 export const BOOT_HOLD_MS = 20000;
 /**
+ * Back at a table on a new socket (its carrier came): the roster follows at
+ * once from a server that has this table as an SFU room. None this long
+ * after, and no mesh event: the room is gone (awaitRoster).
+ */
+export const AWAIT_ROSTER_MS = 10000;
+/**
  * Opus through the SFU measured 21-26 kbps of payload a stream at 2, 6 and
  * 12 members (step 14; 2026-11-26), the mesh's ~24 already, so no cap:
  * null = Chromium's default. A number caps my sender
@@ -168,6 +174,7 @@ export class SfuTransport {
     this._dirty = false;
     this._wake = null;         // the timer that re-runs the loop (backoff, retries, the hold's end)
     this._wakeAt = 0;
+    this._awaitTimer = null;   // awaitRoster
     this._changeCallbacks = [];
     this._listeners = null;
     this._offlineAt = null;
@@ -238,6 +245,7 @@ export class SfuTransport {
    * @param {'lobby'|'table'} [place]
    */
   enterRoom(place = 'lobby') {
+    this._clearAwait();
     this._place = place;
     this.mode = null;
     this._paused = false;
@@ -246,6 +254,7 @@ export class SfuTransport {
 
   /** Off the tournament lobby screen, or the table (the voice stop ran first): forget the room. */
   exitRoom() {
+    this._clearAwait();
     if (this.session) this._closeSession(this.session, { leave: true });
     this._place = null;
     this.mode = null;
@@ -262,6 +271,7 @@ export class SfuTransport {
    * (it would answer not_in_room there).
    */
   onMeshEvent() {
+    this._clearAwait();
     if (this.mode === 'mesh' && !this.session) return;
     if (this.session) {
       this._log('mesh room: closing the SFU session');
@@ -270,6 +280,32 @@ export class SfuTransport {
     this.mode = 'mesh';
     this._room = { ...this._emptyRoom(), bootId: this._room.bootId };
     this._notify();
+  }
+
+  /**
+   * The table's state came again (main.js, a re-entry of the table screen).
+   * On a new socket the room I hold is only what the last socket knew: with
+   * no roster AWAIT_ROSTER_MS later (the table came back as a mesh with
+   * nobody to list yet, or on a server without table rooms) it is forgotten
+   * and its session closed with no sfuLeave, so the old list is no company.
+   */
+  awaitRoster() {
+    const sock = this._getSocket()?.id ?? null;
+    if (this._awaitTimer || this._place !== 'table' || this.mode !== 'sfu' || !sock || this._room.socketId === sock) return;
+    this._awaitTimer = setTimeout(() => {
+      this._awaitTimer = null;
+      this._log('no roster after the reconnect: this table has no SFU room now');
+      if (this.session) this._closeSession(this.session, { leave: false });
+      this.mode = null;
+      this._room = { ...this._emptyRoom(), bootId: this._room.bootId };
+      this._holdUntil = 0;
+      this._notify();
+    }, AWAIT_ROSTER_MS);
+  }
+
+  _clearAwait() {
+    if (this._awaitTimer) clearTimeout(this._awaitTimer);
+    this._awaitTimer = null;
   }
 
   /** Voice runs (VoiceChatManager.initialize): the loop may make a session now. */
@@ -344,6 +380,7 @@ export class SfuTransport {
       if (tableHeld && gameId === null && (d.status === 'admitted' || d.status === 'waiting')) this._onTableRoomLost();
       return false;
     }
+    this._clearAwait();
     const prev = this._room;
     const sock = this._getSocket()?.id ?? null;
     // A roster on a new socket: replies to the old one's open requests are
@@ -435,6 +472,7 @@ export class SfuTransport {
    * AT ONCE, not after the 12 s reply timeout).
    */
   onSocketDisconnect() {
+    this._clearAwait(); // the next socket's carrier starts it again
     this._req.failAll('disconnected');
   }
 
