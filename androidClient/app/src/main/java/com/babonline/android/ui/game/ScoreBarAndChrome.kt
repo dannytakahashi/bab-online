@@ -534,7 +534,6 @@ fun BottomSpectatorPill(
         table.isPureSpectator -> {
             val label = when {
                 voice.voiceFullNotice != null -> "Spectating • Voice full"
-                table.tournamentId != null -> "Spectating tournament table"
                 else -> "Spectating • Tap any seat to watch their hand"
             }
             Surface(
