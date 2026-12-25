@@ -29,14 +29,9 @@ struct VoicePanelPopoverContent: View {
     static let sliderWidth: CGFloat = 104
 
     private var listenOnly: Bool { forceListenOnly || voiceManager.isListenOnly }
-    private var peerIds: [String] { voiceManager.peerInfos.keys.sorted() }
-    /// The SFU room's members with no track, listed for Same room only.
-    private var tracklessIds: [String] { sameRoom.available ? voiceManager.sfuMembersWithoutTrack.sorted() : [] }
-    private func isWatcher(_ id: String) -> Bool { voiceManager.peerInfos[id].map { watching.contains($0.username) } ?? false }
 
     var body: some View {
-        let players = peerIds.filter { !isWatcher($0) }
-        let watchers = peerIds.filter { isWatcher($0) }
+        let rows = voiceManager.panelRows(watching: watching, sameRoom: sameRoom.available)
         VStack(alignment: .leading, spacing: 0) {
             Text("Voice Chat")
                 .font(.headline)
@@ -53,13 +48,13 @@ struct VoicePanelPopoverContent: View {
                     .padding(.top, 2)
                     .padding(.bottom, 4)
             }
-            if !peerIds.isEmpty || !tracklessIds.isEmpty {
+            if rows.count > 0 {
                 Divider().padding(.vertical, 6)
-                if peerIds.count + tracklessIds.count + (watchers.isEmpty ? 0 : 1) > Self.rowsBeforeScrolling {
-                    ScrollView { peerList(players, watchers) }
+                if rows.count + (rows.hasWatchers ? 1 : 0) > Self.rowsBeforeScrolling {
+                    ScrollView { peerList(rows) }
                         .frame(height: Self.scrollHeight)
                 } else {
-                    peerList(players, watchers)
+                    peerList(rows)
                 }
             }
         }
@@ -71,17 +66,18 @@ struct VoicePanelPopoverContent: View {
         .accessibilityIdentifier("voice.panel")
     }
 
-    private func peerList(_ players: [String], _ watchers: [String]) -> some View {
+    private func peerList(_ rows: VoicePanelRows) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(players, id: \.self) { peerRow($0) }
-            ForEach(tracklessIds, id: \.self) { tracklessRow($0) }
-            if !watchers.isEmpty {
+            ForEach(rows.players, id: \.self) { peerRow($0) }
+            ForEach(rows.tracklessPlayers, id: \.self) { tracklessRow($0) }
+            if rows.hasWatchers {
                 Text("Watching")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.top, players.isEmpty ? 0 : 6)
-                ForEach(watchers, id: \.self) { peerRow($0, watcher: true) }
+                    .padding(.top, rows.players.isEmpty && rows.tracklessPlayers.isEmpty ? 0 : 6)
+                ForEach(rows.watchers, id: \.self) { peerRow($0, watcher: true) }
+                ForEach(rows.tracklessWatchers, id: \.self) { tracklessRow($0, watcher: true) }
             }
         }
     }
@@ -172,16 +168,17 @@ struct VoicePanelPopoverContent: View {
     }
 
     /// An SFU member with no pulled track: the name and Same room's house only.
-    private func tracklessRow(_ name: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func tracklessRow(_ name: String, watcher: Bool = false) -> some View {
+        let parts = (watcher ? ["(watching)"] : []) + (sameRoom.isSameRoom(name) ? [SameRoomCopy.tag] : [])
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 speakingDot(false)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if sameRoom.isSameRoom(name) {
-                        Text(SameRoomCopy.tag)
+                    if !parts.isEmpty {
+                        Text(parts.joined(separator: " · "))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

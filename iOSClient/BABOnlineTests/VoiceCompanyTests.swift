@@ -294,7 +294,41 @@ final class VoiceCompanyTests: XCTestCase {
         // a screen going away with no other word: not known
         g.setCompany(true, from: .lobby)
         g.clearCompany(from: .lobby)
+        XCTAssertEqual(g.current, .table, "the table spoke before: its word (not known) counts again")
+        XCTAssertNil(g.company)
+        g.clearCompany(from: .table)
         XCTAssertNil(g.current)
+    }
+
+    /// The crossfade from the tournament lobby to a table: the lobby's last render may speak after
+    /// the table did. Once it is gone, the table's word counts again.
+    func testAnOldScreensLateWordGoesWithIt() {
+        let timers = Timers()
+        var running = false, starts = 0
+        let g = gate(timers, running: { running }, start: { starts += 1; running = true }, suspend: { running = false })
+        g.want()
+        g.setCompany(true, from: .table)
+        XCTAssertEqual(starts, 1)
+        g.setCompany(false, from: .tournament)
+        XCTAssertTrue(g.graceRunning)
+        g.clearCompany(from: .tournament)
+        XCTAssertEqual(g.company, true)
+        XCTAssertFalse(g.graceRunning)
+        timers.fire()
+        XCTAssertTrue(running)
+    }
+
+    /// A tournament table's SFU room holds me: its members are the company, whoever sits there or
+    /// watches (a player whose app cannot join it, an outside spectator).
+    func testAnSfuTablesCompanyIsItsRoomsMembers() {
+        var players = PlayersSlice()
+        players.watching = WatchingList(spectators: [], count: 3)
+        XCTAssertEqual(VoiceCompany.table(players, me: "me", sfuMembers: []), false)
+        XCTAssertEqual(VoiceCompany.table(players, me: "me", sfuMembers: ["me"]), false)
+        XCTAssertEqual(VoiceCompany.table(players, me: "me", sfuMembers: ["ann"]), true)
+        XCTAssertEqual(VoiceCompany.table(players, me: "me"), true, "no SFU room: the seats and watchers")
+        XCTAssertEqual(VoiceCompany.tableScreen(players, gameId: "g", returnFromGameId: nil, lobbyId: "", lobbyPlayers: [], me: "me",
+                                                sfuMembers: []), false)
     }
 
     func testReleaseEndsTheGrace() {

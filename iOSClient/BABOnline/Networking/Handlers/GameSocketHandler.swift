@@ -6,6 +6,8 @@ final class GameSocketHandler {
     private let socket: SocketService
     private let gameState: GameState
     private let appState: AppState
+    /// The app's voice manager (a unit test passes a silent one).
+    private let voice: @MainActor () -> VoiceChatManager
 
     /// Every event this handler routes into the store (SeqCoverageTests).
     static let events: [String] = [
@@ -35,7 +37,9 @@ final class GameSocketHandler {
         SocketEvents.Server.rejoinSuccess, SocketEvents.Server.restorePlayerState, SocketEvents.Server.spectatorJoined,
     ]
 
-    init(socket: SocketService, gameState: GameState, appState: AppState) {
+    init(socket: SocketService, gameState: GameState, appState: AppState,
+         voice: @escaping @MainActor () -> VoiceChatManager = { .shared }) {
+        self.voice = voice
         self.socket = socket
         self.gameState = gameState
         self.appState = appState
@@ -61,6 +65,7 @@ final class GameSocketHandler {
             // the server put us at a table this build cannot show: open the game screen anyway,
             // where it says so and offers Leave (UnreadableTableView), never a silent main room
             if case .failure(.snapshot(let event, _, _)) = decoded, Self.enteringCarriers.contains(event) {
+                leaveTournamentRoom(watching: event == SocketEvents.Server.spectatorJoined)
                 appState.screen = .game
             }
             return
@@ -70,13 +75,15 @@ final class GameSocketHandler {
         case .startDraw(_), .gameStart:
             appState.screen = .game
         case .rejoinSuccess:
+            leaveTournamentRoom(watching: false)
             appState.screen = .game
+            voice().tableRejoined()
             SeatRejoin.pendingGameId = nil
             // 21.14: a seat owner (or its lazy watcher) talks again after a rejoin;
             // reconnectOwner sends the peer list, buffered while voice starts. An entrant (a
             // rejoin during the draw) too: reconnectEntrant announces its voice
             let viewer = gameState.table.viewer
-            if viewer.holdsSeat || viewer.role == .entrant { VoiceChatManager.shared.ensureStarted() }
+            if viewer.holdsSeat || viewer.role == .entrant { voice().ensureStarted() }
             RestartNotices.shared.survived()
             print("[Game] Rejoin success")
         case .rejoinFailed(let p):
@@ -119,6 +126,7 @@ final class GameSocketHandler {
             }
         case .spectatorState:
             SpectateRejoin.pendingGameId = nil  // a restore's re-spectate answered (1.2.2 (12))
+            leaveTournamentRoom(watching: true)
             appState.screen = .game
             RestartNotices.shared.survived()
             print("[Game] Joined as spectator")
@@ -132,11 +140,21 @@ final class GameSocketHandler {
                 Self.leaveTable(gameState: gameState, appState: appState, tournamentId: savedTournamentId)
             }
         case .restorePlayerState:
+            leaveTournamentRoom(watching: false)
             appState.screen = .game
             print("[Game] Player state restored")
         default:
             break
         }
+    }
+
+    /// A table's full state while the tournament lobby shows: the lobby's voice room ends here, in
+    /// the socket's event order, before the table's roster or peer list that follows
+    /// (TournamentVoice). Watching, voice waits for the table's voiceSettings.
+    @MainActor
+    private func leaveTournamentRoom(watching: Bool) {
+        guard appState.screen == .tournamentLobby else { return }
+        if watching { voice().enterWatch() } else { voice().changeRoom() }
     }
 
     /// Off a table the server no longer has us at, as leftGame does, the table reset first.

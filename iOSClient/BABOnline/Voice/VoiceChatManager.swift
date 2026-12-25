@@ -84,15 +84,16 @@ final class VoiceChatManager: ObservableObject {
     /// (`Hooks.recordPermissionGranted`: no prompt at a start); else muted, as the first start.
     /// One person's: a sign-out forgets it (`forgetSessionMute`).
     private(set) var sessionUnmuted = false
-    /// The casual game's voice settings for this socket (voiceSettings), nil elsewhere. Only
-    /// the role is acted on (spectators always may talk since 2026-11-18).
+    /// The game's voice settings for this socket (voiceSettings: a casual game, a tournament
+    /// table with voice watchers), nil elsewhere. Only the role is acted on (spectators always
+    /// may talk since 2026-11-18).
     @Published var settings: VoiceSettings?
-    /// The casual game whose voice room this socket was told of (any voiceSettings for it).
-    /// Only such a table admits spectators into voice (a lobby-born casual game,
-    /// server/voice/gameVoice.js), so only there do its watchers count as company
-    /// (`VoiceCompany.table(_:me:spectators:)`): a tournament table's watchers can never be a
-    /// peer. Kept through a shutdown or suspend (unlike `settings`); the table compares it
-    /// with its own gameId.
+    /// The game whose voice room this socket was told of (any voiceSettings for it). Only such a
+    /// table has admitted spectators into voice (a lobby-born casual game,
+    /// server/voice/gameVoice.js; a tournament table members watch, server/voice/tableVoice.js),
+    /// so only there do its watchers count as company (`VoiceCompany.table(_:me:spectators:)`).
+    /// Kept through a shutdown or suspend (unlike `settings`); the table compares it with its own
+    /// gameId.
     @Published var casualVoiceGameId: String?
     /// The first unmute's microphone prompt is up.
     @Published private(set) var micRequestInFlight = false
@@ -328,9 +329,9 @@ final class VoiceChatManager: ObservableObject {
         }
     }
 
-    // MARK: - The SFU transport (the tournament room with VOICE_SFU=tournament; SfuVoice)
+    // MARK: - The SFU transport (a tournament's rooms with VOICE_SFU=tournament; SfuVoice)
 
-    /// The tournament room's Cloudflare SFU transport (PR 3; docs/claude/voice.md "SFU voice,
+    /// The Cloudflare SFU transport of a tournament's lobby and tables (docs/claude/voice.md "SFU voice,
     /// iOS"): one RTCPeerConnection per session instead of one per peer. Its pulled tracks are
     /// rows keyed `sfu:<username>` in `peerInfos` (the voice panel, mute, volume, speaking).
     let sfu: SfuVoice
@@ -339,6 +340,9 @@ final class VoiceChatManager: ObservableObject {
     /// The SFU room's members (company for the tournament lobby, step 2), republished on every
     /// roster change so the lobby's onChange sees it.
     @Published private(set) var sfuMemberNames: [String] = []
+    /// The game whose table's SFU room holds me (`SfuVoice.tableGameId`), nil in the lobby's room or
+    /// a mesh: at that table the room's members are the company, not its seats and watchers.
+    @Published private(set) var sfuTableGameId: String?
     /// The SFU room's members with no pulled track (they never unmuted): the voice panel lists
     /// them too, with only their name and Same room.
     var sfuMembersWithoutTrack: [String] { sfuMemberNames.filter { peerInfos[Self.sfuId($0)] == nil } }
@@ -355,9 +359,36 @@ final class VoiceChatManager: ObservableObject {
     /// The row id of a pulled track (never a socket id: those have no colon).
     nonisolated static func sfuId(_ username: String) -> String { "sfu:\(username)" }
 
-    /// sfuRoster (step 1: this room is an SFU room).
+    /// Who a speaking event is about. A dropped SFU track's row is gone by the time its "stopped
+    /// talking" is read (a main-queue turn later), so its name comes from the row id: otherwise
+    /// the seat of someone who left while talking would keep its glow.
+    func speakerName(_ id: String) -> String? {
+        peerInfos[id]?.username ?? (id.hasPrefix("sfu:") ? String(id.dropFirst(4)) : nil)
+    }
+
+    /// sfuRoster (step 1: this room is an SFU room). Admitted at a table: that table's mesh calls
+    /// and buffered signals end (it was a mesh before, or an offer came first).
     func applySfuRoster(_ roster: SfuRoster) {
         sfu.applyRoster(roster)
+        if roster.gameId != nil, roster.status == .admitted { closeMeshCalls() }
+    }
+
+    private func closeMeshCalls() {
+        pendingPeers.removeAll()
+        pendingOffers.removeAll()
+        pendingCandidates.removeAll()
+        latestId.removeAll()
+        tournamentPeers = [:]
+        // a call given up on keeps only its row
+        for id in Set(peers.keys).union(peerInfos.keys) where !id.hasPrefix("sfu:") { closePeer(id) }
+    }
+
+    /// rejoinSuccess with the table on screen: after a socket drop its SFU session waits for the
+    /// roster that follows (step 11), at most `SfuVoice.awaitRosterLimit`: a server that has no
+    /// SFU room for this table any more, and nobody to list, says nothing.
+    func tableRejoined() {
+        guard sfu.needsRoster, let room = sfu.room, room.gameId != nil else { return }
+        sfu.awaitRoster(for: room)
     }
 
     /// sfuMember.
@@ -373,7 +404,7 @@ final class VoiceChatManager: ObservableObject {
         sfu.meshOrGone(why: "the room is a mesh")
     }
 
-    /// tournamentLeft, the main room, a seat at a round's table: no SFU room any more (no sfuLeave).
+    /// tournamentLeft, the main room: no SFU room any more (no sfuLeave).
     func sfuRoomGone(why: String) {
         sfu.meshOrGone(why: why)
     }
@@ -578,19 +609,20 @@ final class VoiceChatManager: ObservableObject {
     }
 
     /// A voice room change in a tournament (iOS 1.2.6, TournamentVoice: the tournament room to
-    /// a round's table at tournamentGameAssignment, back at tournamentJoined): every call and
+    /// a round's table at tournamentGameAssignment, to a watched one at spectatorJoined
+    /// (`enterWatch`), back at tournamentJoined): every call and
     /// buffered signal of the old room ends now, in the socket's event order, so the new room's
     /// announcements that follow are kept; the screens' company words go (the new room's screen
     /// says who is there). Still wanted: the new screen's voice starts with its company.
     ///
     /// `keepSfuFor`: the tournament of a tournamentJoined. A session held in that tournament's
-    /// SFU room survives the change (a socket reconnect, the lobby drawn again: the roster that
-    /// follows says resume it, step 11; a mesh event closes it). Anything else ends it with no
-    /// sfuLeave (a seat at the round's table: the server took me out of the room).
+    /// lobby room survives the change (a socket reconnect, the lobby drawn again: the roster that
+    /// follows says resume it, step 11; a mesh event closes it). Anything else, a table's session
+    /// too, ends with no sfuLeave (the server took me out of that room).
     func changeRoom(keepSfuFor tournamentId: String? = nil) {
         print("[Voice] Room change: the old room's calls end")
         if let tournamentId, sfu.holdsSession {
-            sfu.awaitRoster(tournamentId: tournamentId)
+            sfu.awaitRoster(for: SfuRoomKey(tournamentId: tournamentId, gameId: nil))
         } else {
             sfu.meshOrGone(why: "room change")
         }
@@ -598,6 +630,15 @@ final class VoiceChatManager: ObservableObject {
         tournamentPeers = [:]
         gate.forgetCompany()
         roomChanges &+= 1
+    }
+
+    /// Off the tournament lobby to watch a table (spectatorJoined): the lobby's room ends as at
+    /// every room change, and nothing wants voice until the table's voiceSettings admit me
+    /// (`VoiceSocketHandler.applyVoiceSettings`; a server without watcher voice sends none). The
+    /// session mute stays as it is.
+    func enterWatch() {
+        changeRoom()
+        gate.release()
     }
 
     /// Counts the room changes: the tournament lobby's onChange key (`TournamentVoice.lobbyWord`)
@@ -1841,6 +1882,8 @@ extension VoiceChatManager: SfuVoiceOwner {
     func sfuRoomChanged() {
         let names = sfu.memberNames.sorted()
         if names != sfuMemberNames { sfuMemberNames = names }
+        let table = sfu.tableGameId
+        if table != sfuTableGameId { sfuTableGameId = table }
         let cap: Int? = sfu.isWaiting ? (sfu.waitingCap ?? 0) : nil
         if cap != sfuWaitingCap { sfuWaitingCap = cap }
     }

@@ -6,10 +6,12 @@ import SwiftUI
 /// server: server/voice/tournamentVoice.js.
 ///
 /// Two rooms, one at a time:
-/// - the table (`game:<id>`): as every game. The server announces the table's humans to each
-///   other at the seating, right after positionUpdate; the table screen starts voice once
-///   positionUpdate shows another human, or at once when one of them offers first
-///   (`VoiceGate.peerOffered`).
+/// - the table: its players, and the tournament's members watching it. The server opens it at the
+///   seating, right after positionUpdate, as an SFU room (`sfuRoster` with the table's gameId;
+///   SfuVoice) or as the mesh (the humans announced to each other: an older server, a player
+///   whose app needs it). A seat starts voice once positionUpdate shows another human, the
+///   roster lists one, or one of them offers first (`VoiceGate.peerOffered`); a watcher once the
+///   table's voiceSettings admit it (role spectator).
 /// - the tournament room (`tournament:<id>`): the members on the tournament lobby screen (the
 ///   lobby phase, between rounds, sitting a round out, back from a finished table, the
 ///   results), entered at tournamentCreated / tournamentJoined, left when seated at a round's
@@ -19,7 +21,9 @@ import SwiftUI
 ///
 /// The room changes in the socket's event order, not at a screen's onAppear / onDisappear
 /// (SwiftUI may run those after the new room's announcements arrived, and a teardown then would
-/// drop them): tournamentCreated / tournamentJoined and tournamentGameAssignment end every call
+/// drop them): tournamentCreated / tournamentJoined, tournamentGameAssignment and a table's full
+/// state while the tournament lobby shows (rejoinSuccess; spectatorJoined, which also stops
+/// wanting voice until the table admits me: `enterWatch`) end every call
 /// and buffered signal of the old room (`VoiceChatManager.changeRoom`, wanted kept), the new
 /// room's announcements follow, and the new screen's voice starts with its company (muted, or
 /// unmuted after an unmute by hand this app run: session mute). The screens' exits only end
@@ -78,14 +82,14 @@ enum TournamentVoice {
         var company: Bool
     }
 
-    /// The tournament lobby went away. To a table I sit at (its room change came with the
-    /// round's tournamentGameAssignment): nothing more, the table's voice starts with its
-    /// company. Anywhere else (the main room after Leave, a cancel or the results' Return; a
-    /// table I only watch, which admits no spectator into voice): voice ends.
+    /// The tournament lobby went away. To a table, mine or one I watch (its room change came with
+    /// tournamentGameAssignment, rejoinSuccess or spectatorJoined, and the table's roster may be
+    /// here already): nothing more. Anywhere else (the main room after Leave, a cancel or the
+    /// results' Return): voice ends.
     @MainActor
-    static func lobbyGone(screen: AppState.Screen, watching: Bool, voice: VoiceChatManager) {
+    static func lobbyGone(screen: AppState.Screen, voice: VoiceChatManager) {
         voice.clearCompany(from: .tournament)
-        if screen == .game && !watching { return }
+        if screen == .game { return }
         voice.shutdown()
     }
 

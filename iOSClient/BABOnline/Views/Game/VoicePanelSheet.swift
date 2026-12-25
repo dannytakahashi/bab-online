@@ -14,8 +14,7 @@ struct VoicePanelSheet: View {
 
     private var listenOnly: Bool { forceListenOnly || voiceManager.isListenOnly }
 
-    private var peerIds: [String] { voiceManager.peerInfos.keys.sorted() }
-    private func isWatcher(_ id: String) -> Bool { voiceManager.peerInfos[id].map { watching.contains($0.username) } ?? false }
+    private var rows: VoicePanelRows { voiceManager.panelRows(watching: watching, sameRoom: sameRoom.available) }
 
     var body: some View {
         #if os(macOS)
@@ -86,29 +85,20 @@ struct VoicePanelSheet: View {
             }
 
             // Peer rows: the players, then "Watching"
-            ForEach(peerIds.filter { !isWatcher($0) }, id: \.self) { socketId in
+            let rows = rows
+            ForEach(rows.players, id: \.self) { socketId in
                 peerRow(socketId)
             }
-            // the SFU room's members with no track (never unmuted): name and Same room only
-            if sameRoom.available {
-                ForEach(voiceManager.sfuMembersWithoutTrack.sorted(), id: \.self) { name in
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: Theme.Space.s3) {
-                            speakingDot(isSpeaking: false)
-                            nameWithTag(name)
-                            Spacer()
-                            sameRoomButton(name)
-                        }
-                        oldClientLine(name)
-                    }
-                    .listRowBackground(Theme.surface)
-                }
+            ForEach(rows.tracklessPlayers, id: \.self) { name in
+                tracklessRow(name)
             }
-            let watchers = peerIds.filter { isWatcher($0) }
-            if !watchers.isEmpty {
+            if rows.hasWatchers {
                 Section(header: Text("Watching").foregroundColor(Theme.textSecondary)) {
-                    ForEach(watchers, id: \.self) { socketId in
+                    ForEach(rows.watchers, id: \.self) { socketId in
                         peerRow(socketId, watcher: true)
+                    }
+                    ForEach(rows.tracklessWatchers, id: \.self) { name in
+                        tracklessRow(name, watcher: true)
                     }
                 }
             }
@@ -134,6 +124,27 @@ struct VoicePanelSheet: View {
         }
     }
 
+    /// An SFU room's member with no track (never unmuted): the name and Same room only.
+    private func tracklessRow(_ name: String, watcher: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Theme.Space.s3) {
+                speakingDot(isSpeaking: false)
+                nameWithTag(name)
+                if watcher { watchingLabel }
+                Spacer()
+                sameRoomButton(name)
+            }
+            oldClientLine(name)
+        }
+        .listRowBackground(Theme.surface)
+    }
+
+    private var watchingLabel: some View {
+        Text("(watching)")
+            .font(.caption)
+            .foregroundColor(Theme.textSecondary)
+    }
+
     @ViewBuilder
     private func peerRow(_ socketId: String, watcher: Bool = false) -> some View {
                     if let info = voiceManager.peerInfos[socketId] {
@@ -143,11 +154,7 @@ struct VoicePanelSheet: View {
 
                             nameWithTag(info.username)
 
-                            if watcher {
-                                Text("(watching)")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.textSecondary)
-                            }
+                            if watcher { watchingLabel }
 
                             if info.isUnavailable {
                                 // the connection failed after its one restart (VoiceRecovery)

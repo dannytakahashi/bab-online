@@ -212,9 +212,7 @@ private struct TournamentLobbyScreen: View {
         .onChange(of: confirmContext) { _, context in confirmContextChanged(context) }
         .onDisappear {
             dropConfirm()
-            TournamentVoice.lobbyGone(screen: appState.screen,
-                                      watching: SocketService.shared.gameState?.isSpectator ?? false,
-                                      voice: .shared)
+            TournamentVoice.lobbyGone(screen: appState.screen, voice: .shared)
         }
         #if DEBUG
         .overlay(alignment: .bottomLeading) {

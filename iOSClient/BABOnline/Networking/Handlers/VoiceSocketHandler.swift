@@ -98,8 +98,8 @@ final class VoiceSocketHandler {
             }
         }
 
-        // A casual game's voice settings for this socket (1.2.2 (12): spectator voice; only sent
-        // to a client with the casualSpectators cap; the role is what this build reads)
+        // A game's voice settings for this socket (1.2.2 (12): spectator voice, at a casual game
+        // and at a tournament table with voice watchers; the role is what this build reads)
         socket.on(SocketEvents.Server.voiceSettings) { [gameState] data, _ in
             guard let dict = data.first as? [String: Any] else { return }
             DispatchQueue.main.async {
@@ -146,12 +146,13 @@ final class VoiceSocketHandler {
             }
         }
 
-        // The tournament room on the Cloudflare SFU (VOICE_SFU=tournament; SfuVoice): sfuRoster is
+        // A tournament's rooms on the Cloudflare SFU (VOICE_SFU=tournament; SfuVoice): sfuRoster is
         // TournamentSocketHandler's (the waiting note); a member's record and the replies here
         socket.on(SocketEvents.Server.sfuMember) { data, _ in
             guard let event = SfuMemberEvent.from(data.first) else { return }
             DispatchQueue.main.async {
                 VoiceChatManager.shared.applySfuMember(event)
+                guard VoiceChatManager.shared.sfu.room == event.room else { return }  // a room left meanwhile
                 SameRoomSync.shared.sfuMember(event: event.event, username: event.member.username)
             }
         }

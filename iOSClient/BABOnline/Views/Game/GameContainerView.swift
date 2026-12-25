@@ -1970,7 +1970,7 @@ private struct GameScreen: View {
             VStack {
                 Spacer()
                 HStack(spacing: 10) {
-                    // a casual game's spectator voice (1.2.2 (12)): the mic button beside the pill
+                    // a voice spectator's (a casual game, a tournament table): the mic button beside the pill
                     // (muted at the start, a tap unmutes; headphones once the mic was refused; a
                     // long press opens the panel)
                     // (a watcher's mic is in the watched seat's row, where the seated layout has it)
@@ -2428,46 +2428,59 @@ struct HSIBadge: View {
 }
 
 /// Tells the voice gate who is at the table (VoiceCompany.tableScreen): seat owners not gone,
-/// spectators (only at a casual game this socket got voiceSettings for: a tournament table's
-/// watchers never join voice), and on a play-again score screen the reopened lobby's members.
+/// spectators (only at a game this socket got voiceSettings for); while this table's SFU room
+/// holds me (a tournament's), exactly that room's members; and on a play-again score screen the
+/// reopened lobby's members.
 /// Draws nothing.
 private struct TableVoiceCompany: View {
     @EnvironmentObject var gameState: GameState
+    @EnvironmentObject var appState: AppState
     @ObservedObject private var voice = VoiceChatManager.shared
     let lobby: LobbyState?
 
     var body: some View {
         let spectators = VoiceCompany.spectatorsInVoice(gameId: gameState.gameId, casualVoiceGameId: voice.casualVoiceGameId)
+        let sfuMembers = gameState.gameId != nil && gameState.gameId == voice.sfuTableGameId ? voice.sfuMemberNames : nil
         if let lobby {
-            Observed(lobby: lobby, gameState: gameState, spectators: spectators)
+            Observed(lobby: lobby, gameState: gameState, appState: appState, spectators: spectators, sfuMembers: sfuMembers)
         } else {
-            report(VoiceCompany.table(gameState.players, seats: gameState.table.seats, me: me, spectators: spectators))
+            report(VoiceCompany.table(gameState.players, seats: gameState.table.seats, me: me, spectators: spectators,
+                                      sfuMembers: sfuMembers))
         }
     }
 
     private var me: String? { gameState.username ?? SocketService.shared.authState?.username }
 
+    /// Only while the table is the screen: fading out, its room is the next screen's to tell about.
+    static func tell(_ company: Bool?, on screen: AppState.Screen) {
+        guard screen == .game else { return }
+        VoiceChatManager.shared.setCompany(company, from: .table)
+    }
+
     private func report(_ company: Bool?) -> some View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .onChange(of: company, initial: true) { _, c in VoiceChatManager.shared.setCompany(c, from: .table) }
+            .onChange(of: company, initial: true) { _, c in TableVoiceCompany.tell(c, on: appState.screen) }
     }
 
     private struct Observed: View {
         @ObservedObject var lobby: LobbyState
         @ObservedObject var gameState: GameState
+        let appState: AppState
         let spectators: Bool
+        let sfuMembers: [String]?
 
         var body: some View {
             let me = gameState.username ?? SocketService.shared.authState?.username
             let company = VoiceCompany.tableScreen(gameState.players, seats: gameState.table.seats, gameId: gameState.gameId,
                                                    returnFromGameId: lobby.returnFromGameId, lobbyId: lobby.lobbyId,
-                                                   lobbyPlayers: lobby.players, me: me, spectators: spectators)
+                                                   lobbyPlayers: lobby.players, me: me, spectators: spectators,
+                                                   sfuMembers: sfuMembers)
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .onChange(of: company, initial: true) { _, c in VoiceChatManager.shared.setCompany(c, from: .table) }
+                .onChange(of: company, initial: true) { _, c in TableVoiceCompany.tell(c, on: appState.screen) }
         }
     }
 }

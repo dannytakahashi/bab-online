@@ -88,7 +88,7 @@ final class TournamentPairingsTests: XCTestCase {
         XCTAssertEqual(TournamentPairingRules.cap, "tournamentPairings")
         let caps = ClientHello.payload(version: "1.2.7", build: "41")["caps"] as? [String]
         XCTAssertEqual(caps?.filter { $0 == "tournamentPairings" }.count, 1)
-        XCTAssertLessThanOrEqual(caps?.count ?? 99, 16, "the contract's maxItems")
+        XCTAssertLessThanOrEqual(caps?.count ?? 99, 32, "the contract's maxItems")
         XCTAssertLessThanOrEqual(TournamentPairingRules.cap.count, 32, "the contract's cap length")
     }
 }

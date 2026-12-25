@@ -42,8 +42,8 @@ enum VoiceCompany {
     /// the table's `seats` (four, or Get Your Bid's three: TableSlice.seats; a native bot has no
     /// owner; a lazy / resigned seat keeps its owner; presence gone, or none, has left), else a
     /// snapshot's entrants before seating, plus every spectator in `watching` (counted by name;
-    /// more than the list names means others) when `spectators` (the table has casual voice: a
-    /// tournament table never admits a watcher).
+    /// more than the list names means others) when `spectators` (the table admits watchers into
+    /// voice).
     static func people(table players: PlayersSlice, seats: Int = 4, spectators: Bool = true) -> [VoicePerson]? {
         var out: [VoicePerson]
         if players.seats.count >= seats {
@@ -68,9 +68,13 @@ enum VoiceCompany {
 
     /// Table: another human is here; nil while not known (`people(table:)`). A watching count
     /// beyond the names the list carries (it names at most 50) is company too. `spectators`
-    /// false: the watchers never count (a table with no casual voice, e.g. a tournament table,
-    /// whose watchers can never join voice: review 2026-11-19).
-    static func table(_ players: PlayersSlice, seats: Int = 4, me: String?, spectators: Bool = true) -> Bool? {
+    /// false: the watchers never count (a table this socket got no voiceSettings for: its
+    /// watchers are not in voice: review 2026-11-19). `sfuMembers`: the other members of this
+    /// table's SFU room while it holds me: exactly them, whoever sits or watches there (a player
+    /// whose app cannot join it, or an outside spectator, is nobody to talk to).
+    static func table(_ players: PlayersSlice, seats: Int = 4, me: String?, spectators: Bool = true,
+                      sfuMembers: [String]? = nil) -> Bool? {
+        if let sfuMembers { return tournament(announced: sfuMembers, me: me) }
         if spectators, players.watching.count > players.watching.spectators.count { return true }
         guard let people = people(table: players, seats: seats, spectators: spectators) else {
             // spectators are known whatever the seats say
@@ -80,8 +84,9 @@ enum VoiceCompany {
         return hasCompany(people, me: me)
     }
 
-    /// Does this table admit watchers into voice? Only a casual game this socket got
-    /// voiceSettings for (`VoiceChatManager.casualVoiceGameId`).
+    /// Does this table admit watchers into voice? Only a game this socket got voiceSettings for
+    /// (`VoiceChatManager.casualVoiceGameId`: a casual game, a tournament table with voice
+    /// watchers).
     static func spectatorsInVoice(gameId: String?, casualVoiceGameId: String?) -> Bool {
         guard let gameId, let casualVoiceGameId else { return false }
         return gameId == casualVoiceGameId
@@ -103,11 +108,11 @@ enum VoiceCompany {
     /// `returnFromGameId` is this game), where the lobby's members count.
     static func tableScreen(_ players: PlayersSlice, seats: Int = 4, gameId: String?, returnFromGameId: String?,
                             lobbyId: String, lobbyPlayers: [LobbyPlayer], me: String?,
-                            spectators: Bool = true) -> Bool? {
+                            spectators: Bool = true, sfuMembers: [String]? = nil) -> Bool? {
         if let gameId, returnFromGameId == gameId, !lobbyId.isEmpty {
             return lobby(lobbyPlayers, me: me)
         }
-        return table(players, seats: seats, me: me, spectators: spectators)
+        return table(players, seats: seats, me: me, spectators: spectators, sfuMembers: sfuMembers)
     }
 }
 
@@ -126,7 +131,9 @@ final class VoiceGate {
 
     private(set) var wanted = false
     private var said: [Source: Bool?] = [:]
-    private(set) var current: Source?
+    /// Who spoke, the latest last.
+    private var spoken: [Source] = []
+    var current: Source? { spoken.last }
     /// The grace runs: voice ends when it runs out (unless someone comes back).
     private(set) var graceRunning = false
     private var graceToken = 0
@@ -172,14 +179,16 @@ final class VoiceGate {
     /// The screen on show says who is here.
     func setCompany(_ value: Bool?, from source: Source) {
         said[source] = .some(value)
-        current = source
+        spoken.removeAll { $0 == source }
+        spoken.append(source)
         update()
     }
 
-    /// That screen went away: its word no longer counts (unless another screen spoke since).
+    /// That screen went away: its word no longer counts, and the latest of the others does (the
+    /// new screen may have spoken before the old one's last render did: the crossfade).
     func clearCompany(from source: Source) {
         said[source] = nil
-        if current == source { current = nil }
+        spoken.removeAll { $0 == source }
         update()
     }
 
@@ -188,7 +197,7 @@ final class VoiceGate {
     /// would stop is gone). Still wanted.
     func forgetCompany() {
         said = [:]
-        current = nil
+        spoken = []
         cancelGrace()
     }
 
