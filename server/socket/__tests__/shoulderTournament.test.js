@@ -8,8 +8,8 @@
  * mirrored /help answer; the seats see who watches), a player's second tab
  * gets own_seat, a member with a seat at another table is an ordinary
  * watcher, a client that never asks gets nothing new, and
- * returnToTournament, a disconnect, /leave and the next round's seating end
- * the watch.
+ * returnToTournament, a disconnect, /leave, the game's end and the next
+ * round's seating (of a member still watching a live table) end the watch.
  */
 
 jest.setTimeout(60000);
@@ -246,7 +246,7 @@ test('a client that never asks, and one without the cap, get what they got befor
     }
 });
 
-test('/leave and the next round\'s seating end a watch', async () => {
+test('/leave, the game\'s end and the next round\'s seating each end a watch', async () => {
     const ctx = await round(304);
     const { done, slow } = ctx;
     const [a, b] = await finish(ctx, done);
@@ -260,13 +260,34 @@ test('/leave and the next round\'s seating end a watch', async () => {
     expect([...slow.shoulders.keys()]).toEqual([b.id]);
     await finish(ctx, slow);
     expect(slow.shoulders.size).toBe(0);
-    // b never went back to the lobby: the next round seats it
     await advanceUntil(() => ctx.t.phase === 'between_rounds', 1000, 60000);
+    // b never went back to the lobby: it watches another tournament's table,
+    // still playing when the next round seats it
+    const others = await setupTournament(4, { io: ctx.io, log: ctx.log });
+    for (const s of others.sockets) hello(ctx, s);
+    const begun = tournamentHandlers.beginTournament(others.sockets[0], ctx.io);
+    await advanceUntil(() => liveTables(others.t)[0]?.stage === Phase.BIDDING && !liveTables(others.t)[0].resume, 100, 120000);
+    await begun;
+    const [other] = liveTables(others.t);
+    await spectate(ctx, b, other);
+    expect(watch(ctx, b, other, 2)[0].data.snapshot.viewer.shoulder.hand).toEqual(seatHand(other, 2));
     for (const s of ctx.sockets) tournamentHandlers.tournamentReady(s, ctx.io);
     const next = tournamentHandlers.beginNextRound(creatorSocket(ctx), ctx.io);
     await advanceUntil(() => liveTables(ctx.t).length === 2 && liveTables(ctx.t).every((g) => g.stage === Phase.BIDDING && !g.resume), 100, 120000);
     await next;
+    expect(other.isTerminal()).toBe(false);
+    expect(liveTables(ctx.t).map((g) => g.gameId)).toContain(gameManager.playerGames.get(b.id));
     expect(gameManager.spectatorGames.has(b.id)).toBe(false);
+    expect(other.isSpectator(b.id)).toBe(false);
+    expect(other.shoulders.size).toBe(0);
+    expect(shouldersInvariant(ctx.io, other)).toEqual([]);
+    // nothing of the other table reaches b any more, its next deal included
+    const from = ctx.log.length;
+    await advanceUntilStepping(ctx, other, () => toSock(ctx, owner(ctx, other, 1), 'gameStart', from).length > 0);
+    const after = ctx.log.slice(from);
+    expect(after.some((l) => l.to === other.roomName)).toBe(true);
+    expect(after.filter((l) => l.to === other.roomName && l.members.includes(b.id))).toEqual([]);
+    expect([...toSock(ctx, b, 'gameStart', from), ...toSock(ctx, b, 'assistHint', from)]).toEqual([]);
     for (const g of liveTables(ctx.t)) {
         expect(g.shoulders.size).toBe(0);
         expect(shouldersInvariant(ctx.io, g)).toEqual([]);
