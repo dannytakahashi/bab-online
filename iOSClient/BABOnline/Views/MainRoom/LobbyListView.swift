@@ -11,6 +11,12 @@ struct LobbyListView: View {
     /// The Mac list's selected row (`MacLobbyList`, audit item 2).
     @State private var selection: MainRoomRowID?
     #endif
+    /// Under top pills (the open Duo and the iPad in portrait) each game is a rounded card between the
+    /// pills' edges, and the empty room's words sit in the middle of the column.
+    var top = TopBand()
+    private var cards: Bool { top.mode != .header }
+    /// The list's height, to centre the empty room's words.
+    @State private var height: CGFloat = 0
 
     var body: some View {
         rooms
@@ -67,9 +73,10 @@ struct LobbyListView: View {
             if pushAsk.shows {
                 GamePushAskCard(ask: pushAsk)
             }
-            LazyVStack(spacing: 1) {
+            LazyVStack(spacing: cards ? Theme.Space.s2 : 1) {
                 if isEmpty {
-                    emptyState
+                    // centred, a little above the middle (110: its own top air and half its height)
+                    emptyState.padding(.top, cards ? max(0, height * 0.42 - 110) : 0)
                 } else {
                     // Waiting lobbies
                     ForEach(mainRoomState.lobbies) { lobby in
@@ -82,8 +89,8 @@ struct LobbyListView: View {
                             .font(.caption.bold())
                             .foregroundColor(Theme.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal)
-                            .padding(.top, Theme.Space.s3)
+                            .padding(.horizontal, cards ? TopPills.edge * 2 : 16)
+                            .padding(.top, cards ? Theme.Space.s2 : Theme.Space.s3)
 
                         ForEach(mainRoomState.inProgressGames) { game in
                             LobbyRowView(lobby: game, isInProgress: true)
@@ -96,8 +103,8 @@ struct LobbyListView: View {
                             .font(.caption.bold())
                             .foregroundColor(Theme.warning)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal)
-                            .padding(.top, Theme.Space.s3)
+                            .padding(.horizontal, cards ? TopPills.edge * 2 : 16)
+                            .padding(.top, cards ? Theme.Space.s2 : Theme.Space.s3)
 
                         ForEach(mainRoomState.tournaments) { tournament in
                             TournamentRowView(tournament: tournament)
@@ -107,7 +114,10 @@ struct LobbyListView: View {
             }
             // Join / Spectate wait for the session and a foreground probe (SocketService.canSendMainRoomActions); the list still scrolls
             .disabled(!socketService.canSendMainRoomActions)
+            .environment(\.lobbyCards, cards)
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+        .modifier(ListUnderPills(top: top))
     }
     #endif
 
@@ -479,9 +489,7 @@ private extension View {
         #if os(macOS)
         self.padding(.vertical, Theme.Space.s1)
         #else
-        self.padding(.horizontal)
-            .padding(.vertical, Theme.Space.s3)
-            .background(Theme.surface, ignoresSafeAreaEdges: .vertical)
+        modifier(LobbyRowGround())
         #endif
     }
 }
@@ -494,3 +502,48 @@ private struct SpokenLabel: ViewModifier {
         if let text { content.accessibilityLabel(text) } else { content }
     }
 }
+
+#if os(iOS)
+/// A row's ground: a band the column's width, or under the top pills a rounded card between their edges.
+private struct LobbyRowGround: ViewModifier {
+    @Environment(\.lobbyCards) private var cards
+
+    func body(content: Content) -> some View {
+        if cards {
+            content
+                .padding(.horizontal, TopPills.edge)
+                .padding(.vertical, Theme.Space.s3)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: TopPills.side / 2, style: .continuous))
+                .padding(.horizontal, TopPills.edge)
+        } else {
+            content
+                .padding(.horizontal)
+                .padding(.vertical, Theme.Space.s3)
+                .background(Theme.surface, ignoresSafeAreaEdges: .vertical)
+        }
+    }
+}
+
+/// The list's top under the pills: in the strip it scrolls on under them and dissolves; in the row it
+/// ends there and fades.
+private struct ListUnderPills: ViewModifier {
+    let top: TopBand
+    private var gap: CGFloat { top.mode == .header ? 0 : TopPills.gap }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), top.mode == .strip {
+            content.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            // the fade is in the air under the pills: at rest the first card is whole
+            content.contentMargins(.top, gap, for: .scrollContent)
+                .fadesUnderTopPills(top)
+                .padding(.top, -gap)
+        }
+    }
+}
+
+private extension EnvironmentValues {
+    /// The game list's rows are rounded cards (`LobbyRowGround`).
+    @Entry var lobbyCards = false
+}
+#endif

@@ -120,15 +120,16 @@ private struct TournamentLobbyScreen: View {
                     // and took the tap (a player's iPad report; LobbyKeyboardReadyUITests).
                     // In book pose the left column ends at the hinge, which divides them.
                     let hinge = FoldReader.bookHinge(geo)
+                    let top = TopBand.read(geo, wide: !bar.usesVerticalBar && !typeSize.isAccessibilitySize)
                     HStack(spacing: 0) {
-                        leftPanel
+                        leftPanel(top)
                             .frame(width: hinge?.lowerBound ?? geo.size.width * 0.55)
                         if let hinge {
                             Color.clear.frame(width: hinge.upperBound - hinge.lowerBound)
                         } else {
                             ColumnSeparator()
                         }
-                        rightPanel
+                        rightPanel(top)
                             .frame(maxWidth: .infinity)
                     }
                 } else {
@@ -263,15 +264,17 @@ private struct TournamentLobbyScreen: View {
 
     /// The header (Leave, title, round) and the buttons stay pinned; the player
     /// list takes the height between them and scrolls when it is longer.
-    private var leftPanel: some View {
+    private func leftPanel(_ top: TopBand = TopBand()) -> some View {
         // At the accessibility sizes the players' screen keeps only the header's controls row fixed
         // and scrolls the title, the round line, the count and the Rounds picker at the top of the
         // players, as the compact layout does: at AX5 the whole header and the slot left the list
         // about 50 pt with the chat keyboard up (the open Duo; LobbyKeyboardReadyUITests)
         let detailsScroll = typeSize.isAccessibilitySize && !showsCut && !showsFinal
+        // under top pills the buttons end where the rows do
+        let buttonInset = top.mode == .header ? 0 : TopPills.edge - Theme.Space.s3
         return VStack(spacing: 0) {
             #if os(iOS)
-            header(scrollsDetails: detailsScroll)
+            header(scrollsDetails: detailsScroll, top: top)
                 .fixedSize(horizontal: false, vertical: true)
             #endif
             if showsCut {
@@ -283,19 +286,19 @@ private struct TournamentLobbyScreen: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: .infinity, alignment: .top)
-                finalButtons
+                finalButtons.padding(.horizontal, buttonInset)
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
                         #if os(iOS)
                         if detailsScroll { headerDetails }
                         #endif
-                        TournamentPlayerListView(myMark: myMark)
+                        TournamentPlayerListView(myMark: myMark, showsCount: top.mode != .header)
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: .infinity, alignment: .top)
-                bottomButtons
+                bottomButtons.padding(.horizontal, buttonInset)
             }
         }
     }
@@ -319,7 +322,7 @@ private struct TournamentLobbyScreen: View {
     /// The scoreboard and the active tables on top, sized to their content (they
     /// scroll when that leaves the chat less than its minimum, e.g. with the
     /// keyboard up); the chat fills the rest of the column.
-    private var rightPanel: some View {
+    private func rightPanel(_ top: TopBand) -> some View {
         CappedAboveChat(showsTop: hasStandings, chatMin: { _ in Self.chatMinHeight }) {
             VStack(spacing: Theme.Space.s3) {
                 TournamentScoreboardView()
@@ -328,7 +331,7 @@ private struct TournamentLobbyScreen: View {
             }
             .padding(.vertical, Theme.Space.s3)
         } chat: {
-            TournamentChatView(showsTitle: true, titleHeight: hasStandings ? nil : wideHeaderHeight)
+            TournamentChatView(showsTitle: true, titleHeight: hasStandings ? nil : wideHeaderHeight, top: hasStandings ? TopBand() : top)
         }
     }
 
@@ -340,7 +343,7 @@ private struct TournamentLobbyScreen: View {
         HStack(spacing: 0) {
             Group {
                 if showsCut || showsFinal {
-                    leftPanel
+                    leftPanel()
                 } else {
                     MacTournamentLobbyForm(slot: slot, myMark: myMark, canSend: canSendTournamentActions,
                                            showsRoundsPicker: showsRoundsPicker, roundLine: roundIndicator,
@@ -611,7 +614,44 @@ private struct TournamentLobbyScreen: View {
     /// `scrollsDetails`: the compact layout at the accessibility sizes keeps only the controls row
     /// (the mic, Leave and End Tournament) fixed; the title, the round line, the count and the host's Rounds picker
     /// scroll at the top of the players instead (`headerDetails`, compactLayout).
-    private func header(scrollsDetails: Bool = false) -> some View {
+    @ViewBuilder
+    private func header(scrollsDetails: Bool = false, top: TopBand = TopBand()) -> some View {
+        if top.mode != .header { pillHeader(top) } else { rowHeader(scrollsDetails: scrollsDetails) }
+    }
+
+    /// The header beside top pills (the open Duo and the iPad in portrait): the bar's Leave and End as
+    /// round glass pills, the title between them, no rule; what does not fit the line is under it.
+    private func pillHeader(_ top: TopBand) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Theme.Space.s3) {
+                if showsHeaderBack { headerBack(pill: true) }
+                titleBlock(alignment: .leading, oneLine: true, showsVoiceFull: false)
+                Spacer(minLength: 0)
+                headerMic
+                // else beside the list's "Players": with the mic and End here the title was cut
+                if showsCut || showsFinal { countText.lineLimit(1).fixedSize() }
+                if let end = headerEnd {
+                    entryButton(end).foregroundStyle(Self.color(end)).topPill()
+                }
+            }
+            .topPillLine(top)
+            .overlay(alignment: .bottom) {
+                VoicePanelTipToast()
+                    .alignmentGuide(.bottom) { $0[.top] }
+            }
+            if tournamentState.voiceFullCap != nil || showsRoundsPicker {
+                VStack(alignment: .leading, spacing: Theme.Space.s2) {
+                    voiceFullNote
+                    if showsRoundsPicker { roundsPicker }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, TopPills.edge)
+            }
+        }
+        .zIndex(1)  // the tip hangs over the player list
+    }
+
+    private func rowHeader(scrollsDetails: Bool) -> some View {
         let controlsOnly = scrollsDetails
         let hasControls = showsHeaderBack || showsMic || headerEnd != nil
         return VStack(spacing: 0) {
@@ -632,7 +672,7 @@ private struct TournamentLobbyScreen: View {
                             // results), the mic, the count and End keep their size and the title
                             // gives way (one line, shrunk, then cut)
                             if showsHeaderBack {
-                                headerBack.fixedSize()
+                                headerBack().fixedSize()
                                 Spacer(minLength: Theme.Space.s2)
                             }
                             titleBlock(alignment: showsHeaderBack ? .center : .leading, oneLine: true)
@@ -674,7 +714,7 @@ private struct TournamentLobbyScreen: View {
     private var accessibilityControlsRow: some View {
         HStack {
             if showsHeaderBack {
-                headerBack
+                headerBack()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .layoutPriority(2)
@@ -715,19 +755,19 @@ private struct TournamentLobbyScreen: View {
     }
 
     @ViewBuilder
-    private var headerBack: some View {
+    private func headerBack(pill: Bool = false) -> some View {
         if showsFinal {
-            LobbyBackButton(title: "Main Room", action: returnToMainRoom)
+            LobbyBackButton(title: "Main Room", pill: pill, action: returnToMainRoom)
         } else if let item = headerBackItem {
-            backButton(item)
+            backButton(item, pill: pill)
         }
     }
 
     /// Leave / Stop Watching in a header: the game lobby's Leave (a back chevron and the word, in
     /// the header's grey), asking first as every choice does; VoiceOver hears the whole choice
     /// ("Leave Tournament"), and the Large Content Viewer shows the words with the chevron.
-    private func backButton(_ item: TournamentLobbyMenu.Item) -> some View {
-        LobbyBackButton(title: TournamentLobbyMenu.buttonTitle(item)) { ask(item) }
+    private func backButton(_ item: TournamentLobbyMenu.Item, pill: Bool) -> some View {
+        LobbyBackButton(title: TournamentLobbyMenu.buttonTitle(item), pill: pill) { ask(item) }
             .accessibilityLabel(TournamentLobbyMenu.title(item))
             .accessibilityHint(TournamentLobbyMenu.hint(item))
             .accessibilityIdentifier(TournamentLobbyMenu.identifier(item))
@@ -935,7 +975,7 @@ private struct TournamentLobbyScreen: View {
     /// `oneLine`: the one-row header's title stays on one line (shrunk to 0.8, then cut at its
     /// end) rather than wrapping ("ana's / Tournament" beside "Main Room" on an iPhone 18 Pro);
     /// the accessibility sizes' own row lets it wrap.
-    private func titleBlock(alignment: HorizontalAlignment, oneLine: Bool = false) -> some View {
+    private func titleBlock(alignment: HorizontalAlignment, oneLine: Bool = false, showsVoiceFull: Bool = true) -> some View {
         VStack(alignment: alignment, spacing: 2) {
             HStack(spacing: 6) {
                 Image(systemName: "trophy.fill")
@@ -956,7 +996,7 @@ private struct TournamentLobbyScreen: View {
                 .multilineTextAlignment(alignment == .leading ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("tournament.roundLine")
-            voiceFullNote
+            if showsVoiceFull { voiceFullNote }
         }
     }
 

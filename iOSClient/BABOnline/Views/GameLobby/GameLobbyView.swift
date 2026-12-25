@@ -28,6 +28,7 @@ private struct GameLobbyScreen: View {
     /// Bumped by every hinge change so the fold is read again at the same size.
     @State private var hingeTick = 0
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var voiceManager = VoiceChatManager.shared
     @ObservedObject private var socketService = SocketService.shared
 
@@ -327,6 +328,7 @@ private struct GameLobbyScreen: View {
             let chatMin: CGFloat = wide ? 0 : 120
             let columnMax: CGFloat = wide ? .infinity : 560
             #endif
+            let top = TopBand.read(g, wide: wide && !bar.usesVerticalBar && !typeSize.isAccessibilitySize)
             let hinge = wide ? FoldReader.bookHinge(g) : nil
             let layout = wide ? AnyLayout(LobbySplitLayout(hinge: hinge)) : AnyLayout(VStackLayout(spacing: 0))
             ScrollView {
@@ -338,10 +340,11 @@ private struct GameLobbyScreen: View {
                 LobbyHeaderView(title: lobbyState.lobbyName.isEmpty ? "Game Lobby" : lobbyState.lobbyName,
                                 count: LobbyCount(lobbyState),
                                 showsLeave: !bar.usesVerticalBar,
+                                pills: top.mode != .header,
                                 showsMic: showsMic,
                                 leave: leaveLobby,
                                 openVoicePanel: { showVoicePanel = true })
-                .padding()
+                .modifier(LobbyTopLine(top: top))
                 // the voice panel tip, once (VoicePanelTip): just under the header, off its mic
                 .overlay(alignment: .bottom) {
                     VoicePanelTipToast()
@@ -356,7 +359,7 @@ private struct GameLobbyScreen: View {
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
                 .zIndex(1)
 
-                Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+                if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
 
                 // Player slots: every member (up to 8 in a family lobby), then the table's
                 // empty seats while fewer than 4 are in
@@ -411,7 +414,7 @@ private struct GameLobbyScreen: View {
                 #else
                 // Chat - takes remaining space (wide: the right column, under a title
                 // row as tall as the header, beside the ColumnSeparator below)
-                LobbyChatView(titleHeight: wide ? headerHeight : nil)
+                LobbyChatView(titleHeight: wide ? headerHeight : nil, top: top)
                     .frame(minHeight: 120, maxHeight: .infinity)
                 #endif
 
@@ -429,8 +432,9 @@ private struct GameLobbyScreen: View {
                 .disabled(!canSendLobbyActions || watchesOnly)
                 .opacity(canSendLobbyActions ? 1 : 0.5)
                 .macTooltip(LobbyTooltips.ready(isReady: isReady, watchesOnly: watchesOnly))
-                .padding(.horizontal, Theme.Space.s3)
-                .padding(.bottom, Theme.Space.s1)
+                // under top pills level with the chat field beside it, between the rows' edges
+                .padding(.horizontal, top.mode == .header ? Theme.Space.s3 : TopPills.edge)
+                .padding(.bottom, top.mode == .header ? Theme.Space.s1 : ChatInputEdges.bottom)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { readyHeight = $0 }
             }
             .frame(maxWidth: columnMax)

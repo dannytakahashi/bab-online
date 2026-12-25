@@ -71,10 +71,11 @@ private struct MainRoomScreen: View {
             GeometryReader { geo in
                 let _ = hingeTick  // re-read the fold after a hinge change
                 let wide = hSizeClass == .regular
+                let top = TopBand.read(geo, wide: wide && !bar.usesVerticalBar)
                 let hinge = wide ? FoldReader.bookHinge(geo) : nil
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
-                    lobbyBrowserPanel
+                    lobbyBrowserPanel(top)
                         .frame(width: wide ? (hinge?.lowerBound ?? geo.size.width * 0.55) : nil)
                         .frame(maxHeight: wide ? .infinity : geo.size.height * 0.55)
                     Separator(vertical: wide)
@@ -82,7 +83,8 @@ private struct MainRoomScreen: View {
                         .opacity(hinge == nil ? 1 : 0)
                         .padding(.horizontal, hinge.map { max(0, ($0.upperBound - $0.lowerBound - Separator.thickness(displayScale)) / 2) } ?? 0)
                     MainRoomChatView(showsOnlineCount: bar.usesVerticalBar,
-                                     titleHeight: wide && !bar.usesVerticalBar ? headerHeight : nil)
+                                     titleHeight: wide && !bar.usesVerticalBar ? headerHeight : nil,
+                                     top: top)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -286,8 +288,12 @@ private struct MainRoomScreen: View {
     // MARK: - Lobby Browser
 
     /// iOS's lobby browser (the Mac shows `LobbyListView` alone: its header is `macToolbar`).
-    private var lobbyBrowserPanel: some View {
+    private func lobbyBrowserPanel(_ top: TopBand) -> some View {
         VStack(spacing: 0) {
+            #if os(iOS)
+            if top.mode != .header { topPills.topPillLine(top) }
+            #endif
+
             // Header: New Game (the spade menu) and the trophy (the leaderboard and records):
             // words when the whole row fits on one line; else New Game keeps
             // its word and the trophy is an icon (phones, the open Duo's 55% panel: owner
@@ -295,7 +301,7 @@ private struct MainRoomScreen: View {
             // resort (large Dynamic Type on a narrow screen). Measured, not size-class
             // based, so no label ever wraps mid-word. Icon-only labels keep their title
             // for VoiceOver. In the vertical bar the same controls are toolbar items.
-            if !bar.usesVerticalBar {
+            if !bar.usesVerticalBar && top.mode == .header {
                 ViewThatFits(in: .horizontal) {
                     lobbyHeader(.words)
                     lobbyHeader(.newGameWord)
@@ -308,7 +314,7 @@ private struct MainRoomScreen: View {
             }
 
             // Lobby list
-            LobbyListView()
+            LobbyListView(top: top)
         }
     }
 
@@ -424,6 +430,20 @@ private struct MainRoomScreen: View {
     }
 
     #if os(iOS)
+    /// The same controls in two pills on one line (the open Duo and the iPad in portrait: `TopPills`),
+    /// the column turned on its side: New Game alone, the rest together, symbols only, all white but
+    /// the spade (owner 2026-12-25); the online count is beside "Chat" (`TopChatTitle`).
+    private var topPills: some View {
+        // side by side at the leading edge, as far apart as in the column (owner 2026-12-25)
+        HStack(spacing: Theme.Space.s4) {
+            columnNewGame.topPill()
+            HStack(spacing: 0) { columnRest }
+                .foregroundStyle(Theme.textPrimary)
+                .topPill(several: true)
+            Spacer(minLength: 0)
+        }
+    }
+
     /// The same controls in the app's own column (a wide iPad), symbols only as in the bar (owner
     /// 2026-12-21: no word under New Game).
     private var columnNewGame: some View {

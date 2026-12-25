@@ -446,7 +446,7 @@ final class TournamentLobbySlotTests: XCTestCase {
         // the game lobby's references
         XCTAssertTrue(gameLobby.contains("ToolbarItem(placement: .barLeading)"))
         XCTAssertTrue(gameLobby.contains("Label(\"Leave\", systemImage: \"chevron.left\")"))
-        XCTAssertTrue(header.contains("LobbyBackButton(title: \"Leave\", action: leave)"))
+        XCTAssertTrue(header.contains("LobbyBackButton(title: \"Leave\", pill: pills, action: leave)"))
         // the tournament lobby's bar: one item per button, its placement from side, no group
         let toolbar = try XCTUnwrap(tournament.range(of: ".toolbar {"))
         let toolbarEnd = try XCTUnwrap(tournament.range(of: "// Tournament-room voice", range: toolbar.upperBound..<tournament.endIndex))
@@ -456,8 +456,8 @@ final class TournamentLobbySlotTests: XCTestCase {
         XCTAssertTrue(items.contains("entryButton(item)"))
         XCTAssertTrue(tournament.contains("Label(TournamentLobbyMenu.buttonTitle(item), systemImage: TournamentLobbyMenu.icon(item))"))
         // the tournament lobby's header: the game lobby's back control
-        XCTAssertTrue(tournament.contains("LobbyBackButton(title: TournamentLobbyMenu.buttonTitle(item))"))
-        XCTAssertTrue(tournament.contains("LobbyBackButton(title: \"Main Room\", action: returnToMainRoom)"))
+        XCTAssertTrue(tournament.contains("LobbyBackButton(title: TournamentLobbyMenu.buttonTitle(item), pill: pill)"))
+        XCTAssertTrue(tournament.contains("LobbyBackButton(title: \"Main Room\", pill: pill, action: returnToMainRoom)"))
     }
 
     func testTheButtonsWordsAndIdentifiers() {

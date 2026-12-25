@@ -30,11 +30,23 @@ struct LobbyCount: Equatable {
 /// the title). The vertical bar's item is `Label(<word>, systemImage: "chevron.left")`.
 struct LobbyBackButton: View {
     let title: String
+    /// The chevron alone in a round glass pill (`TopPills`), as the vertical bar's.
+    var pill = false
     let action: () -> Void
 
     static let symbol = "chevron.left"
 
     var body: some View {
+        if pill {
+            Button(action: action) { Label(title, systemImage: Self.symbol) }
+                .foregroundStyle(Theme.textPrimary)
+                .topPill()
+        } else {
+            words
+        }
+    }
+
+    private var words: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.s1) {
                 Image(systemName: Self.symbol)
@@ -58,6 +70,8 @@ struct LobbyHeaderView: View {
     let title: String
     let count: LobbyCount
     let showsLeave: Bool
+    /// Leave is a round glass pill, its chevron alone (the open Duo and the iPad in portrait: `TopPills`).
+    var pills = false
     let showsMic: Bool
     let leave: () -> Void
     let openVoicePanel: () -> Void
@@ -124,7 +138,7 @@ struct LobbyHeaderView: View {
         HStack {
             if showsLeave {
                 leaveButton(shown)
-                Spacer()
+                if !pills { Spacer() }
             }
             titleText(wraps: false, shown)
             Spacer()
@@ -141,9 +155,9 @@ struct LobbyHeaderView: View {
         HStack {
             if showsLeave {
                 leaveButton(shown)
-                Spacer()
+                if !pills { Spacer() }
             }
-            VStack(alignment: showsLeave ? .center : .leading, spacing: 2) {
+            VStack(alignment: showsLeave && !pills ? .center : .leading, spacing: 2) {
                 titleText(wraps: false, shown)
                 countLine(.caption, shown)
             }
@@ -174,7 +188,7 @@ struct LobbyHeaderView: View {
     // MARK: - Parts
 
     private func leaveButton(_ shown: Form?) -> some View {
-        LobbyBackButton(title: "Leave", action: leave)
+        LobbyBackButton(title: "Leave", pill: pills, action: leave)
             .fixedSize()
             .headerProbe("leave", shown, probe)
     }

@@ -7,6 +7,8 @@ struct TournamentChatView: View {
     /// The header's height beside it (the wide lobby with nothing above the chat): "Chat" is that
     /// column's header, as in the game lobby, so the rules under both are one line.
     var titleHeight: CGFloat? = nil
+    /// Beside top pills (the open Duo and the iPad in portrait): the title is level with them, no rule.
+    var top = TopBand()
     /// The Mac's window inspector (macChatInspector): the main room chat's "Chat" header row in
     /// place of the caption title, so the three inspectors look alike. False everywhere on iOS.
     var inspectorHeader = false
@@ -18,7 +20,9 @@ struct TournamentChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if inspectorHeader {
+            if top.mode != .header {
+                TopChatTitle(top: top)
+            } else if inspectorHeader {
                 // MainRoomChatView's header row
                 HStack {
                     Text("Chat")
@@ -49,7 +53,7 @@ struct TournamentChatView: View {
                 .padding(.bottom, Theme.Space.s1)
             }
 
-            Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
 
             // Messages
             ScrollViewReader { proxy in
@@ -65,14 +69,16 @@ struct TournamentChatView: View {
                                 .chatTimeDivider(dividers.contains(i), date: msg.timestamp)
                         }
                     }
-                    .padding(.horizontal, Theme.Space.s3)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, top.mode == .header ? Theme.Space.s3 : TopPills.edge)
+                    .padding(.top, 6)
+                    .padding(.bottom, top.mode == .header ? 6 : TopPills.gap)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .fadesUnderTopPills(top, bottomToo: true)
                 .followsNewestMessage(proxy, lastID: tournamentState.messages.last?.id, count: tournamentState.messages.count)
             }
 
-            Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
 
             // Input
             HStack(spacing: Theme.Space.s2) {
@@ -91,7 +97,7 @@ struct TournamentChatView: View {
                 .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
                 .borderlessOnMac()
             }
-            .padding(Theme.Space.s2)
+            .modifier(ChatInputEdges(top: top, header: Theme.Space.s2))
         }
         .safetyAlerts(reportTarget: $reportTarget, reportContext: "tournament chat")
         .onAppear { if message.isEmpty { message = tournamentState.chatDraft } }
