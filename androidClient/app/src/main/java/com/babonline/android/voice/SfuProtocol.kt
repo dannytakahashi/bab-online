@@ -9,6 +9,7 @@ import org.json.JSONObject
  */
 object SfuPolicy {
     const val CAP = "sfuVoice"
+    const val TABLES_CAP = "sfuTables"
     const val TRACK_NAME = "mic"
     const val STUN_SERVER = "stun:stun.cloudflare.com:3478"
 
@@ -63,6 +64,15 @@ data class SfuTrackKey(
     val trackName: String,
 )
 
+/**
+ * Which SFU room: a tournament's lobby room (`gameId == null`) or one of its tables'
+ * (`gameId != null`, for the players and the tournament members watching it).
+ */
+data class SfuRoomKey(
+    val tournamentId: String,
+    val gameId: String? = null,
+)
+
 data class SfuMemberRecord(
     val username: String,
     val sessionId: String?,
@@ -97,6 +107,7 @@ data class SfuMemberRecord(
 
 data class SfuRoster(
     val tournamentId: String,
+    val gameId: String? = null,
     val bootId: String,
     val rev: Int,
     val status: Status,
@@ -105,6 +116,8 @@ data class SfuRoster(
     val me: Me?,
     val members: List<SfuMemberRecord>,
 ) {
+    val room: SfuRoomKey get() = SfuRoomKey(tournamentId, gameId)
+
     enum class Status(val wire: String) {
         ADMITTED("admitted"),
         WAITING("waiting"),
@@ -145,6 +158,7 @@ data class SfuRoster(
             }
             return SfuRoster(
                 tournamentId = tournamentId,
+                gameId = SfuPolicy.nonEmpty(obj, "gameId"),
                 bootId = bootId,
                 rev = SfuPolicy.strictInt(obj, "rev") ?: 0,
                 status = status,
@@ -159,12 +173,14 @@ data class SfuRoster(
 
 data class SfuMemberEvent(
     val tournamentId: String,
+    val gameId: String? = null,
     val bootId: String,
     val rev: Int,
     val event: String,
     val member: SfuMemberRecord,
 ) {
     val isLeft: Boolean get() = event == "left"
+    val room: SfuRoomKey get() = SfuRoomKey(tournamentId, gameId)
 
     companion object {
         fun from(obj: JSONObject?): SfuMemberEvent? {
@@ -174,6 +190,7 @@ data class SfuMemberEvent(
             val member = SfuMemberRecord.from(obj.optJSONObject("member")) ?: return null
             return SfuMemberEvent(
                 tournamentId = tournamentId,
+                gameId = SfuPolicy.nonEmpty(obj, "gameId"),
                 bootId = obj.optString("bootId", ""),
                 rev = SfuPolicy.strictInt(obj, "rev") ?: 0,
                 event = event,

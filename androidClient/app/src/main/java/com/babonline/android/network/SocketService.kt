@@ -12,6 +12,8 @@ import com.babonline.android.platform.TurnCueKey
 import com.babonline.android.push.NewGameTapRouter
 import com.babonline.android.push.PushRegistrationController
 import com.babonline.android.store.*
+import com.babonline.android.voice.SfuPolicy
+import com.babonline.android.voice.SfuRoomKey
 import com.babonline.android.voice.VoiceCompany
 import com.babonline.android.voice.SameRoomSync
 import com.babonline.android.voice.VoiceController
@@ -164,6 +166,7 @@ class SocketService(
     private var abandonedTournamentRejoinId: String? = null
     private var pendingSpectateRejoinGameId: String? = null
     private var voiceFullNotifiedGameId: String? = null
+    private var voiceRoleNoneGameId: String? = null
 
     // Over-the-shoulder watch choices & auto-watch tracking per gameId (iOS Shoulder.swift)
     private val watchChoices = mutableMapOf<String, Int?>() // absent = auto; null = Table view; Int = seat
@@ -674,6 +677,8 @@ class SocketService(
                 sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
                 haptics?.resetTurnCueHistory()
                 voiceFullNotifiedGameId = null
+                voiceRoleNoneGameId = null
+                voice?.voiceSettingsGameId = null
                 store.updateTable { TableState() }
                 voice?.changeRoom(sfuTournamentId = tid)
                 store.setScreen(AppScreen.TOURNAMENT_LOBBY)
@@ -700,6 +705,8 @@ class SocketService(
             sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
             haptics?.resetTurnCueHistory()
             voiceFullNotifiedGameId = null
+            voiceRoleNoneGameId = null
+            voice?.voiceSettingsGameId = null
             store.updateTable { TableState() }
             if (tid != null) {
                 // Tournament members (seated or spectating another table) stay in the tournament.
@@ -840,6 +847,9 @@ class SocketService(
             val gid = obj.optString("gameId", "")
             val tid = obj.optString("tournamentId", store.tournament.value.tournamentId ?: "")
             val round = obj.optInt("roundNumber", store.tournament.value.currentRound)
+            voiceFullNotifiedGameId = null
+            voiceRoleNoneGameId = null
+            voice?.voiceSettingsGameId = null
             voice?.changeRoom()
             seqGate.reset()
             sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
@@ -949,6 +959,7 @@ class SocketService(
             }
             voice?.onVoicePeerList(list, isTournamentLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY)
             sameRoom.sync()
+            if (store.screen.value == AppScreen.GAME) refreshVoiceCompany()
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_PEER_JOINED) { obj ->
             if (isUpdateGated) return@onJson
@@ -956,6 +967,7 @@ class SocketService(
             if (sid.isNotEmpty()) {
                 voice?.onVoicePeerJoined(sid, obj.optString("username", "Player"), isTournamentLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY)
                 sameRoom.sync()
+                if (store.screen.value == AppScreen.GAME) refreshVoiceCompany()
             }
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_PEER_LEFT) { obj ->
@@ -1004,23 +1016,37 @@ class SocketService(
         onJson(s, connGen, SocketEvents.Server.VOICE_SETTINGS) { obj ->
             if (isUpdateGated) return@onJson
             val gid = obj.optString("gameId", "")
-            if (gid != store.table.value.gameId) return@onJson
+            val table = store.table.value
+            if (gid != table.gameId) return@onJson
             when (obj.optString("role", "")) {
                 "spectator" -> {
-                    voice?.casualVoiceGameId = gid
+                    voiceRoleNoneGameId = null
+                    voice?.setRoleNoneBlocked(false)
+                    voice?.voiceSettingsGameId = gid
                     store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
-                    voice?.ensureStarted()
+                    refreshVoiceCompany()
                 }
                 "none" -> {
-                    if (voice?.casualVoiceGameId == gid) voice?.casualVoiceGameId = null
-                    store.updateVoice { it.copy(voiceFullNotice = "Voice is full (8 people)", voiceFullHint = null) }
-                    if (voiceFullNotifiedGameId != gid) {
-                        voiceFullNotifiedGameId = gid
-                        store.showToast(NoticeText.VOICE_FULL, isError = false)
+                    if (table.isPureSpectator) {
+                        if (voice?.voiceSettingsGameId == gid) voice?.voiceSettingsGameId = null
+                        voiceRoleNoneGameId = null
+                        voice?.setWanted(false, false)
+                        store.updateVoice { it.copy(voiceFullNotice = "Voice is full (8 people)", voiceFullHint = null) }
+                        if (voiceFullNotifiedGameId != gid) {
+                            voiceFullNotifiedGameId = gid
+                            store.showToast(NoticeText.VOICE_FULL, isError = false)
+                        }
+                    } else {
+                        // Seat owner watching a bot play their seat (/lazy) on a direct-call table:
+                        // no notice; stop voice and hide mic while remembering voice is wanted for /active.
+                        voiceRoleNoneGameId = gid
+                        voice?.setRoleNoneBlocked(true)
                     }
                 }
                 "player" -> {
-                    voice?.casualVoiceGameId = gid
+                    voiceRoleNoneGameId = null
+                    voice?.setRoleNoneBlocked(false)
+                    voice?.voiceSettingsGameId = gid
                     store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
                     refreshVoiceCompany()
                 }
@@ -1045,29 +1071,49 @@ class SocketService(
             }
         }
 
-        // Voice SFU (Cloudflare Calls, tournament room) — guard against stale/off-screen rooms (r5-sfu-roster-guard)
+        // Voice SFU (Cloudflare Calls, tournament lobby and tournament tables)
         onJson(s, connGen, SocketEvents.Server.SFU_ROSTER) { obj ->
             if (isUpdateGated) return@onJson
-            val tid = obj.optString("tournamentId", "")
-            if (store.screen.value != AppScreen.TOURNAMENT_LOBBY ||
-                tid.isEmpty() ||
-                store.tournament.value.tournamentId != tid
-            ) {
-                return@onJson
+            val tid = SfuPolicy.nonEmpty(obj, "tournamentId") ?: return@onJson
+            val gid = SfuPolicy.nonEmpty(obj, "gameId")
+            val status = obj.optString("status", "")
+            if (gid != null) {
+                val matchesTable = store.screen.value == AppScreen.GAME && store.table.value.gameId == gid
+                if (status == "out") {
+                    voice?.onSfuRoster(obj)
+                    if (matchesTable) refreshVoiceCompany()
+                    return@onJson
+                }
+                if (!matchesTable) return@onJson
+                voice?.onSfuRoster(obj)
+                sameRoom.sync()
+                refreshVoiceCompany()
+            } else {
+                val matchesLobby = store.screen.value == AppScreen.TOURNAMENT_LOBBY &&
+                    store.tournament.value.tournamentId == tid
+                if (status == "out") {
+                    voice?.onSfuRoster(obj)
+                    return@onJson
+                }
+                if (!matchesLobby) return@onJson
+                voice?.onSfuRoster(obj)
+                sameRoom.sync()
             }
-            voice?.onSfuRoster(obj)
-            sameRoom.sync()
         }
         onJson(s, connGen, SocketEvents.Server.SFU_MEMBER) { obj ->
-            val tid = obj.optString("tournamentId", "")
-            if (store.screen.value != AppScreen.TOURNAMENT_LOBBY ||
-                tid.isEmpty() ||
-                store.tournament.value.tournamentId != tid
-            ) {
-                return@onJson
+            val tid = SfuPolicy.nonEmpty(obj, "tournamentId") ?: return@onJson
+            val gid = SfuPolicy.nonEmpty(obj, "gameId")
+            val matches = if (gid != null) {
+                store.screen.value == AppScreen.GAME && store.table.value.gameId == gid
+            } else {
+                store.screen.value == AppScreen.TOURNAMENT_LOBBY && store.tournament.value.tournamentId == tid
             }
+            if (!matches) return@onJson
             voice?.onSfuMember(obj)
-            if (!isUpdateGated) sameRoom.onSfuMember(obj)
+            if (!isUpdateGated && voice?.sfuRoom == SfuRoomKey(tid, gid)) {
+                sameRoom.onSfuMember(obj)
+            }
+            if (gid != null) refreshVoiceCompany()
         }
         onJson(s, connGen, SocketEvents.Server.SFU_REPLY) { obj ->
             voice?.onSfuReply(obj)
@@ -1735,7 +1781,8 @@ class SocketService(
         sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
         haptics?.resetTurnCueHistory()
         store.updateTable { TableState() }
-        voice?.casualVoiceGameId = null
+        voice?.voiceSettingsGameId = null
+        voiceRoleNoneGameId = null
         store.setScreen(AppScreen.GAME_LOBBY)
         emit(SocketEvents.Client.LOBBY_RETURN_SEEN, JSONObject())
         refreshVoiceCompany()
@@ -1879,10 +1926,30 @@ class SocketService(
             gyb = gyb,
             nowElapsedMs = nowElapsedMs(),
         )
-        // Preserve a family-lobby extra's active lobby voice session until voiceSettings arrives.
-        if (fromSpectatorJoined && snap.tournament == null && store.screen.value == AppScreen.GAME_LOBBY && voice?.hasActiveSession == true) {
-            voice?.casualVoiceGameId = snap.gameId
-            store.updateLobby { LobbyState(carriesVoice = true) }
+        val prevScreen = store.screen.value
+        val prevGameId = store.table.value.gameId
+        val sameGame = prevScreen == AppScreen.GAME && prevGameId != null && prevGameId == snap.gameId
+        if (fromSpectatorJoined) {
+            // Preserve a family-lobby extra's active lobby voice session until voiceSettings arrives.
+            if (snap.tournament == null && prevScreen == AppScreen.GAME_LOBBY && voice?.hasActiveSession == true) {
+                voice?.voiceSettingsGameId = snap.gameId
+                store.updateLobby { LobbyState(carriesVoice = true) }
+            } else if (!sameGame) {
+                voiceFullNotifiedGameId = null
+                voiceRoleNoneGameId = null
+                voice?.enterWatch()
+            } else {
+                voice?.tableRejoined(snap.tournament?.tournamentId, snap.gameId)
+            }
+        } else if (isRejoin) {
+            if (!sameGame) {
+                voiceFullNotifiedGameId = null
+                voiceRoleNoneGameId = null
+                voice?.voiceSettingsGameId = null
+                voice?.changeRoom()
+            } else {
+                voice?.tableRejoined(snap.tournament?.tournamentId, snap.gameId)
+            }
         }
         store.updateTable { result.state }
         val replay = seqGate.onSnapshotApplied(snap.seq)
@@ -2630,6 +2697,8 @@ class SocketService(
                 SocketEvents.Server.SEAT_LEFT,
                 SocketEvents.Server.PLAYER_RESIGNED,
                 SocketEvents.Server.SPECTATORS_UPDATED,
+                SocketEvents.Server.PLAYER_LAZY_MODE,
+                SocketEvents.Server.PLAYER_ACTIVE_MODE,
             )
         ) {
             refreshVoiceCompany()
@@ -2673,6 +2742,9 @@ class SocketService(
         }
         tournamentRejoinTimeoutJob?.cancel()
         restartNotice.survived()
+        voiceFullNotifiedGameId = null
+        voiceRoleNoneGameId = null
+        voice?.voiceSettingsGameId = null
         voice?.changeRoom(sfuTournamentId = tid.takeIf { it.isNotEmpty() })
         store.updateTournament { cur -> SocketParsers.parseTournamentState(obj, if (cur.tournamentId == tid) cur else TournamentState()) }
         store.setScreen(AppScreen.TOURNAMENT_LOBBY)
@@ -3006,9 +3078,29 @@ class SocketService(
             }
             AppScreen.GAME -> {
                 val table = store.table.value
-                val wantVoice = !table.isPureSpectator || (table.gameId != null && table.gameId == v.casualVoiceGameId)
-                val hasCompany = VoiceCompany.hasCompanyAtTable(table, store.lobby.value, me, v.casualVoiceGameId)
-                v.setWanted(wantVoice, hasCompany)
+                val sfuMembers = if (table.gameId != null && table.gameId == v.sfuTableGameId) {
+                    v.sfuMemberNames
+                } else {
+                    null
+                }
+                if (!table.isLazy && voiceRoleNoneGameId != null && voiceRoleNoneGameId == table.gameId) {
+                    voiceRoleNoneGameId = null
+                    v.setRoleNoneBlocked(false)
+                }
+                val lazyBlocked = table.isLazy && table.gameId != null && table.gameId == voiceRoleNoneGameId
+                val wantVoice = !table.isPureSpectator || (table.gameId != null && table.gameId == v.voiceSettingsGameId)
+                val hasCompany = VoiceCompany.hasCompanyAtTable(
+                    table = table,
+                    lobby = store.lobby.value,
+                    myUsername = me,
+                    voiceSettingsGameId = v.voiceSettingsGameId,
+                    sfuTableMembers = sfuMembers,
+                )
+                if (lazyBlocked) {
+                    v.setRoleNoneBlocked(true)
+                } else {
+                    v.setWanted(wantVoice, hasCompany)
+                }
             }
             AppScreen.TOURNAMENT_LOBBY -> {
                 val t = store.tournament.value
@@ -3457,6 +3549,9 @@ class SocketService(
             seqGate.reset()
             sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
             haptics?.resetTurnCueHistory()
+            voiceFullNotifiedGameId = null
+            voiceRoleNoneGameId = null
+            voice?.voiceSettingsGameId = null
             voice?.changeRoom(sfuTournamentId = table.tournamentId)
             store.updateTable { TableState() }
             store.setScreen(AppScreen.TOURNAMENT_LOBBY)

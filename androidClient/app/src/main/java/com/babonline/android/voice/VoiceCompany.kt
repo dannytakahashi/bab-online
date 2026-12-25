@@ -16,11 +16,21 @@ object VoiceCompany {
             lobby.expected.any { it.lowercase() != me }
     }
 
+    /**
+     * At an SFU room (tournament lobby or SFU table), company is at least one other member in the
+     * roster. Waiting in line passes an empty list -> `false` (alone).
+     */
+    fun hasCompanyInSfuRoom(members: Collection<String>, myUsername: String?): Boolean {
+        val me = myUsername?.lowercase() ?: return false
+        return members.any { it.isNotEmpty() && it.lowercase() != me }
+    }
+
     fun hasCompanyAtTable(
         table: TableState,
         lobby: LobbyState,
         myUsername: String?,
-        casualVoiceGameId: String?,
+        voiceSettingsGameId: String?,
+        sfuTableMembers: Collection<String>? = null,
     ): Boolean? {
         val me = myUsername?.lowercase() ?: return false
         // On Play Again score screen, use reopened lobby's members
@@ -28,12 +38,19 @@ object VoiceCompany {
             return hasCompanyInLobby(lobby, myUsername)
         }
 
-        // Casual voice spectators count only if this game received voiceSettings
-        val hasCasualSpec = table.gameId != null && table.gameId == casualVoiceGameId && (
+        // At an SFU table (admitted or waiting in line), company is strictly another person in the
+        // SFU roster — including on the score screen until the player leaves. Waiting in line passes
+        // an empty list (counts as alone).
+        if (sfuTableMembers != null) {
+            return hasCompanyInSfuRoom(sfuTableMembers, myUsername)
+        }
+
+        // Direct-call table: spectators count only if this game received voiceSettings
+        val hasVoiceSpec = table.gameId != null && table.gameId == voiceSettingsGameId && (
             table.spectatorCount > table.spectators.size ||
                 table.spectators.any { it.username.lowercase() != me }
             )
-        if (hasCasualSpec) return true
+        if (hasVoiceSpec) return true
 
         if (table.seats.size >= table.seatCount) {
             return table.seats.values.any { seat ->

@@ -10,6 +10,8 @@ import com.babonline.android.platform.CredentialStorage
 import com.babonline.android.platform.StoredCredentials
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
+import com.babonline.android.voice.SfuPolicy
+import com.babonline.android.voice.SfuRoomKey
 import com.babonline.android.voice.VoiceController
 import io.socket.client.Socket
 import io.socket.engineio.client.EngineIOException
@@ -126,7 +128,7 @@ class SocketServiceReplayTest {
     }
 
     private class FakeVoiceController : VoiceController {
-        override var casualVoiceGameId: String? = null
+        override var voiceSettingsGameId: String? = null
         override var hasActiveSession: Boolean = false
         var shutdownCount: Int = 0
         var forgetSessionCount: Int = 0
@@ -161,7 +163,13 @@ class SocketServiceReplayTest {
         override fun onTournamentVoiceStatusMeshOrGone(reason: String) { meshOrGoneCount++ }
         val sfuRosters = mutableListOf<JSONObject>()
         val sfuMembers = mutableListOf<JSONObject>()
-        override fun onSfuRoster(payload: JSONObject) { sfuRosters.add(payload) }
+        override var sfuRoom: SfuRoomKey? = null
+        override fun onSfuRoster(payload: JSONObject) {
+            sfuRosters.add(payload)
+            val tid = SfuPolicy.nonEmpty(payload, "tournamentId") ?: return
+            val gid = SfuPolicy.nonEmpty(payload, "gameId")
+            sfuRoom = SfuRoomKey(tid, gid)
+        }
         override fun onSfuMember(payload: JSONObject) { sfuMembers.add(payload) }
         override fun onSfuReply(payload: JSONObject) {}
         var sameRoomView: com.babonline.android.voice.SameRoomView? = null

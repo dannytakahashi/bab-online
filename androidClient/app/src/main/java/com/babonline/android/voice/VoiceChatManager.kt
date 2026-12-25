@@ -45,7 +45,7 @@ import org.webrtc.audio.JavaAudioDeviceModule
  * - Adaptive 100ms / 200ms speaking-level polling (`threshold = 0.005`, `hold = 400ms`)
  * - 30s "No voice alone" grace timer & audio router ownership by open calls
  */
-class VoiceChatManager(
+class VoiceChatManager internal constructor(
     private val context: Context,
     private val scope: CoroutineScope,
     private val store: BabAppStore,
@@ -59,7 +59,39 @@ class VoiceChatManager(
     private val onVoiceDuckChanged: (Boolean) -> Unit = {},
     private val requestMicPermission: () -> Boolean,
     private val onReportError: (kind: String, message: String) -> Unit = { _, _ -> },
+    sfuPcFactory: SfuPeerConnectionFactory? = null,
+    sfuNowMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) : SfuVoiceOwner, VoiceController {
+    constructor(
+        context: Context,
+        scope: CoroutineScope,
+        store: BabAppStore,
+        getMySocketId: () -> String?,
+        getMyUsername: () -> String?,
+        emitOffer: (targetSocketId: String, type: String, sdp: String, username: String?) -> Unit,
+        emitAnswer: (targetSocketId: String, type: String, sdp: String) -> Unit,
+        emitIceCandidate: (targetSocketId: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) -> Unit,
+        emitGetIceServers: (requestId: String) -> Unit,
+        emitSfu: (event: String, payload: JSONObject) -> Unit = { _, _ -> },
+        onVoiceDuckChanged: (Boolean) -> Unit = {},
+        requestMicPermission: () -> Boolean,
+        onReportError: (kind: String, message: String) -> Unit = { _, _ -> },
+    ) : this(
+        context = context,
+        scope = scope,
+        store = store,
+        getMySocketId = getMySocketId,
+        getMyUsername = getMyUsername,
+        emitOffer = emitOffer,
+        emitAnswer = emitAnswer,
+        emitIceCandidate = emitIceCandidate,
+        emitGetIceServers = emitGetIceServers,
+        emitSfu = emitSfu,
+        onVoiceDuckChanged = onVoiceDuckChanged,
+        requestMicPermission = requestMicPermission,
+        onReportError = onReportError,
+        sfuPcFactory = null,
+    )
     private data class PeerEntry(
         var socketId: String,
         var username: String,
@@ -136,7 +168,8 @@ class VoiceChatManager(
     private var unmuteAfterPrompt: Boolean = false
     private var isBackgrounded: Boolean = false
 
-    override var casualVoiceGameId: String? = null
+    override var voiceSettingsGameId: String? = null
+    private var roleNoneBlocked: Boolean = false
     private val tournamentPeers = mutableMapOf<String, String>() // socketId -> username
 
     private val peers = linkedMapOf<String, PeerEntry>()
@@ -159,19 +192,37 @@ class VoiceChatManager(
     private var selfLastSpeakingAtMs: Long = 0L
     private val statsInFlight = mutableSetOf<String>()
 
-    // Cloudflare SFU voice transport (tournament lobby room when VOICE_SFU=tournament)
+    // Cloudflare SFU voice transport (tournament lobby and tournament tables when VOICE_SFU=tournament)
     private val sfuTracks = linkedMapOf<String, AudioTrack>()
     private val sfuLastSpeakingAtMs = mutableMapOf<String, Long>()
     private var lastDucked = false
 
-    val sfu: SfuVoice = SfuVoice(
-        scope = scope,
-        owner = this,
-        send = emitSfu,
-        onUnhandledException = { t ->
-            onReportError("sfu", t.message ?: t::class.java.simpleName)
-        },
-    )
+    val sfu: SfuVoice = if (sfuPcFactory != null) {
+        SfuVoice(
+            parentScope = scope,
+            owner = this,
+            send = emitSfu,
+            nowMs = sfuNowMs,
+            pcFactory = sfuPcFactory,
+            onUnhandledException = { t ->
+                onReportError("sfu", t.message ?: t::class.java.simpleName)
+            },
+        )
+    } else {
+        SfuVoice(
+            scope = scope,
+            owner = this,
+            send = emitSfu,
+            nowMs = sfuNowMs,
+            onUnhandledException = { t ->
+                onReportError("sfu", t.message ?: t::class.java.simpleName)
+            },
+        )
+    }
+
+    override val sfuTableGameId: String? get() = sfu.tableGameId
+    override val sfuMemberNames: List<String> get() = sfu.memberNames
+    override val sfuRoom: SfuRoomKey? get() = sfu.room
 
     private val networkCallback: ConnectivityManager.NetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = reportNetworkPath()
@@ -288,27 +339,46 @@ class VoiceChatManager(
     }
 
     override fun sfuRoomChanged() {
+        val isLobbyRoom = sfu.room?.gameId == null
         when {
             sfu.isWaiting -> {
-                val cap = sfu.waitingCap
-                val label = if (cap != null) "Voice is full ($cap people)" else "Voice is full"
-                store.updateVoice {
-                    it.copy(
-                        voiceFullNotice = label,
-                        voiceFullHint = "You'll join voice when someone leaves it.",
-                    )
+                if (isLobbyRoom && store.screen.value == AppScreen.TOURNAMENT_LOBBY) {
+                    val cap = sfu.waitingCap
+                    val label = if (cap != null) "Voice is full ($cap people)" else "Voice is full"
+                    store.updateVoice {
+                        it.copy(
+                            voiceFullNotice = label,
+                            voiceFullHint = "You'll join voice when someone leaves it.",
+                        )
+                    }
                 }
-                if (wanted) updateCompany(false)
+                if (wanted && !roleNoneBlocked) updateCompany(false)
             }
             sfu.status is SfuVoice.Status.Out -> {
-                if (wanted) updateCompany(false)
+                if (isLobbyRoom) {
+                    store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
+                }
+                if (wanted && !roleNoneBlocked) updateCompany(false)
             }
             sfu.isAdmitted -> {
-                store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
-                if (wanted) updateCompany(sfu.memberNames.isNotEmpty())
+                if (isLobbyRoom) {
+                    store.updateVoice { it.copy(voiceFullNotice = null, voiceFullHint = null) }
+                }
+                if (wanted && !roleNoneBlocked) updateCompany(sfu.memberNames.isNotEmpty())
             }
         }
         publishUi()
+    }
+
+    private fun closeMeshCallsForSfu() {
+        pendingPeers.clear()
+        pendingOffers.clear()
+        pendingCandidates.clear()
+        tournamentPeers.clear()
+        if (peers.isNotEmpty()) {
+            closeAllPeers(releaseAudio = false)
+            publishUi()
+        }
     }
 
     override fun onTournamentVoiceStatusMeshOrGone(reason: String) {
@@ -316,7 +386,7 @@ class VoiceChatManager(
         store.updateVoice { it.copy(tournamentSfuNotice = null) }
         sfu.meshOrGone(reason)
         // r6-sfu-mesh-alone: if server switched to mesh (VOICE_SFU=off) and nobody else is here, start idle grace.
-        if (wanted && peers.isEmpty() && tournamentPeers.isEmpty()) {
+        if (wanted && !roleNoneBlocked && peers.isEmpty() && tournamentPeers.isEmpty()) {
             updateCompany(false)
         }
         publishUi()
@@ -324,9 +394,14 @@ class VoiceChatManager(
 
     override fun onSfuRoster(payload: JSONObject) {
         awaitingTournamentRoomSignal = false
-        store.updateVoice { it.copy(tournamentSfuNotice = null) }
         val roster = SfuRoster.from(payload) ?: return
+        if (roster.gameId == null) {
+            store.updateVoice { it.copy(tournamentSfuNotice = null) }
+        }
         sfu.applyRoster(roster)
+        if (roster.status == SfuRoster.Status.ADMITTED) {
+            closeMeshCallsForSfu()
+        }
     }
 
     override fun onSfuMember(payload: JSONObject) {
@@ -366,7 +441,19 @@ class VoiceChatManager(
     override fun setWanted(wanted: Boolean, hasCompany: Boolean?) {
         this.wanted = wanted
         if (!wanted) {
-            shutdown()
+            roleNoneBlocked = false
+            // Keep any already-received SFU table roster (which arrives right before voiceSettings
+            // when entering as a watcher): only suspend active media/calls here; leaving the room
+            // calls shutdown() or changeRoom() to forget the room.
+            if (isActive || isInitializing || peers.isNotEmpty() || sfu.holdsSession) {
+                suspend()
+            } else {
+                publishUi()
+            }
+            return
+        }
+        if (roleNoneBlocked) {
+            publishUi()
             return
         }
         val effectiveCompany = hasCompany ?: when {
@@ -378,8 +465,17 @@ class VoiceChatManager(
         publishUi()
     }
 
+    override fun setRoleNoneBlocked(blocked: Boolean) {
+        roleNoneBlocked = blocked
+        if (blocked) {
+            // Stop voice and hide the mic with no notice, remembering that voice is wanted
+            // so role "player" after /active restarts it.
+            suspend()
+        }
+    }
+
     fun updateCompany(hasCompany: Boolean?) {
-        if (!wanted) return
+        if (!wanted || roleNoneBlocked) return
         when (hasCompany) {
             true -> {
                 graceJob?.cancel()
@@ -403,6 +499,7 @@ class VoiceChatManager(
 
     override fun ensureStarted() {
         wanted = true
+        if (roleNoneBlocked) return
         awaitingTournamentRoomSignal = false
         graceJob?.cancel()
         graceJob = null
@@ -483,8 +580,15 @@ class VoiceChatManager(
                 connectToPeer(sid, uname)
             }
         }
-        // Someone is here: cancels the grace a tournamentVoiceStatus or a lone stretch before a reconnect has armed.
-        if (isTournamentLobby && peers.isNotEmpty()) updateCompany(true)
+        // Someone is here: cancels the grace a tournamentVoiceStatus, an SFU->mesh `out`, or a lone stretch armed.
+        if (peers.isNotEmpty() && wanted && !roleNoneBlocked) {
+            if (isTournamentLobby) {
+                updateCompany(true)
+            } else if (isActive) {
+                graceJob?.cancel()
+                graceJob = null
+            }
+        }
         publishUi()
     }
 
@@ -493,7 +597,10 @@ class VoiceChatManager(
         sfu.meshOrGone("voicePeerJoined")
         if (isTournamentLobby) {
             tournamentPeers[socketId] = username
-            if (wanted) updateCompany(true)
+            if (wanted && !roleNoneBlocked) updateCompany(true)
+        } else if (isActive && wanted && !roleNoneBlocked) {
+            graceJob?.cancel()
+            graceJob = null
         }
         // Replace stale/dead calls to same username on older socket IDs
         val existing = peers.values.firstOrNull {
@@ -525,7 +632,7 @@ class VoiceChatManager(
     override fun onVoiceOffer(fromSocketId: String, type: String, sdp: String, username: String?) {
         if (!isActive) {
             pendingOffers[fromSocketId] = BufferedOffer(fromSocketId, type, sdp, username)
-            if (wanted && !isInitializing) {
+            if (wanted && !roleNoneBlocked && !isInitializing) {
                 initialize()
             }
             return
@@ -1139,12 +1246,13 @@ class VoiceChatManager(
     }
 
     override fun changeRoom(sfuTournamentId: String?) {
+        roleNoneBlocked = false
         val clearSfuNotice = sfuTournamentId != null &&
             lastSfuNoticeTournamentId != null &&
             sfuTournamentId != lastSfuNoticeTournamentId
         if (sfuTournamentId != null) {
             lastSfuNoticeTournamentId = sfuTournamentId
-            sfu.awaitRoster(sfuTournamentId)
+            sfu.awaitRoster(SfuRoomKey(sfuTournamentId, gameId = null))
             // When sfuVoice is disabled and server runs VOICE_SFU=tournament, no mesh peers will arrive in the lobby;
             // tear down table voice and hide the mic until tournamentVoiceStatus / voicePeerList confirms mesh lobby voice (r3-voice-sfu-room-dead-mic).
             if ("sfuVoice" !in com.babonline.android.contract.SocketEvents.CLIENT_CAPS) {
@@ -1175,6 +1283,23 @@ class VoiceChatManager(
         publishUi()
     }
 
+    override fun enterWatch() {
+        wanted = false
+        roleNoneBlocked = false
+        voiceSettingsGameId = null
+        changeRoom()
+        suspend()
+    }
+
+    override fun tableRejoined(tournamentId: String?, gameId: String?) {
+        val tid = tournamentId ?: return
+        val gid = gameId ?: return
+        val key = SfuRoomKey(tid, gid)
+        if (sfu.needsRoster && sfu.room == key) {
+            sfu.awaitRoster(key)
+        }
+    }
+
     fun suspend() {
         startGeneration++
         isInitializing = false
@@ -1196,13 +1321,14 @@ class VoiceChatManager(
 
     override fun shutdown() {
         wanted = false
+        roleNoneBlocked = false
         // A microphone prompt still open belongs to the voice that just ended: its answer must not unmute anything
         // later, and the mic must work if no answer ever comes.
         micRequestInFlight = false
         unmuteAfterPrompt = false
         awaitingTournamentRoomSignal = false
         lastSfuNoticeTournamentId = null
-        casualVoiceGameId = null
+        voiceSettingsGameId = null
         tournamentPeers.clear()
         pendingPeers.clear()
         pendingOffers.clear()
@@ -1412,7 +1538,7 @@ class VoiceChatManager(
                 VoicePeerUi(
                     socketId = "sfu:$uname",
                     username = uname,
-                    isSpectator = false,
+                    isSpectator = sfu.room?.gameId != null && isSpectatorUsername(uname),
                     isSpeaking = (now - lastSpeak) < SPEAKING_HOLD_MS,
                     isMuted = savedMutes[key] ?: false,
                     volume = savedVolumes[key] ?: 1.0f,
