@@ -1624,6 +1624,81 @@ final class SfuVoiceTests: XCTestCase {
         XCTAssertNil(manager.sfuTableGameId)
     }
 
+    // MARK: - The upgrade gate ends voice with tournamentGameAssignment
+
+    /// What `upgradeGate.js` sendVoiceEnd sends a gated app under its update screen: its handler
+    /// here ends voice and also wants it (a real seat does), so nothing may start it again. After
+    /// it the screen on show speaks as it does after every room change.
+    private func upgradeGateEndsVoice(_ a: App, speak: () -> Void) async {
+        XCTAssertTrue(manager.isActive)
+        let screen = a.app.screen, asked = server.count("sfuSession")
+        a.tournaments.handleGameAssignment(["gameId": "updateRequired", "tournamentId": "updateRequired", "roundNumber": 1])
+        XCTAssertFalse(manager.isActive, "voice ended")
+        XCTAssertNil(sfu.pc)
+        XCTAssertTrue(manager.peerInfos.isEmpty)
+        XCTAssertEqual(releases, claims, "the microphone is given back")
+        XCTAssertEqual(a.app.screen, screen, "no navigation under the update screen")
+        speak()
+        XCTAssertNotEqual(manager.gate.company, true, "nobody is named")
+        // any wait for a roster runs out, and a later render says the same
+        clock.advance(SfuVoice.awaitRosterLimit + 1)
+        speak()
+        await settle()
+        XCTAssertFalse(manager.isActive, "and does not start again")
+        XCTAssertNil(sfu.pc)
+        XCTAssertEqual(server.count("sfuSession"), asked)
+        XCTAssertEqual(releases, claims)
+    }
+
+    /// GameContainerView's TableVoiceCompany.
+    private func speakTable(_ a: App) {
+        let g = a.game
+        let sfuMembers = g.gameId != nil && g.gameId == manager.sfuTableGameId ? manager.sfuMemberNames : nil
+        let spectators = VoiceCompany.spectatorsInVoice(gameId: g.gameId, casualVoiceGameId: manager.casualVoiceGameId)
+        manager.setCompany(VoiceCompany.table(g.players, seats: g.table.seats, me: "me", spectators: spectators, sfuMembers: sfuMembers),
+                           from: .table)
+    }
+
+    func testTheUpgradeGatesVoiceEndAtAnSfuTable() async throws {
+        let a = App(manager)
+        a.app.screen = .game
+        a.games.handle(event: "rejoinSuccess", payload: try carrier("tournament-game"))
+        let game = try XCTUnwrap(a.game.gameId)
+        a.tournaments.handleSfuRoster(rosterDict(publishers(["ann"]), game: game))
+        speakTable(a)
+        await waitFor("voice") { sfu.pulls["ann"] != nil && server.busy == 0 }
+        manager.unmute()
+        await waitFor("my track") { sfu.publishedTrackName != nil }
+        await upgradeGateEndsVoice(a) { speakTable(a) }
+        XCTAssertEqual(a.game.gameId, "updateRequired", "the table under the update screen is emptied")
+        XCTAssertNil(manager.sfuTableGameId)
+    }
+
+    func testTheUpgradeGatesVoiceEndAtAMeshTable() async throws {
+        let a = App(manager)
+        a.app.screen = .game
+        a.games.handle(event: "rejoinSuccess", payload: try carrier("tournament-game"))
+        speakTable(a)
+        XCTAssertEqual(manager.gate.company, true, "the seats name another human")
+        await waitFor("voice") { manager.isActive }
+        manager.noteAnnounced("A", username: "ann")
+        manager.connectToPeer("A", username: "ann")
+        await waitFor("the call") { manager.signalingState(of: "A") != nil }
+        await upgradeGateEndsVoice(a) { speakTable(a) }
+        XCTAssertNil(manager.signalingState(of: "A"))
+    }
+
+    func testTheUpgradeGatesVoiceEndInTheTournamentLobby() async throws {
+        let a = App(manager)
+        a.joined()
+        func speak() { manager.setCompany(TournamentVoice.lobbyWord(manager, me: "me").company, from: .tournament) }
+        manager.ensureStarted()
+        a.tournaments.handleSfuRoster(rosterDict(publishers(["ann"])))
+        speak()
+        await waitFor("voice") { sfu.pulls["ann"] != nil && server.busy == 0 }
+        await upgradeGateEndsVoice(a, speak: speak)
+    }
+
     /// A dropped track says "stopped talking" when its row is already gone: the name comes from
     /// the row id, so the seat's glow goes off (GameSKScene.subscribeSpeaking).
     func testADroppedTracksSpeakerIsStillNamed() async throws {

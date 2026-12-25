@@ -237,6 +237,23 @@ final class TournamentSocketHandler {
         tournamentState.cut = nil
     }
 
+    /// tournamentGameAssignment: my seat at this round's table. The upgrade gate also sends it, with
+    /// a game that does not exist, to end a gated app's voice under its update screen
+    /// (server/socket/upgradeGate.js, sendVoiceEnd): voice must end here and must not start again
+    /// while no screen names anyone (SfuVoiceTests, testTheUpgradeGatesVoiceEnd...). Internal for that test.
+    @MainActor
+    func handleGameAssignment(_ dict: [String: Any]) {
+        // off the tournament voice room to this round's table (TournamentVoice); its
+        // line too (the server says nothing when a seat takes a member out of it). A
+        // seat wants voice: a member who watched a table without voice until now did not,
+        // and the table's screen stays up
+        voice().changeRoom()
+        voice().ensureStarted()
+        tournamentState.voiceFullCap = nil
+        Self.routeGameAssignment(dict, to: gameState)
+        print("[Tournament] Game assigned: \(dict["gameId"] as? String ?? "")")
+    }
+
     func register() {
         // every connection registers again: the newest handler answers
         socket.claimTournamentServerError = { [weak self] dict in self?.handleRejoinRefused(dict) ?? false }
@@ -331,17 +348,7 @@ final class TournamentSocketHandler {
 
         socket.on(SocketEvents.Server.tournamentGameAssignment) { [weak self] data, _ in
             guard let self, let dict = data.first as? [String: Any] else { return }
-            DispatchQueue.main.async {
-                // off the tournament voice room to this round's table (TournamentVoice); its
-                // line too (the server says nothing when a seat takes a member out of it). A
-                // seat wants voice: a member who watched a table without voice until now did not,
-                // and the table's screen stays up
-                self.voice().changeRoom()
-                self.voice().ensureStarted()
-                self.tournamentState.voiceFullCap = nil
-                Self.routeGameAssignment(dict, to: self.gameState)
-                print("[Tournament] Game assigned: \(dict["gameId"] as? String ?? "")")
-            }
+            DispatchQueue.main.async { self.handleGameAssignment(dict) }
         }
 
         socket.on(SocketEvents.Server.tournamentGameComplete) { [weak self] data, _ in

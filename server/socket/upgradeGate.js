@@ -169,6 +169,13 @@
  *       3 to 40 do not need it: their mute and Leave stay reachable under the toast.
  *       A build after 60 that changes its tournamentGameAssignment handler must be
  *       checked here before BAB_MIN_IOS_BUILD or MIN_IOS_BUILD passes it.
+ *       Checked: the builds with clientHello cap sfuTables. Their handler also wants
+ *       voice after changeRoom (ensureStarted: a seat's screen can be up already),
+ *       and the table's screen says again who is there after every room change. Voice
+ *       still ends, an SFU session too, and nothing starts it: the emptied table names
+ *       nobody and the tournament lobby's lists are cleared (SfuVoiceTests.swift,
+ *       testTheUpgradeGatesVoiceEnd...). Read, not tested: a game lobby does not say
+ *       its company again, and on the main room voice is left wanted with nobody there.
  *
  * Nothing else is registered for a gated socket (setupSocketHandlers returns
  * before its handlers), so every other event is ignored: it never signs in,
