@@ -606,6 +606,19 @@ describe('an SFU table: the watchers', () => {
         await toBidding(ctx);
     });
 
+    test('a phone\'s cut connection still open here (superseded): the watcher\'s new socket takes the membership, and the old one closing changes nothing', async () => {
+        const ctx = await withFree();
+        const [w] = ctx.free;
+        watch(ctx, w);
+        const back = again(ctx, w);
+        w.data.superseded = { by: back.id };
+        watchAgain(ctx, back);
+        expect(ctx.t.getPlayerByUsername(w.username).socketId).toBe(back.id);
+        await kill(ctx.io, w);
+        expect(ctx.t.getPlayerByUsername(w.username)).toMatchObject({ socketId: back.id, connected: true });
+        expect(sfuRoom.stateOf(entryOf(host(ctx), back))).toBe('live');
+    });
+
     test('a dropped watcher back in the lobby (iPhone): the table\'s place goes at once', async () => {
         const ctx = await withFree();
         const [w] = ctx.free;

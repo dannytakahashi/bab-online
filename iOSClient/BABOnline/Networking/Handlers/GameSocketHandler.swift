@@ -128,6 +128,7 @@ final class GameSocketHandler {
             SpectateRejoin.pendingGameId = nil  // a restore's re-spectate answered (1.2.2 (12))
             leaveTournamentRoom(watching: true)
             appState.screen = .game
+            voice().tableRejoined()  // a watched tournament table's SFU session waits for its roster
             RestartNotices.shared.survived()
             print("[Game] Joined as spectator")
         case .stateSnapshot(let p) where p.snapshot == nil:

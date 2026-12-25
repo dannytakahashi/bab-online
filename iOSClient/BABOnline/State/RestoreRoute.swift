@@ -1,7 +1,9 @@
 import Foundation
 
 /// Where a successful restore (`restoreSessionResponse`) sends the app: the server's game
-/// pointer, else its tournament pointer (a tournament that has begun), else the tournament
+/// pointer, else the table on screen that I only watch (before the tournament pointer since
+/// 1.2.21 (108): a tournament's member who watches one of its tables was sent to its lobby, out
+/// of the table's voice), else its tournament pointer (a tournament that has begun), else the tournament
 /// lobby on screen, else the game lobby on screen, else the main room (web
 /// ClientSession.onSessionRestored, the same order).
 ///
@@ -16,20 +18,21 @@ enum RestoreRoute: Equatable {
     case tournament(tournamentId: String)
     case tournamentLobby(tournamentId: String)
     case lobby(lobbyId: String)
-    /// A pure spectator of a casual game (1.2.2 (12)): watch it again (`joinAsSpectator`), which
-    /// also brings back its spectator voice. The server keeps no pointer for a spectator.
+    /// A pure spectator (1.2.2 (12); a tournament's table too since 1.2.21 (108)): watch it again
+    /// (`joinAsSpectator`), which also brings back its spectator voice and, for a tournament's
+    /// member, the membership. The server keeps no pointer for a spectator.
     case spectate(gameId: String)
     case mainRoom
 
     /// `tournamentId`: the tournament lobby the screen shows (`TournamentRejoin.rememberedId`).
-    /// `spectatingGameId`: the casual game the table shows to a pure spectator
+    /// `spectatingGameId`: the game the table shows to a pure spectator
     /// (`SpectateRejoin.rememberedId`).
     /// `seatGameId`: the casual table my seat is being dealt into (`SeatRejoin.rememberedId`).
     static func of(_ data: [String: Any], screen: AppState.Screen, lobbyId: String,
                    tournamentId: String = "", spectatingGameId: String = "", seatGameId: String = "") -> RestoreRoute {
         if let id = data["activeGameId"] as? String, !id.isEmpty { return .rejoinGame(gameId: id) }
-        if let id = data["activeTournamentId"] as? String, !id.isEmpty { return .tournament(tournamentId: id) }
         if screen == .game, !spectatingGameId.isEmpty { return .spectate(gameId: spectatingGameId) }
+        if let id = data["activeTournamentId"] as? String, !id.isEmpty { return .tournament(tournamentId: id) }
         // the server writes a seat's game pointer only at seating: a restore during the draw
         // has none, so go back by the table's own id (web: sessionStorage gameId)
         if screen == .game, !seatGameId.isEmpty { return .rejoinGame(gameId: seatGameId) }
@@ -59,11 +62,12 @@ enum RestoreRoute: Equatable {
     }
 }
 
-/// Watching a casual game again after a restore (`RestoreRoute.spectate`, 1.2.2 (12)): the
+/// Watching a game again after a restore (`RestoreRoute.spectate`, 1.2.2 (12)): the
 /// table stays on screen, `joinAsSpectator` goes out once per socket, and its
 /// spectatorJoined answers (a full state: the table resyncs; voiceSettings follows, so
 /// spectator voice comes back, listen-only until "Tap to talk"). A refusal ("Game not
-/// found": the game ended meanwhile) leaves the table for the main room with a toast.
+/// found": the game ended meanwhile) leaves the table with a toast, for the main room or, at a
+/// tournament's table, its lobby (returnToTournament finds the member by name).
 @MainActor
 enum SpectateRejoin {
     /// The game whose re-spectate is unanswered, and the socket it went out on.
@@ -71,9 +75,9 @@ enum SpectateRejoin {
     static var socketId: String?
 
     /// The game a restore should watch again: a pure spectator (not a lazy owner, who has
-    /// the server's game pointer) at a casual table (no tournament) that has not ended.
+    /// the server's game pointer) at a table that has not ended.
     static func rememberedId(_ store: GameState, screen: AppState.Screen) -> String {
-        guard screen == .game, store.isSpectator, !store.isLazy, store.tournamentId == nil,
+        guard screen == .game, store.isSpectator, !store.isLazy,
               store.phase != .ended, let id = store.gameId else { return "" }
         return id
     }

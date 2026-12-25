@@ -54,7 +54,7 @@ final class LobbySocketHandler {
             print("[Lobby] Re-spectate refused (\(gameId)): \(dict["message"] as? String ?? "?")")
             SpectateRejoin.pendingGameId = nil
             guard appState.screen == .game, gameState.gameId == gameId else { return true }
-            GameSocketHandler.leaveTable(gameState: gameState, appState: appState, tournamentId: nil)
+            GameSocketHandler.leaveTable(gameState: gameState, appState: appState, tournamentId: gameState.tournamentId)
             if !RestartNotices.shared.lost() {
                 socket.serverError = ServerErrorNotice(message: SpectateRejoin.refusedMessage)
             }
