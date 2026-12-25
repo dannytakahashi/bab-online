@@ -20,7 +20,7 @@ const {
 
 const router = express.Router();
 
-const POLICY_DATE = 'December 19, 2026';
+const POLICY_DATE = 'December 25, 2026';
 
 // Support: what the game is, where to get it, help, contact
 router.get('/support', (req, res) => {

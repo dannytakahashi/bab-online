@@ -37,7 +37,7 @@ describe('/privacy', () => {
     beforeAll(async () => { html = await page('/privacy'); });
 
     test('shows the effective date', () => {
-        expect(html).toContain('<strong>Last updated:</strong> December 19, 2026');
+        expect(html).toContain('<strong>Last updated:</strong> December 25, 2026');
     });
 
     test('says the /help counts are kept with the game and in its record (server/socket/assistHandlers.js, buildGameEndRecord)', () => {
