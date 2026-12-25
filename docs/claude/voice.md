@@ -99,6 +99,7 @@ Cloudflare Realtime SFU for the tournament voice room (owner 2026-11-26; the spi
 
 - Payloads, error codes and semantics: `contract/src` (the c2s `sfu*`, `status: 'active'`, `sentBy` both; the s2c `sfuReply` / `sfuRoster` / `sfuMember` notes; `$defs.sfu*`). Each c2s carries a `requestId` and is answered by exactly ONE private `sfuReply`; a payload without a usable requestId is dropped silently, every other refusal is an `sfuReply ok: false` (never `serverError`).
 - `sfuMember.member` is the whole record (an upsert; `left` removes). Act on the record, not the event's name: after a restart a member comes back as `joined` (sessionId null) then `session` with the session it already had, and never `resumed`. `bootId` is `utils/instanceId.bootId` (one per process); `rev` grows per room.
+- `gameId` (optional, on `sfuRoster` and `sfuMember`): the room of that tournament table; absent = the tournament lobby's room. Only to a socket with the caps `sfuVoice` and `sfuTables` (`$defs.clientCapSfuTables`, `clientInfo.KNOWN_CAPS`): that server check is the guard, since shipped iOS compares only the tournament id and would act on a table's roster. Lobby payloads never carry the key.
 
 ### The client protocol (PRs 2 and 3 build to this)
 
