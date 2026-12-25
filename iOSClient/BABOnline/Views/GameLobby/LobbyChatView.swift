@@ -4,6 +4,8 @@ struct LobbyChatView: View {
     /// A "Chat" title row of this height above the messages (the wide lobby's
     /// right column, level with the header beside it); nil: none.
     var titleHeight: CGFloat? = nil
+    /// Beside top pills (the open Duo and the iPad in portrait): the title is level with them, no rule.
+    var top = TopBand()
 
     @EnvironmentObject var lobbyState: LobbyState
     @EnvironmentObject var authState: AuthState
@@ -12,7 +14,9 @@ struct LobbyChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let titleHeight {
+            if top.mode != .header {
+                TopChatTitle(top: top)
+            } else if let titleHeight {
                 HStack {
                     Text("Chat")
                         .font(.headline)
@@ -23,7 +27,7 @@ struct LobbyChatView: View {
                 .frame(height: titleHeight)
             }
 
-            Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
 
             // Messages
             ScrollViewReader { proxy in
@@ -39,14 +43,16 @@ struct LobbyChatView: View {
                                 .chatTimeDivider(dividers.contains(i), date: msg.timestamp)
                         }
                     }
-                    .padding(.horizontal, Theme.Space.s3)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, top.mode == .header ? Theme.Space.s3 : TopPills.edge)
+                    .padding(.top, 6)
+                    .padding(.bottom, top.mode == .header ? 6 : TopPills.gap)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .fadesUnderTopPills(top, bottomToo: true)
                 .followsNewestMessage(proxy, lastID: lobbyState.messages.last?.id, count: lobbyState.messages.count)
             }
 
-            Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
 
             // Input
             HStack(spacing: Theme.Space.s2) {
@@ -65,7 +71,7 @@ struct LobbyChatView: View {
                 .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
                 .borderlessOnMac()
             }
-            .padding(Theme.Space.s2)
+            .modifier(ChatInputEdges(top: top, header: Theme.Space.s2))
         }
         .safetyAlerts(reportTarget: $reportTarget, reportContext: "lobby chat")
         .onAppear { if message.isEmpty { message = lobbyState.chatDraft } }

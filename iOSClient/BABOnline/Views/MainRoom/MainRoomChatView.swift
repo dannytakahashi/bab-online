@@ -7,6 +7,8 @@ struct MainRoomChatView: View {
     /// The header's height beside it (regular width): the title row is as tall, so the rules under
     /// both are one line; nil: the row's own height.
     var titleHeight: CGFloat? = nil
+    /// Beside top pills (the open Duo and the iPad in portrait): the title is level with them, no rule.
+    var top = TopBand()
 
     @EnvironmentObject var mainRoomState: MainRoomState
     @EnvironmentObject var authState: AuthState
@@ -16,6 +18,9 @@ struct MainRoomChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Header
+            if top.mode != .header {
+                TopChatTitle(top: top, online: mainRoomState.onlineCount)
+            } else {
             HStack {
                 Text("Chat")
                     .font(.headline)
@@ -33,6 +38,7 @@ struct MainRoomChatView: View {
             .frame(minHeight: titleHeight)
 
             Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+            }
 
             // Messages
             ScrollViewReader { proxy in
@@ -49,13 +55,15 @@ struct MainRoomChatView: View {
                         }
                     }
                     .padding(.horizontal)
-                    .padding(.vertical, Theme.Space.s2)
+                    .padding(.top, Theme.Space.s2)
+                    .padding(.bottom, top.mode == .header ? Theme.Space.s2 : TopPills.gap)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .fadesUnderTopPills(top, bottomToo: true)
                 .followsNewestMessage(proxy, lastID: mainRoomState.messages.last?.id, count: mainRoomState.messages.count)
             }
 
-            Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
+            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
 
             // Input
             HStack(spacing: Theme.Space.s2) {
@@ -74,7 +82,7 @@ struct MainRoomChatView: View {
                 .accessibilityLabel("Send")  // not the symbol's "Arrow Up Circle"
                 .borderlessOnMac()
             }
-            .padding(10)
+            .modifier(ChatInputEdges(top: top, header: 10))
         }
         .safetyAlerts(reportTarget: $reportTarget, reportContext: "main room chat")
         // the draft lives in the store: a rotation or fold that rebuilds this view keeps it

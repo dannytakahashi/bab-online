@@ -19,6 +19,8 @@ struct TournamentPlayerListView: View {
 
     /// nil: my mark is status only (no slot: a round in play, the cut, the results, a spectator).
     var myMark: MyMarkButton? = nil
+    /// The number of players beside the heading (under top pills, whose line has no room for it).
+    var showsCount = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,6 +29,11 @@ struct TournamentPlayerListView: View {
                     .font(.caption.bold())
                     .foregroundColor(Theme.textSecondary)
                 Spacer()
+                if showsCount {
+                    Text(TournamentLobbySlot.Copy.players(tournamentState.players.count))
+                        .font(.caption)
+                        .foregroundColor(Theme.textSecondary)
+                }
             }
             .padding(.horizontal)
             .padding(.top, Theme.Space.s3)

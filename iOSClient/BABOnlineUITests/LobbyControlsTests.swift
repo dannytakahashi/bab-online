@@ -82,14 +82,15 @@ final class LobbyControlsTests: XCTestCase {
         app.terminate()
     }
 
-    /// Owner 2026-11-16: "New Game" keeps its word wherever the header is in the content (every
-    /// phone, the iPad, the open Duo's panel) at the default text size; only the trophy drops to
-    /// its icon when the row is tight. The vertical bar draws symbols only (toolbar items).
+    /// "New Game" keeps its word wherever the main room has its header (every phone) at the default
+    /// text size; only the trophy drops to its icon when the row is tight. The vertical bar, the
+    /// iPad's column and the top pills draw symbols only (`HeaderRulesUITests` checks the pills).
     func testNewGameKeepsItsWord() throws {
         let app = Fixture.launch("main-room")
         XCTAssertTrue(Fixture.readyElement(app, "main-room").waitForExistence(timeout: 20))
         sleep(1)
         if verticalBarColumn(app) != nil { throw XCTSkip("the vertical bar shows symbols only") }
+        if app.windows.firstMatch.frame.width >= 600 { throw XCTSkip("the top pills and the iPad's column show symbols only") }
         let newGame = try XCTUnwrap(buttons(app, "label == %@", "New Game").first)
         let stats = try XCTUnwrap(buttons(app, "label == %@", "Leaderboard").first)
         // an icon-only button is 44 pt wide (headerButton's minWidth); with its word it is far wider

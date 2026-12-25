@@ -81,6 +81,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - Tournament lobby: ONE bottom action slot (`TournamentLobbySlot`), a fixed anchor sized to the tallest label of the phase; nothing is laid out under it and the caption sits above it. My own row's check in the player list is the button for my ready flag (owner). Never add a ready toggle under Begin.
 - Leave / Stop Watching is the game lobby's back control (`LobbyBackButton`, `chevron.left`, never mirrored, leading side); the host's End Tournament is a separate `stop.circle` icon (never an xmark) on the trailing side in `Theme.error`, in its own bar pill (never a shared `ToolbarItemGroup`) (owner). End waits for `canSendTournamentActions`; Leave never waits. Every role: one tap on the icon, then the alert.
 - Ready flips optimistically; a refused Ready must roll back (`LobbyState.readyRefusals`, `ReadyRefusal`). At regular width both lobby columns end at the keyboard's top so Ready stays above it.
+- The open Duo and the iPad in portrait show the main room's and lobbies' top controls as glass pills of symbols (`TopPills`, `TopBand`), the side column on its side: New Game right beside the others, never its words there (owner). A control added to the column goes there too. Detail: `docs/claude/ios-lobbies.md`, Top pills.
 - Lobby parity with the web (tournament ready deadline, held seats, host hand-off, round details, scoreboard row): `docs/claude/ios-lobbies.md`, Lobby parity with the web.
 
 ## iOS rotate partners
