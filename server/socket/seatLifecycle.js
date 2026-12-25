@@ -154,13 +154,19 @@ function reattachTournament(io, socket, gameId, username) {
 /**
  * A member of a tournament comes back to WATCHING one of its tables (the web
  * re-spectates with joinAsSpectator after a reload, a drop or a deploy, and
- * never passes the lobby): their entry, left disconnected by the old socket,
- * goes to this one, so the lobby does not list them as reconnecting and the
- * next round seats them. An entry another live socket holds stays there.
+ * never passes the lobby; iOS after a drop or a deploy, 2026-12-25): their
+ * entry goes to this socket, so the lobby does not list them as reconnecting
+ * and the next round seats them. The entry's socket is gone, or superseded: a
+ * phone's cut connection stays open here until its ping times out, and its
+ * disconnect would then make the member a ghost. An entry another live socket
+ * holds stays there.
  */
 function reattachWatcher(io, socket, gameId, username) {
     const tournament = gameManager.getTournamentById(gameManager.tournamentGames.get(gameId));
-    if (tournament?.getPlayerByUsername(username)?.connected !== false) return;
+    const entry = tournament?.getPlayerByUsername(username);
+    if (!entry || entry.socketId === socket.id) return;
+    const holder = entry.connected === false ? null : io.sockets.sockets.get(entry.socketId);
+    if (holder && !(holder.data?.superseded && !holder.data.superseded.pending)) return;
     reattachTournament(io, socket, gameId, username);
 }
 

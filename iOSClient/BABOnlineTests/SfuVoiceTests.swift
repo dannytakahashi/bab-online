@@ -1624,6 +1624,40 @@ final class SfuVoiceTests: XCTestCase {
         XCTAssertNil(manager.sfuTableGameId)
     }
 
+    /// A watcher's socket drops at a tournament's table: watching again keeps the table's session
+    /// for the roster behind spectatorJoined, unmuted as before; another table's calls end.
+    func testAWatchersReconnectResumesTheTablesSession() async throws {
+        let a = App(manager)
+        a.app.screen = .game
+        a.games.handle(event: "spectatorJoined", payload: try carrier("spectator-mid-hand"))
+        a.tournaments.handleSfuRoster(rosterDict(publishers(["ann"]), game: Self.table))
+        manager.setCompany(true, from: .table)
+        VoiceSocketHandler.applyVoiceSettings(settings("spectator"), manager: manager, gameState: a.game, notify: { _ in })
+        await waitFor("voice") { sfu.pulls["ann"] != nil && server.busy == 0 }
+        manager.unmute()
+        await waitFor("the push") { server.count("sfuPush") == 1 && server.busy == 0 }
+        let sid = try XCTUnwrap(sfu.sessionId)
+        sfu.simulateConnection(.connected)
+
+        sfu.socketChanged(connected: false)
+        sfu.socketChanged(connected: true)
+        manager.respectating(Self.table)
+        XCTAssertTrue(manager.isActive, "the table's voice runs on")
+        a.games.handle(event: "spectatorJoined", payload: try carrier("spectator-mid-hand"))
+        XCTAssertTrue(sfu.awaitingRoster)
+        a.tournaments.handleSfuRoster(rosterDict(publishers(["ann"]), me: reconnectingMe(sid), game: Self.table))
+        VoiceSocketHandler.applyVoiceSettings(settings("spectator"), manager: manager, gameState: a.game, notify: { _ in })
+        await waitFor("the resume") { server.count("sfuResume") == 1 && server.busy == 0 }
+        XCTAssertEqual(sfu.sessionId, sid)
+        XCTAssertFalse(manager.isSelfMuted, "still unmuted")
+
+        sfu.socketChanged(connected: false)
+        sfu.socketChanged(connected: true)
+        manager.respectating("another")
+        XCTAssertFalse(manager.isActive)
+        XCTAssertNil(sfu.pc)
+    }
+
     // MARK: - The upgrade gate ends voice with tournamentGameAssignment
 
     /// What `upgradeGate.js` sendVoiceEnd sends a gated app under its update screen: its handler

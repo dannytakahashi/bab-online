@@ -219,6 +219,10 @@ final class FamilyLobbyTests: XCTestCase {
         XCTAssertEqual(RestoreRoute.of(["activeGameId": "g2"], screen: .game, lobbyId: "", spectatingGameId: "g1"),
                        .rejoinGame(gameId: "g2"), "the server's game pointer wins")
         XCTAssertEqual(RestoreRoute.of([:], screen: .mainRoom, lobbyId: "", spectatingGameId: "g1"), .mainRoom)
+        XCTAssertEqual(RestoreRoute.of(["activeTournamentId": "t1"], screen: .game, lobbyId: "", spectatingGameId: "g1"),
+                       .spectate(gameId: "g1"), "a tournament's member goes back to the table they watch, not to the lobby")
+        XCTAssertEqual(RestoreRoute.of(["activeTournamentId": "t1", "activeGameId": "g2"], screen: .game, lobbyId: "",
+                                       spectatingGameId: "g1"), .rejoinGame(gameId: "g2"), "the next round seated them")
         XCTAssertEqual(RestoreRoute.of([:], screen: .game, lobbyId: ""), .mainRoom, "nothing to watch")
 
         let store = GameState()
@@ -233,7 +237,38 @@ final class FamilyLobbyTests: XCTestCase {
         XCTAssertEqual(SpectateRejoin.rememberedId(seat, screen: .game), "", "a seat owner has the server's pointer")
         let tournament = GameState()
         tournament.apply(.snapshot(try TableSnapshot.decode(try FixtureLoader.v2Snapshot("tournament-game"), strict: true), .rejoin, hints: nil))
-        XCTAssertEqual(SpectateRejoin.rememberedId(tournament, screen: .game), "")
+        XCTAssertEqual(SpectateRejoin.rememberedId(tournament, screen: .game), "", "a seat there has the pointer too")
+        XCTAssertEqual(SpectateRejoin.rememberedId(try watchedTournamentTable(), screen: .game), store.gameId ?? "-")
+    }
+
+    /// A tournament's table I only watch.
+    @MainActor
+    private func watchedTournamentTable() throws -> GameState {
+        var d = try FixtureLoader.v2Snapshot("spectator-mid-hand")
+        d["tournament"] = try FixtureLoader.v2Snapshot("tournament-game")["tournament"]
+        let g = GameState()
+        g.apply(.snapshot(try TableSnapshot.decode(d, strict: true), .rejoin, hints: nil))
+        XCTAssertNotNil(g.tournamentId)
+        XCTAssertTrue(g.isSpectator)
+        return g
+    }
+
+    /// The watched table ended while I was away: off it with a toast; at a tournament's table no
+    /// main room (returnToTournament's tournamentJoined opens the lobby).
+    @MainActor
+    func testARefusedReSpectateLeavesForTheTournamentsLobby() throws {
+        let app = AppState(), game = try watchedTournamentTable(), socket = SocketService.shared
+        defer { SpectateRejoin.pendingGameId = nil; socket.serverError = nil }
+        RestartNotices.shared.survived()
+        app.screen = .game
+        SpectateRejoin.pendingGameId = game.gameId
+        let handler = LobbySocketHandler(socket: socket, mainRoomState: MainRoomState(), lobbyState: LobbyState(), appState: app,
+                                         gameState: game, safetyState: SafetyState())
+        XCTAssertTrue(handler.handleRejoinRefused(["code": "rejected", "message": "Game not found", "handler": "joinAsSpectator"]))
+        XCTAssertNil(game.gameId, "off the table")
+        XCTAssertNotEqual(app.screen, .mainRoom)
+        XCTAssertEqual(socket.serverError?.message, SpectateRejoin.refusedMessage)
+        XCTAssertNil(SpectateRejoin.pendingGameId)
     }
 
     // MARK: - An extra lands on the spectator table

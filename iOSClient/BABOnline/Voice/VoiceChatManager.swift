@@ -383,7 +383,15 @@ final class VoiceChatManager: ObservableObject {
         for id in Set(peers.keys).union(peerInfos.keys) where !id.hasPrefix("sfu:") { closePeer(id) }
     }
 
-    /// rejoinSuccess with the table on screen: after a socket drop its SFU session waits for the
+    /// A restore watches this game again on a new socket: the old socket's calls are dead and voice
+    /// starts over with the voiceSettings that follow. An SFU session of this table is kept: the
+    /// roster behind spectatorJoined resumes it (`tableRejoined`), with no gap.
+    func respectating(_ gameId: String) {
+        if sfu.needsRoster, sfu.room?.gameId == gameId { return }
+        shutdown()
+    }
+
+    /// rejoinSuccess or spectatorJoined with the table on screen: after a socket drop its SFU session waits for the
     /// roster that follows (step 11), at most `SfuVoice.awaitRosterLimit`: a server that has no
     /// SFU room for this table any more, and nobody to list, says nothing.
     func tableRejoined() {

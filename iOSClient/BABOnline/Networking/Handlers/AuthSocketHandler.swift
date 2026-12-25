@@ -274,7 +274,8 @@ final class AuthSocketHandler {
                     // the table stays on screen; spectatorJoined (a full state) or the refusal
                     // (LobbySocketHandler.handleRejoinRefused) answers. The calls of the old
                     // socket are dead (its peers dropped them): voice starts over when the
-                    // new socket's voiceSettings arrives
+                    // new socket's voiceSettings arrives. A tournament table's SFU session is
+                    // kept for the roster that follows, as at a seat (`respectating`)
                     self.lobbyState.rejoiningLobbyId = nil
                     let sid = self.socket.socketId
                     if SpectateRejoin.pendingGameId == gameId, SpectateRejoin.socketId == sid, sid != nil {
@@ -283,7 +284,7 @@ final class AuthSocketHandler {
                         print("[Auth] Session restored while spectating \(gameId): watching again")
                         SpectateRejoin.pendingGameId = gameId
                         SpectateRejoin.socketId = sid
-                        VoiceChatManager.shared.shutdown()
+                        VoiceChatManager.shared.respectating(gameId)
                         LobbyEmitter.joinAsSpectator(gameId: gameId)
                     }
                 case .mainRoom:
