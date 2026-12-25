@@ -1655,8 +1655,42 @@ final class SfuVoiceTests: XCTestCase {
         let g = a.game
         let sfuMembers = g.gameId != nil && g.gameId == manager.sfuTableGameId ? manager.sfuMemberNames : nil
         let spectators = VoiceCompany.spectatorsInVoice(gameId: g.gameId, casualVoiceGameId: manager.casualVoiceGameId)
-        manager.setCompany(VoiceCompany.table(g.players, seats: g.table.seats, me: "me", spectators: spectators, sfuMembers: sfuMembers),
+        let noPlace = VoiceCompany.watchesWithoutVoice(isLazy: g.isLazy, settings: manager.settings)
+        manager.setCompany(VoiceCompany.table(g.players, seats: g.table.seats, me: "me", spectators: spectators, sfuMembers: sfuMembers,
+                                              noPlace: noPlace),
                            from: .table)
+    }
+
+    /// I watch a bot play my seat and the table goes to direct calls (an app that needs them sat
+    /// down): the server's role none is not "voice is full". Voice stops at once and the seats'
+    /// people do not start it again, until I am back at the seat.
+    func testAWatchingOwnerHasNoVoiceAtAMeshTableUntilActive() async throws {
+        let a = App(manager)
+        a.app.screen = .game
+        a.games.handle(event: "rejoinSuccess", payload: try carrier("lazy-watcher"))
+        XCTAssertTrue(a.game.isLazy)
+        let game = try XCTUnwrap(a.game.gameId)
+        a.tournaments.handleSfuRoster(rosterDict(publishers(["ann"]), game: game))
+        speakTable(a)
+        await waitFor("voice") { sfu.pulls["ann"] != nil && server.busy == 0 }
+        a.tournaments.handleSfuRoster(rosterDict([], status: "out", game: game))
+        var none = settings("none")
+        none["gameId"] = game
+        VoiceSocketHandler.applyVoiceSettings(none, manager: manager, gameState: a.game,
+                                              start: { _ in XCTFail("no place, no voice") },
+                                              notify: { XCTFail("not full: \($0)") })
+        XCTAssertFalse(manager.isActive, "voice stops at once: nobody hears me")
+        XCTAssertTrue(manager.gate.wanted, "and stays wanted")
+        speakTable(a)
+        manager.gate.peerOffered()
+        await settle()
+        XCTAssertFalse(manager.isActive, "the seats' people do not start it")
+        XCTAssertEqual(releases, claims, "the microphone is given back")
+        // /active: the seat's own carrier; a mesh table no member watches sends no voiceSettings
+        a.games.handle(event: "rejoinSuccess", payload: try carrier("tournament-game"))
+        XCTAssertFalse(a.game.isLazy)
+        speakTable(a)
+        await waitFor("voice again") { manager.isActive }
     }
 
     func testTheUpgradeGatesVoiceEndAtAnSfuTable() async throws {

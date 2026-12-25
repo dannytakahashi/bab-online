@@ -71,10 +71,12 @@ enum VoiceCompany {
     /// false: the watchers never count (a table this socket got no voiceSettings for: its
     /// watchers are not in voice: review 2026-11-19). `sfuMembers`: the other members of this
     /// table's SFU room while it holds me: exactly them, whoever sits or watches there (a player
-    /// whose app cannot join it, or an outside spectator, is nobody to talk to).
+    /// whose app cannot join it, or an outside spectator, is nobody to talk to). `noPlace`
+    /// (`watchesWithoutVoice`): nobody at this table's direct calls hears me.
     static func table(_ players: PlayersSlice, seats: Int = 4, me: String?, spectators: Bool = true,
-                      sfuMembers: [String]? = nil) -> Bool? {
+                      sfuMembers: [String]? = nil, noPlace: Bool = false) -> Bool? {
         if let sfuMembers { return tournament(announced: sfuMembers, me: me) }
+        if noPlace { return false }
         if spectators, players.watching.count > players.watching.spectators.count { return true }
         guard let people = people(table: players, seats: seats, spectators: spectators) else {
             // spectators are known whatever the seats say
@@ -108,11 +110,18 @@ enum VoiceCompany {
     /// `returnFromGameId` is this game), where the lobby's members count.
     static func tableScreen(_ players: PlayersSlice, seats: Int = 4, gameId: String?, returnFromGameId: String?,
                             lobbyId: String, lobbyPlayers: [LobbyPlayer], me: String?,
-                            spectators: Bool = true, sfuMembers: [String]? = nil) -> Bool? {
+                            spectators: Bool = true, sfuMembers: [String]? = nil, noPlace: Bool = false) -> Bool? {
         if let gameId, returnFromGameId == gameId, !lobbyId.isEmpty {
             return lobby(lobbyPlayers, me: me)
         }
-        return table(players, seats: seats, me: me, spectators: spectators, sfuMembers: sfuMembers)
+        return table(players, seats: seats, me: me, spectators: spectators, sfuMembers: sfuMembers, noPlace: noPlace)
+    }
+
+    /// I watch a bot play my seat and the server said I have no voice here (voiceSettings role
+    /// none: a tournament table on direct calls; the web's `watchesWithoutVoice`). Voice stays
+    /// wanted, so `/active` (I am at the seat again) starts it.
+    static func watchesWithoutVoice(isLazy: Bool, settings: VoiceSettings?) -> Bool {
+        isLazy && settings?.role == VoiceSettings.Role.none
     }
 }
 

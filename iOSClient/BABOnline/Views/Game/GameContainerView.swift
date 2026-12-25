@@ -2441,12 +2441,13 @@ private struct TableVoiceCompany: View {
     var body: some View {
         let spectators = VoiceCompany.spectatorsInVoice(gameId: gameState.gameId, casualVoiceGameId: voice.casualVoiceGameId)
         let sfuMembers = gameState.gameId != nil && gameState.gameId == voice.sfuTableGameId ? voice.sfuMemberNames : nil
+        let noPlace = VoiceCompany.watchesWithoutVoice(isLazy: gameState.isLazy, settings: voice.settings)
         if let lobby {
             Observed(lobby: lobby, gameState: gameState, appState: appState, spectators: spectators, sfuMembers: sfuMembers,
-                     rooms: rooms)
+                     noPlace: noPlace, rooms: rooms)
         } else {
             report(VoiceCompany.table(gameState.players, seats: gameState.table.seats, me: me, spectators: spectators,
-                                      sfuMembers: sfuMembers))
+                                      sfuMembers: sfuMembers, noPlace: noPlace))
         }
     }
 
@@ -2479,6 +2480,7 @@ private struct TableVoiceCompany: View {
         let appState: AppState
         let spectators: Bool
         let sfuMembers: [String]?
+        let noPlace: Bool
         let rooms: Int
 
         var body: some View {
@@ -2486,7 +2488,7 @@ private struct TableVoiceCompany: View {
             let company = VoiceCompany.tableScreen(gameState.players, seats: gameState.table.seats, gameId: gameState.gameId,
                                                    returnFromGameId: lobby.returnFromGameId, lobbyId: lobby.lobbyId,
                                                    lobbyPlayers: lobby.players, me: me, spectators: spectators,
-                                                   sfuMembers: sfuMembers)
+                                                   sfuMembers: sfuMembers, noPlace: noPlace)
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
