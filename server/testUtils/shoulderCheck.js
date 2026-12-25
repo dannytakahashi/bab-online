@@ -10,9 +10,8 @@
  *     with reason watchHand) never goes to a room and only to a socket
  *     with the clientHello cap shoulderView;
  *   - a watched hand ({position, hand, hsi}) goes only to a pure spectator
- *     of that game whose watch is that position (game.shoulders), never at a
- *     tournament table, never against the own-seat rule, and is exactly
- *     that seat's hand and HSI;
+ *     of that game whose watch is that position (game.shoulders), never
+ *     against the own-seat rule, and is exactly that seat's hand and HSI;
  *   - a seat gameStart / a snapshot hand goes only to that seat's owner
  *     socket and is that seat's hand; a spectator's gameStart hand is []
  *     and a non-owner gets no HSI at all (no hsiValues, snapshot hsi null);
@@ -24,8 +23,7 @@
  *     and every snapshot to a capable socket carries it (a snapshot path
  *     that forgets the receiving socket drops it);
  *   - nothing about a hand (shoulder, mirrored hint) ever comes from a
- *     tournament table (the game's own tournamentId or the map), nor from
- *     a table that is suspended, frozen or over: checked here on its own,
+ *     table that is suspended, frozen or over: checked here on its own,
  *     not through shoulderView's rules.
  *
  * watchShoulders(getIo, opts) -> {failures, counts, stop()}.
@@ -65,7 +63,6 @@ function gameOf(entry, sid) {
 
 /** Why no hand may come out of `game` right now (independent of shoulderView.js), or null. */
 function closedTable(game) {
-    if (game.tournamentId || lazy.gm.tournamentGames.has(game.gameId)) return 'a tournament table';
     if (game.isSuspended) return 'a suspended table';
     if (game.frozen) return 'a frozen table';
     if (game.isTerminal()) return 'an ended table';

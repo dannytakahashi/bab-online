@@ -142,7 +142,7 @@ test.each(['serialize', 'store'])('a watched game saved and adopted (%s): no sho
     expect(scan.counts.snapshotShoulders).toBeGreaterThanOrEqual(2);
 }, 60000);
 
-test('an adopted tournament table keeps its mark on the game (game.tournamentId from the doc): the shoulder rule needs no map entry', async () => {
+test('an adopted tournament table keeps its mark on the game (game.tournamentId from the doc), a casual one has none', async () => {
     Math.random = mulberry32(32);
     const w = world('shr2');
     currentIo = w.io;

@@ -9,7 +9,7 @@
  *
  * Covered: the accepted reply and the next deals' gameStart, switching and
  * stopping, every refusal (not_spectating, unavailable: suspended or
- * frozen, not_dealt, tournament (also once the map entry is gone),
+ * frozen (a tournament's table too, cancelled meanwhile), not_dealt,
  * own_seat: a player's second tab, a /leave'd owner), a socket without
  * the cap getting nothing at all, the
  * mirrored /help and tutorial hints, who watches which hand
@@ -301,7 +301,7 @@ describe('refusals (watchHandRefused; nothing changes)', () => {
         await Promise.all(t.pending);
     });
 
-    test('tournament: a table whose tournament was cancelled while it was suspended stays a tournament table', async () => {
+    test('unavailable: a tournament\'s table too, cancelled while it was suspended; no longer suspended it is served like any table', async () => {
         Math.random = mulberry32(219);
         const ctx = await setupTournament(4);
         currentIo = ctx.io;
@@ -327,10 +327,10 @@ describe('refusals (watchHandRefused; nothing changes)', () => {
             return ctx.log.slice(from).filter((l) => l.to === `self:${s.id}`).map((l) => [l.event, l.data.reason]);
         };
         expect(ask()).toEqual([['watchHandRefused', 'unavailable']]);
-        // not suspended either: still refused as a tournament table (the game's own mark)
-        game._suspended = null; // the thaw's state without running its deferred abort
-        expect(ask()).toEqual([['watchHandRefused', 'tournament']]);
         expect(game.shoulders.size).toBe(0);
+        game._suspended = null; // the thaw's state without running its deferred abort
+        expect(ask()).toEqual([['stateSnapshot', 'watchHand']]);
+        expect(game.shoulders.get(s.id)).toBe(1);
     }, 60000);
 
     test('not_spectating: a seat owner, an unknown game, another game\'s spectator', async () => {
@@ -363,26 +363,6 @@ describe('refusals (watchHandRefused; nothing changes)', () => {
         expect(watch(t, s, 1)[0].event).toBe('stateSnapshot');
         await Promise.all(t.pending);
     });
-
-    test('tournament: never at a tournament table', async () => {
-        Math.random = mulberry32(214);
-        const ctx = await setupTournament(4);
-        currentIo = ctx.io;
-        const starting = tournamentHandlers.beginTournament(ctx.sockets[0], ctx.io);
-        await advanceUntil(() => liveTables(ctx.t).length > 0 && liveTables(ctx.t)[0].stage === Phase.BIDDING, 100, 60000);
-        await starting;
-        const game = liveTables(ctx.t)[0];
-        const { newUser } = require('../../testUtils/tournamentDriver');
-        const s = newUser(ctx.io, ctx.log, 'sr4_fan');
-        clientInfo.handle(s, ctx.io, { client: 'web', version: '1', caps: SHOULDER });
-        await tournamentHandlers.spectateTournamentGame(s, ctx.io, { gameId: game.gameId });
-        expect(game.isSpectator(s.id)).toBe(true);
-        const from = ctx.log.length;
-        shoulderView.watchHand(s, ctx.io, { gameId: game.gameId, position: 1 });
-        const got = ctx.log.slice(from).filter((l) => l.to === `self:${s.id}`);
-        expect(got.map((l) => [l.event, l.data.reason])).toEqual([['watchHandRefused', 'tournament']]);
-        expect(game.shoulders.size).toBe(0);
-    }, 60000);
 
     test('own_seat: a player\'s second tab spectating may watch only that player\'s seat', async () => {
         const t = await dealt('sr5', 215);

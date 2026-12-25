@@ -552,10 +552,11 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   these keys or events (its watchHand is dropped silently, with no
   refusal): its spectatorsUpdated, snapshots and gameStart are
   byte-identical to before. A table suspended (self-fence) or frozen
-  (handoff) serves no hand on any path (refusal `unavailable`). Never at tournament tables; a spectating socket
-  whose user owns a seat at the table may watch only that seat. No client
-  sends it yet (server phase 1); docs/claude/spectators.md
-  "Over-the-shoulder view" is the client spec.
+  (handoff) serves no hand on any path (refusal `unavailable`). Tournament
+  tables have the same rules as casual ones (the refusal value `tournament`
+  is no longer sent); a spectating socket whose user owns a seat at the
+  table may watch only that seat. The web and iOS send it;
+  docs/claude/spectators.md "Over-the-shoulder view" is the client spec.
 - `tournamentVoice` (`$defs.clientCapTournamentVoice`, its own const for the
   same reason; 2026-11-24, tournament voice): the client starts voice on its
   tournament lobby screen (muted, only with another member there) and at a

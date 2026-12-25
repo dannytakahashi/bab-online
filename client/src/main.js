@@ -2871,8 +2871,8 @@ function initializeApp() {
       else if (snap) getShoulderWatch().afterFullState(snap);
     },
     // The over-the-shoulder view: a refused watchHand (ShoulderWatch has
-    // decided: the own seat, paused, a tournament table); a deal that changed
-    // what the table is drawn from
+    // decided: the own seat, paused, dropped); a deal that changed what the
+    // table is drawn from
     onWatchHandRefused: (data, outcome) => {
       console.log(`watchHand refused: ${data.reason} (${outcome})`);
     },

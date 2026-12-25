@@ -7,11 +7,10 @@
  * map, so the next save still says tournamentId, adopt.classify sends the
  * doc down the tournament path (adopted with its tournament, or discarded
  * as 'no tournament' when that tournament's doc is gone: adopt.js
- * tournamentTable), never the casual one, and a table hydrated from it is
- * a tournament table: no hand is ever served from it (the over-the-shoulder
- * view, server/socket/shoulderView.js; the live scan, shoulderCheck.js).
- * Before the fix the doc said tournamentId null and an adopter restored it
- * as a casual table whose hands spectators could watch.
+ * tournamentTable), never the casual one, and a table hydrated from it
+ * knows its tournament. Its hands are served to a watcher as at any table
+ * (the over-the-shoulder view, server/socket/shoulderView.js; the live
+ * scan, shoulderCheck.js).
  */
 
 jest.setTimeout(30000);
@@ -72,7 +71,7 @@ afterEach(() => {
 
 const db = () => mockDb.current;
 
-test('the map entry goes, the table lives on: its next save keeps tournamentId, the adopter takes the tournament path, a hydrated copy serves no hand', async () => {
+test('the map entry goes, the table lives on: its next save keeps tournamentId, the adopter takes the tournament path, a hydrated copy knows its tournament and serves a watcher', async () => {
     const ctx = await setupTournament(4);
     currentIo = ctx.io;
     const store = kit.installOnStore(mockDb, { bootId: 'boot-A', getIo: () => ctx.io, monoNow: h.createMonoClock().now });
@@ -112,13 +111,12 @@ test('the map entry goes, the table lives on: its next save keeps tournamentId, 
     const back = adoptForTest(plain, { io: null });
     gameManager.tournamentGames.delete(back.gameId); // as if its tournament were never adopted
     expect(back.tournamentId).toBe(tid);
-    expect(shoulderView.isTournamentTable(back)).toBe(true);
     const fan = newUser(ctx.io, ctx.log, 'std_fan');
     clientInfo.handle(fan, ctx.io, { client: 'web', version: '1', caps: ['avatarUrl', 'shoulderView'] });
     gameManager.addSpectator(ctx.io, back, fan.id, 'std_fan');
     const from = ctx.log.length;
     for (const position of [1, 2, 3, 4]) shoulderView.watchHand(fan, ctx.io, { gameId: back.gameId, position });
     const got = ctx.log.slice(from).filter((l) => l.to === `self:${fan.id}`);
-    expect(got.map((l) => [l.event, l.data.reason])).toEqual([1, 2, 3, 4].map(() => ['watchHandRefused', 'tournament']));
-    expect(back.shoulders.size).toBe(0);
+    expect(got.map((l) => [l.event, l.data.reason, l.data.snapshot.viewer.shoulder.position])).toEqual([1, 2, 3, 4].map((p) => ['stateSnapshot', 'watchHand', p]));
+    expect([...back.shoulders]).toEqual([[fan.id, 4]]);
 });

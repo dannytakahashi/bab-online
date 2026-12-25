@@ -396,7 +396,7 @@ export function registerGameHandlers(socketManager, callbacks = {}) {
 
   // My watchHand was refused (private, unsequenced; the over-the-shoulder
   // view, state/shoulder.js): ShoulderWatch decides (the own seat, paused,
-  // a tournament table)
+  // dropped)
   socketManager.on(SERVER_EVENTS.WATCH_HAND_REFUSED, (data) => {
     if (!data || typeof data !== 'object') return;
     const outcome = shoulder.onRefused(data);
