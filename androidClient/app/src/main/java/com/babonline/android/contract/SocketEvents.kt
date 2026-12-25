@@ -299,6 +299,7 @@ object SocketEvents {
         "getYourBid",
         "rotatePartners",
         "sfuVoice",
+        "sfuTables",
         "sameRoom",
         "newGamePush",
     )

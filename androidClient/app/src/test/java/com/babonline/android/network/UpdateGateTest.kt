@@ -91,7 +91,7 @@ class UpdateGateTest {
     }
 
     private class SpyVoice : VoiceController {
-        override var casualVoiceGameId: String? = null
+        override var voiceSettingsGameId: String? = null
         override var hasActiveSession: Boolean = true
         var shutdownCalls = 0
         var setWantedTrueCalls = 0
@@ -105,7 +105,7 @@ class UpdateGateTest {
         var toldUpWhileGated = false
         var onShutdown: () -> Unit = {}
         val startCalls: List<Int>
-            get() = listOf(setWantedTrueCalls, ensureStartedCalls, sfuRosterCalls, peerListCalls, peerJoinedCalls, tournamentStatusCalls)
+            get() = listOf(setWantedTrueCalls, sfuRosterCalls, peerListCalls, peerJoinedCalls, tournamentStatusCalls)
 
         override fun onSocketConnectedChanged(connected: Boolean) {
             socketUp.add(connected)
@@ -645,8 +645,8 @@ class UpdateGateTest {
         val h = Harness(this)
         h.gate()
         fireVoiceStarters(h)
-        assertEquals(listOf(0, 0, 0, 0, 0, 0), h.voice.startCalls)
-        assertNull("no casual voice room chosen while gated", h.voice.casualVoiceGameId)
+        assertEquals(listOf(0, 0, 0, 0, 0), h.voice.startCalls)
+        assertNull("no voice settings game chosen while gated", h.voice.voiceSettingsGameId)
 
         h.fire(SocketEvents.Server.RESTORE_SESSION_RESPONSE, JSONObject().put("success", true).put("username", "ann"))
         fireVoiceStarters(h)

@@ -49,8 +49,107 @@ class VoiceCompanyAndParsersTest {
         assertEquals(false, VoiceCompany.hasCompanyAtTable(soloTable, LobbyState(), "alice", null))
 
         val withSpec = soloTable.copy(spectatorCount = 1, spectators = listOf(SpectatorEntry("charlie")))
-        assertEquals(true, VoiceCompany.hasCompanyAtTable(withSpec, LobbyState(), "alice", casualVoiceGameId = "g1"))
-        assertEquals(false, VoiceCompany.hasCompanyAtTable(withSpec, LobbyState(), "alice", casualVoiceGameId = null))
+        assertEquals(true, VoiceCompany.hasCompanyAtTable(withSpec, LobbyState(), "alice", voiceSettingsGameId = "g1"))
+        assertEquals(false, VoiceCompany.hasCompanyAtTable(withSpec, LobbyState(), "alice", voiceSettingsGameId = null))
+    }
+
+    @Test
+    fun voiceCompanyAtSfuTableRules() {
+        val soloBotsTable = TableState(
+            gameId = "g7",
+            tournamentId = "T1",
+            phase = GamePhase.PLAYING,
+            seats = mapOf(
+                1 to SeatInfo(1, "alice", ownerUsername = "alice", controller = "human"),
+                2 to SeatInfo(2, "Mary", isBot = true, isNativeBot = true, controller = "bot"),
+                3 to SeatInfo(3, "Danny", isBot = true, isNativeBot = true, controller = "bot"),
+                4 to SeatInfo(4, "Mike", isBot = true, isNativeBot = true, controller = "bot"),
+            ),
+        )
+        val twoHumanTable = soloBotsTable.copy(
+            seats = soloBotsTable.seats + (2 to SeatInfo(2, "bob", ownerUsername = "bob", controller = "human")),
+        )
+
+        // Alone in the SFU room (even if another human sits at the table without SFU): false
+        assertEquals(
+            false,
+            VoiceCompany.hasCompanyAtTable(
+                table = twoHumanTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = emptyList(),
+            ),
+        )
+        assertEquals(
+            false,
+            VoiceCompany.hasCompanyAtTable(
+                table = twoHumanTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = listOf("alice"),
+            ),
+        )
+
+        // With another player in the SFU roster: true
+        assertEquals(
+            true,
+            VoiceCompany.hasCompanyAtTable(
+                table = twoHumanTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = listOf("bob"),
+            ),
+        )
+
+        // With only a watcher in the SFU roster (table otherwise all bots): true
+        assertEquals(
+            true,
+            VoiceCompany.hasCompanyAtTable(
+                table = soloBotsTable.copy(spectatorCount = 1, spectators = listOf(SpectatorEntry("zed"))),
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = listOf("zed"),
+            ),
+        )
+
+        // Waiting in line passes an empty list -> counts as alone (false)
+        assertEquals(
+            false,
+            VoiceCompany.hasCompanyAtTable(
+                table = twoHumanTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = emptyList(),
+            ),
+        )
+
+        // On the score screen (GamePhase.ENDED): still counts the table's SFU members until leaving
+        val endedTable = twoHumanTable.copy(phase = GamePhase.ENDED, stage = SnapshotStage.ENDED)
+        assertEquals(
+            true,
+            VoiceCompany.hasCompanyAtTable(
+                table = endedTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = listOf("bob"),
+            ),
+        )
+        assertEquals(
+            false,
+            VoiceCompany.hasCompanyAtTable(
+                table = endedTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = emptyList(),
+            ),
+        )
     }
 
     @Test

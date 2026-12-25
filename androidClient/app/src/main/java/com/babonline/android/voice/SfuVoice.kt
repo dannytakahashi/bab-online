@@ -344,7 +344,10 @@ class SfuVoice internal constructor(
     )
 
     // Room state
-    var tournamentId: String? = null; private set
+    var room: SfuRoomKey? = null; private set
+    val tournamentId: String? get() = room?.tournamentId
+    /** Admitted (or in line) at this table's room: its gameId, null in the lobby's room or in none. */
+    val tableGameId: String? get() = if (isAdmitted || isWaiting) room?.gameId else null
     var bootId: String? = null; private set
     var rev: Int = 0; private set
     var status: Status = Status.None; private set
@@ -399,7 +402,7 @@ class SfuVoice internal constructor(
     private val parked = mutableListOf<ParkedRequest>()
     private var nextRequestId: Int = 0
     private var socketUp: Boolean = true
-    private var needsRoster: Boolean = false
+    var needsRoster: Boolean = false; private set
     private var resuming: Boolean = false
     private var resumeToken: Int = 0
     private var resumeJob: Job? = null
@@ -473,16 +476,24 @@ class SfuVoice internal constructor(
     // ---- S2C room events ----
 
     fun applyRoster(r: SfuRoster) {
+        if (r.status == SfuRoster.Status.OUT && r.room != room) {
+            // A late out for a room we no longer hold must not close or disrupt the current room.
+            log("roster: out of a room not held, ignored")
+            return
+        }
         awaitingRoster = false
         awaitRosterJob?.cancel()
         awaitRosterJob = null
         needsRoster = false
 
         try {
-            if (tournamentId != null && tournamentId != r.tournamentId && holdsSession) {
-                end(leave = false, why = "another tournament's room")
+            if (room != null && room != r.room) {
+                // Another tournament, or this one's lobby <-> table, or table A -> table B:
+                // end current session without sfuLeave and clear old members; never resume across rooms.
+                end(leave = false, why = "another room")
+                members.clear()
             }
-            tournamentId = r.tournamentId
+            room = r.room
             val newBoot = bootId != null && bootId != r.bootId
             bootId = r.bootId
             rev = r.rev
@@ -573,7 +584,7 @@ class SfuVoice internal constructor(
     }
 
     fun applyMember(e: SfuMemberEvent) {
-        if (e.tournamentId != tournamentId || !isAdmitted) return
+        if (e.room != room || !isAdmitted) return
         val before = members[e.member.username]
         if (e.isLeft) {
             members.remove(e.member.username)
@@ -597,9 +608,9 @@ class SfuVoice internal constructor(
         armIdle()
     }
 
-    fun awaitRoster(tournamentId: String?) {
-        if (tournamentId == null || tournamentId != this.tournamentId) {
-            end(leave = false, why = "another tournament")
+    fun awaitRoster(key: SfuRoomKey) {
+        if (key != this.room) {
+            end(leave = false, why = "another room")
             forgetRoom()
             return
         }
@@ -613,6 +624,15 @@ class SfuVoice internal constructor(
                 forgetRoom()
             }
         }
+    }
+
+    fun awaitRoster(tournamentId: String?) {
+        if (tournamentId == null) {
+            end(leave = false, why = "another room")
+            forgetRoom()
+            return
+        }
+        awaitRoster(SfuRoomKey(tournamentId, gameId = null))
     }
 
     fun meshOrGone(why: String) {
@@ -631,7 +651,7 @@ class SfuVoice internal constructor(
         flushParked()
         members.clear()
         status = Status.None
-        tournamentId = null
+        room = null
         holdUntilMs = null
         restartHoldJob?.cancel(); restartHoldJob = null
         refused.clear()
