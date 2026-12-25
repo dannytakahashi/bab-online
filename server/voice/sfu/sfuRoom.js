@@ -12,6 +12,18 @@
  * an SFU room; it is told once, privately, how to get voice:
  * tournamentVoice.noteOldClient).
  *
+ * Two kinds of room, one code (`t` below is either host):
+ *   the tournament itself   its lobby screen's room, as above
+ *   a table host            {kind: 'table', tournamentId, gameId, t, over,
+ *                           voiceRoom}, one table's own room, held in
+ *                           `t.voiceTables` (gameId -> host;
+ *                           voice/tableVoice.js owns its membership). Its
+ *                           payloads and log lines also carry the gameId
+ *                           (`wireIds`), its queue keys and session tokens
+ *                           name the table (`roomKey`: a token of one room
+ *                           proves nothing in another), and once `over` it
+ *                           leaves `voiceTables` with its last entry
+ *
  * This module keeps, per username (a member's sockets change, its media
  * session at Cloudflare does not), `t.voiceRoom.sfu.entries`:
  *   {username, socketId, sessionId, sessionSocket, trackName, localMid, pulls,
@@ -119,8 +131,32 @@ const held = (e) => !!e.hold && !!e.trackName && e.hold.sessionId === e.sessionI
 const openTrack = (e) => (held(e) ? null : e.trackName);
 const wire = (e) => ({ username: e.username, sessionId: e.sessionId, trackName: openTrack(e), state: stateOf(e) });
 
+const isTable = (t) => t?.kind === 'table';
+// lazy: the voice modules require each other
+const tableVoice = () => require('../tableVoice');
+
+/** The room's name on the server: its queue keys and session tokens (a tournament's is its bare id). */
+const roomKey = (t) => (isTable(t) ? `${t.tournamentId}/${t.gameId}` : t.tournamentId);
+
+/** The room's ids in a payload or a log line: a table's also has its gameId. */
+const wireIds = (t) => (isTable(t) ? { tournamentId: t.tournamentId, gameId: t.gameId } : { tournamentId: t.tournamentId });
+
 function registered(t) {
+    if (isTable(t)) return registered(t.t) && t.t.voiceTables?.get(t.gameId) === t;
     return !!t && !t.retired && gameManager.tournaments.get(t.tournamentId) === t;
+}
+
+/** Every SFU room: the tournaments' own and their tables'. */
+function allRooms() {
+    return [...gameManager.tournaments.values(), ...tableVoice().hosts()].filter(isSfuRoom);
+}
+
+/** A table that is over goes with its last member (one away in its grace counts). */
+function releaseOver(t) {
+    if (!isTable(t) || !t.over || !registered(t)) return;
+    if (t.voiceRoom.members.size > 0 || sfuState(t).entries.size > 0) return;
+    logStats(t, 'closed');
+    t.t.voiceTables.delete(t.gameId);
 }
 
 /**
@@ -171,10 +207,10 @@ function loadBlocks(t, e) {
         }
         e.blocksLoading = false;
         if (list && !(e.blocks instanceof Set) && sfuState(t).entries.get(e.username) === e) setBlocks(t, e, list);
-        else if (!list) socketLogger.warn('Voice SFU: block list unknown, the member is kept apart', { tournamentId: t.tournamentId, username: e.username });
+        else if (!list) socketLogger.warn('Voice SFU: block list unknown, the member is kept apart', { ...wireIds(t), username: e.username });
     }).catch((err) => {
         e.blocksLoading = false;
-        socketLogger.warn('Voice SFU: block list lookup failed', { tournamentId: t.tournamentId, username: e.username, error: err?.message });
+        socketLogger.warn('Voice SFU: block list lookup failed', { ...wireIds(t), username: e.username, error: err?.message });
     });
 }
 
@@ -200,7 +236,7 @@ function setBlocks(t, e, next) {
 function tellOne(t, to, about, event) {
     const s = sfuState(t);
     if (!s.io || !liveSocket(s.io, to.socketId)) return;
-    s.io.to(to.socketId).emit('sfuMember', { tournamentId: t.tournamentId, bootId: bootId(), rev: ++s.rev, event, member: wire(about) });
+    s.io.to(to.socketId).emit('sfuMember', { ...wireIds(t), bootId: bootId(), rev: ++s.rev, event, member: wire(about) });
 }
 
 /** A new block between `a` and `b`: each hears the other left; BLOCK_ENFORCE_MS later their pulls of each other are closed by force. */
@@ -210,7 +246,7 @@ function hidePair(t, a, b) {
     const seeds = { [a.username]: [a.sessionId, ...a.recent], [b.username]: [b.sessionId, ...b.recent] };
     const timer = safeTimeout(() => enforceBlock(t, a.username, b.username, seeds), BLOCK_ENFORCE_MS, 'sfuBlockEnforce');
     if (timer && typeof timer.unref === 'function') timer.unref();
-    socketLogger.info('Voice SFU: blocked pair kept apart', { tournamentId: t.tournamentId, a: a.username, b: b.username, away: [a, b].filter((e) => e.socketId === null).length });
+    socketLogger.info('Voice SFU: blocked pair kept apart', { ...wireIds(t), a: a.username, b: b.username, away: [a, b].filter((e) => e.socketId === null).length });
 }
 
 /** `a` and `b` may hear each other again: each gets the other's record. */
@@ -227,8 +263,8 @@ function showPair(t, a, b) {
 function blockListChanged(socket, list) {
     const username = gameManager.getUserBySocketId(socket?.id)?.username;
     if (!username) return;
-    for (const t of gameManager.tournaments.values()) {
-        if (!registered(t) || !isSfuRoom(t) || !t.voiceRoom.sfu) continue;
+    for (const t of allRooms()) {
+        if (!registered(t) || !t.voiceRoom.sfu) continue;
         const e = t.voiceRoom.sfu.entries.get(username);
         if (e) setBlocks(t, e, new Set(list));
     }
@@ -250,7 +286,7 @@ function rosterFor(io, t, me, status) {
         ? [...s.entries.values()].filter((e) => e !== me && !blocked(t, me, e)).map(wire)
         : [];
     return {
-        tournamentId: t.tournamentId,
+        ...wireIds(t),
         bootId: bootId(),
         rev: s.rev,
         status,
@@ -271,7 +307,7 @@ function announce(io, t, entry, event) {
     const s = sfuState(t);
     s.rev++;
     if (!io) return;
-    const payload = { tournamentId: t.tournamentId, bootId: bootId(), rev: s.rev, event, member: wire(entry) };
+    const payload = { ...wireIds(t), bootId: bootId(), rev: s.rev, event, member: wire(entry) };
     for (const other of s.entries.values()) {
         if (other === entry || !liveSocket(io, other.socketId) || blocked(t, entry, other)) continue;
         io.to(other.socketId).emit('sfuMember', payload);
@@ -295,7 +331,7 @@ function graceOver(t, entry) {
     if (!registered(t) || !isSfuRoom(t)) return;
     const s = sfuState(t);
     if (s.entries.get(entry.username) !== entry || stateOf(entry) !== 'reconnecting') return;
-    socketLogger.info('Voice SFU: reconnect grace over', { tournamentId: t.tournamentId, username: entry.username, away: entry.socketId === null });
+    socketLogger.info('Voice SFU: reconnect grace over', { ...wireIds(t), username: entry.username, away: entry.socketId === null });
     dropSession(t, entry, 'session_gone', 'grace');
     if (entry.socketId === null) {
         s.entries.delete(entry.username);
@@ -303,6 +339,7 @@ function graceOver(t, entry) {
     } else {
         announce(s.io, t, entry, 'session');
     }
+    releaseOver(t);
 }
 
 /** Forget `entry`'s session (its queued work answered `reason`; `why`: see retire). */
@@ -366,7 +403,7 @@ function revokePulls(t, sessionId, why, known = []) {
         const mids = await remoteMids(t, sessionId, () => true, known);
         if (!mids || mids.length === 0) return null;
         const ok = await forceClose(t, sessionId, mids, 'close(revoke)');
-        socketLogger.info('Voice SFU: pulls revoked', { tournamentId: t.tournamentId, why, tracks: mids.length, ok });
+        socketLogger.info('Voice SFU: pulls revoked', { ...wireIds(t), why, tracks: mids.length, ok });
         return null;
     }, { internal: true });
 }
@@ -376,7 +413,7 @@ function closeLate(t, sessionId, mids, why) {
     if (!mids.length) return;
     queues.run(sessionId, async () => {
         const ok = await forceClose(t, sessionId, mids, 'close(late)');
-        socketLogger.info('Voice SFU: late pulls closed', { tournamentId: t.tournamentId, why, tracks: mids.length, ok });
+        socketLogger.info('Voice SFU: late pulls closed', { ...wireIds(t), why, tracks: mids.length, ok });
         return null;
     }, { internal: true });
 }
@@ -389,7 +426,7 @@ function removeEntry(io, t, entry, { tell = true } = {}) {
         queues.drop(entry.sessionId, 'not_in_room');
         retire(t, entry, entry.sessionId, 'left', known);
     }
-    queues.drop(`member:${t.tournamentId}:${entry.username}`, 'not_in_room');
+    queues.drop(`member:${roomKey(t)}:${entry.username}`, 'not_in_room');
     // The removed record owns nothing any more: a late Cloudflare answer on
     // its old session (a 410 after ~5 s) finds no session to end on it, so
     // it can never announce the member's NEXT record away (review of #434)
@@ -403,9 +440,10 @@ function removeEntry(io, t, entry, { tell = true } = {}) {
 }
 
 /**
- * The room record changed (tournamentVoice.change in an SFU room): bring the
- * roster in line. `closing`: the room closes (cancel, the results window's
- * end): everyone is removed, nobody kept as reconnecting.
+ * The room record changed (tournamentVoice.change in an SFU room, or a
+ * table's membership): bring the roster in line. `closing`: the room closes
+ * (cancel, the results window's end): everyone is removed, nobody kept as
+ * reconnecting.
  */
 function sync(io, t, { closing = false } = {}) {
     const s = sfuState(t);
@@ -470,8 +508,9 @@ function sync(io, t, { closing = false } = {}) {
         s.waiting.add(socketId);
         sendRoster(io, t, socketId, null, 'waiting');
     }
-    if (waiting.length > 0) socketLogger.info('Voice SFU: room full', { tournamentId: t.tournamentId, cap, waiting: waiting.length });
+    if (waiting.length > 0) socketLogger.info('Voice SFU: room full', { ...wireIds(t), cap, waiting: waiting.length });
     ensureStatsTimer();
+    releaseOver(t);
 }
 
 /** The socket drew its lobby screen again (tournamentJoined while in the room): its roster again. */
@@ -490,8 +529,12 @@ function isMember(t, sid) {
     return false;
 }
 
-/** `sid`'s SFU membership: {t, entry} or null. */
+/** `sid`'s SFU membership: {t, entry} (t: the table host or the tournament) or null. */
 function memberOf(sid) {
+    const host = tableVoice().hostOf(sid);
+    if (host && registered(host) && isSfuRoom(host) && host.voiceRoom.sfu) {
+        for (const e of host.voiceRoom.sfu.entries.values()) if (e.socketId === sid) return { t: host, entry: e };
+    }
     const tid = gameManager.playerTournaments.get(sid);
     if (tid === undefined) return null;
     const t = gameManager.tournaments.get(tid);
@@ -644,10 +687,10 @@ function published(io, t, entry, trackName, mid) {
         if (!open) return;
         // the track-lost check counts from here: nobody could pull it before
         entry.publishedAt = Date.now();
-        socketLogger.debug('Voice SFU: published track announced', { tournamentId: t.tournamentId, username: entry.username, heldMs: Date.now() - heldAt, code });
+        socketLogger.debug('Voice SFU: published track announced', { ...wireIds(t), username: entry.username, heldMs: Date.now() - heldAt, code });
         announce(sfuState(t).io || io, t, entry, 'published');
     }).catch((err) => {
-        socketLogger.error('Voice SFU: announcing a published track failed', { tournamentId: t.tournamentId, error: err?.message });
+        socketLogger.error('Voice SFU: announcing a published track failed', { ...wireIds(t), error: err?.message });
     });
 }
 
@@ -730,7 +773,7 @@ function checkPublishedTrack(io, t, owner) {
             status = tr ? tr.status : 'missing';
             lost = !tr || tr.status !== 'active' || strikes >= TRACK_STRIKES;
             socketLogger.info('Voice SFU: published track checked', {
-                tournamentId: t.tournamentId, username: owner.username, status, strikes, lost, local: mine.map((x) => [x.mid, x.status]),
+                ...wireIds(t), username: owner.username, status, strikes, lost, local: mine.map((x) => [x.mid, x.status]),
             });
         }
         if (lost) trackLost(io || sfuState(t).io, t, owner, status, strikes);
@@ -739,7 +782,7 @@ function checkPublishedTrack(io, t, owner) {
 }
 
 function trackLost(io, t, owner, status, strikes) {
-    socketLogger.warn('Voice SFU: published track lost, session ended', { tournamentId: t.tournamentId, username: owner.username, status, strikes });
+    socketLogger.warn('Voice SFU: published track lost, session ended', { ...wireIds(t), username: owner.username, status, strikes });
     sfuState(t).stats.tracksLost++;
     dropSession(t, owner, 'session_gone', status === 'session_gone' ? 'session_gone' : 'track_lost');
     clearGrace(owner);
@@ -836,7 +879,7 @@ function logStats(t, why) {
     const { dirty, byOp, ...counts } = s.stats;
     const tracks = [...s.entries.values()].reduce((n, e) => n + e.pulls.size, 0);
     socketLogger.info('Voice SFU: room stats', {
-        tournamentId: t.tournamentId, why, members: s.entries.size,
+        ...wireIds(t), why, members: s.entries.size,
         publishing: [...s.entries.values()].filter((e) => e.trackName).length,
         pullsOpen: tracks, ...counts, byOp: { ...byOp },
     });
@@ -845,9 +888,9 @@ function logStats(t, why) {
 
 /** Every SFU room's stats line now (a shutdown or handoff: the 60 s line would be lost). */
 function logAllStats(why) {
-    for (const t of gameManager.tournaments.values()) {
+    for (const t of allRooms()) {
         try {
-            if (isSfuRoom(t)) logStats(t, why);
+            logStats(t, why);
         } catch (_) { /* never in a shutdown's way */ }
     }
 }
@@ -855,7 +898,7 @@ function logAllStats(why) {
 function ensureStatsTimer() {
     if (statsTimer) return;
     statsTimer = safeInterval(() => {
-        for (const t of gameManager.tournaments.values()) if (isSfuRoom(t)) logStats(t, 'periodic');
+        for (const t of allRooms()) logStats(t, 'periodic');
     }, STATS_LOG_MS, 'sfuRoomStats');
     if (typeof statsTimer.unref === 'function') statsTimer.unref();
 }
@@ -900,7 +943,7 @@ function enforceBlock(t, aName, bName, seeds = {}) {
                 if (!mids || mids.length === 0) return null;
                 const ok = await forceClose(t, sessionId, mids, 'close(block)');
                 if (ok && current && current.sessionId === sessionId) for (const mid of mids) current.pulls.delete(mid);
-                socketLogger.info('Voice SFU: blocked pair pulls closed by force', { tournamentId: t.tournamentId, tracks: mids.length, ok });
+                socketLogger.info('Voice SFU: blocked pair pulls closed by force', { ...wireIds(t), tracks: mids.length, ok });
                 return null;
             }, { internal: true });
         }
@@ -918,6 +961,8 @@ module.exports = {
     BLOCK_ENFORCE_MS,
     queues,
     isSfuRoom,
+    roomKey,
+    wireIds,
     sync,
     relist,
     isMember,

@@ -23,10 +23,10 @@
  *
  * Checked on every ask, in order: the requestId; the per-socket limit
  * (rateLimiter sfuSession / sfuCall); the Joi schema (validators.schemas.sfu*);
- * an admitted member of a tournament's SFU room (sfuRoom.memberOf: signed in,
- * on its lobby screen, the cap sfuVoice, inside the room's ceiling); the
- * session is the caller's own current one (created or resumed on this
- * socket); a pull only of another member's current published track in the
+ * an admitted member of an SFU room (sfuRoom.memberOf: signed in, the cap
+ * sfuVoice, inside the room's ceiling, and on its tournament's lobby screen or
+ * in the room of one of its tables); the session is the caller's own current
+ * one (created or resumed on this socket); a pull only of another member's current published track in the
  * same room, never of a blocked pair. Every refusal is a reply with
  * ok false and an error code the client's state machine acts on (never
  * serverError, which would toast), because a client waits for each answer.
@@ -85,7 +85,8 @@ const trackResult = (t) => ({ mid: t.mid, trackName: t.trackName, errorCode: t.e
 
 /**
  * The ops: [op, c2s event / Joi schema, rate-limit key, run(ctx) -> reply fields | {error}].
- * ctx = {socket, io, data, t, entry, username, reply}.
+ * ctx = {socket, io, data, t, entry, username}; t is the room's host: the
+ * tournament, or one of its tables (sfuRoom.js header).
  */
 const OPS = {};
 function op(name, event, limitKey, run) {
@@ -166,18 +167,18 @@ async function onSession(ctx, opName, call) {
 function logCall(t, opName, r) {
     if (r.ok) {
         const trackErrors = (r.body?.tracks || []).filter((x) => x.errorCode).map((x) => x.errorCode);
-        socketLogger.debug('Voice SFU: Cloudflare call', { tournamentId: t.tournamentId, op: opName, status: r.status, ms: r.ms, trackErrors });
+        socketLogger.debug('Voice SFU: Cloudflare call', { ...sfuRoom.wireIds(t), op: opName, status: r.status, ms: r.ms, trackErrors });
         return;
     }
     const level = r.error?.code === 'session_gone' ? 'info' : 'warn';
-    socketLogger[level]('Voice SFU: Cloudflare call failed', { tournamentId: t.tournamentId, op: opName, status: r.status, code: r.error?.code, cfCode: r.error?.cfCode, ms: r.ms });
+    socketLogger[level]('Voice SFU: Cloudflare call failed', { ...sfuRoom.wireIds(t), op: opName, status: r.status, code: r.error?.code, cfCode: r.error?.cfCode, ms: r.ms });
 }
 
 // ---------- the ops ----------
 
 const sfuSession = op('session', 'sfuSession', 'sfuSession', async (ctx) => {
     const { t, entry, socket, io, username } = ctx;
-    const key = `member:${t.tournamentId}:${username}`;
+    const key = `member:${sfuRoom.roomKey(t)}:${username}`;
     const res = await sfuRoom.queues.run(key, async () => {
         if (!sfuRoom.memberOf(socket.id) || sfuRoom.memberOf(socket.id).entry !== entry) return { dropped: 'not_in_room' };
         const r = await cf.newSession();
@@ -191,10 +192,10 @@ const sfuSession = op('session', 'sfuSession', 'sfuSession', async (ctx) => {
     const still = sfuRoom.memberOf(socket.id);
     if (!still || still.entry !== entry) return { error: err('not_in_room') };
     const sessionId = res.r.body.sessionId;
-    const token = sessionToken.sign({ tournamentId: t.tournamentId, username, sessionId });
+    const token = sessionToken.sign({ tournamentId: sfuRoom.roomKey(t), username, sessionId });
     if (!token) return { error: err('unavailable') };
     sfuRoom.setSession(io, t, entry, sessionId);
-    socketLogger.info('Voice SFU: session created', { tournamentId: t.tournamentId, username, ms: res.r.ms });
+    socketLogger.info('Voice SFU: session created', { ...sfuRoom.wireIds(t), username, ms: res.r.ms });
     return { sessionId, sessionToken: token };
 });
 
@@ -300,12 +301,12 @@ const sfuResume = op('resume', 'sfuResume', 'sfuCall', async (ctx) => {
     // A session this process ended (I left, replaced it, sfuLeave, past the
     // grace, a 410): its pulls were closed; make a new one
     if (sfuRoom.wasEnded(t, data.sessionId)) return { error: err('session_gone') };
-    if (!sessionToken.verify({ tournamentId: t.tournamentId, username, sessionId: data.sessionId, token: data.sessionToken })) {
-        socketLogger.warn('Voice SFU: resume with a token that does not match', { tournamentId: t.tournamentId, username });
+    if (!sessionToken.verify({ tournamentId: sfuRoom.roomKey(t), username, sessionId: data.sessionId, token: data.sessionToken })) {
+        socketLogger.warn('Voice SFU: resume with a token that does not match', { ...sfuRoom.wireIds(t), username });
         return { error: err('bad_token') };
     }
     sfuRoom.resume(io, t, entry, { sessionId: data.sessionId, trackName: data.trackName, mid: data.mid, pulls: data.pulls || [] });
-    socketLogger.info('Voice SFU: session resumed', { tournamentId: t.tournamentId, username, published: !!data.trackName, pulls: (data.pulls || []).length });
+    socketLogger.info('Voice SFU: session resumed', { ...sfuRoom.wireIds(t), username, published: !!data.trackName, pulls: (data.pulls || []).length });
     return { sessionId: data.sessionId };
 });
 
