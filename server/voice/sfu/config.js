@@ -7,9 +7,13 @@
  *   VOICE_SFU             off (default) | tournament. tournament: a
  *                         tournament's voice room (the lobby screen, between
  *                         rounds) is an SFU room when its first member enters
- *                         (and the app credentials below are set); tables,
- *                         lobbies and casual games stay on the peer-to-peer
- *                         mesh. Anything else counts as off (one warning).
+ *                         (and the app credentials below are set), and so is
+ *                         a tournament table's (VOICE_SFU_TABLES); lobbies and
+ *                         casual games stay on the peer-to-peer mesh. Anything
+ *                         else counts as off (one warning).
+ *   VOICE_SFU_TABLES      on (default) | off: tournament tables stay on the
+ *                         mesh, the tournament's lobby room is not affected.
+ *                         Read when a table's voice opens (tableVoice.js)
  *   CF_SFU_APP_ID         the Cloudflare Realtime SFU app id (goes in the API path)
  *   CF_SFU_APP_SECRET     its secret (the Bearer token; never logged, never
  *                         sent to a client). Both unset with the flag on: the
@@ -21,7 +25,8 @@
  *                         past it holds the rest)
  *   VOICE_SFU_GRACE_MS    how long a dropped member's session stays listed as
  *                         "reconnecting" (default 38000, 5000..120000)
- *   VOICE_SFU_TIMEOUT_MS  one Cloudflare call's timeout (default 8000, 1000..30000)
+ *   VOICE_SFU_TIMEOUT_MS  one Cloudflare call's timeout (default 8000, 1000..30000);
+ *                         a new session waits at most SESSION_TIMEOUT_MS (3000) of it
  *
  * The mesh's own limit (owner 2026-11-26: "keep 8 as the direct limit"):
  * with the flag on, every peer-to-peer room is at most MESH_MAX_WITH_SFU (8)
@@ -42,6 +47,7 @@ const ROOM_MAX_MIN = 2;
 const ROOM_MAX_MAX = 100000;
 const GRACE_DEFAULT_MS = 38000;
 const TIMEOUT_DEFAULT_MS = 8000;
+const SESSION_TIMEOUT_MS = 3000;
 
 const warned = new Set();
 function warnOnce(key, msg, meta) {
@@ -95,6 +101,9 @@ function sfuEnabled(env = process.env) {
     return false;
 }
 
+/** A tournament table's voice may be an SFU room: sfuEnabled and VOICE_SFU_TABLES not off. */
+const tablesEnabled = (env = process.env) => sfuEnabled(env) && String(env?.VOICE_SFU_TABLES ?? '').trim().toLowerCase() !== 'off';
+
 function intEnv(env, key, def, min, max) {
     const raw = env?.[key];
     if (typeof raw !== 'string' || !/^\s*\d+\s*$/.test(raw)) return def;
@@ -107,6 +116,11 @@ const roomMax = (env = process.env) => intEnv(env, 'VOICE_SFU_ROOM_MAX', ROOM_MA
 const graceMs = (env = process.env) => intEnv(env, 'VOICE_SFU_GRACE_MS', GRACE_DEFAULT_MS, 5000, 120000);
 /** One Cloudflare call's timeout: above Cloudflare's own 5 s wait for connectivity, so a dead session answers 410 first. */
 const timeoutMs = (env = process.env) => intEnv(env, 'VOICE_SFU_TIMEOUT_MS', TIMEOUT_DEFAULT_MS, 1000, 30000);
+/**
+ * sessions/new only: it waits on no peer (~160 ms, 440 ms at most in 206 calls, 2026-12-25), so one that
+ * never answers is given up early and the client asks again. Every move between rooms makes a session.
+ */
+const sessionTimeoutMs = (env = process.env) => Math.min(SESSION_TIMEOUT_MS, timeoutMs(env));
 
 module.exports = {
     DEFAULT_API_BASE,
@@ -116,12 +130,15 @@ module.exports = {
     ROOM_MAX_MAX,
     GRACE_DEFAULT_MS,
     TIMEOUT_DEFAULT_MS,
+    SESSION_TIMEOUT_MS,
     mode,
     flagOn,
     appConfig,
     sfuEnabled,
+    tablesEnabled,
     roomMax,
     graceMs,
     timeoutMs,
+    sessionTimeoutMs,
     _resetWarningsForTests: () => warned.clear(),
 };

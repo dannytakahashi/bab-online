@@ -192,12 +192,15 @@ export function createFakeVoice() {
 /**
  * The SFU room as the page sees it (voice/sfu/SfuTransport.js's page-facing
  * part): the mode an sfuRoster or a mesh event decides, the roster's status
- * and members, the change callbacks; a roster off the tournament lobby screen
- * (enterRoom .. exitRoom) is not used. No PeerConnection.
+ * and members, the change callbacks; only the roster of the room on screen
+ * is used (the lobby's, or with a gameId this table's: enterRoom ..
+ * exitRoom), as the real one. No PeerConnection.
  */
 export function createFakeSfu() {
   const sfu = {
-    here: false,
+    place: null,
+    gameId: null,
+    table: {},
     mode: null,
     status: null,
     cap: null,
@@ -208,11 +211,19 @@ export function createFakeSfu() {
     notify() { sfu.callbacks.forEach((cb) => cb()); },
     hasCompany: vi.fn(() => sfu.mode === 'sfu' && sfu.status === 'admitted' && sfu.roster.size > 0),
     members: vi.fn(() => [...sfu.roster.keys()].map((username) => ({ username, state: 'live' }))),
-    enterRoom: vi.fn(() => { sfu.here = true; sfu.mode = null; sfu.notify(); }),
-    exitRoom: vi.fn(() => { sfu.here = false; sfu.mode = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
-    onMeshEvent: vi.fn(() => { sfu.meshEvents++; sfu.mode = 'mesh'; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
+    bindTable: vi.fn((o) => { sfu.table = o; }),
+    enterRoom: vi.fn((place = 'lobby') => { sfu.place = place; sfu.mode = null; sfu.notify(); }),
+    awaitRoster: vi.fn(),
+    exitRoom: vi.fn(() => { sfu.place = null; sfu.gameId = null; sfu.mode = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
+    onMeshEvent: vi.fn(() => { sfu.meshEvents++; sfu.mode = 'mesh'; sfu.gameId = null; sfu.status = null; sfu.roster = new Map(); sfu.notify(); }),
     onRoster: vi.fn((d) => {
-      if (!sfu.here) return false;
+      const gameId = d.gameId ?? null;
+      const here = gameId === null ? sfu.place === 'lobby' : sfu.place === 'table' && sfu.table.getTableGameId() === gameId;
+      if (!here) {
+        if (gameId === null && sfu.place === 'table' && sfu.mode === 'sfu' && sfu.gameId !== null && d.status !== 'out') sfu.table.onTableRoomLost();
+        return false;
+      }
+      sfu.gameId = gameId;
       sfu.mode = 'sfu';
       sfu.status = d.status;
       sfu.cap = d.cap ?? null;
@@ -221,7 +232,7 @@ export function createFakeSfu() {
       return d.status !== 'out';
     }),
     onMember: vi.fn((d) => {
-      if (sfu.mode !== 'sfu' || sfu.status !== 'admitted') return;
+      if (sfu.mode !== 'sfu' || sfu.status !== 'admitted' || (d.gameId ?? null) !== sfu.gameId) return;
       if (d.event === 'left') sfu.roster.delete(d.member.username);
       else sfu.roster.set(d.member.username, d.member);
       sfu.notify();

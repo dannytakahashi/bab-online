@@ -235,6 +235,18 @@ describe('a table', () => {
     expect(page.voice.isMuted()).toBe(true);
   });
 
+  it('a casual game that ends with no lobby to return to: on its score screen a watcher is no company (voice stops 30 s later)', async () => {
+    await rejoinWith(tableSnapshot());
+    socket.fire('voiceSettings', playerVoice());
+    socket.fire('spectatorsUpdated', spectators(['ann']));
+    await vi.waitFor(() => expect(page.voice.active).toBe(true));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    socket.fire('gameEnd', { score: { team1: 300, team2: 120 }, playerStats: {}, tournamentId: null });
+    expect(page.session.screen).toBe('gameEnd');
+    vi.advanceTimersByTime(VOICE_ALONE_GRACE_MS + 100);
+    expect(page.voice.active).toBe(false);
+  });
+
   it('my own name in the watchers (my other tab is not company) starts nothing', async () => {
     await rejoinWith(tableSnapshot());
     socket.fire('voiceSettings', playerVoice());

@@ -439,6 +439,16 @@ function removeEntry(io, t, entry, { tell = true } = {}) {
     if (liveSocket(io, entry.socketId)) sendRoster(io, t, entry.socketId, null, 'out');
 }
 
+/** `username` is out of `t`'s room for good, whatever its state (live, or away in its grace). */
+function expel(io, t, username) {
+    const rows = [...t.voiceRoom.members].filter(([, m]) => m.username === username);
+    const entry = sfuState(t).entries.get(username);
+    if (rows.length === 0 && !entry) return;
+    for (const [sid] of rows) t.voiceRoom.members.delete(sid);
+    if (entry) removeEntry(io, t, entry);
+    sync(io, t);
+}
+
 /**
  * The room record changed (tournamentVoice.change in an SFU room, or a
  * table's membership): bring the roster in line. `closing`: the room closes
@@ -964,6 +974,8 @@ module.exports = {
     roomKey,
     wireIds,
     sync,
+    expel,
+    releaseOver,
     relist,
     isMember,
     memberOf,

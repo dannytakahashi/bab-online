@@ -104,8 +104,8 @@ const restoreKey = (from, to) => `${from}\n${to}`;
 /**
  * The voice context of a voice room (gameVoice.voiceRoomOf): `lobby:X`,
  * `game:G` (a casual game), or `tour:T` for everything of one tournament (its
- * mesh room, its SFU room and every table), so a group survives the table
- * splits between rounds. null: not in voice.
+ * mesh room, its SFU room `sfu:T` and every table, `game:G` or `sfu:T/G`),
+ * so a group survives the table splits between rounds. null: not in voice.
  */
 function contextOfRoom(room) {
     if (typeof room !== 'string') return null;
@@ -117,7 +117,7 @@ function contextOfRoom(room) {
         const tid = gameManager.games.get(id)?.tournamentId;
         return tid ? `tour:${tid}` : room;
     }
-    if (kind === 'tournament' || kind === 'sfu') return `tour:${id}`;
+    if (kind === 'tournament' || kind === 'sfu') return `tour:${id.split('/')[0]}`;
     return null;
 }
 

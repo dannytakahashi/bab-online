@@ -333,13 +333,13 @@ export function createFakeSfuServer({ socketId = 'sock-1' } = {}) {
   };
 
   /** A roster for the transport ({username, sessionId, trackName, state}[]). */
-  server.roster = (members, { status = 'admitted', bootId = 'boot1', rev = 1, self = null, cap = 100, tournamentId = 't1' } = {}) => {
+  server.roster = (members, { status = 'admitted', bootId = 'boot1', rev = 1, self = null, cap = 100, tournamentId = 't1', gameId = null } = {}) => {
     for (const m of members) if (m.sessionId) server.members.set(m.sessionId, m.username);
-    return { tournamentId, bootId, rev, status, cap, graceMs: 38000, self, members: members.map((m) => ({ username: m.username, sessionId: m.sessionId ?? null, trackName: m.trackName ?? null, state: m.state || 'live' })) };
+    return { tournamentId, ...(gameId ? { gameId } : {}), bootId, rev, status, cap, graceMs: 38000, self, members: members.map((m) => ({ username: m.username, sessionId: m.sessionId ?? null, trackName: m.trackName ?? null, state: m.state || 'live' })) };
   };
-  server.member = (event, m, { rev, bootId = 'boot1', tournamentId = 't1' } = {}) => {
+  server.member = (event, m, { rev, bootId = 'boot1', tournamentId = 't1', gameId = null } = {}) => {
     if (m.sessionId) server.members.set(m.sessionId, m.username);
-    return { tournamentId, bootId, rev, event, member: { username: m.username, sessionId: m.sessionId ?? null, trackName: m.trackName ?? null, state: m.state || 'live' } };
+    return { tournamentId, ...(gameId ? { gameId } : {}), bootId, rev, event, member: { username: m.username, sessionId: m.sessionId ?? null, trackName: m.trackName ?? null, state: m.state || 'live' } };
   };
   return server;
 }

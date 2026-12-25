@@ -1,5 +1,6 @@
 /**
- * The web's Cloudflare SFU transport for the tournament lobby's voice room
+ * The web's Cloudflare SFU transport for a tournament's voice rooms: its
+ * lobby's, and each of its tables' (the players and the members watching)
  * (owner 2026-11-26; docs/claude/voice.md, "SFU voice (server)", whose 15
  * steps of "The client protocol" this follows, and "SFU voice, web").
  *
@@ -15,12 +16,19 @@
  * work is dropped with it (step 3).
  *
  * The page decides the mode (main.js, step 1): an sfuRoster after a
- * tournament lobby entry is this transport's room; a mesh event
- * (voicePeerList / voicePeerJoined / tournamentVoiceStatus) means the mesh,
- * and a session still held is closed first (`onMeshEvent`). Off that screen
- * (a table, its score screen) no roster is acted on (`enterRoom` /
- * `exitRoom`). Audio goes to the VoiceChatManager (`audio.add` / `audio.remove`, one AudioContext for
- * every pull, step 14); the microphone comes from it (`getMicTrack`).
+ * tournament lobby entry, or at a table, is this transport's room; a mesh
+ * event (voicePeerList / voicePeerJoined / tournamentVoiceStatus) means the
+ * mesh, and a session still held is closed first (`onMeshEvent`).
+ *
+ * A room is the pair (tournamentId, gameId): no gameId is the lobby's room,
+ * used only on the tournament lobby screen (`enterRoom('lobby')`); a gameId
+ * is that table's, used only at that table and its score screen
+ * (`enterRoom('table')`, `getTableGameId`). Any other roster is not acted
+ * on. Each room has its own Cloudflare session, never carried to another.
+ *
+ * Audio goes to the VoiceChatManager (`audio.add` / `audio.remove`, one
+ * AudioContext for every pull, step 14); the microphone comes from it
+ * (`getMicTrack`).
  */
 
 import { CLIENT_EVENTS } from '../../constants/events.js';
@@ -63,6 +71,12 @@ export const STALL_COOLDOWN_MS = 10000;
 /** Step 12: after a new bootId, close no pull of a member who is missing or has no session yet. */
 export const BOOT_HOLD_MS = 20000;
 /**
+ * Back at a table on a new socket (its carrier came): the roster follows at
+ * once from a server that has this table as an SFU room. None this long
+ * after, and no mesh event: the room is gone (awaitRoster).
+ */
+export const AWAIT_ROSTER_MS = 10000;
+/**
  * Opus through the SFU measured 21-26 kbps of payload a stream at 2, 6 and
  * 12 members (step 14; 2026-11-26), the mesh's ~24 already, so no cap:
  * null = Chromium's default. A number caps my sender
@@ -94,6 +108,8 @@ export function bundleTagOf(description) {
   const m = /^a=group:BUNDLE[ \t]+(\S+)/m.exec(description?.sdp || '');
   return m ? m[1] : null;
 }
+/** A room's identity: the tournament's lobby, or one of its tables. */
+const roomKeyOf = (room) => `${room.tournamentId ?? ''}/${room.gameId ?? ''}`;
 const pairKey = (username, sessionId, trackName) => `${username}|${sessionId}|${trackName}`;
 
 /**
@@ -119,14 +135,17 @@ export class SfuTransport {
    * @param {{add: Function, remove: Function}} o.audio - (username, track, info) / (username)
    * @param {() => (MediaStreamTrack|null)} o.getMicTrack - my microphone's track, null until the first unmute
    * @param {(config: Object) => RTCPeerConnection} [o.createPeerConnection]
+   * @param {() => (string|null)} [o.getTableGameId] - the table on screen (its score screen too); also bindTable
+   * @param {Function} [o.onTableRoomLost] - the server moved me from the table's room to the lobby's; also bindTable
    * @param {Window|EventTarget|null} [o.win] - online / offline / pagehide
    * @param {Function} [o.log]
    */
-  constructor({ getSocket, audio, getMicTrack, createPeerConnection, win, log } = {}) {
+  constructor({ getSocket, audio, getMicTrack, createPeerConnection, getTableGameId, onTableRoomLost, win, log } = {}) {
     this._getSocket = getSocket || (() => null);
     this._audio = audio || { add() {}, remove() {} };
     this._getMicTrack = getMicTrack || (() => null);
     this._createPc = createPeerConnection || ((config) => new RTCPeerConnection(config));
+    this.bindTable({ getTableGameId, onTableRoomLost });
     this._win = win === undefined ? (typeof window !== 'undefined' ? window : null) : win;
     this._log = log || ((...a) => console.log('[Voice SFU]', ...a));
     this.opusMaxBitrate = OPUS_MAX_BITRATE;
@@ -138,7 +157,8 @@ export class SfuTransport {
 
     /** null (undecided: no voice event yet on this screen) | 'sfu' | 'mesh'. */
     this.mode = null;
-    this._here = false;        // the page shows the tournament lobby (enterRoom .. exitRoom)
+    /** @type {null|'lobby'|'table'} the page shows the tournament lobby, or a table (enterRoom .. exitRoom) */
+    this._place = null;
     this._room = this._emptyRoom();
     /** @type {Object|null} the session: see _newSession */
     this.session = null;
@@ -154,6 +174,7 @@ export class SfuTransport {
     this._dirty = false;
     this._wake = null;         // the timer that re-runs the loop (backoff, retries, the hold's end)
     this._wakeAt = 0;
+    this._awaitTimer = null;   // awaitRoster
     this._changeCallbacks = [];
     this._listeners = null;
     this._offlineAt = null;
@@ -162,7 +183,7 @@ export class SfuTransport {
   }
 
   _emptyRoom() {
-    return { tournamentId: null, bootId: null, rev: -1, status: null, cap: null, graceMs: null, self: null, members: new Map(), socketId: null };
+    return { tournamentId: null, gameId: null, bootId: null, rev: -1, status: null, cap: null, graceMs: null, self: null, members: new Map(), socketId: null };
   }
 
   // ------------------------------------------------------------ the page's view
@@ -172,6 +193,8 @@ export class SfuTransport {
   get cap() { return this._room.cap; }
   get bootId() { return this._room.bootId; }
   get running() { return this._running; }
+  /** Where the page is: null | 'lobby' | 'table' (enterRoom). */
+  get place() { return this._place; }
 
   /** Is another member listed in my SFU room (no voice alone, step 2)? */
   hasCompany() {
@@ -204,21 +227,36 @@ export class SfuTransport {
   // ------------------------------------------------------------ the page's calls
 
   /**
-   * The tournament lobby screen was (re-)entered: the next voice event
-   * decides the mode (step 1); a session held so far waits for it (an
-   * sfuRoster resumes it, a mesh event closes it).
+   * The page's side of a table's room (main.js; the manager makes this
+   * transport before the page has a session).
+   * @param {{getTableGameId?: () => (string|null), onTableRoomLost?: Function}} o
    */
-  enterRoom() {
-    this._here = true;
+  bindTable({ getTableGameId, onTableRoomLost } = {}) {
+    this._getTableGameId = getTableGameId || (() => null);
+    this._onTableRoomLost = onTableRoomLost || (() => {});
+  }
+
+  /**
+   * The tournament lobby screen was (re-)entered, or a table: the next
+   * voice event decides the mode (step 1); a session held so far waits for
+   * it (an sfuRoster resumes it, a mesh event closes it). A table's
+   * re-entry (a rejoin, a new role) is no new room: the page does not call
+   * this again there.
+   * @param {'lobby'|'table'} [place]
+   */
+  enterRoom(place = 'lobby') {
+    this._clearAwait();
+    this._place = place;
     this.mode = null;
     this._paused = false;
     this._notify();
   }
 
-  /** Off the tournament lobby screen (the voice stop ran first): forget the room. */
+  /** Off the tournament lobby screen, or the table (the voice stop ran first): forget the room. */
   exitRoom() {
+    this._clearAwait();
     if (this.session) this._closeSession(this.session, { leave: true });
-    this._here = false;
+    this._place = null;
     this.mode = null;
     this._room = this._emptyRoom();
     this._holdUntil = 0;
@@ -233,6 +271,7 @@ export class SfuTransport {
    * (it would answer not_in_room there).
    */
   onMeshEvent() {
+    this._clearAwait();
     if (this.mode === 'mesh' && !this.session) return;
     if (this.session) {
       this._log('mesh room: closing the SFU session');
@@ -241,6 +280,32 @@ export class SfuTransport {
     this.mode = 'mesh';
     this._room = { ...this._emptyRoom(), bootId: this._room.bootId };
     this._notify();
+  }
+
+  /**
+   * The table's state came again (main.js, a re-entry of the table screen).
+   * On a new socket the room I hold is only what the last socket knew: with
+   * no roster AWAIT_ROSTER_MS later (the table came back as a mesh with
+   * nobody to list yet, or on a server without table rooms) it is forgotten
+   * and its session closed with no sfuLeave, so the old list is no company.
+   */
+  awaitRoster() {
+    const sock = this._getSocket()?.id ?? null;
+    if (this._awaitTimer || this._place !== 'table' || this.mode !== 'sfu' || !sock || this._room.socketId === sock) return;
+    this._awaitTimer = setTimeout(() => {
+      this._awaitTimer = null;
+      this._log('no roster after the reconnect: this table has no SFU room now');
+      if (this.session) this._closeSession(this.session, { leave: false });
+      this.mode = null;
+      this._room = { ...this._emptyRoom(), bootId: this._room.bootId };
+      this._holdUntil = 0;
+      this._notify();
+    }, AWAIT_ROSTER_MS);
+  }
+
+  _clearAwait() {
+    if (this._awaitTimer) clearTimeout(this._awaitTimer);
+    this._awaitTimer = null;
   }
 
   /** Voice runs (VoiceChatManager.initialize): the loop may make a session now. */
@@ -297,19 +362,25 @@ export class SfuTransport {
 
   /**
    * sfuRoster: the room as the server has it for this socket (steps 1, 7,
-   * 11, 12). Off the tournament lobby screen it is not this page's room: a
-   * reconnect on a round's score screen makes the server put the player
-   * back in it (the page ignores that tournamentJoined), and acting on it
-   * would push the table's open microphone into the lobby. The way back to
-   * the lobby asks the server (returnToTournament), which sends it again.
+   * 11, 12). Only for the room this page shows (`_isHere`). The lobby's
+   * roster at a table: a reconnect on a round's score screen makes the
+   * server put the player back in the lobby's room (the page ignores that
+   * tournamentJoined), and acting on it would push the table's open
+   * microphone into the lobby. The way back to the lobby asks the server
+   * (returnToTournament), which sends it again. But it also says that the
+   * table's room is over for me: `onTableRoomLost` (its voice stops).
    * @returns {boolean} this page is in that SFU room (or in its line) now
    */
   onRoster(d) {
     if (!d || typeof d !== 'object' || !Array.isArray(d.members)) return false;
-    if (!this._here) {
-      this._log('roster off the tournament lobby screen: not used');
+    const gameId = d.gameId ?? null;
+    if (!this._isHere(gameId)) {
+      this._log('roster of a room this page does not show: not used');
+      const tableHeld = this._place === 'table' && this.mode === 'sfu' && this._room.gameId !== null;
+      if (tableHeld && gameId === null && (d.status === 'admitted' || d.status === 'waiting')) this._onTableRoomLost();
       return false;
     }
+    this._clearAwait();
     const prev = this._room;
     const sock = this._getSocket()?.id ?? null;
     // A roster on a new socket: replies to the old one's open requests are
@@ -321,6 +392,7 @@ export class SfuTransport {
     }
     this._room = {
       tournamentId: d.tournamentId ?? null,
+      gameId,
       bootId: d.bootId ?? null,
       rev: typeof d.rev === 'number' ? d.rev : -1,
       status: d.status,
@@ -336,6 +408,12 @@ export class SfuTransport {
     this._retryAt = 0;
     // "do not retry until the roster changes": it changed
     for (const [k, f] of this._pullFail) if (f.permanent) this._pullFail.delete(k);
+    if (this.session && prev.tournamentId !== null && roomKeyOf(prev) !== roomKeyOf(this._room)) {
+      // another room (each screen change ends its own first, so this is the
+      // backstop): its session is its own, and the server ended it already
+      this._holdUntil = 0;
+      this._closeSession(this.session, { leave: false });
+    }
     const s = this.session;
     if (d.status !== 'admitted') {
       // waiting in line or out of the room: no voice here (no sfuLeave)
@@ -358,12 +436,19 @@ export class SfuTransport {
     return d.status !== 'out';
   }
 
+  /** Is this the room of the screen I show: the lobby's (no gameId), or this very table's? */
+  _isHere(gameId) {
+    if (gameId === null) return this._place === 'lobby';
+    return this._place === 'table' && gameId === this._getTableGameId();
+  }
+
   /** sfuMember: one member's whole record, an upsert by username (`left` removes; step 7). */
   onMember(d) {
     if (!d || typeof d !== 'object' || !d.member || typeof d.member.username !== 'string') return;
     const room = this._room;
     if (this.mode !== 'sfu' || room.status !== 'admitted') return;
     if (room.tournamentId && d.tournamentId && d.tournamentId !== room.tournamentId) return;
+    if ((d.gameId ?? null) !== room.gameId) return;
     if (room.bootId && d.bootId && d.bootId !== room.bootId) return;
     if (typeof d.rev === 'number' && d.rev <= room.rev) return;
     if (typeof d.rev === 'number') room.rev = d.rev;
@@ -387,6 +472,7 @@ export class SfuTransport {
    * AT ONCE, not after the 12 s reply timeout).
    */
   onSocketDisconnect() {
+    this._clearAwait(); // the next socket's carrier starts it again
     this._req.failAll('disconnected');
   }
 
@@ -566,11 +652,12 @@ export class SfuTransport {
   /** A new session (step 2) and its one PeerConnection (step 3). */
   async _newSession() {
     const sock = this._sock();
+    const asked = roomKeyOf(this._room);
     const r = await this._req.request(CLIENT_EVENTS.SFU_SESSION, {});
     if (!this._running || this.session || this._sock() !== sock) return false;
-    if (r.ok && (this.mode !== 'sfu' || this._room.status !== 'admitted')) {
+    if (r.ok && (this.mode !== 'sfu' || this._room.status !== 'admitted' || roomKeyOf(this._room) !== asked)) {
       // the room stopped being my admitted SFU room while it was asked (a
-      // mesh event, waiting, out, a new lobby entry): no PeerConnection; the
+      // mesh event, waiting, out, a new lobby entry, another room): no PeerConnection; the
       // server may still hold it as mine, so it is let go (best effort)
       this._log('session answered after the room changed: not used');
       this._req.request(CLIENT_EVENTS.SFU_LEAVE, { sessionId: r.sessionId });

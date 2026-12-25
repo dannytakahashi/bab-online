@@ -1,11 +1,12 @@
 /**
  * Tournament voice (owner 2026-11-24: "in a tournament nobody had voice,
  * even with two humans at the same table"; docs/claude/voice.md,
- * "Tournament voice"). Two voice rooms, both whole-room, muted at the
- * start, no voice alone (the clients' rule), and neither has casual voice
- * (no casualVoice, voiceSettings or voice spectators: gameVoice.js):
+ * "Tournament voice"). Two kinds of voice room, both whole-room, no voice
+ * alone (the clients' rule), and neither has casualVoice (gameVoice.js):
  *
- *   1. A round's table: game:<id>, the seat owners (gameVoice.voiceRoomOf
+ *   1. A round's table. tableVoice.js decides its transport and its
+ *      watchers and holds its room; this module announces the players of a
+ *      table on the mesh: game:<id>, the seat owners (gameVoice.voiceRoomOf
  *      maps them already; offers relayed there before this module too).
  *      What was missing was the announcement: `announceTable` gives each
  *      connected human owner, at seating (right after positionUpdate), the
@@ -107,6 +108,7 @@ const UPDATE_LINES = {
 const UPDATE_LINE_OTHER = 'Update the app to use voice in this tournament lobby.';
 
 const lazyGameVoice = () => require('./gameVoice');
+const tableVoice = () => require('./tableVoice');
 const lazyLiveness = () => require('../socket/tournamentLiveness');
 const sfuConfig = require('./sfu/config');
 const sfuRoom = require('./sfu/sfuRoom');
@@ -184,7 +186,6 @@ function iosBuild(socket) {
  * @returns {number} pairs announced
  */
 function announceTable(io, game) {
-    seatingPending.delete(game);
     if (!io || !game?.tournamentId || game.isTerminal?.()) return 0;
     const { gameVoiceMembers, blockedPair } = lazyGameVoice();
     const humans = gameVoiceMembers(game).filter((m) => tableCapable(io, m.socketId));
@@ -212,6 +213,11 @@ function announceTable(io, game) {
  * past its seating.
  */
 const seatingPending = new WeakSet();
+
+/** The reveal hold is over: the table's owners may be connected. */
+function releaseSeating(game) {
+    seatingPending.delete(game);
+}
 
 /** handleDrawComplete, the seats made and the reveal hold begun (a tournament table only). */
 function holdSeating(game) {
@@ -358,6 +364,8 @@ function enter(io, t, sid) {
     if (t.phase === 'complete' && !clientInfo.socketHasCap(io, sid, 'cutForABuck')) return false;
     const username = t.players.get(sid)?.username ?? gameManager.getUserBySocketId(sid)?.username ?? null;
     if (!username) return false;
+    // Out of every table's room: a finished table's score screen, a watched table, a seat left behind
+    tableVoice().leaveOtherRooms(io, t, username);
     // Another room this socket was in (a finished tournament's) goes first
     leaveSocket(io, sid, { except: t });
     const room = record(t);
@@ -421,32 +429,35 @@ function leave(io, t, sids) {
 }
 
 /**
- * `username`'s tournament membership moved to the socket `keepSid` (a rejoin
- * at its table on another tab: seatLifecycle.reattachTournament): any other
- * socket of that user still in `t`'s room no longer belongs to `t` and
- * leaves it (voicePeerLeft both ways; it held a place and every newcomer
- * would list it, and an offer to it is refused not_peers).
+ * `username` is at a table of `t` now (a rejoin at the seat:
+ * seatLifecycle.reattachTournament; a watch: tableVoice.js): every socket of
+ * that user leaves `t`'s lobby room, the one that went to the table (back in
+ * the lobby first) and a tab parked on the lobby screen alike. Left there it
+ * held a place and was listed to every newcomer, and one person was in two
+ * rooms.
  */
-function leaveUser(io, t, username, keepSid) {
+function leaveUser(io, t, username) {
     if (!t?.voiceRoom || !username) return false;
-    const stale = [...t.voiceRoom.members.entries()]
-        .filter(([sid, e]) => sid !== keepSid && e.username === username && gameManager.playerTournaments.get(sid) !== t.tournamentId)
-        .map(([sid]) => sid);
-    return stale.length > 0 && leave(io, t, stale);
+    const rows = [...t.voiceRoom.members.entries()].filter(([, e]) => e.username === username).map(([sid]) => sid);
+    return rows.length > 0 && leave(io, t, rows);
 }
 
-/** `sid` leaves whatever tournament room holds it (but `except`). */
-function leaveSocket(io, sid, { except = null } = {}) {
+/**
+ * `sid` leaves whatever tournament room holds it (but `except`), a table's
+ * included (tableVoice.leaveSocket; `exceptGame`: it goes to watch that table).
+ */
+function leaveSocket(io, sid, { except = null, exceptGame = null } = {}) {
     let left = false;
     for (const t of gameManager.tournaments.values()) {
         if (t === except || !t.voiceRoom?.members.has(sid)) continue;
         left = leave(io, t, sid) || left;
     }
-    return left;
+    return tableVoice().leaveSocket(io, sid, { exceptGame }) || left;
 }
 
-/** Everyone leaves (cancel, the results window's end). */
+/** Everyone leaves, the tables' rooms too (cancel, the results window's end). */
 function closeRoom(io, t) {
+    tableVoice().closeAll(io, t);
     if (!t?.voiceRoom) return;
     const sfuLeft = isSfu(t) && t.voiceRoom.sfu && t.voiceRoom.sfu.entries.size > 0;
     if (t.voiceRoom.members.size === 0 && !sfuLeft) return;
@@ -483,6 +494,7 @@ module.exports = {
     tableCapable,
     announceTable,
     holdSeating,
+    releaseSeating,
     seatingHeld,
     admitted,
     enter,

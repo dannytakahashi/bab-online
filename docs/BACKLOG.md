@@ -29,6 +29,12 @@ First version; each of these was left out on purpose (`server/CLAUDE.md` "Get Yo
   muted web pages already send nothing (voice.md, Measuring the mesh).
 - **The harness** (`scripts/voice-mesh-measure.mjs`) has no TURN, reload,
   network-drop or WebKit scenario yet.
+- **A silent watcher counts as company at a tournament's mesh table.** Once a
+  `voiceSettings` came there, the web and iOS count every name on the watching
+  list, also an outsider or a member on an older app, who has no voice. A player
+  whose only company is such a watcher keeps voice and the mic up with nobody to
+  hear them. An SFU table is right (its roster is the company). A fix needs an
+  additive field that says which watchers are in voice.
 
 ## iOS: iPad (since 1.2.0 build 5, PR #241)
 

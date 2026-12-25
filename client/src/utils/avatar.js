@@ -242,6 +242,10 @@ export function foldAvatarPayload(event, data) {
  * Cloudflare SFU protocol, so with the server flag VOICE_SFU=tournament its
  * tournament lobby voice room is an SFU room (a server with the flag off
  * ignores the cap: the mesh as before).
+ * And sfuTables (sent with sfuVoice, never alone): it also handles sfuRoster
+ * / sfuMember with a gameId, the SFU room of one tournament table with its
+ * players and the tournament members watching it (without the cap that table
+ * is a mesh, and a member watching it has no voice).
  * And rotatePartners (2026-11-28, ui/screens/GameLobby.js): this page shows
  * the game lobby's "Rotate partners" switch, so the option stays on when
  * the host role lands here (the server turns it off under a host without
@@ -254,7 +258,7 @@ export function foldAvatarPayload(event, data) {
  * the server answers getVoiceSameRoom / setVoiceSameRoom and may send the
  * same-network hint (docs/claude/voice.md "Same room").
  */
-const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'rotatePartners', 'gameNotes', 'sameRoom'];
+const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'sfuTables', 'rotatePartners', 'gameNotes', 'sameRoom'];
 
 export function clientHello(version, build, capable = true) {
   return {

@@ -307,7 +307,7 @@ const c2s = {
         payload: open({ requestId: sfuReq() }), status: 'active', joi: null, joiInHandler: 'sfuSession', rateLimit: null, sentBy: both,
         examples: [{ requestId: 'sfu-1' }],
         invalid: [{}, { requestId: '' }, { requestId: 'x'.repeat(65) }],
-        notes: SFU_NOTE + ' A new Cloudflare session for this member (replaces any it had: the old one\'s queued work answers superseded, and the room hears sfuMember session). Answered sfuReply op session {sessionId, sessionToken}; keep the token for sfuResume. Make one only when there is something to pull or to push (a muted listener in a room where nobody publishes needs none). Limit rateLimiter.sfuSession (6 / min).',
+        notes: SFU_NOTE + ' A new Cloudflare session for this member (replaces any it had: the old one\'s queued work answers superseded, and the room hears sfuMember session). Answered sfuReply op session {sessionId, sessionToken}; keep the token for sfuResume. Make one only when there is something to pull or to push (a muted listener in a room where nobody publishes needs none). Limit rateLimiter.sfuSession (12 / min).',
     },
     sfuPush: {
         payload: open({ requestId: sfuReq(), sessionId: ref('sfuSessionId'), offer: open({ type: konstStr('offer'), sdp: sfuSdp() }), mid: ref('sfuMid'), trackName: ref('sfuTrackName') }),

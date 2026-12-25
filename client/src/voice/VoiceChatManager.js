@@ -44,11 +44,11 @@
  * offer that arrives after the answer to ours is a new negotiation, never
  * a collision (the server relays one sender's signals in order).
  *
- * The tournament lobby's voice room may be a Cloudflare SFU room instead
- * (server flag VOICE_SFU=tournament; docs/claude/voice.md "SFU voice, web"):
- * `this.sfu` (voice/sfu/SfuTransport.js) holds that room and its one
- * RTCPeerConnection, and every pulled track plays through this session's
- * ONE AudioContext (a GainNode and an AnalyserNode per pull: per-person
+ * A tournament's voice rooms (its lobby's, its tables') may be Cloudflare
+ * SFU rooms instead (server flag VOICE_SFU=tournament; docs/claude/voice.md
+ * "SFU voice, web"): `this.sfu` (voice/sfu/SfuTransport.js) holds the room
+ * on screen and its one RTCPeerConnection, and every pulled track plays
+ * through this session's ONE AudioContext (a GainNode and an AnalyserNode per pull: per-person
  * volume 0-200%, the noise gate and the speaking indicator), so a big room
  * never opens one output stream per person. Its members appear in the
  * peer-facing API under `sfu:<username>` ids (getPeers, peerUsername,
@@ -1135,6 +1135,20 @@ export class VoiceChatManager {
   }
 
   /**
+   * A tournament table went from the SFU to the mesh: my mute and volume of
+   * a person move from their SFU row to their call. Moved, not copied: a
+   * later change on the call is the one that counts, also back on the SFU
+   * (closeMeshCalls).
+   */
+  _takeSfuSettings(socketId, username) {
+    if (!username || username === 'Unknown') return;
+    const row = sfuPeerId(username);
+    this._carryPeerSettings(row, socketId);
+    this._peerMuted.delete(row);
+    this._peerVolumes.delete(row);
+  }
+
+  /**
    * Move a call to the player's new socket id: the same RTCPeerConnection,
    * its audio element, speaking state, my mute and volume; from now on its
    * signaling (ICE candidates, a restart, a re-offer) goes to the new id and
@@ -1183,12 +1197,13 @@ export class VoiceChatManager {
   }
 
   /**
-   * The tournament lobby's room is an SFU room (its sfuRoster came): every
-   * mesh call of this page ends, with whatever was buffered for one. A
-   * deploy that turns VOICE_SFU on keeps the lobby's calls up (nothing told
-   * either end to close them), and each web pair would hear the other twice.
-   * My mute and volume of each person carry to their SFU row. Never called
-   * at a table (handlers/voiceHandlers.js).
+   * The room on screen (the tournament lobby's, or this table's) is an SFU
+   * room (its sfuRoster came): every mesh call of this page ends, with
+   * whatever was buffered for one. A deploy that turns VOICE_SFU on, or a
+   * table restored as an SFU room, keeps the calls up (nothing told either
+   * end to close them), and each web pair would hear the other twice. My
+   * mute and volume of each person carry to their SFU row. Never for a
+   * roster this page does not use (handlers/voiceHandlers.js).
    */
   closeMeshCalls() {
     this._meshGeneration++;
@@ -1775,6 +1790,7 @@ export class VoiceChatManager {
   // ============================================
 
   _createPeerConnection(socketId, username) {
+    this._takeSfuSettings(socketId, username);
     const pc = new RTCPeerConnection({ iceServers: this._currentIceServers() });
 
     // Audio element for reliable playback (Web Audio API alone is unreliable

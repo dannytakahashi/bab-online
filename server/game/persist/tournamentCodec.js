@@ -90,9 +90,10 @@ const DERIVED = deepFreeze({
         // Deploy survival PR 6 (LIVE_PERSIST=on): set on the old instance by
         // the handoff (frozen, handedOff) and on an adopted one (restored)
         'frozen', 'handedOff', 'restored',
-        // Tournament voice room (server/voice/tournamentVoice.js): socket-keyed,
-        // members enter again with their next tournamentJoined
-        'voiceRoom'
+        // Tournament voice room (server/voice/tournamentVoice.js) and the
+        // tables' (tableVoice.js): socket-keyed, members enter again with
+        // their next tournamentJoined / rejoinSuccess / spectatorJoined
+        'voiceRoom', 'voiceTables'
     ],
     player: ['ready', 'connected'],                             // false after a restore
     round: [],

@@ -26,6 +26,7 @@ const WIDE_LOBBY = 8;
 
 /** The voice room module, loaded lazily (it requires this one). */
 const gameVoice = () => require('../voice/gameVoice');
+const tableVoice = () => require('../voice/tableVoice');
 /** Play again (after a lobby-born casual game), loaded lazily (it requires this one). */
 const playAgain = () => require('../socket/playAgain');
 const lobbyRotation = () => require('../socket/lobbyRotation');
@@ -2107,6 +2108,8 @@ class GameManager {
         const held = tournament.restored ? require('./persist/restoreTournament').restoreHolds(tournament) : false;
         if (tournament.players.size === 0 ||
             (tournament.getConnectedPlayerCount() === 0 && !hasRunningGames && !held)) {
+            // Its finished tables' voice rooms (a score screen) close with it
+            tableVoice().closeAll(null, tournament);
             this.deleteTournament(tournament.tournamentId);
             return true;
         }

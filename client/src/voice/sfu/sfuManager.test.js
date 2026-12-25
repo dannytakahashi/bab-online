@@ -527,6 +527,76 @@ describe('review of the rollout (2026-11-30)', () => {
   });
 });
 
+describe('a tournament table\'s SFU room', () => {
+  const G1 = { gameId: 'g1' };
+  const offers = (sm) => sm.emit.mock.calls.filter((c) => c[0] === CLIENT_EVENTS.VOICE_OFFER).map((c) => c[1].targetSocketId);
+
+  function atTable() {
+    const env = setup();
+    env.vm.sfu.exitRoom();
+    env.vm.sfu.bindTable({ getTableGameId: () => 'g1' });
+    env.vm.sfu.enterRoom('table');
+    return env;
+  }
+
+  it('the switch to the mesh: the pulls and rings end, the microphone goes on in the calls, a person\'s mute and volume move to their call, and back', async () => {
+    const { vm, sm, server } = atTable();
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B], G1));
+    await startVoice(vm, sm);
+    await vm.toggleSelfMute();
+    await settle();
+    const { pc } = vm.sfu.session;
+    const rings = [];
+    vm.onSpeakingChange((id, on) => rings.push([id, on]));
+    contexts[0].level.set(vm.sfu.session.pulls.get('bob').track, 0.2);
+    await settle(200);
+    expect(rings).toEqual([['sfu:bob', true]]);
+    vm.mutePeer('sfu:alice');
+    vm.setPeerVolume('sfu:bob', 0.4);
+
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([], { ...G1, status: 'out', rev: 2 }));
+    expect(rings.at(-1)).toEqual(['sfu:bob', false]);
+    sm.fire(SERVER_EVENTS.VOICE_PEER_LIST, { peers: [{ socketId: 'peer-a', username: 'alice' }] });
+    // bob was told of me instead: his offer makes the call
+    sm.fire(SERVER_EVENTS.VOICE_PEER_JOINED, { socketId: 'peer-b', username: 'bob' });
+    sm.fire(SERVER_EVENTS.VOICE_OFFER, { fromSocketId: 'peer-b', offer: { type: 'offer', sdp: 'v=0' }, username: 'bob' });
+    await settle();
+    expect(pc.connectionState).toBe('closed');
+    expect(vm.sfu.mode).toBe('mesh');
+    expect(offers(sm)).toEqual(['peer-a']);
+    expect(server.sent('sfuLeave')).toHaveLength(0);
+    expect(vm.getPeers()).toEqual([{ socketId: 'peer-a', username: 'alice' }, { socketId: 'peer-b', username: 'bob' }]);
+    expect(vm.isPeerMuted('peer-a')).toBe(true);
+    expect(vm.getPeerVolume('peer-b')).toBeCloseTo(0.4);
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(micTracks[0].stop).not.toHaveBeenCalled();
+    for (const p of vm.peers.values()) expect(p.connection.getSenders()[0].track).toBe(micTracks[0]);
+    expect(vm.isMuted()).toBe(false);
+
+    // changed on the call; a deploy then restores the table as an SFU room
+    vm.unmutePeer('peer-a');
+    vm.setPeerVolume('peer-b', 1.5);
+    const calls = [...vm.peers.values()].map((p) => p.connection);
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B], { ...G1, bootId: 'boot2' }));
+    await settle();
+    expect(calls.map((c) => c.connectionState)).toEqual(['closed', 'closed']);
+    expect(vm.isPeerMuted('sfu:alice')).toBe(false);
+    expect(vm.getPeerVolume('sfu:bob')).toBeCloseTo(1.5);
+    vm.shutdown();
+  });
+
+  it('Same room at an SFU table: the pull of a person beside me plays at 0', async () => {
+    const { vm, sm, server } = atTable();
+    vm.setSameRoom(new Set(['alice']));
+    sm.fire(SERVER_EVENTS.SFU_ROSTER, server.roster([A, B], G1));
+    await startVoice(vm, sm);
+    await settle();
+    expect(vm.isPeerSameRoom('sfu:alice')).toBe(true);
+    expect(contexts[0].gains.map((g) => g.gain.value)).toEqual([0, 1]);
+    vm.shutdown();
+  });
+});
+
 describe('a mesh call closed while its sender takes a new track (the promise never settles: pcLife.js)', () => {
   /** In a mesh room with bob's call, the microphone about to open. */
   async function meshCall() {

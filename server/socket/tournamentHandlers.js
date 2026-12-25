@@ -18,6 +18,7 @@ const { recordTableScores } = require('../game/tournamentScoring');
 const { planRoundTables } = require('../game/tournamentPartners');
 const pointerResolve = require('./pointerResolve');
 const tournamentVoice = require('../voice/tournamentVoice');
+const tableVoice = require('../voice/tableVoice');
 const clientInfo = require('./clientInfo');
 const { PERSONALITY_LIST, getDisplayName } = personalities;
 
@@ -173,6 +174,8 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
     // Join tournament room
     tournament.joinToRoom(io, socket.id);
 
+    // Back in the lobby: out of every table's voice room first
+    tableVoice.leaveOtherRooms(io, tournament, user.username);
     // Send full state to joining player
     socket.emit('tournamentJoined', tournament.getClientState(stateOpts(socket)));
     // Back in a Cut for a buck (a reattach): no longer away
@@ -230,6 +233,8 @@ async function leaveTournament(socket, io) {
     const user = gameManager.getUserBySocketId(socket.id);
     // Out of the tournament's voice room first (its peers drop the calls)
     tournamentVoice.leaveSocket(io, socket.id);
+    // ... and out of its tables', from whichever socket they are in one
+    if (tournament && user) tableVoice.leaveOtherRooms(io, tournament, user.username);
 
     if (!tournament) {
         // Spectators aren't in playerTournaments — resolve via spectator maps
@@ -605,9 +610,12 @@ async function startTournamentRound(io, tournament, roundNumber, epoch = tournam
         return false;
     }
     // Seated members leave the tournament's voice room (private voicePeerLeft
-    // both ways with everyone still in it); their table's voice is announced
-    // at seating (tournamentVoice.announceTable)
+    // both ways with everyone still in it) and the last round's score screen
+    // rooms; their table's voice opens at seating (tableVoice.open)
     tournamentVoice.leave(io, tournament, tables.flatMap(({ humanSocketIds }) => humanSocketIds));
+    for (const { presentHumans } of tables) {
+        for (const username of presentHumans) tableVoice.leaveOtherRooms(io, tournament, username);
+    }
     emitLobbiesUpdated(io);
 
     // The tournament is gone: abort whatever table is still alive (a cancel
@@ -935,10 +943,12 @@ function spectateTournamentGame(socket, io, data, { resolved = false } = {}) {
 
     // Watching a table is off the tournament lobby screen: out of its voice
     // room (a returnToTournament enters it again)
-    tournamentVoice.leaveSocket(io, socket.id);
+    tournamentVoice.leaveSocket(io, socket.id, { exceptGame: gameId });
 
     // The room notice (not to the joiner), then the joiner's full state
     sendSpectatorJoin(game, socket, user.username);
+    // The table's voice, for a member of its tournament (tableVoice.admitWatcher)
+    tableVoice.admitWatcher(io, game, socket.id);
 }
 
 /**
@@ -1076,10 +1086,13 @@ function returnToTournament(socket, io, data, { resolved = false } = {}) {
     // Make sure they're in tournament room
     tournament.joinToRoom(io, socket.id);
 
+    // Back in the lobby: out of every table's voice room first
+    const member = tournament.players.get(socket.id);
+    if (member) tableVoice.leaveOtherRooms(io, tournament, member.username);
     // Send current tournament state
     socket.emit('tournamentJoined', tournament.getClientState(stateOpts(socket)));
     // Back on the lobby screen during Cut for a buck: no longer away
-    cutForABuck().noteBack(io, tournament, tournament.players.get(socket.id)?.username ?? null);
+    cutForABuck().noteBack(io, tournament, member?.username ?? null);
     // Back on the tournament lobby screen: its voice room (a member back from
     // a finished table, a reattach; a spectator never enters)
     tournamentVoice.enter(io, tournament, socket.id);
