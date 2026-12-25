@@ -789,13 +789,13 @@ function initializeApp() {
   // spectator at the table (GameState.otherHumans). Alone with bots it is
   // never started; the last other human leaving stops it 30 s later
   let lobbyOthers = new Set();
-  // The casual game whose voice room this tab was told of (any voiceSettings
-  // for it). Only such a table admits spectators into voice (a lobby-born
-  // casual game, server/voice/gameVoice.js), so only there do its watchers
-  // count: a tournament table's watchers can never be a peer. Kept through
-  // a stop or suspend (teardownVoice clears voiceSettings), compared with
-  // the table's gameId
-  let casualVoiceGameId = null;
+  // The game whose voice room this tab was told of (any voiceSettings for
+  // it). Only such a table has watchers in voice (a lobby-born casual game;
+  // a tournament table once a member watches it), so only there do its
+  // watchers count: at any other table none can be a peer. (A table's SFU
+  // room says itself who is in it.) Kept through a stop or suspend
+  // (teardownVoice clears voiceSettings), compared with the table's gameId
+  let watcherVoiceGameId = null;
 
   /** A lobby payload of my lobby (or the reopened one, play again): who else is in it. */
   function noteLobbyCompany(data) {
@@ -850,12 +850,23 @@ function initializeApp() {
   }
 
   /**
-   * The tournament room as a Cloudflare SFU room (VOICE_SFU=tournament on
-   * the server; voice/sfu/SfuTransport.js, docs/claude/voice.md "SFU voice,
-   * web"): its roster is the company (another member listed), and a member
-   * waiting in line past the room's ceiling sees "Voice is full (N people)",
-   * as in the mesh. Every roster change re-checks the gate.
+   * The tournament's room, or one of its tables', as a Cloudflare SFU room
+   * (VOICE_SFU=tournament on the server; voice/sfu/SfuTransport.js,
+   * docs/claude/voice.md "SFU voice, web"): its roster is the company
+   * (another member listed), and a member waiting in line past the lobby
+   * room's ceiling sees "Voice is full (N people)", as in the mesh. Every
+   * roster change re-checks the gate.
    */
+  voiceManager.sfu.bindTable({
+    getTableGameId: () => session.tableGameId,
+    // On the score screen after a reconnect: the server put me back in the
+    // lobby's room, so the table's voice is over for this page (the lobby's
+    // starts with Return to Tournament)
+    onTableRoomLost: () => {
+      stopVoice();
+      voiceManager.sfu.exitRoom();
+    },
+  });
   voiceManager.sfu.onChange(() => {
     if (session.screen === SCREEN.TOURNAMENT_LOBBY && voiceManager.sfu.mode === 'sfu') {
       setTournamentVoiceFull(voiceManager.sfu.status === 'waiting' ? voiceManager.sfu.cap : null);
@@ -875,7 +886,9 @@ function initializeApp() {
     // reopened lobby, whose members are my voice room now (play again)
     if (screen === SCREEN.GAME_END && session.lobbyReturn) return lobbyOthers.size > 0;
     if (session.hasTable) {
-      const spectatorsInVoice = !!casualVoiceGameId && casualVoiceGameId === gameState.gameId;
+      // the table's SFU room: another player or watcher listed in it
+      if (voiceManager.sfu.mode === 'sfu') return voiceManager.sfu.hasCompany();
+      const spectatorsInVoice = !!watcherVoiceGameId && watcherVoiceGameId === session.tableGameId;
       const { known, names } = gameState.otherHumans({ spectators: spectatorsInVoice });
       if (names.size > 0) return true;
       // a lobby's table before its seating (no positionUpdate or snapshot
@@ -917,7 +930,8 @@ function initializeApp() {
 
   // ---------- Voice: muted at the start, spectator voice (docs/claude/voice.md) ----------
   // The last voiceSettings of this table (a casual game started from a
-  // lobby; null elsewhere) and "voice is full". Spectators always may talk
+  // lobby, a tournament table with watchers in voice or an SFU room; null
+  // elsewhere) and "voice is full". Spectators always may talk
   // (owner 2026-11-18: no "Spectators can talk" switch), so the settings
   // only say who is a watcher and whether there was room
   let voiceSettings = null;
@@ -1208,7 +1222,8 @@ function initializeApp() {
   }
 
   /**
-   * voiceSettings (a casual game's voice; private, to this capable tab only):
+   * voiceSettings (a casual game's voice, or a tournament table's; private,
+   * to this capable tab only):
    * role player, spectator (voice starts when not running, muted unless
    * unmuted by hand earlier in this tab: a lobby
    * extra's lobby session just carries on with its mute as it was) or none
@@ -1221,6 +1236,8 @@ function initializeApp() {
     // the score modal: that game is over (a reopened lobby's next game
     // admitting this socket as a watcher: onSpectatorJoined stops that)
     if (session.screen === SCREEN.GAME_END) return;
+    // back in the tournament lobby: one for the table just left
+    if (session.screen === SCREEN.TOURNAMENT_LOBBY) return;
     const prev = voiceSettings?.gameId === data.gameId ? voiceSettings : null;
     if (data.role === 'none' && session.isSpectator && (voiceGate.wanted || voiceManager.active || voiceLifecycle.starting)) {
       // a watcher with no voice place: no voice session (it would hear
@@ -1229,7 +1246,7 @@ function initializeApp() {
       // stop resets this table's voice state
       stopVoice();
     }
-    if (data.gameId) casualVoiceGameId = data.gameId;
+    if (data.gameId) watcherVoiceGameId = data.gameId;
     voiceSettings = { ...data };
     voiceFull = data.role === 'none';
     if (data.role === 'none' && prev?.role !== 'none') showInfo('Voice is full (8 people). You can still watch and chat.');
@@ -1332,6 +1349,8 @@ function initializeApp() {
     // Play again: the lobby's calls are the game's (the server kept them),
     // so a Return to Lobby keeps voice running (carryVoiceIntoLobby)
     if (reason !== EXIT.LOBBY_RETURN) stopVoice();
+    // a tournament table's SFU room too (stopVoice sent its sfuLeave)
+    voiceManager.sfu.exitRoom();
     removeTransitionOverlay();
     // Nothing queued, owned or pending of this table may run later
     director.clearQueue();
@@ -1525,7 +1544,7 @@ function initializeApp() {
           tournamentVoicePeers = new Map();
           // ... or its sfuRoster (an SFU room); a session held so far waits
           // for that next voice event (SfuTransport.enterRoom)
-          voiceManager.sfu.enterRoom();
+          voiceManager.sfu.enterRoom('lobby');
           startVoice();
         },
         exit: (_data, ctx) => {
@@ -1542,6 +1561,10 @@ function initializeApp() {
       },
       [SCREEN.TABLE]: {
         enter: (_data, ctx) => {
+          // A tournament table's voice may be an SFU room: the next voice
+          // event says. Not again for a rejoin or a new role at the same
+          // table (another table's teardown left the place first)
+          if (voiceManager.sfu.place !== 'table') voiceManager.sfu.enterRoom('table');
           if (ctx.reenter) return;
           clearAuthScreens();
           removeMainRoom();
@@ -2049,7 +2072,7 @@ function initializeApp() {
       }
       console.log('Joined main room, showing UI');
       forgetLobbyCompany();
-      casualVoiceGameId = null;
+      watcherVoiceGameId = null;
       // Hide replayed chat history from blocked users
       if (data.messages) {
         data.messages = data.messages.filter(m => !isUserBlocked(m.username));
@@ -2837,7 +2860,7 @@ function initializeApp() {
     onBidTimedOut: () => {
       if (session.isAtTable) showInfo('Time ran out: you bid 0', TOAST_SHORT);
     },
-    // A casual game's voice settings (spectator voice)
+    // A table's voice settings (spectator voice)
     onVoiceSettings: (data) => onVoiceSettings(data),
     onVoicePeers: (kind, data) => onVoicePeers(kind, data),
     onTournamentVoiceStatus: (data) => onTournamentVoiceStatus(data),
