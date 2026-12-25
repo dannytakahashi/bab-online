@@ -1,11 +1,12 @@
 /**
  * Tournament voice (owner 2026-11-24: "in a tournament nobody had voice,
  * even with two humans at the same table"; docs/claude/voice.md,
- * "Tournament voice"). Two voice rooms, both whole-room, muted at the
- * start, no voice alone (the clients' rule), and neither has casual voice
- * (no casualVoice, voiceSettings or voice spectators: gameVoice.js):
+ * "Tournament voice"). Two kinds of voice room, both whole-room, no voice
+ * alone (the clients' rule), and neither has casualVoice (gameVoice.js):
  *
- *   1. A round's table: game:<id>, the seat owners (gameVoice.voiceRoomOf
+ *   1. A round's table. tableVoice.js decides its transport and its
+ *      watchers and holds its room; this module announces the players of a
+ *      table on the mesh: game:<id>, the seat owners (gameVoice.voiceRoomOf
  *      maps them already; offers relayed there before this module too).
  *      What was missing was the announcement: `announceTable` gives each
  *      connected human owner, at seating (right after positionUpdate), the
@@ -433,11 +434,14 @@ function leave(io, t, sids) {
  * socket of that user still in `t`'s room no longer belongs to `t` and
  * leaves it (voicePeerLeft both ways; it held a place and every newcomer
  * would list it, and an offer to it is refused not_peers).
+ * `members`: also a socket that still belongs to `t` (a tab parked on the
+ * lobby screen while its user watches a table from a newer one).
  */
-function leaveUser(io, t, username, keepSid) {
+function leaveUser(io, t, username, keepSid, { members = false } = {}) {
     if (!t?.voiceRoom || !username) return false;
     const stale = [...t.voiceRoom.members.entries()]
-        .filter(([sid, e]) => sid !== keepSid && e.username === username && gameManager.playerTournaments.get(sid) !== t.tournamentId)
+        .filter(([sid, e]) => sid !== keepSid && e.username === username &&
+            (members || gameManager.playerTournaments.get(sid) !== t.tournamentId))
         .map(([sid]) => sid);
     return stale.length > 0 && leave(io, t, stale);
 }

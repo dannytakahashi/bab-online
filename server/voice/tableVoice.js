@@ -213,6 +213,8 @@ function admitWatcher(io, game, sid) {
     // Their own seat's socket is in the room already (another tab): one person, one place
     if (owners(game, t).some((o) => o.username === username && (o.atSeat || host.mode === 'sfu'))) return false;
     leaveOtherRooms(io, t, username, game.gameId);
+    // A tab parked on the lobby screen would keep the person in that room too
+    tournamentVoice().leaveUser(io, t, username, sid, { members: true });
     const watchers = game.voiceSpectators;
     for (const [other, e] of [...watchers]) {
         if (other !== sid && e.username === username) gameVoice().removeVoiceSpectator(io, game, other, { sync: false });

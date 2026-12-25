@@ -619,6 +619,42 @@ describe('an SFU table: the watchers', () => {
         expect(ctx.table.voiceSpectators.size).toBe(0);
     });
 
+    test('a seat whose owner is no longer a member of the tournament gives no place', async () => {
+        const ctx = await withFree();
+        const [a] = ctx.owners;
+        ctx.t.players.delete(a.id);
+        gameVoice.refreshVoice(ctx.io, ctx.table);
+        expect(names(host(ctx))).toEqual(sorted(ctx.owners.slice(1)));
+    });
+
+    test('a socket with a membership elsewhere is not admitted (set by hand: the lobby itself refuses a member)', async () => {
+        const ctx = await withFree();
+        const tab = again(ctx, ctx.free[0]);
+        gameManager.addSpectator(ctx.io, ctx.table, tab.id, tab.username, null);
+        gameManager.playerLobbies.set(tab.id, 'elsewhere');
+        expect(gameVoice.admitVoiceSpectator(ctx.io, ctx.table, tab.id)).toBe(false);
+        gameManager.playerLobbies.delete(tab.id);
+        expect(gameVoice.admitVoiceSpectator(ctx.io, ctx.table, tab.id)).toBe(true);
+    });
+
+    test('away from one table\'s voice, then back at their own seat at another: one room', async () => {
+        const ctx = await withFree(12, { live: 2 });
+        const mine = ctx.tables[1];
+        const [p] = ownersOf(ctx, mine);
+        chat(ctx, p, '/lazy');
+        await kill(ctx.io, p);
+        const tab = again(ctx, p);
+        await tournamentHandlers.joinTournament(tab, ctx.io, { tournamentId: ctx.t.tournamentId });
+        watch(ctx, tab);
+        await speak(ctx, tab);
+        await kill(ctx.io, tab);
+        expect(sfuRoom.stateOf(entryOf(host(ctx), tab))).toBe('reconnecting');
+        const back = again(ctx, p);
+        await rejoin(ctx, back, mine);
+        expect(names(host(ctx, mine))).toContain(p.username);
+        expect(names(host(ctx))).toEqual(sorted(ctx.owners));
+    });
+
     test('a second tab signs in: the watching tab is out', async () => {
         const ctx = await withFree();
         const [w] = ctx.free;
@@ -630,6 +666,21 @@ describe('an SFU table: the watchers', () => {
         expect(flow(ctx, mark, w)).toEqual(['table:out']);
         watchAgain(ctx, tab);
         expect(entryOf(host(ctx), tab).socketId).toBe(tab.id);
+    });
+
+    test('a tab parked in the tournament lobby is out of its room once a newer tab watches', async () => {
+        const ctx = await withFree();
+        const [w] = ctx.free;
+        await speak(ctx, w);
+        const tab = again(ctx, w);
+        gameManager.currentUsers = gameManager.currentUsers.filter((u) => u.socketId !== w.id);
+        sessionIdentity.confirmSupersede(ctx.io, w, tab);
+        expect(names(ctx.t)).toContain(w.username);
+        const mark = ctx.log.length;
+        watchAgain(ctx, tab);
+        expect(flow(ctx, mark, w)).toEqual(['lobby:out']);
+        expect(flow(ctx, mark, tab)).toEqual(['spectatorJoined', 'table:admitted', 'settings:spectator']);
+        expect(names(ctx.t)).not.toContain(w.username);
     });
 
     test('the tournament is cancelled: everyone out, nothing kept', async () => {
