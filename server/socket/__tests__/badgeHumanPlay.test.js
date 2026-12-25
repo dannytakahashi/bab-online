@@ -86,10 +86,14 @@ function setup() {
 const chat = (t, pos, message) => chatHandlers.chatMessage(t.sockets[pos - 1], t.io, { message });
 const seatOf = (t) => t.sockets.find((s) => s.id === t.game.positions[t.game.currentTurn]);
 
-/** Let bots act and humans bid `bids[pos]` / play their one card, until the hand is scored. */
+/**
+ * Let bots act and humans bid `bids[pos]` / play their one card, until the
+ * hand is scored. Small steps: in a whole second after handComplete the next
+ * hand is dealt and a quick bot has bid in it, over the marks read here.
+ */
 async function playOut(t, bids, { idlePlay = [] } = {}) {
     const from = t.log.length;
-    for (let guard = 0; guard < 200 && events(t.log.slice(from), 'handComplete').length === 0; guard++) {
+    for (let guard = 0; guard < 4000 && events(t.log.slice(from), 'handComplete').length === 0; guard++) {
         const pos = t.game.currentTurn;
         const human = t.game.seat(pos)?.controller === 'human';
         if (human && t.game.stage === Phase.BIDDING && t.game.playerBids[pos - 1] == null) {
@@ -98,7 +102,7 @@ async function playOut(t, bids, { idlePlay = [] } = {}) {
             const socket = seatOf(t);
             await gameHandlers.playCard(socket, t.io, { card: legalCards(t.game, socket.id)[0] });
         } else {
-            await jest.advanceTimersByTimeAsync(1000);
+            await jest.advanceTimersByTimeAsync(50);
         }
     }
 }
