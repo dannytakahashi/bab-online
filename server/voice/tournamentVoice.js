@@ -429,21 +429,17 @@ function leave(io, t, sids) {
 }
 
 /**
- * `username`'s tournament membership moved to the socket `keepSid` (a rejoin
- * at its table on another tab: seatLifecycle.reattachTournament): any other
- * socket of that user still in `t`'s room no longer belongs to `t` and
- * leaves it (voicePeerLeft both ways; it held a place and every newcomer
- * would list it, and an offer to it is refused not_peers).
- * `members`: also a socket that still belongs to `t` (a tab parked on the
- * lobby screen while its user watches a table from a newer one).
+ * `username` is at a table of `t` now (a rejoin at the seat:
+ * seatLifecycle.reattachTournament; a watch: tableVoice.js): every socket of
+ * that user leaves `t`'s lobby room, the one that went to the table (back in
+ * the lobby first) and a tab parked on the lobby screen alike. Left there it
+ * held a place and was listed to every newcomer, and one person was in two
+ * rooms.
  */
-function leaveUser(io, t, username, keepSid, { members = false } = {}) {
+function leaveUser(io, t, username) {
     if (!t?.voiceRoom || !username) return false;
-    const stale = [...t.voiceRoom.members.entries()]
-        .filter(([sid, e]) => sid !== keepSid && e.username === username &&
-            (members || gameManager.playerTournaments.get(sid) !== t.tournamentId))
-        .map(([sid]) => sid);
-    return stale.length > 0 && leave(io, t, stale);
+    const rows = [...t.voiceRoom.members.entries()].filter(([, e]) => e.username === username).map(([sid]) => sid);
+    return rows.length > 0 && leave(io, t, rows);
 }
 
 /**

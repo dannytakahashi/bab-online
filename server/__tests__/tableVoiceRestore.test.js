@@ -17,12 +17,14 @@ jest.mock('../database', () => require('../testUtils/persistHarness').databaseMo
 const h = require('../testUtils/persistHarness');
 const { createDeploy } = require('../testUtils/deployKit');
 const { makeSocket, mulberry32 } = require('../testUtils/gameDriver');
-const { setupTournament, liveTables, advanceUntil } = require('../testUtils/tournamentDriver');
+const { setupTournament, liveTables, advanceUntil, kill } = require('../testUtils/tournamentDriver');
 const { createFakeCloudflare } = require('../testUtils/fakeCloudflare');
 const gameManager = require('../game/GameManager');
 const { botController } = require('../game/bot');
 const { Phase } = require('../game/GamePhase');
 const liveStore = require('../game/persist/liveStore');
+const restoreTournament = require('../game/persist/restoreTournament');
+const { abortGame } = require('../socket/gameLifecycle');
 const shutdown = require('../utils/shutdown');
 const profileHandlers = require('../socket/profileHandlers');
 const tournamentHandlers = require('../socket/tournamentHandlers');
@@ -204,4 +206,20 @@ test('a watcher back before any player opens the room; the players come to it', 
     expect(flow(B, w)).toEqual(['spectatorJoined', 'roster:admitted', 'voiceSettings']);
     const s = await back(ctx, B, 0, NEW);
     expect(sent(B, 'sfuRoster', s)[0].members.map((m) => m.username)).toEqual(['Watcher']);
+});
+
+test('nobody stays after the restore: the tournament torn down at the end of its window closes the score screen\'s room', async () => {
+    const ctx = await table([NEW, NEW, NEW, NEW]);
+    const B = await restart(ctx);
+    const t = gameManager.getTournamentById(ctx.tid);
+    const s = await back(ctx, B, 0, NEW);
+    await ask(B, s, 'sfuSession');
+    await abortGame(B.io, gameManager.getGameById(ctx.gameId), 'test');
+    await jest.advanceTimersByTimeAsync(restoreTournament.RESTORE_ABANDON_MS - 10000);
+    expect(hostOf(ctx)).toMatchObject({ over: true });
+    await kill(B.io, s);
+    expect(hostOf(ctx).voiceRoom.sfu.entries.size).toBe(1);
+    await jest.advanceTimersByTimeAsync(11000);
+    expect(gameManager.getTournamentById(ctx.tid)).toBeNull();
+    expect(t.voiceTables.size).toBe(0);
 });

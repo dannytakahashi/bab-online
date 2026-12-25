@@ -437,6 +437,98 @@ describe('an SFU table: the players', () => {
     });
 });
 
+/** A table of four whose first owner watches a bot play the seat, on a new socket with the mic open (`tab`). */
+async function withWatchingOwner() {
+    const ctx = await round(4);
+    ctx.table = ctx.tables[0];
+    const [a, ...rest] = ctx.sockets;
+    chat(ctx, a, '/lazy');
+    await kill(ctx.io, a);
+    const tab = again(ctx, a);
+    await rejoin(ctx, tab, ctx.table);
+    expect(ctx.table.seat(ctx.table.seatByOwnerSocket(tab.id)).ownerView).toBe('watch');
+    return { ctx, tab, rest, talk: await speak(ctx, tab) };
+}
+
+describe('an SFU table: an owner watching a bot play the seat', () => {
+    test('drops: reconnecting, back on the same session; gone for good after the grace, and the finished table goes with the others', async () => {
+        const { ctx, tab, rest, talk } = await withWatchingOwner();
+        const h = host(ctx);
+        let mark = ctx.log.length;
+        await kill(ctx.io, tab);
+        for (const s of rest) expect(sentTo(ctx, mark, 'sfuMember', s).map((m) => [m.event, m.member.username])).toEqual([['reconnecting', tab.username]]);
+        const back = again(ctx, tab);
+        await rejoin(ctx, back, ctx.table);
+        expect(await ask(ctx, back, 'sfuResume', { sessionId: talk.sessionId, sessionToken: talk.sessionToken, trackName: 'mic', mid: '0' })).toMatchObject({ ok: true });
+        await kill(ctx.io, back);
+        mark = ctx.log.length;
+        await jest.advanceTimersByTimeAsync(GRACE_MS + 1000);
+        expect(sentTo(ctx, mark, 'sfuMember', rest[0]).map((m) => m.event)).toEqual(['left']);
+        expect(names(h)).toEqual(sorted(rest));
+        gameManager.endGame(ctx.table.gameId, ctx.io);
+        for (const s of rest) tournamentHandlers.returnToTournament(s, ctx.io);
+        expect(ctx.t.voiceTables.size).toBe(0);
+    });
+
+    test('the socket changes account: out at once, and it can hear nobody there', async () => {
+        const { ctx, tab, rest } = await withWatchingOwner();
+        const talk = await speak(ctx, rest[0]);
+        const mark = ctx.log.length;
+        await sessionIdentity.releaseIdentity(ctx.io, tab, `other${made}`);
+        gameManager.registerUser(tab.id, `other${made}`);
+        expect(flow(ctx, mark, tab)).toContain('table:out');
+        expect(gameVoice.voiceRoomOf(tab.id)).toBeNull();
+        expect(await ask(ctx, tab, 'sfuSession')).toMatchObject({ ok: false, error: { code: 'not_in_room' } });
+        expect(await ask(ctx, tab, 'sfuPull', { sessionId: talk.sessionId, tracks: [{ sessionId: talk.sessionId, trackName: 'mic' }] })).toMatchObject({ ok: false });
+        expect(names(host(ctx))).toEqual(sorted(rest));
+    });
+
+    test('a newer tab goes to their own bot-played seat with Watch: the tab parked in the lobby is out of that room', async () => {
+        const ctx = await round(4);
+        ctx.table = ctx.tables[0];
+        const [a] = ctx.sockets;
+        chat(ctx, a, '/lazy');
+        await kill(ctx.io, a);
+        const parked = again(ctx, a);
+        await tournamentHandlers.joinTournament(parked, ctx.io, { tournamentId: ctx.t.tournamentId });
+        expect(names(ctx.t)).toEqual([a.username]);
+        const tab = again(ctx, a);
+        gameManager.currentUsers = gameManager.currentUsers.filter((u) => u.socketId !== parked.id);
+        sessionIdentity.confirmSupersede(ctx.io, parked, tab);
+        const mark = ctx.log.length;
+        watchAgain(ctx, tab);
+        expect(flow(ctx, mark, tab)).toEqual(['rejoinSuccess', 'table:admitted', 'settings:spectator']);
+        expect(flow(ctx, mark, parked)).toEqual(['lobby:out']);
+        expect(names(ctx.t)).toEqual([]);
+        expect(names(host(ctx))).toContain(a.username);
+    });
+
+    test('the table moves to the mesh: told role none (as one who comes there watching), so no mic looks live; /active is a player\'s voice again', async () => {
+        const { ctx, tab, rest } = await withWatchingOwner();
+        await kill(ctx.io, rest[0]);
+        const old = again(ctx, rest[0], 'shipped');
+        let mark = ctx.log.length;
+        await rejoin(ctx, old, ctx.table);
+        expect(host(ctx).mode).toBe('mesh');
+        expect(flow(ctx, mark, tab)).toEqual(['table:out', 'settings:none']);
+        await kill(ctx.io, tab);
+        const back = again(ctx, tab);
+        mark = ctx.log.length;
+        await rejoin(ctx, back, ctx.table);
+        expect(flow(ctx, mark, back)).toEqual(['rejoinSuccess', 'settings:none']);
+        mark = ctx.log.length;
+        chat(ctx, back, '/active');
+        expect(flow(ctx, mark, back)).toEqual(['restorePlayerState', 'voicePeerList', 'settings:player']);
+        // a client without the caps hears nothing of it, as before
+        chat(ctx, old, '/lazy');
+        await kill(ctx.io, old);
+        const again2 = again(ctx, old, 'shipped');
+        mark = ctx.log.length;
+        await rejoin(ctx, again2, ctx.table);
+        expect(flow(ctx, mark, again2)).toEqual(['rejoinSuccess']);
+    });
+});
+
 describe('an SFU table: the watchers', () => {
     test('from the lobby: lobby out, spectatorJoined, the table\'s roster, voiceSettings; heard by all; pressed twice: the same session', async () => {
         const ctx = await withFree();
@@ -681,6 +773,47 @@ describe('an SFU table: the watchers', () => {
         expect(flow(ctx, mark, w)).toEqual(['lobby:out']);
         expect(flow(ctx, mark, tab)).toEqual(['spectatorJoined', 'table:admitted', 'settings:spectator']);
         expect(names(ctx.t)).not.toContain(w.username);
+    });
+
+    test('back in the lobby on another tab (joinTournament): out of the table before the new tab\'s tournamentJoined', async () => {
+        const ctx = await withFree();
+        const [w] = ctx.free;
+        watch(ctx, w);
+        const tab = again(ctx, w);
+        const mark = ctx.log.length;
+        await tournamentHandlers.joinTournament(tab, ctx.io, { tournamentId: ctx.t.tournamentId });
+        const both = ctx.log.slice(mark).filter((l) => (to(l) === w.id || to(l) === tab.id) && ['sfuRoster', 'tournamentJoined'].includes(l.event))
+            .map((l) => (l.event === 'sfuRoster' ? `${l.data.gameId ? 'table' : 'lobby'}:${l.data.status}` : l.event));
+        expect(both).toEqual(['table:out', 'tournamentJoined', 'lobby:admitted']);
+    });
+
+    test('a tab parked at its seat while its user is in the lobby on a newer one: no seat change puts it back', async () => {
+        const ctx = await round(4);
+        ctx.table = ctx.tables[0];
+        const [a, b, ...rest] = ctx.sockets;
+        const tab = again(ctx, a);
+        gameManager.currentUsers = gameManager.currentUsers.filter((u) => u.socketId !== a.id);
+        sessionIdentity.confirmSupersede(ctx.io, a, tab);
+        await tournamentHandlers.joinTournament(tab, ctx.io, { tournamentId: ctx.t.tournamentId });
+        expect(names(ctx.t)).toEqual([a.username]);
+        await kill(ctx.io, b);
+        expect(names(host(ctx))).toEqual(sorted(rest));
+        // back at the seat on the newer tab: the table again, out of the lobby first
+        const mark = ctx.log.length;
+        await rejoin(ctx, tab, ctx.table);
+        expect(flow(ctx, mark, tab).slice(0, 4)).toEqual(['lobby:out', 'rejoinSuccess', 'table:admitted', 'settings:player']);
+        expect(names(ctx.t)).toEqual([]);
+        expect(names(host(ctx))).toEqual(sorted([a, ...rest]));
+    });
+
+    test('the tournament is gone from memory (handed off): a request against its table is refused, nobody is told', async () => {
+        const ctx = await withFree();
+        const [o] = ctx.owners;
+        const mark = ctx.log.length;
+        gameManager.deleteTournament(ctx.t.tournamentId);
+        expect(tableVoice.hostOf(o.id)).not.toBeNull();
+        expect(await ask(ctx, o, 'sfuSession')).toMatchObject({ ok: false, error: { code: 'not_in_room' } });
+        expect(sentTo(ctx, mark, 'sfuRoster')).toEqual([]);
     });
 
     test('the tournament is cancelled: everyone out, nothing kept', async () => {
@@ -967,4 +1100,31 @@ test('a shipped player comes to an SFU table: one out each, each pair once, watc
     const m2 = ctx.log.length;
     watch(ctx, ninth);
     expect(sentTo(ctx, m2, 'voiceSettings', ninth)[0].role).toBe('spectator');
+});
+
+// ==================== an error in it ====================
+
+test('an error in a table\'s voice never stops the game: the hand is dealt, a drop gets its grace, the game retires', async () => {
+    const sync = sfuRoom.sync;
+    const spy = jest.spyOn(sfuRoom, 'sync').mockImplementation((io, t, opts) => {
+        if (t.kind === 'table') throw new Error('scripted');
+        return sync(io, t, opts);
+    });
+    const release = jest.spyOn(sfuRoom, 'releaseOver').mockImplementation(() => { throw new Error('scripted'); });
+    const ctx = await round(4);
+    const [table] = ctx.tables;
+    expect(table.stage).toBe(Phase.BIDDING);
+    const [a] = ctx.sockets;
+    const pos = table.seatByOwnerSocket(a.id);
+    await kill(ctx.io, a);
+    expect(table.seat(pos).presence).toBe('grace');
+    expect(gameManager.getUserBySocketId(a.id)).toBeFalsy();
+    gameManager.endGame(table.gameId, ctx.io);
+    expect(gameManager.games.has(table.gameId)).toBe(false);
+    const errors = logs.filter((l) => l.level === 'error');
+    expect(new Set(errors.map((l) => l.msg))).toEqual(new Set(['Voice: a tournament table\'s voice failed']));
+    expect(errors.map((l) => l.meta.step)).toEqual(expect.arrayContaining(['refresh', 'gameOver']));
+    logs = logs.filter((l) => l.level !== 'error');
+    spy.mockRestore();
+    release.mockRestore();
 });

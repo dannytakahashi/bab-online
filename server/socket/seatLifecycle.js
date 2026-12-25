@@ -130,9 +130,10 @@ function reattachTournament(io, socket, gameId, username) {
     const tournament = gameManager.reattachTournamentPlayer(socket.id, username, tournamentId);
     if (tournament) {
         socket.join(tournament.roomName);
-        // The membership left another socket of this user (another tab on the
-        // tournament lobby): that one is out of the tournament's voice room
-        require('../voice/tournamentVoice').leaveUser(io, tournament, username, socket.id);
+        // At the table now: out of the tournament lobby's voice room, before
+        // the carrier, whichever socket of theirs is in it (this one, back
+        // in the lobby first; another tab on that screen)
+        require('../voice/tournamentVoice').leaveUser(io, tournament, username);
         // Let lobby viewers see the reconnect (and any creator handoff)
         const state = tournament.getClientState();
         tournament.broadcast(io, 'tournamentPlayerJoined', {
@@ -388,6 +389,10 @@ function disconnectOwner(io, game, pos, sid) {
             // web listed the name "voice unavailable" beside the owner's new
             // socket), then voiceSettings again to the rest
             gameVoice.playerLeftVoice(io, game, sid);
+        } else if (game.tournamentId) {
+            // An owner watching the bot is in a tournament table's SFU room
+            // (tableVoice.js): away in its grace now, or out for good
+            gameVoice.refreshVoice(io, game);
         }
     }
     maybeAbort(io, game);

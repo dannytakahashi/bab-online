@@ -28,12 +28,19 @@
  * (every connected owner, one who watches a bot play its seat included) and
  * `game.voiceSpectators` (the tournament's members watching the table,
  * admitted by `admitWatcher`), one row per username, an owner first. Call it
- * after anything that changes either. No watcher limit in an SFU room but
+ * after anything that changes either. A seat's owner on a parked socket
+ * (sessionIdentity: a newer tab has the session) has no place in an SFU room:
+ * its person is wherever the newer tab is. No watcher limit in an SFU room but
  * config.roomMax(); a mesh table holds MAX_VOICE_PEOPLE in all.
  *
  * Only a socket with both caps gets anything of a table's SFU room. A mesh
  * table without a voice watcher sends exactly what it did before there were
- * watchers: no voiceSettings (`sendSettings`).
+ * watchers: no voiceSettings (`sendSettings`); only an owner watching a bot
+ * play the seat, who has no voice at a mesh, is told role none, on a client
+ * with both caps (`tellNoPlace`).
+ *
+ * Voice never stops a game: what the seats, the draw and a retire call here
+ * is `contained` (a throw is logged and the caller goes on).
  *
  * On a move the order is always: `out` of the old room, the carrier
  * (rejoinSuccess / restorePlayerState / spectatorJoined, or positionUpdate),
@@ -101,16 +108,22 @@ const capable = (io, sid) => clientInfo.socketHasCap(io, sid, SFU_CAP) && client
 
 /**
  * The connected owners who are still members of `t`, in seat order:
- * [{socketId, username, atSeat}]. atSeat false: watching a bot play the seat
- * (ownerView 'watch'), a member of an SFU room only.
+ * [{socketId, username, atSeat, parked}]. atSeat false: watching a bot play
+ * the seat (ownerView 'watch'), a member of an SFU room only. parked: a newer
+ * tab has the session (not while that sign-in is still being checked).
  */
-function owners(game, t) {
+function owners(io, game, t) {
+    const parked = (sid) => {
+        const superseded = io?.sockets?.sockets?.get(sid)?.data?.superseded;
+        return !!superseded && !superseded.pending;
+    };
     return game.seatList()
         .filter((s) => s.presence === Presence.CONNECTED && s.ownerSocketId && s.ownerUsername && t.getPlayerByUsername(s.ownerUsername))
         .map((s) => ({
             socketId: s.ownerSocketId,
             username: s.ownerUsername,
             atSeat: s.controller === Controller.HUMAN || s.ownerView === 'seat',
+            parked: parked(s.ownerSocketId),
         }));
 }
 
@@ -125,7 +138,7 @@ function ensureHost(io, game) {
     let host = t.voiceTables.get(game.gameId);
     if (!host) {
         if (!io) return null;
-        const mode = config.tablesEnabled() && !meshNeeded(io, owners(game, t)) ? 'sfu' : 'mesh';
+        const mode = config.tablesEnabled() && !meshNeeded(io, owners(io, game, t)) ? 'sfu' : 'mesh';
         host = {
             kind: 'table', tournamentId: t.tournamentId, gameId: game.gameId, t, game, mode, over: false,
             order: 0, lastIo: io, told: new Set(),
@@ -171,8 +184,11 @@ function refresh(io, game, { carrierTo = null } = {}) {
     for (const [sid, e] of [...game.voiceSpectators]) {
         if (!t.getPlayerByUsername(e.username)) gameVoice().removeVoiceSpectator(io, game, sid, { sync: false });
     }
-    if (host.mode === 'mesh') return 'mesh';
-    const list = owners(game, t);
+    if (host.mode === 'mesh') {
+        if (carrierTo !== null) tellNoPlace(io, host, carrierTo);
+        return 'mesh';
+    }
+    const list = owners(io, game, t);
     if (meshNeeded(io, list)) {
         toMesh(io, host);
         return 'switched';
@@ -181,13 +197,18 @@ function refresh(io, game, { carrierTo = null } = {}) {
     const already = carrierTo !== null && members.has(carrierTo);
     members.clear();
     const names = new Set();
-    for (const { socketId, username } of [...list, ...gameVoice().spectatorsInOrder(game)]) {
+    for (const { socketId, username } of [...list.filter((o) => !o.parked), ...gameVoice().spectatorsInOrder(game)]) {
         if (names.has(username) || !capable(io, socketId)) continue;
         names.add(username);
         members.set(socketId, { username, order: members.size, sfu: true });
     }
-    // One room per person: whoever is back here leaves the tournament's other tables
-    if (members.has(carrierTo)) leaveOtherRooms(io, t, members.get(carrierTo).username, game.gameId);
+    // One room per person: whoever is back here leaves the tournament's other
+    // tables, and its lobby (a tab parked on that screen)
+    if (members.has(carrierTo)) {
+        const { username } = members.get(carrierTo);
+        leaveOtherRooms(io, t, username, game.gameId);
+        tournamentVoice().leaveUser(io, t, username);
+    }
     sfuRoom().sync(io, host);
     reindex(host);
     if (already) sfuRoom().relist(io, host, carrierTo);
@@ -211,10 +232,10 @@ function admitWatcher(io, game, sid) {
     const host = ensureHost(io, game);
     if (!host) return false;
     // Their own seat's socket is in the room already (another tab): one person, one place
-    if (owners(game, t).some((o) => o.username === username && (o.atSeat || host.mode === 'sfu'))) return false;
+    if (owners(io, game, t).some((o) => o.username === username && (host.mode === 'sfu' ? !o.parked : o.atSeat))) return false;
     leaveOtherRooms(io, t, username, game.gameId);
     // A tab parked on the lobby screen would keep the person in that room too
-    tournamentVoice().leaveUser(io, t, username, sid, { members: true });
+    tournamentVoice().leaveUser(io, t, username);
     const watchers = game.voiceSpectators;
     for (const [other, e] of [...watchers]) {
         if (other !== sid && e.username === username) gameVoice().removeVoiceSpectator(io, game, other, { sync: false });
@@ -256,7 +277,20 @@ function toMesh(io, host) {
     reindex(host);
     socketLogger.info('Voice: tournament table moved to the mesh', { tournamentId: host.tournamentId, gameId: host.gameId, watchers: watchers.length });
     tournamentVoice().announceTable(io, game);
+    tellNoPlace(io, host);
     for (const { socketId } of watchers) admitWatcher(io, game, socketId);
+}
+
+/**
+ * voiceSettings role none to the owners who watch a bot play their seat at a
+ * mesh table (`only`: that socket alone, which was just sent its carrier):
+ * nobody there hears them until /active, so their microphone must not look
+ * live. Only to a client with both caps; the others hear nothing, as before.
+ */
+function tellNoPlace(io, host, only = null) {
+    for (const o of owners(io, host.game, host.t)) {
+        if (!o.atSeat && (only === null || o.socketId === only) && capable(io, o.socketId)) tell(io, host, o.socketId);
+    }
 }
 
 /** `sid` leaves the room of `host`, whose game is over: a dropped member keeps its session for the grace. */
@@ -322,12 +356,13 @@ function gameOver(game) {
 
 /** The tournament is gone (cancelled, deleted, cleaned up): everyone is out of every table's room. */
 function closeAll(io, t) {
-    for (const host of [...(t?.voiceTables?.values() || [])]) {
+    const close = contained('close', (host) => {
         host.game?.voiceSpectators?.clear();
         host.voiceRoom.members.clear();
-        if (host.mode === 'sfu') sfuRoom().sync(io || host.lastIo, host, { closing: true });
         reindex(host);
-    }
+        if (host.mode === 'sfu') sfuRoom().sync(io || host.lastIo, host, { closing: true });
+    });
+    for (const host of [...(t?.voiceTables?.values() || [])]) close(host);
     t?.voiceTables?.clear();
 }
 
@@ -385,17 +420,32 @@ function sendSettings(io, game) {
     for (const sid of targets) tell(io, host, sid);
 }
 
+/**
+ * `fn` for the game code that calls it: an error in a table's voice is logged
+ * and answers `fallback`, never thrown into a deal, a drop or a retire.
+ */
+function contained(step, fn, fallback = undefined) {
+    return (...args) => {
+        try {
+            return fn(...args);
+        } catch (error) {
+            socketLogger.error('Voice: a tournament table\'s voice failed', { step, error: error.message, stack: error.stack });
+            return fallback;
+        }
+    };
+}
+
 module.exports = {
     TABLES_CAP,
     ensureHost,
-    open,
-    refresh,
-    admitWatcher,
+    open: contained('open', open),
+    refresh: contained('refresh', refresh, 'none'),
+    admitWatcher: contained('admitWatcher', admitWatcher, false),
     toMesh,
-    leaveSocket,
-    watcherLeft,
-    leaveOtherRooms,
-    gameOver,
+    leaveSocket: contained('leaveSocket', leaveSocket, false),
+    watcherLeft: contained('watcherLeft', watcherLeft),
+    leaveOtherRooms: contained('leaveOtherRooms', leaveOtherRooms),
+    gameOver: contained('gameOver', gameOver),
     closeAll,
     reindex,
     hostOf,
@@ -405,5 +455,5 @@ module.exports = {
     ioOf,
     wasTold,
     settingsFor,
-    sendSettings,
+    sendSettings: contained('sendSettings', sendSettings),
 };
