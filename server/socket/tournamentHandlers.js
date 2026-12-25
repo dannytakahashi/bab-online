@@ -121,6 +121,7 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
         return;
     }
 
+    const hostBefore = gameManager.getTournamentById(tournamentId)?.creatorUsername;
     const result = gameManager.joinTournament(socket.id, tournamentId);
     // LIVE_PERSIST=on (deploy survival PR 6): a tournament another instance
     // saved is adopted here, or the socket parks while one still holds it
@@ -193,6 +194,8 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
         players: joinedState.players,
         scoreboard: joinedState.scoreboard
     });
+    // The host who had dropped is the host again
+    liveness.announceHostChange(io, tournament, hostBefore);
     // A joiner is not ready yet
     liveness.refreshHostIdle(io, tournament);
 
@@ -1047,10 +1050,13 @@ function returnToTournament(socket, io, data, { resolved = false } = {}) {
     }
 
     // Last resort: reattach by username (e.g. socket changed while in a game)
+    let hostBefore;
     if (!tournament) {
         const user = gameManager.getUserBySocketId(socket.id);
-        if (user) {
-            tournament = gameManager.reattachTournamentPlayer(socket.id, user.username);
+        const held = user && [...gameManager.tournaments.values()].find((t) => t.getPlayerByUsername(user.username));
+        if (held) {
+            hostBefore = held.creatorUsername;
+            tournament = gameManager.reattachTournamentPlayer(socket.id, user.username, held.tournamentId);
         }
     }
 
@@ -1097,6 +1103,7 @@ function returnToTournament(socket, io, data, { resolved = false } = {}) {
     // a finished table, a reattach; a spectator never enters)
     tournamentVoice.enter(io, tournament, socket.id);
     // A reattach may have moved the host role or readiness
+    liveness.announceHostChange(io, tournament, hostBefore);
     liveness.refreshHostIdle(io, tournament);
 }
 

@@ -2141,16 +2141,20 @@ class GameManager {
      * Handle a tournament member's socket disconnecting.
      * In the lobby phase this is a plain leave (nothing to preserve). Once the
      * tournament has started, the player is only marked disconnected so their
-     * scores survive and they can reattach with a new socket.
+     * scores survive and they can reattach with a new socket. A host who drops
+     * gets the role back when they return, in either phase (t.hostAway).
      * @returns {{ success: boolean, tournament?: TournamentState, deleted?: boolean, newCreator?: Object, disconnected?: boolean }}
      */
     handleTournamentDisconnect(socketId, tournament) {
         if (tournament.phase === 'lobby') {
             // LIVE_PERSIST=on: a lobby-phase removal clears the pointer, scoped
             // (the handoff writes lobby members' pointers; the plan's 2.6)
-            const username = persistOn() ? tournament.players.get(socketId)?.username : null;
+            const username = tournament.players.get(socketId)?.username;
+            const away = tournament.hostAway;
             const result = this.leaveTournament(socketId);
-            if (username && result.success) this.clearActiveTournament(username, tournament.tournamentId);
+            if (persistOn() && username && result.success) this.clearActiveTournament(username, tournament.tournamentId);
+            // The host dropped: theirs again when they join again
+            if (result.newCreator) tournament.noteHostAway(away ?? username);
             return result;
         }
 
@@ -2164,7 +2168,7 @@ class GameManager {
 
         let newCreator = null;
         if (wasCreator && tournament.getConnectedPlayerCount() > 0) {
-            newCreator = tournament.transferCreator();
+            newCreator = tournament.coverForHost();
         }
 
         return { success: true, tournament, newCreator, disconnected: true };

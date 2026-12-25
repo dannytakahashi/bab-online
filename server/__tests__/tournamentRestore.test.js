@@ -564,7 +564,7 @@ describe('between rounds', () => {
         return { A, ctx, tid };
     }
 
-    test('scoreboard, phase and round equal; a fresh ready deadline; the host grace keeps a ghost host 60 s, then hands on (tournamentPlayerLeft {newCreator}); round 2 starts on B', async () => {
+    test('scoreboard, phase and round equal; a fresh ready deadline; the host grace keeps a ghost host 60 s, then hands on (tournamentPlayerLeft {newCreator}) until the host is back; round 2 starts on B', async () => {
         const { ctx, tid } = await betweenRounds(4);
         const before = shape(ctx.t);
         const pairingsBefore = ctx.t.pairingsWire();
@@ -593,6 +593,12 @@ describe('between rounds', () => {
         expect(t.creatorUsername).not.toBe(host);
         const left = events(B, 'tournamentPlayerLeft');
         expect(left.map((e) => [e.data.username, e.data.newCreator])).toEqual([[host, t.creatorUsername]]);
+        // The host is back after the grace: theirs again
+        const late = back(B, host);
+        await tournamentHandlers.joinTournament(late, B.io, { tournamentId: tid });
+        expect(t.createdBy).toBe(late.id);
+        expect(events(B, 'tournamentPlayerLeft').pop().data.newCreator).toBe(host);
+        sockets.push(late);
         for (const s of sockets) tournamentHandlers.tournamentReady(s, B.io);
         const newHost = sockets.find((s) => s.id === t.createdBy);
         tournamentHandlers.beginNextRound(newHost, B.io);

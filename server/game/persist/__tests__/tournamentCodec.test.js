@@ -162,6 +162,23 @@ describe('round trips', () => {
         expect(clientState(restored)).toEqual(clientState(t));
     });
 
+    test('the host is away: they get the role back after a restore; an older doc has nobody away', () => {
+        const t = lobby();
+        t.startRound(1);
+        t.completeRound();
+        t.markPlayerDisconnected('sock-alice');
+        t.coverForHost();
+        const { doc, restored } = roundTrip(t);
+        expect(doc.state).toMatchObject({ creatorUsername: 'bob', hostAway: 'alice' });
+        restored.reattachPlayerByUsername('bob', 'sock-bob-2');
+        expect(restored.creatorUsername).toBe('bob');
+        restored.reattachPlayerByUsername('alice', 'sock-alice-2');
+        expect(restored.creatorUsername).toBe('alice');
+        expect(restored.createdBy).toBe('sock-alice-2');
+        delete doc.state.hostAway;
+        expect(codec.hydrate(doc).tournament.hostAway).toBeNull();
+    });
+
     test('round active, two tables, one complete: the live one keeps its running score', () => {
         const t = lobby();
         for (const u of ['dee', 'eve', 'fay', 'gus', 'hal']) t.addPlayer(`sock-${u}`, u, null);
