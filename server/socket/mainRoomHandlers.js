@@ -413,6 +413,7 @@ function joinAsSpectator(socket, io, data, { fromLobby = false, resolved = false
     socket.leave('mainRoom');
     gameManager.leaveMainRoom(socket.id);
 
+    seatLifecycle.reattachWatcher(io, socket, gameId, user.username);
     sendSpectatorJoin(game, socket, user.username);
 
     // A casual game's voice room, for a capable client (voiceSettings; it
