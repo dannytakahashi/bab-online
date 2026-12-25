@@ -16,22 +16,25 @@ const settle = async (ms = 0) => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 
-function setup({ mic = null, socketId = 'sock-1' } = {}) {
+function setup({ mic = null, socketId = 'sock-1', place = 'lobby', table = null } = {}) {
   const server = createFakeSfuServer({ socketId });
   const audio = { add: vi.fn(), remove: vi.fn() };
   const win = new EventTarget();
-  const state = { mic };
+  const state = { mic, table };
+  const onTableRoomLost = vi.fn();
   const t = new SfuTransport({
     getSocket: () => server.socket,
     audio,
     getMicTrack: () => state.mic,
     createPeerConnection: (cfg) => new FakeSfuPC(cfg),
+    getTableGameId: () => state.table,
+    onTableRoomLost,
     win,
     log: () => {},
   });
   server.transport = t;
-  t.enterRoom(); // the tournament lobby screen
-  return { t, server, audio, win, state, pc: () => t.session?.pc };
+  t.enterRoom(place); // the tournament lobby screen, or a table
+  return { t, server, audio, win, state, onTableRoomLost, pc: () => t.session?.pc };
 }
 
 const micTrack = () => ({ kind: 'audio', id: `mic-${Math.random().toString(36).slice(2, 6)}`, enabled: true });
@@ -1979,6 +1982,170 @@ describe('off the tournament lobby screen', () => {
     const t = new SfuTransport({ win: null, log: () => {} });
     expect(t.onRoster(createFakeSfuServer().roster([A]))).toBe(false);
     expect(t.mode).toBe(null);
+  });
+});
+
+describe('a tournament table\'s room (gameId)', () => {
+  const G1 = { gameId: 'g1' };
+
+  it('used only at that table: another game\'s, or any table\'s on the lobby screen, changes nothing', async () => {
+    const { t, server, state } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    t.start();
+    expect(t.onRoster(server.roster([A], { gameId: 'g2' }))).toBe(false);
+    expect(t.mode).toBe(null);
+    expect(t.onRoster(server.roster([A], G1))).toBe(true);
+    await settle();
+    expect(t.hasCompany()).toBe(true);
+    expect(server.sent('sfuPush')).toHaveLength(1);
+    expect(t.members().map((m) => m.username)).toEqual(['alice']);
+    // a late one for a table left before
+    expect(t.onRoster(server.roster([], { gameId: 'g0', status: 'out', rev: 9 }))).toBe(false);
+    expect(t.status).toBe('admitted');
+    t.stop();
+    t.exitRoom();
+    t.enterRoom('lobby');
+    state.table = null;
+    expect(t.onRoster(server.roster([A], { ...G1, rev: 2 }))).toBe(false);
+    expect(t.mode).toBe(null);
+  });
+
+  it('sfuMember: only of the room I hold (a lobby one at the table, a table one in the lobby, another table\'s are ignored)', () => {
+    const { t, server } = setup({ place: 'table', table: 'g1' });
+    t.onRoster(server.roster([A], G1));
+    t.onMember(server.member('joined', B, { rev: 5 }));
+    t.onMember(server.member('joined', B, { rev: 5, gameId: 'g2' }));
+    expect(t.members().map((m) => m.username)).toEqual(['alice']);
+    t.onMember(server.member('joined', B, { rev: 2, ...G1 }));
+    expect(t.members().map((m) => m.username)).toEqual(['alice', 'bob']);
+    t.exitRoom();
+    t.enterRoom('lobby');
+    t.onRoster(server.roster([A]));
+    t.onMember(server.member('joined', B, { rev: 2, ...G1 }));
+    expect(t.members().map((m) => m.username)).toEqual(['alice']);
+  });
+
+  it('lobby, then a table, then the lobby: a new session and PeerConnection each, my microphone pushed to each', async () => {
+    const { t, server, state } = setup({ mic: micTrack() });
+    t.start();
+    t.onRoster(server.roster([A]));
+    await settle();
+    const lobbyPc = t.session.pc;
+    t.onRoster(server.roster([], { status: 'out', rev: 2 }));
+    expect(lobbyPc.connectionState).toBe('closed');
+    t.stop();
+    t.exitRoom();
+    state.table = 'g1';
+    t.enterRoom('table');
+    t.onRoster(server.roster([B], G1));
+    t.start();
+    await settle();
+    expect(t.session.pc).not.toBe(lobbyPc);
+    expect(t.session.sessionId).toBe('sess2');
+    expect([...t.session.pulls.keys()]).toEqual(['bob']);
+    const tablePc = t.session.pc;
+    t.stop();
+    t.exitRoom();
+    state.table = null;
+    t.enterRoom('lobby');
+    expect(tablePc.connectionState).toBe('closed');
+    expect(server.sent('sfuLeave').map((r) => r.data.sessionId)).toEqual(['sess2']);
+    t.onRoster(server.roster([A], { rev: 3 }));
+    t.start();
+    await settle();
+    expect(t.session.sessionId).toBe('sess3');
+    expect(server.sent('sfuPush').map((r) => r.data.sessionId)).toEqual(['sess1', 'sess2', 'sess3']);
+    expect(server.sent('sfuResume')).toHaveLength(0);
+  });
+
+  it('a roster of another table while a session is held closes it first, with no sfuLeave and no resume', async () => {
+    const { t, server, state } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    t.start();
+    t.onRoster(server.roster([A], G1));
+    await settle();
+    const { pc } = t.session;
+    state.table = 'g2';
+    server.socket.id = 'sock-2';
+    // even one that names the old session and a new bootId
+    t.onRoster(server.roster([B], { gameId: 'g2', bootId: 'boot2', self: { sessionId: 'sess1', trackName: 'mic', state: 'reconnecting' } }));
+    await settle();
+    expect(pc.connectionState).toBe('closed');
+    expect(t.session.sessionId).toBe('sess2');
+    expect([...t.session.pulls.keys()]).toEqual(['bob']);
+    expect(server.sent('sfuLeave')).toHaveLength(0);
+    expect(server.sent('sfuResume')).toHaveLength(0);
+  });
+
+  it('a session asked for in one room and answered in another is not used', async () => {
+    const { t, server, state } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    server.once('sfuSession', () => null); // held
+    t.start();
+    t.onRoster(server.roster([A], G1));
+    await settle();
+    state.table = 'g2';
+    t.onRoster(server.roster([A], { gameId: 'g2' }));
+    server.release(0, { sessionId: 'old', sessionToken: 'x' });
+    await settle();
+    expect(server.sent('sfuLeave').map((r) => r.data.sessionId)).toEqual(['old']);
+    expect(t.session.sessionId).toBe('sess1');
+    expect(server.sent('sfuPush')).toHaveLength(1);
+  });
+
+  it('a socket reconnect at the table (its score screen too) resumes the same session on the roster after the carrier', async () => {
+    const { t, server } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    t.start();
+    t.onRoster(server.roster([A], G1));
+    await settle();
+    const s = t.session;
+    t.onSocketDisconnect();
+    server.socket.id = 'sock-2';
+    t.onRoster(server.roster([A], { ...G1, rev: 4, self: { sessionId: s.sessionId, trackName: 'mic', state: 'reconnecting' } }));
+    await settle();
+    expect(t.session).toBe(s);
+    expect(server.sent('sfuResume')).toHaveLength(1);
+    expect(server.sent('sfuSession')).toHaveLength(1);
+  });
+
+  it('the lobby\'s roster at a table whose room I hold says that room is over for me; without one, or with "out", nothing', async () => {
+    const { t, server, onTableRoomLost } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    t.start();
+    // no table room held (a mesh table): the lobby's roster is just not used
+    expect(t.onRoster(server.roster([A]))).toBe(false);
+    t.onMeshEvent();
+    expect(t.onRoster(server.roster([A]))).toBe(false);
+    expect(onTableRoomLost).not.toHaveBeenCalled();
+    t.onRoster(server.roster([A], G1));
+    await settle();
+    expect(t.onRoster(server.roster([], { status: 'out' }))).toBe(false);
+    expect(onTableRoomLost).not.toHaveBeenCalled();
+    expect(t.onRoster(server.roster([A, B]))).toBe(false);
+    expect(onTableRoomLost).toHaveBeenCalledTimes(1);
+    // the page stops voice (main.js); nothing of the lobby was joined
+    expect(t.members().map((m) => m.username)).toEqual(['alice']);
+    expect(server.sent('sfuPush')).toHaveLength(1);
+    // the same when the server first says "out" of the table's room
+    t.onRoster(server.roster([], { ...G1, status: 'out', rev: 5 }));
+    t.onRoster(server.roster([A]));
+    expect(onTableRoomLost).toHaveBeenCalledTimes(2);
+  });
+
+  it('the switch to the mesh: "out" ends the session with no sfuLeave, a mesh event makes it a mesh room; a later table roster is an SFU room again', async () => {
+    const { t, server } = setup({ mic: micTrack(), place: 'table', table: 'g1' });
+    t.start();
+    t.onRoster(server.roster([A], G1));
+    await settle();
+    const { pc } = t.session;
+    expect(t.onRoster(server.roster([], { ...G1, status: 'out', rev: 2 }))).toBe(false);
+    expect(pc.connectionState).toBe('closed');
+    expect(t.hasCompany()).toBe(false);
+    t.onMeshEvent();
+    expect(t.mode).toBe('mesh');
+    await settle(3000);
+    expect(server.sent('sfuLeave')).toHaveLength(0);
+    expect(server.sent('sfuSession')).toHaveLength(1);
+    // a deploy restored the table as an SFU room
+    expect(t.onRoster(server.roster([A], { ...G1, bootId: 'boot2' }))).toBe(true);
+    await settle();
+    expect(server.sent('sfuSession')).toHaveLength(2);
   });
 });
 
