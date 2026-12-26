@@ -29,9 +29,11 @@ struct Separator: View {
 /// the window's top edge to its bottom one, under the status bar and the home indicator, so the
 /// headers' rules on both sides meet it in one line and it never starts or ends in mid air.
 struct ColumnSeparator: View {
+    /// The edges it runs past the safe area to.
+    var edges: Edge.Set = .vertical
     var body: some View {
         Separator(vertical: true)
-            .ignoresSafeArea(.container, edges: .vertical)
+            .ignoresSafeArea(.container, edges: edges)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

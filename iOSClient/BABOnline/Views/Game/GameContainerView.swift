@@ -400,9 +400,9 @@ private struct GameScreen: View {
                         if case .book(let hinge) = mode {
                             Color.black.frame(width: hinge.width).ignoresSafeArea()  // the scene never spans the hinge
                         } else {
-                            ColumnSeparator()
+                            ColumnSeparator(edges: dockedLogBleed)
                         }
-                        GameLogPanel(style: .docked, chatFocus: $chatFocused)
+                        GameLogPanel(style: .docked, chatFocus: $chatFocused, headerHeight: logHeaderHeight)
                             // a named container (every row, the field and the buttons stay
                             // reachable): the UI tests tell the docked log's rows from the table's
                             .accessibilityElement(children: .contain)
@@ -410,7 +410,7 @@ private struct GameScreen: View {
                             .frame(width: dockWidth(mode))
                             // only up and down: the side insets are the Duo's vertical bar (the
                             // status column and the Leave / Log items), which shows the felt
-                            .background(Theme.surface.ignoresSafeArea(edges: .vertical))
+                            .background(Theme.surface.ignoresSafeArea(edges: dockedLogBleed))
                     }
                     #if os(macOS)
                     // the Mac's game log inspector (one stream, as the docked log), on the right (the pane
@@ -445,6 +445,7 @@ private struct GameScreen: View {
             .modifier(HingeTick(tick: $hingeTick))
             // the felt behind everything: what the vertical bar shows beside the docked log
             .background(feltBackground)
+            .overlay(alignment: .top) { statusStrip }
 
             // Game end modal (iOS: over the whole window; the Mac's is over the table pane above)
             if showsResults(in: .window) {
@@ -558,6 +559,22 @@ private struct GameScreen: View {
         #endif
     }
 
+    /// The felt behind the iPad's status bar, one piece from the window's leading edge to the column
+    /// (whose color it ends in), over the score bar and the docked log: the scene's own felt stops
+    /// at the table's edge, a step in the green. With the log closed that felt crosses it all.
+    @ViewBuilder private var statusStrip: some View {
+        if drawsColumn && showsTable && showsDocked(dock) {
+            LinearGradient(stops: [.init(color: Theme.Palette.Felt.deep.color, location: 0),
+                                   .init(color: Theme.Palette.Felt.deep.color, location: 0.5),
+                                   .init(color: Theme.Palette.Felt.edge.color, location: 1)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(height: paneSafeArea.top)
+                .offset(y: -paneSafeArea.top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// The felt behind the table (and, on the Mac, run on under the window's Liquid Glass
     /// toolbar: plan §3.3).
     @ViewBuilder private var feltBackground: some View {
@@ -606,6 +623,16 @@ private struct GameScreen: View {
     #endif
 
     // MARK: - Fold and dock (27-4)
+
+    /// The docked log's header is as tall as the score bar beside it on the iPad. nil elsewhere,
+    /// and until the bar is measured.
+    private var logHeaderHeight: CGFloat? {
+        drawsColumn && showsTable && scoreBarHeight > 0 ? scoreBarHeight : nil
+    }
+    /// The edges the docked log's surface and line run past the safe area to: on the iPad only the
+    /// bottom, so the felt behind the status bar crosses the whole window over the score bar, the
+    /// log and the column; on the Duo both.
+    private var dockedLogBleed: Edge.Set { drawsColumn ? .bottom : .vertical }
 
     /// The app draws the column (a wide iPad): the log docks as on the open Duo.
     private var drawsColumn: Bool {

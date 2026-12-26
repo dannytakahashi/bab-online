@@ -268,6 +268,7 @@ Server and wire: docs/claude/assist.md "The tutorial". Words and rules: `State/T
 - Which windows: `SideColumnRules.fits` (pure; iPad, wider than tall, at least 560 + 320 + 84 pt wide). Portrait, Split View halves and small Stage Manager windows keep the header and the corner buttons. `SideColumnReader` in `VerticalBarHost` measures the window and sets `VerticalBarContext.drawsColumn`; `usesVerticalBar` is then true too (no header controls), `usesSystemBar` only on the Duo (toolbar items).
 - The controls are the bar's, in its order: symbols only: the main room's New Game, then the trophy, Players, Admin, Settings; a lobby's Leave, the host's End Tournament; the table's Exit, then the mic, log, lightbulb, tutorial. A control added to one goes in both. The column draws what the system draws for a bar item: the unread badge (`logColumnButton`), the mic's and the tutorial's tints.
 - With nothing to show (the results) there is no column and no room for it.
+- The felt behind the status bar crosses the whole window, one piece (`statusStrip`): the docked log's surface and its line start under it (`GameContainerView.dockedLogBleed`), level with the score bar, and its header is as tall as the score bar (`GameLogPanel.headerHeight`), so the two are one band. The Duo's log keeps the whole height (no status bar over it).
 - Tests: `SideColumnTests` (the windows; the table beside it, docked and closed), `SideColumnUITests` (iPad only).
 
 ### Looking back at won tricks (trick review)
