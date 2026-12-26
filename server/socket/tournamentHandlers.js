@@ -20,6 +20,7 @@ const pointerResolve = require('./pointerResolve');
 const tournamentVoice = require('../voice/tournamentVoice');
 const tableVoice = require('../voice/tableVoice');
 const clientInfo = require('./clientInfo');
+const lateJoin = require('./tournamentLateJoin');
 const { PERSONALITY_LIST, getDisplayName } = personalities;
 
 // Cut for a buck (2026-11-25): its orchestration requires this module
@@ -111,7 +112,8 @@ function releaseStaleLobbySeatFor(io, evictedLobby, newSocketId, username) {
 const STAYS_PUT = new Set(['Already in a tournament', 'Already in a lobby', 'Already in game']);
 
 /**
- * Join an existing tournament
+ * Join an existing tournament. {seat: true} from a member at no table of the
+ * round being played asks for a bot's seat in it (tournamentLateJoin).
  */
 async function joinTournament(socket, io, data, { resolved = false } = {}) {
     require('./playAgain').endLingering(io, socket.id, 'joinTournament');
@@ -119,6 +121,11 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
     if (!tournamentId) {
         emitError(socket, { message: 'Tournament ID required' }, 'joinTournament');
         return;
+    }
+
+    const mine = data.seat === true ? gameManager.getPlayerTournament(socket.id) : null;
+    if (mine && mine.tournamentId === tournamentId) {
+        return lateJoin.ask(io, mine, socket, mine.getPlayerBySocketId(socket.id)?.username);
     }
 
     const hostBefore = gameManager.getTournamentById(tournamentId)?.creatorUsername;
@@ -205,8 +212,11 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
     socketLogger.info('Player joined tournament', {
         socketId: socket.id,
         username: user.username,
-        tournamentId
+        tournamentId,
+        ...(result.late ? { late: true, phase: tournament.phase, round: tournament.currentRound } : {})
     });
+    if (result.late) return lateJoin.arrived(io, tournament, socket, user.username);
+    lateJoin.hint(tournament, socket, user.username);
 }
 
 /**
@@ -619,6 +629,7 @@ async function startTournamentRound(io, tournament, roundNumber, epoch = tournam
     for (const { presentHumans } of tables) {
         for (const username of presentHumans) tableVoice.leaveOtherRooms(io, tournament, username);
     }
+    lateJoin.tablesSet(io, tournament);
     emitLobbiesUpdated(io);
 
     // The tournament is gone: abort whatever table is still alive (a cancel
@@ -837,6 +848,12 @@ function tournamentChat(socket, io, data) {
 
     const { filterProfanity } = require('../utils/profanityFilter');
     const user = gameManager.getUserBySocketId(socket.id);
+    // /join is a command, never chat
+    if (user && lateJoin.isCommand(message)) {
+        lateJoin.command(io, foundTournament, socket, user.username).catch((err) =>
+            socketLogger.error('/join failed', { tournamentId: foundTournament.tournamentId, error: err.message, stack: err.stack }));
+        return;
+    }
     const chatMessage = foundTournament.addMessage(
         user?.username || 'Unknown',
         filterProfanity(message.trim()),
@@ -898,6 +915,7 @@ function spectateTournament(socket, io, data, { resolved = false } = {}) {
     tournament.broadcast(io, 'tournamentMessage', {
         ...systemLine(`${user.username} is now spectating`)
     });
+    lateJoin.hint(tournament, socket, user.username);
 
     socketLogger.info('Player spectating tournament', {
         socketId: socket.id,

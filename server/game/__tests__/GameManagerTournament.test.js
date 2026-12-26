@@ -33,7 +33,7 @@ describe('GameManager tournaments', () => {
             expect(tournament.players.size).toBe(2);
         });
 
-        test('new players cannot join once the tournament has started', () => {
+        test('new players join while the rounds are played, and are marked late', () => {
             const tournament = createTournamentWithPlayers(['alice']);
             tournament.startRound(1);
             tournament.completeRound(); // between_rounds
@@ -41,7 +41,17 @@ describe('GameManager tournaments', () => {
             gameManager.registerUser('s2', 'bob');
             const result = gameManager.joinTournament('s2', tournament.tournamentId);
 
-            expect(result.success).toBe(false);
+            expect(result).toMatchObject({ success: true, late: true });
+            expect(tournament.scoreboard.bob.roundScores).toHaveLength(1);
+        });
+
+        test('nobody new joins a tournament that is over, or its cut', () => {
+            const tournament = createTournamentWithPlayers(['alice']);
+            for (const phase of ['cut', 'complete']) {
+                tournament.phase = phase;
+                gameManager.registerUser('s2', 'bob');
+                expect(gameManager.joinTournament('s2', tournament.tournamentId).success).toBe(false);
+            }
         });
 
         test('a returning member reattaches in any phase', () => {

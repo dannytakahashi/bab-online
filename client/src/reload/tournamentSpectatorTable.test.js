@@ -43,7 +43,7 @@ describe('reload while watching a tournament table', () => {
     expect(page.session.screen).toBe('tournamentLobby');
     socket.fire('tournamentJoined', watchedLobby());
     expect(document.getElementById('tournamentLobbyContainer')).not.toBeNull();
-    expect(document.getElementById('tournamentMainBtn')).toBeNull();
+    expect(document.getElementById('tournamentMainBtn')?.dataset.action).toBe('join');
     expect(sessionStorage.getItem('tournamentSpectate')).toBe('t1');
   });
 

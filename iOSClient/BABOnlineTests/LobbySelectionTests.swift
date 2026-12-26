@@ -42,7 +42,7 @@ final class LobbySelectionTests: XCTestCase {
         XCTAssertNil(LobbySelection.primaryAction(try row(.lobby("l3")), canSend: true), "a Full lobby: nothing")
         XCTAssertEqual(LobbySelection.primaryAction(try row(.game("g1")), canSend: true), .spectate(gameId: "g1"))
         XCTAssertEqual(LobbySelection.primaryAction(try row(.tournament("t1")), canSend: true), .joinTournament(id: "t1"))
-        XCTAssertEqual(LobbySelection.primaryAction(try row(.tournament("t2")), canSend: true), .spectateTournament(id: "t2"))
+        XCTAssertEqual(LobbySelection.primaryAction(try row(.tournament("t2")), canSend: true), .joinTournament(id: "t2"), "running: late arrivals join")
         XCTAssertNil(LobbySelection.primaryAction(try row(.tournament("t3")), canSend: true))
         XCTAssertNil(LobbySelection.primaryAction(nil, canSend: true), "no selection")
         for item in try rows() {
@@ -62,6 +62,8 @@ final class LobbySelectionTests: XCTestCase {
         XCTAssertNil(LobbySelection.spectate(try row(.lobby("l3")), canSend: true))
         XCTAssertNil(LobbySelection.join(try row(.lobby("l1")), canSend: false))
         XCTAssertNil(LobbySelection.spectate(try row(.game("g1")), canSend: false))
+        XCTAssertNil(LobbySelection.spectate(try row(.tournament("t2")), canSend: false))
+        XCTAssertEqual(LobbySelection.join(try row(.tournament("t2")), canSend: true), .joinTournament(id: "t2"))
         XCTAssertEqual([LobbyRowAction.join(lobbyId: "x"), .rejoin(lobbyId: "x"), .joinTournament(id: "x"),
                         .spectate(gameId: "x"), .spectateTournament(id: "x")].map(\.joins), [true, true, true, false, false])
     }
@@ -107,9 +109,16 @@ final class LobbySelectionTests: XCTestCase {
             try XCTUnwrap(TournamentSummary.from(["id": "t1", "name": "Cup", "playerCount": 4, "phase": phase]))
         }
         XCTAssertEqual(LobbyRowAction.of(try t("lobby")), .joinTournament(id: "t1"))
-        XCTAssertEqual(LobbyRowAction.of(try t("round_active")), .spectateTournament(id: "t1"))
-        XCTAssertEqual(LobbyRowAction.of(try t("between_rounds")), .spectateTournament(id: "t1"))
+        XCTAssertNil(LobbyRowAction.second(try t("lobby")), "before it starts there is nothing to watch")
+        for phase in ["starting", "round_active", "between_rounds"] {
+            XCTAssertEqual(LobbyRowAction.of(try t(phase)), .joinTournament(id: "t1"), "\(phase): late arrivals join")
+            XCTAssertEqual(LobbyRowAction.second(try t(phase)), .spectateTournament(id: "t1"), phase)
+        }
+        let cut = try XCTUnwrap(TournamentSummary.from(["id": "t1", "name": "Cup", "playerCount": 4, "phase": "round_active", "cut": true]))
+        XCTAssertEqual(LobbyRowAction.of(cut), .spectateTournament(id: "t1"), "the cut takes nobody new")
+        XCTAssertNil(LobbyRowAction.second(cut))
         XCTAssertNil(LobbyRowAction.of(try t("complete")))
+        XCTAssertNil(LobbyRowAction.second(try t("complete")))
         XCTAssertEqual(LobbyRowAction.joinTournament(id: "t1").title, "Join")
         XCTAssertEqual(LobbyRowAction.spectateTournament(id: "t1").title, "Spectate")
     }

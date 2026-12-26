@@ -3074,7 +3074,7 @@ function initializeApp() {
       // A tab that only watches this tournament: the server's reply to
       // returnToTournament (after watching one of its tables) carries no
       // isSpectator flag, and a spectator gets no player controls
-      if (!data.isSpectator && session.isTournamentSpectator(data.tournamentId)) {
+      if (!data.isSpectator && !session.isTournamentPlayer(data) && session.isTournamentSpectator(data.tournamentId)) {
         data = { ...data, isSpectator: true };
       }
       if (data.messages) {
@@ -3135,6 +3135,12 @@ function initializeApp() {
       updateTournamentRoundIndicator(data.roundNumber, data.totalRounds);
       setTournamentPhase('round_active');
       // the round's pairings, shown before its draw (servers since 2026-11-25)
+      if (Array.isArray(data.pairings)) updateTournamentPairings(data.pairings);
+    },
+
+    // the round's tables, once made and when a bot's seat changes hands
+    onTournamentGames: (data) => {
+      updateTournamentActiveGames(data.activeGames, socket);
       if (Array.isArray(data.pairings)) updateTournamentPairings(data.pairings);
     },
 

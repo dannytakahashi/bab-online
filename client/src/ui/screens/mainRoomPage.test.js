@@ -16,14 +16,16 @@ const room = (extra = {}) => ({ onlineCount: 7, onlineUsers: ['Zach', 'kim'], me
 const show = (extra, username = 'Zach') => showMainRoom(room(extra), socket, username);
 const update = (lobbies = [], games = [], tournaments = []) => updateLobbyList(lobbies, socket, games, tournaments);
 const sent = (event) => socket.emit.mock.calls.filter(([e]) => e === event).map(([, d]) => d);
+// (a running tournament's Spectate comes before its Join)
+const mainButton = (row) => row?.querySelector('.room-row__action:not(.room-row__second)') ?? null;
 const rows = () => [...document.querySelectorAll('.room-row')].map((r) => ({
   group: r.closest('.room-group').querySelector('h2').textContent,
   name: r.querySelector('.room-row__name').textContent,
   meta: r.querySelector('.room-row__meta').textContent,
-  button: r.querySelector('button').textContent,
-  disabled: r.querySelector('button').disabled,
+  button: mainButton(r).textContent,
+  disabled: mainButton(r).disabled,
 }));
-const rowButton = (key, value) => document.querySelector(`.room-row[data-${key}="${value}"] button`);
+const rowButton = (key, value) => mainButton(document.querySelector(`.room-row[data-${key}="${value}"]`));
 
 const lobby = (id, names, extra = {}) => ({
   id, name: `Room ${id}`, playerCount: Math.min(names.length, 4), maxPlayers: 4, players: names.slice(0, 4).map((username) => ({ username, ready: false })), createdAt: 1, ...extra,
@@ -166,8 +168,8 @@ describe('the rooms', () => {
     expect(rows().map((r) => [r.meta, r.button, r.disabled])).toEqual([
       ['6 players · Waiting to start · 4 rounds', 'Join', false],
       ['1 player · Waiting to start · 1 round', 'Join', false],
-      ['6 players · Round 2 of 4 in progress', 'Spectate', false],
-      ['6 players · Between rounds (2/4)', 'Spectate', false],
+      ['6 players · Round 2 of 4 in progress', 'Join', false],
+      ['6 players · Between rounds (2/4)', 'Join', false],
       ['6 players · Cut for a buck!', 'Spectate', false],
       ['6 players · Complete', 'Finished', true],
       ['6 players · Waiting to start', 'Join', false],
@@ -176,8 +178,20 @@ describe('the rooms', () => {
     expect(tournamentStatus({ phase: 'lobby' })).toBe('Waiting to start');
     rowButton('tournament-id', 't1').click();
     rowButton('tournament-id', 't4').click();
-    expect(sent('joinTournament')).toEqual([{ tournamentId: 't1' }]);
+    expect(sent('joinTournament')).toEqual([{ tournamentId: 't1' }, { tournamentId: 't4' }]);
+    // a running one has both: Spectate, then Join; the cut and the lobby one button
+    const buttons = (id) => [...document.querySelectorAll(`.room-row[data-tournament-id="${id}"] button`)];
+    expect(['t1', 't3', 't4', 't5', 't6'].map((id) => buttons(id).map((b) => b.textContent))).toEqual([['Join'], ['Spectate', 'Join'], ['Spectate', 'Join'], ['Spectate'], ['Finished']]);
+    expect(buttons('t4')[0].getAttribute('aria-label')).toBe('Spectate Sunday Cup');
+    buttons('t4')[0].click();
     expect(sent('spectateTournament')).toEqual([{ tournamentId: 't4' }]);
+    // the row keeps its element; the second button goes with the phase
+    const [second] = buttons('t3');
+    update([], [], [tournament({ id: 't3', phase: 'between_rounds', currentRound: 2 })]);
+    expect(buttons('t3')[0]).toBe(second);
+    update([], [], [tournament({ id: 't3', phase: 'round_active', cut: true })]);
+    expect(buttons('t3').map((b) => b.textContent)).toEqual(['Spectate']);
+    expect(tournamentStatus({ phase: 'starting' })).toBe('Starting');
   });
 
   it('only the groups with rooms; nothing at all says how to start one', () => {

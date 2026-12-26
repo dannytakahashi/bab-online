@@ -4,7 +4,7 @@
  * Handles: tournamentCreated, tournamentJoined, tournamentPlayerJoined,
  *          tournamentPlayerLeft, tournamentReadyUpdate, tournamentSettingsUpdated,
  *          tournamentMessage,
- *          tournamentRoundStart, tournamentGameAssignment, tournamentGameComplete,
+ *          tournamentRoundStart, tournamentGames, tournamentGameAssignment, tournamentGameComplete,
  *          tournamentRoundComplete, tournamentComplete, tournamentLeft,
  *          and Cut for a buck's cutForABuckStart / Round / Drew / Left / Reveal /
  *          Winner (2026-11-25; state/cutForABuck.js, ui/cut/)
@@ -31,6 +31,7 @@ export function registerTournamentHandlers(socketManager, callbacks = {}) {
     onTournamentSettingsUpdated,
     onTournamentMessage,
     onTournamentRoundStart,
+    onTournamentGames,
     onTournamentGameAssignment,
     onTournamentGameComplete,
     onTournamentRoundComplete,
@@ -78,6 +79,10 @@ export function registerTournamentHandlers(socketManager, callbacks = {}) {
   socketManager.on(SERVER_EVENTS.TOURNAMENT_ROUND_START, (data) => {
     console.log('Tournament round start:', data);
     onTournamentRoundStart?.(data);
+  });
+
+  socketManager.on(SERVER_EVENTS.TOURNAMENT_GAMES, (data) => {
+    onTournamentGames?.(data);
   });
 
   socketManager.on(SERVER_EVENTS.TOURNAMENT_GAME_ASSIGNMENT, (data) => {

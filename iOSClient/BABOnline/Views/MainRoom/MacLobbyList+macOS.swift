@@ -107,6 +107,10 @@ struct MacLobbyList<RowContent: View>: View {
                 Button(action.title) { send(action) }
                     .disabled(LobbySelection.primaryAction(item, canSend: canSend) == nil)
             }
+            if let second = item.second {
+                Button(second.title) { send(second) }
+                    .disabled(!canSend)
+            }
             if LobbySelection.viewPlayers(item) {
                 Button(LobbyPlayersPopover.menuTitle) {
                     // as a Mac list selects the row it acts on

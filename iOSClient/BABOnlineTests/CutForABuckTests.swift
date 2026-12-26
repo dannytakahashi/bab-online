@@ -402,6 +402,19 @@ final class CutForABuckTests: XCTestCase {
         XCTAssertEqual(CutOrder.ring(["a", "b"], me: nil), ["a", "b"])
     }
 
+    /// The list (the web's `listOrder`): me, who is still in, then the ones out, the latest first.
+    func testTheListPutsWhoIsLeftAtTheTop() {
+        var s = CutState()
+        s.participants = ["a", "b", "me", "c", "d"]
+        s.out = ["me": .init(round: 1), "c": .init(round: 1), "a": .init(round: 2)]
+        XCTAssertEqual(CutOrder.list(s, me: "me", verdictPending: false), ["me", "d", "b", "a", "c"])
+        XCTAssertEqual(CutOrder.list(s, me: nil, verdictPending: false), ["b", "d", "a", "me", "c"])
+        XCTAssertEqual(CutOrder.list(nil, me: "me", verdictPending: false), [])
+        // a round's losers move once its cards are turned
+        s.lastReveal = CutReveal(round: 2, draws: [], eliminated: ["a"], redraw: false)
+        XCTAssertEqual(CutOrder.list(s, me: "me", verdictPending: true), ["me", "d", "a", "b", "c"])
+    }
+
     func testTheFanNarrowsAndMapsTheFingerToASlot() {
         let full = CutFan(width: 200, height: 100, count: 54, deckSize: 54)
         let half = CutFan(width: 200, height: 100, count: 27, deckSize: 54)

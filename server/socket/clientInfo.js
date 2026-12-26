@@ -140,8 +140,11 @@ const { socketLogger } = require('../utils/logger');
  *                     (socket/pushHandlers.js); the caps are stored with
  *                     each device, so a Get Your Bid lobby is announced
  *                     only to devices whose app also sent getYourBid
+ *   lateJoin          joining a running tournament (2026-12-26): the client
+ *                     has the buttons for it, so it gets no private line
+ *                     about typing /join (socket/tournamentLateJoin.js)
  */
-const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'sfuTables', 'rotatePartners', 'gameNotes', 'sameRoom', 'newGamePush'];
+const KNOWN_CAPS = ['avatarUrl', 'casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'sfuTables', 'rotatePartners', 'gameNotes', 'sameRoom', 'newGamePush', 'lateJoin'];
 
 /** clientHello (Joi-validated by syncHandler('clientHello')). */
 function handle(socket, io, data) {

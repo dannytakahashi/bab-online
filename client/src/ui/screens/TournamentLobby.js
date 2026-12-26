@@ -42,6 +42,11 @@ let isPlayerReady = false;
 let pendingReady = null;
 /** Begin was pressed: no second press until the lobby changes. */
 let beginSent = false;
+/** Join or a bot's seat was asked for: no second press for a moment (JOIN_WAIT_MS). */
+let joinSentAt = 0;
+const JOIN_WAIT_MS = 3000;
+/** The round's tables as the server last sent them. */
+let lobbyGames = [];
 /** Stops the chat's midnight relabel. */
 let stopDividers = null;
 /** The lobby's socket, for controls built after the first render. */
@@ -109,6 +114,9 @@ function slotNow() {
     players: lobbyPlayers,
     me: lobbyUsername,
     host: hostName(),
+    activeGames: lobbyGames,
+    currentRound: rounds.currentRound,
+    totalRounds: rounds.totalRounds,
   });
 }
 
@@ -135,6 +143,14 @@ function adoptMyReady(players) {
 function pressSlot(event) {
   const slot = slotNow();
   if (!slot) return;
+  if (slot.action === SLOT.JOIN || slot.action === SLOT.SEAT) {
+    // the answer is my seat, the lobby drawn again as a player's, or a line
+    // in the chat; a second press would be refused ('Already in a tournament')
+    if (Date.now() - joinSentAt < JOIN_WAIT_MS) return;
+    joinSentAt = Date.now();
+    lobbySocket?.emit('joinTournament', { tournamentId: currentTournamentId, ...(slot.action === SLOT.SEAT ? { seat: true } : {}) });
+    return;
+  }
   if (slot.action !== SLOT.BEGIN) {
     setMyReady(slot.action === SLOT.READY);
     return;
@@ -317,6 +333,7 @@ export function showTournamentLobby(data, socket, username) {
   readyDeadlinePassed = data.readyDeadlinePassed === true;
   rounds = { currentRound: data.currentRound || 0, totalRounds: isRoundCount(data.totalRounds) ? data.totalRounds : DEFAULT_ROUNDS };
   lobbyScoreboard = data.scoreboard || [];
+  lobbyGames = data.activeGames || [];
 
   const isSpectator = data.isSpectator || false;
   const isCreator = isHost(data.players, username, data.creatorUsername);
@@ -396,15 +413,13 @@ export function showTournamentLobby(data, socket, username) {
   mainColumn.appendChild(roster);
 
   // The caption, then the main button: nothing is ever laid out below it
-  if (!isSpectator) {
-    const mainBtn = createButton({ label: '', variant: 'primary', className: 'tournament-main-btn', onClick: pressSlot });
-    mainBtn.id = 'tournamentMainBtn';
-    mainColumn.appendChild(el('div', {
-      className: 'tournament-foot',
-      attrs: { id: 'tournamentButtonRow' },
-      children: [el('p', { className: 'tournament-caption', attrs: { id: 'tournamentCaption', role: 'status' } }), mainBtn],
-    }));
-  }
+  const mainBtn = createButton({ label: '', variant: 'primary', className: 'tournament-main-btn', onClick: pressSlot });
+  mainBtn.id = 'tournamentMainBtn';
+  mainColumn.appendChild(el('div', {
+    className: 'tournament-foot',
+    attrs: { id: 'tournamentButtonRow' },
+    children: [el('p', { className: 'tournament-caption', attrs: { id: 'tournamentCaption', role: 'status' } }), mainBtn],
+  }));
   container.appendChild(mainColumn);
 
   // Right column - the scoreboard, then the tournament chat
@@ -805,7 +820,9 @@ export function getTournamentTotalRounds() {
  * Update active games list from external event.
  */
 export function updateTournamentActiveGames(activeGames, socket) {
+  lobbyGames = activeGames || [];
   updateActiveGames(null, activeGames, socket);
+  syncSlot();
 }
 
 /**
@@ -815,6 +832,8 @@ export function setTournamentPhase(phase) {
   currentPhase = phase;
   // A new between-rounds wait starts its own deadline
   readyDeadlinePassed = false;
+  // the round's tables come with tournamentGames, once they are made
+  lobbyGames = [];
   const lobbyContainer = document.getElementById('tournamentLobbyContainer');
   if (lobbyContainer) {
     lobbyContainer.dataset.phase = phase;
@@ -857,6 +876,8 @@ export function removeTournamentLobby() {
   lobbyPairings = [];
   lobbySpectator = false;
   lobbyScoreboard = [];
+  lobbyGames = [];
+  joinSentAt = 0;
   roundsPicker = null;
   tournamentUserColors = {};
   currentPhase = 'lobby';

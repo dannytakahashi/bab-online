@@ -190,7 +190,8 @@ const SAVED = deepFreeze({
         'casualVoice', 'lobbyOrigin',                 // a lobby-born casual game (null otherwise): below
         'assist'                                      // /help per position (CODEC_V 2): assistSeat below
     ],
-    seat: ['controller', 'presence', 'ownerUsername', 'ownerPic', 'bot', 'lastPersonality', 'resignedAt', 'leftAt'],
+    seat: ['controller', 'presence', 'ownerUsername', 'ownerPic', 'bot', 'lastPersonality', 'resignedAt', 'leftAt',
+        'fromBot'],                                   // a native bot's seat somebody took over (2026-12-26, optional, still v3)
     seatBot: ['socketId', 'username', 'pic', 'personality'],
     botPlayer: ['socketId', 'username', 'personality', 'position', 'pic', 'partnerHistory'],
     // fault (CODEC_V 3): a hand's fault line {position, bid, took}; help
@@ -415,6 +416,8 @@ function serialize(game, { tournamentId, getBot } = {}) {
             leftAt: s.leftAt ?? null,
             gone: s.presence === Presence.GONE
         };
+        // Only on a seat somebody took over from a native bot (GameState.seatTake)
+        if (s.fromBot === true) seats[pos].fromBot = true;
         const hand = game.hands[s.seatSocketId];
         hands[pos] = Array.isArray(hand) ? hand.map(card) : null;
         if (s.bot) {

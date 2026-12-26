@@ -52,6 +52,7 @@ struct MacTournamentLobbyForm: View {
     let roundLine: String
     let toggleReady: () -> Void
     let begin: () -> Void
+    let join: () -> Void
 
     /// The form's whole height: never taller than its content, so the slot sits right under it
     /// (the game lobby's MacGameLobbyForm).
@@ -215,16 +216,17 @@ struct MacTournamentLobbyForm: View {
     /// Keyboard Access and VoiceOver): Ready and Begin the default button (Return), Unready a plain
     /// push button.
     private func slotButton(_ primary: TournamentLobbySlot.Primary) -> some View {
-        let isBegin: Bool, isDefault: Bool
+        let action: () -> Void, identifier: String
         switch primary {
-        case .ready: (isBegin, isDefault) = (false, true)
-        case .unready: (isBegin, isDefault) = (false, false)
-        case .begin: (isBegin, isDefault) = (true, true)
+        case .ready, .unready: (action, identifier) = (toggleReady, "tournament.ready")
+        case .begin: (action, identifier) = (begin, "tournament.begin")
+        case .join, .seat: (action, identifier) = (join, "tournament.join")
         }
+        let isDefault = primary != .unready
         let title = Self.title(primary)
-        return Button(action: isBegin ? begin : toggleReady) {
+        return Button(action: action) {
             ZStack {
-                ForEach(TournamentLobbySlot.anchorLabels(phase: tournamentState.phase), id: \.self) { reserve in
+                ForEach(TournamentLobbySlot.anchorLabels(phase: tournamentState.phase, isSpectator: tournamentState.isSpectator), id: \.self) { reserve in
                     Text(reserve).hidden().accessibilityHidden(true)
                 }
                 Text(title)
@@ -237,7 +239,7 @@ struct MacTournamentLobbyForm: View {
         .disabled(!canSend)
         .accessibilityLabel(Text(title))
         .accessibilityHint(Self.hint(primary))
-        .accessibilityIdentifier(isBegin ? "tournament.begin" : "tournament.ready")
+        .accessibilityIdentifier(identifier)
         .macTooltip(Self.tooltip(primary))
     }
 
@@ -246,6 +248,8 @@ struct MacTournamentLobbyForm: View {
         case .ready: TournamentLobbySlot.Copy.ready
         case .unready: TournamentLobbySlot.Copy.unready
         case .begin(let label): label
+        case .join: TournamentLobbySlot.Copy.join
+        case .seat: TournamentLobbySlot.Copy.takeSeat
         }
     }
 
@@ -253,7 +257,7 @@ struct MacTournamentLobbyForm: View {
         switch primary {
         case .ready: TournamentLobbySlot.Copy.readyHint
         case .unready: TournamentLobbySlot.Copy.unreadyHint
-        case .begin: ""
+        case .begin, .join, .seat: ""
         }
     }
 
@@ -262,6 +266,8 @@ struct MacTournamentLobbyForm: View {
         case .ready: TournamentLobbySlot.Copy.readyHint
         case .unready: TournamentLobbySlot.Copy.unreadyHint
         case .begin(let label): "\(label) for everyone"
+        case .join: "Play in this tournament"
+        case .seat: "Play on for a bot in this round"
         }
     }
 }

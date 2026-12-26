@@ -32,6 +32,17 @@ Never auto-loaded: open it for `socket/tournamentHandlers.js` and `TournamentSta
 - A tournament game resolves exactly once: `handleTournamentGameEnd` deletes the `tournamentGames` mapping first. The gameEnd path and the abort path (`handleAbortedTournamentGame`) record scores only while the game is still mapped (into `roundOfGame`'s round; a cancel unmaps it, so a cancelled tournament records nothing), both through `game/tournamentScoring.recordTableScores`, before `handleTournamentGameEnd` can complete the round.
 - Leaving the tournament leaves its live table too: before seating, as an entrant; once the seats exist (from late in DRAW_RESOLVING on), as a /leave of the seat without leftGame, so a bot plays it. The clients offer Leave only on the tournament lobby screen, so this is a hand-written client or a race. The last member leaving aborts orphaned tables; `clearActiveGameForAll` also clears pre-seating entrants. Tests: `server/socket/__tests__/tournamentLifecycle.test.js`.
 
+## Late arrivals
+
+`socket/tournamentLateJoin.js` (its header is the spec), `TournamentState.acceptsPlayers` / `scoreRoundsBefore` / `missesRound` / `seatTaken`, `seatLifecycle.takeBotSeat`.
+
+- Somebody new may join in the phases lobby, starting, round_active and between_rounds (`acceptsPlayers`); 'cut' and 'complete' refuse with 'Tournament is not accepting players'. Somebody who left may join again, as somebody new. Every completed round they missed is scored at once as that round's lowest score (`missed: true`), and the room gets "<name> joined the tournament.".
+- While a round is played (or starts) a newcomer takes a native bot's seat over at one of its tables: the bot opposite a person first, then the table with the most hands left; a table not dealt yet, on its trick or hand pause of the last hand, suspended or gated is not taken from. No table dealt yet: another look every second (`t.setTimer('lateSeat:<username>')`). No bot seat: a private system line, and they play from the next round. The table's score is theirs, never below the round's lowest, so a late seat costs nobody points.
+- A member at no table of the round (dropped or not ready when it began) gets a bot's seat only by asking: `joinTournament {tournamentId, seat: true}`, or the chat line `/join`. A reconnect never seats anybody: a phone waking in a pocket must not replace a bot that plays. Somebody who has or had a seat this round (`missesRound` false) gets no other.
+- On the wire: `tournamentGameAssignment`, then `rejoinSuccess` (the usual rejoin carrier) to the newcomer; `playerActiveMode` and the log line "<name> took over for <bot>." to the table; the round's pairings name them. `tournamentGames {activeGames, pairings}` goes to the tournament's room then, and once a round's tables are made, so the lobby lists the tables (and their bots) to whoever is not at one.
+- `/join` (exact, any case) in the tournament chat is a command, never chat: a spectator joins, a member asks for a seat. A socket without the clientHello cap `lateJoin` is told about it in a private line (`hint`).
+- Tests: `server/socket/__tests__/tournamentLateJoin.test.js`.
+
 ## Tournament partners
 
 ### The planner

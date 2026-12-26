@@ -1303,6 +1303,35 @@ class GameState {
     }
 
     /**
+     * bot/none -> human/connected: `username` takes a native bot's seat over
+     * on socket `sid`, its cards, bid and tricks included, and owns it from
+     * then on. `fromBot` marks the seat for good: the game stays a game with
+     * a bot seat for stats, history, rating and /help (assistState.nativeBotSeat).
+     * @returns {Object|null} the released bot
+     */
+    seatTake(pos, sid, { username, pic = null } = {}) {
+        if (sid == null || !username || isBotSocket(sid) || this.players.has(sid)) {
+            reportViolation('seat-illegal', { gameId: this.gameId, pos, event: 'takeSeat', badOwner: true });
+            return null;
+        }
+        const to = this._seatEdge(pos, 'takeSeat');
+        if (!to) return null;
+        const seat = this.seats[pos];
+        const { bot } = seat;
+        this._applySeatEdge(pos, to);
+        this._rekeySeat(pos, sid);
+        this.clearTimer('abandon');
+        seat.bot = null;
+        seat.ownerUsername = username;
+        seat.ownerPic = pic;
+        seat.ownerSocketId = sid;
+        seat.fromBot = true;
+        this._indexSeat(pos);
+        this._afterSeat(pos, 'takeSeat');
+        return bot;
+    }
+
+    /**
      * human/resignable -> resignBot/away: `bot` takes the seat.
      * @returns {string|null} the old (dead) seat socket
      */
@@ -1554,6 +1583,7 @@ class GameState {
                 resignedAt: r.resignedAt ?? null,
                 leftAt: gone ? (r.leftAt ?? now) : (r.leftAt ?? null)
             };
+            if (r.fromBot === true) seat.fromBot = true;
             this.seats[pos] = seat;
             if (human) {
                 const expire = typeof onGraceExpire === 'function' ? () => onGraceExpire(pos) : () => {};

@@ -7,8 +7,12 @@ enum TournamentEmitter {
         socket.emit(SocketEvents.Client.createTournament, [:])
     }
 
-    static func joinTournament(tournamentId: String) {
-        socket.emit(SocketEvents.Client.joinTournament, ["tournamentId": tournamentId])
+    /// `seat`: a member at no table of the round in play asks for a bot's seat (the server's
+    /// tournamentLateJoin.js); the answer is the seat, or a line in the tournament chat.
+    static func joinTournament(tournamentId: String, seat: Bool = false) {
+        var payload: [String: Any] = ["tournamentId": tournamentId]
+        if seat { payload["seat"] = true }
+        socket.emit(SocketEvents.Client.joinTournament, payload)
     }
 
     static func leaveTournament() {

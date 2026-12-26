@@ -335,7 +335,8 @@ const schemas = {
 
     // Tournament
     joinTournament: Joi.object({
-        tournamentId: Joi.string().uuid().required()
+        tournamentId: Joi.string().uuid().required(),
+        seat: Joi.boolean()
     }),
 
     spectateTournament: Joi.object({

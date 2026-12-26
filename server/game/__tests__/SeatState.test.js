@@ -25,6 +25,7 @@ const EXPECTED = {
         'lazyBot/connected': 'lazyBot/gone', 'lazyBot/away': 'lazyBot/gone',
         'resignBot/connected': 'resignBot/gone', 'resignBot/away': 'resignBot/gone',
     },
+    takeSeat: { 'bot/none': 'human/connected' },
 };
 
 describe('SeatState edge table', () => {
@@ -50,7 +51,8 @@ describe('SeatState edge table', () => {
     test("'gone' and 'none' are absorbing", () => {
         for (const event of Object.keys(EDGES)) {
             for (const c of ['lazyBot', 'resignBot']) expect(checkEdge({ controller: c, presence: 'gone' }, event).ok).toBe(false);
-            expect(checkEdge({ controller: 'bot', presence: 'none' }, event).ok).toBe(false);
+            // A native bot's seat changes hands one way only: somebody takes it over
+            expect(checkEdge({ controller: 'bot', presence: 'none' }, event).ok).toBe(event === 'takeSeat');
         }
     });
 

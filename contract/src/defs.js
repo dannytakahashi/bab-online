@@ -585,6 +585,12 @@ const defs = {
     // devices whose app also sent getYourBid (contract/README.md "Game
     // notifications")
     clientCapNewGamePush: konst('newGamePush'),
+    // Another, its own const (2026-12-26, joining a running tournament): the
+    // client offers Join on a running tournament and a bot's seat to a
+    // member at no table of the round (joinTournament {seat: true}); without
+    // it a spectator or such a member is told privately to type /join in the
+    // tournament chat (server/socket/tournamentLateJoin.js)
+    clientCapLateJoin: konst('lateJoin'),
     // voiceSameRoom.peers[]: another signed-in person of my voice room;
     // capable = every socket of theirs in the room has the cap sameRoom
     voiceSameRoomPeer: obj({ username: str(), capable: bool() }),

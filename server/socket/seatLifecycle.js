@@ -1028,6 +1028,49 @@ function goActive(io, game, pos, socket) {
     return true;
 }
 
+/**
+ * `socket` (username, pic) takes the native bot's seat `pos` over for good (a
+ * late arrival at a running tournament table, tournamentLateJoin.seat): the
+ * bot goes, the taker gets the table as a rejoin does (rejoinSuccess), the
+ * room playerActiveMode and a line of its own. The caller has checked who
+ * they are, that they belong at no other table, and that the seats exist.
+ * @returns {boolean}
+ */
+function takeBotSeat(io, game, pos, socket, { username, pic }) {
+    if (!SeatState.checkEdge(game.seat(pos), 'takeSeat').ok) return false;
+    leaveSpectatingFor(io, game, pos, socket.id, 'takeSeat');
+    const bot = game.seatTake(pos, socket.id, { username, pic });
+    if (!bot) return false;
+    // Cancels its pending bid/play and chat timers too
+    botController.unregisterBot(game.gameId, bot.socketId);
+    unmap(game, bot.socketId);
+    gameManager.playerGames.set(socket.id, game.gameId);
+    game.joinToRoom(io, socket.id);
+    const tournament = gameManager.getTournamentById(gameManager.tournamentGames.get(game.gameId));
+    // At the table now: out of the tournament lobby's voice room, before the carrier
+    if (tournament) require('../voice/tournamentVoice').leaveUser(io, tournament, username);
+
+    socketLogger.info('Player took a bot\'s seat', { username, gameId: game.gameId, position: pos });
+    socket.emit('rejoinSuccess', carrierFor(game, socket, {
+        isLazy: false,
+        tournamentId: tournament ? tournament.tournamentId : null
+    }));
+    const r = avatarWire.seatResolve(game, pic, username);
+    const activeMode = { position: pos, username, pic: avatarWire.slot(pic) };
+    if (r.url) activeMode.avatarUrl = r.url;
+    game.broadcast(io, 'playerActiveMode', activeMode);
+    announceOwnerVoice(io, game, pos, socket, username);
+    logEntry(io, game, `${username} took over for ${bot.username}.`);
+    replayPresenceTo(game, socket, pos);
+    // On its turn: a clock of their own from now
+    if (game.currentTurn === pos) {
+        armAfk(io, game, pos);
+        require('./bidClock').onTurn(io, game);
+    }
+    require('./assistHandlers').afterRejoin(io, game, pos, socket);
+    return true;
+}
+
 // ==================== resign / leave ====================
 
 /** forceResign of a resignable human seat: a bot takes it over. */
@@ -1192,6 +1235,7 @@ module.exports = {
     reclaimSeat,
     goLazy,
     goActive,
+    takeBotSeat,
     resignSeat,
     leaveSeat,
     maybeAbort,

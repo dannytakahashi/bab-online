@@ -1992,10 +1992,11 @@ class GameManager {
             return { success: true, tournament, reattached: true };
         }
 
-        // New entrants can only join before the tournament starts — joining
-        // mid-tournament would let anyone block the next round by never
-        // readying, and their scoreboard would be missing earlier rounds.
-        if (tournament.phase !== 'lobby') {
+        // Someone new, also while its rounds are played (owner 2026-12-26):
+        // the rounds they missed count as each round's lowest score
+        // (scoreRoundsBefore), and the ready deadline keeps a newcomer who
+        // never readies from holding up the next round.
+        if (!tournament.acceptsPlayers()) {
             return { success: false, error: 'Tournament is not accepting players' };
         }
         // One tournament per user (another one an older socket still holds)
@@ -2004,7 +2005,11 @@ class GameManager {
         // Nor a lobby seat (an older socket's) alongside it
         const evictedLobby = this.evictStaleLobbySeat(user.username, socketId);
 
+        const late = tournament.phase !== 'lobby';
+        // They may have been watching it until now
+        tournament.removeSpectator(socketId);
         tournament.addPlayer(socketId, user.username, null);
+        if (late) tournament.scoreRoundsBefore();
         this.playerTournaments.set(socketId, tournamentId);
 
         // Leave main room
@@ -2012,7 +2017,7 @@ class GameManager {
         // A place reserved for them after a game is given up (play again)
         playAgain().dropReservations(user.username);
 
-        return { success: true, tournament, evicted: stale.evicted, evictedLobby };
+        return { success: true, tournament, evicted: stale.evicted, evictedLobby, late };
     }
 
     /**

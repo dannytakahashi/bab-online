@@ -75,7 +75,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         static let endOnceBegun = "The tournament ends for everyone, and any games still in play stop now."
         static let hostLeavesTheLobby = "You can join again while it's waiting to start. Another player becomes the host."
         static let memberLeavesTheLobby = "You can join again while it's waiting to start."
-        static let noWayBack = "You can't come back to this tournament, and you won't be among the winners."
+        static let outUnlessBack = "You won't be among the winners unless you join again."
         static let stopWatching = "You go back to the main room."
     }
 
@@ -487,7 +487,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         shot("member-button")
         button.tap()
         // between rounds a member who leaves is gone for good, never "a missed round scores..."
-        var alert = openedAlert(app, "Leave tournament?", TournamentCopy.noWayBack)
+        var alert = openedAlert(app, "Leave tournament?", TournamentCopy.outUnlessBack)
         XCTAssertEqual(confirm(alert).shownText, "Leave Tournament")
         XCTAssertEqual(keep(alert).shownText, "Stay")
         shot("alert-member-leave")
@@ -497,7 +497,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         XCTAssertEqual(sent(app), "-", "Stay keeps me in the tournament")
         XCTAssertTrue(leaveButton(app).exists, "still in the lobby")
         leaveButton(app).tap()
-        alert = openedAlert(app, "Leave tournament?", TournamentCopy.noWayBack)
+        alert = openedAlert(app, "Leave tournament?", TournamentCopy.outUnlessBack)
         confirm(alert).tap()
         waitFor("leaveTournament sent") { sent(app) == "leaveTournament" }
         app.terminate()
@@ -576,7 +576,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
         let button = leaveButton(app)
         reach(app, button)
         button.tap()
-        let alert = openedAlert(app, "Leave tournament?", TournamentCopy.noWayBack)
+        let alert = openedAlert(app, "Leave tournament?", TournamentCopy.outUnlessBack)
         waitFor("the tournament going took the alert away", timeout: 6) { !alert.exists }
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         XCTAssertEqual(Fixture.alerts(app).count, 0, "no alert with new words in its place")
@@ -615,7 +615,7 @@ final class LobbyMenuLayoutUITests: XCTestCase {
             ("host-lobby", [], "tournament-rounds", "tournament.end", "End tournament?", TournamentCopy.endInTheLobby, "end"),
             ("host-lobby", [], "tournament-rounds", "tournament.leave", "Leave tournament?", TournamentCopy.hostLeavesTheLobby, "leave"),
             ("host-between", ["-uiHost", "ivy"], "tournament-between", "tournament.end", "End tournament?", TournamentCopy.endOnceBegun, "end"),
-            ("member-between", [], "tournament-between", "tournament.leave", "Leave tournament?", TournamentCopy.noWayBack, "leave"),
+            ("member-between", [], "tournament-between", "tournament.leave", "Leave tournament?", TournamentCopy.outUnlessBack, "leave"),
             ("spectator", ["-uiSpectator", "YES"], "tournament-pairings", "tournament.stopWatching", "Stop watching?", TournamentCopy.stopWatching, "stop"),
         ]
         for (size, args) in [("default", [String]()), ("ax5", Self.ax5)] where MacUIGuard.runsTextSize(args) {

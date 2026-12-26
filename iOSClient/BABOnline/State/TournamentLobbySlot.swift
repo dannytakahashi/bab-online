@@ -22,13 +22,24 @@ struct TournamentLobbySlot: Equatable {
         /// The host's Begin (warning fill), with `TournamentBegin.label`'s words; sends
         /// beginTournament in the lobby, beginNextRound between rounds.
         case begin(String)
+        /// A spectator's Join Tournament, until the rounds are over; sends joinTournament.
+        case join
+        /// A bot's seat for a member at no table of the round in play; sends joinTournament with
+        /// `seat: true`.
+        case seat
     }
 
     var primary: Primary
     /// One line above the button saying what it waits for (nil: nothing to wait for).
     var caption: String?
 
-    /// nil: no slot (a round in play, the cut, the results, a spectator, an unknown phase).
+    /// The clientHello cap (ServerConfig.swift, ClientHello.caps).
+    static let lateJoinCap = "lateJoin"
+
+    /// Seconds a second tap on Join / Take a Bot's Seat waits for the first one's answer.
+    static let joinWait: TimeInterval = 3
+
+    /// nil: no slot (at a table of the round in play, the cut, the results, an unknown phase).
     /// `isReady` is the ready flag to show (TournamentLobbyView's `showsReady`: not ready while a
     /// re-entry waits); `me` my username.
     ///
@@ -36,8 +47,12 @@ struct TournamentLobbySlot: Equatable {
     /// while the server's row only changes with tournamentReadyUpdate, so the host's unready (now
     /// a tap on my own check) takes Begin away at once, before the server answers.
     static func of(phase: String, isCreator: Bool, isSpectator: Bool, isReady: Bool,
-                   deadlinePassed: Bool, players: [TournamentPlayer], me: String?, host: String?) -> TournamentLobbySlot? {
-        guard phase == "lobby" || phase == "between_rounds", !isSpectator else { return nil }
+                   deadlinePassed: Bool, players: [TournamentPlayer], me: String?, host: String?,
+                   activeGames: [TournamentActiveGame] = [], currentRound: Int = 0, totalRounds: Int = 0) -> TournamentLobbySlot? {
+        guard phase == "lobby" || phase == "between_rounds", !isSpectator else {
+            return late(phase: phase, isSpectator: isSpectator, activeGames: activeGames, me: me,
+                        currentRound: currentRound, totalRounds: totalRounds)
+        }
         let players = players.map { row -> TournamentPlayer in
             guard let me, row.username == me, row.isReady != isReady else { return row }
             var mine = row
@@ -62,6 +77,32 @@ struct TournamentLobbySlot: Equatable {
         return TournamentLobbySlot(primary: .unready, caption: caption)
     }
 
+    /// The slot of somebody not in the round (the web's `lateSlot`; the server's
+    /// tournamentLateJoin.js): a spectator may join until the rounds are over, and a member at no
+    /// table of this round may take a bot's seat. Somebody who has or had a seat in it gets none.
+    private static func late(phase: String, isSpectator: Bool, activeGames: [TournamentActiveGame], me: String?,
+                             currentRound: Int, totalRounds: Int) -> TournamentLobbySlot? {
+        let botSeat = activeGames.contains { $0.status == "active" && $0.botCount > 0 }
+        if isSpectator {
+            switch phase {
+            case "lobby": return TournamentLobbySlot(primary: .join)
+            case "between_rounds": return TournamentLobbySlot(primary: .join, caption: Copy.missedRounds)
+            case "round_active":
+                if botSeat { return TournamentLobbySlot(primary: .join, caption: Copy.joinSeat) }
+                guard !activeGames.isEmpty else { return TournamentLobbySlot(primary: .join) }
+                return TournamentLobbySlot(primary: .join,
+                                           caption: currentRound >= totalRounds ? Copy.joinLastRound : Copy.joinNextRound)
+            default: return nil
+            }
+        }
+        guard phase == "round_active", let me, botSeat,
+              !activeGames.contains(where: { $0.humanPlayers.contains(me) }) else { return nil }
+        return TournamentLobbySlot(primary: .seat, caption: Copy.sittingOut)
+    }
+
+    /// Ready / Unready / Begin: the slot is about my ready flag (never Join / Take a Bot's Seat).
+    var isForReady: Bool { primary != .join && primary != .seat }
+
     init(primary: Primary, caption: String? = nil) {
         self.primary = primary
         self.caption = caption
@@ -70,8 +111,11 @@ struct TournamentLobbySlot: Equatable {
     /// Every label the button can show in this phase, whoever holds the host role (a hand-off
     /// mid-screen is a state too): the button's height is the tallest of them, so a label that
     /// wraps at the accessibility sizes ("Start with ready players" at AX5) never moves it.
-    static func anchorLabels(phase: String) -> [String] {
+    static func anchorLabels(phase: String, isSpectator: Bool = false) -> [String] {
+        if isSpectator { return [Copy.join] }
         switch phase {
+        case "round_active":
+            return [Copy.takeSeat]
         case "lobby":
             return [Copy.ready, Copy.unready, TournamentBegin.label(phase: phase, deadlinePassed: false, players: [])]
         case "between_rounds":
@@ -98,9 +142,9 @@ struct TournamentLobbySlot: Equatable {
         var hint: String { isReady ? Copy.unreadyHint : Copy.readyHint }
     }
 
-    /// My mark as a button, or nil (status only): exactly where there is a slot.
+    /// My mark as a button, or nil (status only): exactly where there is a slot for my ready flag.
     static func myMark(slot: TournamentLobbySlot?, isReady: Bool) -> MyMark? {
-        slot == nil ? nil : MyMark(isReady: isReady)
+        slot?.isForReady == true ? MyMark(isReady: isReady) : nil
     }
 
     enum Copy {
@@ -113,6 +157,14 @@ struct TournamentLobbySlot: Equatable {
         static let readyHint = "Marks you ready for the round"
         static let unreadyHint = "Marks you not ready"
         static let sitOutNote = "Players who aren't ready sit this round out."
+        // Late arrivals (the web's SLOT_COPY, word for word)
+        static let join = "Join Tournament"
+        static let takeSeat = "Take a Bot's Seat"
+        static let joinSeat = "You take over a bot's seat right away."
+        static let joinNextRound = "Every seat is taken. You play from the next round."
+        static let joinLastRound = "Every seat is taken, and this is the last round."
+        static let missedRounds = "A round you missed counts as that round's lowest score."
+        static let sittingOut = "You are sitting this round out."
 
         static func players(_ n: Int) -> String { n == 1 ? "1 player" : "\(n) players" }
 
@@ -303,9 +355,8 @@ enum TournamentLobbyMenu {
     ///   restored after a deploy: its members come back disconnected and hold it open
     ///   (restoreTournament's restoreHolds), and one of them takes the role (transferCreator falls
     ///   back to a disconnected member). So the lobby counts every other row (`othersPresent`);
-    /// - once it has begun a member who leaves is gone: no score for later rounds (scoreMissedRound
-    ///   covers members only), no way back (joinTournament refuses non-members after the lobby
-    ///   phase), never a winner (getWinners takes members only);
+    /// - once it has begun a member who leaves is out: never a winner (getWinners takes members
+    ///   only), unless they join again, as anybody may until the rounds are over;
     /// - between rounds with nobody else connected the tournament is deleted (no round game runs
     ///   then: deleteTournamentIfAbandoned). Not right away in a tournament restored after a deploy
     ///   while its abandon window holds it; the app cannot tell, and that window is short and rare;
@@ -330,7 +381,7 @@ enum TournamentLobbyMenu {
                 return isCreator && othersConnected > 0 ? "\(Copy.outOfTheCut) \(Copy.newHost)" : Copy.outOfTheCut
             default:
                 if phase == "between_rounds" && othersConnected == 0 { return Copy.endsNobodyConnected }
-                return isCreator && othersConnected > 0 ? "\(Copy.noWayBack) \(Copy.newHost)" : Copy.noWayBack
+                return isCreator && othersConnected > 0 ? "\(Copy.outUnlessBack) \(Copy.newHost)" : Copy.outUnlessBack
             }
         case .stopWatching:
             return "You go back to the main room."
@@ -341,7 +392,7 @@ enum TournamentLobbyMenu {
         static let rejoinWhileWaiting = "You can join again while it's waiting to start."
         static let endsAlone = "The tournament ends, since nobody else has joined."
         static let endsNobodyConnected = "The tournament ends, since nobody else is connected."
-        static let noWayBack = "You can't come back to this tournament, and you won't be among the winners."
+        static let outUnlessBack = "You won't be among the winners unless you join again."
         /// Lowercase mid-sentence (the owner's rule, CutCopy).
         static let outOfTheCut = "You'll be out of cut for a buck."
         static let newHost = "Another player becomes the host."

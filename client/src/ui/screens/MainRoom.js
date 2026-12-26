@@ -277,33 +277,40 @@ export function tournamentStatus(tournament) {
     const n = tournament.totalRounds;
     return Number.isInteger(n) ? `Waiting to start · ${n} round${n === 1 ? '' : 's'}` : 'Waiting to start';
   }
+  if (tournament.phase === 'starting') return 'Starting';
   if (tournament.phase === 'between_rounds') return `Between rounds (${tournament.currentRound}/${tournament.totalRounds})`;
   if (tournament.phase === 'round_active') return `Round ${tournament.currentRound} of ${tournament.totalRounds} in progress`;
   return 'Complete';
 }
 
-function tournamentAction({ id, phase }) {
-  // New entrants can only join before the tournament starts; returning
-  // members are re-attached automatically at sign-in
-  if (phase === 'lobby') return { label: 'Join', variant: 'primary', send: (socket) => socket.emit('joinTournament', { tournamentId: id }) };
-  if (phase === 'round_active' || phase === 'between_rounds') {
-    return { label: 'Spectate', variant: 'secondary', send: (socket) => socket.emit('spectateTournament', { tournamentId: id }) };
-  }
-  return { label: 'Finished', variant: 'secondary', disabled: true };
+/**
+ * A tournament row's buttons, the main one first. Anybody new may join until
+ * the rounds are over (the server's acceptsPlayers); returning members are
+ * re-attached automatically at sign-in. The cut takes nobody new.
+ */
+export function tournamentActions({ id, phase, cut }) {
+  const join = { label: 'Join', variant: 'primary', send: (socket) => socket.emit('joinTournament', { tournamentId: id }) };
+  const spectate = { label: 'Spectate', variant: 'secondary', send: (socket) => socket.emit('spectateTournament', { tournamentId: id }) };
+  if (phase === 'lobby') return [join];
+  if (cut === true) return [spectate];
+  if (phase === 'starting' || phase === 'round_active' || phase === 'between_rounds') return [join, spectate];
+  return [{ label: 'Finished', variant: 'secondary', disabled: true }];
 }
 
 function tournamentRow(tournament) {
+  const [action, second] = tournamentActions(tournament);
   const n = tournament.playerCount;
   return {
     key: `tournament:${tournament.id}`,
     name: tournament.name || 'Tournament',
     dataset: { tournamentId: tournament.id },
     meta: joined([span('room-row__count', `${n} player${n === 1 ? '' : 's'}`), text(tournamentStatus(tournament))]),
-    action: tournamentAction(tournament),
+    action,
+    second,
   };
 }
 
-/** A row's element: its name and second line on the left, its action on the right. */
+/** A row's element: its name and second line on the left, its action (or two) on the right. */
 function createRow() {
   const name = el('div', { className: 'room-row__name' });
   const meta = el('div', { className: 'room-row__meta' });
@@ -311,6 +318,24 @@ function createRow() {
   const row = el('li', { className: 'room-row', children: [el('div', { className: 'room-row__text', children: [name, meta] }), button] });
   button.addEventListener('click', () => row.__action?.send?.(currentSocket));
   return row;
+}
+
+/** A running tournament's second button, before the main one; gone otherwise. */
+function drawSecond(row, second, name) {
+  let button = row.querySelector('.room-row__second');
+  row.__second = second;
+  if (!second) {
+    button?.remove();
+    return;
+  }
+  if (!button) {
+    const main = row.querySelector('.room-row__action');
+    button = createButton({ label: '', variant: second.variant, className: 'room-row__action room-row__second' });
+    button.addEventListener('click', () => row.__second?.send?.(currentSocket));
+    main.before(button);
+  }
+  if (button.textContent !== second.label) button.textContent = second.label;
+  button.setAttribute('aria-label', `${second.label} ${name}`);
 }
 
 /** Draw a row's model into its element; what did not change is left alone. */
@@ -325,7 +350,8 @@ function drawRow(row, model) {
   const next = el('div', { children: model.meta });
   if (meta.innerHTML !== next.innerHTML) meta.replaceChildren(...next.childNodes);
   const { action } = model;
-  const button = row.querySelector('.room-row__action');
+  const button = row.querySelector('.room-row__action:not(.room-row__second)');
+  drawSecond(row, model.second, model.name);
   row.__action = action;
   if (button.textContent !== action.label) button.textContent = action.label;
   // every row has the same few words: the name says which room

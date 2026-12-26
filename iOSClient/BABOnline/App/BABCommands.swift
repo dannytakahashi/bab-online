@@ -73,7 +73,7 @@ struct BABCommands: Commands {
             // on the row does its Join / Spectate too)
             Button(e.joinTitle) { roomList?.selected?.action.map { roomList?.perform($0) } }
                 .disabled(!e.joinGame)
-            Button("Spectate") { roomList?.selected?.action.map { roomList?.perform($0) } }
+            Button("Spectate") { LobbySelection.spectate(roomList?.selected, canSend: true).map { roomList?.perform($0) } }
                 .disabled(!e.spectateGame)
             Button(LobbyPlayersPopover.menuTitle) { roomList?.viewPlayers() }
                 .disabled(!e.viewPlayers)

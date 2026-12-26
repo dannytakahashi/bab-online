@@ -111,6 +111,14 @@ final class TournamentState: ObservableObject {
         if let list = TournamentRoundPairings.list(any) { pairings = list }
     }
 
+    /// An event's `activeGames` and `pairings` (tournamentGames, tournamentGameComplete; absent: kept).
+    func applyGames(_ dict: [String: Any]) {
+        if let games = dict["activeGames"] as? [[String: Any]] {
+            activeGames = games.compactMap { TournamentActiveGame.from($0) }
+        }
+        applyPairings(dict["pairings"])
+    }
+
     func loadFromServerState(_ dict: [String: Any]) {
         // the same tournament's cut as this app had it (keepAutoDraws)
         let previousCut = (dict["tournamentId"] as? String) == tournamentId ? cut : nil
