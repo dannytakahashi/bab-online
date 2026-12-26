@@ -138,11 +138,11 @@ describe('the rooms', () => {
   it('games: partners together, the score in the team colours, the hand, who watches; three scores for Get Your Bid', () => {
     show();
     update([], [
-      game({ spectatorCount: 2 }),
+      game({ spectatorCount: 2, watchers: ['hal', 'ivy'] }),
       game({ gameId: 'g2', mode: 'gyb', scores: [26, 16, 12], players: [['cat', 3], ['ann', 1], ['bob', 2]].map(([username, position]) => ({ username, position })) }),
     ]);
     expect(rows()).toEqual([
-      { group: 'In Progress', name: 'ora & pat vs max & ned', meta: '112 – 98 · Hand: 8 · 2 watching', button: 'Spectate', disabled: false },
+      { group: 'In Progress', name: 'ora & pat vs max & ned', meta: '112 – 98 · Hand: 8 · hal and ivy watching', button: 'Spectate', disabled: false },
       { group: 'In Progress', name: 'ann vs bob vs cat', meta: '26 – 16 – 12 · Get Your Bid · Hand: 8', button: 'Spectate', disabled: false },
     ]);
     const score = (id) => [...document.querySelectorAll(`.room-row[data-game-id="${id}"] .room-row__score span`)].map((n) => [n.className, n.textContent]);

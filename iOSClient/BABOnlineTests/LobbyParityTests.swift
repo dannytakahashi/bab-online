@@ -328,6 +328,21 @@ final class LobbyParityTests: XCTestCase {
         XCTAssertEqual(progress.spokenSummary, "Hand 5. uma and wes 120, vic and xan -85. 2 watching")
     }
 
+    func testTheCardNamesWhoIsWatching() throws {
+        func text(_ watchers: [String]?, count: Int = 1) -> String? {
+            var dict: [String: Any] = ["currentHand": 5, "score": ["team1": 1, "team2": 2], "spectatorCount": count, "players": [[String: Any]]()]
+            dict["watchers"] = watchers
+            return GameProgress.from(dict)?.watchingText
+        }
+        XCTAssertEqual(text(["ann"]), "ann watching")
+        XCTAssertEqual(text(["ann", "bob"]), "ann and bob watching")
+        XCTAssertEqual(text(["ann", "bob", "cat"]), "ann, bob and cat watching")
+        XCTAssertEqual(text(["ann", "bob", "cat", "dan"]), "ann, bob and 2 more watching")
+        XCTAssertNil(text([]), "a player's own second device counts as a socket, but is nobody watching")
+        XCTAssertEqual(text(nil, count: 2), "2 watching", "an older server: the count")
+        XCTAssertNotEqual(GameProgress(watchers: ["ann"]), GameProgress(watchers: ["bob"]), "a new watcher redraws the card")
+    }
+
     func testAnInProgressCardWithoutTheDetailsStaysAsBefore() throws {
         // nobody watching: no "0 watching"
         let quiet = try XCTUnwrap(Lobby.from([

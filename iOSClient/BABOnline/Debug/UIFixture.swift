@@ -878,7 +878,7 @@ enum UIFixture {
                 Lobby(id: "g1", name: "uma & wes vs vic & xan", players: [player("uma"), player("vic"), player("wes"), player("xan")],
                       playerCount: 4, isInProgress: true,
                       progress: GameProgress(currentHand: 5, team1Score: 120, team2Score: -85,
-                                             team1Names: ["uma", "wes"], team2Names: ["vic", "xan"], spectatorCount: 2)),
+                                             team1Names: ["uma", "wes"], team2Names: ["vic", "xan"], spectatorCount: 2, watchers: ["hal", "ora"])),
                 Lobby(id: "g2", name: "abe & cal vs bea & dot", players: [player("abe"), player("bea"), player("cal"), player("dot")],
                       playerCount: 4, isInProgress: true),
             ]

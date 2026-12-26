@@ -4,7 +4,8 @@ import SwiftUI
 /// empty circle when not), except my own wherever the lobby shows its slot (the lobby phase and
 /// between rounds, not a spectator; owner 2026-11-28): there my mark is the button for my own
 /// ready flag, host and member alike (`TournamentLobbySlot.MyMark`), so nothing sits under the
-/// slot's button.
+/// slot's button. During a round, the cut and the results there are no marks (`TournamentLobbySlot.showsMarks`):
+/// nobody readies up then, and a column of empty circles read as nobody being ready.
 struct TournamentPlayerListView: View {
     @EnvironmentObject var authState: AuthState
     @EnvironmentObject var tournamentState: TournamentState
@@ -122,12 +123,13 @@ struct TournamentPlayerListView: View {
                 .accessibilityHint(myButton.mark.hint)
                 .accessibilityIdentifier(TournamentLobbySlot.MyMark.identifier)
                 .macTooltip(myButton.mark.hint)
-            } else {
+            } else if TournamentLobbySlot.showsMarks(phase: tournamentState.phase) {
                 readyMark(player.isReady)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(player.isReady ? "Ready" : "Not ready")
             }
         }
+        .frame(minHeight: Theme.hitTarget)  // as tall without its mark
         .padding(.horizontal)
         // 8, not 10: the 44 pt mark (40 pt avatar) keeps the row 60 pt tall, as before
         .padding(.vertical, 8)

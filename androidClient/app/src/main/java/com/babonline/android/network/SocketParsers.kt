@@ -105,6 +105,9 @@ object SocketParsers {
             currentHand = obj.optInt("currentHand", 1),
             score = score,
             spectatorCount = obj.optInt("spectatorCount", 0),
+            watchers = obj.optJSONArray("watchers")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it, "").ifEmpty { null } }
+            },
             mode = mode,
             gybScores = gybScores,
             lobbyId = obj.optString("lobbyId", "").takeIf { it.isNotEmpty() && !obj.isNull("lobbyId") },

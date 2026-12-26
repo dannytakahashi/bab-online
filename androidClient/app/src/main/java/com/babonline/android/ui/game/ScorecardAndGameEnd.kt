@@ -126,8 +126,8 @@ fun ScorecardLedgerTable(
         val chevronW = if (onSelectRow != null) 16.dp else 0.dp
 
         Column(modifier = Modifier.fillMaxWidth().horizontalScroll(scrollH)) {
-        // Column headers row: a line in each pair's colour over its two players' names (no pair's
-        // name on it: theirs under it say it); a bot's mark on its own line over its name, so
+        // Column headers row: each player's name in their pair's colour, nothing over it (no
+        // pair's name, no line); a bot's mark on its own line over its name, so
         // "Sharon" fits where "🤖 Sharon" would be cut
         val anyBot = model.players.any { ScorecardLedger.plainName(it.name) != it.name }
         val nameColumn: @Composable (ScorecardLedger.PlayerCol) -> Unit = { p ->
@@ -155,23 +155,7 @@ fun ScorecardLedgerTable(
         ) {
             Text("Hand", color = BabPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(handW))
             Text("Dealer", color = BabPalette.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(dealerW))
-            if (model.solo || model.pairs.isEmpty()) {
-                model.players.forEach { nameColumn(it) }
-            } else {
-                model.pairs.forEach { pair ->
-                    Column(modifier = Modifier.width(playerW * pair.positions.size)) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 2.dp)
-                                .height(2.dp)
-                                .background(teamColorFor(pair.colour)),
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Row { model.players.filter { it.position in pair.positions }.forEach { nameColumn(it) } }
-                    }
-                }
-            }
+            model.players.forEach { nameColumn(it) }
             model.scoreColumns.forEach { sc ->
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(scoreW).padding(horizontal = 2.dp)) {
                     sc.lines.forEach { line ->

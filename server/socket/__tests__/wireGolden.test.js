@@ -135,6 +135,8 @@ function v1Projection(event, data, seatIds = new Map()) {
     }
     if (event === 'rejoinFailed') delete d.debug; // #15
     if (event === 'mainRoomJoined') delete d.recentMessages; // #13
+    // additive (2026-12-26): the names of a listed game's watchers
+    if (Array.isArray(d.inProgressGames)) d.inProgressGames = d.inProgressGames.map(({ watchers, ...g }) => g);
     if (event === 'chatMessage') delete d.type; // #12 (isSpectator stays)
     if (event === 'cardPlayed') { // #10: trump (a Bool) became trumpBroken; playerId dropped
         const broken = 'trumpBroken' in d ? d.trumpBroken : d.trump;

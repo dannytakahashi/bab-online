@@ -511,6 +511,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "watchers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50
+        },
         "mode": {
           "$ref": "#/$defs/gybMode"
         },

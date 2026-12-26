@@ -646,4 +646,10 @@ final class TournamentLobbySlotTests: XCTestCase {
                                 othersConnected: 3, othersPresent: 3, canSend: false)
         XCTAssertEqual(M.change(open: .end, showing: end, in: offline), .none, "the alert stays, its confirm waits")
     }
+
+    /// The players' ready marks show while readying up counts: nobody is "not ready" during a round.
+    func testReadyMarksShowOnlyBeforeTheStartAndBetweenRounds() {
+        for phase in ["lobby", "between_rounds"] { XCTAssertTrue(TournamentLobbySlot.showsMarks(phase: phase), phase) }
+        for phase in ["round_active", CutForABuck.phase, "complete", ""] { XCTAssertFalse(TournamentLobbySlot.showsMarks(phase: phase), phase) }
+    }
 }

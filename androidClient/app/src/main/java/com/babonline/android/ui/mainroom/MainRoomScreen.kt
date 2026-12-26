@@ -544,7 +544,7 @@ private fun InProgressGameCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Hand ${game.currentHand} • ${game.spectatorCount} watching",
+                        text = listOfNotNull("Hand ${game.currentHand}", game.watchingText).joinToString(" • "),
                         color = BabPalette.TextSecondary,
                         fontSize = 12.sp,
                     )

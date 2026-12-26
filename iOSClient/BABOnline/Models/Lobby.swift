@@ -100,12 +100,14 @@ struct GameProgress: Equatable {
     var team1Names: [String] = []
     var team2Names: [String] = []
     var spectatorCount: Int = 0
+    /// Who is watching, by name (owner 2026-12-26); nil from a server that sends only the count.
+    var watchers: [String]? = nil
     /// Get Your Bid (`mode` + `scores` by position - 1): each player's name and score, seat order.
     var soloScores: [(name: String, score: Int)]? = nil
 
     static func == (a: GameProgress, b: GameProgress) -> Bool {
         a.currentHand == b.currentHand && a.team1Score == b.team1Score && a.team2Score == b.team2Score
-            && a.team1Names == b.team1Names && a.team2Names == b.team2Names && a.spectatorCount == b.spectatorCount
+            && a.team1Names == b.team1Names && a.team2Names == b.team2Names && a.spectatorCount == b.spectatorCount && a.watchers == b.watchers
             && a.soloScores?.map(\.name) == b.soloScores?.map(\.name) && a.soloScores?.map(\.score) == b.soloScores?.map(\.score)
     }
 
@@ -114,7 +116,8 @@ struct GameProgress: Equatable {
         let score = dict["score"] as? [String: Any]
         var p = GameProgress(currentHand: dict["currentHand"] as? Int,
                              team1Score: score?["team1"] as? Int, team2Score: score?["team2"] as? Int,
-                             spectatorCount: max(0, dict["spectatorCount"] as? Int ?? 0))
+                             spectatorCount: max(0, dict["spectatorCount"] as? Int ?? 0),
+                             watchers: dict["watchers"] as? [String])
         for player in dict["players"] as? [[String: Any]] ?? [] {
             guard let name = player["username"] as? String, let position = player["position"] as? Int else { continue }
             if position == 1 || position == 3 { p.team1Names.append(name) } else if position == 2 || position == 4 { p.team2Names.append(name) }
@@ -139,11 +142,19 @@ struct GameProgress: Equatable {
         guard let score = team == 2 ? team2Score : team1Score, !names.isEmpty else { return nil }
         return "\(names.joined(separator: "/")): \(score)"
     }
-    var watchingText: String? { spectatorCount > 0 ? "\(spectatorCount) watching" : nil }
+    /// "ann watching", "ann and bob watching", "ann, bob and 2 more watching" (three names at
+    /// most), as the web card; the count where the server sends no names; nil when nobody is.
+    var watchingText: String? {
+        guard let watchers else { return spectatorCount > 0 ? "\(spectatorCount) watching" : nil }
+        let shown = watchers.count > 3 ? Array(watchers.prefix(2)) + ["\(watchers.count - 2) more"] : watchers
+        guard let last = shown.last else { return nil }
+        let head = shown.dropLast().joined(separator: ", ")
+        return (head.isEmpty ? last : "\(head) and \(last)") + " watching"
+    }
     /// Get Your Bid: "ann 26 · bob 13 · cat 0" (nil at a team table).
     var soloText: String? { soloScores.map { $0.map { "\($0.name) \($0.score)" }.joined(separator: " \u{00B7} ") } }
 
-    /// VoiceOver: "Hand 5. a and c 120, b and d 85. 2 watching".
+    /// VoiceOver: "Hand 5. a and c 120, b and d 85. ann and bob watching".
     var spokenSummary: String {
         var parts: [String] = []
         if let handText { parts.append(handText) }

@@ -169,7 +169,8 @@ struct MacTournamentLobbyForm: View {
         if let mine { player.isReady = mine.mark.isReady }
         let sitsOut = TournamentBegin.sitsOut(player, phase: tournamentState.phase,
                                               deadlinePassed: tournamentState.readyDeadlinePassed)
-        return MacTournamentPlayerRow(player: player, pictureKey: pictureKey(row), isMe: isMe, sitsOut: sitsOut, myMark: mine)
+        return MacTournamentPlayerRow(player: player, pictureKey: pictureKey(row), isMe: isMe, sitsOut: sitsOut, myMark: mine,
+                                      showsMark: TournamentLobbySlot.showsMarks(phase: tournamentState.phase))
     }
 
     // MARK: - The slot
@@ -282,6 +283,8 @@ struct MacTournamentPlayerRow: View {
     let isMe: Bool
     let sitsOut: Bool
     let myMark: TournamentPlayerListView.MyMarkButton?
+    /// Off during a round and after (`TournamentLobbySlot.showsMarks`).
+    var showsMark = true
 
     private var notes: [MacLobbyRules.Note] { MacTournamentRules.notes(player, isMe: isMe, sitsOut: sitsOut) }
 
@@ -325,7 +328,7 @@ struct MacTournamentPlayerRow: View {
                 .accessibilityHint(myMark.mark.hint)
                 .accessibilityIdentifier(TournamentLobbySlot.MyMark.identifier)
                 .help(myMark.mark.hint)
-            } else {
+            } else if showsMark {
                 mark(player.isReady)
                     .accessibilityLabel(player.isReady ? "Ready" : "Not ready")
                     .help(player.isReady ? "Ready" : "Not ready")
