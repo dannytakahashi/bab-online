@@ -839,6 +839,15 @@ class SocketService(
                     currentRound = obj.optInt("roundNumber", cur.currentRound + 1),
                     totalRounds = obj.optInt("totalRounds", cur.totalRounds),
                     readyDeadlinePassed = false,
+                    activeGames = emptyList(),
+                    pairings = SocketParsers.parseTournamentPairings(obj.optJSONArray("pairings")) ?: cur.pairings,
+                )
+            }
+        }
+        onJson(s, connGen, SocketEvents.Server.TOURNAMENT_GAMES) { obj ->
+            store.updateTournament { cur ->
+                cur.copy(
+                    activeGames = SocketParsers.parseTournamentActiveGames(obj.optJSONArray("activeGames")) ?: cur.activeGames,
                     pairings = SocketParsers.parseTournamentPairings(obj.optJSONArray("pairings")) ?: cur.pairings,
                 )
             }
@@ -2908,6 +2917,7 @@ class SocketService(
                 cut = cur.cut.copy(
                     stage = if (alive.size == 1) CutStage.WINNER else CutStage.REVEAL,
                     revealedDraws = draws,
+                    lastRevealRound = round,
                     historyByUser = hist,
                     eliminatedThisRound = eliminated,
                     eliminatedRounds = elimRounds,
@@ -3602,9 +3612,11 @@ class SocketService(
         abandonedTournamentRejoinId = null
         emit(SocketEvents.Client.CREATE_TOURNAMENT, JSONObject())
     }
-    fun joinTournament(tournamentId: String) {
+    fun joinTournament(tournamentId: String, seat: Boolean = false) {
         abandonedTournamentRejoinId = null
-        emit(SocketEvents.Client.JOIN_TOURNAMENT, JSONObject().put("tournamentId", tournamentId))
+        val payload = JSONObject().put("tournamentId", tournamentId)
+        if (seat) payload.put("seat", true)
+        emit(SocketEvents.Client.JOIN_TOURNAMENT, payload)
     }
     fun spectateTournament(tournamentId: String) =
         emit(SocketEvents.Client.SPECTATE_TOURNAMENT, JSONObject().put("tournamentId", tournamentId))

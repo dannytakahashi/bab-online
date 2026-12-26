@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.babonline.android.BuildConfig
+import com.babonline.android.model.GamePhase
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
 import com.babonline.android.store.VoicePeerUi
@@ -223,7 +224,7 @@ class VoiceChatManager internal constructor(
     override val sfuTableGameId: String? get() = sfu.tableGameId
     override val sfuMemberNames: List<String> get() = sfu.memberNames
     override val sfuRoom: SfuRoomKey? get() = sfu.room
-    override val hasMeshPeers: Boolean get() = peers.isNotEmpty()
+    override val hasMeshPeers: Boolean get() = peers.values.any { !it.isUnavailable }
 
     private val networkCallback: ConnectivityManager.NetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = reportNetworkPath()
@@ -963,6 +964,16 @@ class VoiceChatManager internal constructor(
         entry.remoteReceiver = null
         entry.isUnavailable = true
         entry.lastSpeakingAtMs = 0L
+        if (!hasMeshPeers && !sfu.isAdmitted && !sfu.isWaiting) {
+            val table = store.table.value
+            if (store.screen.value == AppScreen.GAME &&
+                table.tournamentId != null &&
+                table.phase == GamePhase.ENDED
+            ) {
+                sfuPeerConnectionClosed()
+                updateCompany(false)
+            }
+        }
         publishUi()
     }
 
