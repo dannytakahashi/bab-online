@@ -31,6 +31,9 @@ const { gameLogger, socketLogger, authLogger, logger } = require('../../utils/lo
 const { events } = require('../../testUtils/gameDriver');
 const { kill, newUser, setupTournament, liveTables, creatorSocket, advanceUntil, playTournament } = require('../../testUtils/tournamentDriver');
 
+// Whole rounds of bot play: over the default 5 s with coverage on CI
+jest.setTimeout(60000);
+
 const { LINES } = lateJoin;
 let errorLogs;
 
