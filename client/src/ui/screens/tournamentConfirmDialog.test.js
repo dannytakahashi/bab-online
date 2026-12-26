@@ -112,13 +112,13 @@ describe('Leave asks first', () => {
     const socket = fakeSocket();
     showTournamentLobby(payload({ phase: 'between_rounds', currentRound: 1, host: 'bo' }), socket, 'me');
     $('tournamentLeaveBtn').click();
-    expect(message()).toBe("You can't come back to this tournament, and you won't be among the winners.");
+    expect(message()).toBe("You won't be among the winners unless you join again.");
     updateTournamentPlayers([member('me'), member('bo', { isCreator: true, connected: false }), member('cy', { connected: false })], 'me');
     expect(message()).toBe('The tournament ends, since nobody else is connected.');
     // and the phase: the next round starts
     updateTournamentPlayers([member('me'), member('bo', { isCreator: true }), member('cy')], 'me');
     setTournamentPhase('round_active');
-    expect(message()).toBe("You can't come back to this tournament, and you won't be among the winners.");
+    expect(message()).toBe("You won't be among the winners unless you join again.");
   });
 });
 

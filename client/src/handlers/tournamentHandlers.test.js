@@ -18,6 +18,7 @@ const TOURNAMENT_EVENTS = {
   tournamentSettingsUpdated: 'onTournamentSettingsUpdated',
   tournamentMessage: 'onTournamentMessage',
   tournamentRoundStart: 'onTournamentRoundStart',
+  tournamentGames: 'onTournamentGames',
   tournamentGameAssignment: 'onTournamentGameAssignment',
   tournamentGameComplete: 'onTournamentGameComplete',
   tournamentRoundComplete: 'onTournamentRoundComplete',

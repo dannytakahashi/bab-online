@@ -11,6 +11,8 @@ Never auto-loaded: open it for `server/game/SeatState.js`, `socket/seatLifecycle
 - `seatLifecycle` functions do transition -> playerGames / room -> emits -> `maybeAbort`; socket handlers only dispatch.
 - `pickBotPersonality` (seatLifecycle) never reuses a name / personality already at the table (lazy, resign and draw-leaver bots).
 
+- `takeSeat` (native bot -> human/connected; `GameState.seatTake`, `seatLifecycle.takeBotSeat`) is the only way out of a native bot seat: a late arrival at a tournament table (`docs/claude/server-tournaments.md`, Late arrivals). The seat keeps `fromBot: true` (saved), and `assistState.nativeBotSeat` counts it as a bot seat, so the game's stats bucket, history (`botPlays`), rating grades and free /help do not change when somebody takes over.
+
 ## playerGames, spectators and socket ownership
 
 - `playerGames` maps exactly: connected entrants (before seating), every seat's `ownerSocketId`, and every bot-controlled seat's bot socket; never a dead or stale socket.

@@ -57,7 +57,7 @@ function snapshotFor(game, sid, opts = {}) {
         botName: botNameFor(game.gameId),
         avatarResolve: (pic, username) => avatarWire.seatResolve(game, pic, username),
         ...(capable && { shoulders: game.shoulderByUsername() }),
-        ...(watched && { shoulder: shoulderView.shoulderPayload(game, watched) }),
+        ...(watched && { shoulder: shoulderView.shoulderPayload(game, watched, sid) }),
         ...rest,
     });
 }

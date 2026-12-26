@@ -42,6 +42,51 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('late arrivals', () => {
+  const table = (humanPlayers, botCount, status = 'active') => ({ gameId: humanPlayers.join('-') || 'g', humanPlayers, botCount, status });
+  const open = (extra) => {
+    const socket = fakeSocket();
+    showTournamentLobby({ ...lobby({ phase: 'round_active', currentRound: 2 }), ...extra }, socket, 'me');
+    return socket;
+  };
+
+  it('a spectator joins; the caption says what happens; one press at a time', () => {
+    const socket = open({ isSpectator: true, activeGames: [table(['bob', 'cat'], 1)] });
+    expect(main().textContent).toBe('Join Tournament');
+    expect(caption()).toBe("You take over a bot's seat right away.");
+    main().click();
+    main().click();
+    expect(socket.emitted('joinTournament')).toEqual([{ tournamentId: 't1', seat: true }]);
+    updateTournamentActiveGames([table(['bob', 'cat', 'dee'], 0)], socket);
+    expect(caption()).toBe('Every seat is taken. You play from the next round.');
+    updateTournamentRoundIndicator(4, 4);
+    updateTournamentActiveGames([table(['bob', 'cat', 'dee'], 0)], socket);
+    expect(caption()).toBe('Every seat is taken, and this is the last round.');
+    setTournamentPhase('between_rounds');
+    expect(caption()).toBe("A round you missed counts as that round's lowest score.");
+    setTournamentPhase('complete');
+    expect(document.getElementById('tournamentButtonRow').hidden).toBe(true);
+  });
+
+  it('a member at no table may take a bot\'s seat, once the tables are known; nobody at one does', () => {
+    const socket = open({ activeGames: [] });
+    const foot = () => document.getElementById('tournamentButtonRow');
+    expect(foot().hidden).toBe(true);
+    updateTournamentActiveGames([table(['bob', 'cat'], 2)], socket);
+    expect(foot().hidden).toBe(false);
+    expect(main().textContent).toBe("Take a Bot's Seat");
+    expect(caption()).toBe('You are sitting this round out.');
+    expect(myMark()).toBeNull();
+    main().click();
+    expect(socket.emitted('joinTournament')).toEqual([{ tournamentId: 't1', seat: true }]);
+    // full, over, or mine (I left it): nothing to take
+    for (const games of [[table(['bob', 'cat'], 0)], [table(['bob'], 3, 'completed')], [table(['me', 'cat'], 2)]]) {
+      updateTournamentActiveGames(games, socket);
+      expect(foot().hidden).toBe(true);
+    }
+  });
+});
+
 describe('tournament host handoff', () => {
   it('promoted in the lobby: End in the header at once, the one main button becomes Begin Tournament once all are ready', () => {
     const socket = fakeSocket();
@@ -129,7 +174,7 @@ describe('tournament host handoff', () => {
   it('a spectator of the same name gets no host controls', () => {
     showTournamentLobby(lobby({ isSpectator: true }), fakeSocket(), 'me');
     updateTournamentPlayers(afterBobLeft('me', { me: true, cat: true }), 'me', 'me');
-    expect(main()).toBeNull();
+    expect(action()).toBe('join');
     expect(myMark()).toBeNull();
     expect(headerLabels()).toEqual(['Stop Watching']);
     expect(cancel()).toBeNull();

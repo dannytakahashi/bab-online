@@ -628,6 +628,13 @@ gets the legacy shape of every payload. Caps (`$defs.clientCap`):
   socket's caps with each device, so a Get Your Bid lobby is announced only
   to devices whose app also sent `getYourBid`. The iOS and Mac apps send
   it; the web never does (no web notifications); Android later.
+- `lateJoin` (`$defs.clientCapLateJoin`; 2026-12-26, joining a running
+  tournament): the client offers Join beside Spectate on a running
+  tournament and in its lobby to a spectator, and "Take a Bot's Seat" to a
+  member at no table of the round (c2s `joinTournament {tournamentId, seat:
+  true}`). A socket without it is told once, by a private system
+  `tournamentMessage`, that it may type `/join` in the tournament chat,
+  which does the same. No new event.
 - `getYourBid` (`$defs.clientCapGetYourBid`, its own const for the same
   reason; 2026-11-24, Get Your Bid: `server/game/gameMode.js`,
   `server/CLAUDE.md` "Get Your Bid"): the client can show a Get Your Bid

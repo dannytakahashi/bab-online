@@ -5,10 +5,32 @@ const P = (username, ready = false, extra = {}) => ({ username, ready, connected
 const slot = (o) => tournamentSlot({ phase: 'lobby', me: 'kim', host: 'ivy', players: [P('ivy'), P('kim')], ...o });
 
 describe('the tournament lobby slot (as iOS TournamentLobbySlot)', () => {
-  it('no slot: a round, the cut, the results, an unknown phase, a spectator', () => {
+  it('no slot: a round, the cut, the results, an unknown phase', () => {
     for (const phase of ['round_active', 'cut', 'complete', 'later', undefined]) expect(slot({ phase: phase ?? null })).toBeNull();
-    expect(slot({ isSpectator: true })).toBeNull();
+    for (const phase of ['cut', 'complete', 'later']) expect(slot({ phase, isSpectator: true })).toBeNull();
     expect(myMark(null, true)).toBeNull();
+  });
+
+  it('a spectator may join until the rounds are over', () => {
+    const table = (botCount, status = 'active') => ({ gameId: 'g', humanPlayers: ['kim'], botCount, status });
+    const join = (o) => slot({ isSpectator: true, ...o });
+    expect(join({})).toEqual({ action: SLOT.JOIN, label: 'Join Tournament', caption: null });
+    expect(join({ phase: 'between_rounds' }).caption).toBe("A round you missed counts as that round's lowest score.");
+    const round = { phase: 'round_active', currentRound: 2, totalRounds: 4 };
+    expect(join(round)).toEqual({ action: SLOT.JOIN, label: 'Join Tournament', caption: null });
+    expect(join({ ...round, activeGames: [table(1)] }).caption).toBe("You take over a bot's seat right away.");
+    expect(join({ ...round, activeGames: [table(0), table(1, 'complete')] }).caption).toBe('Every seat is taken. You play from the next round.');
+    expect(join({ ...round, currentRound: 4, activeGames: [table(0)] }).caption).toBe('Every seat is taken, and this is the last round.');
+    expect(myMark(join({}), false)).toBeNull();
+  });
+
+  it("a member at no table of the round may take a bot's seat", () => {
+    const table = (humanPlayers, botCount, status = 'active') => ({ gameId: 'g', humanPlayers, botCount, status });
+    const round = (activeGames) => slot({ phase: 'round_active', activeGames });
+    expect(round([table(['max'], 1)])).toEqual({ action: SLOT.SEAT, label: "Take a Bot's Seat", caption: 'You are sitting this round out.' });
+    expect(myMark(round([table(['max'], 1)]), false)).toBeNull();
+    expect(round([table(['ann', 'hal', 'jon', 'max'], 0)])).toBeNull();
+    expect(round([table(['max'], 1, 'complete')])).toBeNull();
   });
 
   it('Ready, then Unready with what it waits for', () => {

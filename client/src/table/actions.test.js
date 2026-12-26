@@ -266,6 +266,14 @@ describe('a bot taking over a seat mid-hand', () => {
     page.scene.render();
     expect(nameOf('opp1')).toBe(owner);
 
+    // a late arrival at a tournament takes the seat: it is theirs, in the
+    // header and for the voice rule too, not only on the avatar
+    page.socket.fire('playerActiveMode', { position: 2, username: 'Mona', pic: 3, seq: seq() });
+    expect(nameOf('opp1')).toBe('Mona');
+    expect(page.gameState.getSeatOwnerName(2)).toBe('Mona');
+    expect(page.gameState.teamPlayerData.username[page.gameState.teamPlayerData.position.indexOf(2)].username).toBe('Mona');
+    expect([...page.gameState.otherHumans().names]).toContain('Mona');
+
     // a resignation the same way (partner seat 3)
     const partner = page.gameState.getPlayerNameByPosition(3);
     page.socket.fire('playerResigned', { position: 3, oldUsername: partner, botUsername: 'Resign Bot', botPic: 5, seq: seq() });

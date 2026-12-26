@@ -972,8 +972,8 @@ struct CutListView: View {
     var body: some View {
         let s = tournamentState.cut
         let me = tournamentState.isSpectator ? nil : authState.username
-        let order = CutOrder.ring(s?.ringPlayers ?? [], me: me)
         let pending = model.verdictPending(s)
+        let order = CutOrder.list(s, me: me, verdictPending: pending)
         let rows = VStack(spacing: Theme.Space.s2) {
                 if let note {
                     Text(note)

@@ -14,7 +14,7 @@
  */
 
 /** What a press of the main button does. */
-export const SLOT = { READY: 'ready', UNREADY: 'unready', BEGIN: 'begin' };
+export const SLOT = { READY: 'ready', UNREADY: 'unready', BEGIN: 'begin', JOIN: 'join', SEAT: 'seat' };
 
 export const SLOT_COPY = {
   ready: 'Ready',
@@ -28,6 +28,13 @@ export const SLOT_COPY = {
   sitOutNote: "Players who aren't ready sit this round out.",
   waitingForAll: 'Waiting for everyone to be ready',
   waitingForTheHost: 'Waiting for the host to begin',
+  join: 'Join Tournament',
+  takeSeat: "Take a Bot's Seat",
+  joinSeat: "You take over a bot's seat right away.",
+  joinNextRound: 'Every seat is taken. You play from the next round.',
+  joinLastRound: 'Every seat is taken, and this is the last round.',
+  missedRounds: "A round you missed counts as that round's lowest score.",
+  sittingOut: 'You are sitting this round out.',
 };
 
 export const playersWord = (n) => (n === 1 ? '1 player' : `${n} players`);
@@ -66,9 +73,34 @@ export function beginLabel(phase, deadlinePassed, players) {
   return startsWithReadyOnly(phase, deadlinePassed, players) ? SLOT_COPY.startWithReady : SLOT_COPY.beginNextRound;
 }
 
+/** The tables still playing with a bot whose seat can be taken. */
+export function hasBotSeat(activeGames) {
+  return (activeGames || []).some((g) => g?.status === 'active' && g.botCount > 0);
+}
+
 /**
- * The slot, or null: no button (a round in play, the cut, the results, a
- * spectator, an unknown phase).
+ * The button of somebody not in the round: a spectator may join until the
+ * rounds are over, and a member at no table of this round may take a bot's
+ * seat (server socket/tournamentLateJoin.js). Somebody who has or had a seat
+ * in the round gets none.
+ */
+function lateSlot({ phase, isSpectator, activeGames, me, currentRound, totalRounds }) {
+  if (isSpectator) {
+    if (!isReadyPhase(phase) && phase !== 'round_active') return null;
+    let caption = null;
+    if (phase === 'between_rounds') caption = SLOT_COPY.missedRounds;
+    else if (phase === 'round_active' && hasBotSeat(activeGames)) caption = SLOT_COPY.joinSeat;
+    else if (phase === 'round_active' && (activeGames || []).length > 0) caption = currentRound >= totalRounds ? SLOT_COPY.joinLastRound : SLOT_COPY.joinNextRound;
+    return { action: SLOT.JOIN, label: SLOT_COPY.join, caption };
+  }
+  if (phase !== 'round_active' || !me || !hasBotSeat(activeGames)) return null;
+  if (activeGames.some((g) => g.humanPlayers?.includes(me))) return null;
+  return { action: SLOT.SEAT, label: SLOT_COPY.takeSeat, caption: SLOT_COPY.sittingOut };
+}
+
+/**
+ * The slot, or null: no button (at a table of the round in play, the cut, the
+ * results, an unknown phase).
  * @param {Object} o
  * @param {string} o.phase
  * @param {boolean} o.isHost
@@ -78,10 +110,13 @@ export function beginLabel(phase, deadlinePassed, players) {
  * @param {Array} o.players
  * @param {string} o.me
  * @param {string|null} [o.host] - the host's name
+ * @param {Array} [o.activeGames] - the round's tables
+ * @param {number} [o.currentRound]
+ * @param {number} [o.totalRounds]
  * @returns {{action: string, label: string, caption: string|null}|null}
  */
-export function tournamentSlot({ phase, isHost = false, isSpectator = false, isReady = false, deadlinePassed = false, players = [], me = null, host = null }) {
-  if (!isReadyPhase(phase) || isSpectator) return null;
+export function tournamentSlot({ phase, isHost = false, isSpectator = false, isReady = false, deadlinePassed = false, players = [], me = null, host = null, activeGames = [], currentRound = 0, totalRounds = 0 }) {
+  if (!isReadyPhase(phase) || isSpectator) return lateSlot({ phase, isSpectator, activeGames, me, currentRound, totalRounds });
   const rows = withMyReady(players, me, isReady);
   if (isHost && canBegin(phase, deadlinePassed, rows)) {
     return {
@@ -99,9 +134,9 @@ export function tournamentSlot({ phase, isHost = false, isSpectator = false, isR
   return { action: SLOT.UNREADY, label: SLOT_COPY.unready, caption };
 }
 
-/** My mark as a button ({label, pressed, hint}), or null (status only): exactly where there is a slot. */
+/** My mark as a button ({label, pressed, hint}), or null (status only): exactly where there is a slot for my ready flag. */
 export function myMark(slot, isReady) {
-  if (!slot) return null;
+  if (!slot || slot.action === SLOT.JOIN || slot.action === SLOT.SEAT) return null;
   return {
     label: isReady ? SLOT_COPY.ready : SLOT_COPY.notReady,
     pressed: isReady,

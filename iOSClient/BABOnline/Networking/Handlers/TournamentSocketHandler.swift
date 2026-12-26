@@ -334,6 +334,7 @@ final class TournamentSocketHandler {
             DispatchQueue.main.async {
                 self.tournamentState.phase = "round_active"
                 self.tournamentState.readyDeadlinePassed = false
+                self.tournamentState.activeGames = []  // its tables come with tournamentGames
                 if let round = dict["roundNumber"] as? Int {
                     self.tournamentState.currentRound = round
                 }
@@ -346,6 +347,12 @@ final class TournamentSocketHandler {
             }
         }
 
+        // the round's tables: once they are made, and when a late arrival takes a bot's seat
+        socket.on(SocketEvents.Server.tournamentGames) { [weak self] data, _ in
+            guard let self, let dict = data.first as? [String: Any] else { return }
+            DispatchQueue.main.async { self.tournamentState.applyGames(dict) }
+        }
+
         socket.on(SocketEvents.Server.tournamentGameAssignment) { [weak self] data, _ in
             guard let self, let dict = data.first as? [String: Any] else { return }
             DispatchQueue.main.async { self.handleGameAssignment(dict) }
@@ -354,11 +361,7 @@ final class TournamentSocketHandler {
         socket.on(SocketEvents.Server.tournamentGameComplete) { [weak self] data, _ in
             guard let self, let dict = data.first as? [String: Any] else { return }
             DispatchQueue.main.async {
-                if let gamesArr = dict["activeGames"] as? [[String: Any]] {
-                    self.tournamentState.activeGames = gamesArr.compactMap { TournamentActiveGame.from($0) }
-                }
-                // each round's tables and teams so far (additive 2026-11-25; absent: kept)
-                self.tournamentState.applyPairings(dict["pairings"])
+                self.tournamentState.applyGames(dict)
                 if let scoreboardArr = dict["scoreboard"] as? [[String: Any]] {
                     self.tournamentState.scoreboard = scoreboardArr.compactMap { TournamentScoreEntry.from($0) }
                 }

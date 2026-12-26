@@ -544,6 +544,54 @@ class TournamentState {
     }
 
     /**
+     * Can somebody new still join? Before it starts and while its rounds are
+     * played; not during Cut for a buck, nor once it is complete.
+     */
+    acceptsPlayers() {
+        return !this.retired && ['lobby', 'starting', 'round_active', 'between_rounds'].includes(this.phase);
+    }
+
+    /**
+     * A newcomer to a running tournament (owner 2026-12-26): each round
+     * already played counts as that round's lowest score, as for a member
+     * who missed it (scoreMissedRound). Rounds in order: a later score would
+     * pad an earlier one with 0.
+     */
+    scoreRoundsBefore() {
+        // 'starting' and 'between_rounds': every round in the list is over
+        const played = this.phase === 'round_active' ? this.rounds.slice(0, -1) : this.rounds;
+        for (const round of played) this.scoreMissedRound(round.roundNumber);
+    }
+
+    /**
+     * Does `username` still have the current round to play: a member at no
+     * table of it, with no score for it?
+     */
+    missesRound(username) {
+        const round = this.phase === 'round_active' ? this.getCurrentRound() : null;
+        if (!round || !this.getPlayerByUsername(username)) return false;
+        if (typeof this.scoreboard[username]?.roundScores[round.roundNumber - 1] === 'number') return false;
+        return ![...round.games.values()].some((g) => g.humanPlayers.includes(username));
+    }
+
+    /**
+     * `username` took a bot's seat at a table of the current round, opposite
+     * `partner` (the partner seat's owner, null: a bot): the round entry
+     * names them, for the pairings, the partner history and the spectators'
+     * list of games.
+     */
+    seatTaken(gameId, username, partner) {
+        const entry = this.roundOfGame(gameId)?.games.get(gameId);
+        if (!entry) return;
+        entry.humanPlayers = [...entry.humanPlayers, username];
+        entry.botCount = Math.max(0, entry.botCount - 1);
+        const team = entry.teams?.find((pair) => pair.includes(null) && (partner ? pair.includes(partner) : pair.every((n) => n === null)));
+        if (team) team[team.indexOf(null)] = username;
+        this.logAction('seatTaken', { gameId, username });
+        this._changed();
+    }
+
+    /**
      * Record a player's score for the current round.
      */
     recordPlayerRoundScore(username, details) {
@@ -646,12 +694,16 @@ class TournamentState {
     /**
      * Owner 2026-11-15: a member with no score for `roundNumber` (sat out,
      * disconnected, at no table) scores the round's lowest recorded score,
-     * 0 when nobody scored. So sitting out never beats playing.
+     * 0 when nobody scored. So sitting out never beats playing. The score of
+     * somebody who left a table that was then played out is theirs alone
+     * (tournamentScoring): it is not a table's score.
      */
     scoreMissedRound(roundNumber) {
         const idx = roundNumber - 1;
         if (idx < 0) return;
+        const leftBehind = (e) => e.roundDetails.some((d) => d.roundNumber === roundNumber && d.left && !d.aborted);
         const recorded = Object.values(this.scoreboard)
+            .filter(e => !leftBehind(e))
             .map(e => e.roundScores[idx])
             .filter(v => typeof v === 'number');
         const lowest = recorded.length > 0 ? Math.min(...recorded) : 0;

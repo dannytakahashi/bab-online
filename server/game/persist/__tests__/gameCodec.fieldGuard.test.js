@@ -107,6 +107,10 @@ const SERVER = path.join(__dirname, '../../..');
 // {password} or null): the release before drops the extra key, so a
 // private game handed back to it is listed again and reopens an ordinary
 // lobby; a v3 doc without it restores here as an ordinary game.
+// Re-pinned once more for v3 on 2026-12-26 for a seat's optional fromBot (a
+// native bot's seat somebody took over, only on such a seat): the release
+// before drops the key (the game then counts as one between people), and a
+// v3 doc without it restores here as an ordinary seat.
 // Tournament v2 (2026-11-25, Cut for a buck): state.finalWinners,
 // finalMembers, cut (its SAVED.cut / SAVED.cutEngine lists) and cutResult;
 // hydrate still reads v1 (READ_VERSIONS [1, 2], tournamentCodec.test.js).
@@ -115,7 +119,7 @@ const SERVER = path.join(__dirname, '../../..');
 // (whoever covers keeps the role), and a v2 doc without it restores here as
 // nobody away.
 const PINNED = {
-    game: { 1: '53c0d6fe0850bbdc', 2: 'b185d520afa14216', 3: '7001ab06bf0c20ae' },
+    game: { 1: '53c0d6fe0850bbdc', 2: 'b185d520afa14216', 3: '5e8e78be24f6e784' },
     tournament: { 1: 'a116c48a7c168758', 2: '02ff2090d9a28671' },
 };
 
@@ -409,7 +413,7 @@ function savedCoverage(game, doc, restored, getBot) {
         const live = game.seat(pos);
         const back = restored.seat(pos);
         const rec = doc.state.seats[pos];
-        check(`seat ${pos} keys`, () => sameKeys(rec, [...gameCodec.SAVED.seat, ...SEAT_DOC_ONLY]));
+        check(`seat ${pos} keys`, () => sameKeys(rec, [...gameCodec.SAVED.seat.filter((k) => k !== 'fromBot' || live.fromBot), ...SEAT_DOC_ONLY]));
         for (const key of gameCodec.SAVED.seat) {
             let want = plain(live[key]);
             if (key === 'presence') want = restoredPresence(live);

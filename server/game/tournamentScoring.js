@@ -3,7 +3,9 @@
  * resolves (the caller checked it is still mapped to the tournament).
  *
  * A finished table: every current member at it scores their team's final
- * score (unchanged).
+ * score. Somebody who left the tournament meanwhile scores min(final, 0), as
+ * at an aborted table: they may join again as a late arrival, and without a
+ * score of their own they would get the round's lowest one instead of it.
  *
  * An aborted table (owner 2026-11-15): the team's running score at the
  * abort, except that a member who LEFT (seat `gone`: /leave, or a draw-phase
@@ -30,9 +32,9 @@ function recordTableScores(tournament, game, { aborted = false } = {}) {
     const roundNumber = tournament.roundOfGame(game.gameId)?.roundNumber ?? tournament.currentRound;
     const scored = [];
     const isMember = (u) => !!tournament.getPlayerByUsername(u);
-    // An aborted table also scores a former member (their row stays on the
-    // scoreboard; getWinners never picks them). Filler bots have no row.
-    const counts = (u) => (aborted ? !!tournament.scoreboard[u] : isMember(u));
+    // A former member too (their row stays on the scoreboard; getWinners
+    // never picks them). Filler bots have no row.
+    const counts = (u) => isMember(u) || !!tournament.scoreboard[u];
     const score = game.score || { team1: 0, team2: 0 };
 
     if (game.seatList().length === 4) {
@@ -45,7 +47,7 @@ function recordTableScores(tournament, game, { aborted = false } = {}) {
             const oppScore = isTeam1 ? score.team2 : score.team1;
             const partnerPos = pos <= 2 ? pos + 2 : pos - 2;
             const partner = game.getOriginalPlayer(partnerPos);
-            const left = aborted && (game.seat(pos)?.presence === Presence.GONE || !isMember(player.username));
+            const left = !isMember(player.username) || (aborted && game.seat(pos)?.presence === Presence.GONE);
 
             tournament.recordPlayerRoundScore(player.username, {
                 roundNumber,

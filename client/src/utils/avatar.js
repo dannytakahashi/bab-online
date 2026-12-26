@@ -258,7 +258,7 @@ export function foldAvatarPayload(event, data) {
  * the server answers getVoiceSameRoom / setVoiceSameRoom and may send the
  * same-network hint (docs/claude/voice.md "Same room").
  */
-const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'sfuTables', 'rotatePartners', 'gameNotes', 'sameRoom'];
+const TABLE_CAPS = ['casualSpectators', 'playAgain', 'assist', 'tutorial', 'shoulderView', 'tournamentVoice', 'getYourBid', 'tournamentPairings', 'tournamentVoiceStatus', 'badges', 'cutForABuck', 'sfuVoice', 'sfuTables', 'rotatePartners', 'gameNotes', 'sameRoom', 'lateJoin'];
 
 export function clientHello(version, build, capable = true) {
   return {

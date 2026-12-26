@@ -232,6 +232,7 @@ export const SERVER_EVENTS = {
   TOURNAMENT_SETTINGS_UPDATED: 'tournamentSettingsUpdated',
   TOURNAMENT_MESSAGE: 'tournamentMessage',
   TOURNAMENT_ROUND_START: 'tournamentRoundStart',
+  TOURNAMENT_GAMES: 'tournamentGames',
   TOURNAMENT_GAME_ASSIGNMENT: 'tournamentGameAssignment',
   TOURNAMENT_GAME_COMPLETE: 'tournamentGameComplete',
   TOURNAMENT_ROUND_COMPLETE: 'tournamentRoundComplete',

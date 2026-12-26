@@ -23,6 +23,8 @@ struct MainRoomRow: Identifiable, Equatable {
     let id: MainRoomRowID
     let action: LobbyRowAction?
     let members: LobbyMembers?
+    /// A running tournament's Spectate, beside its Join (`LobbyRowAction.second`).
+    var second: LobbyRowAction? = nil
 
     /// The rows in the list's order (waiting lobbies, games in progress, tournaments), so the
     /// arrow keys walk them as they show.
@@ -31,7 +33,8 @@ struct MainRoomRow: Identifiable, Equatable {
                                   members: LobbyMembers.of($0, inProgress: false, me: me)) }
             + games.map { MainRoomRow(id: .game($0.id), action: LobbyRowAction.of($0, inProgress: true, username: me),
                                       members: LobbyMembers.of($0, inProgress: true, me: me)) }
-            + tournaments.map { MainRoomRow(id: .tournament($0.id), action: LobbyRowAction.of($0), members: nil) }
+            + tournaments.map { MainRoomRow(id: .tournament($0.id), action: LobbyRowAction.of($0), members: nil,
+                                            second: LobbyRowAction.second($0)) }
     }
 }
 
@@ -58,11 +61,11 @@ enum LobbySelection {
         return action
     }
 
-    /// Game > Spectate: the selected game in progress, or a tournament between or in its rounds,
-    /// under the session gate.
+    /// Game > Spectate: the selected game in progress, or a tournament between or in its rounds
+    /// (its second button, beside Join), under the session gate.
     static func spectate(_ row: MainRoomRow?, canSend: Bool) -> LobbyRowAction? {
-        guard let action = primaryAction(row, canSend: canSend), !action.joins else { return nil }
-        return action
+        guard canSend else { return nil }
+        return [row?.action, row?.second].compactMap { $0 }.first { !$0.joins }
     }
 
     /// Game > View Players and the row menu's: a row with names to list. It only informs, so it
@@ -101,18 +104,26 @@ enum LobbyRowAction: Equatable {
         }
     }
 
-    /// A tournament's Join (before it starts: returning members are re-attached at sign-in) or
-    /// Spectate (a round on, or between rounds).
+    /// A tournament's Join (until its rounds are over; returning members are re-attached at
+    /// sign-in), else Spectate (Cut for a buck takes nobody new).
     static func of(_ tournament: TournamentSummary) -> LobbyRowAction? {
         if canJoin(tournament) { return .joinTournament(id: tournament.id) }
         if canSpectate(tournament) { return .spectateTournament(id: tournament.id) }
         return nil
     }
 
-    static func canJoin(_ tournament: TournamentSummary) -> Bool { tournament.phase == "lobby" }
+    /// A running tournament's Spectate, beside its Join; nil where the row has one button.
+    static func second(_ tournament: TournamentSummary) -> LobbyRowAction? {
+        canJoin(tournament) && canSpectate(tournament) ? .spectateTournament(id: tournament.id) : nil
+    }
+
+    /// The server's acceptsPlayers (the web's `tournamentActions`).
+    static func canJoin(_ tournament: TournamentSummary) -> Bool {
+        tournament.phase == "lobby" || (canSpectate(tournament) && !tournament.cut)
+    }
 
     static func canSpectate(_ tournament: TournamentSummary) -> Bool {
-        tournament.phase == "round_active" || tournament.phase == "between_rounds"
+        ["starting", "round_active", "between_rounds"].contains(tournament.phase)
     }
 
     /// Join, Rejoin or a tournament's Join (Game > Join); else a Spectate (Game > Spectate).
@@ -142,7 +153,7 @@ enum LobbyRowAction: Equatable {
             LobbyEmitter.joinAsSpectator(gameId: id)
         case let .joinTournament(id):
             TournamentRejoin.startFromMainRoom(tournamentState)
-            TournamentEmitter.joinTournament(tournamentId: id)
+            TournamentEmitter.joinTournament(tournamentId: id, seat: true)
         case let .spectateTournament(id):
             TournamentRejoin.startFromMainRoom(tournamentState)
             TournamentEmitter.spectateTournament(tournamentId: id)

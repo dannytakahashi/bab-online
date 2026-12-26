@@ -56,7 +56,7 @@ describe('the dialogs\' words (exactly iOS\'s; never a bare Cancel)', () => {
     expect(C.endsAlone).toBe('The tournament ends, since nobody else has joined.');
     expect(C.endsNobodyConnected).toBe('The tournament ends, since nobody else is connected.');
     expect(C.rejoinWhileWaiting).toBe("You can join again while it's waiting to start.");
-    expect(C.noWayBack).toBe("You can't come back to this tournament, and you won't be among the winners.");
+    expect(C.outUnlessBack).toBe("You won't be among the winners unless you join again.");
     expect(C.outOfTheCut).toBe("You'll be out of cut for a buck.");
     expect(C.newHost).toBe('Another player becomes the host.');
     for (const text of Object.values(C)) expect(text).not.toMatch(/closes/);
@@ -77,13 +77,13 @@ describe('confirmMessage (iOS TournamentLobbyMenu.confirmMessage)', () => {
     // a lobby restored after a deploy: its disconnected members hold it open (othersPresent)
     [CHOICE.LEAVE, 'lobby', true, 0, 2, "You can join again while it's waiting to start. Another player becomes the host."],
     // begun: no way back; between rounds with nobody else connected it ends
-    [CHOICE.LEAVE, 'round_active', false, 2, 2, "You can't come back to this tournament, and you won't be among the winners."],
-    [CHOICE.LEAVE, 'round_active', true, 2, 2, "You can't come back to this tournament, and you won't be among the winners. Another player becomes the host."],
-    [CHOICE.LEAVE, 'round_active', true, 0, 2, "You can't come back to this tournament, and you won't be among the winners."],
+    [CHOICE.LEAVE, 'round_active', false, 2, 2, "You won't be among the winners unless you join again."],
+    [CHOICE.LEAVE, 'round_active', true, 2, 2, "You won't be among the winners unless you join again. Another player becomes the host."],
+    [CHOICE.LEAVE, 'round_active', true, 0, 2, "You won't be among the winners unless you join again."],
     [CHOICE.LEAVE, 'between_rounds', true, 0, 2, 'The tournament ends, since nobody else is connected.'],
     [CHOICE.LEAVE, 'between_rounds', false, 0, 0, 'The tournament ends, since nobody else is connected.'],
-    [CHOICE.LEAVE, 'between_rounds', false, 1, 1, "You can't come back to this tournament, and you won't be among the winners."],
-    [CHOICE.LEAVE, 'between_rounds', true, 1, 3, "You can't come back to this tournament, and you won't be among the winners. Another player becomes the host."],
+    [CHOICE.LEAVE, 'between_rounds', false, 1, 1, "You won't be among the winners unless you join again."],
+    [CHOICE.LEAVE, 'between_rounds', true, 1, 3, "You won't be among the winners unless you join again. Another player becomes the host."],
     // the cut
     [CHOICE.LEAVE, 'cut', false, 2, 2, "You'll be out of cut for a buck."],
     [CHOICE.LEAVE, 'cut', true, 2, 2, "You'll be out of cut for a buck. Another player becomes the host."],

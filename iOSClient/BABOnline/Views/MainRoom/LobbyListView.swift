@@ -395,6 +395,7 @@ struct TournamentRowView: View {
         // the host's pick, 1 to 5 (the web's "Waiting for players · 3 rounds")
         case "lobby": return TournamentRounds.lobbyCardLine(totalRounds: tournament.totalRounds)
         case "round_active": return "Round \(tournament.currentRound) of \(tournament.totalRounds)"
+        case "starting": return "Starting"
         case "between_rounds": return "Between rounds (\(tournament.currentRound)/\(tournament.totalRounds))"
         case "cut": return CutCopy.mainRoomCard
         case "complete": return "Complete"
@@ -402,13 +403,7 @@ struct TournamentRowView: View {
         }
     }
 
-    private var canJoin: Bool {
-        // New entrants can only join before the tournament starts; returning
-        // members are re-attached automatically at sign-in
-        LobbyRowAction.canJoin(tournament)
-    }
-
-    private var canSpectate: Bool { LobbyRowAction.canSpectate(tournament) }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack {
@@ -430,43 +425,51 @@ struct TournamentRowView: View {
 
             Spacer()
 
-            if canJoin {
-                #if os(macOS)
-                MacLobbyRowButton(title: "Join") { LobbyRowAction.joinTournament(id: tournament.id).perform(tournamentState: tournamentState) }
-                #else
-                Button(action: {
-                    TournamentRejoin.startFromMainRoom(tournamentState)
-                    TournamentEmitter.joinTournament(tournamentId: tournament.id)
-                }) {
-                    Text("Join")
-                        .font(.callout.bold())
-                        .foregroundColor(Theme.buttonForeground)
-                        .padding(.horizontal, Theme.Space.s5)
-                        .padding(.vertical, Theme.Space.s2)
-                        .background(Theme.buttonBackground)
-                        .cornerRadius(Theme.Radius.sm)
-                }
-                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
-                #endif
-            } else if canSpectate {
-                #if os(macOS)
-                MacLobbyRowButton(title: "Spectate") { LobbyRowAction.spectateTournament(id: tournament.id).perform(tournamentState: tournamentState) }
-                #else
-                Button(action: {
-                    TournamentRejoin.startFromMainRoom(tournamentState)
-                    TournamentEmitter.spectateTournament(tournamentId: tournament.id)
-                }) {
-                    Text("Spectate")
-                        .font(.callout.bold())
-                        .padding(.horizontal, Theme.Space.s4)
-                        .padding(.vertical, Theme.Space.s2)
-                        .secondaryButtonStyle()
-                }
-                .bareButtonStyle()  // the face is the label's own (no push-button bezel round it on the Mac)
-                #endif
+            // a running tournament has both: Spectate, then Join
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .trailing, spacing: Theme.Space.s2))
+                : AnyLayout(HStackLayout(spacing: Theme.Space.s2))
+            layout {
+                if LobbyRowAction.canSpectate(tournament) { spectateButton }
+                if LobbyRowAction.canJoin(tournament) { joinButton }
             }
+            .fixedSize()
         }
         .lobbyRowChrome()
+    }
+
+    private func send(_ action: LobbyRowAction) { action.perform(tournamentState: tournamentState) }
+
+    private var joinButton: some View {
+        #if os(macOS)
+        MacLobbyRowButton(title: "Join") { send(.joinTournament(id: tournament.id)) }
+        #else
+        Button(action: { send(.joinTournament(id: tournament.id)) }) {
+            Text("Join")
+                .font(.callout.bold())
+                .foregroundColor(Theme.buttonForeground)
+                .padding(.horizontal, Theme.Space.s5)
+                .padding(.vertical, Theme.Space.s2)
+                .background(Theme.buttonBackground)
+                .cornerRadius(Theme.Radius.sm)
+        }
+        .bareButtonStyle()  // the face is the label's own
+        #endif
+    }
+
+    private var spectateButton: some View {
+        #if os(macOS)
+        MacLobbyRowButton(title: "Spectate") { send(.spectateTournament(id: tournament.id)) }
+        #else
+        Button(action: { send(.spectateTournament(id: tournament.id)) }) {
+            Text("Spectate")
+                .font(.callout.bold())
+                .padding(.horizontal, Theme.Space.s4)
+                .padding(.vertical, Theme.Space.s2)
+                .secondaryButtonStyle()
+        }
+        .bareButtonStyle()  // the face is the label's own
+        #endif
     }
 }
 

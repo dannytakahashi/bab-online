@@ -860,7 +860,9 @@ enum UIFixture {
             mainRoom.messages = chat
             mainRoom.onlineCount = 7
             mainRoom.onlineUsers = ["ivy", "kim", "hal", "jon", "ora", "max", "pat"]
-            mainRoom.tournaments = [TournamentSummary(id: "t1", name: "Sunday Cup", playerCount: 6, phase: "lobby", currentRound: 0,
+            // `-uiTournamentPhase round_active`: a running one (Spectate and Join)
+            let cupPhase = UserDefaults.standard.string(forKey: "uiTournamentPhase") ?? "lobby"
+            mainRoom.tournaments = [TournamentSummary(id: "t1", name: "Sunday Cup", playerCount: 6, phase: cupPhase, currentRound: cupPhase == "lobby" ? 0 : 2,
                                                       totalRounds: 4, creatorUsername: "kim")]
             appState.screen = .mainRoom
         case "main-room-cards":
@@ -1048,6 +1050,9 @@ enum UIFixture {
             let rounds: [[Int]] = [[142, 88], [120, 131], [97, 64], [-40, 152], [76, 49], [55, -20], [31, 18], [-12, 7]]
             tournament.tournamentId = "t1"
             tournament.name = "Sunday Cup"
+            // `-uiSpectator YES`: watched by somebody who may still join
+            tournament.isSpectator = UserDefaults.standard.bool(forKey: "uiSpectator")
+            if tournament.isSpectator { auth.username = "lou" }
             tournament.phase = between ? "between_rounds" : "round_active"
             tournament.currentRound = between ? 2 : 3
             tournament.creatorUsername = "kim"

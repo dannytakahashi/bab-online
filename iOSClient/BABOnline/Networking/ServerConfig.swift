@@ -111,9 +111,12 @@ enum ClientHello {
     /// `newGamePush` (`NewGamePush.cap`, $defs.clientCapNewGamePush): this build registers the
     /// device for game notifications (c2s setPushDevice, s2c pushDevice) while "Notify me when
     /// someone starts a game" is on, and opens a tapped newGame notification's lobby.
+    /// `lateJoin` (`TournamentLobbySlot.lateJoinCap`, $defs.clientCapLateJoin): this build shows
+    /// Join Tournament / Take a Bot's Seat in a running tournament, so the server does not tell
+    /// its player to type /join.
     static let caps = ["avatarUrl", "casualSpectators", "playAgain", "assist", "tutorial", ShoulderRules.cap,
                        TournamentVoice.cap, TournamentPairingRules.cap, TournamentVoice.statusCap, Badges.cap, CutForABuck.cap,
-                       GybRules.cap, SfuPolicy.cap, SfuPolicy.tablesCap, RotatePartnersCopy.cap, SameRoomState.cap, NewGamePush.cap]
+                       GybRules.cap, SfuPolicy.cap, SfuPolicy.tablesCap, RotatePartnersCopy.cap, SameRoomState.cap, NewGamePush.cap, TournamentLobbySlot.lateJoinCap]
 
     /// The client's name (Mac PR3: the macOS app says "macos", with every cap of the iOS
     /// app; the server reads caps and logs the name, and its upgrade gate reads the iOS build

@@ -535,4 +535,23 @@ enum CutOrder {
         guard let me, let i = players.firstIndex(of: me), i > 0 else { return players }
         return Array(players[i...] + players[..<i])
     }
+
+    /// The list's rows (the web's `listOrder`): me, the players still in (ring order), then the
+    /// ones out, the latest first, so in a big field who is left (and the winner) is at the top.
+    /// `verdictPending`: the round's losers move once its cards are turned.
+    static func list(_ s: CutState?, me: String?, verdictPending: Bool) -> [String] {
+        let order = ring(s?.ringPlayers ?? [], me: me)
+        func outRound(_ u: String) -> Int {
+            guard u != me, let out = s?.out[u] else { return .max }
+            if verdictPending && !out.left && out.round == s?.lastReveal?.round { return .max }
+            return out.round
+        }
+        return order.enumerated()
+            .map { (name: $0.element, place: $0.offset, round: outRound($0.element)) }
+            .sorted { a, b in
+                if (a.name == me) != (b.name == me) { return a.name == me }
+                return a.round == b.round ? a.place < b.place : a.round > b.round
+            }
+            .map(\.name)
+    }
 }

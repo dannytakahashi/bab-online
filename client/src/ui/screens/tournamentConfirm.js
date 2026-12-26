@@ -49,7 +49,7 @@ export const CONFIRM_COPY = Object.freeze({
   rejoinWhileWaiting: "You can join again while it's waiting to start.",
   endsAlone: 'The tournament ends, since nobody else has joined.',
   endsNobodyConnected: 'The tournament ends, since nobody else is connected.',
-  noWayBack: "You can't come back to this tournament, and you won't be among the winners.",
+  outUnlessBack: "You won't be among the winners unless you join again.",
   // lowercase mid-sentence (the owner's rule for the cut's name)
   outOfTheCut: "You'll be out of cut for a buck.",
   newHost: 'Another player becomes the host.',
@@ -89,8 +89,8 @@ export function otherMembers(players, me) {
  * as it does):
  * - the lobby phase: a member may join again while it waits to start; the
  *   host's role passes to another member; alone, the tournament is deleted;
- * - once begun a member who leaves is gone (no later rounds, no way back,
- *   never a winner); between rounds with nobody else connected the
+ * - once begun a member who leaves is out (never a winner) unless they join
+ *   again, as anybody may until the rounds are over; between rounds with nobody else connected the
  *   tournament is deleted;
  * - the cut: leaving takes me out of it.
  * @param {string} choice - CHOICE
@@ -112,7 +112,7 @@ export function confirmMessage(choice, { phase, isHost = false, othersConnected 
         return isHost && othersConnected > 0 ? `${C.outOfTheCut} ${C.newHost}` : C.outOfTheCut;
       }
       if (phase === 'between_rounds' && othersConnected === 0) return C.endsNobodyConnected;
-      return isHost && othersConnected > 0 ? `${C.noWayBack} ${C.newHost}` : C.noWayBack;
+      return isHost && othersConnected > 0 ? `${C.outUnlessBack} ${C.newHost}` : C.outUnlessBack;
     case CHOICE.STOP_WATCHING:
       return C.stopWatching;
     default:

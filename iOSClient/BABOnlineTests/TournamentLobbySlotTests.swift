@@ -142,9 +142,11 @@ final class TournamentLobbySlotTests: XCTestCase {
         XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: "lobby"), ["Ready", "Unready", "Begin Tournament"])
         XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: "between_rounds"),
                        ["Ready", "Unready", "Begin Next Round", "Start with ready players"])
-        for phase in ["round_active", CutForABuck.phase, "complete", ""] {
+        for phase in [CutForABuck.phase, "complete", ""] {
             XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: phase), [], phase)
         }
+        XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: "round_active"), ["Take a Bot's Seat"])
+        XCTAssertEqual(TournamentLobbySlot.anchorLabels(phase: "between_rounds", isSpectator: true), ["Join Tournament"])
         // every label a slot of the phase shows is reserved, for every role and mix
         for phase in ["lobby", "between_rounds"] {
             for deadline in [false, true] {
@@ -159,7 +161,7 @@ final class TournamentLobbySlotTests: XCTestCase {
                             case .ready: words = TournamentLobbySlot.Copy.ready
                             case .unready: words = TournamentLobbySlot.Copy.unready
                             case .begin(let label): words = label
-                            case nil: XCTFail("a slot in \(phase)"); continue
+                            case .join, .seat, nil: XCTFail("a slot in \(phase)"); continue
                             }
                             XCTAssertTrue(TournamentLobbySlot.anchorLabels(phase: phase).contains(words), "\(phase) \(words)")
                         }
@@ -206,14 +208,59 @@ final class TournamentLobbySlotTests: XCTestCase {
 
     // MARK: - No slot
 
-    func testNoSlotInARoundTheCutTheResultsOrForASpectator() {
+    func testNoSlotAtATableOfTheRoundTheCutOrTheResults() {
         for phase in ["round_active", CutForABuck.phase, "complete", "", "weird"] {
             XCTAssertNil(slot(phase, host: "ivy", ready: true, others: allReadyOthers), phase)
             XCTAssertNil(slot(phase, ready: false, others: allReadyOthers), phase)
         }
-        for phase in ["lobby", "between_rounds"] {
+        for phase in [CutForABuck.phase, "complete", "weird"] {
             XCTAssertNil(slot(phase, me: "lou", ready: false, others: allReadyOthers, spectator: true), phase)
         }
+    }
+
+    // MARK: - Late arrivals (the web's tournamentSlot.test.js)
+
+    private func late(_ phase: String, spectator: Bool, games: [TournamentActiveGame] = [], round: Int = 2) -> TournamentLobbySlot? {
+        TournamentLobbySlot.of(phase: phase, isCreator: false, isSpectator: spectator, isReady: false, deadlinePassed: false,
+                               players: [], me: "ivy", host: "kim", activeGames: games, currentRound: round, totalRounds: 4)
+    }
+
+    private func table(_ names: [String], bots: Int, status: String = "active") -> TournamentActiveGame {
+        TournamentActiveGame(id: names.joined(), humanPlayers: names, botCount: bots, status: status)
+    }
+
+    func testASpectatorMayJoinUntilTheRoundsAreOver() {
+        XCTAssertEqual(late("lobby", spectator: true), TournamentLobbySlot(primary: .join))
+        XCTAssertEqual(late("between_rounds", spectator: true),
+                       TournamentLobbySlot(primary: .join, caption: "A round you missed counts as that round's lowest score."))
+        XCTAssertEqual(late("round_active", spectator: true), TournamentLobbySlot(primary: .join), "its tables are not known yet")
+        XCTAssertEqual(late("round_active", spectator: true, games: [table(["kim"], bots: 1)])?.caption,
+                       "You take over a bot's seat right away.")
+        let full = [table(["kim"], bots: 0), table(["hal"], bots: 1, status: "complete")]
+        XCTAssertEqual(late("round_active", spectator: true, games: full)?.caption, "Every seat is taken. You play from the next round.")
+        XCTAssertEqual(late("round_active", spectator: true, games: full, round: 4)?.caption,
+                       "Every seat is taken, and this is the last round.")
+        XCTAssertFalse(TournamentLobbySlot(primary: .join).isForReady)
+    }
+
+    func testAMemberAtNoTableMayTakeABotsSeat() {
+        let seat = TournamentLobbySlot(primary: .seat, caption: "You are sitting this round out.")
+        XCTAssertEqual(late("round_active", spectator: false, games: [table(["kim"], bots: 1)]), seat)
+        XCTAssertNil(TournamentLobbySlot.myMark(slot: seat, isReady: false), "no ready flag in a round")
+        XCTAssertNil(late("round_active", spectator: false, games: [table(["kim", "ivy"], bots: 1)]), "my own table")
+        XCTAssertNil(late("round_active", spectator: false, games: [table(["ivy"], bots: 0, status: "complete"), table(["kim"], bots: 1)]),
+                     "I had a seat in it")
+        XCTAssertNil(late("round_active", spectator: false, games: [table(["kim"], bots: 0)]))
+        XCTAssertNil(late("round_active", spectator: false, games: [table(["kim"], bots: 1, status: "complete")]))
+    }
+
+    /// tournamentGames (and tournamentGameComplete): the round's tables; absent keys are kept.
+    func testTheRoundsTablesFollowTheServer() {
+        let state = TournamentState()
+        state.applyGames(["activeGames": [["gameId": "g1", "humanPlayers": ["kim"], "botCount": 3, "status": "active"]]])
+        XCTAssertEqual(state.activeGames, [TournamentActiveGame(id: "g1", humanPlayers: ["kim"], botCount: 3, status: "active")])
+        state.applyGames([:])
+        XCTAssertEqual(state.activeGames.count, 1)
     }
 
     // MARK: - The "…" menu
@@ -261,18 +308,15 @@ final class TournamentLobbySlotTests: XCTestCase {
         }
     }
 
-    /// Once it has begun a member who leaves is no longer a member (review of PR #430): no score
-    /// for the rounds to come (scoreMissedRound covers members only), no way back (joinTournament
-    /// refuses after the lobby phase), never a winner (getWinners takes members only). Never the
-    /// old "a missed round scores that round's lowest".
-    func testLeavingOnceItHasBegunIsForGood() {
+    /// Once it has begun a member who leaves is no longer a member: never a winner (getWinners
+    /// takes members only) unless they join again, as anybody may until the rounds are over.
+    func testLeavingOnceItHasBegunUnlessTheyJoinAgain() {
         typealias M = TournamentLobbyMenu
         for phase in ["between_rounds", "round_active"] {
             for host in [false, true] {
                 let words = M.confirmMessage(.leave, phase: phase, isCreator: host, othersConnected: 2, othersPresent: 2)
-                XCTAssertTrue(words.hasPrefix("You can't come back to this tournament, and you won't be among the winners."), words)
+                XCTAssertTrue(words.hasPrefix("You won't be among the winners unless you join again."), words)
                 XCTAssertFalse(words.contains("lowest"), words)
-                XCTAssertFalse(words.contains("join again"), words)
                 XCTAssertEqual(words.contains("Another player becomes the host."), host, words)
             }
         }
@@ -326,7 +370,7 @@ final class TournamentLobbySlotTests: XCTestCase {
             XCTAssertFalse(words.contains("host"), "nobody takes the role of a closed tournament")
         }
         XCTAssertEqual(M.confirmMessage(.leave, phase: "between_rounds", isCreator: false, othersConnected: 1, othersPresent: 1),
-                       "You can't come back to this tournament, and you won't be among the winners.")
+                       "You won't be among the winners unless you join again.")
         // in a round the running tables keep it alive (hasRunningGames): no "ends"
         XCTAssertFalse(M.confirmMessage(.leave, phase: "round_active", isCreator: true, othersConnected: 0, othersPresent: 3)
             .contains("ends"))

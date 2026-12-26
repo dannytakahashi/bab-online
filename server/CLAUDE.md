@@ -107,6 +107,7 @@ Loads automatically when Claude reads a file under `server/`; the root `CLAUDE.m
 - A tournament game resolves exactly once (`handleTournamentGameEnd` deletes the mapping first); scores are recorded only while the game is still mapped, always through `game/tournamentScoring.recordTableScores`.
 - Tournament partners (`game/tournamentPartners.js`, cost order in its header): the plan is public (`pairings`) and honoured at the draw; the draw decides only who deals first, never the partners (owner). Never stage draw cards to seat the plan; planning spends no RNG.
 - Seating comes only from `GameState.drawPositions()` (`rules.seatPlannedTeams` when `game.drawTeams` is set); partners always sit opposite; `teamsAnnounced.team1` is positions 1 & 3. `drawTeams` / `drawTeamsWire` are derived, pre-deal only, never saved, reset at TEAMS_ANNOUNCED -> DEALING. Pairings rely on the upgrade gate (`MIN_IOS_BUILD` >= 41, cap `tournamentPairings`).
+- Late arrivals (`socket/tournamentLateJoin.js`): somebody new joins until the rounds are over, missed rounds score as each round's lowest, and a bot's seat is taken over at once; a member who missed the start gets one only by asking, never by reconnecting. A seat taken from a bot keeps `fromBot`: ask `assistState.nativeBotSeat`, not `controller === 'bot'`, whether a game is a bot game.
 - Cut for a buck: pure engine `game/cutForABuck.js`, orchestration `socket/cutForABuck.js` (lifecycle in its header). `tournamentHandlers.finishTournament` is the only completion; call `recordTournament` through `module.exports`. Every cut step re-checks registered, same epoch, not frozen, phase 'cut'. Never put a pending card on the wire (`testUtils/cutGuard.js`). Pass `cutCap` to every per-socket `getClientState` (a socket without the cap sees phase 'round_active').
 - Tournament scoring (owner): only through `game/tournamentScoring.js` (rules in its header); a member who left an aborted table scores at most 0.
 - Tournament liveness (`socket/tournamentLiveness.js`): every readiness, membership, host or phase change must call `refreshHostIdle`.
@@ -172,6 +173,7 @@ The `docs/claude/server-*.md` files below never load on their own: open the one 
 | Start generation and the round start | `docs/claude/server-tournaments.md`, Start generation and the round start |
 | Cancel | `docs/claude/server-tournaments.md`, Cancel |
 | Game end, abort and leaving | `docs/claude/server-tournaments.md`, Game end, abort and leaving |
+| Late arrivals (joining a running tournament) | `docs/claude/server-tournaments.md`, Late arrivals |
 | Tournament partners | `docs/claude/server-tournaments.md`, Tournament partners |
 | Cut for a buck | `docs/claude/server-tournaments.md`, Cut for a buck |
 | Tournament scoring | `docs/claude/server-tournaments.md`, Tournament scoring |

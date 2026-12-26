@@ -7,8 +7,13 @@ enum TournamentEmitter {
         socket.emit(SocketEvents.Client.createTournament, [:])
     }
 
-    static func joinTournament(tournamentId: String) {
-        socket.emit(SocketEvents.Client.joinTournament, ["tournamentId": tournamentId])
+    /// `seat`: asks for a bot's seat in the round in play too (the server's
+    /// tournamentLateJoin.js); the answer is the seat, or a line in the tournament chat. Every
+    /// button sends it; a restore never does, so a phone that reconnects by itself takes none.
+    static func joinTournament(tournamentId: String, seat: Bool = false) {
+        var payload: [String: Any] = ["tournamentId": tournamentId]
+        if seat { payload["seat"] = true }
+        socket.emit(SocketEvents.Client.joinTournament, payload)
     }
 
     static func leaveTournament() {

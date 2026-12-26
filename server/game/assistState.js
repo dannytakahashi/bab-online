@@ -118,14 +118,23 @@ function helpUses(a, owner) {
 }
 
 /**
+ * Is `s` a native bot's seat (a lobby's Add Bot, a tournament filler), or one
+ * somebody took over from it mid-game (GameState.seatTake, `fromBot`)? The
+ * one test of "a game with a bot seat" for stats, history, rating and /help:
+ * what the game counts as never changes while it is played.
+ * 'bot' is SeatState's Controller.BOT (not required: this file stays dependency-free)
+ */
+const nativeBotSeat = (s) => !!s && (s.controller === 'bot' || s.fromBot === true);
+
+/**
  * Is /help free and unlimited in `game` (owner 2026-11-19, "Unlimited, keep
  * notice")? True when a NATIVE bot holds a seat (controller 'bot': a lobby's
  * Add Bot, a tournament filler, a solo game): such a game already goes to
  * the bot-game stats bucket (profileHandlers.buildGameEndRecord, withBots),
  * so /help cannot move anyone's stats there. A lazy or resign bot never
  * counts (lazyBot is reversible; both are a human's seat). Native bot seats
- * are seated at the start and never leave, so this never turns false later
- * in a game. There: no free count on the wire or in any line, no warning,
+ * are seated at the start, and one somebody takes over still counts
+ * (nativeBotSeat), so this never turns false later in a game. There: no free count on the wire or in any line, no warning,
  * no crossing, no end-of-game line, never assisted on the wire; the counter
  * and the room notice "<name> used /help." stay, and the game-end record
  * still marks more than ASSIST_FREE_HELP uses (profileHandlers, unchanged).
@@ -133,8 +142,7 @@ function helpUses(a, owner) {
  */
 function isFreeHelpGame(game) {
     if (!game || typeof game.seatList !== 'function') return false;
-    // 'bot' is SeatState's Controller.BOT (not required: this file stays dependency-free)
-    return game.seatList().some((s) => s && s.controller === 'bot');
+    return game.seatList().some(nativeBotSeat);
 }
 
 /** Seat controllers that make a finished game a bot game for every owner (profileHandlers, statsScope.js). */
@@ -149,7 +157,7 @@ const BOT_GAME_CONTROLLERS = Object.freeze(new Set(['bot', 'resignBot']));
  */
 function isBotStatsGame(game) {
     if (!game || typeof game.seatList !== 'function') return false;
-    return game.seatList().some((s) => s && BOT_GAME_CONTROLLERS.has(s.controller));
+    return game.seatList().some((s) => s && (nativeBotSeat(s) || BOT_GAME_CONTROLLERS.has(s.controller)));
 }
 
 /**
@@ -215,6 +223,7 @@ module.exports = {
     isAssistedSeat,
     usedTutorial,
     tutorialTally,
+    nativeBotSeat,
     isFreeHelpGame,
     isBotStatsGame,
     seatOutcome,

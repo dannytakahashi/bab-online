@@ -202,6 +202,7 @@ enum SocketEvents {
         static let tournamentSettingsUpdated = "tournamentSettingsUpdated"
         static let tournamentMessage = "tournamentMessage"
         static let tournamentRoundStart = "tournamentRoundStart"
+        static let tournamentGames = "tournamentGames"
         static let tournamentGameAssignment = "tournamentGameAssignment"
         static let tournamentGameComplete = "tournamentGameComplete"
         static let tournamentRoundComplete = "tournamentRoundComplete"

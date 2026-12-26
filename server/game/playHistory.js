@@ -63,6 +63,8 @@
  * Pure: no emit, no Math.random, no await (it runs inside the turn).
  */
 
+const { nativeBotSeat } = require('./assistState');
+
 const V = 1;
 const SEATS = 4;
 const TRICK_LEN = 11;
@@ -234,7 +236,7 @@ function noteHand(track, handNo) {
     else track.hands[at] = hand;
 }
 
-const hasBotSeat = (game) => typeof game?.seatList === 'function' && game.seatList().some((s) => s && s.controller === 'bot');
+const hasBotSeat = (game) => typeof game?.seatList === 'function' && game.seatList().some(nativeBotSeat);
 
 /**
  * The finished game's hands as stored, or null when it keeps none: Get
@@ -259,7 +261,7 @@ function wholePlays(game) {
     return track.help === 1 ? { v: V, hands, help: 1 } : { v: V, hands };
 }
 
-/** The finished game's `plays` for its record, or null: never a game with a native bot seat. */
+/** The finished game's `plays` for its record, or null: never a game with a native bot seat (or one somebody took over). */
 const recordPlays = (game) => (hasBotSeat(game) ? null : wholePlays(game));
 
 /** The finished game's `botPlays` for its record, or null: only a game with a native bot seat. */

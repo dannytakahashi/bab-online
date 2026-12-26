@@ -345,7 +345,7 @@ private struct TournamentLobbyScreen: View {
                 } else {
                     MacTournamentLobbyForm(slot: slot, myMark: myMark, canSend: canSendTournamentActions,
                                            showsRoundsPicker: showsRoundsPicker, roundLine: roundIndicator,
-                                           toggleReady: toggleReady, begin: beginRound)
+                                           toggleReady: toggleReady, begin: beginRound, join: joinLate)
                 }
             }
                 .frame(maxWidth: hasStandings || showsCut || showsFinal ? .infinity : MacChatInspectorPlace.contentColumnMaxWidth)
@@ -394,6 +394,8 @@ private struct TournamentLobbyScreen: View {
     /// button, so a caption that comes with Unready never unpins it (the button would jump into
     /// the scrolling players; owner 2026-11-28, the button stays put).
     @State private var anchorHeight: CGFloat = 0
+    /// When Join / Take a Bot's Seat was last sent (`joinLate`).
+    @State private var joinSentAt: Date?
 
     /// Header, then the players, scoreboard and active tables (sized to their
     /// content, scrolling once that would leave the chat less than its minimum),
@@ -1056,7 +1058,8 @@ private struct TournamentLobbyScreen: View {
                                isSpectator: tournamentState.isSpectator, isReady: showsReady,
                                deadlinePassed: tournamentState.readyDeadlinePassed,
                                players: tournamentState.players, me: authState.username,
-                               host: tournamentState.creatorUsername)
+                               host: tournamentState.creatorUsername, activeGames: tournamentState.activeGames,
+                               currentRound: tournamentState.currentRound, totalRounds: tournamentState.totalRounds)
     }
 
     /// The bottom: a caption saying what the slot waits for, then one full-width button (Ready,
@@ -1118,6 +1121,10 @@ private struct TournamentLobbyScreen: View {
             slotButton(label, fill: Theme.warning, text: Theme.warningForeground, action: beginRound)
                 .accessibilityIdentifier("tournament.begin")
                 .macTooltip("\(label) for everyone")
+        case .join, .seat:
+            slotButton(primary == .join ? TournamentLobbySlot.Copy.join : TournamentLobbySlot.Copy.takeSeat,
+                       fill: Theme.buttonBackground, text: Theme.buttonForeground, action: joinLate)
+                .accessibilityIdentifier("tournament.join")
         }
     }
 
@@ -1127,7 +1134,7 @@ private struct TournamentLobbyScreen: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack {
-                ForEach(TournamentLobbySlot.anchorLabels(phase: tournamentState.phase), id: \.self) { reserve in
+                ForEach(TournamentLobbySlot.anchorLabels(phase: tournamentState.phase, isSpectator: tournamentState.isSpectator), id: \.self) { reserve in
                     Text(reserve).hidden().accessibilityHidden(true)
                 }
                 Text(title)
@@ -1160,6 +1167,16 @@ private struct TournamentLobbyScreen: View {
         } else {
             TournamentEmitter.tournamentUnready()
         }
+        HapticManager.mediumImpact()
+    }
+
+    /// Join Tournament / Take a Bot's Seat. The answer is my seat, the lobby as a player's, or a
+    /// line in the chat; a second tap before it would only be refused.
+    private func joinLate() {
+        guard let slot, !slot.isForReady else { return }
+        if let sent = joinSentAt, Date().timeIntervalSince(sent) < TournamentLobbySlot.joinWait { return }
+        joinSentAt = Date()
+        TournamentEmitter.joinTournament(tournamentId: tournamentState.tournamentId, seat: true)
         HapticManager.mediumImpact()
     }
 

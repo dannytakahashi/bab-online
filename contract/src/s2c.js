@@ -694,7 +694,7 @@ const s2c = {
         reserved: ['teamTricks', 'oppTricks', 'teamScore', 'oppScore', 'isBidding', 'leadCard', 'playedCardIndex', 'trumpBroken']
             .map((key) => ({ key, why: 'iOS restoreFromRejoin reads it ahead of the legacy key and would take it as the viewer-relative value' })),
         clientReads: { ...CARRIER_READS, web: [...CARRIER_READS.web, W.main('onRejoinSuccess')] },
-        emittedFrom: ['server/socket/seatLifecycle.js:reconnectOwner', 'server/socket/seatLifecycle.js:watchSeat', 'server/socket/reconnectHandlers.js:rejoinGame'],
+        emittedFrom: ['server/socket/seatLifecycle.js:reconnectOwner', 'server/socket/seatLifecycle.js:watchSeat', 'server/socket/seatLifecycle.js:takeBotSeat', 'server/socket/reconnectHandlers.js:rejoinGame'],
         notes: 'A snapshot carrier (V1_REMOVALS #9, 2026-11-12: the 22 getClientState keys went; the table is the snapshot): gameId, players, avatarUrls (capable sockets with a URL), isLazy, tournamentId (string|null) on a rejoin; watchSeat via joinAsSpectator sends no tournamentId (web reads tournamentId !== undefined). Before playerReconnected and the presence replays.',
     },
     restorePlayerState: {
@@ -785,9 +785,9 @@ const s2c = {
         payload: obj({ position: ref('position'), username: str(), pic: ref('pic'), avatarUrl: ref('avatarUrl') }, { optional: ['avatarUrl'] }),
         status: 'active', to: 'room', seq: false,
         added: ['avatarUrl'],
-        notes: 'One room broadcast: pic is a stock number or null; a custom picture is only avatarUrl (additive, only with a rendition; V1_REMOVALS #19 A).',
+        notes: 'One room broadcast: pic is a stock number or null; a custom picture is only avatarUrl (additive, only with a rendition; V1_REMOVALS #19 A). Also when somebody takes a native bot\'s seat over (2026-12-26, a late arrival at a tournament table): username is the new owner.',
         clientReads: reads(W.game, I.game('registerSpectatorAndLazy')),
-        emittedFrom: ['server/socket/seatLifecycle.js:goActive'],
+        emittedFrom: ['server/socket/seatLifecycle.js:goActive', 'server/socket/seatLifecycle.js:takeBotSeat'],
     },
     spectatorJoined: {
         payload: anyOf(
@@ -1046,7 +1046,8 @@ const s2c = {
         ),
         status: 'active', to: 'self',
         clientReads: reads(W.tour, I.tour),
-        emittedFrom: ['server/socket/tournamentHandlers.js:joinTournament', 'server/socket/tournamentHandlers.js:spectateTournament', 'server/socket/tournamentHandlers.js:returnToTournament'],
+        emittedFrom: ['server/socket/tournamentHandlers.js:joinTournament', 'server/socket/tournamentHandlers.js:spectateTournament', 'server/socket/tournamentHandlers.js:returnToTournament', 'server/socket/tournamentHandlers.js:rollbackRound'],
+        notes: 'isSpectator false to a member (additive 2026-12-26): a spectator may become one (late arrivals), and the Android app keeps its flag when the key is absent. Also sent to everybody still there when round 1 could not start (rollbackRound): the waiting lobby again.',
     },
     tournamentPlayerJoined: {
         payload: obj({ username: str(), players: arr(ref('tournamentPlayer')), scoreboard }),
@@ -1075,8 +1076,8 @@ const s2c = {
         payload: ref('tournamentChatLine'),
         status: 'active', to: ['tournament', 'socket'],
         clientReads: reads(W.tour, I.tour),
-        emittedFrom: ['server/socket/tournamentHandlers.js:tournamentChat', 'server/socket/tournamentHandlers.js:spectateTournament', 'server/socket/tournamentHandlers.js:setTournamentRounds', 'server/socket/tournamentHandlers.js:rollbackRound', 'server/socket/tournamentLiveness.js:onReadyDeadline', 'server/socket/tournamentLiveness.js:handOffHost', 'server/socket/tournamentLiveness.js:startForIdleHost', 'server/socket/cutForABuck.js:roomLine', 'server/socket/cutForABuck.js:legacyLines', 'server/voice/tournamentVoice.js:noteOldClient'],
-        notes: 'SFU voice (2026-12-01; VOICE_SFU=tournament only): one private, unstored system line to a member WITHOUT the clientHello cap sfuVoice entering a tournament\'s SFU voice room, once per user per tournament per process: iOS "Update BAB Online in the App Store to use voice in this tournament lobby.", web "Reload this page to use voice in this tournament lobby.", Android "Update BAB Online in Google Play to use voice in this tournament lobby.", any other client "Update the app to use voice in this tournament lobby.". Each line keeps the words "voice in this tournament lobby" (any case): the Android app knows the line by them, to keep it as the lobby\'s banner. Cut for a buck (2026-11-25; server/socket/cutForABuck.js): room system lines at the start ("Cut for a buck! Everyone still here draws a card. ..."), the begin ("Cut for a buck: 9 players." plus "al and cy were not back in time."), "Not enough players for cut for a buck.", "<host> ended cut for a buck.", "<winner> won cut for a buck." and, after a deploy, "Cut for a buck continues in 30 s after a server update."; and private (to: socket, unstored) lines to each member and spectator WITHOUT the clientHello cap cutForABuck, which shows the round in chat: "Round 2: alice 9♥, bob 3♠, carol 3♦. bob and carol are out.", "Round 4: everyone tied on 7s, so draw again.", "Reshuffling: the deck ran out." (names only, never team words; jokers "HI joker" / "LO joker"). system: true and type: \'system\' (additive, 2026-11-15) mark a server notice (spectateTournament, rollbackRound, the ready deadline, the idle-host hand-off and the server start past the deadline); a player line has neither, so a player who registered "System" before it was reserved cannot pass for one. Web styles by system; iOS 1.2.0 (ChatMessage.from reads type) shows type \'system\' as a dim line without the name and without the report/block menu. username stays \'System\'; iOS 1.2.0 filters lines by blocked username before reading type, so blocking a legacy "System" account hides notices there.',
+        emittedFrom: ['server/socket/tournamentHandlers.js:tournamentChat', 'server/socket/tournamentHandlers.js:spectateTournament', 'server/socket/tournamentHandlers.js:setTournamentRounds', 'server/socket/tournamentHandlers.js:rollbackRound', 'server/socket/tournamentLiveness.js:onReadyDeadline', 'server/socket/tournamentLiveness.js:handOffHost', 'server/socket/tournamentLiveness.js:startForIdleHost', 'server/socket/cutForABuck.js:roomLine', 'server/socket/cutForABuck.js:legacyLines', 'server/voice/tournamentVoice.js:noteOldClient', 'server/socket/tournamentLateJoin.js:arrived', 'server/socket/tournamentLateJoin.js:tell'],
+        notes: 'Late arrivals (2026-12-26; server/socket/tournamentLateJoin.js): the room line "<name> joined the tournament.", and private, unstored system lines to the one it concerns (missed rounds, no seat to take, and, without the clientHello cap lateJoin, that /join may be typed here). SFU voice (2026-12-01; VOICE_SFU=tournament only): one private, unstored system line to a member WITHOUT the clientHello cap sfuVoice entering a tournament\'s SFU voice room, once per user per tournament per process: iOS "Update BAB Online in the App Store to use voice in this tournament lobby.", web "Reload this page to use voice in this tournament lobby.", Android "Update BAB Online in Google Play to use voice in this tournament lobby.", any other client "Update the app to use voice in this tournament lobby.". Each line keeps the words "voice in this tournament lobby" (any case): the Android app knows the line by them, to keep it as the lobby\'s banner. Cut for a buck (2026-11-25; server/socket/cutForABuck.js): room system lines at the start ("Cut for a buck! Everyone still here draws a card. ..."), the begin ("Cut for a buck: 9 players." plus "al and cy were not back in time."), "Not enough players for cut for a buck.", "<host> ended cut for a buck.", "<winner> won cut for a buck." and, after a deploy, "Cut for a buck continues in 30 s after a server update."; and private (to: socket, unstored) lines to each member and spectator WITHOUT the clientHello cap cutForABuck, which shows the round in chat: "Round 2: alice 9♥, bob 3♠, carol 3♦. bob and carol are out.", "Round 4: everyone tied on 7s, so draw again.", "Reshuffling: the deck ran out." (names only, never team words; jokers "HI joker" / "LO joker"). system: true and type: \'system\' (additive, 2026-11-15) mark a server notice (spectateTournament, rollbackRound, the ready deadline, the idle-host hand-off and the server start past the deadline); a player line has neither, so a player who registered "System" before it was reserved cannot pass for one. Web styles by system; iOS 1.2.0 (ChatMessage.from reads type) shows type \'system\' as a dim line without the name and without the report/block menu. username stays \'System\'; iOS 1.2.0 filters lines by blocked username before reading type, so blocking a legacy "System" account hides notices there.',
     },
     tournamentSettingsUpdated: {
         payload: obj({ totalRounds: int({ minimum: 1, maximum: 5 }), by: orNull(str()), name: str() }, { optional: ['name'] }),
@@ -1101,11 +1102,18 @@ const s2c = {
         emittedFrom: ['server/socket/tournamentHandlers.js:startTournamentRound'],
         notes: 'pairings (additive 2026-11-25, optional; TournamentState.pairingsWire): every round so far, {roundNumber, tables: [{gameId, teams: [[username | null, username | null] x 2]}]} (null: a bot; a table that never seated is left out); absent while no table anywhere has two members (the lobby phase, a 1-member tournament). Web shows the round\'s pairings and "Partners so far" from it (ui/screens/tournamentPairings.js); iOS from build 41; shipped clients ignore it. Here the round just planned is included with gameId null (its tables are created after the announce); a member who leaves during the announce is still shown in it until the next tournament event.',
     },
+    tournamentGames: {
+        payload: obj({ activeGames: arr(ref('tournamentActiveGame')), pairings: arr(ref('roundPairings')) }, { optional: ['pairings'] }),
+        status: 'active', to: 'tournament',
+        clientReads: reads(W.tour, I.tour),
+        emittedFrom: ['server/socket/tournamentLateJoin.js:sendGames'],
+        notes: 'New (2026-12-26): the round\'s tables as they are now, for the tournament lobby\'s list of games: when a round\'s tables are made (before it only tournamentJoined and tournamentGameComplete named them, so a spectator or a member sitting out saw no table until one finished) and when a late arrival takes a bot\'s seat (humanPlayers and botCount follow). pairings as on tournamentGameComplete. Read by the web, and by iOS and the Mac from build 109; older builds ignore it.',
+    },
     tournamentGameAssignment: {
         payload: obj({ gameId: str(), tournamentId: str(), roundNumber: int({ minimum: 1 }) }),
         status: 'active', to: 'socket',
         clientReads: reads(W.tour, I.tour),
-        emittedFrom: ['server/socket/tournamentHandlers.js:startTournamentRound', 'server/socket/upgradeGate.js:sendVoiceEnd'],
+        emittedFrom: ['server/socket/tournamentHandlers.js:startTournamentRound', 'server/socket/tournamentLateJoin.js:seat', 'server/socket/upgradeGate.js:sendVoiceEnd'],
         notes: 'Also (2026-12-01) once per upgrade-gated iOS socket of build 41 or later, right after the main push\'s updateRequired, with gameId and tournamentId "updateRequired" (no game or tournament has that id): iOS ends every voice call on this event without leaving the screen (VoiceChatManager.changeRoom, builds 41 to 60), and the update screen covers its mute and Leave. Never to a gated Android socket: its handler would move whatever screen it is on to the table.',
     },
     tournamentGameComplete: {

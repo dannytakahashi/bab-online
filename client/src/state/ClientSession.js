@@ -343,6 +343,8 @@ export class ClientSession {
   }
 
   _noteTournamentLobby(data) {
+    // Joined after watching (a late arrival): a player of it now
+    if (this.isTournamentPlayer(data)) this._storage.removeItem(STORAGE.TOURNAMENT_SPECTATE);
     this._storage.setItem(STORAGE.TOURNAMENT, data.tournamentId);
     if (data.isSpectator) {
       this._storage.setItem(STORAGE.TOURNAMENT_SPECTATE, data.tournamentId);
@@ -351,6 +353,11 @@ export class ClientSession {
     } else if (!this.isTournamentSpectator(data.tournamentId)) {
       this._storage.removeItem(STORAGE.TOURNAMENT_SPECTATE);
     }
+  }
+
+  /** Does a tournamentJoined payload name me among the players (never a spectator)? */
+  isTournamentPlayer(data) {
+    return !data.isSpectator && !!this.username && !!data.players?.some((p) => p.username === this.username);
   }
 
   /** The tournament this tab only watches (kept across the TABLE it watches). */

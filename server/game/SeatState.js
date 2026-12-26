@@ -161,6 +161,11 @@ const EDGES = Object.freeze({
     leave: {
         lazyBot: { connected: 'gone', away: 'gone' },
         resignBot: { connected: 'gone', away: 'gone' }
+    },
+    // A person takes a native bot's seat over (a late arrival at a running
+    // tournament table, socket/tournamentLateJoin.js): theirs from then on
+    takeSeat: {
+        bot: { none: 'human/connected' }
     }
 });
 
