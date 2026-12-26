@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 const names = (n, tag = 'p') => Array.from({ length: n }, (_, i) => `${tag}${i}`);
-const clone = (h) => ({ counts: new Map(h.counts), last: new Map(h.last) });
+const clone = (h) => ({ counts: new Map(h.counts), last: new Map(h.last), bots: new Map(h.bots) });
 const teamsOfPlan = (plan) => plan.flatMap((t) => t.teams);
 const pairsOfPlan = (plan) => teamsOfPlan(plan).filter(([a, b]) => a && b);
 const score = ({ consecutive, repeats }) => consecutive * P.CONSECUTIVE + repeats;
@@ -316,6 +316,43 @@ describe('sit-outs, returns and leaves', () => {
             const pairs = pairsOfPlan(plan).map((p) => [...p].sort().join('+'));
             expect(pairs).not.toContain('m0+m1');
             expect(P.planCost(h, pairsOfPlan(plan))).toEqual({ consecutive: 1, repeats: 1 });
+        }
+    });
+
+    test('the bot partners go around: nobody has a second while somebody present had none', () => {
+        // 37: three bot partners a round (a 3-human and a 2-human table); 38: two; 39: one;
+        // 9 and 13: everyone has had one before the last rounds
+        for (const n of [9, 13, 37, 38, 39, 41]) {
+            for (let seed = 1; seed <= 20; seed++) {
+                const lineups = Array.from({ length: 5 }, () => names(n));
+                const costs = playRounds(lineups, mulberry32(seed * 100 + n), (plan, history, players) => {
+                    const turns = players.map((u) => history.bots.get(u) || 0);
+                    const fewest = Math.min(...turns);
+                    const free = turns.filter((k) => k === fewest).length;
+                    const singles = teamsOfPlan(plan).filter(([a, b]) => !(a && b)).flat().filter(Boolean);
+                    const again = singles.filter((u) => (history.bots.get(u) || 0) > fewest).length;
+                    expect(again).toBe(Math.max(0, singles.length - free));
+                });
+                // and still never the same human partner twice
+                for (const c of costs) expect(c).toEqual({ consecutive: 0, repeats: 0 });
+            }
+        }
+    });
+
+    test('a new human partner comes before a fair share of bots', () => {
+        // a & b were partners, c had the bot: c with the bot again or a repeat
+        // only in a field where both cannot be had
+        const h = P.addRound(P.emptyHistory(), [['a', 'b'], ['c', null]]);
+        P.addRound(h, [['a', 'c'], ['b', null]]);
+        for (let seed = 1; seed <= 20; seed++) {
+            const plan = P.planRoundTables(['a', 'b', 'c'], h, mulberry32(seed));
+            // b & c is the only new pair, so a gets the bot (its first)
+            expect(teamsOfPlan(plan).filter(([x, y]) => !(x && y)).flat().filter(Boolean)).toEqual(['a']);
+        }
+        const h2 = P.addRound(P.emptyHistory(), [['a', 'b'], ['c', null]]);
+        for (let seed = 1; seed <= 20; seed++) {
+            const single = teamsOfPlan(P.planRoundTables(['a', 'b', 'c'], h2, mulberry32(seed))).filter(([x, y]) => !(x && y)).flat().filter(Boolean)[0];
+            expect(['a', 'b']).toContain(single); // c again would repeat a & b as well
         }
     });
 

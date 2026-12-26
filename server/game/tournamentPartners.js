@@ -23,12 +23,18 @@
  *      both) costs two, a reunion after one of them sat out (in a row for
  *      that one only) one;
  *   2. then the number of times each pair was partners before (a third
- *      partnership costs more than a second).
+ *      partnership costs more than a second);
+ *   3. then the number of times each single had a bot partner before (a
+ *      third costs more than a second), so the bots go around: with 37
+ *      members and three singles a round nobody gets a second bot partner
+ *      while somebody has had none.
  * Ties are broken at random. Exact by branch and bound, which stops at the
- * first cost-0 plan; past NODE_BUDGET nodes the best plan found is used
- * (only reachable for large rounds, where a cost-0 plan always exists: with
- * at most 3 earlier partners each, 8 or more members always have one, and
- * the first descent, which tries the cheapest partners first, finds it).
+ * first plan as cheap as any can be; past NODE_BUDGET nodes the best plan found is used
+ * (only reachable for large rounds, where a plan with no repeated human
+ * partner always exists: with at most 3 earlier partners each, 8 or more
+ * members always have one). The search starts with the members who had a bot
+ * partner most often, who take a human first, so the first descent finds
+ * the cheapest plan there.
  * The round is planned greedily, one round at a time (who plays the next
  * round is not known yet); tournamentPartners.test.js checks that for
  * small fields this is as good as the best whole-tournament plan.
@@ -53,6 +59,8 @@
 
 // Lexicographic weight of a back-to-back partnership over repeats
 const CONSECUTIVE = 1e6;
+// One repeat of a human partner outweighs all of a round's bot turns
+const REPEAT = 1e4;
 const NODE_BUDGET = 200000;
 /**
  * The clientHello cap of a client that shows the round pairings and, at a
@@ -65,13 +73,14 @@ const pairKey = (a, b) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
 
 /**
  * A partnership history with no rounds: `counts` (pairKey → times the two
- * were partners) and `last` (username → the human partner of the last
- * round they played, null for a bot partner). TournamentState
+ * were partners), `last` (username → the human partner of the last
+ * round they played, null for a bot partner) and `bots` (username → the
+ * rounds they had a bot partner). TournamentState
  * partnerHistory fills one with addRound, round by round.
- * @returns {{counts: Map<string, number>, last: Map<string, string|null>}}
+ * @returns {{counts: Map<string, number>, last: Map<string, string|null>, bots: Map<string, number>}}
  */
 function emptyHistory() {
-    return { counts: new Map(), last: new Map() };
+    return { counts: new Map(), last: new Map(), bots: new Map() };
 }
 
 /** Add one round's teams (pairs of usernames, null for a bot) to `history`. */
@@ -80,6 +89,9 @@ function addRound(history, teams) {
         if (a && b) {
             const k = pairKey(a, b);
             history.counts.set(k, (history.counts.get(k) || 0) + 1);
+        } else if (a || b) {
+            const u = a || b;
+            history.bots.set(u, (history.bots.get(u) || 0) + 1);
         }
         if (a) history.last.set(a, b || null);
         if (b) history.last.set(b, a || null);
@@ -99,6 +111,11 @@ function inARow(history, a, b) {
 /** The cost of pairing a with b given `history` (0: never partners). */
 function pairCost(history, a, b) {
     return inARow(history, a, b) * CONSECUTIVE + (history.counts.get(pairKey(a, b)) || 0);
+}
+
+/** How many rounds `a` had a bot partner before. */
+function botTurns(history, a) {
+    return history.bots.get(a) || 0;
 }
 
 /**
@@ -148,7 +165,10 @@ function slotsOf(shapes) {
  * @returns {{pairs: Array<[string, string]>, singles: string[], cost: number, exact: boolean}}
  */
 function bestMatching(players, history, nPairs, nSingles, rng = Math.random) {
-    const order = shuffle([...players], rng);
+    // Who had a bot partner most often takes a human first (random among equals)
+    const order = shuffle([...players], rng).sort((a, b) => botTurns(history, b) - botTurns(history, a));
+    // No plan costs less than its singles being the members with the fewest bot turns
+    const least = order.slice(order.length - nSingles).reduce((sum, p) => sum + botTurns(history, p), 0);
     const used = new Set();
     const pairs = [];
     const singles = [];
@@ -159,7 +179,7 @@ function bestMatching(players, history, nPairs, nSingles, rng = Math.random) {
     const firstFree = () => order.find((p) => !used.has(p));
 
     function dfs(cost, pairsLeft, singlesLeft) {
-        if (best && (cost >= best.cost || best.cost === 0)) return;
+        if (best && (cost >= best.cost || best.cost === least)) return;
         if (++nodes > NODE_BUDGET && best) { exhausted = true; return; }
         const p = firstFree();
         if (p === undefined) {
@@ -167,20 +187,20 @@ function bestMatching(players, history, nPairs, nSingles, rng = Math.random) {
             return;
         }
         const options = [];
-        if (singlesLeft > 0) options.push({ q: null, c: 0 });
+        if (singlesLeft > 0) options.push({ q: null, c: botTurns(history, p) });
         if (pairsLeft > 0) {
             for (const q of order) {
-                if (q !== p && !used.has(q)) options.push({ q, c: pairCost(history, p, q) });
+                if (q !== p && !used.has(q)) options.push({ q, c: pairCost(history, p, q) * REPEAT });
             }
         }
         // Random among equals (order is shuffled), cheapest first
         shuffle(options, rng).sort((x, y) => x.c - y.c);
         used.add(p);
         for (const { q, c } of options) {
-            if (exhausted || (best && best.cost === 0)) break;
+            if (exhausted || (best && best.cost === least)) break;
             if (q === null) {
                 singles.push(p);
-                dfs(cost, pairsLeft, singlesLeft - 1);
+                dfs(cost + c, pairsLeft, singlesLeft - 1);
                 singles.pop();
             } else {
                 used.add(q);

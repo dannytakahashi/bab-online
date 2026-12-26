@@ -19,11 +19,14 @@ let picturesNames = [];
 let picturesAsked = new Set();
 let picturesRetried = false;
 let picturesTimer = null;
+/** Told when pictures came in (a view that draws people without rows). */
+let picturesChanged = null;
 
 /** A lobby is drawn: its rows may ask for pictures on this socket. */
-export function startPictures(socket) {
+export function startPictures(socket, onChange = null) {
   stopPictures();
   picturesSocket = socket;
+  picturesChanged = onChange;
 }
 
 /** The lobby went. */
@@ -31,6 +34,7 @@ export function stopPictures() {
   clearTimeout(picturesTimer);
   picturesTimer = null;
   picturesSocket = null;
+  picturesChanged = null;
   picturesNames = [];
   picturesAsked = new Set();
   picturesRetried = false;
@@ -56,6 +60,11 @@ function askForPictures(delay = PLAYER_CARDS_DEBOUNCE_MS) {
   }, delay);
 }
 
+/** A person's picture once known ({profilePic, customProfilePic}), else null. */
+export function lobbyPicture(username) {
+  return pictures.get(username) || null;
+}
+
 /** A playerCardsResponse (main.js): the lobby's rows get their pictures in place. */
 export function updateLobbyCards(players) {
   if (!Array.isArray(players) || !picturesSocket) return;
@@ -63,6 +72,7 @@ export function updateLobbyCards(players) {
     if (typeof p?.username === 'string' && p.username) pictures.set(p.username, { profilePic: p.profilePic, customProfilePic: p.customProfilePic ?? null });
   }
   for (const row of document.querySelectorAll('.player-row[data-username]')) drawPicture(row);
+  picturesChanged?.();
 }
 
 /** A playerCards refused (the rate limit): the missing names once more after the server's window. */

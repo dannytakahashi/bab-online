@@ -424,6 +424,45 @@ describe('spectators, restore, list, voice', () => {
     expect(sound.played).toEqual([]);
   });
 
+  it('the list: me, then who is still in, then the ones out, the latest first, once the verdict shows', () => {
+    mount();
+    const r1 = round(started());
+    view.update(r1);
+    view.element.querySelector('[data-view="list"]').click();
+    const names = () => [...view.element.querySelectorAll('.cut-list__row')].map((r) => r.dataset.username);
+    expect(names()).toEqual(['me', 'bo', 'cy', 'al']);
+    const reveal = (s, n, draws, eliminated, alive) => cutReduce(s, 'reveal', { round: n, draws: draws.map(([username, rank], slot) => ({ username, slot, card: card(rank) })), eliminated, redraw: false, alive, nextInMs: 4000 }, T0);
+    const v1 = reveal(r1, 1, [['al', '9'], ['me', '8'], ['bo', '2'], ['cy', 'K']], ['bo'], ['al', 'me', 'cy']);
+    view.update(v1);
+    // the cards are still turning: nobody moves yet
+    expect(names()).toEqual(['me', 'bo', 'cy', 'al']);
+    vi.advanceTimersByTime(3000);
+    expect(names()).toEqual(['me', 'cy', 'al', 'bo']);
+    const r2 = round(v1, 2, { alive: ['al', 'me', 'cy'] });
+    view.update(r2);
+    view.update(reveal(r2, 2, [['al', '9'], ['me', '8'], ['cy', '3']], ['cy'], ['al', 'me']));
+    vi.advanceTimersByTime(3000);
+    expect(names()).toEqual(['me', 'al', 'cy', 'bo']);
+  });
+
+  it('pictures: the server sends none, so pictureOf gives them; the neutral picture until known', () => {
+    const cards = new Map();
+    mount({ players: PLAYERS.map((username) => ({ username, pic: null, connected: true })), pictureOf: (u) => cards.get(u) || null });
+    view.update(round(started()));
+    const seatPic = (u) => seatEl(u).querySelector('img').getAttribute('src');
+    expect(seatPic('bo')).toBe('assets/default_avatar.png');
+    cards.set('bo', { profilePic: 11, customProfilePic: null });
+    view.refreshPictures();
+    expect(seatPic('bo')).toBe('assets/avatars/v1/profile11.webp');
+    expect(seatPic('al')).toBe('assets/default_avatar.png');
+    view.element.querySelector('[data-view="list"]').click();
+    const rowPic = (u) => view.element.querySelector(`.cut-list__row[data-username="${u}"] img`).getAttribute('src');
+    expect(rowPic('bo')).toBe('assets/avatars/v1/profile11.webp');
+    cards.set('al', { profilePic: 4, customProfilePic: null });
+    view.refreshPictures();
+    expect(rowPic('al')).toBe('assets/avatars/v1/profile4.webp');
+  });
+
   it('Ring | List: the list rows, in ring order', () => {
     mount();
     view.update(round(started()));
