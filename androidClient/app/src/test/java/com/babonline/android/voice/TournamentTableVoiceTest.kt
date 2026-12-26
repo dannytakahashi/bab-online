@@ -2,15 +2,23 @@ package com.babonline.android.voice
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
+import android.media.AudioManager
 import com.babonline.android.contract.SocketEvents
 import com.babonline.android.model.GamePhase
+import com.babonline.android.model.LobbyState
+import com.babonline.android.model.SeatInfo
 import com.babonline.android.model.StatsScope
+import com.babonline.android.model.TableState
+import com.babonline.android.model.TournamentState
 import com.babonline.android.network.SocketService
 import com.babonline.android.network.SocketTransport
 import com.babonline.android.platform.CredentialStorage
 import com.babonline.android.platform.StoredCredentials
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
+import com.babonline.android.store.RestoreDestination
+import com.babonline.android.store.RestoreRoute
 import io.socket.client.Socket
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -360,7 +368,11 @@ class TournamentTableVoiceTest {
             return JSONObject().put("snapshot", snap)
         }
 
-        fun assignSeatAtTable(gameId: String, round: Int = 1) {
+        fun assignSeatAtTable(
+            gameId: String,
+            round: Int = 1,
+            seatNames: List<String> = listOf("me", "bo", "Mary", "Danny"),
+        ) {
             fire(
                 SocketEvents.Server.TOURNAMENT_GAME_ASSIGNMENT,
                 JSONObject()
@@ -371,6 +383,42 @@ class TournamentTableVoiceTest {
             fire(
                 SocketEvents.Server.ALL_PLAYERS_READY,
                 JSONObject().put("gameId", gameId).put("mode", "classic"),
+            )
+            val positions = JSONArray()
+            val sockets = JSONArray()
+            val usernames = JSONArray()
+            val pics = JSONArray()
+            val isBots = JSONArray()
+            val nativeBots = JSONArray()
+            val owners = JSONArray()
+            seatNames.forEachIndexed { idx, name ->
+                val pos = idx + 1
+                val isBot = name in setOf("Mary", "Danny", "Mike", "Sharon")
+                positions.put(pos)
+                sockets.put(
+                    when {
+                        name == "me" -> currentTransport?.id ?: "sock-me"
+                        isBot -> "bot:$name"
+                        else -> "s-$name"
+                    },
+                )
+                usernames.put(JSONObject().put("username", name))
+                pics.put(pos)
+                isBots.put(isBot)
+                nativeBots.put(isBot)
+                owners.put(if (isBot) JSONObject.NULL else name)
+            }
+            fire(
+                SocketEvents.Server.POSITION_UPDATE,
+                JSONObject()
+                    .put("gameId", gameId)
+                    .put("positions", positions)
+                    .put("sockets", sockets)
+                    .put("usernames", usernames)
+                    .put("pics", pics)
+                    .put("isBot", isBots)
+                    .put("nativeBot", nativeBots)
+                    .put("owners", owners),
             )
             advance(50)
         }
@@ -621,6 +669,7 @@ class TournamentTableVoiceTest {
         assertTrue(w.sfu.holdsSession)
 
         w.fire(SocketEvents.Server.SFU_ROSTER, w.rosterJson(emptyList(), gameId = "g8", status = "out", rev = 2))
+        w.fire(SocketEvents.Server.VOICE_SETTINGS, w.voiceSettingsJson("g8", "spectator"))
         w.fire(
             SocketEvents.Server.VOICE_PEER_LIST,
             JSONObject().put("peers", JSONArray().put(JSONObject().put("socketId", "s-bo").put("username", "bo"))),
@@ -940,5 +989,317 @@ class TournamentTableVoiceTest {
         assertFalse("unmute preserved from lobby to seat", h.store.voice.value.isSelfMuted)
         assertEquals("mic", h.sfu.publishedTrackName)
         assertEquals(setOf("bo"), h.sfu.pulledUsernames())
+    }
+
+    @Test
+    fun restoreRouteOrderForWatchedTournamentTable() {
+        val watchedTourn = TableState(
+            gameId = "g-watch",
+            tournamentId = "T1",
+            viewerRole = "spectator",
+            phase = GamePhase.PLAYING,
+        )
+        // Watched tournament table beats activeTournamentId
+        assertEquals(
+            RestoreDestination.RespectateGame("g-watch"),
+            RestoreRoute.compute(
+                activeGameId = null,
+                activeTournamentId = "T1",
+                currentScreen = AppScreen.GAME,
+                table = watchedTourn,
+                lobby = LobbyState(),
+                tournament = TournamentState(tournamentId = "T1"),
+            ),
+        )
+        // activeGameId beats both watched tournament table and activeTournamentId
+        assertEquals(
+            RestoreDestination.RejoinGame("g-seated"),
+            RestoreRoute.compute(
+                activeGameId = "g-seated",
+                activeTournamentId = "T1",
+                currentScreen = AppScreen.GAME,
+                table = watchedTourn,
+                lobby = LobbyState(),
+                tournament = TournamentState(tournamentId = "T1"),
+            ),
+        )
+        // Seated player is NOT treated as a watcher
+        val seatedTourn = watchedTourn.copy(viewerRole = "seat", myPosition = 1)
+        assertEquals(
+            RestoreDestination.RejoinTournament("T1"),
+            RestoreRoute.compute(
+                activeGameId = null,
+                activeTournamentId = "T1",
+                currentScreen = AppScreen.GAME,
+                table = seatedTourn,
+                lobby = LobbyState(),
+                tournament = TournamentState(tournamentId = "T1"),
+            ),
+        )
+        // Lazy owner is NOT treated as a pure spectator
+        val lazyTourn = watchedTourn.copy(viewerRole = "lazyWatcher", myPosition = 1)
+        assertEquals(
+            RestoreDestination.RejoinTournament("T1"),
+            RestoreRoute.compute(
+                activeGameId = null,
+                activeTournamentId = "T1",
+                currentScreen = AppScreen.GAME,
+                table = lazyTourn,
+                lobby = LobbyState(),
+                tournament = TournamentState(tournamentId = "T1"),
+            ),
+        )
+        // Ended watched tournament table is NOT returned to
+        val endedTourn = watchedTourn.copy(phase = GamePhase.ENDED)
+        assertEquals(
+            RestoreDestination.RejoinTournament("T1"),
+            RestoreRoute.compute(
+                activeGameId = null,
+                activeTournamentId = "T1",
+                currentScreen = AppScreen.GAME,
+                table = endedTourn,
+                lobby = LobbyState(),
+                tournament = TournamentState(tournamentId = "T1"),
+            ),
+        )
+        // Watched casual table still returns RespectateGame
+        val watchedCasual = watchedTourn.copy(tournamentId = null)
+        assertEquals(
+            RestoreDestination.RespectateGame("g-watch"),
+            RestoreRoute.compute(
+                activeGameId = null,
+                activeTournamentId = null,
+                currentScreen = AppScreen.GAME,
+                table = watchedCasual,
+                lobby = LobbyState(),
+                tournament = TournamentState(),
+            ),
+        )
+    }
+
+    @Test
+    fun watcherReconnectKeepsVoiceForSameGameAndEndsForAnother() = runTest {
+        for (startUnmuted in listOf(false, true)) {
+            val h = Harness(this)
+            h.joinTournamentLobby()
+            h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(listOf(h.memberJson("ann"))))
+            h.settleVoice()
+            if (startUnmuted) {
+                h.voice.toggleSelfMute()
+                h.advance(100)
+                assertFalse(h.store.voice.value.isSelfMuted)
+            }
+
+            // Watch tournament table g2 on SFU
+            h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(emptyList(), status = "out", rev = 2))
+            h.fire(
+                SocketEvents.Server.SPECTATOR_JOINED,
+                h.seatSnapshotCarrier(gameId = "g2", viewerRole = "spectator", spectators = listOf("me")),
+            )
+            h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(listOf(h.memberJson("bo")), gameId = "g2", rev = 1))
+            h.fire(SocketEvents.Server.VOICE_SETTINGS, h.voiceSettingsJson("g2", "spectator"))
+            h.settleVoice()
+            val origSid = h.sfu.sessionId!!
+            assertTrue(h.store.voice.value.isActive)
+            assertEquals(!startUnmuted, h.store.voice.value.isSelfMuted)
+
+            // Network drop & reconnect with activeTournamentId = "T1" (no activeGameId)
+            h.currentTransport!!.emitted.clear()
+            h.currentTransport!!.drop()
+            h.advance(100)
+            h.currentTransport!!.connect()
+            h.advance(100)
+            h.fire(
+                SocketEvents.Server.RESTORE_SESSION_RESPONSE,
+                JSONObject()
+                    .put("success", true)
+                    .put("username", "me")
+                    .put("activeTournamentId", "T1")
+                    .put("blockedUsers", JSONArray()),
+            )
+            h.advance(50)
+
+            assertTrue(
+                "emits joinAsSpectator for watched tournament table g2",
+                h.currentTransport!!.emitted.any {
+                    it.first == SocketEvents.Client.JOIN_AS_SPECTATOR && it.second?.optString("gameId") == "g2"
+                },
+            )
+            assertFalse(
+                "does not emit joinTournament while returning to watched table",
+                h.currentTransport!!.emitted.any { it.first == SocketEvents.Client.JOIN_TOURNAMENT },
+            )
+            assertTrue("SFU session kept across respectate for same game", h.sfu.holdsSession)
+            assertTrue("voice stays active across respectate for same game", h.store.voice.value.isActive)
+
+            // Server answers with spectatorJoined + reconnecting roster + voiceSettings
+            h.fire(
+                SocketEvents.Server.SPECTATOR_JOINED,
+                h.seatSnapshotCarrier(gameId = "g2", viewerRole = "spectator", spectators = listOf("me"), seq = 2),
+            )
+            h.fire(
+                SocketEvents.Server.SFU_ROSTER,
+                h.rosterJson(
+                    listOf(h.memberJson("bo")),
+                    gameId = "g2",
+                    rev = 2,
+                    meSessionId = origSid,
+                    meState = "reconnecting",
+                ),
+            )
+            h.fire(SocketEvents.Server.VOICE_SETTINGS, h.voiceSettingsJson("g2", "spectator"))
+            h.advance(100)
+
+            assertEquals(AppScreen.GAME, h.store.screen.value)
+            assertEquals("same SFU session resumed", origSid, h.sfu.sessionId)
+            assertEquals(!startUnmuted, h.store.voice.value.isSelfMuted)
+            assertEquals("no sfuLeave on same-game respectate", 0, h.sfuServer.count(SocketEvents.Client.SFU_LEAVE))
+
+            // Respectating a DIFFERENT game ends the held session
+            h.currentTransport!!.drop()
+            h.advance(50)
+            h.voice.respectating("g-other")
+            h.advance(50)
+            assertFalse("voice ended when respectating another game", h.store.voice.value.isActive)
+            assertFalse("SFU session closed when respectating another game", h.sfu.holdsSession)
+        }
+    }
+
+    @Test
+    fun watcherReconnectRefusedAtTournamentTableReturnsToTournamentLobby() = runTest {
+        val h = Harness(this)
+        h.joinTournamentLobby()
+        h.fire(
+            SocketEvents.Server.SPECTATOR_JOINED,
+            h.seatSnapshotCarrier(gameId = "g2", viewerRole = "spectator", spectators = listOf("me")),
+        )
+        h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(listOf(h.memberJson("bo")), gameId = "g2", rev = 1))
+        h.fire(SocketEvents.Server.VOICE_SETTINGS, h.voiceSettingsJson("g2", "spectator"))
+        h.settleVoice()
+        assertTrue(h.sfu.holdsSession)
+
+        // Drop & reconnect -> joinAsSpectator refused ("Game not found") -> tournament lobby!
+        h.currentTransport!!.drop()
+        h.advance(100)
+        h.currentTransport!!.connect()
+        h.advance(100)
+        h.currentTransport!!.emitted.clear()
+        h.fire(
+            SocketEvents.Server.RESTORE_SESSION_RESPONSE,
+            JSONObject()
+                .put("success", true)
+                .put("username", "me")
+                .put("activeTournamentId", "T1")
+                .put("blockedUsers", JSONArray()),
+        )
+        h.advance(50)
+        h.fire(
+            SocketEvents.Server.SERVER_ERROR,
+            JSONObject().put("handler", SocketEvents.Client.JOIN_AS_SPECTATOR).put("message", "Game not found"),
+        )
+        h.advance(100)
+
+        assertEquals(AppScreen.TOURNAMENT_LOBBY, h.store.screen.value)
+        assertTrue(
+            "emits returnToTournament instead of joinMainRoom",
+            h.currentTransport!!.emitted.any { it.first == SocketEvents.Client.RETURN_TO_TOURNAMENT },
+        )
+        assertFalse(
+            "does not leave for main room",
+            h.currentTransport!!.emitted.any { it.first == SocketEvents.Client.JOIN_MAIN_ROOM },
+        )
+        assertEquals("The game ended while you were offline", h.store.toast.value?.message)
+        assertFalse("table SFU session closed on refusal", h.sfu.holdsSession)
+    }
+
+    @Test
+    fun rejoinSuccessThenEmptyRosterInSameBurstStopsVoiceWithin40s() = runTest {
+        for (startUnmuted in listOf(false, true)) {
+            val h = Harness(this)
+            if (startUnmuted) {
+                // Establish sessionUnmuted = true before arriving at the table
+                h.joinTournamentLobby()
+                h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(listOf(h.memberJson("ann"))))
+                h.settleVoice()
+                h.voice.toggleSelfMute()
+                h.advance(100)
+                assertFalse(h.store.voice.value.isSelfMuted)
+                h.voice.shutdown()
+                h.advance(100)
+            }
+
+            // Same burst: rejoinSuccess naming another human (starts initialize -> isInitializing = true),
+            // immediately followed by an empty admitted SFU roster!
+            h.fire(
+                SocketEvents.Server.REJOIN_SUCCESS,
+                h.seatSnapshotCarrier(gameId = "g7", seatNames = listOf("me", "bo", "Mary", "Danny")),
+            )
+            h.fire(
+                SocketEvents.Server.SFU_ROSTER,
+                h.rosterJson(emptyList(), gameId = "g7", status = "admitted", rev = 1),
+            )
+            h.advance(40_000)
+
+            assertFalse("voice must be off after ~40s when alone (startUnmuted=$startUnmuted)", h.store.voice.value.isActive)
+            assertFalse("SFU session must not stay open when alone (startUnmuted=$startUnmuted)", h.sfu.holdsSession)
+        }
+    }
+
+    @Test
+    fun emptyRosterAfterAssignedTableStopsVoiceAfterGrace() = runTest {
+        val h = Harness(this)
+        h.joinTournamentLobby()
+        h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(listOf(h.memberJson("ann"))))
+        h.settleVoice()
+        assertTrue(h.store.voice.value.isActive)
+
+        h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(emptyList(), status = "out", rev = 2))
+        h.assignSeatAtTable("g-solo", seatNames = listOf("me", "bo", "Mary", "Danny"))
+        h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(emptyList(), gameId = "g-solo", status = "admitted", rev = 1))
+        h.advance(35_000)
+
+        assertFalse("voice stops after grace when table SFU roster is empty", h.store.voice.value.isActive)
+        assertFalse(h.sfu.holdsSession)
+    }
+
+    @Test
+    fun closeMeshCallsForSfuReleasesAudioFocusWhenNoSfuSessionOpens() = runTest {
+        val h = Harness(this)
+        val audio = h.context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        h.fire(SocketEvents.Server.REJOIN_SUCCESS, h.seatSnapshotCarrier(gameId = "g7"))
+        h.fire(
+            SocketEvents.Server.VOICE_PEER_LIST,
+            JSONObject().put("peers", JSONArray().put(JSONObject().put("socketId", "s-bo").put("username", "bo"))),
+        )
+        h.settleVoice()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+
+        // Admitted SFU roster with a muted peer (no publisher, self muted) -> no SFU session opens
+        h.fire(
+            SocketEvents.Server.SFU_ROSTER,
+            h.rosterJson(listOf(h.memberJson("bo", sessionId = null)), gameId = "g7", status = "admitted", rev = 1),
+        )
+        h.advance(200)
+        assertFalse("no SFU session opened when nobody publishes", h.sfu.holdsSession)
+        assertEquals("audio focus / communication mode released after closing mesh calls", AudioManager.MODE_NORMAL, audio.mode)
+    }
+
+    @Test
+    fun changeRoomCancelsOldGraceTimer() = runTest {
+        val h = Harness(this)
+        h.joinTournamentLobby()
+        h.fire(SocketEvents.Server.SFU_ROSTER, h.rosterJson(listOf(h.memberJson("ann"))))
+        h.settleVoice()
+        assertTrue(h.store.voice.value.isActive)
+
+        // Ann leaves -> 30s alone grace armed at t=0
+        h.fire(SocketEvents.Server.SFU_MEMBER, h.memberEventJson("left", h.memberJson("ann", null), rev = 2))
+        h.advance(20_000)
+        assertTrue("still inside 30s grace", h.store.voice.value.isActive)
+
+        // Move to a table (changeRoom cancels old grace); pre-seating (no company word yet)
+        h.voice.changeRoom()
+        h.advance(15_000)
+        assertTrue("old room's grace must not end voice after changeRoom()", h.store.voice.value.isActive)
     }
 }

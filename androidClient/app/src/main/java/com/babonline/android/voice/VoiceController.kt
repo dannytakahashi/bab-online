@@ -17,6 +17,8 @@ interface VoiceController {
     val sfuMemberNames: List<String> get() = emptyList()
     /** Currently held SFU room key, or null. */
     val sfuRoom: SfuRoomKey? get() = null
+    /** Whether any direct-call (mesh) peer entries are currently open. */
+    val hasMeshPeers: Boolean get() = false
 
     fun onSocketConnectedChanged(connected: Boolean)
     fun onBackgroundChanged(backgrounded: Boolean)
@@ -30,6 +32,14 @@ interface VoiceController {
     fun enterWatch() {
         changeRoom()
         setWanted(false, false)
+    }
+    /**
+     * Re-spectating a watched game on a new socket after a reconnect: keeps an SFU session of
+     * this same table alive for the roster that follows `spectatorJoined`, and shuts down any
+     * other game's or direct-call voice session.
+     */
+    fun respectating(gameId: String) {
+        shutdown()
     }
     /**
      * Re-entered the same table on a new socket (`rejoinSuccess` / `restorePlayerState` / `spectatorJoined`):

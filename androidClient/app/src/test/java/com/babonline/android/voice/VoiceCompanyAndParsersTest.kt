@@ -150,6 +150,30 @@ class VoiceCompanyAndParsersTest {
                 sfuTableMembers = emptyList(),
             ),
         )
+
+        // Tournament score screen with NO SFU room: don't count seats; only direct calls count
+        assertEquals(
+            false,
+            VoiceCompany.hasCompanyAtTable(
+                table = endedTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = null,
+                hasDirectCalls = false,
+            ),
+        )
+        assertEquals(
+            true,
+            VoiceCompany.hasCompanyAtTable(
+                table = endedTable,
+                lobby = LobbyState(),
+                myUsername = "alice",
+                voiceSettingsGameId = "g7",
+                sfuTableMembers = null,
+                hasDirectCalls = true,
+            ),
+        )
     }
 
     @Test
