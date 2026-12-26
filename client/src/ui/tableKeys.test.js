@@ -364,6 +364,28 @@ describe('the keyboard-mode pill', () => {
     expect(keyboardMode()).toBe(false);
   });
 
+  it('the mouse lets go of a focused card with the mode off too', () => {
+    const held = () => document.activeElement.classList.contains('hud-hand__card');
+    hand([['a', true]]);
+    // focus with no key and no :focus-visible (a script's, a screen reader's): no mode, no pill
+    const focus = () => {
+      const card = document.querySelector('.hud-hand__card');
+      card.matches = () => false;
+      card.focus();
+      expect(held()).toBe(true);
+      expect(keyboardMode()).toBe(false);
+    };
+    focus();
+    pointer('pointerdown');
+    expect(held()).toBe(false);
+
+    focus();
+    pointer('pointermove', 100, 100);
+    expect(held()).toBe(true);
+    pointer('pointermove', 100 + POINTER_TAKEOVER_PX, 100);
+    expect(held()).toBe(false);
+  });
+
   it('stays through a click outside the table (the chat) and drops a highlighted bid with the mode', () => {
     hand([['a', false]]);
     sheet();
