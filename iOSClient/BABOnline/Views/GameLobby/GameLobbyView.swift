@@ -328,7 +328,7 @@ private struct GameLobbyScreen: View {
             let chatMin: CGFloat = wide ? 0 : 120
             let columnMax: CGFloat = wide ? .infinity : 560
             #endif
-            let top = TopBand.read(g, wide: wide && !bar.usesVerticalBar && !typeSize.isAccessibilitySize)
+            let top = TopBand.read(g, pills: !bar.usesVerticalBar && !typeSize.isAccessibilitySize, wide: wide)
             let hinge = wide ? FoldReader.bookHinge(g) : nil
             let layout = wide ? AnyLayout(LobbySplitLayout(hinge: hinge)) : AnyLayout(VStackLayout(spacing: 0))
             ScrollView {

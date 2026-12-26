@@ -48,12 +48,12 @@ enum NewGameChoice: String, CaseIterable, Identifiable {
     }
 }
 
-/// The main room's actions, in the header row and, on the open Duo, the vertical bar (owner
+/// The main room's actions, in the glass pills, the Duo's vertical bar and the Mac's toolbar (owner
 /// 2026-11-26): New Game (the spade menu: Back Alley Bridge, Get Your Bid, Tournament) and the
 /// trophy, which opens the leaderboard and records (the Stats sheet; the bar-chart Stats icon is
 /// gone, and the trophy no longer creates a tournament). One action = one icon. MainRoomView builds
-/// the header row and the bar from `items`, with `tint(_:in:)`, `identifier` and `waitsForSession`;
-/// on the Mac the header row is the window toolbar's leading items (Mac PR4b, `.header` tints).
+/// them from `items`, with `tint(_:in:)`, `identifier` and `waitsForSession`;
+/// on the Mac they are the window toolbar's leading items (Mac PR4b, `.header` tints).
 enum MainRoomControls {
     enum Item: CaseIterable, Hashable { case newGame, leaderboard }
 
@@ -63,7 +63,7 @@ enum MainRoomControls {
     /// on top (the one thing that starts play, as the game's Exit and the lobby's Leave sit
     /// alone), and the trophy first in the bottom pill with Players, Admin and the settings (the
     /// things you look at or manage; it opens the leaderboard and records, it no longer starts
-    /// a tournament). The header row (phone, iPad, the closed Duo) is one row and keeps `items`.
+    /// a tournament). The glass pills (`TopPills`) are the same two; the Mac's toolbar keeps `items`.
     enum BarPill: Equatable { case play, browse }
 
     static func barPill(_ item: Item) -> BarPill {
@@ -75,8 +75,8 @@ enum MainRoomControls {
 
     static func barItems(_ pill: BarPill) -> [Item] { items.filter { barPill($0) == pill } }
 
-    /// Where a control is drawn: the header row (phone, iPad, the closed Duo, and the Mac's
-    /// window toolbar, which shows the header's words and tints) or the Duo's vertical bar.
+    /// Where a control is drawn: the Mac's window toolbar, with words, or symbols only: the Duo's
+    /// vertical bar, the iPad's column and the glass pills (`TopPills`).
     enum Place: Equatable { case header, bar }
 
     /// A control's colour: New Game the brand's green everywhere. The trophy is gold in the

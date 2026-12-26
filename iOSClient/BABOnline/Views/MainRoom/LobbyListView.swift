@@ -11,7 +11,7 @@ struct LobbyListView: View {
     /// The Mac list's selected row (`MacLobbyList`, audit item 2).
     @State private var selection: MainRoomRowID?
     #endif
-    /// Under top pills (the open Duo and the iPad in portrait) each game is a rounded card between the
+    /// Under top pills (`TopPills`) each game is a rounded card between the
     /// pills' edges, and the empty room's words sit in the middle of the column.
     var top = TopBand()
     private var cards: Bool { top.mode != .header }

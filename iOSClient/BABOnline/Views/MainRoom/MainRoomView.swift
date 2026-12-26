@@ -4,8 +4,8 @@ import SwiftUI
 /// header's controls are toolbar items in that column (VerticalBarHost) and the
 /// lobby list starts at the top; a wide iPad window has the same column drawn by the app
 /// (SideColumn+iOS.swift); on the Mac they are the window toolbar's items
-/// (`macToolbar`, Mac PR4b) and the lobby list starts under it; everywhere else the
-/// header row is unchanged.
+/// (`macToolbar`, Mac PR4b) and the lobby list starts under it; everywhere else they are
+/// glass pills over the list (`TopPills`).
 struct MainRoomView: View {
     var body: some View {
         VerticalBarHost { MainRoomScreen(bar: $0) }
@@ -27,8 +27,6 @@ private struct MainRoomScreen: View {
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.displayScale) private var displayScale
     @State private var hingeTick = 0
-    /// The header row's height: the chat's title row beside it is as tall, so their rules meet.
-    @State private var headerHeight: CGFloat = 0
     @State private var showLeaderboard = false
     @State private var showOnlineUsers = false
     #if os(iOS)
@@ -71,7 +69,7 @@ private struct MainRoomScreen: View {
             GeometryReader { geo in
                 let _ = hingeTick  // re-read the fold after a hinge change
                 let wide = hSizeClass == .regular
-                let top = TopBand.read(geo, wide: wide && !bar.usesVerticalBar)
+                let top = TopBand.read(geo, pills: !bar.usesVerticalBar, wide: wide)
                 let hinge = wide ? FoldReader.bookHinge(geo) : nil
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
@@ -82,9 +80,7 @@ private struct MainRoomScreen: View {
                         .ignoresSafeArea(.container, edges: wide ? .vertical : [])  // edge to edge, as ColumnSeparator
                         .opacity(hinge == nil ? 1 : 0)
                         .padding(.horizontal, hinge.map { max(0, ($0.upperBound - $0.lowerBound - Separator.thickness(displayScale)) / 2) } ?? 0)
-                    MainRoomChatView(showsOnlineCount: bar.usesVerticalBar,
-                                     titleHeight: wide && !bar.usesVerticalBar ? headerHeight : nil,
-                                     top: top)
+                    MainRoomChatView(showsOnlineCount: bar.usesVerticalBar, top: top)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -294,25 +290,6 @@ private struct MainRoomScreen: View {
             if top.mode != .header { topPills.topPillLine(top) }
             #endif
 
-            // Header: New Game (the spade menu) and the trophy (the leaderboard and records):
-            // words when the whole row fits on one line; else New Game keeps
-            // its word and the trophy is an icon (phones, the open Duo's 55% panel: owner
-            // 2026-11-16, a new player needs to see "New Game"); icons only as the last
-            // resort (large Dynamic Type on a narrow screen). Measured, not size-class
-            // based, so no label ever wraps mid-word. Icon-only labels keep their title
-            // for VoiceOver. In the vertical bar the same controls are toolbar items.
-            if !bar.usesVerticalBar && top.mode == .header {
-                ViewThatFits(in: .horizontal) {
-                    lobbyHeader(.words)
-                    lobbyHeader(.newGameWord)
-                    lobbyHeader(.icons)
-                }
-                .padding()
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
-
-                Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
-            }
-
             // Lobby list
             LobbyListView(top: top)
         }
@@ -320,73 +297,6 @@ private struct MainRoomScreen: View {
 
     /// New Game's choices (`NewGameChoices`, shared with the Mac's empty main room's New Game).
     private var newGameChoices: some View { NewGameChoices(tournamentState: tournamentState) }
-
-    /// How much of the header's action row shows words.
-    enum HeaderWords { case words, newGameWord, icons }
-
-    private func lobbyHeader(_ words: HeaderWords) -> some View {
-        return HStack(spacing: words != .words ? 4 : 8) {
-            // New Game and the trophy (MainRoomControls.items: the leaderboard and records, owner
-            // 2026-11-26; the Stats icon is gone)
-            ForEach(MainRoomControls.items, id: \.self) { item in
-                headerControl(item, iconsOnly: words == .icons || (words == .newGameWord && item != .newGame))
-            }
-
-            Spacer(minLength: 8)
-
-            Button(action: { showOnlineUsers = true }) {
-                Text("\(mainRoomState.onlineCount) online")
-                    .font(.caption)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundColor(Theme.textSecondary)
-            }
-            .macTooltip("Who is online, and find a player")
-
-            if authState.isAdmin {
-                // admins only, as the web's main room header
-                Button(action: openAdmin) {
-                    Image(systemName: "shield.lefthalf.filled")
-                        .font(.callout)
-                        .foregroundColor(Theme.textSecondary)
-                        .frame(minWidth: 32, minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Admin")
-                .accessibilityIdentifier("mainRoom.admin")
-                .macTooltip("Admin panel")
-            }
-
-            Button(action: openAccount) {
-                Image(systemName: "gearshape.fill")
-                    .font(.callout)
-                    .foregroundColor(Theme.textSecondary)
-                    .frame(minWidth: 32, minHeight: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Account settings")
-            .macTooltip("Account settings")
-        }
-    }
-
-    /// One of the header's actions (MainRoomControls): its look, words, hint, identifier and
-    /// whether it waits for the session all come from there.
-    @ViewBuilder
-    private func headerControl(_ item: MainRoomControls.Item, iconsOnly: Bool) -> some View {
-        let label = headerLabel(MainRoomControls.title(item), icon: MainRoomControls.icon(item),
-                                color: color(item, in: .header), iconsOnly: iconsOnly)
-        switch item {
-        case .newGame:
-            Menu { newGameChoices } label: { label }
-                .menuIndicator(.hidden)
-                .controlTraits(item)
-                .macTooltip(MainRoomControls.hint(item))
-        case .leaderboard:
-            Button { openStats() } label: { label }
-                .controlTraits(item)
-                .macTooltip(MainRoomControls.hint(item))
-        }
-    }
 
     private func color(_ item: MainRoomControls.Item, in place: MainRoomControls.Place) -> Color {
         switch MainRoomControls.tint(item, in: place) {
@@ -430,7 +340,7 @@ private struct MainRoomScreen: View {
     }
 
     #if os(iOS)
-    /// The same controls in two pills on one line (the open Duo and the iPad in portrait: `TopPills`),
+    /// The same controls in two pills on one line (iPhones, the open Duo, the iPad in portrait: `TopPills`),
     /// the column turned on its side: New Game alone, the rest together, symbols only, all white but
     /// the spade (owner 2026-12-25); the online count is beside "Chat" (`TopChatTitle`).
     private var topPills: some View {
@@ -478,31 +388,6 @@ private struct MainRoomScreen: View {
                 .controlTraits(item)
         }
     }
-
-    /// A header control's look (a Button's or New Game's Menu's label).
-    private func headerLabel(_ title: String, icon: String, color: Color, iconsOnly: Bool) -> some View {
-        Label(title, systemImage: icon)
-            .labelStyle(HeaderLabelStyle(iconsOnly: iconsOnly))
-            .font(.callout.bold())
-            .foregroundColor(color)
-            .lineLimit(1)
-            .fixedSize()
-            .frame(minWidth: iconsOnly ? 44 : nil, minHeight: 32)
-            .contentShape(Rectangle())
-    }
-}
-
-/// Title + icon, or icon only (the title stays the accessibility label).
-private struct HeaderLabelStyle: LabelStyle {
-    let iconsOnly: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        if iconsOnly {
-            IconOnlyLabelStyle().makeBody(configuration: configuration)
-        } else {
-            TitleAndIconLabelStyle().makeBody(configuration: configuration)
-        }
-    }
-
 }
 
 /// New Game's choices (owner 2026-11-26: a native menu on the control, replacing the

@@ -7,7 +7,8 @@ struct TournamentChatView: View {
     /// The header's height beside it (the wide lobby with nothing above the chat): "Chat" is that
     /// column's header, as in the game lobby, so the rules under both are one line.
     var titleHeight: CGFloat? = nil
-    /// Beside top pills (the open Duo and the iPad in portrait): the title is level with them, no rule.
+    /// Beside top pills (`TopPills`) the title is level with them, no rule; under a stacked screen's
+    /// content one rule and no title.
     var top = TopBand()
     /// The Mac's window inspector (macChatInspector): the main room chat's "Chat" header row in
     /// place of the caption title, so the three inspectors look alike. False everywhere on iOS.
@@ -21,7 +22,7 @@ struct TournamentChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if top.mode != .header {
-                TopChatTitle(top: top)
+                if !top.stacked { TopChatTitle(top: top) }
             } else if inspectorHeader {
                 // MainRoomChatView's header row
                 HStack {
@@ -53,7 +54,7 @@ struct TournamentChatView: View {
                 .padding(.bottom, Theme.Space.s1)
             }
 
-            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
+            ChatTopRule(top: top)
 
             // Messages
             ScrollViewReader { proxy in
@@ -70,8 +71,8 @@ struct TournamentChatView: View {
                         }
                     }
                     .padding(.horizontal, top.mode == .header ? Theme.Space.s3 : TopPills.edge)
-                    .padding(.top, 6)
-                    .padding(.bottom, top.mode == .header ? 6 : TopPills.gap)
+                    .padding(.top, top.stacked && top.mode != .header ? TopPills.gap : 6)
+                    .padding(.bottom, top.mode == .header ? 6 : 0)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .fadesUnderTopPills(top, bottomToo: true)

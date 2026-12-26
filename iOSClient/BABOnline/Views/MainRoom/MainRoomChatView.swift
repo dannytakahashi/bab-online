@@ -4,10 +4,7 @@ struct MainRoomChatView: View {
     /// The online count beside the title: the main room's header row is not
     /// shown in the vertical bar, whose Online button shows a symbol only.
     var showsOnlineCount = false
-    /// The header's height beside it (regular width): the title row is as tall, so the rules under
-    /// both are one line; nil: the row's own height.
-    var titleHeight: CGFloat? = nil
-    /// Beside top pills (the open Duo and the iPad in portrait): the title is level with them, no rule.
+    /// Beside or under top pills (`TopPills`): the title is level with them where it is beside them, no rule.
     var top = TopBand()
 
     @EnvironmentObject var mainRoomState: MainRoomState
@@ -35,7 +32,6 @@ struct MainRoomChatView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
-            .frame(minHeight: titleHeight)
 
             Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical)
             }
@@ -56,7 +52,7 @@ struct MainRoomChatView: View {
                     }
                     .padding(.horizontal)
                     .padding(.top, Theme.Space.s2)
-                    .padding(.bottom, top.mode == .header ? Theme.Space.s2 : TopPills.gap)
+                    .padding(.bottom, top.mode == .header ? Theme.Space.s2 : 0)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .fadesUnderTopPills(top, bottomToo: true)

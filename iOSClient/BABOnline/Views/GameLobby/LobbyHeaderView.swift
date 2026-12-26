@@ -70,7 +70,7 @@ struct LobbyHeaderView: View {
     let title: String
     let count: LobbyCount
     let showsLeave: Bool
-    /// Leave is a round glass pill, its chevron alone (the open Duo and the iPad in portrait: `TopPills`).
+    /// Leave is a round glass pill, its chevron alone (`TopPills`).
     var pills = false
     let showsMic: Bool
     let leave: () -> Void

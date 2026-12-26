@@ -4,7 +4,8 @@ struct LobbyChatView: View {
     /// A "Chat" title row of this height above the messages (the wide lobby's
     /// right column, level with the header beside it); nil: none.
     var titleHeight: CGFloat? = nil
-    /// Beside top pills (the open Duo and the iPad in portrait): the title is level with them, no rule.
+    /// Beside top pills (`TopPills`) the title is level with them, no rule; under a stacked screen's
+    /// content one rule and no title.
     var top = TopBand()
 
     @EnvironmentObject var lobbyState: LobbyState
@@ -15,7 +16,7 @@ struct LobbyChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if top.mode != .header {
-                TopChatTitle(top: top)
+                if !top.stacked { TopChatTitle(top: top) }
             } else if let titleHeight {
                 HStack {
                     Text("Chat")
@@ -27,7 +28,7 @@ struct LobbyChatView: View {
                 .frame(height: titleHeight)
             }
 
-            if top.mode == .header { Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: .vertical) }
+            ChatTopRule(top: top)
 
             // Messages
             ScrollViewReader { proxy in
@@ -44,8 +45,8 @@ struct LobbyChatView: View {
                         }
                     }
                     .padding(.horizontal, top.mode == .header ? Theme.Space.s3 : TopPills.edge)
-                    .padding(.top, 6)
-                    .padding(.bottom, top.mode == .header ? 6 : TopPills.gap)
+                    .padding(.top, top.stacked && top.mode != .header ? TopPills.gap : 6)
+                    .padding(.bottom, top.mode == .header ? 6 : 0)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .fadesUnderTopPills(top, bottomToo: true)

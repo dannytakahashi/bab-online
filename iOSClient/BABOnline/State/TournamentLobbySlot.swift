@@ -49,7 +49,7 @@ struct TournamentLobbySlot: Equatable {
     static func of(phase: String, isCreator: Bool, isSpectator: Bool, isReady: Bool,
                    deadlinePassed: Bool, players: [TournamentPlayer], me: String?, host: String?,
                    activeGames: [TournamentActiveGame] = [], currentRound: Int = 0, totalRounds: Int = 0) -> TournamentLobbySlot? {
-        guard phase == "lobby" || phase == "between_rounds", !isSpectator else {
+        guard showsMarks(phase: phase), !isSpectator else {
             return late(phase: phase, isSpectator: isSpectator, activeGames: activeGames, me: me,
                         currentRound: currentRound, totalRounds: totalRounds)
         }
@@ -128,8 +128,8 @@ struct TournamentLobbySlot: Equatable {
     /// My own row's ready mark in the player list (owner 2026-11-28): wherever there is a slot it
     /// is a button for my flag, host and member alike, sending tournamentReady / tournamentUnready
     /// exactly as Ready / Unready do (the lobby's toggleReady, the local flag `showsReady`). Where
-    /// there is no slot (a round in play, the cut, the results, a spectator) it is status only, as
-    /// every other player's mark always is.
+    /// there is no slot it is status only, as every other player's mark always is, and it shows only
+    /// in the lobby and between rounds (`showsMarks`).
     struct MyMark: Equatable {
         var isReady: Bool
 
@@ -141,6 +141,9 @@ struct TournamentLobbySlot: Equatable {
         /// VoiceOver's hint: what a tap does (the slot buttons' hints, the same action).
         var hint: String { isReady ? Copy.unreadyHint : Copy.readyHint }
     }
+
+    /// The player list shows ready marks only while they count: before the start and between rounds.
+    static func showsMarks(phase: String) -> Bool { phase == "lobby" || phase == "between_rounds" }
 
     /// My mark as a button, or nil (status only): exactly where there is a slot for my ready flag.
     static func myMark(slot: TournamentLobbySlot?, isReady: Bool) -> MyMark? {

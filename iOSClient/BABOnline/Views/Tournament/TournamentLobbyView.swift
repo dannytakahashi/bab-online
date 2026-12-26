@@ -109,8 +109,9 @@ private struct TournamentLobbyScreen: View {
                 // layout here holds a second chat
                 macColumns(width: geo.size.width)
                 #else
+                let top = TopBand.read(geo, pills: !bar.usesVerticalBar && !typeSize.isAccessibilitySize, wide: hSizeClass == .regular)
                 if showsCut, let fold = Self.tabletopFold(geo) {
-                    cutTabletop(fold: fold, height: geo.size.height)
+                    cutTabletop(fold: fold, top: top)
                 } else if hSizeClass == .regular {
                     // Regular width (iPad, the open Duo): side by side, as the main room.
                     // Both columns end at the keyboard's top (the keyboard safe area): the
@@ -120,7 +121,6 @@ private struct TournamentLobbyScreen: View {
                     // and took the tap (a player's iPad report; LobbyKeyboardReadyUITests).
                     // In book pose the left column ends at the hinge, which divides them.
                     let hinge = FoldReader.bookHinge(geo)
-                    let top = TopBand.read(geo, wide: !bar.usesVerticalBar && !typeSize.isAccessibilitySize)
                     HStack(spacing: 0) {
                         leftPanel(top)
                             .frame(width: hinge?.lowerBound ?? geo.size.width * 0.55)
@@ -133,7 +133,7 @@ private struct TournamentLobbyScreen: View {
                             .frame(maxWidth: .infinity)
                     }
                 } else {
-                    compactLayout(height: geo.size.height)
+                    compactLayout(height: geo.size.height, top: top)
                 }
                 #endif
             }
@@ -268,8 +268,7 @@ private struct TournamentLobbyScreen: View {
         // players, as the compact layout does: at AX5 the whole header and the slot left the list
         // about 50 pt with the chat keyboard up (the open Duo; LobbyKeyboardReadyUITests)
         let detailsScroll = typeSize.isAccessibilitySize && !showsCut && !showsFinal
-        // under top pills the buttons end where the rows do
-        let buttonInset = top.mode == .header ? 0 : TopPills.edge - Theme.Space.s3
+        let buttonInset = Self.buttonInset(top)
         return VStack(spacing: 0) {
             #if os(iOS)
             header(scrollsDetails: detailsScroll, top: top)
@@ -300,6 +299,9 @@ private struct TournamentLobbyScreen: View {
             }
         }
     }
+
+    /// Under top pills the buttons end where the rows do.
+    private static func buttonInset(_ top: TopBand) -> CGFloat { top.mode == .header ? 0 : TopPills.edge - Theme.Space.s3 }
 
     /// The left column's header above its rule (header()): the chat's title row is as tall.
     @State private var wideHeaderHeight: CGFloat = 0
@@ -408,16 +410,16 @@ private struct TournamentLobbyScreen: View {
     /// line, count and the host's Rounds picker scroll at the top of the players (review of PR
     /// #430: at AX5 on an iPhone 17 the header took about half the screen, so the short-space
     /// rule unpinned Begin / Ready, which then scrolled in a strip one row tall).
-    private func compactLayout(height: CGFloat) -> some View {
+    private func compactLayout(height: CGFloat, top: TopBand) -> some View {
         // pinned until measured, so the first frame does not move them
         let slotHeight = slot == nil ? buttonsHeight : anchorHeight + 2 * Theme.Space.s2
         let pinned = headerHeight == 0 || height - headerHeight - slotHeight >= Self.compactMinMiddle
         let keyboard = visibleHeight > 0 ? max(0, height - visibleHeight) : 0
         let detailsScroll = typeSize.isAccessibilitySize
-        if showsCut { return AnyView(compactCut) }
-        if showsFinal { return AnyView(compactFinal(keyboard: keyboard)) }
+        if showsCut { return AnyView(compactCut(top)) }
+        if showsFinal { return AnyView(compactFinal(keyboard: keyboard, top: top)) }
         return AnyView(VStack(spacing: 0) {
-            header(scrollsDetails: detailsScroll)
+            header(scrollsDetails: detailsScroll, top: top)
                 // never squeezed under its content (a wrapped round line and the voice-full
                 // notice at AX5 ran over the divider): the players and chat give the room
                 .fixedSize(horizontal: false, vertical: true)
@@ -426,27 +428,27 @@ private struct TournamentLobbyScreen: View {
             CappedAboveChat(chatMin: Self.compactChatMin) {
                 VStack(spacing: Theme.Space.s4) {
                     if detailsScroll { headerDetails }
-                    TournamentPlayerListView(myMark: myMark)
+                    TournamentPlayerListView(myMark: myMark, showsCount: top.mode != .header)
                     TournamentScoreboardView()
                     TournamentPairingsView()
                     TournamentActiveGamesView()
-                    if !pinned { measuredButtons }
+                    if !pinned { measuredButtons.padding(.horizontal, Self.buttonInset(top)) }
                 }
                 .padding(.bottom, Theme.Space.s2)
             } chat: {
-                TournamentChatView()
+                TournamentChatView(top: top)
             }
             .padding(.bottom, max(0, keyboard - (pinned ? buttonsHeight : 0)))
-            if pinned { measuredButtons }
+            if pinned { measuredButtons.padding(.horizontal, Self.buttonInset(top)) }
         })
     }
 
     // MARK: - Cut for a buck and the final results (iOS 1.2.7 (41))
 
     /// A compact cut: the stage takes the screen; the chat is a drawer ("Chat (3)").
-    private var compactCut: some View {
+    private func compactCut(_ top: TopBand) -> some View {
         VStack(spacing: 0) {
-            headerBar
+            header(top: top)
             CutForABuckView(model: cutModel)
                 .frame(maxHeight: .infinity)
             chatDrawerButton
@@ -476,10 +478,10 @@ private struct TournamentLobbyScreen: View {
 
     /// The Duo laid flat (tabletop): the ring above the fold; the status, a full-width Draw a card
     /// and the chat below it.
-    private func cutTabletop(fold: CGRect, height: CGFloat) -> some View {
+    private func cutTabletop(fold: CGRect, top: TopBand) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                headerBar
+                header(top: top)
                 CutForABuckView(model: cutModel, part: .stage)
                     .frame(maxHeight: .infinity)
             }
@@ -501,16 +503,16 @@ private struct TournamentLobbyScreen: View {
     }
 
     /// Compact final results: the card above the chat, Return to Main Room pinned under them.
-    private func compactFinal(keyboard: CGFloat) -> some View {
+    private func compactFinal(keyboard: CGFloat, top: TopBand) -> some View {
         VStack(spacing: 0) {
-            headerBar
+            header(top: top)
             CappedAboveChat(chatMin: Self.compactChatMin) {
                 TournamentFinalView().padding(.vertical, Theme.Space.s3)
             } chat: {
-                TournamentChatView()
+                TournamentChatView(top: top)
             }
             .padding(.bottom, max(0, keyboard - buttonsHeight))
-            finalButtons
+            finalButtons.padding(.horizontal, Self.buttonInset(top))
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { buttonsHeight = $0 }
         }
     }
@@ -593,14 +595,6 @@ private struct TournamentLobbyScreen: View {
 
     // MARK: - Header
 
-    /// The header: the title with the round line, the member count, while voice runs the mic
-    /// (iOS 1.2.6), and Leave / Stop Watching or the host's Leave and End Tournament (in the complete phase the back
-    /// control "Main Room" leads instead); under them the host's Rounds picker in the lobby phase.
-    /// At the accessibility text sizes (AX1 to AX5) one row left the title a letter wide on a
-    /// phone, so the controls take a row of their own and the title, the round line and the count
-    /// wrap under them. In the vertical bar Leave / End Tournament / Main Room are toolbar items.
-    private var headerBar: some View { header() }
-
     /// The host's Rounds picker shows (the lobby phase only).
     private var showsRoundsPicker: Bool {
         TournamentRounds.showsPicker(phase: tournamentState.phase, isCreator: isCreator,
@@ -611,6 +605,13 @@ private struct TournamentLobbyScreen: View {
         TournamentRoundsPicker(enabled: canSendTournamentActions)
     }
 
+    /// The header: the title with the round line, the member count, while voice runs the mic
+    /// (iOS 1.2.6), and Leave / Stop Watching or the host's Leave and End Tournament (in the complete phase the back
+    /// control "Main Room" leads instead); under them the host's Rounds picker in the lobby phase.
+    /// At the accessibility text sizes (AX1 to AX5) one row left the title a letter wide on a
+    /// phone, so the controls take a row of their own and the title, the round line and the count
+    /// wrap under them. In the vertical bar Leave / End Tournament / Main Room are toolbar items.
+    ///
     /// `scrollsDetails`: the compact layout at the accessibility sizes keeps only the controls row
     /// (the mic, Leave and End Tournament) fixed; the title, the round line, the count and the host's Rounds picker
     /// scroll at the top of the players instead (`headerDetails`, compactLayout).
@@ -619,7 +620,7 @@ private struct TournamentLobbyScreen: View {
         if top.mode != .header { pillHeader(top) } else { rowHeader(scrollsDetails: scrollsDetails) }
     }
 
-    /// The header beside top pills (the open Duo and the iPad in portrait): the bar's Leave and End as
+    /// The header as top pills (`TopPills`): the bar's Leave and End as
     /// round glass pills, the title between them, no rule; what does not fit the line is under it.
     private func pillHeader(_ top: TopBand) -> some View {
         VStack(spacing: 0) {
