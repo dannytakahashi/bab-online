@@ -63,6 +63,7 @@ data class TournamentSummary(
         get() = when {
             phase == "cut" || cut -> "Cut for a buck"
             phase == "lobby" -> "Waiting for players · $totalRounds ${if (totalRounds == 1) "round" else "rounds"}"
+            phase == "starting" -> "Starting"
             phase == "round_active" -> "Round $currentRound of $totalRounds"
             phase == "between_rounds" -> "Between rounds ($currentRound/$totalRounds)"
             phase == "complete" -> "Complete"
@@ -174,6 +175,7 @@ data class CutForABuckState(
     val drawnSlotsByUser: Map<String, Int> = emptyMap(),
     val autoDrawnUsers: Set<String> = emptySet(),
     val revealedDraws: List<CutDrawReveal> = emptyList(),
+    val lastRevealRound: Int? = null,
     val historyByUser: Map<String, List<Card>> = emptyMap(),
     val eliminatedThisRound: Set<String> = emptySet(),
     val redraw: Boolean = false,

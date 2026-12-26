@@ -207,6 +207,7 @@ object SocketEvents {
         const val TOURNAMENT_SETTINGS_UPDATED = "tournamentSettingsUpdated"
         const val TOURNAMENT_MESSAGE = "tournamentMessage"
         const val TOURNAMENT_ROUND_START = "tournamentRoundStart"
+        const val TOURNAMENT_GAMES = "tournamentGames"
         const val TOURNAMENT_GAME_ASSIGNMENT = "tournamentGameAssignment"
         const val TOURNAMENT_GAME_COMPLETE = "tournamentGameComplete"
         const val TOURNAMENT_ROUND_COMPLETE = "tournamentRoundComplete"
@@ -302,6 +303,7 @@ object SocketEvents {
         "sfuTables",
         "sameRoom",
         "newGamePush",
+        "lateJoin",
     )
 
     fun buildClientHelloPayload(

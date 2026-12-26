@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import com.babonline.android.model.GamePhase
+import com.babonline.android.model.TableState
 import com.babonline.android.store.AppScreen
 import com.babonline.android.store.BabAppStore
 import com.babonline.android.store.UpdateRequiredNotice
@@ -661,6 +663,37 @@ class VoiceChatManagerTest {
         same.group.clear()
         h.voice.setSameRoom(same)
         assertTrue(ann.on)
+    }
+
+    @Test
+    fun unavailableLastMeshPeerAtEndedTournamentTableReleasesAudioAndStopsVoice() = runTest {
+        val h = Harness(this)
+        h.store.updateTable {
+            TableState(gameId = "tg1", tournamentId = "t1", phase = GamePhase.PLAYING)
+        }
+        h.openTable()
+        assertTrue("mesh peer is initially available", h.voice.hasMeshPeers)
+        assertTrue("voice is active", h.running)
+        assertTrue("audio focus is held", h.inCall)
+
+        // Table moves to its score screen (ENDED) with no SFU room
+        h.store.updateTable { it.copy(phase = GamePhase.ENDED) }
+
+        // First ICE failure restarts (a-me < b-bo); second ICE failure marks Bo unavailable
+        FakeWebRtcObservers.last().onIceConnectionChange(PeerConnection.IceConnectionState.FAILED)
+        h.advance(4_100)
+        assertTrue("restarting peer is still counted", h.voice.hasMeshPeers)
+
+        FakeWebRtcObservers.last().onIceConnectionChange(PeerConnection.IceConnectionState.FAILED)
+        h.advance(100)
+
+        assertTrue("Bo should now be marked unavailable", h.store.voice.value.peers.single().isUnavailable)
+        assertFalse("hasMeshPeers ignores unavailable peers", h.voice.hasMeshPeers)
+        assertFalse("sfuPeerConnectionClosed releases audio focus once no live calls remain", h.inCall)
+
+        // updateCompany(false) stops voice after the 30 s grace period
+        h.advance(30_500)
+        assertFalse("mic button goes away after grace period with no live direct calls", h.running)
     }
 }
 

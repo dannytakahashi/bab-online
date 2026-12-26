@@ -465,6 +465,7 @@ object SocketParsers {
             drawnSlotsByUser = drawnSlots,
             autoDrawnUsers = autoDrawn,
             revealedDraws = revealedDraws,
+            lastRevealRound = lastRevealObj?.optInt("round", 0)?.takeIf { it > 0 },
             historyByUser = tableHistory,
             eliminatedThisRound = elimThisRound,
             redraw = redraw,

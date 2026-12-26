@@ -437,7 +437,7 @@ private fun BabAppRoot(
                     onCreateTournament = { socketService.createTournament() },
                     onJoinLobby = { socketService.joinLobby(it) },
                     onSpectateGame = { socketService.joinAsSpectator(it) },
-                    onJoinTournament = { socketService.joinTournament(it) },
+                    onJoinTournament = { socketService.joinTournament(it, seat = true) },
                     onSpectateTournament = { socketService.spectateTournament(it) },
                     onSendChat = { socketService.sendMainRoomChat(it) },
                     onDraftChange = { d -> store.updateMainRoom { it.copy(draftChat = d) } },
@@ -492,6 +492,10 @@ private fun BabAppRoot(
                     onSetRounds = { socketService.setTournamentRounds(it) },
                     onBegin = { socketService.beginTournament() },
                     onBeginNextRound = { socketService.beginNextRound() },
+                    onJoinTournament = {
+                        val tid = tournament.tournamentId
+                        if (!tid.isNullOrEmpty()) socketService.joinTournament(tid, seat = true)
+                    },
                     onSpectateGame = { socketService.spectateTournamentGame(it) },
                     onCutDraw = { r, slot -> socketService.cutForABuckDraw(r, slot) },
                     onSendChat = { socketService.sendTournamentChat(it) },

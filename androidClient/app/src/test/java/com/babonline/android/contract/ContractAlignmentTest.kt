@@ -61,7 +61,7 @@ class ContractAlignmentTest {
             SocketEvents.SEQ_EVENTS,
         )
 
-        // Exact set equality for all 17 advertised CLIENT_CAPS (including sfuVoice, sfuTables, sameRoom, and newGamePush)
+        // Exact set equality for all 18 advertised CLIENT_CAPS (including sfuVoice, sfuTables, sameRoom, newGamePush, and lateJoin)
         val expectedCaps = setOf(
             "avatarUrl",
             "casualSpectators",
@@ -80,8 +80,9 @@ class ContractAlignmentTest {
             "sfuTables",
             "sameRoom",
             "newGamePush",
+            "lateJoin",
         )
-        assertEquals(17, SocketEvents.CLIENT_CAPS.size)
+        assertEquals(18, SocketEvents.CLIENT_CAPS.size)
         assertEquals(expectedCaps, SocketEvents.CLIENT_CAPS.toSet())
         assertEquals(
             SocketEvents.CLIENT_CAPS.indexOf("sfuVoice") + 1,

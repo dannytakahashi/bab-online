@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
 import com.babonline.android.push.GamePushAskCopy
 import com.babonline.android.store.MainRoomUiState
+import com.babonline.android.store.TournamentLobbySlot
 import com.babonline.android.theme.BabPalette
 import com.babonline.android.theme.BabRadius
 import com.babonline.android.theme.suitColorOnDark
@@ -588,13 +590,15 @@ private fun InProgressGameCard(
 }
 
 @Composable
-private fun TournamentSummaryCard(
+internal fun TournamentSummaryCard(
     tournament: TournamentSummary,
     enabled: Boolean,
     onJoin: () -> Unit,
     onSpectate: () -> Unit,
 ) {
-    val isJoinable = tournament.phase == "lobby"
+    val canJoin = TournamentLobbySlot.canJoinInMainRoom(tournament)
+    val showSpectate = TournamentLobbySlot.showsSpectateInMainRoom(tournament)
+    val stackButtons = canJoin && showSpectate && LocalConfiguration.current.fontScale >= 1.5f
     Surface(
         color = BabPalette.Surface1,
         shape = RoundedCornerShape(BabRadius.md),
@@ -622,7 +626,21 @@ private fun TournamentSummaryCard(
                     fontSize = 12.sp,
                 )
             }
-            if (isJoinable) {
+            val spectateBtn: @Composable () -> Unit = {
+                OutlinedButton(
+                    enabled = enabled,
+                    onClick = onSpectate,
+                    border = BorderStroke(1.dp, BabPalette.Warning.copy(alpha = 0.6f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(BabRadius.sm),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("mainRoom.tournament.spectate.${tournament.id}"),
+                ) {
+                    Text("Spectate", color = BabPalette.Warning, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+            }
+            val joinBtn: @Composable () -> Unit = {
                 Button(
                     enabled = enabled,
                     onClick = onJoin,
@@ -632,20 +650,29 @@ private fun TournamentSummaryCard(
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     shape = RoundedCornerShape(BabRadius.sm),
-                    modifier = Modifier.heightIn(min = 40.dp),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("mainRoom.tournament.join.${tournament.id}"),
                 ) {
                     Text("Join", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
-            } else {
-                OutlinedButton(
-                    enabled = enabled,
-                    onClick = onSpectate,
-                    border = BorderStroke(1.dp, BabPalette.Warning.copy(alpha = 0.6f)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(BabRadius.sm),
-                    modifier = Modifier.heightIn(min = 40.dp),
+            }
+            // Match web & iPhone order: Spectate (outlined) then Join (filled)
+            if (stackButtons) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("Spectate", color = BabPalette.Warning, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    spectateBtn()
+                    joinBtn()
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showSpectate) spectateBtn()
+                    if (canJoin) joinBtn()
                 }
             }
         }

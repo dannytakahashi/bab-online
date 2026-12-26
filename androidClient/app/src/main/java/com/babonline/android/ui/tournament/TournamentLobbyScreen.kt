@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
+import com.babonline.android.store.CutOrder
+import com.babonline.android.store.TournamentLobbySlot
 import com.babonline.android.store.VoiceUiState
 import com.babonline.android.table.CardBackView
 import com.babonline.android.table.PlayingCardView
@@ -61,6 +64,7 @@ fun TournamentLobbyScreen(
     onSetRounds: (Int) -> Unit,
     onBegin: () -> Unit,
     onBeginNextRound: () -> Unit,
+    onJoinTournament: () -> Unit = {},
     onSpectateGame: (String) -> Unit,
     onCutDraw: (Int, Int?) -> Unit,
     onSendChat: (String) -> Unit,
@@ -69,14 +73,25 @@ fun TournamentLobbyScreen(
     onInspectUser: (String) -> Unit,
     onReportUser: (String, String?) -> Unit,
     onBlockUser: (String) -> Unit,
+    nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     var draft by remember { mutableStateOf("") }
     var confirmLeaveOpen by remember { mutableStateOf(false) }
     var confirmEndOpen by remember { mutableStateOf(false) }
+    var lastLateJoinTapMs by remember(tournament.tournamentId) { mutableStateOf<Long?>(null) }
 
     val actionsEnabled = canSendActions && tournament.rejoiningTournamentId == null
     val amHost = tournament.isHost(myUsername)
     val amReady = tournament.myReady(myUsername)
+    val slot = TournamentLobbySlot.compute(tournament, myUsername)
+    val onLateJoinTap: () -> Unit = {
+        val now = nowElapsedMs()
+        val prev = lastLateJoinTapMs
+        if (prev == null || (now - prev) >= TournamentLobbySlot.JOIN_DEBOUNCE_MS) {
+            lastLateJoinTapMs = now
+            onJoinTournament()
+        }
+    }
 
     BackHandler {
         if (tournament.phase == "complete") onLeave() else confirmLeaveOpen = true
@@ -151,7 +166,7 @@ fun TournamentLobbyScreen(
         ) {
             val isWide = maxWidth >= 600.dp
             val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-            val showActionBar = !tournament.isSpectator && (tournament.phase == "lobby" || tournament.phase == "between_rounds")
+            val showActionBar = slot != null
             val mainContent: @Composable (Modifier, Boolean) -> Unit = { mod, includeActionBar ->
                 Column(modifier = mod) {
                     LazyColumn(
@@ -228,14 +243,13 @@ fun TournamentLobbyScreen(
                         }
                     }
 
-                    if (includeActionBar && showActionBar) {
+                    if (includeActionBar && slot != null) {
                         TournamentBottomActionBar(
-                            tournament = tournament,
-                            amHost = amHost,
-                            amReady = amReady,
+                            slot = slot,
                             enabled = actionsEnabled,
                             onToggleReady = { onToggleReady(!amReady) },
                             onBegin = if (tournament.phase == "lobby") onBegin else onBeginNextRound,
+                            onJoinLate = onLateJoinTap,
                         )
                     }
                 }
@@ -279,14 +293,13 @@ fun TournamentLobbyScreen(
                         onBlockUser = onBlockUser,
                         modifier = Modifier.weight(if (imeVisible) 0.64f else 0.44f).fillMaxWidth(),
                     )
-                    if (showActionBar && !imeVisible) {
+                    if (slot != null && !imeVisible) {
                         TournamentBottomActionBar(
-                            tournament = tournament,
-                            amHost = amHost,
-                            amReady = amReady,
+                            slot = slot,
                             enabled = actionsEnabled,
                             onToggleReady = { onToggleReady(!amReady) },
                             onBegin = if (tournament.phase == "lobby") onBegin else onBeginNextRound,
+                            onJoinLate = onLateJoinTap,
                         )
                     }
                 }
@@ -295,22 +308,7 @@ fun TournamentLobbyScreen(
     }
 
     if (confirmLeaveOpen) {
-        val othersPresent = tournament.players.count { !it.username.equals(myUsername, ignoreCase = true) }
-        val othersConnected = tournament.players.count { it.connected && !it.username.equals(myUsername, ignoreCase = true) }
-        val newHostSuffix = if (amHost && othersConnected > 0) " Another player becomes the host." else ""
-        val msg = when {
-            tournament.isSpectator -> "You go back to the main room."
-            tournament.phase == "lobby" && othersPresent == 0 ->
-                "The tournament ends, since nobody else has joined."
-            tournament.phase == "lobby" ->
-                "You can join again while it's waiting to start." + if (amHost) " Another player becomes the host." else ""
-            tournament.phase == "cut" ->
-                "You'll be out of cut for a buck.$newHostSuffix"
-            tournament.phase == "between_rounds" && othersConnected == 0 ->
-                "The tournament ends, since nobody else is connected."
-            else ->
-                "You can't come back to this tournament, and you won't be among the winners.$newHostSuffix"
-        }
+        val msg = TournamentLobbySlot.leaveConfirmMessage(tournament, myUsername)
         AlertDialog(
             onDismissRequest = { confirmLeaveOpen = false },
             containerColor = BabPalette.Surface1,
@@ -469,24 +467,12 @@ private fun TournamentPlayerListCard(
 
 @Composable
 private fun TournamentBottomActionBar(
-    tournament: TournamentState,
-    amHost: Boolean,
-    amReady: Boolean,
+    slot: TournamentLobbySlot.Slot,
     enabled: Boolean,
     onToggleReady: () -> Unit,
     onBegin: () -> Unit,
+    onJoinLate: () -> Unit,
 ) {
-    val canBegin = amHost && (tournament.allConnectedReady || (tournament.readyDeadlinePassed && tournament.readyConnectedCount > 0))
-    val unreadyCount = (tournament.connectedCount - tournament.readyConnectedCount).coerceAtLeast(0)
-
-    val statusText = when {
-        canBegin -> null
-        unreadyCount > 0 && tournament.readyDeadlinePassed -> "Players who aren't ready sit this round out."
-        unreadyCount > 0 -> "Waiting for $unreadyCount ${if (unreadyCount == 1) "player" else "players"} to ready up"
-        !amHost && amReady -> "Waiting for ${tournament.creatorUsername ?: "the host"} to begin"
-        else -> null
-    }
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -495,37 +481,65 @@ private fun TournamentBottomActionBar(
             .background(BabPalette.Surface1)
             .padding(12.dp),
     ) {
-        if (statusText != null) {
-            Text(statusText, color = BabPalette.TextSecondary, fontSize = 12.sp)
+        if (slot.caption != null) {
+            Text(
+                text = slot.caption,
+                color = BabPalette.TextSecondary,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("tournament.actionCaption"),
+            )
         }
-        if (canBegin) {
-            val beginLabel = when {
-                tournament.phase == "lobby" -> "Begin Tournament"
-                tournament.readyDeadlinePassed && unreadyCount > 0 -> "Start with ready players"
-                else -> "Begin Next Round"
+        when (slot.action) {
+            TournamentLobbySlot.Action.BEGIN -> {
+                Button(
+                    enabled = enabled,
+                    onClick = onBegin,
+                    colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Warning, contentColor = BabPalette.TextOnLight),
+                    shape = RoundedCornerShape(BabRadius.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tournament.actionButton"),
+                ) {
+                    Text(slot.label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
             }
-            Button(
-                enabled = enabled,
-                onClick = onBegin,
-                colors = ButtonDefaults.buttonColors(containerColor = BabPalette.Warning, contentColor = BabPalette.TextOnLight),
-                shape = RoundedCornerShape(BabRadius.md),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(beginLabel, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            TournamentLobbySlot.Action.READY, TournamentLobbySlot.Action.UNREADY -> {
+                val amReady = slot.action == TournamentLobbySlot.Action.UNREADY
+                Button(
+                    enabled = enabled,
+                    onClick = onToggleReady,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (amReady) BabPalette.Surface2 else BabPalette.Primary,
+                        contentColor = if (amReady) BabPalette.TextPrimary else BabPalette.TextOnPrimary,
+                    ),
+                    border = if (amReady) BorderStroke(1.dp, BabPalette.LineStrong) else null,
+                    shape = RoundedCornerShape(BabRadius.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tournament.actionButton"),
+                ) {
+                    Text(slot.label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
             }
-        } else {
-            Button(
-                enabled = enabled,
-                onClick = onToggleReady,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (amReady) BabPalette.Surface2 else BabPalette.Primary,
-                    contentColor = if (amReady) BabPalette.TextPrimary else BabPalette.TextOnPrimary,
-                ),
-                border = if (amReady) BorderStroke(1.dp, BabPalette.LineStrong) else null,
-                shape = RoundedCornerShape(BabRadius.md),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(if (amReady) "Unready" else "Ready", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            TournamentLobbySlot.Action.JOIN, TournamentLobbySlot.Action.SEAT -> {
+                Button(
+                    enabled = enabled,
+                    onClick = onJoinLate,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BabPalette.Primary,
+                        contentColor = BabPalette.TextOnPrimary,
+                    ),
+                    shape = RoundedCornerShape(BabRadius.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tournament.actionButton"),
+                ) {
+                    Text(slot.label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
             }
         }
     }
@@ -807,6 +821,15 @@ private fun CutForABuckStage(
     val canDraw = cut.canDraw(myUsername, isSpectator)
     val canSayBack = cut.canSayBack(myUsername, isSpectator)
     val ringPlayers = cut.ringPlayers
+    val cutMe = if (isSpectator) null else myUsername
+    val revealKey = if (cut.revealedDraws.isNotEmpty()) cut.lastRevealRound ?: cut.round else null
+    var verdictPending by remember(revealKey) { mutableStateOf(revealKey != null) }
+    LaunchedEffect(revealKey) {
+        if (revealKey != null) {
+            delay(1_200L)
+            verdictPending = false
+        }
+    }
     val targetClock = if (cut.stage == CutStage.GATHER) cut.startsAtElapsedMs else cut.closesAtElapsedMs
 
     var secLeft by remember(targetClock) { mutableStateOf<Int?>(null) }
@@ -875,9 +898,8 @@ private fun CutForABuckStage(
                     val cy = maxHeight.value / 2f
                     val radius = min(cx, cy) - 46f
 
-                    val ordered = remember(ringPlayers, myUsername) {
-                        val idx = ringPlayers.indexOfFirst { myUsername != null && it.equals(myUsername, ignoreCase = true) }
-                        if (idx > 0) ringPlayers.drop(idx) + ringPlayers.take(idx) else ringPlayers
+                    val ordered = remember(ringPlayers, cutMe) {
+                        CutOrder.ring(ringPlayers, cutMe)
                     }
 
                     ordered.forEachIndexed { idx, user ->
@@ -971,15 +993,19 @@ private fun CutForABuckStage(
                     }
                 }
             } else {
-                // Accessible List view
+                // Accessible List view (me first, still in, then out latest first; losers move once cards turn)
+                val listPlayers = remember(cut, cutMe, verdictPending) {
+                    CutOrder.list(cut, cutMe, verdictPending)
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    ringPlayers.forEach { user ->
-                        val isAlive = cut.stage == CutStage.GATHER || cut.alive.any { it.equals(user, ignoreCase = true) }
+                    listPlayers.forEach { user ->
+                        val outRound = cut.eliminatedRounds[user]
+                        val didLeave = user in cut.leftPlayers
+                        val pendingOut = verdictPending && !didLeave && outRound != null && outRound == (cut.lastRevealRound ?: cut.round)
+                        val isAlive = cut.stage == CutStage.GATHER || pendingOut || cut.alive.any { it.equals(user, ignoreCase = true) }
                         val reveal = cut.revealedDraws.firstOrNull { it.username.equals(user, ignoreCase = true) }
                         val prior = cut.historyByUser[user].orEmpty()
                         val drew = cut.drawnSlotsByUser.keys.any { it.equals(user, ignoreCase = true) }
-                        val outRound = cut.eliminatedRounds[user]
-                        val didLeave = user in cut.leftPlayers
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
