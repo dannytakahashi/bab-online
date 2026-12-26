@@ -62,6 +62,8 @@
  * state key, and a v3 doc without it restores here as [] (that game's
  * scorecard starts with the hands after the restore; each row keeps its
  * handNo, so the card shows which hands it lacks).
+ * A seat's `fromBot` (2026-12-26, a native bot's seat somebody took over,
+ * GameState.seatTake) joined the same way, still v3: written only when true.
  * `state.playHistory` (2026-11-28, the hand history viewer's tracker,
  * game/playHistory.js) joined SAVED the same way, still v3: the release
  * before drops the extra state key, and a v3 doc without it restores here
