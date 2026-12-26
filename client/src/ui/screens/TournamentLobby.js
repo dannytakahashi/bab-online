@@ -16,7 +16,7 @@ import { el, createButton, createPanel, openModal } from '../kit/index.js';
 import { createTournamentScoreboard } from '../components/TournamentScoreboard.js';
 import { chatLine, chatForm, setButtonVariant, appendChatLine, scrollChatToEnd, followChatOnResize, isChatAtEnd, formatChatTime, syncChildren } from './common.js';
 import { addChatDivider, keepDividersFresh } from './chatDividers.js';
-import { startPictures, stopPictures, wantPictures, createPlayerRow, syncPart, syncMark } from './lobbyRows.js';
+import { startPictures, stopPictures, wantPictures, lobbyPicture, createPlayerRow, syncPart, syncMark } from './lobbyRows.js';
 import { SLOT, tournamentSlot, myMark, rowStatus, withMyReady, isReadyPhase } from '../../state/tournamentSlot.js';
 import { LOBBY_VOICE_SLOT_ID } from './GameLobby.js';
 import { renderPairings } from './tournamentPairings.js';
@@ -308,7 +308,7 @@ export function showTournamentLobby(data, socket, username) {
   removeTournamentLobby();
 
   currentTournamentId = data.tournamentId;
-  startPictures(socket);
+  startPictures(socket, () => cutView?.refreshPictures());
   lobbySocket = socket;
   lobbyUsername = username;
   lobbyPlayers = data.players || [];
@@ -494,6 +494,7 @@ function enterCut({ intro = false } = {}) {
       spectator: lobbySpectator,
       socket: lobbySocket,
       players: lobbyPlayers,
+      pictureOf: lobbyPicture,
       onViewProfile: hooks.onViewProfile,
       // the cut's Leave / Stop Watching asks first, as the lobby's
       onLeave: () => openTournamentConfirm(lobbySpectator ? CHOICE.STOP_WATCHING : CHOICE.LEAVE),

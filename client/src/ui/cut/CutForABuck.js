@@ -42,7 +42,7 @@ import {
   isAlive, cardShort, lowestRank, RULES_LINE,
 } from '../../state/cutForABuck.js';
 import { drawCard, BACK_FRAMES, CARD_DESIGN } from '../../phaser/cards/cardFaces.js';
-import { avatarSrc, applyAvatarImg } from '../../utils/avatar.js';
+import { avatarSrc, profileAvatarSrc, applyAvatarImg } from '../../utils/avatar.js';
 import { prefersReducedMotion } from '../motion.js';
 import { getSoundManager } from '../../audio/SoundManager.js';
 import { createSoundToggle } from '../components/SoundToggle.js';
@@ -70,6 +70,8 @@ const VIEW_KEY = 'bab.cutView';
 const NAME_BOX_H = 30;
 /** Below this avatar size (px) the ring is too small to read: the list shows instead (owner 2026-11-25). */
 export const MIN_RING_AVATAR = 24;
+/** A person whose picture is not known (yet), as the lobby's rows. */
+const NO_PICTURE = 'assets/default_avatar.png';
 /** The deck's caption line, inside the deck's box under the fan (px). */
 const DECK_CAPTION_H = 14;
 
@@ -221,13 +223,14 @@ function saveView(v) {
  * @param {string} opts.me - my username
  * @param {boolean} [opts.spectator]
  * @param {Object} opts.socket - emits cutForABuckDraw / leaveTournament / getPlayerProfile
- * @param {Array} [opts.players] - tournament players ({username, pic, connected})
+ * @param {Array} [opts.players] - tournament players ({username, pic, connected}; the server sends no pic)
+ * @param {Function} [opts.pictureOf] - username -> {profilePic, customProfilePic} once known, else null
  * @param {Function} [opts.onViewProfile] - (username) => void
  * @param {Object} [opts.sound] - the SoundManager (tests)
  * @param {Function} [opts.now] - clock (tests)
- * @returns {{element, update, setPlayers, setTalking, destroy, relayout}}
+ * @returns {{element, update, setPlayers, refreshPictures, setTalking, destroy, relayout}}
  */
-export function createCutView({ me, spectator = false, socket = null, players = [], onViewProfile = null, onLeave = null, sound = getSoundManager(), now = () => Date.now() } = {}) {
+export function createCutView({ me, spectator = false, socket = null, players = [], pictureOf = null, onViewProfile = null, onLeave = null, sound = getSoundManager(), now = () => Date.now() } = {}) {
   const view = {};
   let state = null;
   let layout = null;
@@ -464,6 +467,15 @@ export function createCutView({ me, spectator = false, socket = null, players = 
       if (!destroyed) relayout();
     });
     ro.observe(stage);
+  }
+
+  // ---- pictures
+  function pictureSrc(username) {
+    const card = pictureOf?.(username);
+    return card ? profileAvatarSrc(card, NO_PICTURE) : avatarSrc(people.get(username)?.pic, NO_PICTURE);
+  }
+  function drawPicture(img, username) {
+    applyAvatarImg(img, pictureSrc(username), { fallback: NO_PICTURE });
   }
 
   // ---- seats
@@ -718,19 +730,34 @@ export function createCutView({ me, spectator = false, socket = null, players = 
     return v.state;
   }
 
+  /**
+   * The list's order: me, the players still in (ring order), then the ones
+   * out, the latest first; so in a big field who is left (and the winner)
+   * is at the top. A round's losers move when its verdict is out.
+   */
+  function listOrder() {
+    const outRound = (u) => {
+      const look = lookOf(u, seatView(state, u, { me }));
+      return look === 'out' || look === 'left' ? state?.out?.[u]?.round ?? 0 : Infinity;
+    };
+    return order
+      .map((u, i) => ({ u, i, key: u === me ? Infinity : outRound(u), mine: u === me }))
+      .sort((a, b) => b.mine - a.mine || (a.key === b.key ? a.i - b.i : b.key - a.key))
+      .map((x) => x.u);
+  }
+
   function renderList() {
     listRows.replaceChildren();
     listDraw.disabled = !canDraw() && !canSayBack();
     listDraw.hidden = !state || state.stage !== STAGE.DRAWING || !isAlive(state, me);
-    for (const username of order) {
+    for (const username of listOrder()) {
       const p = people.get(username) || {};
       const v = seatView(state, username, { me, connected: p.connected !== false, talking: talking.has(username) });
       const look = lookOf(username, v);
       const caption = look === v.state ? v.caption : '';
       const label = look === v.state ? v.label : v.label.replace(/, out in round \d+/, '');
       const img = el('img', { className: 'cut-list__img', attrs: { alt: '' } });
-      applyAvatarImg(img, avatarSrc(p.pic));
-      img.setAttribute('src', avatarSrc(p.pic));
+      drawPicture(img, username);
       const drawnNow = state?.stage === STAGE.DRAWING && state.drawn?.[username];
       const row = el('div', {
         className: `cut-list__row is-${look}${v.disconnected ? ' is-disconnected' : ''}${talking.has(username) ? ' is-talking' : ''}`,
@@ -765,11 +792,7 @@ export function createCutView({ me, spectator = false, socket = null, players = 
       if (ring.children[k] !== s.root) ring.insertBefore(s.root, ring.children[k] || null);
       placeSeat(s, k, opts.instant);
       const p = people.get(username) || {};
-      const src = avatarSrc(p.pic);
-      if (s.img.getAttribute('src') !== src) {
-        applyAvatarImg(s.img, src);
-        s.img.setAttribute('src', src);
-      }
+      drawPicture(s.img, username);
       const v = seatView(state, username, { me, connected: p.connected !== false, talking: talking.has(username) });
       const look = lookOf(username, v);
       s.root.className = `cut-seat is-${look}${v.disconnected ? ' is-disconnected' : ''}${talking.has(username) ? ' is-talking' : ''}${username === me ? ' is-me' : ''}${s.root.classList.contains('is-entering') ? ' is-entering' : ''}${opts.instant ? ' no-anim' : ''}`;
@@ -791,10 +814,8 @@ export function createCutView({ me, spectator = false, socket = null, players = 
     winnerShown = state.winner;
     const k = order.indexOf(state.winner);
     const seat = layout.seats[k];
-    const p = people.get(state.winner) || {};
     const img = el('img', { className: 'cut-winner__img', attrs: { alt: '' } });
-    applyAvatarImg(img, avatarSrc(p.pic));
-    img.setAttribute('src', avatarSrc(p.pic));
+    drawPicture(img, state.winner);
     const size = Math.min(layout.avatarD * 2, Math.max(64, Math.min(layout.deck.h * 1.1, 128)));
     const face = el('div', { className: 'cut-winner__avatar', children: [img, el('span', { className: 'cut-winner__buck', attrs: { 'aria-hidden': 'true' } })] });
     face.querySelector('.cut-winner__buck').innerHTML = BUCK_SVG;
@@ -930,6 +951,12 @@ export function createCutView({ me, spectator = false, socket = null, players = 
       if (p && typeof p.username === 'string') people.set(p.username, { pic: p.pic ?? null, connected: p.connected !== false });
     }
     renderAll();
+  };
+
+  /** People's pictures came in (lobbyRows): `pictureOf` knows more of them. */
+  view.refreshPictures = () => {
+    for (const [u, s] of seats) drawPicture(s.img, u);
+    for (const row of listRows.children) drawPicture(row.querySelector('.cut-list__img'), row.dataset.username);
   };
 
   /** A voice peer started or stopped talking (by username). */
