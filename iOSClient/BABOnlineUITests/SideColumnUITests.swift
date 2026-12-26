@@ -93,6 +93,11 @@ final class SideColumnUITests: XCTestCase {
         let docked = any(app, "gameLog.docked")
         XCTAssertTrue(docked.exists, "the log is docked")
         XCTAssertEqual(docked.frame.width, 320, accuracy: 1)
+        // its title is in the middle of the band over it, from the window's top to the score bar's
+        // bottom (the log's first row starts under both), with no blank block above it
+        let title = docked.staticTexts["Game Log"].firstMatch
+        XCTAssertTrue(title.exists)
+        XCTAssertLessThan(title.frame.midY, 60, "the title sits high in the band")
         shot(app, "table")
 
         // the log's button closes and opens the panel; the table is laid out again, same state

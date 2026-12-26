@@ -402,7 +402,7 @@ private struct GameScreen: View {
                         } else {
                             ColumnSeparator()
                         }
-                        GameLogPanel(style: .docked, chatFocus: $chatFocused)
+                        GameLogPanel(style: .docked, chatFocus: $chatFocused, headerBand: logHeaderBand)
                             // a named container (every row, the field and the buttons stay
                             // reachable): the UI tests tell the docked log's rows from the table's
                             .accessibilityElement(children: .contain)
@@ -607,6 +607,12 @@ private struct GameScreen: View {
 
     // MARK: - Fold and dock (27-4)
 
+    /// The docked log's header beside the score bar under the iPad's status bar: one band, as the
+    /// open Duo's, which has no status bar over it. nil elsewhere, and until the bar is measured.
+    private var logHeaderBand: (bar: CGFloat, inset: CGFloat)? {
+        drawsColumn && showsTable && scoreBarHeight > 0 ? (scoreBarHeight, paneSafeArea.top) : nil
+    }
+
     /// The app draws the column (a wide iPad): the log docks as on the open Duo.
     private var drawsColumn: Bool {
         #if os(iOS)
@@ -780,6 +786,13 @@ private struct GameScreen: View {
                     if showsTable && !MacScoreBar.inToolbar {
                         ScoreBarView()
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scoreBarHeight = $0 }
+                            // under the iPad's status bar: one band with the docked log's header
+                            .overlay(alignment: .top) {
+                                if drawsColumn {
+                                    Theme.surface.opacity(0.9).frame(height: ins.top).offset(y: -ins.top)
+                                        .allowsHitTesting(false).accessibilityHidden(true)
+                                }
+                            }
                     }
                     Spacer()
                 }

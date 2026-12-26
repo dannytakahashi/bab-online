@@ -44,6 +44,10 @@ struct GameLogPanel: View {
     /// gains or loses focus, and the table sets it false to put the keyboard away (a tap on the
     /// felt, `FeltKeyboardDismiss`). nil (the Mac's inspector): nobody outside asks.
     var chatFocus: Binding<Bool>? = nil
+    /// Docked beside the table under a status bar (the iPad's column layout): the header is one
+    /// band with the score bar, from the window's top to the score bar's bottom, its title in the
+    /// band's middle. `bar`: the score bar's height, `inset`: the status bar's. nil: its own height.
+    var headerBand: (bar: CGFloat, inset: CGFloat)? = nil
     #if os(iOS)
     @FocusState private var fieldFocused: Bool
     #endif
@@ -126,7 +130,9 @@ struct GameLogPanel: View {
                             .accessibilityLabel("Close game log")
                         }
                     }
-                    .padding(Theme.Space.s3)
+                    .padding(headerBand == nil ? .all : .horizontal, Theme.Space.s3)
+                    .frame(height: headerBand?.bar)
+                    .offset(y: -(headerBand?.inset ?? 0) / 2)
 
                     Divider().background(Theme.inputBorder, ignoresSafeAreaEdges: [])  // not into the vertical bar
 
