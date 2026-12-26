@@ -16,8 +16,8 @@ enum class AppScreen {
 
 sealed interface RestoreDestination {
     data class RejoinGame(val gameId: String) : RestoreDestination
+    data class RespectateGame(val gameId: String) : RestoreDestination
     data class RejoinTournament(val tournamentId: String) : RestoreDestination
-    data class RespectateCasualGame(val gameId: String) : RestoreDestination
     data class RejoinTournamentLobby(val tournamentId: String) : RestoreDestination
     data class RejoinGameLobby(val lobbyId: String) : RestoreDestination
     data object MainRoom : RestoreDestination
@@ -38,16 +38,15 @@ object RestoreRoute {
         if (!activeGameId.isNullOrBlank()) {
             return RestoreDestination.RejoinGame(activeGameId)
         }
-        if (!activeTournamentId.isNullOrBlank()) {
-            return RestoreDestination.RejoinTournament(activeTournamentId)
-        }
         if (currentScreen == AppScreen.GAME &&
             table.isPureSpectator &&
-            table.tournamentId == null &&
             table.phase != GamePhase.ENDED &&
             !table.gameId.isNullOrBlank()
         ) {
-            return RestoreDestination.RespectateCasualGame(table.gameId)
+            return RestoreDestination.RespectateGame(table.gameId)
+        }
+        if (!activeTournamentId.isNullOrBlank()) {
+            return RestoreDestination.RejoinTournament(activeTournamentId)
         }
         if (currentScreen == AppScreen.TOURNAMENT_LOBBY &&
             !tournament.isSpectator &&

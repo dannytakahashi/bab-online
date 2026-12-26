@@ -976,7 +976,12 @@ class SocketService(
                 routeTableEvent(SocketEvents.Server.VOICE_PEER_LEFT, obj)
             } else {
                 val sid = obj.optString("socketId", "")
-                if (sid.isNotEmpty()) voice?.onVoicePeerLeft(sid)
+                if (sid.isNotEmpty()) {
+                    voice?.onVoicePeerLeft(sid)
+                    if (store.screen.value == AppScreen.GAME && store.table.value.phase == GamePhase.ENDED) {
+                        refreshVoiceCompany()
+                    }
+                }
             }
         }
         onJson(s, connGen, SocketEvents.Server.VOICE_OFFER) { obj ->
@@ -1391,8 +1396,8 @@ class SocketService(
                 emit(SocketEvents.Client.JOIN_TOURNAMENT, JSONObject().put("tournamentId", dest.tournamentId))
                 armRejoinWatchdog()
             }
-            is RestoreDestination.RespectateCasualGame -> {
-                voice?.shutdown()
+            is RestoreDestination.RespectateGame -> {
+                voice?.respectating(dest.gameId)
                 pendingSpectateRejoinGameId = dest.gameId
                 emit(SocketEvents.Client.JOIN_AS_SPECTATOR, JSONObject().put("gameId", dest.gameId))
             }
@@ -1575,13 +1580,32 @@ class SocketService(
             return
         }
 
-        // Claim casual spectate rejoin failure
+        // Claim spectate rejoin failure (casual or tournament table)
         if (handler == SocketEvents.Client.JOIN_AS_SPECTATOR && pendingSpectateRejoinGameId != null) {
+            val expectedGameId = pendingSpectateRejoinGameId
             pendingSpectateRejoinGameId = null
+            val currentTable = store.table.value
+            if (store.screen.value != AppScreen.GAME || currentTable.gameId != expectedGameId) {
+                return
+            }
+            val tid = currentTable.tournamentId
+            seqGate.reset()
+            sound?.cancelPendingForSnapshotOrReset(hardStopTune = true)
+            haptics?.resetTurnCueHistory()
+            voiceFullNotifiedGameId = null
+            voiceRoleNoneGameId = null
+            voice?.voiceSettingsGameId = null
             store.updateTable { TableState() }
-            voice?.shutdown()
-            store.setScreen(AppScreen.MAIN_ROOM)
-            emitJoinMainRoom()
+            if (tid != null) {
+                voice?.changeRoom(sfuTournamentId = tid)
+                store.setScreen(AppScreen.TOURNAMENT_LOBBY)
+                emit(SocketEvents.Client.RETURN_TO_TOURNAMENT, JSONObject())
+                refreshVoiceCompany()
+            } else {
+                voice?.shutdown()
+                store.setScreen(AppScreen.MAIN_ROOM)
+                emitJoinMainRoom()
+            }
             val restartMsg = restartNotice.lost(nowElapsedMs())
             if (restartMsg != null) {
                 store.setRestartAlert(restartMsg)
@@ -2699,6 +2723,8 @@ class SocketService(
                 SocketEvents.Server.SPECTATORS_UPDATED,
                 SocketEvents.Server.PLAYER_LAZY_MODE,
                 SocketEvents.Server.PLAYER_ACTIVE_MODE,
+                SocketEvents.Server.GAME_END,
+                SocketEvents.Server.VOICE_PEER_LEFT,
             )
         ) {
             refreshVoiceCompany()
@@ -3095,6 +3121,7 @@ class SocketService(
                     myUsername = me,
                     voiceSettingsGameId = v.voiceSettingsGameId,
                     sfuTableMembers = sfuMembers,
+                    hasDirectCalls = v.hasMeshPeers,
                 )
                 if (lazyBlocked) {
                     v.setRoleNoneBlocked(true)

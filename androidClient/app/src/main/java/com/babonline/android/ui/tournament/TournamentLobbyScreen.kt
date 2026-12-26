@@ -198,10 +198,11 @@ fun TournamentLobbyScreen(
                             }
                         }
 
-                        if (tournament.activeGames.isNotEmpty() && tournament.phase == "round_active") {
+                        val watchableGames = tournament.activeGames.filter { it.status == "active" }
+                        if (watchableGames.isNotEmpty() && tournament.phase == "round_active") {
                             item {
                                 TournamentActiveGamesCard(
-                                    games = tournament.activeGames,
+                                    games = watchableGames,
                                     onSpectate = onSpectateGame,
                                 )
                             }

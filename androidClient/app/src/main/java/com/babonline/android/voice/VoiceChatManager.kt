@@ -223,6 +223,7 @@ class VoiceChatManager internal constructor(
     override val sfuTableGameId: String? get() = sfu.tableGameId
     override val sfuMemberNames: List<String> get() = sfu.memberNames
     override val sfuRoom: SfuRoomKey? get() = sfu.room
+    override val hasMeshPeers: Boolean get() = peers.isNotEmpty()
 
     private val networkCallback: ConnectivityManager.NetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = reportNetworkPath()
@@ -377,6 +378,8 @@ class VoiceChatManager internal constructor(
         tournamentPeers.clear()
         if (peers.isNotEmpty()) {
             closeAllPeers(releaseAudio = false)
+            // Release audio focus & communication mode if no SFU session opens afterwards.
+            sfuPeerConnectionClosed()
             publishUi()
         }
     }
@@ -485,7 +488,7 @@ class VoiceChatManager internal constructor(
                 }
             }
             false -> {
-                if (isActive && graceJob == null) {
+                if ((isActive || isInitializing) && graceJob == null) {
                     graceJob = scope.launch {
                         delay(30_000L)
                         graceJob = null
@@ -1247,6 +1250,8 @@ class VoiceChatManager internal constructor(
 
     override fun changeRoom(sfuTournamentId: String?) {
         roleNoneBlocked = false
+        graceJob?.cancel()
+        graceJob = null
         val clearSfuNotice = sfuTournamentId != null &&
             lastSfuNoticeTournamentId != null &&
             sfuTournamentId != lastSfuNoticeTournamentId
@@ -1289,6 +1294,11 @@ class VoiceChatManager internal constructor(
         voiceSettingsGameId = null
         changeRoom()
         suspend()
+    }
+
+    override fun respectating(gameId: String) {
+        if (sfu.needsRoster && sfu.room?.gameId == gameId) return
+        shutdown()
     }
 
     override fun tableRejoined(tournamentId: String?, gameId: String?) {
