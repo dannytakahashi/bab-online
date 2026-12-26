@@ -20,7 +20,8 @@
  *   Esc                with no bid highlighted, leaves keyboard mode.
  *
  * Keyboard mode is on from the first of those keys (or a Tab into the hand)
- * until Esc, a click on the table or the mouse moving over it. While on,
+ * until Esc, a click on the table or the mouse moving over it (which let go
+ * of a focused card in any case, mode or not). While on,
  * the pill `.hud-keys` shows under my cards (the layout's keysPillSpot:
  * below the hand, so never over the tricks on the table) with the keys that
  * work now: the bid keys on my bid turn, the card keys on my turn to play,
@@ -32,7 +33,7 @@
  * buttons, the hand toolbar), so nothing here knows the game's state.
  */
 import { hudRoot } from './tableHud.js';
-import { announce, handBar, focusHand, releaseHand } from './handA11y.js';
+import { announce, focusedHandKey, handBar, focusHand, releaseHand } from './handA11y.js';
 import { isTypingTarget } from '../voice/voiceHotkeys.js';
 import { openModalCount } from './kit/modal.js';
 
@@ -356,16 +357,22 @@ export function installTableKeys({ doc = document, now = () => performance.now()
   const onTable = (t) => !!t?.closest?.('#game-container') && !t.closest('.hud-keys');
   // the mouse takes over: a click on the table, or real movement over it
   // (a browser's synthetic move under a still cursor has not moved)
+  const mouseTakesOver = () => {
+    setMode(false, doc);
+    releaseHand();
+    moveFrom = null;
+  };
+  const keysHold = () => on || focusedHandKey() !== null;
   const onPointerDown = (e) => {
-    if (on && onTable(e.target)) setMode(false, doc);
+    if (keysHold() && onTable(e.target)) mouseTakesOver();
   };
   const onPointerMove = (e) => {
-    if (!on || !onTable(e.target)) return;
+    if (!keysHold() || !onTable(e.target)) return;
     if (!moveFrom) {
       moveFrom = { x: e.clientX, y: e.clientY };
       return;
     }
-    if (Math.hypot(e.clientX - moveFrom.x, e.clientY - moveFrom.y) >= POINTER_TAKEOVER_PX) setMode(false, doc);
+    if (Math.hypot(e.clientX - moveFrom.x, e.clientY - moveFrom.y) >= POINTER_TAKEOVER_PX) mouseTakesOver();
   };
 
   doc.addEventListener('keydown', onKeyDown, true);

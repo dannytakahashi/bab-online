@@ -165,6 +165,27 @@ describe('my turn takes focus only where it is free', () => {
     expect(offerTurnFocus()).toBe(true);
   });
 
+  it('never from the bid button a mouse player just clicked, or any of the table\'s controls', () => {
+    setup();
+    const bids = document.createElement('div');
+    bids.id = 'bidContainer';
+    const bid = document.createElement('button');
+    bids.appendChild(bid);
+    document.body.appendChild(bids);
+    bid.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    bid.focus();
+    expect(offerTurnFocus()).toBe(false);
+    expect(document.activeElement).toBe(bid);
+    announcer().focus();
+    expect(offerTurnFocus()).toBe(false);
+    key('a').focus();
+    expect(offerTurnFocus()).toBe(false);
+    // the keyboard again: my turn takes it
+    press(key('a'), 'ArrowLeft');
+    expect(offerTurnFocus()).toBe(true);
+    expect(document.activeElement).toBe(key('b'));
+  });
+
   it('never from a text input (chat), even after typing in it', () => {
     setup();
     const chat = document.createElement('input');

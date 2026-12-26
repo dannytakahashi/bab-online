@@ -21,7 +21,9 @@
  * Focus is never taken from where the user is (chat, any input, a modal,
  * the voice overlay, another control): only from nowhere (the page's body
  * after a key press) or from the table's own controls (this hand, the
- * announcer, the bid sheet, the draw layer). A focused card that goes
+ * announcer, the bid sheet, the draw layer), and never from a mouse player
+ * (last input a click): a bid button they clicked still has focus when the
+ * bidding ends, and a focused card stands in front of its neighbour. A focused card that goes
  * hands focus to its neighbour, the last one to the announcer (never to the
  * body; it waits there through the next deal, for my turn); a render that
  * clears and redraws the same hand puts it back on the card.
@@ -234,6 +236,7 @@ export function syncHand({ cards = [], cardW = 0, cardH = 0, lift = 0, redraw = 
 
 /** Whether focus may move to my hand now (see the header). */
 function mayTakeFocus(active) {
+  if (lastInput === 'pointer') return false;
   if (!active || active === document.body || active === document.documentElement) return lastInput === 'keyboard';
   return !!active.closest?.(HANDOFF);
 }
