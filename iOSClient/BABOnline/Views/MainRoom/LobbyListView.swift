@@ -353,7 +353,7 @@ struct LobbyRowView: View {
         return "\(lobby.name). \(mode)\(spoken)"
     }
 
-    /// "Hand 5 • 2 watching", then "a/c: 120 | b/d: 85" in the team colors.
+    /// "Hand 5 • ann and bob watching", then "a/c: 120 | b/d: 85" in the team colors.
     @ViewBuilder
     private func progressLines(_ progress: GameProgress) -> some View {
         let head = [progress.handText, progress.watchingText].compactMap { $0 }

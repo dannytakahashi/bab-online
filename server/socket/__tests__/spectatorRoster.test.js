@@ -264,6 +264,45 @@ describe('seat owners are never listed', () => {
     });
 });
 
+describe('the main room names who is watching (owner 2026-12-26)', () => {
+    /** The game's `watchers` in each lobbiesUpdated so far. */
+    const listed = (t) => events(t.log, 'lobbiesUpdated')
+        .map((l) => l.data.inProgressGames.find((g) => g.gameId === t.game.gameId)?.watchers);
+
+    test('a join and a dropped connection each refresh the main room; a seat owner\'s second tab is nobody', async () => {
+        const t = table();
+        const a = viewer(t, 'fanA');
+        watch(t, a);
+        watch(t, viewer(t, 'fanB'));
+        await settle();
+        expect(listed(t).at(-1)).toEqual(['fanA', 'fanB']);
+        // the pictures that land after the names refresh nothing
+        const sent = listed(t).length;
+        await settle();
+        watch(t, viewer(t, 'user3', null));
+        await settle();
+        expect(listed(t)).toHaveLength(sent);
+
+        queueHandlers.handleDisconnect(a, t.io);
+        await settle();
+        expect(listed(t).at(-1)).toEqual(['fanB']);
+    });
+
+    test('a tournament\'s table and a private lobby\'s game never refresh it', async () => {
+        const t = table();
+        const u = table(t.log, t.io);
+        gameManager.tournamentGames.set(t.game.gameId, 'tour');
+        jest.spyOn(require('../lobbyPrivacy'), 'isPrivateGame').mockImplementation((g) => g === u.game);
+        watch(t, viewer(t, 'fanC'));
+        watch(u, viewer(u, 'fanD'), u.game);
+        await settle();
+        gameManager.tournamentGames.delete(t.game.gameId);
+        expect(updates(t).map(names)).toEqual([['fanC']]);
+        expect(updates(u, u.game).map(names)).toEqual([['fanD']]);
+        expect(events(t.log, 'lobbiesUpdated')).toEqual([]);
+    });
+});
+
 describe('never after end or abort', () => {
     test('a join just before the abort sends no update; the retired game sends nothing more', async () => {
         const t = table();

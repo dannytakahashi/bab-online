@@ -44,10 +44,25 @@ data class InProgressGame(
     val currentHand: Int = 1,
     val score: TeamPair = TeamPair(),
     val spectatorCount: Int = 0,
+    /** Who is watching, by name; null from a server that sends only the count. */
+    val watchers: List<String>? = null,
     val mode: GameMode = GameMode.CLASSIC,
     val gybScores: List<Int>? = null,
     val lobbyId: String? = null,
-)
+) {
+    /**
+     * "ann watching", "ann and bob watching", "ann, bob and 2 more watching" (three names at
+     * most), as the web card; the count where the server sends no names; null when nobody is.
+     */
+    val watchingText: String?
+        get() {
+            val names = watchers ?: return if (spectatorCount > 0) "$spectatorCount watching" else null
+            if (names.isEmpty()) return null
+            val shown = if (names.size > 3) names.take(2) + "${names.size - 2} more" else names
+            val head = shown.dropLast(1).joinToString(", ")
+            return (if (head.isEmpty()) shown.last() else "$head and ${shown.last()}") + " watching"
+        }
+}
 
 data class TournamentSummary(
     val id: String,

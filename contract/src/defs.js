@@ -194,11 +194,14 @@ const defs = {
         currentHand: int({ minimum: 1, maximum: 13 }),
         score: ref('teamPair'),
         spectatorCount: int({ minimum: 0 }),
+        // additive (2026-12-26): who is watching, by name (people, in join
+        // order, at most 50; spectatorCount counts sockets)
+        watchers: arr(str(), { maxItems: 50 }),
         // additive (2026-11-24): a Get Your Bid table (only in the list of
         // a getYourBid client) and each seat's score
         mode: ref('gybMode'),
         scores: ref('gybBySeat'),
-    }, { optional: ['mode', 'scores'] }),
+    }, { optional: ['watchers', 'mode', 'scores'] }),
     tournamentSummary: obj({
         id: str(),
         name: str(),

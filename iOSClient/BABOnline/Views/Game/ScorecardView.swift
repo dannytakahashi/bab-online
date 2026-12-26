@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The scorecard (owner 2026-11-27; the model is `Scorecard.model`, State/Table/Scorecard.swift):
-/// one row per hand, "bid → took" per player, a line in each pair's colour over its two players'
-/// names (no pair's name over it, owner 2026-12-21: theirs under it say it), then each pair's score:
+/// one row per hand, "bid → took" per player under each player's name in their pair's colour
+/// (nothing over the names: no pair's name, owner 2026-12-21, and no line, owner 2026-12-26), then
+/// each pair's score:
 /// the hand's points small and muted ABOVE the new total (a ledger; none on the first hand).
 ///
 /// Colours, and only for these: gold = extra tricks (`Theme.gold`, the over-trick pip's), a red
@@ -18,7 +19,7 @@ import SwiftUI
 /// players keep it (`ScorecardWidths.solve`); the players share the rest. Where even the minimums do not fit (the accessibility
 /// sizes) the Hand column stays pinned and the rest scrolls sideways at full widths; never
 /// clipped. Long names end in "…"; where a bot's name does not fit with its mark, every bot's mark
-/// goes on a line of its own over the name (`stacksBots`), in the room under the pair's line.
+/// goes on a line of its own over the name (`stacksBots`), beside the pairs' names.
 /// VoiceOver: the drawn table is hidden; each row is one element over it reading the row's
 /// sentence ("Hand 12, hearts. Dealer kim. ivy bid 3, took 3. ...", `scorecard.row.<handNo>`).
 ///
@@ -284,8 +285,8 @@ struct ScorecardTable: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
     }
 
-    /// A line in each pair's colour over its two players (the base game), the bots' marks under it
-    /// where they are stacked, and over each Score column its pair's names (one line, or two:
+    /// The bots' marks over their names where they are stacked (else nothing over the players),
+    /// and over each Score column its pair's names (one line, or two:
     /// "ivy &" / "hal"); in Get Your Bid each player's name over their Score column (the players'
     /// own names head their bid columns).
     private func pairRow(_ cols: [Col], _ wd: ScorecardWidths) -> some View {
@@ -296,16 +297,10 @@ struct ScorecardTable: View {
                 case .hand, .dealer:
                     Color.clear.frame(width: w(c, wd), height: topH)
                 case .player(let i):
-                    if model.solo {
-                        botMarks([i], wd, stacks).frame(width: wd.player, height: topH, alignment: .bottom)
-                    } else if i % 2 == 0, model.pairs.indices.contains(i / 2) {
-                        // the pair's line spans its two players: drawn by its first column
-                        VStack(spacing: 0) {
-                            Rectangle().fill(Theme.team(model.pairs[i / 2].colour)).frame(width: wd.player * 2 - 4, height: 2)
-                            botMarks([i, i + 1], wd, stacks)
-                        }
-                        .frame(width: wd.player * 2, height: topH, alignment: .bottom)
-                    }
+                    Text(stacks && model.players.indices.contains(i) && Self.isBot(model.players[i].name) ? "\u{1F916}" : "")
+                        .font(.caption2)
+                        .frame(height: botH, alignment: .bottom)
+                        .frame(width: wd.player, height: topH, alignment: .bottom)
                 case .score(let i):
                     let col = model.scoreColumns[i]
                     VStack(spacing: 0) {
@@ -318,20 +313,6 @@ struct ScorecardTable: View {
                         }
                     }
                     .frame(width: w(c, wd), height: topH, alignment: .bottom)
-                }
-            }
-        }
-    }
-
-    /// The bots' marks over their names (nothing unless they are stacked).
-    @ViewBuilder
-    private func botMarks(_ players: [Int], _ wd: ScorecardWidths, _ stacks: Bool) -> some View {
-        if stacks {
-            HStack(spacing: 0) {
-                ForEach(players, id: \.self) { i in
-                    Text(model.players.indices.contains(i) && Self.isBot(model.players[i].name) ? "\u{1F916}" : "")
-                        .font(.caption2)
-                        .frame(width: wd.player, height: botH, alignment: .bottom)
                 }
             }
         }

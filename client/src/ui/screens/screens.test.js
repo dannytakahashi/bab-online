@@ -6,7 +6,7 @@
  * window.alert / prompt.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { showMainRoom, addMainRoomChatMessage, updateLobbyList, removeMainRoom } from './MainRoom.js';
+import { showMainRoom, addMainRoomChatMessage, updateLobbyList, removeMainRoom, watchingText } from './MainRoom.js';
 import { showGameLobby, addLobbyChatMessage, removeGameLobby, updateLobbyPlayersList } from './GameLobby.js';
 import { showTournamentLobby, addTournamentChatMessage, updateTournamentPlayers, updateTournamentActiveGames, removeTournamentLobby } from './TournamentLobby.js';
 import { showPlayerSearchPage, updatePlayerSearchResults, removePlayerSearchPage } from './PlayerSearchPage.js';
@@ -103,7 +103,9 @@ describe('user text is text (ui-13)', () => {
     expect(list.querySelector('.team-a').textContent).toBe('10');
     expect(list.querySelector('.team-b').textContent).toBe('20');
     expect(list.querySelector('.room-row__meta').textContent).toBe('10 – 20 · Hand: 2 · 3 watching');
-    expect(list.textContent).toContain('3 watching');
+    expect(list.textContent).toContain('3 watching'); // an older server: the count alone
+    expect([['ann'], ['ann', 'bob'], ['ann', 'bob', 'cat'], ['ann', 'bob', 'cat', 'dan'], []].map((watchers) => watchingText({ watchers, spectatorCount: 1 })))
+      .toEqual(['ann watching', 'ann and bob watching', 'ann, bob and cat watching', 'ann, bob and 2 more watching', null]);
   });
 
   it('game lobby: seats, chat, the remove-bot button name', () => {

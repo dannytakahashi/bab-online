@@ -28,6 +28,10 @@
  *     the room's plain one, privately; a change only in who watches which
  *     hand sends the wide copy alone. Nobody watching: the wide copy is the
  *     plain one and nothing extra is sent (shipped builds never see it).
+ *   - The main room (owner 2026-12-26): its card for the game names who is
+ *     watching (inProgressGame.watchers), so a flush whose names differ from
+ *     the last ones also refreshes its lists (emitLobbiesUpdated), for a
+ *     game it lists (GameManager.isListedGame). A picture never does.
  *   - Pictures: GameManager.addSpectator stores pic null; lookupPic reads
  *     the spectator's saved picture (no RNG, no random fallback) and marks
  *     the list changed when it lands.
@@ -48,12 +52,15 @@ const EVENT = 'spectatorsUpdated';
 const ioOf = new WeakMap(); // game -> io it was last scheduled with
 const lastSent = new WeakMap(); // game -> JSON of the last {spectators, count} sent
 const lastSentWide = new WeakMap(); // game -> JSON of the last wide copy (shoulder on entries)
+const lastNames = new WeakMap(); // game -> JSON of the names the main room was last refreshed for
 // games whose list differed from lastSent at some change inside the pending
 // window: a snapshot may have shown that list, so the flush must send
 const mustSend = new WeakSet();
 const mustSendWide = new WeakSet();
 // lazy: socket/clientInfo (no require cycle through the game layer)
 const clientInfo = () => require('../socket/clientInfo');
+const gameManager = () => require('./GameManager');
+const gameLifecycle = () => require('../socket/gameLifecycle');
 
 /**
  * The list as `game`'s room gets it (no gameId). `wide`: with `shoulder`
@@ -110,6 +117,15 @@ function flush(io, game) {
         for (const sid of shoulderAudience(io, game)) game.sendToPlayer(io, sid, EVENT, { gameId: game.gameId, ...wide });
     }
     lastSentWide.set(game, wideJson);
+    refreshMainRoom(io, game, plain);
+}
+
+/** The main room's card names the watchers: new names, new lists (once per flush). */
+function refreshMainRoom(io, game, { spectators }) {
+    const names = JSON.stringify(spectators.map((s) => s.username));
+    if (names === (lastNames.get(game) ?? '[]')) return;
+    lastNames.set(game, names);
+    if (gameManager().isListedGame(game.gameId)) gameLifecycle().emitLobbiesUpdated(io);
 }
 
 /** The list of `game` may have changed: one coalesced emit within ~250 ms. */

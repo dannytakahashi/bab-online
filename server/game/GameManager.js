@@ -11,6 +11,7 @@ const { botController, BotPlayer, personalities } = require('./bot');
 const { PERSONALITY_LIST } = personalities;
 const { Phase } = require('./GamePhase');
 const spectatorRoster = require('./spectatorRoster');
+const { SPECTATOR_LIST_MAX } = require('./spectatorWire');
 const { seesAmbientChat, seesAmbientGame } = require('../utils/ambientChatUsers');
 const { safeTimeout } = require('../utils/safeTimer');
 
@@ -1772,19 +1773,16 @@ class GameManager {
      * (gameLifecycle.emitLobbiesUpdated builds both lists with it).
      * @param {string} [viewer]
      * @param {{includeDemo?: boolean}} [opts]
-     * @returns {Array} - Array of { gameId, players, currentHand, score, spectatorCount }
+     * @returns {Array} - Array of { gameId, players, currentHand, score, spectatorCount, watchers }
      */
     getInProgressGames(viewer, { includeDemo, gyb = false } = {}) {
         const showDemo = includeDemo ?? seesAmbientGame(viewer);
         const games = [];
         for (const [gameId, game] of this.games) {
-            if (game.phase === 'waiting' || game.phase === 'drawing') continue;
-            if (this.tournamentGames.has(gameId)) continue;
+            if (!this.isListedGame(gameId)) continue;
             if (game.isDemo && !showDemo) continue;
             // A Get Your Bid table: only for a client that can show one
             if (isGyb(game) && !gyb) continue;
-            // A private lobby's game is listed for nobody (lobbyPrivacy.js)
-            if (lobbyPrivacy().isPrivateGame(game)) continue;
 
             const players = [];
             for (let pos = 1; pos <= 4; pos++) {
@@ -1800,11 +1798,25 @@ class GameManager {
                 currentHand: game.currentHand,
                 score: game.score,
                 spectatorCount: game.getSpectators().length,
+                // additive (owner 2026-12-26): who is watching, by name, the
+                // table badge's list (spectatorList: people, not sockets)
+                watchers: game.spectatorList().slice(0, SPECTATOR_LIST_MAX).map((s) => s.username),
                 // additive: the mode and each seat's score, by position - 1
                 ...(isGyb(game) ? { mode: MODE.GYB, scores: game.gybWire().scores } : {})
             });
         }
         return games;
+    }
+
+    /**
+     * Is `gameId` one the main room lists (getInProgressGames, before the
+     * per-viewer rules)? Not before its seats are taken, not a tournament's,
+     * and a private lobby's game for nobody (lobbyPrivacy.js).
+     */
+    isListedGame(gameId) {
+        const game = this.games.get(gameId);
+        return !!game && game.phase !== 'waiting' && game.phase !== 'drawing' &&
+            !this.tournamentGames.has(gameId) && !lobbyPrivacy().isPrivateGame(game);
     }
 
     /** Is there a Get Your Bid lobby or live table (gameLifecycle.emitLobbiesUpdated)? */

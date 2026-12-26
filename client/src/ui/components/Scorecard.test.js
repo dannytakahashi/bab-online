@@ -81,11 +81,13 @@ describe('Game History\'s options', () => {
 });
 
 describe('the table', () => {
-  it('a line per pair over its players (no name on it), a Score column per pair, the cells as the mockup', () => {
+  it('each player in their pair\'s colour, nothing over the names, a Score column per pair, the cells as the mockup', () => {
     const node = renderScorecard(buildScorecard({ rows: ROWS, me: 1, name: (p) => NAMES[p] }));
-    const pairs = [...node.querySelectorAll('.scorecard__pair')].map((n) => [n.textContent, n.className.includes('is-team-a') ? 'a' : 'b']);
-    expect(pairs).toEqual([['', 'a'], ['', 'b']]);
-    expect([...node.querySelectorAll('.scorecard__player')].map((n) => n.textContent)).toEqual(['ivy', 'hal', 'kim', 'jon']);
+    expect([...node.querySelectorAll('.scorecard__player')].map((n) => [n.textContent, n.className.match(/is-team-(\w)/)[1]]))
+      .toEqual([['ivy', 'a'], ['hal', 'a'], ['kim', 'b'], ['jon', 'b']]);
+    // over the players: one empty cell across the four, no line and no name (owner 2026-12-26)
+    const over = node.querySelector('.scorecard__groups').children[2];
+    expect([over.colSpan, over.className, over.textContent]).toEqual([4, '', '']);
     const rows = node.querySelectorAll('tbody tr');
     expect(rows).toHaveLength(4);
     // row 1: no delta line; the totals in the pairs' colours
@@ -140,7 +142,6 @@ describe('the table', () => {
   it('Get Your Bid: no pairs; each player\'s name over its Score column with "Score" under it; the Forbidden Bid under its cell', () => {
     const row = { handNo: 9, handSize: 5, trump: H('clubs'), dealer: 3, bids: ['2', '1', '1'], took: [2, 0, 3], points: [12, 0, 0], scores: [40, 21, 7], faults: [], forbidden: { position: 3, bid: 2 } };
     const node = renderScorecard(buildScorecard({ rows: [row], solo: true, me: 1, name: (p) => (p === 3 ? '🤖 Mary' : NAMES[p]) }));
-    expect(node.querySelectorAll('.scorecard__pair')).toHaveLength(0);
     // review of PR #455: the second set of names said nothing about being scores
     expect([...node.querySelectorAll('.scorecard__pairname')].map((n) => [n.textContent, n.className.match(/is-team-(\w)/)[1]])).toEqual([['ivy', 'a'], ['kim', 'b'], ['Mary', 'c']]);
     expect([...node.querySelectorAll('.scorecard__scorehead')].map((n) => n.textContent)).toEqual(['Score', 'Score', 'Score']);

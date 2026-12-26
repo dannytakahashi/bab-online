@@ -245,6 +245,19 @@ function lobbyRow(lobby) {
   };
 }
 
+/**
+ * Who is watching a game, by name (owner 2026-12-26): "ann watching", "ann
+ * and bob watching", "ann, bob and 2 more watching" (three names at most); a
+ * server without the names gives the count; null when nobody is.
+ */
+export function watchingText({ watchers, spectatorCount }) {
+  if (!Array.isArray(watchers)) return spectatorCount > 0 ? `${spectatorCount} watching` : null;
+  if (watchers.length === 0) return null;
+  const shown = watchers.length > 3 ? [...watchers.slice(0, 2), `${watchers.length - 2} more`] : watchers;
+  const last = shown[shown.length - 1];
+  return `${shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${last}` : last} watching`;
+}
+
 function gameRow(game) {
   const solo = game.mode === GYB_MODE;
   const at = (position) => game.players.find((p) => p.position === position)?.username;
@@ -253,6 +266,7 @@ function gameRow(game) {
   const name = solo
     ? seats.slice(0, 3).map((p) => p.username).join(' vs ')
     : [[1, 3], [2, 4]].map((team) => team.map(at).filter(Boolean).join(' & ')).join(' vs ');
+  const watching = watchingText(game);
   const scores = solo ? seats.slice(0, 3).map((p) => game.scores?.[p.position - 1] ?? 0) : [game.score.team1, game.score.team2];
   return {
     key: `game:${game.gameId}`,
@@ -262,7 +276,7 @@ function gameRow(game) {
       el('span', { className: 'room-row__score', children: scoreLine(scores) }),
       solo ? span('room-row__mode', GYB_NAME) : null,
       span('room-row__hand', `Hand: ${game.currentHand}`),
-      game.spectatorCount > 0 ? span('room-row__watching', `${game.spectatorCount} watching`) : null,
+      watching ? span('room-row__watching', watching) : null,
     ]),
     action: { label: 'Spectate', variant: 'secondary', send: (socket) => socket.emit('joinAsSpectator', { gameId: game.gameId }) },
   };
