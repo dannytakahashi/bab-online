@@ -67,7 +67,7 @@ final class LobbyParityUITests: XCTestCase {
         }
         XCTAssertTrue(detailed.waitForExistence(timeout: 5))
         // VoiceOver hears words, not "uma/wes: 120 | vic/xan: -85"
-        XCTAssertEqual(detailed.shownText, "uma & wes vs vic & xan. Hand 5. uma and wes 120, vic and xan -85. 2 watching")
+        XCTAssertEqual(detailed.shownText, "uma & wes vs vic & xan. Hand 5. uma and wes 120, vic and xan -85. hal and ora watching")
         // a game listed without the details (an older server) keeps the old line
         let bare = any(app, "lobbyCard.g2")
         XCTAssertTrue(bare.waitForExistence(timeout: 5))
@@ -193,7 +193,7 @@ final class LobbyParityUITests: XCTestCase {
         XCTAssertTrue(Fixture.menuItem(app, "Spectate").exists)
         view.tap()
         XCTAssertTrue(list.waitForExistence(timeout: 5))
-        XCTAssertEqual(any(app, "lobbyPlayers.subtitle").shownText, "Hand 5 \u{2022} 2 watching")
+        XCTAssertEqual(any(app, "lobbyPlayers.subtitle").shownText, "Hand 5 \u{2022} hal and ora watching")
         XCTAssertEqual(any(app, "lobbyPlayers.heading.0").shownText, "uma and wes, 120")
         XCTAssertEqual(any(app, "lobbyPlayers.heading.1").shownText, "vic and xan, -85")
         for name in ["uma", "wes", "vic", "xan"] { XCTAssertTrue(any(app, "lobbyPlayers.row.\(name)").exists, name) }
