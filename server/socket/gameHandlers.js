@@ -862,7 +862,7 @@ async function dealHand(game, io, { dealer, handSize, firstHand = false }) {
             playerInfo: info.players,
             seq: handSeq,
             ...(info.avatarUrls && { avatarUrls: info.avatarUrls }),
-            ...(watched && { shoulder: shoulderView.shoulderPayload(game, watched) }),
+            ...(watched && { shoulder: shoulderView.shoulderPayload(game, watched, spec.socketId) }),
             scorecardRows: cardRows,
             ...gybStart
         });

@@ -1176,7 +1176,7 @@ private struct TournamentLobbyScreen: View {
         guard let slot, !slot.isForReady else { return }
         if let sent = joinSentAt, Date().timeIntervalSince(sent) < TournamentLobbySlot.joinWait { return }
         joinSentAt = Date()
-        TournamentEmitter.joinTournament(tournamentId: tournamentState.tournamentId, seat: slot.primary == .seat)
+        TournamentEmitter.joinTournament(tournamentId: tournamentState.tournamentId, seat: true)
         HapticManager.mediumImpact()
     }
 

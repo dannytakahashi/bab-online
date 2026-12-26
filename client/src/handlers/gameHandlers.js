@@ -447,6 +447,7 @@ export function registerGameHandlers(socketManager, callbacks = {}) {
   socketManager.onGame(SERVER_EVENTS.PLAYER_ACTIVE_MODE, (data) => {
     console.log(`🎮 Player returned to active: P${data.position}`);
     if (mine(data.position)) state.applyMyLazy(false);
+    state.applySeatOwner(data.position, data.username);
     state.applySeatDisplay(data.position, { username: data.username, pic: data.avatarUrl || data.pic });
     touched();
     onPlayerActiveMode?.(data);

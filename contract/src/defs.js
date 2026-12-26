@@ -260,7 +260,9 @@ const defs = {
         // (null when no cut ran)
         cut: ref('cutState'),
         cutForABuck: orNull(ref('cutResult')),
-    }, { optional: ['winners', 'readyDeadlinePassed', 'pairings', 'cut', 'cutForABuck'] }),
+        // additive 2026-12-26, tournamentJoined to a member only (its notes)
+        isSpectator: konst(false),
+    }, { optional: ['winners', 'readyDeadlinePassed', 'pairings', 'cut', 'cutForABuck', 'isSpectator'] }),
     // DB projections: closed at the top, nested rows open
     profile: obj({
         username: str(),

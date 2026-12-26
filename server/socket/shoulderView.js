@@ -19,7 +19,10 @@
  * disconnect, spectating another game, becoming a seat owner by /active,
  * a rejoin or a reclaim), with a hello that drops the cap, and at retire.
  * Every read re-checks the rules (`watchedPosition`), so a stale entry is
- * never served.
+ * never served. `game.handsSeen` (username -> {dealSeq, positions}, DERIVED)
+ * remembers whose cards of the current deal went out to whom: a late arrival
+ * at a tournament takes no seat against a hand they have seen
+ * (tournamentLateJoin, `sawOtherHand`).
  *
  * Wire (contract c2s watchHand, s2c watchHandRefused; additive keys
  * stateSnapshot.reason 'watchHand', snapshot viewer.shoulder, spectator
@@ -127,8 +130,27 @@ function watchedPositionOf(io, game, sid) {
     return watchedPosition(game, io?.sockets?.sockets?.get(sid));
 }
 
-/** The watched seat's private table: {position, hand, hsi} (HSI of that seat only). */
-function shoulderPayload(game, position) {
+/** The names a spectating socket goes by: signed in, and on the spectator entry. */
+function namesOf(game, sid) {
+    return new Set([gameManager.getUserBySocketId(sid)?.username, game.spectators.get(sid)?.username].filter(Boolean));
+}
+
+/** Has `username` seen the cards of a seat other than `position` in the current deal? */
+function sawOtherHand(game, username, position) {
+    const seen = username ? game.handsSeen.get(username) : null;
+    return !!seen && seen.dealSeq === game.dealSeq && [...seen.positions].some((p) => p !== position);
+}
+
+/**
+ * The watched seat's private table, for the socket `sid` that watches it:
+ * {position, hand, hsi} (HSI of that seat only). Noted in `game.handsSeen`.
+ */
+function shoulderPayload(game, position, sid) {
+    for (const name of namesOf(game, sid)) {
+        const seen = game.handsSeen.get(name);
+        if (seen?.dealSeq === game.dealSeq) seen.positions.add(position);
+        else game.handsSeen.set(name, { dealSeq: game.dealSeq, positions: new Set([position]) });
+    }
     const seatSid = game.positions?.[position];
     const hand = (seatSid ? game.hands?.[seatSid] || [] : []).map((c) => ({ suit: c.suit, rank: c.rank }));
     const hsi = game.hsiValues?.[position];
@@ -224,6 +246,7 @@ module.exports = {
     watchedPosition,
     watchedPositionOf,
     shoulderPayload,
+    sawOtherHand,
     watchersOf,
     mirrorHint,
     capDropped,

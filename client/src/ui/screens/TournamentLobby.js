@@ -148,7 +148,7 @@ function pressSlot(event) {
     // in the chat; a second press would be refused ('Already in a tournament')
     if (Date.now() - joinSentAt < JOIN_WAIT_MS) return;
     joinSentAt = Date.now();
-    lobbySocket?.emit('joinTournament', { tournamentId: currentTournamentId, ...(slot.action === SLOT.SEAT ? { seat: true } : {}) });
+    lobbySocket?.emit('joinTournament', { tournamentId: currentTournamentId, seat: true });
     return;
   }
   if (slot.action !== SLOT.BEGIN) {

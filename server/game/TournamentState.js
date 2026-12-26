@@ -694,12 +694,16 @@ class TournamentState {
     /**
      * Owner 2026-11-15: a member with no score for `roundNumber` (sat out,
      * disconnected, at no table) scores the round's lowest recorded score,
-     * 0 when nobody scored. So sitting out never beats playing.
+     * 0 when nobody scored. So sitting out never beats playing. The score of
+     * somebody who left a table that was then played out is theirs alone
+     * (tournamentScoring): it is not a table's score.
      */
     scoreMissedRound(roundNumber) {
         const idx = roundNumber - 1;
         if (idx < 0) return;
+        const leftBehind = (e) => e.roundDetails.some((d) => d.roundNumber === roundNumber && d.left && !d.aborted);
         const recorded = Object.values(this.scoreboard)
+            .filter(e => !leftBehind(e))
             .map(e => e.roundScores[idx])
             .filter(v => typeof v === 'number');
         const lowest = recorded.length > 0 ? Math.min(...recorded) : 0;

@@ -2105,7 +2105,8 @@
               }
             ]
           }
-        ]
+        ],
+        "isSpectator": false
       }
     },
     {
@@ -2310,7 +2311,8 @@
               }
             ]
           }
-        ]
+        ],
+        "isSpectator": false
       }
     },
     {
@@ -2528,7 +2530,8 @@
               }
             ]
           }
-        ]
+        ],
+        "isSpectator": false
       }
     },
     {

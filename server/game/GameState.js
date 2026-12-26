@@ -274,6 +274,9 @@ class GameState {
         // with the socket's spectator entry (removeSpectator: leave,
         // disconnect, becoming a seat owner) and at retire
         this.shoulders = new Map();
+        // Whose cards of the current deal a watcher has seen: username →
+        // {dealSeq, positions: Set} (shoulderView.shoulderPayload). DERIVED
+        this.handsSeen = new Map();
 
         // Game log for reconnection restoration. A chat line also holds its
         // sender's username as `from` (internal: snapshotV2 maps each entry

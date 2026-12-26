@@ -286,10 +286,11 @@ export function tournamentStatus(tournament) {
 /**
  * A tournament row's buttons, the main one first. Anybody new may join until
  * the rounds are over (the server's acceptsPlayers); returning members are
- * re-attached automatically at sign-in. The cut takes nobody new.
+ * re-attached automatically at sign-in. The cut takes nobody new. seat: a
+ * bot's seat in the round being played, which a reconnect never asks for.
  */
 export function tournamentActions({ id, phase, cut }) {
-  const join = { label: 'Join', variant: 'primary', send: (socket) => socket.emit('joinTournament', { tournamentId: id }) };
+  const join = { label: 'Join', variant: 'primary', send: (socket) => socket.emit('joinTournament', { tournamentId: id, seat: true }) };
   const spectate = { label: 'Spectate', variant: 'secondary', send: (socket) => socket.emit('spectateTournament', { tournamentId: id }) };
   if (phase === 'lobby') return [join];
   if (cut === true) return [spectate];

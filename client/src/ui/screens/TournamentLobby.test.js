@@ -56,7 +56,7 @@ describe('late arrivals', () => {
     expect(caption()).toBe("You take over a bot's seat right away.");
     main().click();
     main().click();
-    expect(socket.emitted('joinTournament')).toEqual([{ tournamentId: 't1' }]);
+    expect(socket.emitted('joinTournament')).toEqual([{ tournamentId: 't1', seat: true }]);
     updateTournamentActiveGames([table(['bob', 'cat', 'dee'], 0)], socket);
     expect(caption()).toBe('Every seat is taken. You play from the next round.');
     updateTournamentRoundIndicator(4, 4);

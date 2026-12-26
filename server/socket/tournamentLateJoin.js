@@ -4,16 +4,20 @@
  * they missed count as each round's lowest score (scoreRoundsBefore), and
  * while a round is played they take a bot's seat over at one of its tables,
  * when there is one: `takeSeat`, then seatLifecycle.takeBotSeat. The seat's
- * team score is theirs, which is never below the round's lowest, so sitting
- * down never costs anybody points.
+ * team score is theirs.
  *
  * Who gets a seat:
- *   - somebody new, at once (tournamentHandlers.joinTournament)
- *   - a member at no table of this round (dropped or not ready when it
- *     began), only when they ask: joinTournament {seat: true} or the chat
- *     line /join. Never by reconnecting: a phone that wakes up in a pocket
- *     must not replace a bot that plays.
- * Never somebody who has or had a seat in this round (missesRound).
+ *   - whoever asks for one: joinTournament {seat: true} (the clients' Join
+ *     and Take a Bot's Seat buttons) or the chat line /join, somebody new
+ *     and a member at no table of this round (dropped or not ready when it
+ *     began) alike.
+ *   - never by a plain joinTournament: every client sends it by itself when
+ *     it reconnects with the tournament's lobby on screen, and a phone that
+ *     wakes up in a pocket must not replace a bot that plays. Somebody who
+ *     dropped out of the waiting lobby is a member again by it, no more.
+ * Never somebody who has or had a seat in this round (missesRound), and not
+ * at a table where they have seen another seat's cards of this deal
+ * (shoulderView.sawOtherHand): from the next deal on.
  *
  * A client without the clientHello cap `lateJoin` has no button for either;
  * it is told about /join in a private system line (`hint`).
@@ -28,6 +32,7 @@ const { HAND_PROGRESSION } = require('../game/rules');
 const restoreGame = require('../game/persist/restoreGame');
 const { socketLogger } = require('../utils/logger');
 const clientInfo = require('./clientInfo');
+const shoulderView = require('./shoulderView');
 
 /** A table before its deal has no seat to take yet: look again this much later. */
 const RETRY_MS = 1000;
@@ -37,6 +42,7 @@ const LINES = Object.freeze({
     joined: (name) => `${name} joined the tournament.`,
     missed: 'Each round you missed counts as that round\'s lowest score.',
     full: 'Every seat is taken this round. You play from the next round.',
+    nextHand: 'You have seen cards at that table, so you take the bot\'s seat when the next hand is dealt.',
     fullLast: 'Every seat is taken, and this is the last round.',
     hintJoin: 'Want to play? Type /join here to join the tournament.',
     hintSeat: 'A bot is playing at one of the tables. Type /join here to take its seat.',
@@ -66,24 +72,38 @@ function tables(t) {
 
 const handsLeft = (game) => HAND_PROGRESSION.length - (game.handStats?.totalHands ?? 0);
 
+const lastHand = (game) => game.currentHand === HAND_PROGRESSION[HAND_PROGRESSION.length - 1];
+
+/** Is every card played? The last hand's closing pause, scored after it (totalHands follows then). */
+const playedOut = (game) => handsLeft(game) < 1 || (lastHand(game) &&
+    (game.stage === Phase.HAND_RESOLVING ||
+     (game.stage === Phase.TRICK_RESOLVING && game.cardIndex >= game.currentHand * game.seatCount)));
+
 /** Can a seat at `game` change hands now? */
 const ready = (game) => SEATABLE.has(game.stage) && !game.isSuspended && !game.frozen && !restoreGame.isGated(game);
 
 /**
  * The bots' seats to take now, best first: opposite a person before opposite
- * another bot, then the table with the most hands left.
+ * another bot, then the table with the most hands left. For `username`: no
+ * seat where they have seen another seat's cards of this deal.
  * @returns {Array<{game: GameState, pos: number, partner: string|null}>}
  */
-function openSeats(t) {
+function openSeats(t, username = null) {
     const out = [];
     for (const game of tables(t)) {
-        if (!ready(game) || handsLeft(game) < 1) continue;
+        if (!ready(game) || playedOut(game)) continue;
         for (const s of game.seatList()) {
-            if (s.controller !== Controller.BOT) continue;
+            if (s.controller !== Controller.BOT || shoulderView.sawOtherHand(game, username, s.position)) continue;
             out.push({ game, pos: s.position, partner: game.seat(s.position <= 2 ? s.position + 2 : s.position - 2)?.ownerUsername ?? null });
         }
     }
     return out.sort((a, b) => (b.partner !== null) - (a.partner !== null) || handsLeft(b.game) - handsLeft(a.game));
+}
+
+/** The tables with a bot's seat `username` may take only from the next deal on. */
+function seenTables(t, username) {
+    return tables(t).filter((g) => ready(g) && !lastHand(g) &&
+        g.seatList().some((s) => s.controller === Controller.BOT && shoulderView.sawOtherHand(g, username, s.position)));
 }
 
 /** Is a seat possible in a moment: the round is starting, or a table has not dealt yet? */
@@ -92,7 +112,7 @@ function soon(t) {
     if (t.phase !== 'round_active') return false;
     // The round is announced and its tables come next
     if (t.getCurrentRound().games.size === 0) return true;
-    return tables(t).some((g) => !ready(g) && handsLeft(g) >= 1);
+    return tables(t).some((g) => !ready(g) && !playedOut(g));
 }
 
 /**
@@ -123,21 +143,32 @@ async function takeSeat(io, t, username) {
     look(io, t, username, pic);
 }
 
-/** One look for a seat (synchronous, so nobody else can take it in between). */
-function look(io, t, username, pic) {
+/**
+ * One look for a seat (synchronous, so nobody else can take it in between).
+ * `told`: the line about the next hand is out.
+ */
+function look(io, t, username, pic, told = false) {
     if (t.retired || t.frozen || gameManager.getTournamentById(t.tournamentId) !== t) return;
     const member = t.getPlayerByUsername(username);
     const socket = member && member.connected !== false ? io.sockets.sockets.get(member.socketId) : null;
     // Gone meanwhile, or seated by the round's own start
     if (!socket || gameManager.playerGames.has(socket.id)) return;
     if (t.phase !== 'starting' && !t.missesRound(username)) return;
-    const [open] = openSeats(t);
+    const [open] = openSeats(t, username);
     if (open) {
         seat(io, t, socket, username, pic, open);
         return;
     }
-    if (soon(t)) {
-        t.setTimer(`lateSeat:${username}`, RETRY_MS, () => look(io, t, username, pic));
+    const seen = seenTables(t, username);
+    if (seen.length > 0) {
+        if (!told) tell(socket, LINES.nextHand);
+        // Still watching a hand there: the next deal would show them it again
+        for (const game of seen) {
+            if (game.shoulders.has(socket.id)) shoulderView.watchHand(socket, io, { gameId: game.gameId, position: null });
+        }
+    }
+    if (seen.length > 0 || soon(t)) {
+        t.setTimer(`lateSeat:${username}`, RETRY_MS, () => look(io, t, username, pic, told || seen.length > 0));
         return;
     }
     tell(socket, t.currentRound >= t.totalRounds ? LINES.fullLast : LINES.full);
@@ -163,16 +194,20 @@ function seat(io, t, socket, username, pic, { game, pos, partner }) {
 
 /**
  * Somebody new is in the running tournament `t` (joinTournament, after the
- * roster went out): the chat says so, their account points at it, and they
- * take a bot's seat if there is one.
+ * roster went out): the chat says so, their account points at it, and with
+ * `wantsSeat` they take a bot's seat if there is one.
  */
-function arrived(io, t, socket, username) {
+function arrived(io, t, socket, username, wantsSeat) {
     const { systemLine } = require('./tournamentLiveness');
     t.broadcast(io, 'tournamentMessage', systemLine(LINES.joined(username)));
     if (t.scoreboard[username]?.roundScores.length > 0) tell(socket, LINES.missed);
     // Written for the first members when the tournament began (beginTournament)
     gameManager.setActiveTournament(username, t.tournamentId);
     if (t.phase === 'between_rounds') return Promise.resolve();
+    if (!wantsSeat) {
+        hint(t, socket, username);
+        return Promise.resolve();
+    }
     return takeSeat(io, t, username);
 }
 
@@ -202,7 +237,7 @@ function command(io, t, socket, username) {
         tell(socket, LINES.over);
         return Promise.resolve();
     }
-    return require('./tournamentHandlers').joinTournament(socket, io, { tournamentId: t.tournamentId });
+    return require('./tournamentHandlers').joinTournament(socket, io, { tournamentId: t.tournamentId, seat: true });
 }
 
 module.exports = { RETRY_MS, LINES, isCommand, openSeats, arrived, ask, hint, command, tablesSet };

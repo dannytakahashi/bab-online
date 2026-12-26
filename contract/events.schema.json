@@ -843,6 +843,9 @@
               "type": "null"
             }
           ]
+        },
+        "isSpectator": {
+          "const": false
         }
       },
       "required": [
@@ -5857,7 +5860,7 @@
           "seat": "x"
         }
       ],
-      "notes": "Since 2026-12-26 somebody new may join while the rounds are played too (phases starting, round_active, between_rounds; refused in the cut and once complete): tournamentJoined, the rounds they missed on the scoreboard as each round's lowest score (roundDetails missed: true), and, while a round is played with a bot's seat at one of its tables, that seat at once: tournamentGameAssignment, then rejoinSuccess (server/socket/tournamentLateJoin.js). seat (additive 2026-12-26): from a member at no table of the round being played, asks for a bot's seat in it; answered by those two events, or by a private system tournamentMessage when there is none. The chat line /join (tournamentChat) does both for a client without the cap lateJoin."
+      "notes": "Since 2026-12-26 somebody new may join while the rounds are played too (phases starting, round_active, between_rounds; refused in the cut and once complete): tournamentJoined, the rounds they missed on the scoreboard as each round's lowest score (roundDetails missed: true), and the others on the roster. seat (additive 2026-12-26): asks for a bot's seat in the round being played too, for somebody new and for a member at none of its tables; answered by tournamentGameAssignment, then rejoinSuccess (server/socket/tournamentLateJoin.js), or by a private system tournamentMessage when there is none or it comes with the next hand (they have seen another seat's cards of this deal). A button sends it, never a reconnect: a restore's plain joinTournament takes no seat. The chat line /join (tournamentChat) does both for a client without the cap lateJoin."
     },
     "leaveTournament": {
       "payload": {
@@ -13094,8 +13097,10 @@
       "emittedFrom": [
         "server/socket/tournamentHandlers.js:joinTournament",
         "server/socket/tournamentHandlers.js:spectateTournament",
-        "server/socket/tournamentHandlers.js:returnToTournament"
-      ]
+        "server/socket/tournamentHandlers.js:returnToTournament",
+        "server/socket/tournamentHandlers.js:rollbackRound"
+      ],
+      "notes": "isSpectator false to a member (additive 2026-12-26): a spectator may become one (late arrivals), and the Android app keeps its flag when the key is absent. Also sent to everybody still there when round 1 could not start (rollbackRound): the waiting lobby again."
     },
     "tournamentPlayerJoined": {
       "payload": {

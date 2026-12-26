@@ -1702,6 +1702,7 @@ class GameManager {
         }
         game.spectators.clear();
         game.shoulders.clear();
+        game.handsSeen.clear();
         // Socket-keyed voice state and the started-lobby redirect (both end
         // and abort come through here)
         gameVoice().retire(game);
@@ -2009,7 +2010,11 @@ class GameManager {
         // They may have been watching it until now
         tournament.removeSpectator(socketId);
         tournament.addPlayer(socketId, user.username, null);
-        if (late) tournament.scoreRoundsBefore();
+        if (late) {
+            tournament.scoreRoundsBefore();
+            // Everybody else gone, the host too: somebody here can go on
+            tournament.recoverCreatorIfDisconnected();
+        }
         this.playerTournaments.set(socketId, tournamentId);
 
         // Leave main room

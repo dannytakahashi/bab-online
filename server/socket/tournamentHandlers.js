@@ -112,8 +112,8 @@ function releaseStaleLobbySeatFor(io, evictedLobby, newSocketId, username) {
 const STAYS_PUT = new Set(['Already in a tournament', 'Already in a lobby', 'Already in game']);
 
 /**
- * Join an existing tournament. {seat: true} from a member at no table of the
- * round being played asks for a bot's seat in it (tournamentLateJoin).
+ * Join an existing tournament. {seat: true} (a button, never a reconnect)
+ * also asks for a bot's seat in the round being played (tournamentLateJoin).
  */
 async function joinTournament(socket, io, data, { resolved = false } = {}) {
     require('./playAgain').endLingering(io, socket.id, 'joinTournament');
@@ -124,7 +124,7 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
     }
 
     const mine = data.seat === true ? gameManager.getPlayerTournament(socket.id) : null;
-    if (mine && mine.tournamentId === tournamentId) {
+    if (mine && mine.tournamentId === tournamentId && mine.phase === 'round_active') {
         return lateJoin.ask(io, mine, socket, mine.getPlayerBySocketId(socket.id)?.username);
     }
 
@@ -184,8 +184,9 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
 
     // Back in the lobby: out of every table's voice room first
     tableVoice.leaveOtherRooms(io, tournament, user.username);
-    // Send full state to joining player
-    socket.emit('tournamentJoined', tournament.getClientState(stateOpts(socket)));
+    // Send full state to joining player (isSpectator: they may have watched
+    // it until now, and Android keeps the flag it has when the key is absent)
+    socket.emit('tournamentJoined', { ...tournament.getClientState(stateOpts(socket)), isSpectator: false });
     // Back in a Cut for a buck (a reattach): no longer away
     cutForABuck().noteBack(io, tournament, user.username);
     // The tournament's voice room (a reattach on a new socket replaces the
@@ -215,7 +216,9 @@ async function joinTournament(socket, io, data, { resolved = false } = {}) {
         tournamentId,
         ...(result.late ? { late: true, phase: tournament.phase, round: tournament.currentRound } : {})
     });
-    if (result.late) return lateJoin.arrived(io, tournament, socket, user.username);
+    if (result.late) return lateJoin.arrived(io, tournament, socket, user.username, data.seat === true);
+    // Back by the Join button, not by a reconnect: it asks for a seat too
+    if (data.seat === true && tournament.missesRound(user.username)) return lateJoin.ask(io, tournament, socket, user.username);
     lateJoin.hint(tournament, socket, user.username);
 }
 
@@ -809,6 +812,18 @@ function rollbackRound(io, tournament, roundNumber) {
             ...tournament.pairingsField()
         });
         tournament.broadcast(io, 'tournamentReadyUpdate', liveness.readyUpdatePayload(tournament));
+    } else {
+        // Whoever joined or watched during the announcement was told the
+        // round is on: the waiting lobby again, with its buttons
+        for (const sid of [...tournament.players.keys(), ...tournament.spectators.keys()]) {
+            const socket = io.sockets.sockets.get(sid);
+            if (!socket) continue;
+            socket.emit('tournamentJoined', {
+                ...tournament.getClientState(stateOpts(socket)),
+                isSpectator: !tournament.players.has(sid)
+            });
+            tournamentVoice.enter(io, tournament, sid);
+        }
     }
     // What is left of the ready deadline (startRound kept it), and the host clock
     liveness.armReadyDeadline(io, tournament, { restart: false });
@@ -1114,7 +1129,7 @@ function returnToTournament(socket, io, data, { resolved = false } = {}) {
     const member = tournament.players.get(socket.id);
     if (member) tableVoice.leaveOtherRooms(io, tournament, member.username);
     // Send current tournament state
-    socket.emit('tournamentJoined', tournament.getClientState(stateOpts(socket)));
+    socket.emit('tournamentJoined', { ...tournament.getClientState(stateOpts(socket)), ...(member && { isSpectator: false }) });
     // Back on the lobby screen during Cut for a buck: no longer away
     cutForABuck().noteBack(io, tournament, member?.username ?? null);
     // Back on the tournament lobby screen: its voice room (a member back from

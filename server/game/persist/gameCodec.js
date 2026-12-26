@@ -235,6 +235,7 @@ const DERIVED = deepFreeze({
         'bidClock', 'bidTimeouts',                    // a fresh bid clock (the restore kick's trigger) and no strikes
         'spectators',                                 // people re-spectate
         'shoulders',                                  // over-the-shoulder watchers re-send watchHand after re-spectating
+        'handsSeen',                                  // a watcher's cards of one deal; forgotten over a restore
         'tournamentId',                               // the doc's top-level tournamentId (hydrate sets it)
         'avatarVersions',                             // recomputed after warming custom pictures
         'isDemo',                                     // the demo game is never saved

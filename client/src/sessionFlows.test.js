@@ -358,7 +358,7 @@ describe('table entry and exit', () => {
     const others = [{ username: 'bob', isReady: false, isCreator: true }];
     socket.fire('tournamentJoined', { ...tournamentPayload({ creator: 'bob', phase: 'between_rounds' }), players: others, isSpectator: true });
     document.getElementById('tournamentMainBtn').click();
-    expect(socket.emitted('joinTournament')).toEqual([[{ tournamentId: 't1' }]].flat());
+    expect(socket.emitted('joinTournament')).toEqual([{ tournamentId: 't1', seat: true }]);
     socket.fire('tournamentJoined', tournamentPayload({ creator: 'bob', phase: 'between_rounds' }));
     expect(document.getElementById('tournamentMainBtn').dataset.action).toBe('ready');
     expect(document.getElementById('tournamentLeaveBtn').textContent).toBe('Leave');

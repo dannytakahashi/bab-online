@@ -1046,7 +1046,8 @@ const s2c = {
         ),
         status: 'active', to: 'self',
         clientReads: reads(W.tour, I.tour),
-        emittedFrom: ['server/socket/tournamentHandlers.js:joinTournament', 'server/socket/tournamentHandlers.js:spectateTournament', 'server/socket/tournamentHandlers.js:returnToTournament'],
+        emittedFrom: ['server/socket/tournamentHandlers.js:joinTournament', 'server/socket/tournamentHandlers.js:spectateTournament', 'server/socket/tournamentHandlers.js:returnToTournament', 'server/socket/tournamentHandlers.js:rollbackRound'],
+        notes: 'isSpectator false to a member (additive 2026-12-26): a spectator may become one (late arrivals), and the Android app keeps its flag when the key is absent. Also sent to everybody still there when round 1 could not start (rollbackRound): the waiting lobby again.',
     },
     tournamentPlayerJoined: {
         payload: obj({ username: str(), players: arr(ref('tournamentPlayer')), scoreboard }),

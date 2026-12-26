@@ -1244,6 +1244,18 @@ export class GameState {
   }
 
   /**
+   * A person plays a seat (playerActiveMode): the seat's owner taking it
+   * back, or a late arrival who took it from a native bot, whose seat it is
+   * from then on (names in the header, the voice rule).
+   */
+  applySeatOwner(position, username) {
+    if (!position || !username) return;
+    this.seatOwners[position] = username;
+    this.humanOwners[position] = username;
+    this._companyChanged();
+  }
+
+  /**
    * Who a seat shows (playerLazyMode / playerResigned: the bot;
    * playerActiveMode: the owner again). playerData is what render() draws
    * the avatars from, so a re-render shows the seat as it is now, as a

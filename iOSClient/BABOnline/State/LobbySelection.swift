@@ -153,7 +153,7 @@ enum LobbyRowAction: Equatable {
             LobbyEmitter.joinAsSpectator(gameId: id)
         case let .joinTournament(id):
             TournamentRejoin.startFromMainRoom(tournamentState)
-            TournamentEmitter.joinTournament(tournamentId: id)
+            TournamentEmitter.joinTournament(tournamentId: id, seat: true)
         case let .spectateTournament(id):
             TournamentRejoin.startFromMainRoom(tournamentState)
             TournamentEmitter.spectateTournament(tournamentId: id)

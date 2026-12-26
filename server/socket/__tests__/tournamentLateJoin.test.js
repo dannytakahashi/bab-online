@@ -21,6 +21,8 @@ const reconnectHandlers = require('../reconnectHandlers');
 const lateJoin = require('../tournamentLateJoin');
 const profileHandlers = require('../profileHandlers');
 const gameHandlers = require('../gameHandlers');
+const clientInfo = require('../clientInfo');
+const shoulderView = require('../shoulderView');
 const gameCodec = require('../../game/persist/gameCodec');
 const { validateSeats } = require('../../game/SeatState');
 const { isFreeHelpGame } = require('../../game/assistState');
@@ -60,7 +62,9 @@ afterEach(() => {
 const nameOf = (s) => gameManager.getUserBySocketId(s.id).username;
 const to = (log, s, event) => log.filter((l) => [s.id, `self:${s.id}`].includes(l.to) && l.event === event).map((l) => l.data);
 const linesTo = (log, s) => to(log, s, 'tournamentMessage').map((d) => d.message);
-const join = (ctx, s, extra = {}) => tournamentHandlers.joinTournament(s, ctx.io, { tournamentId: ctx.t.tournamentId, ...extra });
+// A Join button; `rejoin` is what a client sends by itself on a reconnect
+const rejoin = (ctx, s) => tournamentHandlers.joinTournament(s, ctx.io, { tournamentId: ctx.t.tournamentId });
+const join = (ctx, s) => tournamentHandlers.joinTournament(s, ctx.io, { tournamentId: ctx.t.tournamentId, seat: true });
 const botSeats = (g) => g.seatList().filter((s) => s.controller === 'bot');
 const seatOf = (g, name) => g.seatList().find((s) => s.ownerUsername === name);
 const late = (ctx, name = 'Mona') => newUser(ctx.io, ctx.log, name);
@@ -335,13 +339,13 @@ describe('members and spectators', () => {
         await ctx.starting;
         const [g] = liveTables(ctx.t);
         const back = late(ctx, name);
-        await join(ctx, back);
+        await rejoin(ctx, back);
         expect(gameManager.playerGames.has(back.id)).toBe(false);
         expect(linesTo(ctx.log, back)).toContain(LINES.hintSeat);
-        await join(ctx, back, { seat: true });
+        await join(ctx, back);
         expect(seatOf(g, name)).toMatchObject({ ownerSocketId: back.id, fromBot: true });
         // Asking again changes nothing
-        await join(ctx, back, { seat: true });
+        await join(ctx, back);
         expect(linesTo(ctx.log, back)).toContain(LINES.already);
     });
 
@@ -364,5 +368,161 @@ describe('members and spectators', () => {
         await join(a, b.sockets[1]);
         expect(to(a.log, b.sockets[1], 'serverError').map((d) => d.message)).toEqual(['Already in a tournament']);
         expect(events(a.log, 'rejoinSuccess')).toEqual([]);
+    });
+});
+
+describe('what a reconnect, a leave or a look at the cards must not give', () => {
+    /** Mona watches the tournament, then the table, then `position`'s hand. */
+    function watching(ctx, g, position) {
+        const mona = late(ctx);
+        clientInfo.handle(mona, ctx.io, { client: 'web', version: '1', caps: ['shoulderView', 'lateJoin'] });
+        tournamentHandlers.spectateTournament(mona, ctx.io, { tournamentId: ctx.t.tournamentId });
+        tournamentHandlers.spectateTournamentGame(mona, ctx.io, { gameId: g.gameId });
+        shoulderView.watchHand(mona, ctx.io, { gameId: g.gameId, position });
+        expect(to(ctx.log, mona, 'stateSnapshot').at(-1).snapshot.viewer.shoulder.hand.length).toBeGreaterThan(0);
+        return mona;
+    }
+
+    test('somebody who dropped out of the waiting lobby is a member again, with no seat until they ask', async () => {
+        const ctx = await setupTournament(4);
+        const d = ctx.sockets[3];
+        const name = nameOf(d);
+        await kill(ctx.io, d);
+        const [g] = await playing(ctx);
+        const back = late(ctx, name);
+        await rejoin(ctx, back);
+        expect(ctx.t.getPlayerByUsername(name)).toBeTruthy();
+        expect(gameManager.playerGames.has(back.id)).toBe(false);
+        expect(linesTo(ctx.log, back)).toContain(LINES.hintSeat);
+        await join(ctx, back);
+        expect(seatOf(g, name)).toMatchObject({ ownerSocketId: back.id });
+    });
+
+    test('Join by a member who had dropped asks for a seat as well', async () => {
+        const ctx = await setupTournament(4);
+        await playing(ctx);
+        await finishRound(ctx);
+        const d = ctx.sockets[3];
+        const name = nameOf(d);
+        await kill(ctx.io, d);
+        for (const s of ctx.sockets.slice(0, 3)) tournamentHandlers.tournamentReady(s, ctx.io);
+        ctx.starting = tournamentHandlers.beginNextRound(creatorSocket(ctx), ctx.io);
+        await advanceUntil(() => liveTables(ctx.t).length > 0 && liveTables(ctx.t).every((g) => g.acceptsTurnInput()), 100, 120000);
+        await ctx.starting;
+        const back = late(ctx, name);
+        await join(ctx, back);
+        expect(seatOf(liveTables(ctx.t)[0], name)).toMatchObject({ ownerSocketId: back.id });
+    });
+
+    test('who has seen another seat\'s cards sits down at the next deal, not in this one', async () => {
+        const ctx = await setupTournament(3);
+        const [g] = await playing(ctx);
+        const [bot] = botSeats(g);
+        const deal = g.dealSeq;
+        const mona = watching(ctx, g, (bot.position % 4) + 1);
+        await join(ctx, mona);
+        expect(gameManager.playerGames.has(mona.id)).toBe(false);
+        expect(linesTo(ctx.log, mona)).toContain(LINES.nextHand);
+        // Their watch is over, or the next deal would show them the hand again
+        expect(g.shoulders.has(mona.id)).toBe(false);
+        for (const s of ctx.sockets) chatHandlers.chatMessage(s, ctx.io, { message: '/lazy' });
+        await advanceUntil(() => gameManager.playerGames.has(mona.id), 500, 600000);
+        expect(g.dealSeq).toBe(deal + 1);
+        expect(seatOf(g, 'Mona')).toMatchObject({ position: bot.position, controller: 'human' });
+        expect(linesTo(ctx.log, mona).filter((l) => l === LINES.nextHand)).toHaveLength(1);
+    });
+
+    test('who has seen only the bot\'s own cards takes its seat at once', async () => {
+        const ctx = await setupTournament(3);
+        const [g] = await playing(ctx);
+        const mona = watching(ctx, g, botSeats(g)[0].position);
+        await join(ctx, mona);
+        expect(seatOf(g, 'Mona')).toMatchObject({ ownerSocketId: mona.id });
+    });
+
+    test('with every card of the last hand played there is no seat to take', async () => {
+        const ctx = await setupTournament(3);
+        const [g] = await playing(ctx);
+        expect(lateJoin.openSeats(ctx.t)).toHaveLength(1);
+        const { currentHand, _stage, handStats } = g;
+        Object.assign(g, { currentHand: 13, _stage: 'HAND_RESOLVING', handStats: { ...handStats, totalHands: 12 } });
+        expect(lateJoin.openSeats(ctx.t)).toEqual([]);
+        Object.assign(g, { _stage: 'TRICK_RESOLVING', cardIndex: 52 });
+        expect(lateJoin.openSeats(ctx.t)).toEqual([]);
+        Object.assign(g, { cardIndex: 48 });
+        expect(lateJoin.openSeats(ctx.t)).toHaveLength(1);
+        Object.assign(g, { currentHand, _stage, handStats, cardIndex: 0 });
+    });
+
+    test('leaving a losing table and joining again keeps the losing score', async () => {
+        const ctx = await setupTournament(6);
+        await playing(ctx);
+        // A table with bots, where the leaver's partner is one
+        const g = liveTables(ctx.t).find((x) => botSeats(x).length > 0);
+        const mate = (s) => g.seat(s.position <= 2 ? s.position + 2 : s.position - 2);
+        const mine = g.seatList().find((s) => s.controller === 'human' && mate(s).controller === 'bot');
+        const s = ctx.sockets.find((x) => x.id === mine.ownerSocketId);
+        const name = nameOf(s);
+        g.score[mine.position % 2 ? 'team1' : 'team2'] = -5000;
+        await tournamentHandlers.leaveTournament(s, ctx.io);
+        await finishRound(ctx, ctx.sockets.filter((x) => x !== s));
+        const row = () => ctx.t.scoreboard[name];
+        expect(row().roundScores[0]).toBeLessThan(-3000);
+        expect(row().roundDetails[0]).toMatchObject({ left: true });
+        const again = late(ctx, name);
+        await join(ctx, again);
+        expect(row().roundScores).toHaveLength(1);
+        expect(row().roundScores[0]).toBeLessThan(-3000);
+        // It is their own score: whoever missed the round gets the lowest of the others
+        const mona = late(ctx);
+        await join(ctx, mona);
+        const others = ctx.usernames.filter((u) => u !== name).map((u) => ctx.t.scoreboard[u].roundScores[0]);
+        expect(ctx.t.scoreboard.Mona.roundScores).toEqual([Math.min(...others)]);
+    });
+});
+
+describe('the newcomer\'s client and the host', () => {
+    test('a watcher who joins is told they are no spectator any more, also back from the table', async () => {
+        const ctx = await setupTournament(3);
+        await playing(ctx);
+        const mona = late(ctx);
+        tournamentHandlers.spectateTournament(mona, ctx.io, { tournamentId: ctx.t.tournamentId });
+        await tournamentHandlers.tournamentChat(mona, ctx.io, { message: '/join' });
+        await jest.advanceTimersByTimeAsync(10);
+        await finishRound(ctx, [...ctx.sockets, mona]);
+        await tournamentHandlers.returnToTournament(mona, ctx.io, {});
+        expect(to(ctx.log, mona, 'tournamentJoined').map((d) => d.isSpectator)).toEqual([true, false, false]);
+        const watcher = late(ctx, 'Nils');
+        tournamentHandlers.spectateTournament(watcher, ctx.io, { tournamentId: ctx.t.tournamentId });
+        await tournamentHandlers.returnToTournament(watcher, ctx.io, {});
+        expect(to(ctx.log, watcher, 'tournamentJoined').at(-1)).not.toHaveProperty('isSpectator');
+    });
+
+    test('with everybody else gone the newcomer is the host, until the host is back', async () => {
+        const ctx = await setupTournament(1);
+        await playing(ctx);
+        const host = nameOf(ctx.sockets[0]);
+        await kill(ctx.io, ctx.sockets[0]);
+        expect(ctx.t.creatorUsername).toBe(host);
+        const mona = late(ctx);
+        await join(ctx, mona);
+        expect(ctx.t.createdBy).toBe(mona.id);
+        await rejoin(ctx, late(ctx, host));
+        expect(ctx.t.creatorUsername).toBe(host);
+    });
+
+    test('round 1 that could not start gives whoever joined meanwhile the waiting lobby again', async () => {
+        const ctx = await setupTournament(1);
+        ctx.starting = tournamentHandlers.beginTournament(ctx.sockets[0], ctx.io);
+        await advanceUntil(() => ctx.t.phase === 'round_active', 50, 10000);
+        const mona = late(ctx);
+        await join(ctx, mona);
+        const watcher = late(ctx, 'Nils');
+        tournamentHandlers.spectateTournament(watcher, ctx.io, { tournamentId: ctx.t.tournamentId });
+        await kill(ctx.io, ctx.sockets[0]);
+        await advanceUntil(() => ctx.t.phase === 'lobby', 100, 60000);
+        await ctx.starting;
+        expect(to(ctx.log, mona, 'tournamentJoined').at(-1)).toMatchObject({ phase: 'lobby', isSpectator: false });
+        expect(to(ctx.log, watcher, 'tournamentJoined').at(-1)).toMatchObject({ phase: 'lobby', isSpectator: true });
     });
 });

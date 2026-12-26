@@ -178,7 +178,7 @@ describe('the rooms', () => {
     expect(tournamentStatus({ phase: 'lobby' })).toBe('Waiting to start');
     rowButton('tournament-id', 't1').click();
     rowButton('tournament-id', 't4').click();
-    expect(sent('joinTournament')).toEqual([{ tournamentId: 't1' }, { tournamentId: 't4' }]);
+    expect(sent('joinTournament')).toEqual([{ tournamentId: 't1', seat: true }, { tournamentId: 't4', seat: true }]);
     // a running one has both: Spectate, then Join; the cut and the lobby one button
     const buttons = (id) => [...document.querySelectorAll(`.room-row[data-tournament-id="${id}"] button`)];
     expect(['t1', 't3', 't4', 't5', 't6'].map((id) => buttons(id).map((b) => b.textContent))).toEqual([['Join'], ['Spectate', 'Join'], ['Spectate', 'Join'], ['Spectate'], ['Finished']]);
