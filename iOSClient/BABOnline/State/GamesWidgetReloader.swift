@@ -68,9 +68,9 @@ final class GamesWidgetReloader {
         ]
     }
 
-    /// What the widget shows of the main room's lists: its first items (`GamesList.items`' order)
-    /// and how many more of each kind. Not pictures, hosts or who watches: a watcher who comes or
-    /// goes is not worth a refresh.
+    /// What the widget shows of the main room's lists: its first items (`GamesList.items`' order),
+    /// as many as the largest family has rows, and how many of each kind. Not pictures, hosts or who
+    /// watches: a watcher who comes or goes is not worth a refresh.
     struct Shown: Equatable {
         struct Row: Equatable {
             let id: String

@@ -3,30 +3,40 @@ import WidgetKit
 
 // The games widget's looks (docs/claude/ios-widget.md, Looks): a piece of the card table under its
 // lamp. Seats are suits, filled when taken and hollow when open. One thing on sits centred in the
-// light; several are rows, words at the left, seats or scores at the right. Compiled into the app
-// (GamesWidgetTests draws every state) and the widget extension.
+// light (a poster), in large and extra large widgets also each of a few; more are rows, words at
+// the left, seats or scores at the right. Compiled into the app (GamesWidgetTests draws every
+// state) and the widget extension.
 
 enum GamesFamily: CaseIterable {
-    case small, medium, lock, inline
+    case small, medium, large, extraLarge, lock, inline
 
     init(_ family: WidgetFamily) {
         #if os(iOS)
         switch family {
         case .systemSmall: self = .small
+        case .systemLarge: self = .large
+        case .systemExtraLarge: self = .extraLarge
         case .accessoryRectangular: self = .lock
         case .accessoryInline: self = .inline
         default: self = .medium
         }
         #else
-        self = family == .systemSmall ? .small : .medium
+        switch family {
+        case .systemSmall: self = .small
+        case .systemLarge: self = .large
+        case .systemExtraLarge: self = .extraLarge
+        default: self = .medium
+        }
         #endif
     }
 
-    /// The content size the type sizes below are for (a 170 pt widget inside its margins).
+    /// The content size the type sizes below are for (a Mac's widget inside its margins).
     var design: CGSize {
         switch self {
         case .small: return CGSize(width: 138, height: 138)
         case .medium: return CGSize(width: 332, height: 138)
+        case .large: return CGSize(width: 332, height: 350)
+        case .extraLarge: return CGSize(width: 720, height: 350)
         case .lock, .inline: return CGSize(width: 172, height: 76)
         }
     }
@@ -37,9 +47,67 @@ enum GamesFamily: CaseIterable {
         return min(size.width / design.width, size.height / design.height, 1.15)
     }
 
-    /// Medium's rows: two with large words, else three.
-    static func mediumRows(type: CGFloat) -> Int { type >= 1.2 ? 2 : mostRows }
-    static let mostRows = 3
+    /// The most things shown at once, by how large the words are: the rest are counted.
+    func rows(type: CGFloat) -> Int {
+        let large = type >= 1.2
+        switch self {
+        case .small, .lock, .inline: return 1
+        case .medium: return large ? 2 : 3
+        case .large: return large ? 5 : 7
+        case .extraLarge: return large ? 10 : 14
+        }
+    }
+    /// Where a tap goes that hits no link of an item's own: the one item, or the app.
+    func link(_ state: GamesState) -> GamesLink {
+        rows(type: 1) > 1 && state.items.count > 1 ? .app : state.link
+    }
+    /// The most any family shows (GamesWidgetReloader).
+    static let mostRows = allCases.map { $0.rows(type: 1) }.max() ?? 1
+
+    /// Between extra large's columns, at the design's scale.
+    static let columnGap: CGFloat = 36
+
+    /// Where `count` things are few enough for a poster each: what each column holds. nil: rows.
+    func posters(_ count: Int) -> [Range<Int>]? {
+        switch (self, count) {
+        case (.large, 1), (.extraLarge, 1): return [0..<1]
+        case (.large, 2): return [0..<2]
+        case (.extraLarge, 2...3): return (0..<count).map { $0..<$0 + 1 }
+        case (.extraLarge, 4): return [0..<2, 2..<4]
+        default: return nil
+        }
+    }
+
+    /// What each column of `count` rows holds: the first has the odd one.
+    func columns(_ count: Int) -> [Range<Int>] {
+        guard self == .extraLarge, count > 1 else { return [0..<count] }
+        let half = (count + 1) / 2
+        return [0..<half, half..<count]
+    }
+
+    /// What `lines` rows under each other try, largest first.
+    func rowSizes(_ lines: Int) -> [GamesRowSize] {
+        let sizes: [GamesRowSize] = [.huge, .roomy, .big, .middle, .compact]
+        return Array(sizes.dropFirst(lines > 5 ? 4 : max(0, lines - 3)))
+    }
+
+    /// The posters of a few items in a large or extra large widget of `size`.
+    func posters(_ items: [GamesItem], in size: CGSize, aged: Bool, scales: [GamesScale], look: GamesLook, ruler: GamesRuler) -> GamesPosters {
+        let columns = posters(items.count) ?? [0..<items.count], across = CGFloat(columns.count), down = CGFloat(columns[0].count)
+        let p: GamesPosterSize = down > 1 ? .half : columns.count == 3 ? .third : columns.count == 1 && self == .extraLarge ? .extraLarge : .large
+        // alone, the time is among its own words; else at the foot, and lines keep clear of the words
+        let alone = items.count == 1
+        return GamesPosters.fitting(items, p, width: (size.width - Self.columnGap * (scales.first?.k ?? 1) * (across - 1)) / across,
+                                    height: { (size.height - (aged && !alone ? GamesRows.footHeight($0) : 0)) / down - (down > 1 ? 8 * $0.k : 0) },
+                                    aged: aged && alone, scales: scales, look: look, ruler: ruler)
+    }
+
+    /// The rows of many: as many as there is room for (large words have fewer); the rest are counted.
+    func rows(_ items: [GamesItem], in size: CGSize, aged: Bool, scales: [GamesScale], look: GamesLook, ruler: GamesRuler) -> GamesRows {
+        let k = scales.first?.k ?? 1, count = min(items.count, rows(type: (scales.first?.t ?? 1) / k)), columns = columns(count), across = CGFloat(columns.count)
+        return GamesRows.fitting(Array(items.prefix(count)), lines: columns[0].count, width: (size.width - Self.columnGap * k * (across - 1)) / across, height: size.height,
+                                 foot: aged || items.count > count, scales: scales, sizes: rowSizes(columns[0].count), look: look, ruler: ruler)
+    }
 
     /// How much Dynamic Type asks for. The frame decides how much of it is given (GamesFace).
     static func typeFactor(_ size: DynamicTypeSize) -> CGFloat {
@@ -53,6 +121,17 @@ enum GamesFamily: CaseIterable {
         default: return 1.3
         }
     }
+}
+
+/// The sizes of a row in large and extra large, at the design's scale.
+struct GamesRowSize: Equatable {
+    let head, sub, score, line, suit, suitGap, cup, gap, lead: CGFloat
+
+    static let compact = GamesRowSize(head: 15, sub: 13, score: 17, line: 19, suit: 12, suitGap: 3, cup: 18, gap: 10, lead: 0)
+    static let middle = GamesRowSize(head: 16, sub: 14, score: 19, line: 21, suit: 15, suitGap: 4, cup: 21, gap: 11, lead: 1)
+    static let big = GamesRowSize(head: 17, sub: 15, score: 21, line: 24, suit: 18, suitGap: 6, cup: 24, gap: 12, lead: 2)
+    static let roomy = GamesRowSize(head: 19, sub: 16, score: 26, line: 29, suit: 21, suitGap: 7, cup: 29, gap: 14, lead: 3)
+    static let huge = GamesRowSize(head: 22, sub: 18, score: 32, line: 36, suit: 25, suitGap: 9, cup: 36, gap: 16, lead: 4)
 }
 
 /// The colours, by how the system draws the widget. Tinted and clear widgets (`accented`) and the
@@ -154,6 +233,21 @@ struct GamesFelt: View {
 
 // MARK: - Parts
 
+/// The line between two things. An iPad draws a widget on its Home Screen up to 15 % smaller than it
+/// was laid out: half a point, one pixel, is then less than one, and is rounded away at one place in
+/// eight. This is one pixel there too. The Mac draws widgets at their size.
+struct Hairline: View {
+    #if os(macOS)
+    static let width: CGFloat = 0.5
+    #else
+    static let width: CGFloat = 0.6
+    #endif
+    let look: GamesLook
+    var across = true
+
+    var body: some View { Rectangle().fill(look.line).frame(width: across ? nil : Self.width, height: across ? Self.width : nil) }
+}
+
 /// The sizes of one face: `k` for what is drawn (the frame against the design), `t` for the words
 /// (`k`, times as much of Dynamic Type as there is room for).
 struct GamesScale: Equatable {
@@ -170,24 +264,15 @@ struct GamesScale: Equatable {
     /// A big number's line: digits have no descenders, so less than the font's own height.
     func digits(_ size: CGFloat) -> CGFloat { size * k * 0.86 }
     func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: text(size), weight: weight) }
+    /// A big score: its digits as wide as they are, so "215" holds together (rows keep them equal, to line up).
     func number(_ size: CGFloat) -> Font { .system(size: size * k, weight: .semibold) }
 }
 
-/// `content` at the words' scale where it is narrow enough, else at the frame's.
-private struct Growing<Content: View>: View {
-    let s: GamesScale
-    @ViewBuilder let content: (GamesScale) -> Content
-
-    var body: some View {
-        if s.t > s.k {
-            ViewThatFits(in: .horizontal) {
-                content(s)
-                content(GamesScale(k: s.k, t: (s.k + s.t) / 2))
-                content(GamesScale(k: s.k, t: s.k))
-            }
-        } else {
-            content(s)
-        }
+extension GamesScale {
+    /// The words' scale where `width` is within `room`, else one nearer the frame's.
+    func fitting(_ room: CGFloat, _ width: (GamesScale) -> CGFloat) -> GamesScale {
+        guard t > k else { return self }
+        return [self, GamesScale(k: k, t: (k + t) / 2)].first { width($0) <= room } ?? GamesScale(k: k, t: k)
     }
 }
 
@@ -196,6 +281,10 @@ private struct Seats: View {
     let lobby: GamesLobby, look: GamesLook, size: CGFloat, gap: CGFloat
     /// nil: the suits alone.
     let count: Font?
+
+    static func width(_ lobby: GamesLobby, _ size: CGFloat, _ gap: CGFloat, count: CGFloat, _ ruler: GamesRuler) -> CGFloat {
+        CGFloat(lobby.seats) * size + (CGFloat(lobby.seats - 1) + 1.4) * gap + ruler.width(lobby.countText, count, mono: true)
+    }
 
     var body: some View {
         HStack(spacing: gap * 1.4) {
@@ -240,49 +329,26 @@ private struct Suits: View {
     }
 }
 
-/// The small widget's last line, as `Growing`; where it is too wide even at the frame's scale,
-/// `content` draws it short (true).
-private struct FootLine<Content: View>: View {
-    let s: GamesScale
-    @ViewBuilder let content: (GamesScale, Bool) -> Content
-
-    var body: some View {
-        let least = GamesScale(k: s.k, t: min(s.t, s.k))
-        ViewThatFits(in: .horizontal) {
-            if s.t > s.k {
-                content(s, false)
-                content(GamesScale(k: s.k, t: (s.k + s.t) / 2), false)
-            }
-            content(least, false)
-            content(least, true)
-        }
+extension GamesScale {
+    /// The size of names on one line: a little smaller where `room` asks for it. At the smallest
+    /// they are cut (Names).
+    func names(_ names: [String], _ size: CGFloat, room: CGFloat, _ ruler: GamesRuler, _ weight: GamesRuler.Weight = .semibold, joint: String = "/", tail: String = "") -> CGFloat {
+        let top = text(size), low = low(size)
+        return [top, (top + low) / 2].first { ruler.names(names, $0, weight, joint: joint, tail: tail) <= room } ?? low
     }
 }
 
-/// Names on one line: a little smaller where they need it, then cut. Of a pair, the longer gives
-/// way and the short one stays whole; the joints and `tail` are never cut.
-private struct Names: View {
-    let names: [String], joint: String, size: CGFloat, s: GamesScale
+/// Names on one line. Where they do not fit, the longer of a pair is cut and the short one stays
+/// whole; the joints and `tail` are never cut.
+struct Names: View {
+    let names: [String]
+    var joint = "/"
+    /// In points.
+    let size: CGFloat
     var weight = Font.Weight.regular
     var tail = ""
-    /// For a line that is used only where it fits.
-    var whole = false
 
     var body: some View {
-        let top = s.text(size), low = s.low(size)
-        if whole || low >= top {
-            row(top)
-        } else {
-            ViewThatFits(in: .horizontal) {
-                row(top).fixedSize()
-                row((top + low) / 2).fixedSize()
-                row(low).fixedSize()
-                row(low)
-            }
-        }
-    }
-
-    private func row(_ size: CGFloat) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(names.enumerated()), id: \.offset) { i, name in
                 let after = i < names.count - 1 ? joint : tail
@@ -296,7 +362,7 @@ private struct Names: View {
 
 /// Who is in: one line when it fits whole, else two; past `limit` names "+2" closes the list.
 private struct Members: View {
-    let names: [String], size: CGFloat, s: GamesScale
+    let names: [String], size: CGFloat, s: GamesScale, room: CGFloat, ruler: GamesRuler
     var limit = 4
     var lines = 2
 
@@ -309,22 +375,28 @@ private struct Members: View {
         if shown.isEmpty {
             EmptyView()
         } else if lines == 1 || shown.count < 3 {
-            Names(names: shown, joint: ", ", size: size, s: s)
+            line(shown)
+        } else if ruler.names(shown, s.text(size), .regular, joint: ", ") <= room {
+            Names(names: shown, joint: ", ", size: s.text(size))
         } else {
-            ViewThatFits(in: .horizontal) {
-                Names(names: shown, joint: ", ", size: size, s: s, whole: true).fixedSize()
-                VStack(spacing: 1) {
-                    Names(names: Array(shown[..<half]), joint: ", ", size: size, s: s, tail: ",")
-                    Names(names: Array(shown[half...]), joint: ", ", size: size, s: s)
-                }
+            VStack(spacing: 1) {
+                line(Array(shown[..<half]), tail: ",")
+                line(Array(shown[half...]))
             }
         }
+    }
+
+    private func line(_ names: [String], tail: String = "") -> some View {
+        Names(names: names, joint: ", ", size: s.names(names, size, room: room, ruler, .regular, joint: ", ", tail: tail), tail: tail)
     }
 }
 
 /// When the list was read, on one read a while ago.
 private struct ReadAt: View {
     let date: Date
+
+    /// Set in medium weight at `size` points, as `Watching`.
+    static func width(_ date: Date, _ size: CGFloat, _ ruler: GamesRuler) -> CGFloat { size + 3 + ruler.width(GamesWords.time(date), size, .medium, mono: true) }
 
     var body: some View {
         HStack(spacing: 3) {
@@ -338,6 +410,8 @@ private struct ReadAt: View {
 private struct Watching: View {
     let count: Int
 
+    static func width(_ count: Int, _ size: CGFloat, _ ruler: GamesRuler) -> CGFloat { size * 1.28 + 4 + ruler.width("\(count)", size, .medium, mono: true) }
+
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "eye.fill").imageScale(.small)
@@ -347,26 +421,21 @@ private struct Watching: View {
     }
 }
 
-/// Columns of one width, whose ideal is the widest one's: ViewThatFits then sees whether every
-/// column fits its share.
-private struct EqualColumns: Layout {
-    let spacing: CGFloat
+/// What else is on and when the list was read, at the foot of several rows or posters.
+private struct Foot: View {
+    let rest: String?, readAt: Date?, size: CGFloat, s: GamesScale, room: CGFloat, ruler: GamesRuler
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let gaps = spacing * CGFloat(max(0, subviews.count - 1))
-        let width = proposal.width.map { ($0 - gaps) / CGFloat(max(1, subviews.count)) }
-        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) }
-        let column = width ?? sizes.map(\.width).max() ?? 0
-        return CGSize(width: column * CGFloat(subviews.count) + gaps, height: sizes.map(\.height).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let count = CGFloat(max(1, subviews.count))
-        let width = (bounds.width - spacing * (count - 1)) / count
-        for (i, view) in subviews.enumerated() {
-            view.place(at: CGPoint(x: bounds.minX + CGFloat(i) * (width + spacing) + width / 2, y: bounds.midY), anchor: .center,
-                       proposal: ProposedViewSize(width: width, height: bounds.height))
+    var body: some View {
+        let s = s.fitting(room) { s in
+            let words = [rest.map { ruler.width($0, s.text(size), .medium, mono: true) }, readAt.map { ReadAt.width($0, s.text(size), ruler) }].compactMap { $0 }
+            return words.reduce(0) { $0 + $1 + 8 * s.k }
         }
+        HStack(spacing: 8 * s.k) {
+            if let rest { Text(rest).monospacedDigit().lineLimit(1) }
+            Spacer(minLength: 0)
+            if let readAt { ReadAt(date: readAt) }
+        }
+        .font(s.font(size, .medium))
     }
 }
 
@@ -380,6 +449,8 @@ struct GamesFace: View {
     let family: GamesFamily
     var look = GamesLook()
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.legibilityWeight) private var weight
+    @Environment(\.displayScale) private var pixels
 
     var body: some View {
         if family == .inline {
@@ -387,12 +458,19 @@ struct GamesFace: View {
         } else {
             GeometryReader { geo in
                 let k = family.scale(in: geo.size), scales = Self.types(GamesFamily.typeFactor(typeSize)).map { GamesScale(k: k, t: k * $0) }
+                let ruler = GamesRuler(bold: weight == .bold, scale: pixels)
                 Group {
                     switch family {
-                    case .small: SmallFace(state: state, look: look, scales: scales, width: geo.size.width)
-                    case .medium: MediumFace(state: state, look: look, scales: scales, width: geo.size.width)
-                    // small enough to grow as a whole
-                    case .lock, .inline: ViewThatFits { ForEach(scales, id: \.t) { LockFace(state: state, look: look, s: GamesScale(k: $0.t, t: $0.t)) } }
+                    case .small: SmallFace(state: state, look: look, scales: scales, frame: geo.size, ruler: ruler)
+                    case .medium: MediumFace(state: state, look: look, scales: scales, width: geo.size.width, ruler: ruler)
+                    case .large, .extraLarge: LargeFace(state: state, family: family, look: look, scales: scales, frame: geo.size, ruler: ruler)
+                    // small enough to grow as a whole, while names keep their size
+                    case .lock, .inline:
+                        ViewThatFits {
+                            ForEach(scales, id: \.t) {
+                                LockFace(state: state, look: look, s: GamesScale(k: $0.t, t: $0.t), width: $0 == scales.last ? geo.size.width : .infinity, ruler: ruler)
+                            }
+                        }
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: family == .lock ? .leading : .center)
@@ -406,7 +484,8 @@ struct GamesFace: View {
     }
 }
 
-/// `content` with the largest words whose lines fit the frame's height, at the frame's width.
+/// `content` with the largest words whose lines fit the frame's height, at the frame's width. Every
+/// size is built and kept (4 with large type), so `content` measures its own choices and tries none.
 private struct Tallest<Content: View>: View {
     let scales: [GamesScale], width: CGFloat
     @ViewBuilder let content: (GamesScale) -> Content
@@ -418,11 +497,12 @@ private struct Tallest<Content: View>: View {
     }
 }
 
-/// What a game tries, first to last (ViewThatFits): the words' size, then the scores', names on
-/// one line, then a line each. The last is what stays when nothing fits.
-private struct Fit: Identifiable {
-    let id: Int
+/// What a game tries, first to last: the words' size, then the scores', names on one line, then a
+/// line each. The last is what stays when nothing fits.
+private struct Fit {
     let s: GamesScale, size: CGFloat, stacked: Bool
+
+    static func first(_ list: [Fit], where fits: (Fit) -> Bool) -> Fit { list.first(where: fits) ?? list[list.count - 1] }
 
     static func list(_ scales: [GamesScale], _ sizes: [CGFloat], stacked: [CGFloat] = []) -> [Fit] {
         scales.enumerated().flatMap { n, s -> [(GamesScale, CGFloat, Bool)] in
@@ -430,7 +510,7 @@ private struct Fit: Identifiable {
             let last = n == scales.count - 1, one = last ? sizes : Array(sizes.dropFirst()), two = last ? stacked : Array(stacked.dropFirst().dropLast())
             return one.map { (s, $0, false) } + two.map { (s, $0, true) }
         }
-        .enumerated().map { Fit(id: $0, s: $1.0, size: $1.1, stacked: $1.2) }
+        .map { Fit(s: $0.0, size: $0.1, stacked: $0.2) }
     }
 }
 
@@ -448,12 +528,6 @@ private extension GamesState {
 }
 
 private extension View {
-    /// Takes the width it is given but asks for none, so ViewThatFits does not count it: for a
-    /// name that has the whole line whatever the score's size.
-    func anyWidth(_ alignment: Alignment = .leading) -> some View {
-        frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: alignment)
-    }
-
     /// One spoken element (VoiceOver) in words.
     func spoken(_ words: String) -> some View {
         accessibilityElement(children: .ignore).accessibilityLabel(words)
@@ -462,17 +536,19 @@ private extension View {
 
 /// The suits and a line: nothing on, too old, signed out.
 private struct Notice: View {
-    let state: GamesState, look: GamesLook, s: GamesScale, suit: CGFloat, gap: CGFloat, text: CGFloat
+    let state: GamesState, look: GamesLook, s: GamesScale, width: CGFloat, suit: CGFloat, gap: CGFloat, text: CGFloat
     var spacing: CGFloat = 14
+    var read: CGFloat = 12
     var alignment = HorizontalAlignment.center
 
     var body: some View {
+        let t = s.fitting(width) { (4 * suit + 3 * gap) * $0.t }.t
         VStack(alignment: alignment, spacing: spacing * s.k) {
-            Growing(s: s) { Suits(look: look, size: suit * $0.t, gap: gap * $0.t) }
+            Suits(look: look, size: suit * t, gap: gap * t)
             Text(state.notice).font(s.font(text, .medium)).foregroundStyle(look.ink2)
                 .lineLimit(2).multilineTextAlignment(alignment == .center ? .center : .leading)
             if let readAt = state.agedAt {
-                ReadAt(date: readAt).font(s.font(12, .medium)).foregroundStyle(look.ink2)
+                ReadAt(date: readAt).font(s.font(read, .medium)).foregroundStyle(look.ink2)
                     .padding(.top, -spacing * s.k * 0.6)
             }
         }
@@ -483,7 +559,8 @@ private struct Notice: View {
 // MARK: - Small
 
 private struct SmallFace: View {
-    let state: GamesState, look: GamesLook, scales: [GamesScale], width: CGFloat
+    let state: GamesState, look: GamesLook, scales: [GamesScale], frame: CGSize, ruler: GamesRuler
+    private var width: CGFloat { frame.width }
 
     var body: some View {
         let items = state.items
@@ -501,7 +578,7 @@ private struct SmallFace: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .spoken(GamesWords.spoken(first) + GamesWords.spokenEnd(rest: rest, readAt: state.agedAt))
         } else {
-            Tallest(scales: scales, width: width) { Notice(state: state, look: look, s: $0, suit: 24, gap: 10, text: 14) }
+            Tallest(scales: scales, width: width) { Notice(state: state, look: look, s: $0, width: width, suit: 24, gap: 10, text: 14) }
         }
     }
 
@@ -511,7 +588,10 @@ private struct SmallFace: View {
             VStack(spacing: 0) {
                 content(s).frame(maxHeight: .infinity)
                 if rest != nil || state.agedAt != nil {
-                    FootLine(s: s) { s, short in
+                    footLine(s, { s in
+                        (rest.map { ruler.width($0, s.text(12), .medium, mono: true) } ?? 0) + (rest != nil && state.agedAt != nil ? 10 * s.k : 0)
+                            + (state.agedAt.map { ReadAt.width($0, s.text(12), ruler) } ?? 0)
+                    }) { s, short in
                         HStack(spacing: 10 * s.k) {
                             // short: "+1"
                             if let rest { Text(short ? String(rest.prefix { $0 != " " }) : rest).monospacedDigit() }
@@ -525,11 +605,19 @@ private struct SmallFace: View {
         }
     }
 
+    /// The last line at the largest scale at which it fits; `content` draws it short (true) where
+    /// it is too wide even at the frame's.
+    private func footLine(_ s: GamesScale, _ width: (GamesScale) -> CGFloat, @ViewBuilder _ content: (GamesScale, Bool) -> some View) -> some View {
+        let s = s.fitting(self.width, width)
+        return content(s, width(s) > self.width)
+    }
+
     private func lobby(_ l: GamesLobby, dense: Bool, _ s: GamesScale) -> some View {
-        VStack(spacing: 0) {
-            Growing(s: s) { Seats(lobby: l, look: look, size: 20 * $0.t, gap: 7 * $0.t, count: $0.font(17, .semibold)) }
+        let seats = s.fitting(width) { Seats.width(l, 20 * $0.t, 7 * $0.t, count: $0.text(17), ruler) }
+        return VStack(spacing: 0) {
+            Seats(lobby: l, look: look, size: 20 * seats.t, gap: 7 * seats.t, count: seats.font(17, .semibold))
             title(l.name, s).padding(.top, (dense ? 8 : 12) * s.k)
-            Members(names: l.members.map(look.name), size: 14, s: s).foregroundStyle(look.ink2).padding(.top, 3 * s.k)
+            Members(names: l.members.map(look.name), size: 14, s: s, room: width, ruler: ruler).foregroundStyle(look.ink2).padding(.top, 3 * s.k)
         }
     }
 
@@ -552,31 +640,36 @@ private struct SmallFace: View {
     /// score beside the second; names too long even for that are cut only there.
     private func teams(_ g: GamesGame, _ rest: String?) -> some View {
         let digits = g.sides.map { GamesWords.score($0.score).count }.max() ?? 1
-        return ViewThatFits {
-            ForEach(Fit.list(scales, [44, 40, 36, 32], stacked: [40, 34, 28, digits < 4 ? 34 : digits == 4 ? 28 : 22])) {
-                teams(g, rest, $0)
+        let fit = Fit.first(Fit.list(scales, [44, 40, 36, 32], stacked: [40, 34, 28, digits < 4 ? 34 : digits == 4 ? 28 : 22])) { fit in
+            let s = fit.s, line = s.line(15), around = Hairline.width + 6 * s.k + s.line(12) + 3 * s.k
+            guard g.sides.reduce(around, { $0 + (fit.stacked ? stackedHeight($1, fit) : line + s.digits(fit.size)) }) <= frame.height else { return false }
+            return g.sides.allSatisfy { side in
+                let names = side.names.map(look.name)
+                return fit.stacked ? ruler.names(names.suffix(1), s.text(15)) <= besideScore(side, fit) : max(ruler.names(names, s.text(15)), scoreWidth(side, fit)) <= width
             }
         }
+        return teams(g, rest, fit)
     }
+
+    private func scoreWidth(_ side: GamesGame.Side, _ fit: Fit) -> CGFloat { ruler.width(GamesWords.score(side.score), fit.size * fit.s.k) }
+    /// What a name has next to its score.
+    private func besideScore(_ side: GamesGame.Side, _ fit: Fit) -> CGFloat { width - scoreWidth(side, fit) - 6 * fit.s.k }
+    /// The names over the score decide the height also where the score stands beside both.
+    private func stackedHeight(_ side: GamesGame.Side, _ fit: Fit) -> CGFloat { (side.names.count > 1 ? fit.s.line(15) : 0) + max(fit.s.line(15), fit.s.digits(fit.size)) }
 
     private func teams(_ g: GamesGame, _ rest: String?, _ fit: Fit) -> some View {
         let s = fit.s
         return VStack(spacing: 0) {
             ForEach(0..<2, id: \.self) { i in
-                if i > 0 { Rectangle().fill(look.line).frame(height: 0.5).padding(.vertical, 3 * s.k) }
+                let side = g.sides[i]
+                if i > 0 { Hairline(look: look).padding(.vertical, 3 * s.k) }
                 Group {
                     if fit.stacked {
-                        // the names over the score decide the size; beside it when both fit there
-                        over(g.sides[i], i, fit).hidden().overlay {
-                            ViewThatFits(in: .horizontal) {
-                                beside(g.sides[i], i, fit)
-                                over(g.sides[i], i, fit)
-                            }
-                        }
+                        stacked(side, i, fit).frame(height: stackedHeight(side, fit))
                     } else {
                         VStack(alignment: .leading, spacing: 0) {
-                            nameLine(g.sides[i].names, i, s, whole: true)
-                            number(g.sides[i].score, fit)
+                            nameLine(side.names, i, s, room: width)
+                            number(side.score, fit)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -587,44 +680,48 @@ private struct SmallFace: View {
         }
     }
 
-    private func nameLine(_ names: [String], _ i: Int, _ s: GamesScale, tail: String = "", whole: Bool = false) -> some View {
-        Names(names: names.map(look.name), joint: "/", size: 15, s: s, weight: .semibold, tail: tail, whole: whole)
+    private func nameLine(_ names: [String], _ i: Int, _ s: GamesScale, room: CGFloat, tail: String = "") -> some View {
+        let names = names.map(look.name)
+        return Names(names: names, size: s.names(names, 15, room: room, ruler, tail: tail), weight: .semibold, tail: tail)
             .foregroundStyle(look.side(i)).accentedNames().frame(height: s.line(15))
     }
 
     private func number(_ score: Int, _ fit: Fit) -> some View {
-        Text(GamesWords.score(score)).font(fit.s.number(fit.size)).monospacedDigit().foregroundStyle(look.ink)
+        Text(GamesWords.score(score)).font(fit.s.number(fit.size)).foregroundStyle(look.ink)
             .fixedSize().frame(height: fit.s.digits(fit.size))
     }
 
-    /// Both names at the left of the score.
-    private func beside(_ side: GamesGame.Side, _ i: Int, _ fit: Fit) -> some View {
-        HStack(spacing: 3 * fit.s.k) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(side.names.indices, id: \.self) { n in
-                    nameLine([side.names[n]], i, fit.s, tail: n < side.names.count - 1 ? "/" : "")
+    /// A line for each name: both at the left of the score where they fit there, else the first has
+    /// the whole line and the second shares its line with the score.
+    @ViewBuilder private func stacked(_ side: GamesGame.Side, _ i: Int, _ fit: Fit) -> some View {
+        let last = side.names.count - 1, s = fit.s, room = besideScore(side, fit)
+        if side.names.indices.allSatisfy({ ruler.names([look.name(side.names[$0])], s.text(15), tail: $0 < last ? "/" : "") <= room }) {
+            HStack(spacing: 3 * s.k) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(side.names.indices, id: \.self) { n in nameLine([side.names[n]], i, s, room: room, tail: n < last ? "/" : "") }
                 }
-            }
-            Spacer(minLength: 0)
-            number(side.score, fit)
-        }
-    }
-
-    /// The first name has the whole line, the second shares its line with the score.
-    private func over(_ side: GamesGame.Side, _ i: Int, _ fit: Fit) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if side.names.count > 1 { nameLine([side.names[0]], i, fit.s, tail: "/").anyWidth() }
-            HStack(spacing: 3 * fit.s.k) {
-                nameLine(side.names.count > 1 ? Array(side.names.dropFirst()) : side.names, i, fit.s)
                 Spacer(minLength: 0)
                 number(side.score, fit)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                if last > 0 { nameLine([side.names[0]], i, s, room: width, tail: "/") }
+                HStack(spacing: 3 * s.k) {
+                    nameLine(last > 0 ? Array(side.names.dropFirst()) : side.names, i, s, room: room)
+                    Spacer(minLength: 0)
+                    number(side.score, fit)
+                }
             }
         }
     }
 
     /// The line under the scores: the hand, and at the right the age, what else is on or who watches.
     private func foot(_ g: GamesGame, _ rest: String?, _ s: GamesScale) -> some View {
-        FootLine(s: s) { s, short in
+        footLine(s, { s in
+            let size = s.text(12)
+            return (g.hand.map { ruler.width("Hand \($0)", size, .medium, mono: true) } ?? 0) + 5 * s.k
+                + (state.agedAt.map { ReadAt.width($0, size, ruler) } ?? rest.map { ruler.width($0, size, .medium, mono: true) } ?? (g.watching > 0 ? Watching.width(g.watching, size, ruler) : 0))
+        }) { s, short in
             HStack(spacing: 0) {
                 // the age needs the room more than the hand does
                 if let hand = g.hand, !short { Text("Hand \(hand)").fixedSize() }
@@ -633,23 +730,25 @@ private struct SmallFace: View {
             }
             .font(s.font(12, .medium)).monospacedDigit()
         }
-        .foregroundStyle(look.ink2).anyWidth().frame(height: s.line(12)).padding(.top, 3 * s.k)
+        .foregroundStyle(look.ink2).frame(height: s.line(12)).padding(.top, 3 * s.k)
     }
 
     /// Get Your Bid: a line for each seat.
     private func solo(_ g: GamesGame, _ rest: String?) -> some View {
         let digits = g.sides.map { GamesWords.score($0.score).count }.max() ?? 1
-        return ViewThatFits {
-            ForEach(Fit.list(scales, [34, 30, 26, 22, digits < 4 ? 26 : 22])) { solo(g, rest, $0) }
-        }
+        // the frame's height has room for all of these
+        return solo(g, rest, Fit.first(Fit.list(scales, [34, 30, 26, 22, digits < 4 ? 26 : 22])) { fit in
+            g.sides.allSatisfy { ruler.names($0.names.map(look.name), fit.s.text(16)) <= besideScore($0, fit) }
+        })
     }
 
     private func solo(_ g: GamesGame, _ rest: String?, _ fit: Fit) -> some View {
         VStack(spacing: 0) {
             ForEach(g.sides.indices, id: \.self) { i in
-                if i > 0 { Rectangle().fill(look.line).frame(height: 0.5) }
+                if i > 0 { Hairline(look: look) }
+                let names = g.sides[i].names.map(look.name)
                 HStack(spacing: 3 * fit.s.k) {
-                    Names(names: g.sides[i].names.map(look.name), joint: "/", size: 16, s: fit.s, weight: .semibold)
+                    Names(names: names, size: fit.s.names(names, 16, room: besideScore(g.sides[i], fit), ruler), weight: .semibold)
                         .foregroundStyle(look.side(i)).accentedNames()
                     Spacer(minLength: 0)
                     number(g.sides[i].score, fit)
@@ -664,19 +763,19 @@ private struct SmallFace: View {
 // MARK: - Medium
 
 private struct MediumFace: View {
-    let state: GamesState, look: GamesLook, scales: [GamesScale], width: CGFloat
+    let state: GamesState, look: GamesLook, scales: [GamesScale], width: CGFloat, ruler: GamesRuler
 
     var body: some View {
         let items = state.items
         switch items.count {
         case 0:
-            Tallest(scales: scales, width: width) { Notice(state: state, look: look, s: $0, suit: 30, gap: 16, text: 17, spacing: 16) }
+            Tallest(scales: scales, width: width) { Notice(state: state, look: look, s: $0, width: width, suit: 30, gap: 16, text: 17, spacing: 16) }
         case 1:
             one(items[0]).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .spoken(GamesWords.spoken(items[0]) + GamesWords.spokenEnd(rest: nil, readAt: state.agedAt))
         default:
             // large words get two rows; the rest are counted
-            let count = GamesFamily.mediumRows(type: (scales.first?.t ?? 1) / (scales.first?.k ?? 1))
+            let count = GamesFamily.medium.rows(type: (scales.first?.t ?? 1) / (scales.first?.k ?? 1))
             Tallest(scales: scales, width: width) { rows(items, count, $0) }
         }
     }
@@ -687,10 +786,11 @@ private struct MediumFace: View {
         switch item {
         case .lobby(let l):
             Tallest(scales: scales, width: width) { s in
+                let seats = s.fitting(width) { Seats.width(l, 32 * $0.t, 14 * $0.t, count: $0.text(26), ruler) }
                 VStack(spacing: 0) {
-                    Growing(s: s) { Seats(lobby: l, look: look, size: 32 * $0.t, gap: 14 * $0.t, count: $0.font(26, .semibold)) }
+                    Seats(lobby: l, look: look, size: 32 * seats.t, gap: 14 * seats.t, count: seats.font(26, .semibold))
                     title(l.name, s).padding(.top, 14 * s.k)
-                    Members(names: l.members.map(look.name), size: 16, s: s, limit: 8).foregroundStyle(look.ink2).padding(.top, 3 * s.k)
+                    Members(names: l.members.map(look.name), size: 16, s: s, room: width, ruler: ruler, limit: 8).foregroundStyle(look.ink2).padding(.top, 3 * s.k)
                     aged(s)
                 }
             }
@@ -720,15 +820,22 @@ private struct MediumFace: View {
     /// The sides across, big scores under the names; names too long for one line take a line each
     /// on every side alike.
     private func game(_ g: GamesGame) -> some View {
-        ViewThatFits {
-            ForEach(Fit.list(scales, [60, 54, 48, 42], stacked: [50, 44, 38, 32, g.sides.count == 2 ? 38 : 30])) { game(g, $0) }
-        }
+        // the frame's height has room for all of these
+        game(g, Fit.first(Fit.list(scales, [60, 54, 48, 42], stacked: [50, 44, 38, 32, g.sides.count == 2 ? 38 : 30])) { fit in
+            let s = fit.s, column = column(g, s), size = s.text(14)
+            let foot = [g.hand.map { ruler.width("Hand \($0)", size, .medium, mono: true) }, g.watching > 0 ? Watching.width(g.watching, size, ruler) : nil, state.agedAt.map { ReadAt.width($0, size, ruler) }].compactMap { $0 }
+            return ruler.scores(g, fit.size * s.k) <= column && foot.reduce(-12 * s.k, { $0 + $1 + 12 * s.k }) <= width
+                && (fit.stacked || g.sides.allSatisfy { ruler.names($0.names.map(look.name), s.text(18)) <= column })
+        })
     }
 
+    private static let between: CGFloat = 24
+    private func column(_ g: GamesGame, _ s: GamesScale) -> CGFloat { (width - Self.between * s.k * CGFloat(g.sides.count - 1)) / CGFloat(g.sides.count) }
+
     private func game(_ g: GamesGame, _ fit: Fit) -> some View {
-        let s = fit.s, gap = 24 * s.k
+        let s = fit.s, gap = Self.between * s.k, column = column(g, s)
         return VStack(spacing: 0) {
-            EqualColumns(spacing: gap) {
+            HStack(spacing: gap) {
                 ForEach(g.sides.indices, id: \.self) { i in
                     let names = g.sides[i].names.map(look.name)
                     VStack(spacing: 3 * s.k) {
@@ -736,21 +843,22 @@ private struct MediumFace: View {
                             if fit.stacked {
                                 VStack(spacing: 0) {
                                     ForEach(names.indices, id: \.self) { n in
-                                        Names(names: [names[n]], joint: "/", size: 16, s: s, weight: .semibold, tail: n < names.count - 1 ? "/" : "")
-                                            .anyWidth(.center).frame(height: s.line(16))
+                                        let tail = n < names.count - 1 ? "/" : ""
+                                        Names(names: [names[n]], size: s.names([names[n]], 16, room: column, ruler, tail: tail), weight: .semibold, tail: tail)
+                                            .frame(height: s.line(16))
                                     }
                                 }
                             } else {
-                                Names(names: names, joint: "/", size: 18, s: s, weight: .semibold, whole: true)
+                                Names(names: names, size: s.text(18), weight: .semibold)
                             }
                         }
                         .foregroundStyle(look.side(i)).accentedNames()
-                        Text(GamesWords.score(g.sides[i].score)).font(s.number(fit.size)).monospacedDigit().foregroundStyle(look.ink)
+                        Text(GamesWords.score(g.sides[i].score)).font(s.number(fit.size)).foregroundStyle(look.ink)
                             .fixedSize().frame(height: s.digits(fit.size))
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(width: column)
                     .overlay(alignment: .leading) {
-                        if i > 0 { Rectangle().fill(look.line).frame(width: 0.5).padding(.vertical, 2).offset(x: -gap / 2) }
+                        if i > 0 { Hairline(look: look, across: false).padding(.vertical, 2).offset(x: -gap / 2) }
                     }
                 }
             }
@@ -776,7 +884,7 @@ private struct MediumFace: View {
         }.max { $0.count < $1.count } ?? ""
         return VStack(spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { n, item in
-                if n > 0 { Rectangle().fill(look.line).frame(height: 0.5) }
+                if n > 0 { Hairline(look: look) }
                 Link(destination: item.link.url) {
                     row(item, Row(s: s, big: big, tight: foot && !big), widest: widest)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -786,16 +894,9 @@ private struct MediumFace: View {
                 .buttonStyle(.plain)
             }
             if foot {
-                Growing(s: s) { s in
-                    HStack(spacing: 8 * s.k) {
-                        if let rest { Text(rest).monospacedDigit().lineLimit(1) }
-                        Spacer(minLength: 0)
-                        if let readAt = state.agedAt { ReadAt(date: readAt) }
-                    }
-                    .font(s.font(12, .medium))
-                }
-                .foregroundStyle(look.ink2).frame(height: s.line(12)).padding(.top, 2 * s.k)
-                .spoken(String(GamesWords.spokenEnd(rest: rest, readAt: state.agedAt).dropFirst(2)))
+                Foot(rest: rest, readAt: state.agedAt, size: 12, s: s, room: width, ruler: ruler)
+                    .foregroundStyle(look.ink2).frame(height: s.line(12)).padding(.top, 2 * s.k)
+                    .spoken(String(GamesWords.spokenEnd(rest: rest, readAt: state.agedAt).dropFirst(2)))
             }
         }
     }
@@ -829,15 +930,15 @@ private struct MediumFace: View {
                     Spacer(minLength: 0)
                     Seats(lobby: l, look: look, size: (r.big ? 18 : 12) * s.k, gap: (r.big ? 6 : 3) * s.k, count: s.font(r.head, .semibold))
                 }
-                Members(names: l.members.map(look.name), size: r.sub, s: s, limit: 5, lines: 1).foregroundStyle(look.ink2)
+                Members(names: l.members.map(look.name), size: r.sub, s: s, room: width, ruler: ruler, limit: 5, lines: 1).foregroundStyle(look.ink2)
             }
         case .game(let g) where g.sides.count > 2 && !r.big: soloAcross(g, r)
         case .game(let g):
             // the hand gives way to names that need its room
-            ViewThatFits(in: .horizontal) {
-                gameRow(g, r, widest: widest, hand: g.hand)
-                gameRow(g, r, widest: widest, hand: nil)
-            }
+            let solo = g.sides.count > 2, head: CGFloat = solo ? 15 : r.head, score: CGFloat = solo ? 16 : r.score
+            let room = width - 2 * r.gap - max(ruler.width(widest, s.text(score), mono: true), ruler.scores(g, s.text(score), mono: true)), beside = room - handWidth(g, r)
+            let hand = g.sides.allSatisfy { ruler.names($0.names.map(look.name), s.text(head)) <= beside }
+            gameRow(g, r, widest: widest, head: head, score: score, room: hand ? beside : room, hand: hand ? g.hand : nil)
         case .tournament(let t):
             HStack(spacing: r.gap) {
                 VStack(alignment: .leading, spacing: r.big ? 2 * s.k : 0) {
@@ -851,13 +952,17 @@ private struct MediumFace: View {
         }
     }
 
-    private func gameRow(_ g: GamesGame, _ r: Row, widest: String, hand: Int?) -> some View {
+    /// The hand and the space before it.
+    private func handWidth(_ g: GamesGame, _ r: Row) -> CGFloat { g.hand.map { ruler.width("Hand \($0)", r.s.text(r.sub), .regular, mono: true) + r.gap } ?? 0 }
+
+    private func gameRow(_ g: GamesGame, _ r: Row, widest: String, head: CGFloat, score: CGFloat, room: CGFloat, hand: Int?) -> some View {
         // three seats' lines are smaller and closer together than two teams'
         let s = r.s, solo = g.sides.count > 2, height = solo ? s.line(15) : r.line
         return HStack(spacing: r.gap) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(g.sides.indices, id: \.self) { i in
-                    Names(names: g.sides[i].names.map(look.name), joint: "/", size: solo ? 15 : r.head, s: s, weight: .semibold)
+                    let names = g.sides[i].names.map(look.name)
+                    Names(names: names, size: s.names(names, head, room: room, ruler), weight: .semibold)
                         .foregroundStyle(look.side(i)).frame(height: height)
                 }
             }
@@ -870,16 +975,18 @@ private struct MediumFace: View {
                     ForEach(g.sides.indices, id: \.self) { i in Text(GamesWords.score(g.sides[i].score)).frame(height: height) }
                 }
             }
-            .font(s.font(solo ? 16 : r.score, .semibold)).monospacedDigit().foregroundStyle(look.ink).fixedSize()
+            .font(s.font(score, .semibold)).monospacedDigit().foregroundStyle(look.ink).fixedSize()
         }
     }
 
     /// Get Your Bid in a short row: the seats side by side, each name over its score.
     private func soloAcross(_ g: GamesGame, _ r: Row) -> some View {
-        HStack(spacing: r.gap) {
+        let count = CGFloat(g.sides.count), room = (width - handWidth(g, r) - r.gap * (count - 1)) / count
+        return HStack(spacing: r.gap) {
             ForEach(g.sides.indices, id: \.self) { i in
+                let names = g.sides[i].names.map(look.name)
                 VStack(alignment: .leading, spacing: 0) {
-                    Names(names: g.sides[i].names.map(look.name), joint: "/", size: r.head, s: r.s, weight: .semibold).foregroundStyle(look.side(i))
+                    Names(names: names, size: r.s.names(names, r.head, room: room, ruler), weight: .semibold).foregroundStyle(look.side(i))
                         .accentedNames().frame(height: r.line)
                     Text(GamesWords.score(g.sides[i].score)).font(r.s.font(r.score, .semibold)).monospacedDigit().foregroundStyle(look.ink)
                         .fixedSize().frame(height: r.line)
@@ -891,10 +998,288 @@ private struct MediumFace: View {
     }
 }
 
+// MARK: - Large and extra large
+
+/// Its layout is measured first (GamesLayout.swift), then built once.
+struct LargeFace: View {
+    let state: GamesState, family: GamesFamily, look: GamesLook, scales: [GamesScale], frame: CGSize, ruler: GamesRuler
+
+    private var k: CGFloat { scales.first?.k ?? 1 }
+    private var gap: CGFloat { GamesFamily.columnGap * k }
+    func width(_ columns: Int) -> CGFloat { (frame.width - gap * CGFloat(columns - 1)) / CGFloat(columns) }
+
+    var body: some View {
+        let items = state.items
+        if items.isEmpty {
+            Tallest(scales: scales, width: frame.width) { s in
+                if family == .extraLarge {
+                    Notice(state: state, look: look, s: s, width: frame.width, suit: 72, gap: 38, text: 34, spacing: 34, read: 22)
+                } else {
+                    Notice(state: state, look: look, s: s, width: frame.width, suit: 54, gap: 26, text: 24, spacing: 26, read: 17)
+                }
+            }
+        } else if items.count == 1 {
+            let plan = family.posters(items, in: frame, aged: state.agedAt != nil, scales: scales, look: look, ruler: ruler)
+            poster(items[0], plan, 0, width: frame.width, readAt: state.agedAt)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .spoken(GamesWords.spoken(items[0]) + GamesWords.spokenEnd(rest: nil, readAt: state.agedAt))
+        } else if let columns = family.posters(items.count) {
+            let plan = family.posters(items, in: frame, aged: state.agedAt != nil, scales: scales, look: look, ruler: ruler)
+            VStack(spacing: 0) {
+                across(items, columns, .center, height: frame.height - (state.agedAt != nil ? GamesRows.footHeight(plan.s) : 0)) { poster(items[$0], plan, $0, width: width(columns.count), readAt: nil) }
+                foot(nil, plan.s)
+            }
+        } else {
+            let plan = family.rows(items, in: frame, aged: state.agedAt != nil, scales: scales, look: look, ruler: ruler), columns = family.columns(plan.plans.count)
+            // the shorter of two short columns shares its whole height; in long ones the rows stay level
+            let spread = columns.count > 1 && columns[1].count < columns[0].count && columns[0].count < 5
+            VStack(spacing: 0) {
+                across(items, columns, .leading, height: plan.height * CGFloat(columns[0].count), spread: spread) { row(items[$0], plan, plan.plans[$0]) }
+                foot(GamesWords.rest(items.dropFirst(plan.plans.count), full: true), plan.s)
+            }
+        }
+    }
+
+    // MARK: Parts
+
+    /// An item's share of its column, down to whole pixels, so that the lines are all as thick.
+    static func share(_ height: CGFloat, _ count: Int, pixels: CGFloat) -> CGFloat { (height / CGFloat(count) * pixels).rounded(.down) / pixels }
+
+    /// Columns with a line between them; each item is a link and one spoken element. `height`: the
+    /// columns'; `spread`: a shorter column shares all of it, else its items are as high as the first's.
+    private func across(_ items: [GamesItem], _ columns: [Range<Int>], _ alignment: Alignment, height: CGFloat, spread: Bool = false, @ViewBuilder _ content: @escaping (Int) -> some View) -> some View {
+        HStack(alignment: .top, spacing: gap) {
+            ForEach(columns, id: \.lowerBound) { column in
+                let share = Self.share(height, spread ? column.count : columns[0].count, pixels: ruler.scale)
+                VStack(spacing: 0) {
+                    ForEach(column, id: \.self) { n in
+                        Link(destination: items[n].link.url) {
+                            content(n)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                                .contentShape(Rectangle())
+                                .spoken(GamesWords.spoken(items[n]))
+                        }
+                        .buttonStyle(.plain)
+                        .frame(height: share)
+                        .overlay(alignment: .top) { if n > column.lowerBound { Hairline(look: look) } }
+                    }
+                }
+                .frame(width: width(columns.count))
+                .overlay(alignment: .leading) {
+                    if column.lowerBound > 0 { Hairline(look: look, across: false).offset(x: -gap / 2) }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// What else is on and when the list was read.
+    @ViewBuilder private func foot(_ rest: String?, _ s: GamesScale) -> some View {
+        if rest != nil || state.agedAt != nil {
+            Foot(rest: rest, readAt: state.agedAt, size: 14, s: s, room: frame.width, ruler: ruler)
+                .foregroundStyle(look.ink2).frame(height: GamesRows.footHeight(s), alignment: .bottom)
+                .spoken(String(GamesWords.spokenEnd(rest: rest, readAt: state.agedAt).dropFirst(2)))
+        }
+    }
+
+    /// A side's names in its colour: one line, or a line each.
+    private func side(_ g: GamesGame, _ i: Int, _ size: CGFloat, lines: Int, _ alignment: HorizontalAlignment) -> some View {
+        let all = g.sides[i].names.map(look.name)
+        return VStack(alignment: alignment, spacing: 0) {
+            if lines > 1 {
+                ForEach(all.indices, id: \.self) { n in Names(names: [all[n]], size: size, weight: .semibold, tail: n < all.count - 1 ? "/" : "").frame(height: size * 1.2) }
+            } else {
+                Names(names: all, size: size, weight: .semibold)
+            }
+        }
+        .foregroundStyle(look.side(i)).accentedNames()
+    }
+
+    private func members(_ m: GamesMembers, _ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            ForEach(m.lines.indices, id: \.self) { n in
+                Names(names: m.lines[n], joint: ", ", size: m.size, tail: n < m.lines.count - 1 ? "," : "").frame(height: m.size * 1.2)
+            }
+        }
+        .foregroundStyle(look.ink2)
+    }
+
+    private func title(_ name: String, _ size: CGFloat, lines: Int) -> some View {
+        Text(name).font(.system(size: size, weight: .semibold)).foregroundStyle(look.ink).lineLimit(lines)
+    }
+
+    private func score(_ score: Int, _ size: CGFloat) -> some View {
+        Text(GamesWords.score(score)).font(.system(size: size, weight: .semibold)).foregroundStyle(look.ink).fixedSize()
+    }
+
+    // MARK: Posters
+
+    @ViewBuilder func poster(_ item: GamesItem, _ all: GamesPosters, _ n: Int, width: CGFloat, readAt: Date?) -> some View {
+        let s = all.s, p = all.p, plan = all.plans[n]
+        switch item {
+        case .game(let g): game(g, all, plan, width: width, readAt: readAt)
+        case .lobby(let l):
+            VStack(spacing: 0) {
+                if p.tall {
+                    // as big as a game's score
+                    Seats(lobby: l, look: look, size: plan.suit, gap: plan.suit * p.gap / p.suit, count: nil)
+                    Text(l.countText).font(.system(size: plan.count, weight: .semibold)).foregroundStyle(look.ink)
+                        .fixedSize().frame(height: plan.count * 0.86).padding(.top, 14 * s.k)
+                } else {
+                    Seats(lobby: l, look: look, size: plan.suit, gap: plan.suit * p.gap / p.suit, count: .system(size: plan.count, weight: .semibold))
+                }
+                title(l.name, plan.title.size, lines: plan.title.lines).multilineTextAlignment(.center).padding(.top, 14 * p.space * s.k)
+                members(plan.members, .center).padding(.top, 3 * p.space * s.k)
+                aged(readAt, all)
+            }
+            .frame(width: width)
+        case .tournament(let t):
+            VStack(spacing: 0) {
+                Image(systemName: "trophy.fill").font(.system(size: p.cup * s.k)).foregroundStyle(look.gold).widgetAccentable()
+                title(t.name, plan.title.size, lines: plan.title.lines).multilineTextAlignment(.center).padding(.top, 12 * p.space * s.k)
+                Text(GamesWords.phase(t)).font(s.font(p.sub)).monospacedDigit().foregroundStyle(look.ink2).lineLimit(1).padding(.top, 3 * p.space * s.k)
+                aged(readAt, all)
+            }
+            .frame(width: width)
+        }
+    }
+
+    @ViewBuilder private func aged(_ readAt: Date?, _ all: GamesPosters) -> some View {
+        if let readAt {
+            ReadAt(date: readAt).font(all.s.font(all.p.read, .medium)).foregroundStyle(look.ink2).padding(.top, 6 * all.p.space * all.s.k)
+        }
+    }
+
+    /// Big scores under the names, the sides one under the other (tall) or next to each other.
+    private func game(_ g: GamesGame, _ all: GamesPosters, _ plan: GamesPosterPlan, width: CGFloat, readAt: Date?) -> some View {
+        let s = all.s, p = all.p, count = CGFloat(g.sides.count), between = p.between * s.k
+        return VStack(spacing: 0) {
+            if plan.list {
+                ForEach(g.sides.indices, id: \.self) { i in
+                    if i > 0 { Hairline(look: look).padding(.vertical, 4 * p.space * s.k) }
+                    HStack(spacing: 8 * s.k) {
+                        side(g, i, plan.name, lines: 1, .leading)
+                        Spacer(minLength: 0)
+                        score(g.sides[i].score, plan.score).frame(height: plan.score * 0.86)
+                    }
+                }
+            } else if p.tall {
+                ForEach(g.sides.indices, id: \.self) { i in
+                    if i > 0 { Hairline(look: look).padding(.vertical, GamesPosters.tallSpace(g) * s.k) }
+                    big(g, i, plan, kept: plan.kept[i], space: 3 * p.space * s.k)
+                }
+            } else {
+                HStack(spacing: between) {
+                    ForEach(g.sides.indices, id: \.self) { i in
+                        big(g, i, plan, kept: plan.kept.max() ?? 1, space: 3 * p.space * s.k)
+                            .frame(width: (width - between * (count - 1)) / count)
+                            .overlay(alignment: .leading) {
+                                if i > 0 { Hairline(look: look, across: false).padding(.vertical, 2).offset(x: -between / 2) }
+                            }
+                    }
+                }
+            }
+            HStack(spacing: 12 * p.space * s.k) {
+                if let hand = g.handText { Text(hand).fixedSize() }
+                if g.watching > 0 { Watching(count: g.watching) }
+                if let readAt { ReadAt(date: readAt) }
+            }
+            .font(s.font(p.foot, .medium)).monospacedDigit().foregroundStyle(look.ink2)
+            .padding(.top, GamesPosters.footSpace(p, two: plan.kept.contains(2)) * s.k)
+        }
+        .frame(width: width)
+    }
+
+    /// A side's names over its score. `kept` lines of height, the names at the foot of them.
+    private func big(_ g: GamesGame, _ i: Int, _ plan: GamesPosterPlan, kept: Int, space: CGFloat) -> some View {
+        VStack(spacing: space) {
+            side(g, i, plan.name, lines: plan.lines[i], .center).frame(height: plan.name * 1.2 * CGFloat(kept), alignment: .bottom)
+            score(g.sides[i].score, plan.score).frame(height: plan.score * 0.86)
+        }
+    }
+
+    // MARK: Rows
+
+    @ViewBuilder func row(_ item: GamesItem, _ all: GamesRows, _ plan: GamesRowPlan) -> some View {
+        let s = all.s, size = all.size
+        switch item {
+        case .lobby(let l):
+            // the seats share the name's line, so the names below have the whole width
+            VStack(alignment: .leading, spacing: size.lead * s.k) {
+                HStack(spacing: 0) {
+                    title(l.name, plan.size, lines: plan.titleLines)
+                    Spacer(minLength: GamesRows.beforeSeats * s.k)
+                    Seats(lobby: l, look: look, size: size.suit * s.k, gap: size.suitGap * s.k, count: s.font(size.head, .semibold))
+                }
+                members(plan.members, .leading)
+            }
+        case .tournament(let t):
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: size.lead * s.k) {
+                    title(t.name, plan.size, lines: plan.titleLines)
+                    Text(GamesWords.phase(t)).font(s.font(size.sub)).monospacedDigit().foregroundStyle(look.ink2).lineLimit(1)
+                }
+                Spacer(minLength: size.gap * s.k)
+                Image(systemName: "trophy.fill").resizable().scaledToFit().frame(height: size.cup * s.k)
+                    .foregroundStyle(look.gold).widgetAccentable()
+            }
+        case .game(let g):
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if plan.form == .lines { lines(g, all, plan) } else { columns(g, all, plan) }
+                }
+                if plan.hand == .under, g.hand != nil {
+                    hand(g, all).frame(maxWidth: .infinity, alignment: .trailing).frame(height: s.line(size.sub))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func hand(_ g: GamesGame, _ all: GamesRows) -> some View {
+        if let hand = g.handText { Text(hand).font(all.s.font(all.size.sub)).monospacedDigit().foregroundStyle(look.ink2).fixedSize() }
+    }
+
+    /// The sides' names under each other, their scores at the right.
+    @ViewBuilder private func lines(_ g: GamesGame, _ all: GamesRows, _ plan: GamesRowPlan) -> some View {
+        let teams = g.sides.count == 2
+        let heights = g.sides.indices.map { !teams ? plan.size * GamesRows.closeLine : plan.broken[$0] ? plan.size * 2.4 : GamesRows.line(all.s, all.size) }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(g.sides.indices, id: \.self) { i in side(g, i, plan.size, lines: teams && plan.broken[i] ? 2 : 1, .leading).frame(height: heights[i]) }
+        }
+        Spacer(minLength: all.size.gap * all.s.k)
+        if plan.hand == .beside { hand(g, all).padding(.trailing, all.size.gap * all.s.k) }
+        ZStack(alignment: .trailing) {
+            if plan.hand == .beside { Text(all.widest).hidden() }
+            VStack(alignment: .trailing, spacing: 0) {
+                ForEach(g.sides.indices, id: \.self) { i in Text(GamesWords.score(g.sides[i].score)).frame(height: heights[i]) }
+            }
+        }
+        .font(.system(size: teams ? all.s.text(all.size.score) : plan.size + 1, weight: .semibold)).monospacedDigit().foregroundStyle(look.ink).fixedSize()
+    }
+
+    /// Get Your Bid: the seats side by side, each name over its score.
+    @ViewBuilder private func columns(_ g: GamesGame, _ all: GamesRows, _ plan: GamesRowPlan) -> some View {
+        let height = GamesRows.line(all.s, all.size), gap = all.size.gap * all.s.k
+        ForEach(g.sides.indices, id: \.self) { i in
+            VStack(alignment: .leading, spacing: 0) {
+                side(g, i, plan.size, lines: 1, .leading).frame(height: height)
+                score(g.sides[i].score, all.s.text(all.size.score)).frame(height: height)
+            }
+            .fixedSize(horizontal: plan.form == .natural, vertical: false)
+            .frame(maxWidth: plan.form == .columns ? .infinity : nil, alignment: .leading)
+            if i < g.sides.count - 1 || plan.hand == .beside && g.hand != nil {
+                Spacer(minLength: gap).frame(maxWidth: plan.form == .columns ? gap : nil)
+            }
+        }
+        if plan.hand == .beside { hand(g, all) }
+    }
+}
+
 // MARK: - Lock Screen
 
 private struct LockFace: View {
-    let state: GamesState, look: GamesLook, s: GamesScale
+    /// `width`: what names have to fit; no end to it while a smaller scale is still to be tried.
+    let state: GamesState, look: GamesLook, s: GamesScale, width: CGFloat, ruler: GamesRuler
     private var k: CGFloat { s.k }
 
     var body: some View {
@@ -906,7 +1291,7 @@ private struct LockFace: View {
                 case .lobby(let l):
                     VStack(alignment: .leading, spacing: 2 * k) {
                         Text(l.name).font(s.font(16, .semibold)).lineLimit(1)
-                        Members(names: l.members.map(look.name), size: 14, s: s, limit: 3, lines: 1)
+                        Members(names: l.members.map(look.name), size: 14, s: s, room: width, ruler: ruler, limit: 3, lines: 1)
                         // the suits say the count again when the time needs its room
                         ViewThatFits(in: .horizontal) {
                             seats(l, rest, count: s.font(14, .semibold))
@@ -919,8 +1304,9 @@ private struct LockFace: View {
                     let solo = g.sides.count > 2, foot = !solo || state.agedAt != nil, dense = solo && foot
                     VStack(spacing: dense ? 0 : 1 * k) {
                         ForEach(g.sides.indices, id: \.self) { i in
+                            let names = g.sides[i].names.map(look.name), room = width - 6 * k - ruler.width(GamesWords.score(g.sides[i].score), s.text(dense ? 15 : 18), mono: true)
                             HStack(alignment: .firstTextBaseline, spacing: 3 * k) {
-                                Names(names: g.sides[i].names.map(look.name), joint: "/", size: dense ? 14 : 16, s: s, weight: .semibold)
+                                Names(names: names, size: s.names(names, dense ? 14 : 16, room: room, ruler), weight: .semibold)
                                 Spacer(minLength: 0)
                                 Text(GamesWords.score(g.sides[i].score)).font(s.font(dense ? 15 : 18, .semibold)).monospacedDigit().fixedSize()
                             }
@@ -950,7 +1336,7 @@ private struct LockFace: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .spoken(GamesWords.spoken(first) + GamesWords.spokenEnd(rest: rest, readAt: state.agedAt))
         } else {
-            Notice(state: state, look: look, s: s, suit: 18, gap: 8, text: 15, spacing: 8, alignment: .leading)
+            Notice(state: state, look: look, s: s, width: width, suit: 18, gap: 8, text: 15, spacing: 8, alignment: .leading)
         }
     }
 
