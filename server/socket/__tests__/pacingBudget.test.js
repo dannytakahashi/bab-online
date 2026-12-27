@@ -30,8 +30,9 @@ const AMBIENT_SEEDS = [21, 22];
 // legacy profile): 594.6 s mean over SEEDS. Re-measured at 593.4 s after the
 // expected-value bidding change (2026-11-14): no delay changed, but the bots'
 // bids (redeals, contract-driven play) move the game's event count a little;
-// 592.7 s after the EV follow-ups (2-card EV bidding: fewer all-zero redeals)
-const BASELINE_MS = 592700;
+// 592.7 s after the EV follow-ups (2-card EV bidding: fewer all-zero redeals);
+// 592.1 s with bots bidding beside a person on the person's own overtricks
+const BASELINE_MS = 592100;
 
 // Standard profile, mean seconds per component over SEEDS (pinned +-5%).
 // botBid:firstBid / botPlay:afterBidding repinned after the 2026-11-14 EV

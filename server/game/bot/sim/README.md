@@ -667,6 +667,37 @@ own timers, two workers: 352 of 352 play-outs ready inside the bots' ordinary
 think time, longest event-loop delay 26 ms. `bidModel.js` is not refitted for
 it.
 
+## Beside a person (December 2026)
+
+`PARTNER_OVER` is what a bot partner wins beyond its bid. In 137 recorded games
+a person who bid before their partner won 0.45 ±0.04 more than they bid, where
+the table says 0.69 (1,868 bids). `personPartnerOver` in `BotStrategy.js` holds
+the people's own figures by hand size (0.21 on 3-4 cards, 0.42 on 5-7, 0.49 on
+8-10, 0.66 on 11-13; fitted on 94 of the games, both bidding orders together).
+Mary uses it when her partner is a person who has already bid. The 2-card hand
+keeps the bot table: its 0.14 is lower than the people's 0.21, and the runs
+below, which used 0.21 there, leaned negative on it.
+
+Measured in search mode with players fitted to the recorded games in the
+people's seats, points a game for the team of one Mary and one person. "Same
+cards as Mary" gives the simulated people a person's bids and Mary's card play:
+real people play somewhere between the two columns.
+
+| Opponents | Deal sets, seed | Fitted people | Same cards as Mary |
+| --- | --- | --- | --- |
+| two Marys | 1200, 7501 | +4.1 ±1.4 | +2.9 ±1.4 |
+| a Mary and a person | 1600, 7601 | +2.5 ±1.1 | +2.7 ±1.1 |
+| two people | 1200, 7501 | -1.1 ±1.2 | +1.2 ±1.5 |
+
+Against two people nothing is gained, so there the bot table stands. The win
+rate moves by less than a point at every table (none distinguishable from
+zero): the gain is in fewer sets, about one hand in a hundred.
+
+What was tried and left out: the people's figure for a partner who bids after
+us (no gain), and bidding a quarter trick higher against people on big hands.
+The second gained 9 points a game against the fitted people and nothing against
+those with Mary's card play, so it only punished the model's weak play.
+
 ## Skill rating (December 2026)
 
 `server/game/rating/` grades each bid and card a player chose against what

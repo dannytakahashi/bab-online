@@ -78,7 +78,7 @@ function advise(view, { budget = 'full', onError = noop } = {}) {
     if (view.stage === 'bid') {
         if (view.playerBids[pos - 1] != null) return null;
         const trace = {};
-        const gameContext = { teamScore: view.score.mine, oppScore: view.score.theirs, currentHandSize: view.handSize };
+        const gameContext = { teamScore: view.score.mine, oppScore: view.score.theirs, currentHandSize: view.handSize, personPartner: view.personPartner };
         const bid = calculateOptimalBid(
             view.hand.map(copyCard), copyCard(view.trump), pos, copyArray(view.playerBids), view.handSize,
             copyMemory(view.memory), gameContext, PERSONALITY, [], trace

@@ -100,10 +100,10 @@ final class FaultRowsTests: XCTestCase {
         XCTAssertEqual(faults(replay.state), ["Fault: ios_ann (bid 4, took 1)", "Fault: 🤖 Mike (bid 2, took 0)"])
         for e in log.dropFirst() { try replay.apply(e) }
         let all = faults(replay.state)
-        XCTAssertEqual(all.prefix(4), ["Fault: ios_ann (bid 4, took 1)", "Fault: 🤖 Mike (bid 2, took 0)", "Fault: 🤖 Sharon (bid 1, took 0)",
-                                        "Fault: ios_ann (bid 1, took 0)"])
-        XCTAssertEqual(all.suffix(2), ["Fault: 🤖 Danny (bid 1, took 0)", "Fault: 🤖 Mike (bid 4, took 2)"])
-        XCTAssertEqual(all.count, 7, "2 replayed + 5 live, none twice")
+        XCTAssertEqual(all.prefix(4), ["Fault: ios_ann (bid 4, took 1)", "Fault: 🤖 Mike (bid 2, took 0)", "Fault: ios_ann (bid 2, took 0)",
+                                        "Fault: ios_ann (bid 2, took 1)"])
+        XCTAssertEqual(all.suffix(2), ["Fault: 🤖 Danny (bid 2, took 1)", "Fault: ios_ann (bid 4, took 0)"])
+        XCTAssertEqual(all.count, 6, "2 replayed + 4 live, none twice")
     }
 
     // MARK: - The row

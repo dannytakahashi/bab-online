@@ -177,6 +177,19 @@ class BotController {
     }
 
     /**
+     * Whether the bid at `position` counts on a person's overtricks from its
+     * partner rather than a bot's (sim/README.md "Beside a person"): the
+     * partner is a person, and not both opponents are.
+     * @param {Object} game - GameState
+     * @param {number} position - 1-4
+     * @returns {boolean}
+     */
+    personPartner(game, position) {
+        const person = (seatsOn) => !BotPlayer.isBot(game.seat((position - 1 + seatsOn) % 4 + 1)?.seatSocketId);
+        return person(2) && !(person(1) && person(3));
+    }
+
+    /**
      * Create a new bot for a lobby
      * @param {string} username - Bot name (default: "Mary")
      * @returns {BotPlayer}
@@ -513,6 +526,7 @@ class BotController {
 
         const hand = game.getHand(bot.socketId);
         const gameContext = {
+            personPartner: this.personPartner(game, bot.position),
             teamScore: (bot.position === 1 || bot.position === 3) ? game.score.team1 : game.score.team2,
             oppScore: (bot.position === 1 || bot.position === 3) ? game.score.team2 : game.score.team1,
             currentHandSize: game.currentHand
