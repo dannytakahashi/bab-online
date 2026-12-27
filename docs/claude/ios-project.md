@@ -22,7 +22,7 @@ Never auto-loaded: open it for the Xcode project (`iOSClient/BABOnline.xcodeproj
 
 ### Versions, build numbers and the upgrade gate
 
-- Versions live only in the project (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`; Info.plist reads them). Export compliance is answered in Info.plist (`ITSAppUsesNonExemptEncryption` NO). Release steps: docs/ios-releases.md.
+- Versions live only in the project (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`, the same in every target: the widget extension's must equal the app's; both Info.plists read them). Export compliance is answered in Info.plist (`ITSAppUsesNonExemptEncryption` NO). Release steps: docs/ios-releases.md.
 - On every upload, TestFlight or review, freeze the build's contract baseline: `npm run contract:baseline -- --build <n> [--commit <sha>]` writes `contract/baselines/ios-<version>-b<n>.{schema,decodes}.json` (commit both files and add the build's row to `contract/baselines/README.md`); `contract/__tests__/additiveOnly.test.js` then fails any wire change a frozen build cannot decode.
 - Every iOS build below `MIN_IOS_BUILD` (58, `server/socket/upgradeGate.js`; the `BAB_MIN_IOS_BUILD` env var can raise it: the higher wins) sees only an update message. The gate reads the build from the URLSession User-Agent (`BAB%20Online/<build> CFNetwork/<v> Darwin/<v>`).
 - The app target builds for iOS and macOS (`SUPPORTED_PLATFORMS` includes macosx), and the macOS app sends the User-Agent in the same form, so its `CURRENT_PROJECT_VERSION` must never be below the iOS app's, or `MIN_IOS_BUILD` would gate it by mistake (owner decision B4). Give the Mac its own User-Agent token only if it ever gets separate numbering.

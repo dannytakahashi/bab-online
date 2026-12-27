@@ -154,10 +154,15 @@ final class ReleaseMetadataTests: XCTestCase {
                                 "no readable BABOnline.entitlements")
         XCTAssertEqual(ios["com.apple.developer.associated-domains"] as? [String], ["webcredentials:babonline.io"])
         XCTAssertEqual(ios["aps-environment"] as? String, "development")
+        // the app's own group first: the group new keychain items go to, where the ones saved before
+        // the shared group are; then the one the games widget reads (docs/claude/ios-widget.md)
+        let groups = ["$(AppIdentifierPrefix)$(CFBundleIdentifier)", "$(AppIdentifierPrefix)com.bab-online.shared"]
+        XCTAssertEqual(ios["keychain-access-groups"] as? [String], groups)
         XCTAssertNil(ios["com.apple.developer.aps-environment"], "the Mac's push key belongs in the Mac's entitlements")
         let mac = try XCTUnwrap(NSDictionary(contentsOf: root.appendingPathComponent("iOSClient/macOS/BABOnline-macOS.entitlements")) as? [String: Any],
                                 "no readable BABOnline-macOS.entitlements")
-        XCTAssertEqual(Set(mac.keys), ["com.apple.developer.associated-domains", "com.apple.developer.aps-environment"])
+        XCTAssertEqual(Set(mac.keys), ["com.apple.developer.associated-domains", "com.apple.developer.aps-environment", "keychain-access-groups"])
+        XCTAssertEqual(mac["keychain-access-groups"] as? [String], groups)
         XCTAssertEqual(mac["com.apple.developer.associated-domains"] as? [String], ["webcredentials:babonline.io"])
         XCTAssertEqual(mac["com.apple.developer.aps-environment"] as? String, "development")
         // the fallback's ad-hoc entitlements (docs/ios-releases.md, "The Mac") are exactly what the
@@ -167,7 +172,9 @@ final class ReleaseMetadataTests: XCTestCase {
         XCTAssertEqual(Set(fallback.keys), ["com.apple.security.app-sandbox", "com.apple.security.network.client",
                                             "com.apple.security.network.server", "com.apple.security.device.audio-input",
                                             "com.apple.security.files.user-selected.read-only",
-                                            "com.apple.developer.associated-domains", "com.apple.developer.aps-environment"])
+                                            "com.apple.developer.associated-domains", "com.apple.developer.aps-environment",
+                                            "keychain-access-groups"])
+        XCTAssertEqual(fallback["keychain-access-groups"] as? [String], ["9SYNY7K2HE.com.bab-online.BABOnline", "9SYNY7K2HE.com.bab-online.shared"])
         for key in fallback.keys where key.hasPrefix("com.apple.security.") {
             XCTAssertEqual(fallback[key] as? Bool, true, "\(key) is not true in mac-appstore.entitlements")
         }

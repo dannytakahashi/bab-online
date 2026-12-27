@@ -10,5 +10,7 @@
 	<key>com.apple.developer.aps-environment</key><string>production</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array><string>webcredentials:babonline.io</string></array>
+	<key>keychain-access-groups</key>
+	<array><string>9SYNY7K2HE.com.bab-online.BABOnline</string><string>9SYNY7K2HE.com.bab-online.shared</string></array>
 </dict>
 </plist>

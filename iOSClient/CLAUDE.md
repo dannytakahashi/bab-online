@@ -247,6 +247,7 @@ The `docs/claude/` files below never load on their own: open the one whose hook 
 | Badges | `docs/claude/ios-screens.md`, Badges | `Models/Badge.swift`, `State/BadgeAwards.swift`, `badgesAwarded`, `Misc.xcassets/Badges`, `scripts/build-badges.py` |
 | Game history | `docs/claude/ios-screens.md`, Game history | `State/GameHistory.swift`, `GameHistoryState`, `Views/Profile/GameHistoryViews.swift`, `getGameHistory` / `getGameDetail`, `GameHistoryTests` |
 | Game notifications | `docs/claude/ios-screens.md`, Game notifications | `GamePushSettings`, `NewGameTaps`, `NewGameRoute`, `NewGameRefusal`, `setPushDevice` / `pushDevice`, `newGamePush` cap, `-fakePushToken`, aps entitlements |
+| Games widget (Home and Lock Screen, Mac) | `docs/claude/ios-widget.md`, Games widget | `BABOnlineWidget/`, `GamesWidget/`, `GamesWidgetReloader`, `GamesLink`, `AuthState.shareWithWidget`, `keychain-access-groups` |
 | Get Your Bid | `docs/claude/ios-screens.md`, Get Your Bid | `GybRules.cap`, `seats:` overloads in `Positions`, `PlayersSlice.ownerName`, the Forbidden Bid |
 | Admin panel | `docs/claude/ios-screens.md`, Admin panel | `AuthState.isAdmin`, `AdminApi`, `AdminState` (`open()`, `close()`, `resetLink`), `AdminRules.swift`, `RedactingSocketLogger`, `-uiAdmin` fixtures |
 | Project, platform seams and the app shell | `docs/claude/mac-app.md`, Project, platform seams and the app shell | `[sdk=macosx*]` settings, `com.bab-online.BABOnline.dev`, `MacAppDelegate`, `AppPresence+macOS`, `AppNapGuard`, `continuousNow`, `SeatedLeave` |
