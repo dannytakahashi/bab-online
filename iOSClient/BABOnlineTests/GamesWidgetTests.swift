@@ -307,6 +307,7 @@ final class GamesWidgetTests: XCTestCase {
 
     func testTheAppSharesTheSessionWhereverItIsSavedRestoredOrCleared() throws {
         let auth = AuthState(), store = MemoryStore()
+        XCTAssertNil(auth.widgetSession, "a test's session never reaches a widget on this device")
         let before = (auth.username, auth.sessionToken)
         defer { (auth.username, auth.sessionToken) = before; auth.saveCredentials() }
         auth.widgetSession = store
