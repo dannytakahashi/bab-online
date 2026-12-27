@@ -374,7 +374,7 @@ class HandNode: SKNode {
         tag.role = "hand.blockedTag"
         tag.zPosition = 200
         tag.hideFromAccessibility()
-        let label = SKLabelNode(text: why)
+        let label = DrawnLabelNode(text: why)
         label.role = "hand.blockedTag.text"
         label.fontName = Theme.SK.fontName(.medium)
         label.fontSize = 12

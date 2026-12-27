@@ -88,7 +88,7 @@ final class DealerChipNode: SKNode {
         disc.lineWidth = 1.5
         disc.hideFromAccessibility()
         addChild(disc)
-        let label = SKLabelNode(text: "D")
+        let label = DrawnLabelNode(text: "D")
         label.fontName = Theme.SK.fontName(.heavy)
         label.fontSize = 11
         label.drawForTableZoom()

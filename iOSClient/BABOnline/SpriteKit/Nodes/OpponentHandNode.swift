@@ -90,7 +90,7 @@ class OpponentHandNode: SKNode {
         avatarNode = circle
 
         // Initial letter fallback
-        let initial = SKLabelNode(text: String(username.prefix(1)).uppercased())
+        let initial = DrawnLabelNode(text: String(username.prefix(1)).uppercased())
         initial.fontName = Theme.SK.fontName(.bold)
         initial.fontSize = avatarRadius * 0.9
         initial.drawForTableZoom()
@@ -160,7 +160,7 @@ class OpponentHandNode: SKNode {
         guard let circle = avatarNode else { return }
         removeAvatarImage(from: circle)
         if circle.childNode(withName: "avatar_initial") == nil {
-            let initial = SKLabelNode(text: String(name.prefix(1)).uppercased())
+            let initial = DrawnLabelNode(text: String(name.prefix(1)).uppercased())
             initial.fontName = Theme.SK.fontName(.bold)
             initial.fontSize = avatarRadius * 0.9
             initial.drawForTableZoom()

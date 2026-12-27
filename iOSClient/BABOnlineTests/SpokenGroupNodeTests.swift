@@ -22,7 +22,10 @@ final class SpokenGroupNodeTests: XCTestCase {
         XCTAssertEqual(bubble.frame.midX, 100, accuracy: 1)
     }
 
-    func testTheDrawnTextIsNotASecondElement() {
+    @MainActor func testTheDrawnTextIsNotASecondElement() throws {
+        #if os(iOS)
+        try SpriteKitAccessibility.load()
+        #endif
         let (bubble, _) = SKChatBubbleManager.makeBubble("a forty character line that wraps around", maxWidth: 140,
                                                          name: "chat.1", fill: .black, text: .white)
         let label = bubble.children.compactMap { $0 as? SKLabelNode }.first

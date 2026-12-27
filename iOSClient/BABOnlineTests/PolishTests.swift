@@ -345,6 +345,9 @@ final class PolishAccessibilityTests: XCTestCase {
     }
 
     func testDrawingNodesAreNotAccessibilityElements() throws {
+        #if os(iOS)
+        try SpriteKitAccessibility.load()
+        #endif
         OpponentHandNode.avatarLoader = StubAvatarLoader()
         let h = ReplayHarness()
         let size = CGSize(width: 440, height: 956)
@@ -368,9 +371,7 @@ final class PolishAccessibilityTests: XCTestCase {
                 XCTAssertNil(n.name, "\(n.role ?? "?") is named")
                 XCTAssertNotNil(n.role)
                 XCTAssertFalse(n.isAccessibilityElement, n.role ?? "?")
-                #if os(iOS)
-                XCTAssertTrue(n.accessibilityElementsHidden, n.role ?? "?")
-                #endif
+                XCTAssertTrue((n.accessibilityLabel ?? "").isEmpty, "\(n.role ?? "?") says \(n.accessibilityLabel ?? "")")
                 count += 1
             }
         }
@@ -378,6 +379,40 @@ final class PolishAccessibilityTests: XCTestCase {
         XCTAssertTrue(Self.descendants(scene.trickManager.trickHistory).contains { $0.role?.contains("slot") == true })
         XCTAssertTrue(Self.descendants(scene.myPipsNode).contains { $0.role == "pips.bore" })
     }
+
+    #if os(iOS)
+    /// Every place VoiceOver stops on the table says something, and no drawn text is a stop of its
+    /// own (2026-12-27: the dealer's "D" was a silent one).
+    func testEveryVoiceOverStopOnTheTableHasWords() throws {
+        try SpriteKitAccessibility.load()
+        OpponentHandNode.avatarLoader = StubAvatarLoader()  // no pictures: the initials are drawn
+        let h = ReplayHarness()
+        let size = CGSize(width: 440, height: 956)
+        let scene = GameSKScene(size: size)
+        scene.animator = InstantAnimator()
+        scene.configure(gameState: h.store, actions: h.actions)
+        scene.didMove(to: SKView(frame: CGRect(origin: .zero, size: size)))
+        h.store.apply(.snapshot(try T.snapshot("trick-mid-lead3"), .rejoin, hints: nil))
+        scene.animator = KeepingAnimator()  // the bubbles stay up
+        scene.bidManager.apply(bubbles: [2: "3", 3: "B"], viewPosition: 1, layout: scene.layout)
+        scene.chatManager.show(position: 2, message: "nice one partner", viewPosition: 1, layout: scene.layout, animator: scene.animator)
+        let watched = WatchChipNode()
+        watched.update(count: 3)
+        scene.addChild(watched)
+
+        let drawn = Self.descendants(scene).compactMap { $0 as? DrawnLabelNode }.map { $0.text ?? "" }
+        for text in ["D", "H", "K", "J", "3", "B", "nice one partner"] { XCTAssertTrue(drawn.contains(text), "\(text) is drawn: \(drawn)") }
+        let stops = SpriteKitAccessibility.stops(in: scene)
+        for stop in stops {
+            XCTAssertFalse(stop is DrawnLabelNode, (stop as? SKLabelNode)?.text ?? "?")
+            XCTAssertFalse((stop.accessibilityLabel ?? "").isEmpty, "a silent stop: \(stop)")
+        }
+        let said = stops.compactMap(\.accessibilityLabel)
+        for words in ["hal", "kim", "jon", "Bid 3", "Bid B", "nice one partner", "Queen of Clubs"] {
+            XCTAssertEqual(said.filter { $0 == words }.count, 1, "\(words): \(said)")
+        }
+    }
+    #endif
 
     static func descendants(_ n: SKNode) -> [SKNode] { n.children.flatMap { [$0] + descendants($0) } }
 

@@ -40,12 +40,14 @@ extension A11yRole {
 }
 
 extension SKNode {
-    /// Not an accessibility element (also no `name`: see `role`). A label's text is listed even
-    /// so (SpriteKit reads an SKLabelNode's text when it has no label of its own), so a label is
-    /// given an empty one.
+    /// Not an accessibility element (also no `name`: see `role`). A label must be a
+    /// `DrawnLabelNode` (a plain SKLabelNode stays an element while VoiceOver is on); its text is
+    /// listed even so (SpriteKit reads an SKLabelNode's text when it has no label of its own), so
+    /// it is given an empty one. This hides the node, not its children: SpriteKit ignores
+    /// `accessibilityElementsHidden` (VoiceOver on, it answers only for alpha 0 and `isHidden`).
     func hideFromAccessibility() {
+        assert(!(self is SKLabelNode) || self is DrawnLabelNode, "a hidden label is a DrawnLabelNode")
         isAccessibilityElement = false
-        accessibilityElementsHidden = true
         if self is SKLabelNode { accessibilityLabel = "" }
     }
 

@@ -13,7 +13,7 @@ class BidBubbleNode: SpokenGroupNode {
         background.strokeColor = Theme.SK.bidBubbleStroke
         background.lineWidth = 1.5
 
-        label = SKLabelNode(text: bid)
+        label = DrawnLabelNode(text: bid)
         label.fontName = Theme.SK.fontName(.bold)
         label.fontSize = 18
         label.drawForTableZoom()

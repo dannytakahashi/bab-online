@@ -37,6 +37,7 @@ extension SKNode {
     /// Not an accessibility element; a label gets an empty label too (SpriteKit lists an
     /// SKLabelNode's text when it has none of its own), as on iOS.
     func hideFromAccessibility() {
+        assert(!(self is SKLabelNode) || self is DrawnLabelNode, "a hidden label is a DrawnLabelNode (iOS needs it)")
         isAccessibilityElement = false
         if self is SKLabelNode { accessibilityLabel = "" }
     }

@@ -115,6 +115,21 @@ extension SKNode {
     // hideFromAccessibility() and speak(_:role:): Platform/A11y.swift
 }
 
+/// A label that is only drawn (a bubble's text, the dealer's "D", an avatar's initial): VoiceOver
+/// reads those words from another element. Every label that calls `hideFromAccessibility()` is one.
+/// On iOS the property alone does not hide a plain SKLabelNode: once VoiceOver is on, the system's
+/// SpriteKit accessibility bundle replaces SKLabelNode's `isAccessibilityElement` with "has text and
+/// is not hidden", whatever the app set, so VoiceOver stopped on the "D" and said nothing. A
+/// subclass's override is not replaced.
+final class DrawnLabelNode: SKLabelNode {
+    #if os(iOS)
+    override var isAccessibilityElement: Bool {
+        get { false }
+        set {}
+    }
+    #endif
+}
+
 /// A drawing that VoiceOver reads as one element (a chat bubble, a bid bubble): a plain SKNode's
 /// `frame` is empty, and SpriteKit takes an element's VoiceOver frame from it, so the focus was a
 /// point at the node's position (2026-11-22). This one's frame is its children's drawn bounds in
