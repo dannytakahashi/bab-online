@@ -244,7 +244,9 @@ class RateLimiter {
         // about an hour. maxKeys is a backstop: only refilled keys are ever
         // dropped to make room, and a map full of spent keys refuses new
         // keys (fails closed, like signInThrottle), so rotating addresses
-        // can never push a spent key out and reset it.
+        // can never push a spent key out and reset it. With openWhenFull a new
+        // key is let through uncounted instead: for a limit where refusing
+        // everybody would be worse than not counting some.
         // - signUpIp: accounts created per client IP (IPv6 by its /64,
         //   clientIp.ipBucketKey), charged only for an attempt that will
         //   hash and insert (authHandlers.signUp). 5 at once covers a
@@ -278,7 +280,21 @@ class RateLimiter {
             //   again in a minute". A press reaches only the account's own
             //   devices, so this guards APNs / FCM cost and the provider
             //   token's standing
-            testPushAccount: { burst: 5, perHour: 300, maxKeys: 10000 }
+            testPushAccount: { burst: 5, perHour: 300, maxKeys: 10000 },
+            // - widgetIp / widgetFailedIp / widgetAccount: the widget's
+            //   POST /api/widget/games (routes/widget.js says which request
+            //   charges which). Every widget of every device asks on its
+            //   own, all at once after a nudge (at most one per 2 min), and
+            //   again when the app reloads them: about 40 requests at once
+            //   for a home of ten devices with four widgets each, and 1200
+            //   an hour. A 401 is a signed-out widget (two an hour each) or
+            //   somebody guessing, which a uuid makes hopeless; the tight
+            //   limit is for the database reads. Filling its map takes one
+            //   IPv6 /48 and no account, and widgetIp counts every request
+            //   anyway, hence openWhenFull
+            widgetIp: { burst: 300, perHour: 3600, maxKeys: 10000 },
+            widgetFailedIp: { burst: 30, perHour: 60, maxKeys: 10000, openWhenFull: true },
+            widgetAccount: { burst: 120, perHour: 1200, maxKeys: 10000 }
         };
         // bucket name -> Map<key, {tokens, at}>
         this.bucketState = new Map();
@@ -361,6 +377,7 @@ class RateLimiter {
         const cfg = this.buckets[name];
         const map = this.bucketState.get(name);
         if (map && !map.has(key) && !this.makeRoom(name, map, now)) {
+            if (cfg.openWhenFull) return { ok: true, retryAfterMs: 0 };
             // Full of spent keys: refuse a new one until the oldest refills
             const [, oldest] = map.entries().next().value;
             const deficit = cfg.burst - this.refill(name, null, now, oldest).tokens;
@@ -399,6 +416,8 @@ class RateLimiter {
             map = new Map();
             this.bucketState.set(name, map);
         }
+        // (an openWhenFull bucket without room, else peek had refused)
+        if (!map.has(key) && map.size >= this.buckets[name].maxKeys) return seen;
         const b = this.refill(name, key, now);
         b.tokens -= 1;
         map.delete(key); // re-insert: insertion order = least recently used first

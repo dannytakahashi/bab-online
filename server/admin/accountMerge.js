@@ -40,6 +40,8 @@
  *   pushDevices.username (game-notification devices, server/push/devices.js:
  *   moved to the target once a source is retired; not planned, as they
  *   change nothing a person reviews)
+ *   widgetDevices.username (the widgets' push addresses, server/push/
+ *   widgetDevices.js: the same, updatedAt kept)
  * Not moved: adminAudit (a log of what happened, by the names of the time).
  *   tournamentRecords (the tournament history, 2026-11-25): players,
  *   winners, scoreboard usernames, the Cut for a buck participants and
@@ -488,6 +490,14 @@ async function applyMerge(db, plan, { now = new Date() } = {}) {
             { $set: { username: target, updatedAt: now } }
         );
         result.pushDevices = moved?.modifiedCount || 0;
+    }
+    // And its widgets' push addresses (updatedAt is only the widget's to set)
+    if (db.widgetDevices && result.retired.length) {
+        const moved = await db.widgetDevices.updateMany(
+            { username: { $in: result.retired } },
+            { $set: { username: target } }
+        );
+        result.widgetDevices = moved?.modifiedCount || 0;
     }
 
     return result;

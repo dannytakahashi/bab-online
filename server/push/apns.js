@@ -5,8 +5,8 @@
  * iss = team id, kid = key id) is cached for 50 minutes (Apple refuses one
  * older than an hour and also one refreshed more than once in 20 minutes).
  *
- * send(device, {body, lobbyId, host?} | {kind: 'test', title, body}) resolves
- * (never rejects) to
+ * send(device, {body, lobbyId, host?} | {kind: 'test', title, body} |
+ * {kind: 'widgets'}) resolves (never rejects) to
  *   {ok, status, reason, remove}
  * where `remove` says the device token is dead: 410 Unregistered, or 400
  * BadDeviceToken / DeviceTokenNotForTopic (a token of another app or of the
@@ -24,6 +24,10 @@
  * (platform 'macos', environment 'sandbox'), whose bundle id is
  * `<topic>.dev` (iOSClient project.pbxproj, Debug
  * PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]).
+ *
+ * Kind 'widgets' (push/widgetPush.js) is a WidgetKit push: push type
+ * widgets, priority 5, the app's topic (the same .dev rule) followed by
+ * .push-type.widgets, and a body that only says the content changed.
  * Never log a device token or the JWT.
  */
 
@@ -43,14 +47,25 @@ const MIN_REFRESH_MS = 20 * 60 * 1000;
 const MAC_DEBUG_SUFFIX = '.dev';
 // The Settings button's test notification (server/push/testPush.js)
 const TEST_KIND = 'test';
+// The widgets' "read the lists again" (server/push/widgetPush.js)
+const WIDGET_KIND = 'widgets';
+const WIDGET_TOPIC_SUFFIX = '.push-type.widgets';
 
 /** The apns-topic for a device row (a Debug Mac build has the .dev bundle id). */
 function topicFor(topic, device) {
     return device?.platform === 'macos' && device?.environment === 'sandbox' ? `${topic}${MAC_DEBUG_SUFFIX}` : topic;
 }
 
-/** The APNs JSON body: a new-game notification, or the Settings button's test (kind 'test'). */
+/** What the headers say for each kind of push (a new-game notification has none). */
+const HEADERS = {
+    [TEST_KIND]: { type: 'alert', priority: '10', topicSuffix: '', collapseId: 'test-push' },
+    [WIDGET_KIND]: { type: 'widgets', priority: '5', topicSuffix: WIDGET_TOPIC_SUFFIX, collapseId: 'widget' }
+};
+const NEW_GAME_HEADERS = { type: 'alert', priority: '10', topicSuffix: '', collapseId: 'new-game' };
+
+/** The APNs JSON body: a new-game notification, the Settings button's test (kind 'test') or a widget nudge. */
 function payload({ kind, title, body, lobbyId, host }) {
+    if (kind === WIDGET_KIND) return { aps: { 'content-changed': true } };
     if (kind === TEST_KIND) {
         return { aps: { alert: { title, body }, sound: 'default', 'thread-id': 'test' }, kind: TEST_KIND };
     }
@@ -102,15 +117,16 @@ function createApnsSender(config, { now = Date.now, timeoutMs = REQUEST_TIMEOUT_
         const origin = device.environment === 'sandbox' ? origins.sandbox : origins.production;
         const body = JSON.stringify(payload(notification));
         const sentJwt = providerToken();
+        const { type, priority, topicSuffix, collapseId } = HEADERS[notification.kind] || NEW_GAME_HEADERS;
         const headers = {
             ':method': 'POST',
             ':path': `/3/device/${device.token}`,
             authorization: `bearer ${sentJwt}`,
-            'apns-push-type': 'alert',
-            'apns-priority': '10',
-            'apns-topic': topicFor(topic, device),
+            'apns-push-type': type,
+            'apns-priority': priority,
+            'apns-topic': topicFor(topic, device) + topicSuffix,
             'apns-expiration': String(Math.floor(now() / 1000) + EXPIRATION_S),
-            'apns-collapse-id': notification.kind === TEST_KIND ? 'test-push' : 'new-game',
+            'apns-collapse-id': collapseId,
             'content-type': 'application/json'
         };
         return new Promise((resolve) => {

@@ -24,6 +24,7 @@ and the iOS app, checked against the real server in every test run.
 | `index.js` | `schema`, `validateS2C(event, data)`, `validateC2S`, `s2cNames()`, `c2sNames()` |
 | `fixtures/v2/` | Server-generated snapshot v2 fixtures (`npm run contract:fixtures`) |
 | `rules/legality-cases.json` | Hand-written card-rules case table (legal cards, trick winners, over-trumps) run by Jest, Vitest, XCTest and (once `androidClient/` is in) Gradle against each copy of the rules; not wire, not generated |
+| `widget/games-v1.json` | The answer of `POST /api/widget/games` (HTTP, not a socket event, so no schema), hand-written: Jest makes it from the real server, XCTest decodes it; additive only (`docs/claude/server-widget.md`) |
 | `V1_REMOVALS.md` | The non-additive changes, to run after the new iOS build ships |
 
 ## The rule: additive only

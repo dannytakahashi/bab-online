@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "now": 1798300000000,
+  "lobbies": [
+    { "id": "lobby-1", "name": "Zach's Game", "seats": 4, "capacity": 4, "members": ["Zach", "Sharon"] },
+    { "id": "lobby-2", "name": "Get Your Bid", "seats": 3, "capacity": 3, "mode": "gyb", "members": ["Viki"] }
+  ],
+  "games": [
+    { "id": "game-1", "hand": 7, "watching": 1, "sides": [
+      { "names": ["Gary", "Clara"], "score": 142 },
+      { "names": ["Danny", "Matt"], "score": -40 } ] },
+    { "id": "game-2", "hand": 3, "watching": 0, "mode": "gyb", "sides": [
+      { "names": ["Ann"], "score": 12 },
+      { "names": ["Bob"], "score": 5 },
+      { "names": ["🤖 Mary"], "score": 0 } ] }
+  ],
+  "tournaments": [
+    { "id": "tournament-1", "name": "BAB Invitational", "phase": "round_active", "round": 2, "totalRounds": 4, "players": 12 }
+  ]
+}

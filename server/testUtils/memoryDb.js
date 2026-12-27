@@ -596,9 +596,11 @@ const SERVER_UNIQUE_INDEXES = Object.freeze({
     gameRecords: [{ keys: { gameId: 1 }, partialFilterExpression: { gameId: { $exists: true } } }],
     // game notifications (server/push/devices.js): a token is one row
     pushDevices: [{ keys: { token: 1 } }],
+    // the widgets' push addresses (server/push/widgetDevices.js): the same
+    widgetDevices: [{ keys: { token: 1 } }],
 });
 
-function createMemoryDb({ users = [], gameRecords = [], reports = [], passwordResets = [], adminAudit = [], tournamentRecords = [], pushDevices = [] } = {}) {
+function createMemoryDb({ users = [], gameRecords = [], reports = [], passwordResets = [], adminAudit = [], tournamentRecords = [], pushDevices = [], widgetDevices = [] } = {}) {
     return {
         users: new MemoryCollection(users, { unique: SERVER_UNIQUE_INDEXES.users }),
         gameRecords: new MemoryCollection(gameRecords, { unique: SERVER_UNIQUE_INDEXES.gameRecords }),
@@ -609,7 +611,8 @@ function createMemoryDb({ users = [], gameRecords = [], reports = [], passwordRe
         // the tournament history (_id = the tournamentId: a second insert is E11000)
         tournamentRecords: new MemoryCollection(tournamentRecords),
         // game notifications' devices (unique token)
-        pushDevices: new MemoryCollection(pushDevices, { unique: SERVER_UNIQUE_INDEXES.pushDevices })
+        pushDevices: new MemoryCollection(pushDevices, { unique: SERVER_UNIQUE_INDEXES.pushDevices }),
+        widgetDevices: new MemoryCollection(widgetDevices, { unique: SERVER_UNIQUE_INDEXES.widgetDevices })
     };
 }
 

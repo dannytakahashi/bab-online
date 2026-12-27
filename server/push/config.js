@@ -5,6 +5,8 @@
  *
  *   NEW_GAME_PUSH        false / off / 0 / no / disabled: no notification is
  *                        sent (devices are still stored and acked)
+ *   WIDGET_PUSH          the same values: no widget nudge is sent
+ *                        (push/widgetPush.js; widgets still get their lists)
  *   APNS_KEY             the APNs auth key (.p8) as PEM text, with real
  *                        newlines or literal \n escapes, or base64 of it
  *   APNS_KEY_ID          its key id
@@ -37,10 +39,16 @@ const FCM_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const OFF = new Set(['false', 'off', '0', 'no', 'disabled']);
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
+const isOff = (v) => typeof v === 'string' && OFF.has(v.trim().toLowerCase());
+
 /** Is sending on (NEW_GAME_PUSH not turned off)? */
 function enabled(env = process.env) {
-    const v = env.NEW_GAME_PUSH;
-    return !(typeof v === 'string' && OFF.has(v.trim().toLowerCase()));
+    return !isOff(env.NEW_GAME_PUSH);
+}
+
+/** Is the widget nudge on (WIDGET_PUSH not turned off)? */
+function widgetEnabled(env = process.env) {
+    return !isOff(env.WIDGET_PUSH);
 }
 
 const pemLike = (text) => /-----BEGIN [A-Z ]+-----/.test(text);
@@ -174,6 +182,6 @@ function fcm(env = process.env) {
 }
 
 module.exports = {
-    enabled, apns, fcm, pemFrom, privateKeyFrom, serviceAccountFrom,
+    enabled, widgetEnabled, apns, fcm, pemFrom, privateKeyFrom, serviceAccountFrom,
     DEFAULT_TEAM_ID, DEFAULT_TOPIC, APNS_ORIGINS, FCM_ORIGIN, FCM_TOKEN_URL
 };

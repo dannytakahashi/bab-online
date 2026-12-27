@@ -151,6 +151,18 @@ test('Game history has an index per $or branch, only over the records that kept 
     expect(collections.gameRecords.createIndex).toHaveBeenCalledWith({ team2Players: 1 }, {});
 });
 
+test('widgetDevices: a token is one row, a lookup per account, and a row not refreshed for 14 days expires', async () => {
+    const { client, collections } = fakeClient();
+    mockConnect.mockResolvedValueOnce(client);
+    await database.connectDB();
+    expect(database.getWidgetDevicesCollection()).toBe(collections.widgetDevices);
+    expect(collections.widgetDevices.createIndex.mock.calls).toEqual([
+        [{ token: 1 }, { unique: true }],
+        [{ username: 1 }, {}],
+        [{ updatedAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60 }],
+    ]);
+});
+
 test('every connect attempt passes serverSelectionTimeoutMS 5000 (driver default 30 s)', async () => {
     const { client } = fakeClient();
     mockConnect.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(client);
@@ -217,7 +229,7 @@ describe('deploy survival collections (liveGames, liveTournaments, serverInstanc
         // Every other collection connectDB opens is backed up: a new live-state
         // collection must be added to LIVE_COLLECTIONS (and the privacy policy)
         expect(Object.keys(collections).filter((n) => !LIVE_COLLECTIONS.includes(n)).sort())
-            .toEqual(['adminAudit', 'gameRecords', 'passwordResets', 'pushDevices', 'reports', 'tournamentRecords', 'users']);
+            .toEqual(['adminAudit', 'gameRecords', 'passwordResets', 'pushDevices', 'reports', 'tournamentRecords', 'users', 'widgetDevices']);
     });
 
     test('a caller that passes no live collection (restore-db.js) builds none of them, with no warning', async () => {

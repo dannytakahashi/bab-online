@@ -192,6 +192,32 @@ describe('APNs sender (h2c fake)', () => {
         ]);
     });
 
+    test('a widget nudge: push type widgets, priority 5, the widgets topic after the bundle id\'s, and no name or text', async () => {
+        const sender = make({ now: () => 1_800_000_000_000 });
+        const rows = [
+            { platform: 'ios', environment: 'production' },
+            { platform: 'ios', environment: 'sandbox' },
+            { platform: 'macos', environment: 'production' },
+            { platform: 'macos', environment: 'sandbox' },
+        ];
+        for (const row of rows) {
+            expect(await sender.send({ token: HEX, username: 'alice', ...row }, require('../widgetPush').NUDGE)).toEqual({ ok: true, status: 200, reason: null, remove: false });
+        }
+        sender.close();
+        expect(requests.map((r) => r.headers['apns-topic'])).toEqual([
+            'com.bab-online.BABOnline.push-type.widgets', 'com.bab-online.BABOnline.push-type.widgets',
+            'com.bab-online.BABOnline.push-type.widgets', 'com.bab-online.BABOnline.dev.push-type.widgets'
+        ]);
+        for (const { headers, body } of requests) {
+            expect(headers).toMatchObject({
+                ':method': 'POST', ':path': `/3/device/${HEX}`, 'apns-push-type': 'widgets', 'apns-priority': '5',
+                'apns-collapse-id': 'widget', 'apns-expiration': String(1_800_000_000 + 600), 'content-type': 'application/json'
+            });
+            expect(verifyJwt(headers.authorization.split(' ')[1], publicKey)).toBeTruthy();
+            expect(body).toEqual({ aps: { 'content-changed': true } });
+        }
+    });
+
     test('sandbox and production rows go to their own origin', async () => {
         const seen = [];
         const other = http2.createServer();

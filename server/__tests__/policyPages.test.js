@@ -37,7 +37,7 @@ describe('/privacy', () => {
     beforeAll(async () => { html = await page('/privacy'); });
 
     test('shows the effective date', () => {
-        expect(html).toContain('<strong>Last updated:</strong> December 25, 2026');
+        expect(html).toContain('<strong>Last updated:</strong> December 26, 2026');
     });
 
     test('says the /help counts are kept with the game and in its record (server/socket/assistHandlers.js, buildGameEndRecord)', () => {
@@ -144,11 +144,22 @@ describe('/privacy', () => {
 
     test('says what game notifications store, who delivers them and that turning off or deleting removes it (server/push/devices.js)', () => {
         expect(html).toContain('<li><strong>Game notifications:</strong> if you turn on game notifications in the app\'s settings, we store that device\'s push address (sent through Apple or Google), with your username, the app\'s version and the type of device, to tell you when someone starts a game. Turning it off or deleting your account removes it.</li>');
-        expect(html).toContain('or device identifiers (other than the push address of a device where you turn on game notifications).');
+        expect(html).toContain('or device identifiers (other than the push address of a device where you turn on game notifications or add our widget).');
         expect(html).toContain('<strong>Apple</strong> and <strong>Google</strong> deliver game notifications, if you turn them on');
         expect(html).toContain('<li><strong>Game notification push addresses:</strong> until you turn game notifications off on that device or delete your account');
         // accountDelete.eraseAccount deletes the pushDevices rows
-        expect(html).toContain('profile picture, block list, and game notification push addresses, cancels');
+        expect(html).toContain('profile picture, block list, and push addresses (for game notifications and widgets), cancels');
+    });
+
+    test('says what the widget sends and stores, for how long, and what Apple gets (server/routes/widget.js, push/widgetDevices.js, push/widgetPush.js)', () => {
+        const days = require('../push/widgetDevices').TTL_SEC / 86400;
+        expect(html).toContain('<li><strong>Widget:</strong> if you add our widget on an iPhone, iPad or Mac, it uses that device\'s sign-in token to ask our server for the open lobbies and games in progress.');
+        expect(html).toContain('we also store a push address for it, with your username and the type of device.');
+        expect(html).toContain(`It is deleted when you delete your account, or about ${days} days after the widget last asked`);
+        expect(html).toContain(`<li><strong>Widget push addresses:</strong> until about ${days} days after the widget last asked for the list of games`);
+        // the nudge carries no name and no text (apns.js payload, kind 'widgets')
+        expect(html).toContain('it receives the widget\'s push address and no text or names.');
+        expect(require('../push/apns').payload({ kind: 'widgets' })).toEqual({ aps: { 'content-changed': true } });
     });
 
     test('keeps the contact address and the in-app deletion path', () => {
@@ -246,8 +257,8 @@ describe('/delete-account', () => {
         for (const kept of ['Reports', 'admin log', 'block lists', 'about 10 minutes after it ends']) expect(html).toContain(kept);
     });
 
-    test('lists the game notification push addresses among what is deleted (accountDelete.eraseAccount)', () => {
-        expect(html).toContain('profile picture, block list and game notification push addresses, and any old usernames');
+    test('lists the push addresses (game notifications and widgets) among what is deleted (accountDelete.eraseAccount)', () => {
+        expect(html).toContain('profile picture, block list and push addresses (for game notifications and widgets), and any old usernames');
     });
 
     test('is linked from the policy, the support page and the terms', async () => {

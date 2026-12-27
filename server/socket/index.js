@@ -30,6 +30,7 @@ const { asyncHandler, syncHandler, safeHandler, rateLimiter } = require('./error
 const { socketLogger } = require('../utils/logger');
 const { getClientIp } = require('../utils/clientIp');
 const { noteConnection } = require('../utils/connectionStats');
+const widgetPush = require('../push/widgetPush');
 
 function setupSocketHandlers(io) {
     // Rotate partners: the host's app must show the switch (lobbyRotation.settleHost)
@@ -39,7 +40,11 @@ function setupSocketHandlers(io) {
         // Deploy measurement (docs/claude/server-infra.md, Deploys): when
         // this instance first got a client, and the arrivals the SIGTERM
         // line reports
-        if (noteConnection()) socketLogger.info('First socket connection', { at: new Date().toISOString() });
+        if (noteConnection()) {
+            socketLogger.info('First socket connection', { at: new Date().toISOString() });
+            // The widgets still show the last process's lobbies
+            widgetPush.firstClient();
+        }
 
         // Client IP for the failed-sign-in throttle, from the handshake
         // (Railway edge: X-Real-IP behind a proxy peer; see utils/clientIp)

@@ -18,6 +18,7 @@ const { socketLogger } = require('../utils/logger');
 const { ambientAudience, seesAmbientGame } = require('../utils/ambientChatUsers');
 const clientInfo = require('./clientInfo');
 const { PAIRINGS_CAP, teamsText } = require('../game/tournamentPartners');
+const widgetPush = require('../push/widgetPush');
 
 /**
  * Refresh the main room's lobby / in-progress / tournament lists. Every
@@ -37,10 +38,14 @@ const { PAIRINGS_CAP, teamsText } = require('../game/tournamentPartners');
  * is in the main room nothing above changes; with one in, the lists go per
  * socket (one broadcast still when every member is capable and nobody's
  * demo view differs).
+ *
+ * The widgets hear of it here too (push/widgetPush.js): at most a timer is
+ * armed, nothing goes on the wire.
  * @returns {string[]|null} the socket ids that got the full list when it was
  *   sent per socket (null: one broadcast)
  */
 function emitLobbiesUpdated(io) {
+    widgetPush.listsChanged();
     // A Get Your Bid lobby or table exists (gameMode.js): each main-room
     // socket gets its own lists, with those only for a client that can
     // show them. Otherwise everything below is exactly as before.
