@@ -18,11 +18,11 @@ One widget, "Games" (`GamesWidgetKind.games`; widgets already placed are lost if
 - `GamesFetch`: POST `/api/widget/games` with `Authorization: Bearer <session token>` and `{username, push?}`; `contract/widget/games-v1.json` is the answer both sides test against. 10 s, no cookies or cache, no redirects, to https or a server on this machine only. Nothing logs the request.
 - 200 is a list; 401 is signed out; anything else (400, 429, 503, a page that is not ours) is a failed read.
 - `GamesList.from` drops a row it cannot read, never the list, and ignores unknown fields. `sides` has two entries (seats 1 and 3, then 2 and 4), or one per seat in Get Your Bid.
-- Widgets that ask at the same moment share one read (`GamesSharedFetch`).
+- Widgets that ask while a read for the same session and push token is under way, or within a second of its answer, share it (`GamesSharedFetch`). A read with another token is one of its own, so a token WidgetKit has just given always reaches the server.
 
 ### Ages
 
-- `GamesTimeline.of`: the list now; from 30 minutes after it was read, the same with a clock and the time it was read; from 2 hours, the four suits and "Open BAB to check". The next read is asked for in 15 minutes, 30 when nothing is on; the system decides.
+- `GamesTimeline.of`: the list now; from 30 minutes after it was read, the same with a clock and the time it was read; from 2 hours, the four suits and "Open BAB to check". The next read is asked for in 15 minutes, 20 when nothing is on (the system reads later than asked, and an empty list should be read again before it is marked), 30 when signed out.
 - The last answer is kept in the extension's container (`GamesWidgetFiles`, with its account, server and time). A failed read shows it at its real age. Another account never sees it; a sign-out or 401 deletes it and shows "Sign in to see games".
 - A keychain that cannot be read yet (before the first unlock) is a failed read, not a sign-out.
 
@@ -36,20 +36,22 @@ One widget, "Games" (`GamesWidgetKind.games`; widgets already placed are lost if
 ### Refreshes
 
 - From iOS 26 and macOS 26 the server pushes when the list changes: `GamesPushHandler` keeps the token and asks for a reload, and every read sends the token WidgetKit has (`push`, `sandbox` in Debug and `production` in Release, as the app's own registration). Below that the timeline and the app's reloads are all there is.
-- `GamesWidgetReloader` (attached in `AppGraph.setupSocket()`, so never in tests or UI fixtures) asks for a reload 0.5 s after the session's copy changed, 3 s after the main room's lists last changed in a way the widget shows (`Shown`), and at once when the app goes to the background.
+- `GamesWidgetReloader` (attached in `AppGraph.setupSocket()`, so never in tests or UI fixtures) asks for a reload 0.5 s after the session's copy changed, 3 s after the main room's lists last changed in a way the widget shows (`Shown`: its first three items and how many of each kind; not who watches), and at once when the app goes to the background. While the app is not in front (a Mac's main room behind other windows) list changes ask at most every 2 minutes, the last one always: only a front app's reloads are free of the system's daily allowance.
 
 ### Taps
 
-- `GamesLink` URLs (`bab-widget://lobby?id=&host=`, `game`, `tournament`, `open`) come only from WidgetKit, which hands them to the containing app. The scheme is registered nowhere (`CFBundleURLTypes` stays absent), and anything but the exact form is ignored.
+- `GamesLink` URLs (`bab-widget://lobby?id=&host=`, `game`, `tournament`, `open`) are what WidgetKit hands to the containing app. The scheme is registered nowhere (`CFBundleURLTypes` stays absent), so no page and no other iOS app can open one; on the Mac a program running there can hand any app a URL, so a link never does more than a tapped notification does. Anything but the exact form is ignored.
 - `.onOpenURL` on both scenes and `MacAppDelegate.application(_:open:)` call `GamesWidgetTaps.open`. A lobby goes through `NewGameTaps`, as a tapped notification does (`docs/claude/ios-screens.md`, Game notifications). `host` is a person in the lobby, which is how a lobby that has started finds its game. A game or tournament only opens the app.
 - Small and Lock Screen widgets open their one item; medium's rows are links of their own.
 
 ### Looks
 
-- `GamesFace(state:family:look:)` draws a state into the frame it gets, scaled from the 170 pt designs; Dynamic Type grows it as far as everything still fits. The felt (`GamesFelt`) is the widget's `containerBackground`; words keep 4.5:1 on its lightest part.
+- `GamesFace(state:family:look:)` draws a state into the frame it gets, scaled from the 170 pt designs (`GamesScale`: `k` for suits and big scores, `t` for words). Dynamic Type grows the words as far as the frame has room, the suits only where they stay on their line; with large type medium shows two rows and counts the rest. No word is under 11 pt.
+- The felt (`GamesFelt`) is the widget's `containerBackground`. From iOS 26 the system lays white over it (12.5 % at the top to 5 % at the bottom, measured on a simulator's Home Screen, the same in light and dark: `GamesGlass`), so there the felt is drawn that much darker and what is seen is the felt of the design; words keep 4.5:1 on its lightest part as seen. The Mac is taken to do the same; that is not measured. `GamesWidgetPictures` draws the white too, so its pictures look like a Home Screen.
 - Seats are suits, filled when taken and hollow when open; three in Get Your Bid. The count is out of the table's seats, and out of the lobby's capacity once more people are in than the table seats.
 - Lobbies with a seat left come first, then full ones, games, tournaments. Small shows the first and counts the rest; medium up to three rows.
-- A game takes the biggest score at which the names still fit (`Fit`): names on one line, then a line each. In rows the hand number gives way before a name is cut.
+- A game takes the biggest score at which the names still fit (`Fit`): names on one line, then a line each. A long name gets up to 15 % smaller before it is cut, and the slash or comma after it is never cut (`Names`). On small, the line under both teams holds the hand and, at the right, the age, what else is on or who watches: never beside a team's score, where it would read as that team's.
+- The line above the clock names every side, else the first team before both scores, else gives the hand and the scores. In rows the hand number gives way before a name is cut.
 - Tinted and clear widgets and the Lock Screen keep only how solid a thing is: `GamesLook` draws those in white, and names lose the bot's emoji.
 - VoiceOver reads each item as one element (`GamesWords.spoken`).
 

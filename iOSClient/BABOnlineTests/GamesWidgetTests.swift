@@ -134,7 +134,9 @@ final class GamesWidgetTests: XCTestCase {
             GamesEntry(date: Self.now + 2 * 3600, state: .expired),
         ])
         XCTAssertEqual(t.next, Self.now + 15 * 60)
-        XCTAssertEqual(GamesTimeline.of(GamesList(), readAt: Self.now, now: Self.now).next, Self.now + 30 * 60, "nothing on: ask less often")
+        XCTAssertEqual(GamesTimeline.of(GamesList(), readAt: Self.now, now: Self.now).next, Self.now + 20 * 60, "nothing on: ask less often")
+        // the system asks later than told: an empty list has time to be read again unmarked
+        XCTAssertLessThanOrEqual(GamesTimeline.refreshQuiet, GamesTimeline.agedAfter - 10 * 60)
     }
 
     func testAKeptListShowsItsRealAge() {
@@ -213,9 +215,51 @@ final class GamesWidgetTests: XCTestCase {
         XCTAssertEqual(answers, Array(repeating: .signedOut, count: 4))
         var count = await counter.count
         XCTAssertEqual(count, 1)
+        // a second widget that asks just after the answer gets it too
+        let next = await shared.run(session, push: nil, fetch: fetch)
+        XCTAssertEqual(next, .signedOut)
+        count = await counter.count
+        XCTAssertEqual(count, 1)
+        _ = await shared.run(GamesWidgetSession(username: "Sharon", sessionToken: "x", server: session.server), push: nil, fetch: fetch)
+        count = await counter.count
+        XCTAssertEqual(count, 2, "never another account's")
+        try? await Task.sleep(nanoseconds: UInt64((GamesSharedFetch.kept + 0.1) * 1_000_000_000))
         _ = await shared.run(session, push: nil, fetch: fetch)
         count = await counter.count
-        XCTAssertEqual(count, 2, "a later one reads again")
+        XCTAssertEqual(count, 3, "a later one reads again")
+        XCTAssertLessThan(GamesSharedFetch.kept, GamesWidgetReloader.listWait, "a reload never gets the list from before its change")
+    }
+
+    func testAFailedReadIsTriedAgainAtOnce() async {
+        let shared = GamesSharedFetch(), counter = Counter()
+        for _ in 0..<2 {
+            _ = await shared.run(Self.session, push: nil) { _, _ in await counter.add(); return .failed }
+        }
+        let count = await counter.count
+        XCTAssertEqual(count, 2)
+    }
+
+    /// A widget just added reads at once, and again when WidgetKit gives its token: that token must
+    /// reach the server although the first read is still under way.
+    func testANewPushTokenIsNotLostInARunningRead() async {
+        let shared = GamesSharedFetch(), sent = Sent()
+        let fetch: @Sendable (GamesWidgetSession, GamesPushDevice?) async -> GamesFetch.Answer = { _, push in
+            await sent.add(push?.token)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return .signedOut
+        }
+        let session = Self.session
+        async let first = shared.run(session, push: nil, fetch: fetch)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        async let second = shared.run(session, push: GamesPushDevice(token: Data([1, 2])), fetch: fetch)
+        _ = await (first, second)
+        let tokens = await sent.tokens
+        XCTAssertEqual(tokens, [nil, "0102"])
+    }
+
+    private actor Sent {
+        var tokens: [String?] = []
+        func add(_ token: String?) { tokens.append(token) }
     }
 
     private actor Counter {
@@ -235,7 +279,7 @@ final class GamesWidgetTests: XCTestCase {
                     "bab-widget://other?id=a", "bab-widget:lobby?id=a", "bab-widget://lobby?id=\(String(repeating: "a", count: 101))"] {
             XCTAssertNil(URL(string: bad).flatMap(GamesLink.init), bad)
         }
-        // no other app may open one: the scheme is registered nowhere
+        // no page and no other iOS app may open one: the scheme is registered nowhere
         XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes"))
     }
 
@@ -344,7 +388,7 @@ final class GamesWidgetTests: XCTestCase {
         var reloads = 0
         let auth = AuthState(), room = MainRoomState(), presence = AppPresence.shared
         auth.widgetSession = MemoryStore()
-        let reloader = GamesWidgetReloader { reloads += 1 }
+        let reloader = GamesWidgetReloader(isFront: { true }) { reloads += 1 }
         reloader.attach(auth: auth, mainRoom: room, listWait: 0.1, sessionWait: 0.05)
         // a change right after the start counts; a burst is one
         room.lobbies = [lobby("l", ["Zach"])]
@@ -373,8 +417,54 @@ final class GamesWidgetTests: XCTestCase {
         XCTAssertEqual(reloads, 4)
     }
 
+    func testBehindOtherWindowsListChangesRefreshRarelyAndTheLastOneCounts() {
+        var reloads = 0, front = false
+        let auth = AuthState(), room = MainRoomState()
+        auth.widgetSession = MemoryStore()
+        let reloader = GamesWidgetReloader(isFront: { front }) { reloads += 1 }
+        reloader.attach(auth: auth, mainRoom: room, listWait: 0.05, sessionWait: 0.05, behindGap: 1)
+        room.lobbies = [lobby("l", ["Zach"])]
+        pump(0.2)
+        XCTAssertEqual(reloads, 1, "the first at once")
+        for names in [["Zach", "Sharon"], ["Zach", "Sharon", "Gary"]] {
+            room.lobbies = [lobby("l", names)]
+            pump(0.2)
+        }
+        XCTAssertEqual(reloads, 1)
+        pump(0.9)
+        XCTAssertEqual(reloads, 2, "the last state, once")
+        // in front each change counts, and nothing is left waiting
+        room.lobbies = [lobby("l", ["Zach"])]
+        pump(0.2)
+        XCTAssertEqual(reloads, 2)
+        front = true
+        room.lobbies = []
+        pump(0.2)
+        XCTAssertEqual(reloads, 3)
+        pump(1.1)
+        XCTAssertEqual(reloads, 3)
+    }
+
+    func testOnlyWhatTheWidgetShowsCounts() {
+        func game(_ id: String, score: Int = 10, watching: Int = 0) -> Lobby {
+            var g = lobby(id, ["Gary", "Danny", "Clara", "Matt"])
+            g.progress = GameProgress(currentHand: 2, team1Score: score, team2Score: 5, spectatorCount: watching)
+            return g
+        }
+        typealias Shown = GamesWidgetReloader.Shown
+        let full = lobby("full", ["1", "2", "3", "4"]), open = lobby("open", ["Zach"])
+        let base = Shown([full, open], [game("a"), game("b")], [])
+        XCTAssertEqual(base.rows.map(\.id), ["open", "full", "a"], "the widget's order, its three rows")
+        XCTAssertEqual(base, Shown([full, open], [game("a", watching: 3), game("b")], []), "who watches")
+        XCTAssertEqual(base, Shown([full, open], [game("a"), game("b", score: 80)], []), "a game that is only counted")
+        XCTAssertNotEqual(base, Shown([full, open], [game("a", score: 80), game("b")], []))
+        XCTAssertNotEqual(base, Shown([full, open], [game("a")], []), "one fewer")
+        XCTAssertNotEqual(base, Shown([open], [game("a"), game("b")], []))
+    }
+
     func testTheAppsWaitsAreTheDocuments() {
         XCTAssertEqual(GamesWidgetReloader.listWait, 3)
+        XCTAssertEqual(GamesWidgetReloader.behindGap, 120)
         XCTAssertEqual(GamesWidgetReloader.sessionWait, 0.5)
         XCTAssertEqual(GamesWidgetKind.games, "Games", "widgets on Home Screens are lost if the kind changes")
     }
@@ -407,6 +497,14 @@ final class GamesWidgetTests: XCTestCase {
         XCTAssertEqual(GamesWords.score(-40), "\u{2212}40")
     }
 
+    /// A score never stands without a name while one fits.
+    func testTheLineAboveTheClockNamesTheTeams() throws {
+        let items = try XCTUnwrap(GamesList.from(fixture())).items
+        XCTAssertEqual(GamesWords.inline(items[2]), ["Gary/Clara 142 · Danny/Matt \u{2212}40", "Gary/Clara 142 · \u{2212}40", "Hand 7: 142 · \u{2212}40"])
+        XCTAssertEqual(GamesWords.inline(items[3]), ["Ann 12 · Bob 5 · Mary 0", "Hand 3: 12 · 5 · 0"])
+        XCTAssertEqual(GamesWords.inline(items[0]), ["Zach's Game 2/4", "2/4 in a lobby"])
+    }
+
     /// The main room card's words for a tournament.
     func testTournamentWordsAreTheMainRooms() {
         func phase(_ phase: String, round: Int = 2, cut: Bool = false) -> String {
@@ -427,20 +525,31 @@ final class GamesWidgetTests: XCTestCase {
 
     // MARK: Looks
 
-    /// Every colour words are drawn in, on the felt's lightest part.
+    /// Every colour words are drawn in, on the felt's lightest part, as drawn and as seen under the
+    /// white the system lays over it (at the content's top edge, where it is strongest).
     func testWordsKeepTheirContrastOnTheFelt() {
         func luminance(_ c: [Double]) -> Double {
             let l = c.map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
             return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
         }
         func parts(_ c: ThemeColor) -> [Double] { [c.red, c.green, c.blue] }
-        let felt = parts(Theme.Palette.Felt.base)
-        for (name, colour) in [("primary", Theme.Palette.Text.primary), ("secondary", Theme.Palette.Text.secondary)]
-            + GamesLook.sideColours.enumerated().map({ ("side \($0.offset)", $0.element) }) {
-            // a see-through colour over the felt
-            let shown = zip(parts(colour), felt).map { $0 * colour.alpha + $1 * (1 - colour.alpha) }
-            XCTAssertGreaterThanOrEqual((luminance(shown) + 0.05) / (luminance(felt) + 0.05), 4.5, name)
+        for underGlass in [false, true] {
+            let white = underGlass ? GamesGlass.white(at: 0.1) : 0
+            for stop in GamesFelt.stops {
+                let felt = GamesFelt.drawn(stop.colour, y: stop.y, underGlass: underGlass).map { $0 + white * (1 - $0) }
+                for (name, colour) in [("primary", Theme.Palette.Text.primary), ("secondary", Theme.Palette.Text.secondary)]
+                    + GamesLook.sideColours.enumerated().map({ ("side \($0.offset)", $0.element) }) {
+                    // a see-through colour over the felt
+                    let shown = zip(parts(colour), felt).map { $0 * colour.alpha + $1 * (1 - colour.alpha) }
+                    XCTAssertGreaterThanOrEqual((luminance(shown) + 0.05) / (luminance(felt) + 0.05), 4.5, "\(name), glass \(underGlass), stop \(stop.at)")
+                }
+            }
         }
+        // undone where the glass is as strong as it is taken to be
+        let base = Theme.Palette.Felt.base, white = GamesGlass.white(at: 0.38)
+        let seen = GamesFelt.drawn(base, y: 0.38, underGlass: true).map { $0 + white * (1 - $0) }
+        XCTAssertEqual(seen[1], base.green, accuracy: 0.001)
+        XCTAssertEqual(seen[2], base.blue, accuracy: 0.001)
     }
 
     func testDynamicTypeAsksForMoreAndTheFrameDecides() {
@@ -451,6 +560,15 @@ final class GamesWidgetTests: XCTestCase {
         XCTAssertEqual(GamesFamily.small.scale(in: GamesFamily.small.design), 1)
         XCTAssertEqual(GamesFamily.small.scale(in: .zero), 1)
         XCTAssertLessThan(GamesFamily.small.scale(in: CGSize(width: 126, height: 126)), 1)
+        XCTAssertEqual([1, 1.14, 1.21, 1.3].map(GamesFamily.mediumRows), [3, 3, 2, 2], "large words get two rows")
+        XCTAssertEqual(GamesFace.types(1), [1])
+        XCTAssertEqual(GamesFace.types(1.3).first, 1.3)
+        XCTAssertEqual(GamesFace.types(1.3).last, 1)
+        // the narrowest widget's smallest words, and a long name's
+        let narrow = GamesScale(k: 109.0 / 138, t: 109.0 / 138)
+        XCTAssertEqual(narrow.text(12), 11)
+        XCTAssertEqual(narrow.low(13), 11)
+        XCTAssertEqual(GamesScale(k: 1, t: 1.3).low(16), 16 * 0.85, "larger words shrink as far as normal ones before a name is cut")
     }
 
     /// Every family, look and state draws at every size (the pictures' code, at 1x and unsaved).
@@ -595,7 +713,7 @@ enum GamesWidgetPictures {
                     VStack(spacing: 4) {
                         GamesFace(state: state, family: family, look: look).padding(accessory ? 0 : 16)
                             .frame(width: width, height: height)
-                            .background { if !accessory { if look.mode == .color { GamesFelt() } else { Color(white: 0.25) } } }
+                            .background { if !accessory { if look.mode == .color { HomeScreenFelt() } else { Color(white: 0.25) } } }
                             .clipShape(RoundedRectangle(cornerRadius: accessory ? 0 : 24, style: .continuous))
                         Text(name).font(.system(size: 10)).foregroundStyle(.white)
                     }
@@ -616,4 +734,14 @@ enum GamesWidgetPictures {
         Board("large-type-small", .small, 158, 158, columns: 7, type: .accessibility3), Board("large-type-medium", .medium, 338, 158, columns: 3, type: .accessibility3),
         Board("large-type-lock", .lock, 160, 72, columns: 6, look: GamesLook(.vibrant), type: .accessibility3),
     ]
+}
+
+/// The felt as it is seen on a Home Screen from iOS 26, under the system's white.
+private struct HomeScreenFelt: View {
+    var body: some View {
+        ZStack {
+            GamesFelt(underGlass: true)
+            LinearGradient(colors: [.white.opacity(GamesGlass.top), .white.opacity(GamesGlass.bottom)], startPoint: .top, endPoint: .bottom)
+        }
+    }
 }

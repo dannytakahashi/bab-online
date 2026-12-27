@@ -13,7 +13,7 @@ How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 
 
 ## Version and build number
 
-- Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the BABOnline target's Debug and Release configurations (Xcode: target > General > Identity, or `project.pbxproj`); the test targets are kept in step.
+- Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (the build number, +1 for every upload, even of the same version) in the Debug and Release configurations of the BABOnline target and of the BABOnlineWidget extension (Xcode: target > General > Identity, or `project.pbxproj`): App Store Connect refuses an extension whose version or build is not the app's. The two test targets are kept in step, so each key stands eight times in `project.pbxproj`.
 - Never put literal versions in `Info.plist`: it reads `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`.
 - `ReleaseMetadataTests` fails if the plist goes back to a literal "1.0" or the build number drops below 103 (`minimumBuild`), and checks that the history below names the current build.
 
@@ -30,6 +30,7 @@ How a build goes to TestFlight and the App Store (iPhone, iPad and, from 1.2.12 
 - The app embeds the `BABOnlineWidget` extension (`com.bab-online.BABOnline.Widget`, `docs/claude/ios-widget.md`) on iOS and the Mac, and an export needs a provisioning profile for EACH bundle id: the app's and the widget's.
 - The widget's App ID needs Push Notifications, and the profiles of both ids must carry the shared keychain group (any group with the team's prefix is allowed by default). The account holder registers the App ID and makes the profiles in Certificates, Identifiers & Profiles; the App Store Connect API key cannot. Signed in to Xcode with an account that may, `-allowProvisioningUpdates` makes the iOS ones.
 - Check an archive's extension: `codesign -d --entitlements :- "<app>/PlugIns/BABOnlineWidget.appex"` (`<app>/Contents/PlugIns/...` on the Mac) lists the shared group and push, and its Info.plist has the app's version and build (App Store Connect refuses a different one).
+- With manual signing, `provisioningProfiles` in the ExportOptions names both bundle ids on both platforms, and an ad-hoc signature before the export covers the extension too, after the framework and before the app (The Mac, Archive).
 
 ### The Mac
 

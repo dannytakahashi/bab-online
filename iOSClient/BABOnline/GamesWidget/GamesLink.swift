@@ -2,7 +2,9 @@ import Foundation
 
 /// Where a tap on the games widget goes. The URLs exist only between the widget and the app:
 /// WidgetKit hands them to the containing app (`widgetURL`, `Link`), and the scheme is registered
-/// nowhere, so no other app or page can open one. Compiled into both.
+/// nowhere, so no page and no other iOS app can open one. On the Mac a program already running
+/// there can hand any app a URL: a link never does more than a tapped notification does. Compiled
+/// into both.
 enum GamesLink: Equatable, Sendable {
     /// Join that lobby (the app's NewGameTaps path); `host`: someone in it, to find its game when
     /// it has started since.

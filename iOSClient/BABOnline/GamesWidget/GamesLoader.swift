@@ -30,7 +30,10 @@ struct GamesTimeline: Equatable, Sendable {
     static let agedAfter: TimeInterval = 30 * 60
     static let expiresAfter: TimeInterval = 2 * 60 * 60
     static let refreshBusy: TimeInterval = 15 * 60
-    static let refreshQuiet: TimeInterval = 30 * 60
+    /// The system asks later than told: early enough that an empty list is read again before it
+    /// is marked as aged.
+    static let refreshQuiet: TimeInterval = 20 * 60
+    static let refreshSignedOut: TimeInterval = 30 * 60
 
     static func of(_ list: GamesList, readAt: Date, now: Date) -> GamesTimeline {
         // a clock set back does not make a list younger than new
@@ -45,7 +48,7 @@ struct GamesTimeline: Equatable, Sendable {
     }
 
     static func signedOut(now: Date) -> GamesTimeline {
-        GamesTimeline(entries: [GamesEntry(date: now, state: .signedOut)], next: now.addingTimeInterval(refreshQuiet))
+        GamesTimeline(entries: [GamesEntry(date: now, state: .signedOut)], next: now.addingTimeInterval(refreshSignedOut))
     }
 
     static func unread(now: Date) -> GamesTimeline {
@@ -131,20 +134,31 @@ struct GamesLoader {
     }
 }
 
-/// Widgets on several screens ask at the same moment: the ones asking for the same session share
-/// one read.
+/// Widgets on several screens ask at the same moment: the ones asking for the same session, with
+/// the same push token, share one read. A token WidgetKit has just given goes out with a read of
+/// its own.
 actor GamesSharedFetch {
     static let shared = GamesSharedFetch()
+    /// How long an answer serves the widgets that ask just after it came. Shorter than the wait
+    /// between a change and the reload it causes (`GamesWidgetReloader.listWait`, the server's
+    /// push), so a reload never gets the list from before its change.
+    static let kept: TimeInterval = 1
+
+    private var last: (key: String, answer: GamesFetch.Answer, at: ContinuousClock.Instant)?
     private var running: [String: Task<GamesFetch.Answer, Never>] = [:]
 
     func run(_ session: GamesWidgetSession, push: GamesPushDevice?,
              fetch: @escaping @Sendable (GamesWidgetSession, GamesPushDevice?) async -> GamesFetch.Answer = { await GamesFetch.run($0, push: $1) }) async -> GamesFetch.Answer {
-        let key = [session.server, session.username, session.sessionToken].joined(separator: "\n")
+        let key = [session.server, session.username, session.sessionToken, push?.token ?? ""].joined(separator: "\n")
+        if let last, last.key == key, last.at.duration(to: .now) < .seconds(Self.kept) { return last.answer }
+        last = nil
         if let task = running[key] { return await task.value }
         let task = Task { await fetch(session, push) }
         running[key] = task
         let answer = await task.value
         running[key] = nil
+        // a failed read is tried again
+        if answer != .failed { last = (key, answer, .now) }
         return answer
     }
 }

@@ -65,6 +65,11 @@ enum GamesWords {
         case .game(let g):
             let full = g.sides.map { "\($0.names.map(plain).joined(separator: "/")) \(score($0.score))" }.joined(separator: " · ")
             let scores = g.sides.map { score($0.score) }.joined(separator: " · ")
+            if g.sides.count == 2 {
+                // the first side's names say whose score comes first
+                let first = "\(g.sides[0].names.map(plain).joined(separator: "/")) \(scores)"
+                return [full, first, g.hand.map { "Hand \($0): \(scores)" } ?? scores]
+            }
             return [full, g.hand.map { "Hand \($0): \(scores)" } ?? scores]
         case .tournament(let t): return ["\(t.name): \(phase(t))", phase(t)]
         }
