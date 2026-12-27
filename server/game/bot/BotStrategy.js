@@ -1008,6 +1008,20 @@ const EV_TUNING = {
     personalityTolerance: 1.5
 };
 
+/**
+ * Tricks a person who bid before us wins beyond their bid, by hand size, from
+ * recorded games (sim/README.md "Beside a person"). Bots win more, so their
+ * PARTNER_OVER would bid the team too high (2 cards: they win no more, and
+ * the bots' figure stays).
+ */
+function personPartnerOver(handSize) {
+    if (handSize <= 2) return PARTNER_OVER[handSize].first;
+    if (handSize <= 4) return 0.21;
+    if (handSize <= 7) return 0.42;
+    if (handSize <= 10) return 0.49;
+    return 0.66;
+}
+
 function bidModelGroup(handSize) {
     if (handSize <= 2) return 'XS';
     if (handSize <= 4) return 'S';
@@ -1144,6 +1158,9 @@ function pickBidFromEV(evs, lean = 0, tolerance = 0) {
 
 /**
  * The bot's bid.
+ * @param {Object|null} gameContext - { teamScore, oppScore, currentHandSize,
+ *   personPartner }; personPartner: BotController.personPartner (the skill
+ *   rating never sets it)
  * @param {Object} [trace] - when given, trace.bid records the path the bid
  *   took (see note() above); bots never pass it
  */
@@ -1238,6 +1255,7 @@ function calculateOptimalBid(hand, trump, position, existingBids, handSize, memo
     if (handSize >= EV_MIN_HAND_SIZE && !highestBore) {
         const ownMean = estimateOwnTricks(hand, trump, handSize, opponentTotalBid, opponentBidCount);
         let partnerOver = PARTNER_OVER[handSize][partnerBidValue === null ? 'second' : 'first'];
+        if (partnerBidValue !== null && gameContext && gameContext.personPartner) partnerOver = personPartnerOver(handSize);
         // Zach reads his partner from what they actually did instead of the
         // population average (shrunk toward it while the history is short)
         if (getBidStyle(personality) === 'adaptive' && partnerHistory.length >= 3) {

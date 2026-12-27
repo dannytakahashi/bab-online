@@ -113,7 +113,8 @@
     "7",
     "8",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -236,7 +237,8 @@
     "2",
     "3",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -362,7 +364,8 @@
     "1",
     "2",
     "2B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -480,7 +483,8 @@
     "0",
     "1",
     "2B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -648,7 +652,8 @@
     "11",
     "12",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -826,7 +831,8 @@
     "11",
     "12",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -994,7 +1000,8 @@
     "11",
     "12",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1166,7 +1173,8 @@
     "11",
     "12",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1287,7 +1295,8 @@
     "2",
     "3",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1399,7 +1408,8 @@
     "0",
     "1",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1504,7 +1514,8 @@
     "0",
     "1",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1619,7 +1630,8 @@
     "0",
     "1",
     "2B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1727,7 +1739,8 @@
     "0",
     "1",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -1877,7 +1890,8 @@
     "7",
     "8",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -2005,7 +2019,8 @@
     "1",
     "2",
     "B"
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -2519,7 +2534,8 @@
      "suit": "spades",
      "rank": "8"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -2857,7 +2873,8 @@
      "suit": "clubs",
      "rank": "7"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -3298,7 +3315,8 @@
      "suit": "spades",
      "rank": "9"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -3649,7 +3667,8 @@
      "suit": "joker",
      "rank": "LO"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -3891,7 +3910,8 @@
      "suit": "diamonds",
      "rank": "2"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -4110,7 +4130,8 @@
      "suit": "diamonds",
      "rank": "2"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -4482,7 +4503,8 @@
      "suit": "diamonds",
      "rank": "5"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -4975,7 +4997,8 @@
      "suit": "diamonds",
      "rank": "9"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -5308,7 +5331,8 @@
      "suit": "clubs",
      "rank": "5"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -5689,7 +5713,8 @@
      "suit": "hearts",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -5872,7 +5897,8 @@
      "suit": "joker",
      "rank": "LO"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -6161,7 +6187,8 @@
      "suit": "joker",
      "rank": "LO"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -6592,7 +6619,8 @@
      "suit": "hearts",
      "rank": "8"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -6893,7 +6921,8 @@
      "suit": "diamonds",
      "rank": "5"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -7135,7 +7164,8 @@
      "suit": "spades",
      "rank": "A"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -7607,7 +7637,8 @@
      "suit": "hearts",
      "rank": "10"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -7777,7 +7808,8 @@
      "suit": "diamonds",
      "rank": "8"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -8072,7 +8104,8 @@
      "suit": "joker",
      "rank": "HI"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -8284,7 +8317,8 @@
      "suit": "diamonds",
      "rank": "K"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -8488,7 +8522,8 @@
      "suit": "diamonds",
      "rank": "7"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -8768,7 +8803,8 @@
      "suit": "spades",
      "rank": "A"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -9130,7 +9166,8 @@
      "suit": "diamonds",
      "rank": "J"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -9383,7 +9420,8 @@
      "suit": "spades",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -9744,7 +9782,8 @@
      "suit": "spades",
      "rank": "9"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -10034,7 +10073,8 @@
      "suit": "joker",
      "rank": "LO"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -10371,7 +10411,8 @@
      "suit": "joker",
      "rank": "LO"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -10512,7 +10553,8 @@
      "suit": "hearts",
      "rank": "A"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -10726,7 +10768,8 @@
      "suit": "spades",
      "rank": "A"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -11212,7 +11255,8 @@
      "suit": "spades",
      "rank": "9"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -11654,7 +11698,8 @@
      "suit": "hearts",
      "rank": "10"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -12052,7 +12097,8 @@
      "suit": "diamonds",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -12454,7 +12500,8 @@
      "suit": "spades",
      "rank": "A"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -12631,7 +12678,8 @@
      "suit": "clubs",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -12828,7 +12876,8 @@
      "suit": "diamonds",
      "rank": "5"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -13135,7 +13184,8 @@
      "suit": "diamonds",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -13462,7 +13512,8 @@
      "suit": "spades",
      "rank": "10"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -13912,7 +13963,8 @@
      "suit": "clubs",
      "rank": "Q"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -14257,7 +14309,8 @@
      "suit": "spades",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -14617,7 +14670,8 @@
      "suit": "spades",
      "rank": "9"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -14930,7 +14984,8 @@
      "suit": "diamonds",
      "rank": "5"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -15275,7 +15330,8 @@
      "suit": "spades",
      "rank": "6"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -15505,7 +15561,8 @@
      "suit": "diamonds",
      "rank": "2"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "decision": {
@@ -15768,7 +15825,8 @@
      "suit": "diamonds",
      "rank": "2"
     }
-   ]
+   ],
+   "personPartner": false
   },
   "expect": {
    "status": "Not your turn yet: Carol is playing. You and Alice (your partner) bid 4 and have 1 trick so far."

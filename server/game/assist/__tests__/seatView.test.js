@@ -26,7 +26,7 @@ describe('seatView', () => {
             'stage', 'turnKey', 'currentTurn',
             'playerBids', 'score', 'currentHand',
             'playedCards', 'leadCard', 'leadPosition',
-            'playContext', 'memory', 'legal'
+            'playContext', 'memory', 'legal', 'personPartner'
         ]);
         const v = seatView(EIGHT(), 1);
         expect(Object.keys(v)).toEqual(KEYS);

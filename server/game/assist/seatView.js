@@ -5,7 +5,7 @@
  * to that, and a Proxy game in fairness.test.js throws on any read outside
  * the list below).
  *
- * Read from `game`: the seat records (names, the seat socket), the seat's
+ * Read from `game`: the seat records (names, the seat socket: person or bot), the seat's
  * OWN hand, the trump card, the stage and turn, the bids, the score, the
  * cards on the table, the contract (BotController.buildPlayContext: public
  * bids, tricks, multipliers) and the hand's public record (trickHistory and
@@ -23,7 +23,7 @@ const { Phase } = require('../GamePhase');
 const { getPartnerPosition, rotatePosition, isLegalPlay, isValidBid, BID_VALUES } = require('../rules');
 const { openTrick } = require('../tableView');
 const cardMemory = require('../bot/cardMemory');
-const { buildPlayContext } = require('../bot/BotController');
+const { buildPlayContext, personPartner } = require('../bot/BotController');
 
 /** The SeatView keys (pinned by seatView.test.js). */
 const KEYS = Object.freeze([
@@ -32,7 +32,7 @@ const KEYS = Object.freeze([
     'stage', 'turnKey', 'currentTurn',
     'playerBids', 'score', 'currentHand',
     'playedCards', 'leadCard', 'leadPosition',
-    'playContext', 'memory', 'legal'
+    'playContext', 'memory', 'legal', 'personPartner'
 ]);
 
 const copyCard = (c) => (c ? { suit: c.suit, rank: c.rank } : c);
@@ -129,7 +129,8 @@ function seatView(game, pos) {
         leadPosition,
         playContext,
         memory,
-        legal
+        legal,
+        personPartner: personPartner(game, pos)
     });
 }
 
