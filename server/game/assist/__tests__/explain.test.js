@@ -332,9 +332,16 @@ describe('H1 review fixes', () => {
         expect(r.codes).toContain('F.ruffFight');
         expect(r.reasons[1]).toBe('Alice trumped with the 10♦. Your LO joker beats it, but Bob could still hold the one higher trump not yet seen.');
         // Bid made and a trump spent: no "save strong cards"
-        const fx = FIXTURES.find((x) => x.name === 'F.ruffLast').expect.explanation;
-        expect(fx.codes).toContain('C.made');
-        expect(fx.reasons[0]).not.toMatch(/save strong cards/);
+        const mv = seatView(tableAt({
+            handSize: 8, trump: 'Js', stage: 'play', hands: { 2: ['As', '5d', 'Ks'] },
+            bids: ['2', '2', '0', '1'], turn: 2, trumpBroken: true,
+            tricks: [{ lead: 1, cards: ['Ah', '5h', '8h', '6h'] }, { lead: 1, cards: ['Jh', '2c', '9h', 'Kh'] }, { lead: 4, cards: ['Kc', '4c', 'Ac', '3c'] },
+                { lead: 2, cards: ['Kd', 'Qd', '3d', '10d'] }, { lead: 2, cards: ['2d', '9s', '4d', '8c'] }],
+            open: { lead: 3, cards: ['10c', '6c', '4s'] }
+        }), 2);
+        const m = explain(advise(mv), mv);
+        expect(m.codes).toEqual(expect.arrayContaining(['C.made', 'F.ruffLast']));
+        expect(m.reasons[0]).not.toMatch(/save strong cards/);
     });
 
     test('status: no nested parentheses', () => {
@@ -514,10 +521,15 @@ describe('a decided trick is never a close call (owner play-test 2026-11-19)', (
 
     test('a sure rule code is never turned into a close call by a tight search', () => {
         // Bob leads the HI joker (L.maxHi), the search a fraction of a point apart
-        const fx = FIXTURES.find((x) => x.name === 'L.maxHi').expect.explanation;
-        expect(fx.codes).toEqual(expect.arrayContaining(['L.maxHi', 'S.close']));
-        expect(fx.confidence).toBe('clear');
-        expect(fx.details.join(' ')).not.toMatch(/close call/i);
+        const v = seatView(tableAt({
+            handSize: 4, trump: 'Ks', stage: 'play', hands: { 3: ['HI', 'As'] },
+            bids: ['1', '0', '2', '1'], turn: 3, trumpBroken: true,
+            tricks: [{ lead: 3, cards: ['5h', '3s', '3h', '8h'] }, { lead: 4, cards: ['Kc', '4s', '4c', '6s'] }]
+        }), 3);
+        const e = explain(withSearch(advise(v), ['HI', 'As'], { totals: [314, 310], makes: [40, 40], sets: [14, 14] }), v);
+        expect(e.codes).toEqual(expect.arrayContaining(['L.maxHi', 'S.close']));
+        expect(e.confidence).toBe('clear');
+        expect(e.details.join(' ')).not.toMatch(/close call/i);
     });
 });
 

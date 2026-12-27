@@ -1,8 +1,8 @@
 {
   "oneHuman": {
-    "emits": 1017,
-    "bytes": 74248,
-    "wireSha256": "6350c8235c7d18ba641c916ff41419116ea0aeaf7b4ec3e0543c22607a765778",
+    "emits": 1006,
+    "bytes": 73061,
+    "wireSha256": "673a9fe5d96c6659a804960939249ba3330222a841607f8b6974aa109258e0a0",
     "seatPics": [
       5,
       35,
@@ -18,18 +18,17 @@
     "trumps": [
       "Qd",
       "4c",
-      "10c",
-      "9d",
-      "10h",
-      "9d",
-      "3h",
-      "4s",
-      "7c",
+      "4c",
+      "Qs",
+      "9h",
+      "8d",
+      "Kd",
+      "9s",
       "Jh",
+      "2c",
       "Ad",
-      "3d",
-      "3d",
-      "Jc"
+      "Ad",
+      "9h"
     ],
     "hands": [
       {
@@ -45,87 +44,81 @@
         "4": "3c Qs 6h Qd 6c Kc 5s 2h Ad 7s"
       },
       {
-        "1": "Qh 5d Ah 10s Ks 7c 3c 8s",
-        "2": "9s 9c 4s 7s Kc Jh 8c 3h",
-        "3": "Qd 4c 5s Jd 6h Kh 6s 3d",
-        "4": "9h 2d 3s 2s Kd Qs As 7d"
+        "1": "Kh Qh 2h 8d Js HIj 6h Ac",
+        "2": "10c 10s 8c 4s 8s 5d Qd 9c",
+        "3": "9s 2c 5c 6s 6d 3d Ah 2d",
+        "4": "7s Jc 5s 3s 2s Ad Ks As"
       },
       {
-        "1": "Kd 6d 6c 5h 8s 8d",
-        "2": "6h 7c 9c 6s Js 8h",
-        "3": "Ks Qd 7d Qs 3s Qh",
-        "4": "HIj Jd 10c 5d 4c 5c"
+        "1": "Jd 2d 5s 7h Js 2c",
+        "2": "9d 6h 10d 9c Jc 6c",
+        "3": "8d 5d 8c 9h Kd As",
+        "4": "3s Ks 7c 8s Jh 7d"
       },
       {
-        "1": "9d Qh 4c 6s",
-        "2": "3h Ks 7h 8h",
-        "3": "3s Jh Ad 2d",
-        "4": "3d 8c 3c 4d"
+        "1": "8h 5c Jc 3s",
+        "2": "4h 8s 10c 6d",
+        "3": "6s Kh 4d Kc",
+        "4": "Jd Jh 5d Qh"
       },
       {
-        "1": "3s 5s",
-        "2": "10s 6c",
-        "3": "As Kc",
-        "4": "8h 2h"
+        "1": "6s 3c",
+        "2": "10d Ac",
+        "3": "Js 3h",
+        "4": "5s Ah"
       },
       {
-        "1": "LOj As",
-        "2": "10c 6c",
-        "3": "3d 5d",
-        "4": "Jh Ah"
+        "1": "As",
+        "2": "8h",
+        "3": "Kh",
+        "4": "Qh"
       },
       {
-        "1": "Ac",
-        "2": "Kc",
-        "3": "3c",
-        "4": "2h"
+        "1": "Kd HIj Kc",
+        "2": "Jc Jh 2c",
+        "3": "4h 5c 9d",
+        "4": "5s 3s 6s"
       },
       {
-        "1": "3h Ac 7h",
-        "2": "5c 8h LOj",
-        "3": "10s Qs Ah",
-        "4": "9s 3c 2s"
+        "1": "4c 7s 2c 3h 4d",
+        "2": "9h 8d Ks 6c 8c",
+        "3": "4h Kd 8h 7h 6d",
+        "4": "Ah 2s Jd LOj 10s"
       },
       {
-        "1": "LOj Qc 10c 7s Kd",
-        "2": "Ah 8s 2d Qd 5d",
-        "3": "HIj Ac 9s 4h 6c",
-        "4": "10d 4c 4s 8c Ad"
+        "1": "10c 6d Qs 8c 5d 8s 10s",
+        "2": "Ks 3c Js 3d Kh 5s Jd",
+        "3": "7s 4c 2h 9d Ah 6s Kc",
+        "4": "2s LOj Jc Ad Qh 3h 4h"
       },
       {
-        "1": "6c Kh Qh 3d 7d 6d HIj",
-        "2": "LOj Jc Jd 9s 6h 10d 7s",
-        "3": "7h 2s 3h 6s 2d 5c As",
-        "4": "5h 9d 3s 10h 7c 9c 5d"
+        "1": "Ks 8s 7h 7c 3s 2d Qc 10s 2h",
+        "2": "Kc Kh Qd 9h 8h 9s 2s 8c 9c",
+        "3": "Ac 2c Ah 4s As 5d Js 3d 6d",
+        "4": "Kd Jh 7s 9d HIj 6h 8d 10c 4d"
       },
       {
-        "1": "Js 2h HIj As 7s Jc Jh 10s 3h",
-        "2": "Qh 9c Kh 6d 8d Ks 6h 9s 9h",
-        "3": "9d 4d 10c Ac 2c 8c 6s Jd 8h",
-        "4": "LOj 5h Ah 7d 10d Kd Ad 4s 2s"
+        "1": "Qh 3h Ah 10c 2s 10h Kd 6c 9c 2d 9d",
+        "2": "5s Kc 6s 4s Jc 8d 5d 10s 7s 2h 10d",
+        "3": "3d 3c 4c Jd Ac 9h 7d 8c 4h HIj Kh",
+        "4": "LOj 8h Js Jh Qd Qs 6d 3s Ks 2c Qc"
       },
       {
-        "1": "Js 3h 3s 10c 10h Kc 5h Kd 4d 7d 9c",
-        "2": "Ac 4h Qc 8s 2c 6h 9h 2h 5d Jd 2d",
-        "3": "As 6s 2s 9s 7h 8h 10d 6c Qd Kh 9d",
-        "4": "5c 5s 8d 4s Qs Jc 6d Ad 7c Qh 4c"
-      },
-      {
-        "1": "4c 4d 7c 4h Ah 9d 7h 4s 10s Qh 2h 9s 10d",
-        "2": "Kd 6c 9c 5d Qs Kh Ad Js 8d Qd Jd 2d LOj",
-        "3": "As Jh 3s Qc 8h 5c 3h 6h 6d Ac 7s 7d 2c",
-        "4": "5h HIj 9h 3c 10h Ks Kc 6s 5s 3d 8s 2s 8c"
+        "1": "7h Js Ad HIj 9c 4h 9s 6c Qc 10d Kc Ah 3c",
+        "2": "3d Qh 2s 2c 8d 6s 5h Jh 8h 6h 4s Kh Jd",
+        "3": "2d As 4d 6d 8c Kd LOj 7d 10h 3s Jc 5c 7s",
+        "4": "5s 4c 3h 10s 9d Ks 5d Qs 7c Ac Qd 8s 2h"
       }
     ],
     "finalScore": {
-      "team1": 288,
-      "team2": 206
+      "team1": 313,
+      "team2": 171
     }
   },
   "collidingPics": {
     "emits": 1023,
-    "bytes": 84191,
-    "wireSha256": "db688d924e3847f172e29641e41ac91e4a97f2ce5f76c9e3ec35ffa107aad3fa",
+    "bytes": 84185,
+    "wireSha256": "e1494de7387c0764b8a6d8346c939f062b32e8ff3bd62246c5af8cf4f868ccd3",
     "seatPics": [
       5,
       1,
@@ -234,8 +227,8 @@
       }
     ],
     "finalScore": {
-      "team1": 395,
-      "team2": 299
+      "team1": 393,
+      "team2": 301
     }
   }
 }

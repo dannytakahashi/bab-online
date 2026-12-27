@@ -8,4 +8,4 @@
 
 'use strict';
 
-module.exports = { RATING_V: 2 };
+module.exports = { RATING_V: 3 };

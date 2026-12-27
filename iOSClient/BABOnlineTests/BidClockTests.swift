@@ -573,8 +573,11 @@ final class BidClockTests: XCTestCase {
                 // the rejoin snapshot carries the clock (11.9 s left): the tune resumes at its place, then my bid stops it
                 XCTAssertEqual(countdowns.first?.0, 0)
                 XCTAssertEqual(countdowns.first?.1?.position, 2)
-                XCTAssertEqual(try XCTUnwrap(countdowns.first?.1?.deadline) - 163.85, 11.903, accuracy: 0.001)
-                XCTAssertEqual(p.calls.prefix(2), [.start(11.903), .stop(BidClockTune.fade)], "\(p.calls)")
+                XCTAssertEqual(try XCTUnwrap(countdowns.first?.1?.deadline) - 162.9, 11.938, accuracy: 0.001)
+                XCTAssertEqual(p.calls.count, 2, "\(p.calls)")
+                guard case .start(let left)? = p.calls.first else { return XCTFail("\(p.calls)") }
+                XCTAssertEqual(left, 11.938, accuracy: 1e-6)
+                XCTAssertEqual(p.calls.last, .stop(BidClockTune.fade), "\(p.calls)")
                 XCTAssertEqual(notices, [], label)
             default:
                 // the spectator hears every clock (three starts) and no toast

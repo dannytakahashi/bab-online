@@ -274,17 +274,17 @@ Codes: C.normal, D.partnerWins, D.keepWinner
 
 Main reason D.lowest.
 
-Alice, 12-card hand, trump 2♥. Hand: Q♠ 8♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Carol 4♦, Bob Q♥, Dan 8♠.
+Alice, 12-card hand, trump 2♥. Hand: 6♣ 3♣ 8♣ 9♠. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Dan 9♥.
 
-> **Throw 8♣** · Clear choice
-> You and Bob (your partner) need 1 more of the last 2 tricks.
-> Bob is winning with the Q♥, so throw a card. Keep your winners and suits covered: throw your lowest card.
-> - Why: Checked over 64 likely ways the hidden cards could be split: the 8♣ and the Q♠ come out about the same later in the hand, and this trick is decided either way.
+> **Throw 3♣** · Close call
+> You and Bob (your partner) need 1 more of the last 4 tricks.
+> You have no trump, so you can't win this one. Keep your winners and suits covered: throw your lowest card.
+> - Why: Close call: the 3♣ and the 6♣ do about equally well. Checked over 64 likely ways the hidden cards could be split: the 3♣ and the 6♣ come out the same on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Throw 8♣. You and Bob (your partner) need 1 more of the last 2 tricks. Bob is winning with the Q♥, so throw a card. Keep your winners and suits covered: throw your lowest card. (Help 2 of 3 free)
+Line: Suggested (only you see this): Throw 3♣. You and Bob (your partner) need 1 more of the last 4 tricks. You have no trump, so you can't win this one. Keep your winners and suits covered: throw your lowest card. (Help 2 of 3 free)
 
-Codes: C.normal, D.partnerWins, D.lowest, S.close
+Codes: C.normal, D.noTrump, D.lowest, S.close
 
 ## D.voidShortest
 
@@ -335,65 +335,65 @@ Codes: C.normal, F.lastLowestWin
 
 Main reason F.onlyTrumpLeft.
 
-Dan, 3-card hand, trump A♦. Hand: HI joker 2♦. Bids: Alice 1, Carol 0, Bob 0, Dan 2. Table: Carol 10♠, Bob 8♣.
+Carol, 10-card hand, trump Q♦. Hand: 4♦ 10♦ HI joker 5♦. Bids: Alice 3, Carol 3, Bob 1, Dan 1. Table: Alice 8♥, Bob J♠, Dan 8♦.
 
-> **Trump with 2♦** · Clear choice
-> You and Carol (your partner) need 1 more of the last 2 tricks.
-> Carol is winning, but you only have trumps left: play the lowest.
-> - Why: Checked over 64 likely ways the hidden cards could be split: with the 2♦ you set Alice and Bob usually (about 80%); with the HI joker, sometimes (about 30%).
+> **Trump with 4♦** · Clear choice
+> You and Dan (your partner) need 3 more of the last 4 tricks.
+> Dan is winning, but you only have trumps left: play the lowest.
+> - Why: Checked over 64 likely ways the hidden cards could be split: the 4♦ and the 5♦ come out about the same later in the hand, and this trick is decided either way.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Trump with 2♦. You and Carol (your partner) need 1 more of the last 2 tricks. Carol is winning, but you only have trumps left: play the lowest. (Help 2 of 3 free)
+Line: Suggested (only you see this): Trump with 4♦. You and Dan (your partner) need 3 more of the last 4 tricks. Dan is winning, but you only have trumps left: play the lowest. (Help 2 of 3 free)
 
-Codes: C.normal, F.onlyTrumpLeft, S.setThem
+Codes: C.normal, F.onlyTrumpLeft, S.close
 
 ## F.overtake
 
 Main reason F.overtake.
 
-Alice, 10-card hand, trump J♦. Hand: 9♠ J♠. Bids: Alice 0, Carol 3, Bob 2, Dan 2. Table: Bob 5♠, Dan 8♥.
+Bob, 13-card hand, trump A♦. Hand: 5♦ 8♥ 9♦. Bids: Alice 5, Carol 1, Bob 3, Dan 2. Table: Alice 4♦, Carol 9♠.
 
-> **Play J♠** · Close call
-> You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each.
-> Bob's 5♠ could still be beaten by Carol. Take it with your J♠: no one else holds a higher spade.
-> - Why: Close call: the J♠ and the 9♠ do about equally well. Checked over 64 likely ways the hidden cards could be split: the J♠ comes out about 1 point a hand better than the 9♠ on average.
+> **Play 9♦** · Any card works
+> You and Alice (your partner) need 1 more of the last 3 tricks.
+> Alice's 4♦ could still be beaten by Dan. Take it with your 9♦: no one else holds a higher trump.
+> - Why: Every card you can play here does as well in all 64 likely deals checked.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Play J♠. You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each. Bob's 5♠ could still be beaten by Carol. Take it with your J♠: no one else holds a higher spade. (Help 2 of 3 free)
+Line: Suggested (only you see this): Play 9♦. You and Alice (your partner) need 1 more of the last 3 tricks. Alice's 4♦ could still be beaten by Dan. Take it with your 9♦: no one else holds a higher trump. (Help 2 of 3 free)
 
-Codes: C.made, F.overtake, S.close
+Codes: C.normal, F.overtake, S.any
 
 ## F.overtakeFight
 
 Main reason F.overtakeFight.
 
-Dan, 6-card hand, trump 10♦. Hand: 3♥ 9♠ K♠ 9♦ Q♣. Bids: Alice 0, Carol 1, Bob 1, Dan 1. Table: Carol 8♠, Bob 7♥.
+Bob, 8-card hand, trump J♠. Hand: 10♣ 10♥ 5♣. Bids: Alice 2, Carol 2, Bob 0, Dan 1. Table: Alice 8♣, Carol 2♣.
 
-> **Play K♠** · Clear choice
-> You and Carol (your partner) need 1 more of the last 5 tricks.
-> Carol's 8♠ could still be beaten by Alice. Your K♠ gives the trick the best chance.
-> - Why: Checked over 64 likely ways the hidden cards could be split: with the K♠ you and Carol make your bid almost always (about 100%); with the 9♠, usually (about 90%).
+> **Play 10♣** · Any card works
+> You and Alice (your partner) have made your bid. Extra tricks are worth 1 point each.
+> Alice's 8♣ could still be beaten by Dan. Your 10♣ gives the trick the best chance.
+> - Why: Every card you can play here does as well in all 64 likely deals checked.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Play K♠. You and Carol (your partner) need 1 more of the last 5 tricks. Carol's 8♠ could still be beaten by Alice. Your K♠ gives the trick the best chance. (Help 2 of 3 free)
+Line: Suggested (only you see this): Play 10♣. You and Alice (your partner) have made your bid. Extra tricks are worth 1 point each. Alice's 8♣ could still be beaten by Dan. Your 10♣ gives the trick the best chance. (Help 2 of 3 free)
 
-Codes: C.normal, F.overtakeFight, S.agrees
+Codes: C.made, F.overtakeFight, S.any
 
 ## F.partnerWinsLow
 
 Main reason F.partnerWinsLow.
 
-Bob, 12-card hand, trump 2♥. Hand: 4♣ Q♥ 6♥ 2♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Alice HI joker, Carol 4♥, Dan LO joker.
+Bob, 12-card hand, trump 2♥. Hand: 10♣ 4♣ Q♥ 6♥ Q♣ 2♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Alice HI joker, Carol J♥.
 
 > **Play 6♥** · Clear choice
-> You and Alice (your partner) need 2 more of the last 4 tricks.
-> Alice is winning with the HI joker and nobody plays after you. Play low and keep the rest.
-> - Why: Checked over 64 likely ways the hidden cards could be split: with the 6♥ you and Alice make your bid almost always (about 100%); with the Q♥, more often than not (about 70%).
+> You and Alice (your partner) need 2 more of the last 6 tricks.
+> Alice is winning with the HI joker, and no one else holds a higher trump. Play low and keep the rest.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the 6♥ you set Dan and Carol about half the time (about 40%); with the Q♥, sometimes (about 35%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Play 6♥. You and Alice (your partner) need 2 more of the last 4 tricks. Alice is winning with the HI joker and nobody plays after you. Play low and keep the rest. (Help 2 of 3 free)
+Line: Suggested (only you see this): Play 6♥. You and Alice (your partner) need 2 more of the last 6 tricks. Alice is winning with the HI joker, and no one else holds a higher trump. Play low and keep the rest. (Help 2 of 3 free)
 
-Codes: C.normal, F.partnerWinsLow, S.agrees
+Codes: C.normal, F.partnerWinsLow, S.setThem
 
 ## F.ruffFight
 
@@ -430,31 +430,31 @@ Codes: C.normal, F.ruffForPartner
 
 Main reason F.ruffLast.
 
-Carol, 8-card hand, trump J♠. Hand: A♠ 5♦ K♠. Bids: Alice 2, Carol 2, Bob 0, Dan 1. Table: Alice 4♠, Bob 10♣, Dan 6♣.
+Dan, 12-card hand, trump 2♥. Hand: 8♠ 7♠ 10♥ 9♥ 8♥. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Alice A♣, Carol 5♣, Bob 2♣.
 
-> **Trump with K♠** · Sure thing
-> You and Dan (your partner) have made your bid. Extra tricks are worth 1 point each.
+> **Trump with 8♥** · Sure thing
+> You and Carol (your partner) need 2 more of the last 5 tricks.
 > You play last: the lowest trump that wins is enough.
 > - Why: Any card that wins this trick does as well in all 64 likely deals checked.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Trump with K♠. You and Dan (your partner) have made your bid. Extra tricks are worth 1 point each. You play last: the lowest trump that wins is enough. (Help 2 of 3 free)
+Line: Suggested (only you see this): Trump with 8♥. You and Carol (your partner) need 2 more of the last 5 tricks. You play last: the lowest trump that wins is enough. (Help 2 of 3 free)
 
-Codes: C.made, F.ruffLast, S.anyWinner
+Codes: C.normal, F.ruffLast, S.anyWinner
 
 ## F.ruffLow2nd
 
 Main reason F.ruffLow2nd.
 
-Dan, 12-card hand, trump 2♥. Hand: 4♠ 8♠ 10♥ 9♥ LO joker. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Bob Q♣.
+Carol, 10-card hand, trump Q♦. Hand: 4♦ 3♦ 10♦ HI joker Q♣ 5♦. Bids: Alice 3, Carol 3, Bob 1, Dan 1. Table: Alice 4♥.
 
-> **Trump with 9♥** · Close call
-> You and Carol (your partner) need 1 more of the last 5 tricks.
-> You're out of clubs and Carol plays after you, so a low trump is enough.
-> - Why: Close call: the 9♥ and the 10♥ do about equally well. Checked over 64 likely ways the hidden cards could be split: the 9♥ and the 10♥ come out the same on average.
+> **Trump with 3♦** · Close call
+> You and Dan (your partner) need 4 more of the last 6 tricks.
+> You're out of hearts and Dan plays after you, so a low trump is enough.
+> - Why: Close call: the 3♦ and the 4♦ do about equally well. Checked over 64 likely ways the hidden cards could be split: the 3♦ and the 4♦ come out the same on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Trump with 9♥. You and Carol (your partner) need 1 more of the last 5 tricks. You're out of clubs and Carol plays after you, so a low trump is enough. (Help 2 of 3 free)
+Line: Suggested (only you see this): Trump with 3♦. You and Dan (your partner) need 4 more of the last 6 tricks. You're out of hearts and Dan plays after you, so a low trump is enough. (Help 2 of 3 free)
 
 Codes: C.normal, F.ruffLow2nd, S.close
 
@@ -462,31 +462,31 @@ Codes: C.normal, F.ruffLow2nd, S.close
 
 Main reason F.ruffLow3rd.
 
-Dan, 12-card hand, trump 2♥. Hand: 4♠ 8♠ 7♠ 10♥ 9♥ 8♥ LO joker. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Carol 5♣, Bob 10♣.
+Alice, 6-card hand, trump 10♦. Hand: 7♠ 2♦ J♠ A♠. Bids: Alice 0, Carol 1, Bob 1, Dan 1. Table: Bob 4♣, Dan Q♣.
 
-> **Trump with 8♥** · Close call
-> You and Carol (your partner) need 2 more of the last 7 tricks.
-> You're out of clubs, and Alice, last to play, hasn't shown they're out of them: a low trump is enough.
-> - Why: Close call: the 8♥ and the 10♥ do about equally well. Checked over 17 likely ways the hidden cards could be split: the 8♥ and the 10♥ come out the same on average.
+> **Trump with 2♦** · Clear choice
+> You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each.
+> You're out of clubs, and Carol, last to play, hasn't shown they're out of them: a low trump is enough.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the 2♦ you set Carol and Dan rarely (about 10%); with the 7♠, almost never (about 0%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Trump with 8♥. You and Carol (your partner) need 2 more of the last 7 tricks. You're out of clubs, and Alice, last to play, hasn't shown they're out of them: a low trump is enough. (Help 2 of 3 free)
+Line: Suggested (only you see this): Trump with 2♦. You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each. You're out of clubs, and Carol, last to play, hasn't shown they're out of them: a low trump is enough. (Help 2 of 3 free)
 
-Codes: C.normal, F.ruffLow3rd, S.close
+Codes: C.made, F.ruffLow3rd, S.setThem
 
 ## F.ruffLowSafe
 
 Main reason F.ruffLowSafe.
 
-Bob, 12-card hand, trump 2♥. Hand: 4♣ Q♥. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Carol 4♦.
+Dan, 12-card hand, trump 2♥. Hand: 8♠ 7♠ 10♥. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Bob Q♣.
 
-> **Trump with Q♥** · Close call
-> You and Alice (your partner) need 1 more of the last 2 tricks.
-> You're out of diamonds, and from what's been played Dan can't beat your Q♥: the cheapest safe trump.
-> - Why: Close call: the Q♥ and the 4♣ do about equally well. Checked over 64 likely ways the hidden cards could be split: the Q♥ and the 4♣ come out within a fraction of a point of each other on average.
+> **Trump with 10♥** · Close call
+> You and Carol (your partner) need 1 more of the last 3 tricks.
+> You're out of clubs, and from what's been played Alice can't beat your 10♥: the cheapest safe trump.
+> - Why: Close call: the 10♥ and the 8♠ do about equally well. Checked over 64 likely ways the hidden cards could be split: the 10♥ comes out about 1 point a hand better than the 8♠ on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Trump with Q♥. You and Alice (your partner) need 1 more of the last 2 tricks. You're out of diamonds, and from what's been played Dan can't beat your Q♥: the cheapest safe trump. (Help 2 of 3 free)
+Line: Suggested (only you see this): Trump with 10♥. You and Carol (your partner) need 1 more of the last 3 tricks. You're out of clubs, and from what's been played Alice can't beat your 10♥: the cheapest safe trump. (Help 2 of 3 free)
 
 Codes: C.normal, F.ruffLowSafe, S.close
 
@@ -525,17 +525,17 @@ Codes: C.normal, F.ruffSecure
 
 Main reason F.underTrump.
 
-Dan, 9-card hand, trump A♥. Hand: 7♥ J♥ 5♥ 10♥ 8♥. Bids: Alice 2, Carol 1, Bob 2, Dan 2. Table: Carol 8♣, Bob LO joker.
+Carol, 3-card hand, trump 5♦. Hand: J♦ K♦. Bids: Alice 1, Carol 1, Bob 1, Dan 0. Table: Alice A♦, Bob A♥, Dan 4♣.
 
-> **Trump with 5♥** · Close call
-> You and Carol (your partner) need 1 more of the last 5 tricks.
-> You can't beat the LO joker, and you only have trumps left: play the lowest.
-> - Why: Close call: the 5♥ and the 7♥ do about equally well. Checked over 64 likely ways the hidden cards could be split: the 5♥ and the 7♥ come out the same on average.
+> **Trump with J♦** · Any card works
+> You and Dan (your partner) need 1 more of the last 2 tricks.
+> You can't beat the A♦, and you only have trumps left: play the lowest.
+> - Why: Every card you can play here does as well in all 64 likely deals checked.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Trump with 5♥. You and Carol (your partner) need 1 more of the last 5 tricks. You can't beat the LO joker, and you only have trumps left: play the lowest. (Help 2 of 3 free)
+Line: Suggested (only you see this): Trump with J♦. You and Dan (your partner) need 1 more of the last 2 tricks. You can't beat the A♦, and you only have trumps left: play the lowest. (Help 2 of 3 free)
 
-Codes: C.normal, F.underTrump, S.close
+Codes: C.normal, F.underTrump, S.any
 
 ## F.winFight
 
@@ -556,33 +556,33 @@ Codes: C.normal, F.winFight
 
 Main reason F.winSure.
 
-Carol, 9-card hand, trump HI joker. Hand: K♥ K♦ 10♥. Bids: Alice 3, Carol 2, Bob 1, Dan 0. Table: Alice J♥.
+Alice, 6-card hand, trump 10♦. Hand: J♠ A♠. Bids: Alice 0, Carol 1, Bob 1, Dan 1. Table: Dan K♠.
 
-> **Play K♥** · Clear choice
-> You and Dan (your partner) need 2 more of the last 3 tricks.
-> No one else holds a higher heart (A♥ is played): the cheapest card likely to win.
-> - Why: Checked over 64 likely ways the hidden cards could be split: with the K♥ you and Dan make your bid almost always (about 100%); with the 10♥, rarely (about 15%).
+> **Play A♠** · Clear choice
+> You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each.
+> No one else holds a higher spade: the cheapest card likely to win.
+> - Why: Checked over 64 likely ways the hidden cards could be split: the A♠ comes out about 1 point a hand better than the J♠ on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Play K♥. You and Dan (your partner) need 2 more of the last 3 tricks. No one else holds a higher heart (A♥ is played): the cheapest card likely to win. (Help 2 of 3 free)
+Line: Suggested (only you see this): Play A♠. You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each. No one else holds a higher spade: the cheapest card likely to win. (Help 2 of 3 free)
 
-Codes: C.normal, F.winSure, S.agrees
+Codes: C.made, F.winSure, S.close
 
 ## L.bossTrump
 
 Main reason L.bossTrump.
 
-Dan, 13-card hand, trump 2♣. Hand: 10♣ 6♣ A♣ K♥ 7♣. Bids: Alice 2, Carol 1, Bob 2, Dan 5.
+Alice, 11-card hand, trump J♠. Hand: 10♥ K♠ 9♦ 2♦ J♦. Bids: Alice 2, Carol 1, Bob 2, Dan 2.
 
-> **Lead A♣** · Close call
-> You and Carol (your partner) need 1 more of the last 5 tricks.
-> No one else holds a higher trump (HI joker and LO joker are played): a sure trick that also pulls trump from Alice and Bob.
-> - Why: Checked over 64 likely ways the hidden cards could be split: the A♣ comes out about 2 points a hand better than the 6♣ on average.
+> **Lead K♠** · Close call
+> You and Bob (your partner) need 1 more of the last 5 tricks.
+> From what Carol and Dan have played, neither can beat it: a sure trick that also pulls their trump.
+> - Why: Close call: the K♠ and the 9♦ do about equally well. Checked over 64 likely ways the hidden cards could be split: the K♠ and the 9♦ come out within a fraction of a point of each other on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead A♣. You and Carol (your partner) need 1 more of the last 5 tricks. No one else holds a higher trump (HI joker and LO joker are played): a sure trick that also pulls trump from Alice and Bob. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead K♠. You and Bob (your partner) need 1 more of the last 5 tricks. From what Carol and Dan have played, neither can beat it: a sure trick that also pulls their trump. (Help 2 of 3 free)
 
-Codes: C.normal, L.bossTrump, S.agrees
+Codes: C.normal, L.bossTrump, S.close
 
 ## L.cashBoss
 
@@ -603,17 +603,17 @@ Codes: C.normal, L.cashBoss
 
 Main reason L.hiJoker.
 
-Carol, 10-card hand, trump Q♦. Hand: 10♦ HI joker 5♦. Bids: Alice 3, Carol 3, Bob 1, Dan 1.
+Alice, 12-card hand, trump 2♥. Hand: 6♣ A♣ 3♣ HI joker 8♣ 9♠. Bids: Alice 3, Carol 2, Bob 1, Dan 4.
 
 > **Lead the HI joker** · Clear choice
-> You and Dan (your partner) need 2 more of the last 3 tricks.
-> It wins, and Bob and Alice must give up their highest trump.
-> - Why: Checked over 64 likely ways the hidden cards could be split: the HI joker comes out about 2 points a hand better than the 5♦ on average.
+> You and Bob (your partner) need 2 more of the last 6 tricks.
+> It wins, and Carol and Dan must give up their highest trump.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the HI joker you set Carol and Dan rarely (about 5%); with the A♣, almost never (about 0%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead the HI joker. You and Dan (your partner) need 2 more of the last 3 tricks. It wins, and Bob and Alice must give up their highest trump. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead the HI joker. You and Bob (your partner) need 2 more of the last 6 tricks. It wins, and Carol and Dan must give up their highest trump. (Help 2 of 3 free)
 
-Codes: C.normal, L.hiJoker, S.agrees
+Codes: C.normal, L.hiJoker, S.setThem
 
 ## L.lowTrump
 
@@ -629,6 +629,22 @@ Dan, 12-card hand, trump 2♥. Hand: 4♠ 7♥ 8♠ 7♠ 10♥ 9♥ 7♣ 8♥ LO
 Line: Suggested (only you see this): Lead 7♥. You and Carol (your partner) need 4 more of the last 9 tricks. You have 5 trumps but not the top one. Leading low draws Alice's and Bob's trump, and yours last longer. (Help 2 of 3 free)
 
 Codes: C.normal, L.lowTrump
+
+## L.maxBossTrump
+
+Main reason L.maxBossTrump.
+
+Alice, 8-card hand, trump 5♦. Hand: 10♦ LO joker. Bids: Alice 3, Carol 0, Bob 3, Dan 2.
+
+> **Lead the LO joker** · Clear choice
+> You and Bob (your partner) need every trick left (2 of 2).
+> No one else holds a higher trump (HI joker is played): a sure trick.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the LO joker you and Bob make your bid almost always (about 100%); with the 10♦, usually (about 90%).
+> *What our strongest bot would play. A strong guess, not a guarantee.*
+
+Line: Suggested (only you see this): Lead the LO joker. You and Bob (your partner) need every trick left (2 of 2). No one else holds a higher trump (HI joker is played): a sure trick. (Help 2 of 3 free)
+
+Codes: C.max, L.maxBossTrump, S.agrees
 
 ## L.maxCashBoss
 
@@ -655,76 +671,76 @@ Bob, 4-card hand, trump K♠. Hand: HI joker A♠. Bids: Alice 1, Carol 0, Bob 2
 > **Lead the HI joker** · Clear choice
 > You and Alice (your partner) need every trick left (2 of 2).
 > Nothing beats it, and Dan and Carol must each play their highest trump.
-> - Why: Checked over 64 likely ways the hidden cards could be split: the HI joker comes out about 1 point a hand better than the A♠ on average.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the HI joker you and Alice make your bid almost always (about 100%); with the A♠, almost always (about 95%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
 Line: Suggested (only you see this): Lead the HI joker. You and Alice (your partner) need every trick left (2 of 2). Nothing beats it, and Dan and Carol must each play their highest trump. (Help 2 of 3 free)
 
-Codes: C.max, L.maxHi, S.close
+Codes: C.max, L.maxHi, S.agrees
 
 ## L.maxHigh
 
 Main reason L.maxHigh.
 
-Alice, 8-card hand, trump J♠. Hand: A♥ Q♥. Bids: Alice 1, Carol 3, Bob 3, Dan 1.
+Alice, 13-card hand, trump 6♦. Hand: 10♥ 10♠ 9♠. Bids: Alice 0, Carol 0, Bob 5, Dan 6.
 
-> **Lead A♥** · Any card works
-> You and Bob (your partner) need every trick left (2 of 2).
+> **Lead 10♥** · Clear choice
+> You and Bob (your partner) need every trick left (3 of 3).
 > Every trick counts now: lead your highest card.
-> - Why: Every card you can play here does as well in all 64 likely deals checked.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the 10♥ you and Bob make your bid sometimes (about 25%); with the 10♠, rarely (about 15%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead A♥. You and Bob (your partner) need every trick left (2 of 2). Every trick counts now: lead your highest card. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead 10♥. You and Bob (your partner) need every trick left (3 of 3). Every trick counts now: lead your highest card. (Help 2 of 3 free)
 
-Codes: C.max, L.maxHigh, S.any
+Codes: C.max, L.maxHigh, S.agrees
 
 ## L.maxTrump
 
 Main reason L.maxTrump.
 
-Alice, 12-card hand, trump J♥. Hand: 10♥ A♥ 9♥. Bids: Alice 4, Carol 2, Bob 3, Dan 1.
+Dan, 11-card hand, trump 6♥. Hand: 8♦ 10♥. Bids: Alice 1, Carol 3, Bob 2, Dan 3.
 
-> **Lead A♥** · Any card works
-> You and Bob (your partner) need every trick left (3 of 3).
+> **Lead 10♥** · Clear choice
+> You and Carol (your partner) need every trick left (2 of 2).
 > Every trick counts now: lead your highest trump.
-> - Why: Every card you can play here does as well in all 64 likely deals checked.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the 10♥ you and Carol make your bid more often than not (about 60%); with the 8♦, about half the time (about 55%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead A♥. You and Bob (your partner) need every trick left (3 of 3). Every trick counts now: lead your highest trump. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead 10♥. You and Carol (your partner) need every trick left (2 of 2). Every trick counts now: lead your highest trump. (Help 2 of 3 free)
 
-Codes: C.max, L.maxTrump, S.any
+Codes: C.max, L.maxTrump, S.agrees
 
 ## L.onlyTrump
 
 Main reason L.onlyTrump.
 
-Alice, 10-card hand, trump 2♠. Hand: 4♠ 6♠. Bids: Alice 3, Carol 1, Bob 1, Dan 1.
+Alice, 10-card hand, trump Q♦. Hand: A♦ 6♦. Bids: Alice 3, Carol 3, Bob 1, Dan 1.
 
-> **Lead 4♠** · Any card works
-> You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each, so save strong cards.
+> **Lead 6♦** · Clear choice
+> Carol and Dan need 2 of the last 2. One more for you or Bob (your partner) sets them.
 > You only have trump left: lead your lowest.
-> - Why: Every card you can play here does as well in all 64 likely deals checked.
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the 6♦ you set Carol and Dan almost always (about 100%); with the A♦, almost always (about 95%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead 4♠. You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each, so save strong cards. You only have trump left: lead your lowest. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead 6♦. Carol and Dan need 2 of the last 2. One more for you or Bob (your partner) sets them. You only have trump left: lead your lowest. (Help 2 of 3 free)
 
-Codes: C.made, L.onlyTrump, S.any
+Codes: C.setThem, L.onlyTrump, S.setThem
 
 ## L.suitAce
 
 Main reason L.suitAce.
 
-Alice, 10-card hand, trump 4♥. Hand: Q♠ 5♦ A♠. Bids: Alice 1, Carol 3, Bob 1, Dan 4.
+Alice, 10-card hand, trump 4♥. Hand: Q♠ A♠. Bids: Alice 1, Carol 3, Bob 1, Dan 4.
 
-> **Lead A♠** · Any card works
-> Carol and Dan need 2 of the last 3. Two more for you or Bob (your partner) sets them.
+> **Lead A♠** · Close call
+> You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each.
 > An ace is the likeliest winner in spades.
-> - Why: Every card you can play here does as well in all 64 likely deals checked.
+> - Why: Close call: the A♠ and the Q♠ do about equally well. Checked over 64 likely ways the hidden cards could be split: the A♠ and the Q♠ come out within a fraction of a point of each other on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead A♠. Carol and Dan need 2 of the last 3. Two more for you or Bob (your partner) sets them. An ace is the likeliest winner in spades. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead A♠. You and Bob (your partner) have made your bid. Extra tricks are worth 1 point each. An ace is the likeliest winner in spades. (Help 2 of 3 free)
 
-Codes: C.setThem, L.suitAce, S.any
+Codes: C.made, L.suitAce, S.close
 
 ## L.suitKing
 
@@ -735,7 +751,7 @@ Carol, 4-card hand, trump 5♠. Hand: K♣ 6♣ K♠. Bids: Alice 1, Carol 1, Bo
 > **Lead K♣** · Clear choice
 > Bob and Alice need 2 of the last 3. Two more for you or Dan (your partner) sets them.
 > On a small hand the ace may not even have been dealt, so your K♣ has a good chance.
-> - Why: Checked over 64 likely ways the hidden cards could be split: with the K♣ you set Bob and Alice more often than not (about 70%); with the 6♣, more often than not (about 65%).
+> - Why: Checked over 64 likely ways the hidden cards could be split: with the K♣ you set Bob and Alice more often than not (about 65%); with the 6♣, more often than not (about 60%).
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
 Line: Suggested (only you see this): Lead K♣. Bob and Alice need 2 of the last 3. Two more for you or Dan (your partner) sets them. On a small hand the ace may not even have been dealt, so your K♣ has a good chance. (Help 2 of 3 free)
@@ -774,7 +790,7 @@ Codes: P.forced
 
 Main reason P.forced.
 
-Bob, 12-card hand, trump 2♥. Hand: 4♣ 10♠ Q♥ 6♥ Q♣ 2♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Alice 9♠, Carol 5♠, Dan 7♠.
+Bob, 12-card hand, trump 2♥. Hand: 10♣ 4♣ 10♠ Q♥ 6♥ Q♣ 2♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Carol 5♠.
 
 > **Play 10♠** · Only legal card
 > Your only legal card: you must follow spades.
@@ -787,31 +803,31 @@ Codes: P.forced
 
 Main reason S.close.
 
-Carol, 12-card hand, trump 2♥. Hand: 5♠ J♥ 4♦ 5♣ 9♣ 4♥ 6♠. Bids: Alice 3, Carol 2, Bob 1, Dan 4.
+Bob, 12-card hand, trump 2♥. Hand: 10♣ 4♣ Q♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4.
 
-> **Lead 5♣** · Close call
-> You and Dan (your partner) need 2 more of the last 7 tricks.
-> Close call: the 5♣ and the 4♦ do about equally well.
-> - Why: Checked over 12 likely ways the hidden cards could be split: the 5♣ and the 4♦ come out within a fraction of a point of each other on average.
+> **Lead Q♣** · Close call
+> You and Alice (your partner) have made your bid. Extra tricks are worth 1 point each.
+> Close call: the Q♣ and the 4♣ do about equally well.
+> - Why: Checked over 64 likely ways the hidden cards could be split: the Q♣ and the 4♣ come out within a fraction of a point of each other on average.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead 5♣. You and Dan (your partner) need 2 more of the last 7 tricks. Close call: the 5♣ and the 4♦ do about equally well. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead Q♣. You and Alice (your partner) have made your bid. Extra tricks are worth 1 point each. Close call: the Q♣ and the 4♣ do about equally well. (Help 2 of 3 free)
 
-Codes: C.normal, S.close
+Codes: C.made, S.close
 
 ## S.overrides
 
 Main reason S.overrides.
 
-Bob, 12-card hand, trump 2♥. Hand: 10♣ 4♣ 10♠ Q♥ 6♥ Q♣ 2♣. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Carol 5♣.
+Carol, 12-card hand, trump 2♥. Hand: 5♠ J♥ 4♦ 5♣ 9♣ 4♥ 6♠. Bids: Alice 3, Carol 2, Bob 1, Dan 4.
 
-> **Play 10♣** · Clear choice
-> You and Alice (your partner) need 3 more of the last 7 tricks.
-> Usually you'd play the Q♣, but the 10♣ does better here: your bid makes more often than not (65%), against about half the time (55%).
-> - Why: Checked over 18 likely ways the hidden cards could be split.
+> **Lead 5♠** · Clear choice
+> You and Dan (your partner) need 2 more of the last 7 tricks.
+> Usually you'd lead the 4♦ here, but the 5♠ does better: you set Bob and Alice sometimes (about 20%) with it, against rarely (about 10%).
+> - Why: Checked over 9 likely ways the hidden cards could be split.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Play 10♣. You and Alice (your partner) need 3 more of the last 7 tricks. Usually you'd play the Q♣, but the 10♣ does better here: your bid makes more often than not (65%), against about half the time (55%). (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead 5♠. You and Dan (your partner) need 2 more of the last 7 tricks. Usually you'd lead the 4♦ here, but the 5♠ does better: you set Bob and Alice sometimes (about 20%) with it, against rarely (about 10%). (Help 2 of 3 free)
 
 Codes: C.normal, S.overrides
 
@@ -819,33 +835,33 @@ Codes: C.normal, S.overrides
 
 Main reason S.overrides.
 
-Dan, 12-card hand, trump 2♥. Hand: 4♠ 8♠ 10♥ LO joker. Bids: Alice 3, Carol 2, Bob 1, Dan 4.
+Alice, 12-card hand, trump 2♥. Hand: 6♣ A♣ Q♠ 3♣ HI joker 8♣ 9♠. Bids: Alice 3, Carol 2, Bob 1, Dan 4. Table: Carol 5♠, Bob 10♠, Dan 4♠.
 
-> **Lead the LO joker** · Clear choice
-> You and Carol (your partner) have made your bid. Extra tricks are worth 1 point each.
-> Usually you'd lead the 4♠, but the LO joker sets Alice and Bob sometimes (25%) here, against sometimes (20%).
+> **Play Q♠** · Close call
+> You and Bob (your partner) need 3 more of the last 7 tricks.
+> Usually you'd play the 9♠, but here the Q♠ comes out about 2 points a hand better on average.
 > - Why: Checked over 64 likely ways the hidden cards could be split.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Lead the LO joker. You and Carol (your partner) have made your bid. Extra tricks are worth 1 point each. Usually you'd lead the 4♠, but the LO joker sets Alice and Bob sometimes (25%) here, against sometimes (20%). (Help 2 of 3 free)
+Line: Suggested (only you see this): Play Q♠. You and Bob (your partner) need 3 more of the last 7 tricks. Usually you'd play the 9♠, but here the Q♠ comes out about 2 points a hand better on average. (Help 2 of 3 free)
 
-Codes: C.made, S.overrides
+Codes: C.normal, S.overrides
 
 ## S.overrides-3
 
 Main reason S.overrides.
 
-Bob, 6-card hand, trump 10♦. Hand: 9♣ K♦ 7♦ 4♣. Bids: Alice 0, Carol 1, Bob 1, Dan 1. Table: Alice J♠, Carol 5♠.
+Carol, 10-card hand, trump Q♦. Hand: 4♦ 10♦ HI joker Q♣ 5♦. Bids: Alice 3, Carol 3, Bob 1, Dan 1.
 
-> **Throw 4♣** · Clear choice
-> You and Alice (your partner) have made your bid. Extra tricks are worth 1 point each, so save strong cards.
-> Usually you'd trump with the 7♦, but here the 4♣ comes out about 3 points a hand better on average.
+> **Lead Q♣** · Close call
+> You and Dan (your partner) need 3 more of the last 5 tricks.
+> Usually you'd lead the HI joker, but the Q♣ does better here: your bid makes almost always (100%), against almost always (95%).
 > - Why: Checked over 64 likely ways the hidden cards could be split.
 > *What our strongest bot would play. A strong guess, not a guarantee.*
 
-Line: Suggested (only you see this): Throw 4♣. You and Alice (your partner) have made your bid. Extra tricks are worth 1 point each, so save strong cards. Usually you'd trump with the 7♦, but here the 4♣ comes out about 3 points a hand better on average. (Help 2 of 3 free)
+Line: Suggested (only you see this): Lead Q♣. You and Dan (your partner) need 3 more of the last 5 tricks. Usually you'd lead the HI joker, but the Q♣ does better here: your bid makes almost always (100%), against almost always (95%). (Help 2 of 3 free)
 
-Codes: C.made, S.overrides
+Codes: C.normal, S.overrides
 
 ## quick-rules-only
 

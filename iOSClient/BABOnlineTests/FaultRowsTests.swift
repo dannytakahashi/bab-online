@@ -97,13 +97,13 @@ final class FaultRowsTests: XCTestCase {
         var replay = ReducerReplay(viewer: viewer)
         let log = try XCTUnwrap(game.logs[viewer.label])
         try replay.apply(log[0])  // the rejoin's snapshot
-        XCTAssertEqual(faults(replay.state), ["Fault: ios_ann (bid 4, took 3)", "Fault: 🤖 Mike (bid 2, took 0)", "Fault: 🤖 Mike (bid 1, took 0)"])
+        XCTAssertEqual(faults(replay.state), ["Fault: ios_ann (bid 4, took 1)", "Fault: 🤖 Mike (bid 2, took 0)"])
         for e in log.dropFirst() { try replay.apply(e) }
         let all = faults(replay.state)
-        XCTAssertEqual(all.prefix(4), ["Fault: ios_ann (bid 4, took 3)", "Fault: 🤖 Mike (bid 2, took 0)", "Fault: 🤖 Mike (bid 1, took 0)",
-                                        "Fault: 🤖 Sharon (bid 1, took 0)"])
-        XCTAssertEqual(all.suffix(2), ["Fault: ios_ann (bid 4, took 3)", "Fault: 🤖 Mike (bid 4, took 3)"])
-        XCTAssertEqual(all.count, 9, "3 replayed + 6 live, none twice")
+        XCTAssertEqual(all.prefix(4), ["Fault: ios_ann (bid 4, took 1)", "Fault: 🤖 Mike (bid 2, took 0)", "Fault: 🤖 Sharon (bid 1, took 0)",
+                                        "Fault: ios_ann (bid 1, took 0)"])
+        XCTAssertEqual(all.suffix(2), ["Fault: 🤖 Danny (bid 1, took 0)", "Fault: 🤖 Mike (bid 4, took 2)"])
+        XCTAssertEqual(all.count, 7, "2 replayed + 5 live, none twice")
     }
 
     // MARK: - The row

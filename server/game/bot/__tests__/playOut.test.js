@@ -8,9 +8,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { makeIo } = require('../../../testUtils/gameDriver');
+const { RANK_VALUES } = require('../../rules');
 const cardMemory = require('../cardMemory');
 const { selectOptimalCard, evaluatePlayOut, getLegalCards } = require('../BotStrategy');
-const { SEARCH, searchCard } = require('../playSearch');
+const { SEARCH, searchCard, readPosition } = require('../playSearch');
 const { PLAY_OUT, playOutEligible, pickPlayOut } = require('../playOut');
 const playOutPool = require('../playOutPool');
 const controller = require('../BotController');
@@ -106,6 +107,35 @@ describe('the values', () => {
         const { deck, args } = openingLead(9);
         const text = JSON.stringify(args);
         for (const hidden of deck.slice(13, 52)) expect(text).not.toContain(JSON.stringify(hidden));
+    });
+
+    it('leave the lowest-card reads of the exact search out of the sampled deals', () => {
+        // Seat 1 cashes an ace and every other seat follows with its lowest card
+        const { deck, args } = openingLead(7);
+        const [hand, none, , , trump, , , memory, handSize, context] = args;
+        const value = (card) => RANK_VALUES[card.rank];
+        const lead = hand.find(card => card.rank === 'A' && card.suit !== trump.suit);
+        const after = cardMemory.resetCardMemory();
+        cardMemory.recordCardPlayed(after, lead, 1, trump, 1);
+        for (const seat of [2, 3, 4]) {
+            const follow = deck.slice((seat - 1) * handSize, seat * handSize)
+                .filter(card => card.suit === lead.suit).sort((a, b) => value(a) - value(b))[0];
+            cardMemory.recordCardPlayed(after, follow, seat, trump, 1);
+        }
+        cardMemory.advanceTrick(after);
+        const rest = hand.filter(card => card !== lead);
+        const seen = cardMemory.getMemorySnapshot(after);
+        expect(memory.playedCards).toHaveLength(0);
+        expect(readPosition(rest, none, null, trump, 1, seen, handSize, true, true).lowest).not.toBeNull();
+        const values = () => evaluatePlayOut(rest, none, null, null, trump, false, 1, seen, handSize, { ...context, tricks: { team1: 1, team2: 0 } });
+        const on = values();
+        expect(on[0]).toHaveLength(PLAY_OUT.samples);
+        SEARCH.lowestCardInference = false;
+        try {
+            expect(values()).toEqual(on);
+        } finally {
+            SEARCH.lowestCardInference = true;
+        }
     });
 
     it('worked out ahead give the card worked out on the spot', () => {
