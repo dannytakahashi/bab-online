@@ -634,21 +634,156 @@ final class GamesWidgetTests: XCTestCase {
         }
     }
 
-    /// The ruler's widths are what SwiftUI draws: at least as wide, and hardly wider.
-    func testTheRulerMeasuresWhatIsDrawn() throws {
-        let weights: [(GamesRuler.Weight, Font.Weight)] = [(.regular, .regular), (.semibold, .semibold)]
-        for text in ["ChristopherBankhead/WilhelminaVandermeer", "🤖 Mary", "−1140", "Zach's Game"] {
-            for size: CGFloat in [11, 17, 60] {
+    /// The size SwiftUI gives a view, on a screen of `scale` pixels in a point.
+    private func drawn(_ view: some View, scale: CGFloat = 2) -> CGSize {
+        let renderer = ImageRenderer(content: view.environment(\.displayScale, scale))
+        renderer.scale = scale
+        var size = CGSize.zero
+        renderer.render(rasterizationScale: scale) { asked, _ in size = asked }
+        return size
+    }
+
+    /// The ruler's widths are what SwiftUI draws, to the pixel: one Text, and names of which each
+    /// name, joint and tail is one.
+    func testTheRulerMeasuresWhatIsDrawn() {
+        let weights: [(GamesRuler.Weight, Font.Weight)] = [(.regular, .regular), (.medium, .medium), (.semibold, .semibold)]
+        let long = ["ChristopherBankhead", "WilhelminaVandermeer", "Kimberly", "🤖 Mary", "Ty", "ToddyT", "Bob", "Amy"]
+        let lines: [([String], String, String)] = [(["Gary", "Clara"], "/", ""), (["AnnaT", "Toby"], "/", ""), (["ChristopherBankhead"], "/", "/"), (["Ty", "Viki"], ", ", ",")]
+            + (3...8).flatMap { [(Array(long.prefix($0)), ", ", ""), (Array(long.suffix($0)), ", ", ",")] }
+        for scale: CGFloat in [2, 3] {
+            let ruler = GamesRuler(scale: scale)
+            for size: CGFloat in [11, 12.7, 16, 23.4, 60] {
                 for (weight, font) in weights {
-                    let renderer = ImageRenderer(content: Text(text).font(.system(size: size, weight: font)).monospacedDigit().fixedSize())
-                    renderer.scale = 4
-                    let drawn = CGFloat(try XCTUnwrap(renderer.cgImage).width) / 4, asked = GamesRuler().width(text, size, weight)
-                    XCTAssertGreaterThanOrEqual(asked, drawn - 0.25, "\(text) at \(size)")
-                    XCTAssertLessThanOrEqual(asked, drawn + 1.5 + size * 0.02, "\(text) at \(size)")
+                    for text in ["🤖 Mary", "−1140", "Zach's Game", "Hand 11", "+4 games"] {
+                        XCTAssertEqual(ruler.width(text, size, weight), drawn(Text(text).font(.system(size: size, weight: font)).fixedSize(), scale: scale).width, accuracy: 0.01, "\(text) at \(size), \(scale)x")
+                        XCTAssertEqual(ruler.width(text, size, weight, mono: true), drawn(Text(text).font(.system(size: size, weight: font)).monospacedDigit().fixedSize(), scale: scale).width, accuracy: 0.01, "\(text), even digits, at \(size), \(scale)x")
+                    }
+                    for (names, joint, tail) in lines {
+                        XCTAssertEqual(ruler.names(names, size, weight, joint: joint, tail: tail), drawn(Names(names: names, joint: joint, size: size, weight: font, tail: tail).fixedSize(), scale: scale).width,
+                                       accuracy: 0.01, "\(names) at \(size), \(scale)x")
+                    }
                 }
             }
         }
         XCTAssertGreaterThan(GamesRuler(bold: true).width("Gary/Clara", 17), GamesRuler().width("Gary/Clara", 17), "Bold Text")
+    }
+
+    /// Random things on, the same in every run: short and long names, narrow and wide scores.
+    private func random(_ count: Int, _ seed: UInt64) -> [GamesItem] {
+        var state = seed &* 0x9E37_79B9_7F4A_7C15 | 1
+        func pick(_ n: Int) -> Int { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return Int(state % UInt64(n)) }
+        let names = ["Al", "Bob", "Viki", "Danny", "🤖 Mary", "Kimberly", "Maximilian", "Bartholomew42", "TheodoreRoosevelt", "ChristopherBankhead", "WilhelminaVandermeer"]
+        let titles = ["Friday", "Zach's Game", "Christopher's Sunday Night Game", "BAB Invitational", "The Thursday Night Back Alley Bridge Get-Together"]
+        func name() -> String { names[pick(names.count)] }
+        func score() -> Int { [7, 42, -14, 142, -114, 215, -340, 1215, -1140][pick(9)] }
+        return (0..<count).map { n in
+            switch pick(6) {
+            case 0: return .lobby(GamesLobby(id: "\(n)", name: titles[pick(5)], seats: 4, capacity: 8, members: (0...pick(8)).map { _ in name() }))
+            case 1: return .tournament(GamesTournament(id: "\(n)", name: titles[pick(5)], phase: "round_active", round: 2, totalRounds: 4, players: 12))
+            case 2, 3: return .game(GamesGame(id: "\(n)", hand: 1 + pick(13), watching: pick(3), sides: (0..<3).map { _ in .init(names: [name()], score: score()) }))
+            default: return .game(GamesGame(id: "\(n)", hand: 1 + pick(13), watching: pick(3), sides: (0..<2).map { _ in .init(names: [name(), name()], score: score()) }))
+            }
+        }
+    }
+
+    /// What a view paints, relative to a box of `size` at its middle.
+    private func ink(_ view: some View, in size: CGSize) throws -> CGRect {
+        let edge: CGFloat = 40, renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height).padding(edge).environment(\.displayScale, 2))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage), width = image.width, height = image.height
+        var alpha = [UInt8](repeating: 0, count: width * height)
+        let context = try XCTUnwrap(CGContext(data: &alpha, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var (left, right, top, bottom) = (width, 0, height, 0)
+        for y in 0..<height { for x in 0..<width where alpha[y * width + x] > 60 { (left, right, top, bottom) = (min(left, x), max(right, x + 1), min(top, y), max(bottom, y + 1)) } }
+        return CGRect(x: CGFloat(left) / 2 - edge, y: CGFloat(top) / 2 - edge, width: CGFloat(right - left) / 2, height: CGFloat(bottom - top) / 2)
+    }
+
+    /// Every poster and row stays in the space it was planned for, and draws whole what was planned
+    /// whole.
+    func testWhatIsDrawnFitsItsPlan() throws {
+        for (family, size) in Self.narrowest + [(.large, CGSize(width: 306, height: 322)), (.extraLarge, CGSize(width: 684, height: 310))] {
+            for type in Self.types {
+                let scales = scales(family, size, type), ruler = GamesRuler()
+                let face = LargeFace(state: .list(GamesList(), readAt: Self.now, aged: false), family: family, look: GamesLook(), scales: scales, frame: size, ruler: ruler)
+                for (seed, count) in [1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 6, 9, 14].enumerated() {
+                    let items = random(count, UInt64(seed + 1)), note = "\(family) \(size.width), \(type), \(count) on, seed \(seed + 1)"
+                    if let columns = family.posters(count) {
+                        let all = posters(items, family, size, type, ruler: ruler), width = face.width(columns.count)
+                        for (n, plan) in all.plans.enumerated() {
+                            let poster = face.poster(items[n], all, n, width: width, readAt: nil).environment(\.dynamicTypeSize, .large)
+                            // a symbol's line is a little higher than its size says
+                            XCTAssertLessThanOrEqual(drawn(poster).height, plan.height * 1.025 + 1, "poster \(n)'s height: \(note)")
+                            XCTAssertLessThanOrEqual(drawn(poster).height, size.height / CGFloat(columns[0].count) + 1.5, "poster \(n)'s space: \(note)")
+                            let box = CGSize(width: width, height: plan.height), ink = try ink(poster, in: box)
+                            XCTAssertTrue(CGRect(origin: .zero, size: box).insetBy(dx: -1, dy: -1).contains(ink), "poster \(n) paints \(ink) of \(box): \(note)")
+                        }
+                    } else {
+                        let all = rows(items, family, size, type, ruler: ruler), box = CGSize(width: all.width, height: all.height)
+                        for (n, plan) in all.plans.enumerated() {
+                            let row = face.row(items[n], all, plan)
+                            if plan.whole, plan.titleLines == 1 { XCTAssertLessThanOrEqual(drawn(row.fixedSize(horizontal: true, vertical: false)).width, all.width + 0.5, "row \(n)'s width: \(note)") }
+                            let ink = try ink(row, in: box)
+                            XCTAssertTrue(CGRect(origin: .zero, size: box).insetBy(dx: -1, dy: -1).contains(ink), "row \(n) paints \(ink) of \(box): \(note)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #if os(iOS)
+    /// Each item is one element that says its own words and opens its own link.
+    func testEachItemSpeaksAndOpensItself() throws {
+        for (family, size) in Self.narrowest {
+            for count in [2, 3, 4, 7, 12] where family == .extraLarge || count < 8 {
+                let items = random(count, UInt64(40 + count))
+                let list = GamesList(lobbies: items.compactMap { if case .lobby(let l) = $0 { return l } else { return nil } },
+                                     games: items.compactMap { if case .game(let g) = $0 { return g } else { return nil } },
+                                     tournaments: items.compactMap { if case .tournament(let t) = $0 { return t } else { return nil } })
+                let state = GamesState.list(list, readAt: Self.now, aged: false)
+                let shown = family.posters(count) != nil ? count : rows(state.items, family, size).plans.count
+                var opened: [URL] = []
+                let host = UIHostingController(rootView: GamesFace(state: state, family: family).frame(width: size.width, height: size.height)
+                    .environment(\.openURL, OpenURLAction { opened.append($0); return .handled }))
+                let window = UIWindow(frame: CGRect(origin: .zero, size: CGSize(width: 700, height: 500)))
+                window.rootViewController = host
+                window.isHidden = false
+                defer { window.isHidden = true }
+                host.view.layoutIfNeeded()
+                pump(0.05)
+                func leaves(_ element: NSObject) -> [NSObject] {
+                    if element.isAccessibilityElement { return [element] }
+                    let inside = element.accessibilityElements?.compactMap { $0 as? NSObject } ?? (element as? UIView)?.subviews ?? []
+                    return inside.flatMap(leaves)
+                }
+                let elements = leaves(host.view)
+                XCTAssertEqual(elements.count, shown + (shown < count ? 1 : 0), "\(family), \(count) on")
+                // two columns are read across
+                for item in state.items.prefix(shown) {
+                    let words = GamesWords.spoken(item), element = try XCTUnwrap(elements.first { $0.accessibilityLabel == words }, words)
+                    opened = []
+                    XCTAssertTrue(element.accessibilityActivate(), words)
+                    XCTAssertEqual(opened, [item.link.url], words)
+                }
+            }
+        }
+    }
+    #endif
+
+    /// A line is never less than a pixel, also on an iPad, which draws widgets smaller than they
+    /// are laid out, and rows start on whole ones.
+    func testLinesAreNeverRoundedAway() {
+        #if os(iOS)
+        XCTAssertGreaterThanOrEqual(Hairline.width * 0.85 * 2, 1)
+        #endif
+        for pixels: CGFloat in [2, 3] {
+            for count in 1...7 {
+                let share = LargeFace.share(309.7, count, pixels: pixels)
+                XCTAssertEqual((share * pixels).rounded(), share * pixels, accuracy: 0.001)
+                XCTAssertGreaterThan(share * CGFloat(count), 309.7 - CGFloat(count) / pixels)
+            }
+        }
     }
 
     /// Names get smaller, down to 11 pt, or take a line each before one is cut.
@@ -706,6 +841,19 @@ final class GamesWidgetTests: XCTestCase {
                 if case .game(let g) = item, g.sides.count == 3 { XCTAssertNotEqual(plan.form, .lines, name) }
             }
         }
+        // three wide scores stay apart, also under short names
+        for type in DynamicTypeSize.allCases {
+            for (family, size) in [(GamesFamily.large, iPhone), (.extraLarge, iPad)] + Self.narrowest {
+                let wide = (0..<(family == .large ? 3 : 6)).map { n in
+                    GamesItem.game(GamesGame(id: "\(n)", hand: 12, sides: zip(["Al", "Bo", "Cy"], [-114, -140, -99]).map { .init(names: [$0], score: $1) }))
+                }
+                let ruler = GamesRuler(), all = rows(wide, family, size, type, ruler: ruler), text = all.s.text(all.size.score), gap = all.size.gap * all.s.k
+                for plan in all.plans where plan.form == .columns {
+                    let hand = plan.hand == .beside ? ruler.width("Hand 12", all.s.text(all.size.sub), .regular, mono: true) + gap : 0
+                    XCTAssertLessThanOrEqual(ruler.width("−140", text) * 3 + gap * 2 + hand, all.width + 0.5, "\(family), \(type)")
+                }
+            }
+        }
         // a pair breaks after its slash only where it does not fit
         let long = posters(try several("Two games"), .large, iPhone)
         XCTAssertEqual(long.plans.map(\.lines), [[1, 1], [2, 1]])
@@ -723,39 +871,126 @@ final class GamesWidgetTests: XCTestCase {
         }
     }
 
-    /// A widget extension has about 30 MB. The sizes are found by measuring words and one view is
-    /// built, so the heaviest list costs little more than any other.
-    func testTheHeaviestListsStayWithinTheirBudget() {
-        _ = ImageRenderer(content: GamesFace(state: GamesWidgetPictures.heaviest(1), family: .large).frame(width: 260, height: 279)).cgImage
-        let before = Self.peakMegabytes()
-        var slowest = 0.0, most = 0
-        for (family, size) in Self.narrowest {
-            for type in Self.types {
-                for count in [1, 2, 3, 4, 5, 7, 10, 14, 16] {
-                    let state = GamesWidgetPictures.heaviest(count), ruler = GamesRuler()
-                    if family.posters(count) != nil { _ = posters(state.items, family, size, type, ruler: ruler) } else { _ = rows(state.items, family, size, type, ruler: ruler) }
-                    most = max(most, ruler.measured)
-                    let start = Date()
-                    autoreleasepool {
-                        XCTAssertNotNil(ImageRenderer(content: GamesFace(state: state, family: family).frame(width: size.width, height: size.height).environment(\.dynamicTypeSize, type)).cgImage)
+    /// A name or a title that no size could hold is cut, and everything else is as big as without it.
+    func testANameTooLongForAnySizeMakesNothingElseSmaller() {
+        func game(_ id: String, _ a: String, score: Int = 142) -> GamesItem {
+            .game(GamesGame(id: id, hand: 7, sides: [.init(names: [a, "Barbara"], score: score), .init(names: ["Danny", "Matt"], score: 97)]))
+        }
+        func lobby(_ name: String) -> GamesItem { .lobby(GamesLobby(id: "l", name: name, members: ["Zach", "Sharon"])) }
+        let wide = String(repeating: "W", count: 20), word = String(repeating: "Invitational", count: 4)
+        let iPhone = CGSize(width: 306, height: 322)
+        for type in Self.types {
+            for (family, size) in [(GamesFamily.large, iPhone)] + Self.narrowest.prefix(1) {
+                let cut = posters([game("1", wide), game("2", "Gary")], family, size, type), long = posters([game("1", "ChristopherBankhead"), game("2", "Gary")], family, size, type)
+                XCTAssertFalse(cut.plans[0].whole)
+                XCTAssertTrue(cut.plans[1].whole)
+                XCTAssertGreaterThanOrEqual(cut.plans[1].score, long.plans[1].score - 0.1, "\(type)")
+                XCTAssertGreaterThanOrEqual(cut.plans[1].name, long.plans[1].name - 0.1, "\(type)")
+                let title = posters([lobby(word), game("2", "Gary")], family, size, type), short = posters([lobby("Friday"), game("2", "Gary")], family, size, type)
+                XCTAssertFalse(title.plans[0].whole)
+                XCTAssertEqual(title.plans[1].score, short.plans[1].score, accuracy: 0.1, "\(type)")
+                // rows
+                let some = rows([game("1", wide + wide), lobby(word), game("2", "Gary"), game("3", "Clara")], family, size, type), all = rows([game("1", "ChristopherBankhead"), lobby("Friday"), game("2", "Gary"), game("3", "Clara")], family, size, type)
+                XCTAssertGreaterThanOrEqual(some.plans[2].size, all.plans[2].size - 0.1, "\(type)")
+            }
+        }
+        // a long title takes two lines where half a widget has room for them
+        XCTAssertEqual(posters([lobby("Christopher Bankhead Sunday Game"), game("2", "Gary")], .large, iPhone).plans[0].title.lines, 2)
+    }
+
+    /// Larger text makes rows larger, never a pair that fits on a line in normal text into two.
+    func testLargerTextBreaksNoPair() {
+        for (family, size) in Self.narrowest + [(.large, CGSize(width: 306, height: 322)), (.extraLarge, CGSize(width: 684, height: 310))] {
+            for seed in 1...60 as ClosedRange<UInt64> {
+                let items = random(family == .large ? 3 : 5, seed), normal = rows(items, family, size)
+                for type in [DynamicTypeSize.xLarge, .xxLarge, .xxxLarge, .accessibility1] {
+                    for (plan, before) in zip(rows(items, family, size, type).plans, normal.plans) {
+                        for (broken, was) in zip(plan.broken, before.broken) where broken { XCTAssertTrue(was, "\(family), \(type), seed \(seed)") }
                     }
-                    slowest = max(slowest, Date().timeIntervalSince(start))
                 }
             }
         }
-        print("heaviest lists: \(most) measurements, \(Int(slowest * 1000)) ms, \(Int(Self.peakMegabytes() - before)) MB more at the peak")
-        XCTAssertLessThan(most, 800, "words measured for one widget")
-        XCTAssertLessThan(slowest, 1.5, "seconds for one widget")
-        XCTAssertLessThan(Self.peakMegabytes() - before, 40)
     }
 
-    /// The most memory this process has had at once.
-    private static func peakMegabytes() -> Double {
-        var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    /// A widget extension has about 30 MB, half of them taken before it draws. The sizes are found by measuring words and one view is
+    /// built, so the heaviest list costs little more than any other.
+    func testTheHeaviestListsStayWithinTheirBudget() throws {
+        let names = Dictionary(uniqueKeysWithValues: GamesWidgetPictures.states + GamesWidgetPictures.several)
+        let heavy = [1, 2, 3, 4, 5, 7, 10, 14, 16].map { ("\($0) on", GamesWidgetPictures.heaviest($0)) }
+        let some = try ["Widest game", "Get Your Bid, long", "Two games", "Tournament, long names", "Sixteen", "Aged, busy"].map { ($0, try XCTUnwrap(names[$0], $0)) }
+        let small: [(GamesFamily, CGSize)] = [(.small, CGSize(width: 126, height: 126)), (.medium, CGSize(width: 306, height: 126)), (.lock, CGSize(width: 160, height: 72))]
+        // one view takes under 3 here
+        let limit = 4.0
+        var slowest = 0.0, most = 0, heaviest = (0.0, "")
+        _ = ImageRenderer(content: GamesFace(state: heavy[0].1, family: .large).frame(width: 260, height: 279)).cgImage
+        for (family, size) in Self.narrowest + small {
+            for type in Self.types {
+                for (name, state) in heavy + some {
+                    if family == .large || family == .extraLarge {
+                        let ruler = GamesRuler()
+                        if family.posters(state.items.count) != nil { _ = posters(state.items, family, size, type, ruler: ruler) } else { _ = rows(state.items, family, size, type, ruler: ruler) }
+                        most = max(most, ruler.measured)
+                    }
+                    func draw() {
+                        let face = GamesFace(state: state, family: family).frame(width: size.width, height: size.height).environment(\.dynamicTypeSize, type)
+                        XCTAssertNotNil(ImageRenderer(content: face).cgImage)
+                    }
+                    let start = Date()
+                    var peak = Self.megabytes(draw)
+                    slowest = max(slowest, Date().timeIntervalSince(start))
+                    // the app's own threads may have taken some of it
+                    for _ in 0..<2 where peak > limit { peak = min(peak, Self.megabytes(draw)) }
+                    if peak > heaviest.0 { heaviest = (peak, "\(family), \(type), \(name)") }
+                }
+            }
         }
-        return result == KERN_SUCCESS ? Double(info.ledger_phys_footprint_peak) / 1_048_576 : 0
+        print("heaviest lists: \(most) measurements, \(Int(slowest * 1000)) ms, \(heaviest)")
+        XCTAssertLessThan(most, 800, "words measured for one widget")
+        XCTAssertLessThan(slowest, 1.5, "seconds for one widget")
+        #if os(iOS)
+        XCTAssertLessThan(heaviest.0, limit, "MB more while drawing \(heaviest.1)")
+        #endif
+    }
+
+    /// ViewThatFits builds and keeps all it is given. Medium's games in it took the extension to
+    /// 60 MB, of which this process shows a few: so what may use it is counted.
+    func testOnlySmallThingsAreTriedAsViews() throws {
+        let source = try String(contentsOf: file("iOSClient/BABOnline/GamesWidget/GamesWidgetViews.swift"), encoding: .utf8)
+        func uses(_ text: some StringProtocol, _ name: String) -> Int { text.components(separatedBy: "\(name) {").count + text.components(separatedBy: "\(name)(").count - 2 }
+        func part(_ type: String) throws -> Substring {
+            let start = try XCTUnwrap(source.range(of: "struct \(type)"), type).lowerBound
+            return source[start..<(source[start...].range(of: "\n}\n")?.upperBound ?? source.endIndex)]
+        }
+        XCTAssertEqual(uses(source, "ViewThatFits"), 4, "the Lock Screen's three and Tallest: measure with GamesRuler, then build one view")
+        XCTAssertEqual(try uses(part("Tallest"), "ViewThatFits"), 1)
+        XCTAssertEqual(try uses(part("LockFace"), "ViewThatFits"), 1)
+        XCTAssertEqual(try uses(part("SmallFace"), "Tallest"), 2, "a notice, a lobby or a tournament; never a game")
+        XCTAssertEqual(try uses(part("MediumFace"), "Tallest"), 4, "a notice, rows, a lobby, a tournament; never a game")
+        XCTAssertEqual(try uses(part("LargeFace"), "Tallest"), 1, "a notice")
+    }
+
+    /// How much more memory this process has at once while `work` runs than before it: read all the
+    /// time from another thread, since what the process had at once in its life is far more.
+    private static func megabytes(_ work: () -> Void) -> Double {
+        func footprint() -> Double {
+            var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) { pointer in
+                pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+        }
+        final class Reader: @unchecked Sendable { let lock = NSLock(); var stop = false, most = 0.0 }
+        // what was freed is given back, or a new view would use it unseen
+        malloc_zone_pressure_relief(nil, 0)
+        let before = footprint(), reader = Reader(), ended = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            while !reader.lock.withLock({ reader.stop }) { let now = footprint(); reader.lock.withLock { reader.most = max(reader.most, now) } }
+            ended.signal()
+        }
+        autoreleasepool(invoking: work)
+        reader.lock.withLock { reader.stop = true }
+        ended.wait()
+        return max(reader.most, footprint()) - before
     }
 
     /// The system's families, and where a tap between the rows goes.

@@ -8,42 +8,56 @@ import SwiftUI
 
 // MARK: - Measuring
 
-/// How wide words come out in the system font, digits as wide as each other.
+/// How wide SwiftUI draws words in the system font.
 final class GamesRuler {
     enum Weight: CGFloat { case regular = 0, medium = 0.23, semibold = 0.3, bold = 0.4, heavy = 0.56 }
-    private struct Face: Hashable { let size: CGFloat, weight: Weight }
+    private struct Face: Hashable { let size: CGFloat, weight: Weight, mono: Bool }
     private struct Word: Hashable { let text: String, face: Face }
 
     /// The person's Bold Text setting: the system then draws each weight heavier.
     let bold: Bool
+    /// The screen's pixels in a point: every Text is drawn on whole ones.
+    let scale: CGFloat
     /// How many different measurements were made (the tests' budget).
     private(set) var measured = 0
     private var fonts: [Face: CTFont] = [:], widths: [Word: CGFloat] = [:]
 
-    init(bold: Bool = false) { self.bold = bold }
+    init(bold: Bool = false, scale: CGFloat = 2) {
+        self.bold = bold
+        self.scale = max(scale, 1)
+    }
 
-    func width(_ text: String, _ size: CGFloat, _ weight: Weight = .semibold) -> CGFloat {
-        let face = Face(size: size, weight: !bold ? weight : weight == .regular ? .semibold : weight == .medium ? .bold : .heavy)
+    /// One Text. `mono`: its digits are as wide as each other (.monospacedDigit()).
+    func width(_ text: String, _ size: CGFloat, _ weight: Weight = .semibold, mono: Bool = false) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let face = Face(size: size, weight: !bold ? weight : weight == .regular ? .semibold : weight == .medium ? .bold : .heavy, mono: mono)
         let word = Word(text: text, face: face)
         if let known = widths[word] { return known }
         measured += 1
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font(face)]))
-        // each piece of a line is drawn on whole pixels
-        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + 1
+        let width = (CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) * scale).rounded(.up) / scale
         widths[word] = width
         return width
+    }
+
+    /// Names on one line as `Names` draws them: a Text for each name, each joint and the tail.
+    func names(_ names: some Collection<String>, _ size: CGFloat, _ weight: Weight = .semibold, joint: String = "/", tail: String = "") -> CGFloat {
+        names.reduce(width(joint, size, weight) * CGFloat(max(0, names.count - 1)) + width(tail, size, weight)) { $0 + width($1, size, weight) }
     }
 
     private func font(_ face: Face) -> CTFont {
         if let known = fonts[face] { return known }
         let base = CTFontCreateUIFontForLanguage(.system, face.size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, face.size, nil)
-        let attributes: [CFString: Any] = [
-            kCTFontTraitsAttribute: [kCTFontWeightTrait: face.weight.rawValue],
-            kCTFontFeatureSettingsAttribute: [[kCTFontFeatureTypeIdentifierKey: kNumberSpacingType, kCTFontFeatureSelectorIdentifierKey: kMonospacedNumbersSelector]],
-        ]
+        var attributes: [CFString: Any] = [kCTFontTraitsAttribute: [kCTFontWeightTrait: face.weight.rawValue]]
+        if face.mono { attributes[kCTFontFeatureSettingsAttribute] = [[kCTFontFeatureTypeIdentifierKey: kNumberSpacingType, kCTFontFeatureSelectorIdentifierKey: kMonospacedNumbersSelector]] }
         let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(base), attributes as CFDictionary), face.size, nil)
         fonts[face] = font
         return font
+    }
+
+    /// The widest of a game's scores.
+    func scores(_ g: GamesGame, _ size: CGFloat, mono: Bool = false) -> CGFloat {
+        g.sides.map { width(GamesWords.score($0.score), size, mono: mono) }.max() ?? 0
     }
 
     /// The largest size from `top` down to `low` at which `width` is at most `room`.
@@ -57,9 +71,9 @@ final class GamesRuler {
         return width(low) <= room ? low : nil
     }
 
-    /// The same for lines under each other.
-    func size(from top: CGFloat, to low: CGFloat, room: CGFloat, lines: [String]) -> CGFloat? {
-        size(from: top, to: low, room: room) { size in lines.map { width($0, size) }.max() ?? 0 }
+    /// The same for lines of names under each other.
+    func size(from top: CGFloat, to low: CGFloat, room: CGFloat, lines: [[String]]) -> CGFloat? {
+        size(from: top, to: low, room: room) { size in lines.map { names($0, size) }.max() ?? 0 }
     }
 
     /// `names` with commas on at most `lines` lines, each whole; as many as fit, then "+2".
@@ -78,8 +92,8 @@ final class GamesRuler {
     private func broken(_ names: some Collection<String>, _ size: CGFloat, _ room: CGFloat, _ most: Int) -> [[String]]? {
         var lines: [[String]] = [[]]
         for name in names {
-            if width((lines[lines.count - 1] + [name]).joined(separator: ", ") + ",", size, .regular) > room, !lines[lines.count - 1].isEmpty { lines.append([]) }
-            guard lines.count <= most, width(name + ",", size, .regular) <= room else { return nil }
+            if self.names(lines[lines.count - 1] + [name], size, .regular, joint: ", ", tail: ",") > room, !lines[lines.count - 1].isEmpty { lines.append([]) }
+            guard lines.count <= most, self.names([name], size, .regular, tail: ",") <= room else { return nil }
             lines[lines.count - 1].append(name)
         }
         return lines
@@ -99,30 +113,31 @@ struct GamesTitle: Equatable {
 
     var height: CGFloat { size * 1.2 * CGFloat(lines) }
 
-    /// On one line, a long name else on two, else smaller; nil where it would be cut (`force`: cut).
+    /// On one line, a long name else on two, else smaller; nil where it would be cut (`force`: cut,
+    /// on two lines where there is room).
     static func fitting(_ name: String, from top: CGFloat, to low: CGFloat, room: CGFloat, height: CGFloat, ruler: GamesRuler, force: Bool) -> GamesTitle? {
         if ruler.width(name, top) <= room { return GamesTitle(size: top, lines: 1) }
         let half = GamesWords.half(name)
-        if name.count > 16, half != name, let size = ruler.size(from: top, to: low, room: room, lines: [half]), size * 2.4 <= height { return GamesTitle(size: size, lines: 2) }
-        if let size = ruler.size(from: top, to: low, room: room, lines: [name]) { return GamesTitle(size: size, lines: 1) }
-        return force ? GamesTitle(size: low, lines: 1, whole: false) : nil
+        if name.count > 16, half != name, let size = ruler.size(from: top, to: low, room: room, lines: [[half]]), size * 2.4 <= height { return GamesTitle(size: size, lines: 2) }
+        if let size = ruler.size(from: top, to: low, room: room, lines: [[name]]) { return GamesTitle(size: size, lines: 1) }
+        return force ? GamesTitle(size: low, lines: half != name && low * 2.4 <= height ? 2 : 1, whole: false) : nil
     }
 }
 
 extension GamesGame {
     /// "Hand 7".
     var handText: String? { hand.map { "Hand \($0)" } }
+    /// The widest score, its digits as wide as each other.
     fileprivate var widest: String { sides.map { GamesWords.score($0.score) }.max { $0.count < $1.count } ?? "" }
 }
 
-/// What a side's names need: one line with the slash, or a line each.
+/// The lines of the sides' names: one for each side, or one for each name (the first ends in the slash).
 private struct SideNames {
-    let joined: [String], single: [String]
+    let joined: [[String]], single: [[String]]
 
     init(_ g: GamesGame, _ look: GamesLook) {
-        let names = g.sides.map { $0.names.map(look.name) }
-        joined = names.map { $0.joined(separator: "/") }
-        single = names.flatMap { side in side.enumerated().map { $1 + ($0 < side.count - 1 ? "/" : "") } }
+        joined = g.sides.map { $0.names.map(look.name) }
+        single = joined.flatMap { side in side.enumerated().map { $0 < side.count - 1 ? [$1, ""] : [$1] } }
     }
 }
 
@@ -161,22 +176,28 @@ struct GamesRows: Equatable {
 
     /// The largest rows in which every name is whole and every game has its hand, all beside the
     /// scores or all under them; else those in which the hand gives way to long names; else the
-    /// smallest, where what is still too long is cut.
+    /// smallest, where what is still too long is cut. A name too long for any row is cut in these
+    /// and makes no other smaller; a pair on one line in normal text stays on one in larger.
     static func fitting(_ items: [GamesItem], lines: Int, width: CGFloat, height: CGFloat, foot: Bool, scales: [GamesScale], sizes: [GamesRowSize],
                         look: GamesLook, ruler: GamesRuler) -> GamesRows {
         let widest = items.compactMap { if case .game(let g) = $0 { return g.widest } else { return nil } }.max { $0.count < $1.count } ?? ""
         let tries = scales.flatMap { s in sizes.map { Fitter(s: s, size: $0, width: width, height: (height - (foot ? footHeight(s) : 0)) / CGFloat(lines), widest: widest, look: look, ruler: ruler) } }
             .sorted { $0.s.t * $0.size.head > $1.s.t * $1.size.head }
+        let last = tries[tries.count - 1], tooLong = items.map { last.plan($0, .none, least: 0) == nil }
+        let normal = scales.count < 2 ? nil : fitting(items, lines: lines, width: width, height: height, foot: foot, scales: [scales[scales.count - 1]], sizes: sizes, look: look, ruler: ruler).plans
+        func plan(_ fitter: Fitter, _ n: Int, _ hand: GamesRowPlan.Hand, _ least: CGFloat) -> GamesRowPlan? {
+            guard let plan = fitter.plan(items[n], hand, least: least) else { return tooLong[n] ? fitter.plan(items[n], .none, least: 0, force: true) : nil }
+            return normal.map { zip(plan.broken, $0[n].broken).contains { $0 && !$1 } } == true ? nil : plan
+        }
         for fitter in tries {
             for hand in [GamesRowPlan.Hand.beside, .under] {
-                if let rows = fitter.rows(items, { fitter.plan($0, hand, least: 0.85) }) { return rows }
+                if let rows = fitter.rows(items, { plan(fitter, $0, hand, 0.85) }) { return rows }
             }
         }
         for fitter in tries {
-            if let rows = fitter.rows(items, { fitter.plan($0, .beside, least: 0.85) ?? fitter.plan($0, .none, least: 0.7) }) { return rows }
+            if let rows = fitter.rows(items, { plan(fitter, $0, .beside, 0.85) ?? plan(fitter, $0, .none, 0.7) }) { return rows }
         }
-        let last = tries[tries.count - 1]
-        return last.rows(items) { last.plan($0, .beside, least: 0.85) ?? last.plan($0, .none, least: 0) ?? last.plan($0, .none, least: 0, force: true) }
+        return last.rows(items) { last.plan(items[$0], .beside, least: 0.85) ?? last.plan(items[$0], .none, least: 0) ?? last.plan(items[$0], .none, least: 0, force: true) }
             ?? GamesRows(s: last.s, size: last.size, width: width, height: last.height, widest: widest, plans: items.map { _ in GamesRowPlan(size: GamesScale.least, whole: false) })
     }
 
@@ -192,10 +213,10 @@ struct GamesRows: Equatable {
         private var room: CGFloat { height - 8 * s.k }
         private var line: CGFloat { GamesRows.line(s, size) }
 
-        func rows(_ items: [GamesItem], _ plan: (GamesItem) -> GamesRowPlan?) -> GamesRows? {
+        func rows(_ items: [GamesItem], _ plan: (Int) -> GamesRowPlan?) -> GamesRows? {
             var plans: [GamesRowPlan] = []
-            for item in items {
-                guard let plan = plan(item) else { return nil }
+            for n in items.indices {
+                guard let plan = plan(n) else { return nil }
                 plans.append(plan)
             }
             return GamesRows(s: s, size: size, width: width, height: height, widest: widest, plans: plans)
@@ -205,7 +226,7 @@ struct GamesRows: Equatable {
         func plan(_ item: GamesItem, _ hand: GamesRowPlan.Hand, least: CGFloat, force: Bool = false) -> GamesRowPlan? {
             switch item {
             case .lobby(let l):
-                let seats = CGFloat(l.seats) * size.suit * s.k + (CGFloat(l.seats - 1) + 1.4) * size.suitGap * s.k + ruler.width(l.countText, s.text(size.head))
+                let seats = CGFloat(l.seats) * size.suit * s.k + (CGFloat(l.seats - 1) + 1.4) * size.suitGap * s.k + ruler.width(l.countText, s.text(size.head), mono: true)
                 guard var plan = titled(l.name, width - seats - (least > 0 ? 12 : GamesRows.beforeSeats) * s.k, least, force) else { return nil }
                 plan.members = ruler.members(l.members.map(look.name), from: s.text(size.sub), to: s.low(size.sub), room: width, lines: 1)
                 return plan
@@ -227,22 +248,23 @@ struct GamesRows: Equatable {
         /// The widths beside the names, the height under them, and the names' sizes.
         private func around(_ g: GamesGame, _ hand: GamesRowPlan.Hand, _ least: CGFloat) -> (beside: CGFloat, height: CGFloat, top: CGFloat, low: CGFloat) {
             let top = s.text(size.head), text = g.handText ?? ""
-            return (hand == .beside && !text.isEmpty ? ruler.width(text, s.text(size.sub), .regular) + gap : 0,
+            return (hand == .beside && !text.isEmpty ? ruler.width(text, s.text(size.sub), .regular, mono: true) + gap : 0,
                     room - (hand == .under && !text.isEmpty ? s.line(size.sub) : 0), top, min(top, max(top * least, GamesScale.least)))
         }
 
         private func teams(_ g: GamesGame, _ hand: GamesRowPlan.Hand, _ least: CGFloat, _ force: Bool) -> GamesRowPlan? {
             let a = around(g, hand, least), names = SideNames(g, look)
-            let space = width - a.beside - gap - ruler.width(a.beside > 0 ? widest : g.widest, s.text(size.score))
+            let space = width - a.beside - gap - ruler.width(a.beside > 0 ? widest : g.widest, s.text(size.score), mono: true)
             if line * 2 <= a.height || force, let size = ruler.size(from: a.top, to: a.low, room: space, lines: names.joined) {
                 return GamesRowPlan(size: size, broken: [false, false], hand: hand)
             }
             // a side too long for a line takes one for each name
             if var size = ruler.size(from: a.top, to: a.low, room: space, lines: names.single) {
-                while size >= a.low {
-                    let broken = names.joined.map { ruler.width($0, size) > space }
+                while true {
+                    let broken = names.joined.map { ruler.names($0, size) > space }
                     if broken.reduce(0, { $0 + ($1 ? size * 2.4 : line) }) <= a.height { return GamesRowPlan(size: size, broken: broken, hand: hand) }
-                    size -= 0.5
+                    if size <= a.low { break }
+                    size = max(a.low, size - 0.5)
                 }
             }
             return force ? GamesRowPlan(size: a.low, broken: [false, false], hand: hand, whole: false) : nil
@@ -253,16 +275,17 @@ struct GamesRows: Equatable {
             let a = around(g, hand, least), names = SideNames(g, look).joined, count = CGFloat(names.count)
             let space = width - a.beside - gap * (count - 1), scores = g.sides.map { ruler.width(GamesWords.score($0.score), s.text(size.score)) }
             if line * 2 <= a.height || force {
-                if let size = ruler.size(from: a.top, to: a.low, room: space / count, lines: names) { return GamesRowPlan(size: size, hand: hand, form: .columns) }
-                let natural = ruler.size(from: a.top, to: a.low, room: space) { size in zip(names, scores).reduce(0) { $0 + max(ruler.width($1.0, size), $1.1) } }
+                if scores.allSatisfy({ $0 <= space / count }), let size = ruler.size(from: a.top, to: a.low, room: space / count, lines: names) { return GamesRowPlan(size: size, hand: hand, form: .columns) }
+                let natural = ruler.size(from: a.top, to: a.low, room: space) { size in zip(names, scores).reduce(0) { $0 + max(ruler.names($1.0, size), $1.1) } }
                 if let natural { return GamesRowPlan(size: natural, hand: hand, form: .natural) }
             }
-            // lines close together, the score a point larger than its name
-            let top = min(a.top, a.height / count / GamesRows.closeLine), low = max(min(a.low, a.top * 0.8), GamesScale.least)
+            // lines close together, the score a point larger than its name; before a name is cut also
+            // where they take the space around the row
+            let top = min(a.top, (force ? height : a.height) / count / GamesRows.closeLine), low = max(min(a.low, a.top * 0.8), GamesScale.least)
             if top >= low, let size = ruler.size(from: top, to: low, room: width - a.beside - gap, { size in
-                (names.map { ruler.width($0, size) }.max() ?? 0) + ruler.width(a.beside > 0 ? widest : g.widest, size + 1)
+                (names.map { ruler.names($0, size) }.max() ?? 0) + ruler.width(a.beside > 0 ? widest : g.widest, size + 1, mono: true)
             }) { return GamesRowPlan(size: size, hand: hand, form: .lines) }
-            return force ? GamesRowPlan(size: a.low, hand: hand, form: .columns, whole: false) : nil
+            return force ? GamesRowPlan(size: a.low, hand: hand, form: scores.allSatisfy { $0 <= space / count } ? .columns : .lines, whole: false) : nil
         }
 
     }
@@ -308,7 +331,11 @@ struct GamesPosterPlan: Equatable {
     var lines: [Int] = [], kept: [Int] = []
     /// Three names too long to stand side by side: a line for each seat.
     var list = false
-    var height: CGFloat = 0, whole = true
+    var height: CGFloat = 0
+    /// No name is cut.
+    var whole = true
+    /// Nor would a smaller size help: what is cut is too long for any.
+    var fits = true
 }
 
 /// A few things as posters. They try the same sizes together: two games' scores are of one size,
@@ -321,29 +348,45 @@ struct GamesPosters: Equatable {
     static func fitting(_ items: [GamesItem], _ p: GamesPosterSize, width: CGFloat, height: (GamesScale) -> CGFloat, aged: Bool, scales: [GamesScale],
                         look: GamesLook, ruler: GamesRuler) -> GamesPosters {
         var smallest: GamesPosters?
+        // a name too long for the smallest size is cut in any, and makes nothing else smaller
+        var close = p
+        close.between = min(p.between, 6)
+        let low = scales[scales.count - 1], tooLong = Fitter(s: low, p: close, width: width, height: height(low), aged: aged, tooLong: [], look: look, ruler: ruler).namesTooLong(items)
         for (n, s) in scales.enumerated() {
-            let fitter = Fitter(s: s, p: p, width: width, height: height(s), aged: aged, look: look, ruler: ruler)
+            let fitter = Fitter(s: s, p: p, width: width, height: height(s), aged: aged, tooLong: tooLong, look: look, ruler: ruler)
             // larger words may not make the scores small
             let last = n == scales.count - 1, tries: [(Bool, ClosedRange<CGFloat>)] = [(false, (last ? 42 : 54)...60), (true, (last ? 28 : 44)...50)]
             for (broken, sizes) in tries {
                 for size in stride(from: sizes.upperBound, through: sizes.lowerBound, by: -2) {
                     let plans = fitter.plans(items, broken: broken, size: size), all = GamesPosters(s: s, p: p, plans: plans)
-                    if plans.allSatisfy({ $0.whole && $0.height <= fitter.height }) { return all }
+                    if plans.allSatisfy({ $0.fits && $0.height <= fitter.height }) { return all }
                     smallest = all
                 }
             }
         }
         // sides closer together, before a name is cut
-        if !p.tall, p.between > 6 {
-            var close = p
-            close.between = 6
+        if !p.tall, close != p {
             return fitting(items, close, width: width, height: height, aged: aged, scales: scales, look: look, ruler: ruler)
         }
         return smallest ?? GamesPosters(s: scales[0], p: p, plans: [])
     }
 
     private struct Fitter {
-        let s: GamesScale, p: GamesPosterSize, width: CGFloat, height: CGFloat, aged: Bool, look: GamesLook, ruler: GamesRuler
+        let s: GamesScale, p: GamesPosterSize, width: CGFloat, height: CGFloat, aged: Bool, tooLong: Set<String>, look: GamesLook, ruler: GamesRuler
+
+        /// The names that are cut even at these sizes, a line each.
+        func namesTooLong(_ items: [GamesItem]) -> Set<String> {
+            let seats = items.compactMap { item -> GamesGame? in if case .game(let g) = item, g.sides.count > 2 { return g } else { return nil } }
+            return Set(zip(items, plans(items, broken: true, size: 28)).flatMap { item, plan -> [String] in
+                switch item {
+                case .lobby(let l): return plan.whole ? [] : [l.name]
+                case .tournament(let t): return plan.whole ? [] : [t.name]
+                case .game(let g):
+                    let room = plan.list ? listRoom(seats) : side(g)
+                    return SideNames(g, look).single.filter { ruler.names($0, plan.name) > room }.map { $0[0] }
+                }
+            })
+        }
 
         private func side(_ g: GamesGame) -> CGFloat {
             let count = CGFloat(g.sides.count)
@@ -361,11 +404,7 @@ struct GamesPosters: Equatable {
                 switch item {
                 case .lobby(let l): return lobby(l, scores.min())
                 case .tournament(let t):
-                    var plan = GamesPosterPlan()
-                    plan.title = title(t.name)
-                    plan.height = p.cup * s.k * 1.2 + (12 + 3) * p.space * s.k + plan.title.height + s.line(p.sub) + end
-                    plan.whole = plan.title.whole
-                    return plan
+                    return titled(t.name, p.cup * s.k * 1.2 + (12 + 3) * p.space * s.k + s.line(p.sub) + end)
                 case .game(let g):
                     if g.sides.count == 2 { return game(g, teams, lines: lines(g, teams.size), kept: kept, size: size) }
                     return game(g, seats, lines: g.sides.map { _ in 1 }, kept: g.sides.map { _ in 1 }, size: size)
@@ -375,7 +414,7 @@ struct GamesPosters: Equatable {
 
         /// How many lines each team's names take.
         private func lines(_ g: GamesGame, _ size: CGFloat) -> [Int] {
-            zip(g.sides, SideNames(g, look).joined).map { $0.names.count > 1 && ruler.width($1, size) > side(g) ? 2 : 1 }
+            zip(g.sides, SideNames(g, look).joined).map { $0.names.count > 1 && ruler.names($1, size) > side(g) ? 2 : 1 }
         }
 
         /// The size of the names of all games with as many sides; with three, `list` where they
@@ -384,21 +423,23 @@ struct GamesPosters: Equatable {
             guard let first = games.first else { return (0, false, true) }
             let teams = first.sides.count == 2, top = s.text(broken && teams ? p.brokenName : p.name)
             let low = max(GamesScale.least, top * (teams && !broken ? 0.85 : teams ? 0.6 : 0.5)), all = games.map { SideNames($0, look) }
-            if let size = ruler.size(from: top, to: min(top, low), room: side(first), lines: all.flatMap { broken && teams ? $0.single : $0.joined }) { return (size, false, true) }
+            func lines(_ all: [[String]]) -> [[String]] { all.filter { tooLong.isDisjoint(with: $0) } }
+            if let size = ruler.size(from: top, to: min(top, low), room: side(first), lines: lines(all.flatMap { broken && teams ? $0.single : $0.joined })) { return (size, false, true) }
             guard !teams, !p.tall else { return (min(top, low), false, false) }
-            let room = width - 8 * s.k - (games.map { ruler.width($0.widest, listScore) }.max() ?? 0)
-            let size = ruler.size(from: top, to: GamesScale.least, room: room, lines: all.flatMap(\.joined))
+            let size = ruler.size(from: top, to: GamesScale.least, room: listRoom(games), lines: lines(all.flatMap(\.joined)))
             return (size ?? GamesScale.least, true, size != nil)
         }
 
         private var listScore: CGFloat { 28 * p.score * s.k }
+        private func listRoom(_ games: [GamesGame]) -> CGFloat { width - 8 * s.k * 2 - (games.map { ruler.scores($0, listScore) }.max() ?? 0) }
 
         private func game(_ g: GamesGame, _ names: (size: CGFloat, list: Bool, whole: Bool), lines: [Int], kept: [Int], size: CGFloat) -> GamesPosterPlan {
             let count = CGFloat(g.sides.count), three = g.sides.count > 2
             var plan = GamesPosterPlan(name: names.size, score: names.list ? listScore : size * (three ? p.scoreOfThree : p.score) * s.k, lines: lines, kept: kept, list: names.list)
             // three scores keep clear of the lines between them and of the widget's edge
             let share: CGFloat = p.tall ? 1 : three ? 0.86 : 0.94
-            plan.whole = names.whole && (names.list || ruler.width(g.widest, plan.score) <= side(g) * share)
+            plan.fits = names.whole && (names.list || ruler.scores(g, plan.score) <= side(g) * share)
+            plan.whole = plan.fits && tooLong.isDisjoint(with: g.sides.flatMap { $0.names.map(look.name) })
             let digits = plan.score * 0.86, foot = s.line(p.foot) + GamesPosters.footSpace(p, two: kept.contains(2)) * s.k
             if names.list {
                 plan.height = max(digits, names.size * 1.2) * count + 8 * p.space * s.k * (count - 1) + foot
@@ -412,23 +453,26 @@ struct GamesPosters: Equatable {
 
         private var end: CGFloat { aged ? s.line(p.read) + 6 * p.space * s.k : 0 }
 
-        private func title(_ name: String) -> GamesTitle {
-            let top = s.text(p.title)
-            return GamesTitle.fitting(name, from: top, to: min(top, max(top * 0.7, s.text(p.sub))), room: width, height: p.tall ? .infinity : 0, ruler: ruler, force: true)
-                ?? GamesTitle(size: top, lines: 1)
+        /// A poster with a title, on two lines where there is room for them. `rest`: the height of the others.
+        private func titled(_ name: String, _ rest: CGFloat) -> GamesPosterPlan {
+            var plan = GamesPosterPlan()
+            let top = s.text(p.title), low = min(top, max(top * 0.7, s.text(p.sub)))
+            plan.title = GamesTitle.fitting(name, from: top, to: low, room: width, height: p.tall ? .infinity : height - rest, ruler: ruler, force: true) ?? GamesTitle(size: top, lines: 1)
+            plan.height = rest + plan.title.height
+            plan.whole = plan.title.whole
+            plan.fits = plan.whole || tooLong.contains(name)
+            return plan
         }
 
         /// `score`: the smallest score next to it, which its count is no larger than.
         private func lobby(_ l: GamesLobby, _ score: CGFloat?) -> GamesPosterPlan {
-            var plan = GamesPosterPlan()
-            plan.count = min(p.count * s.k, score ?? .infinity)
+            let count = min(p.count * s.k, score ?? .infinity)
             let seats = CGFloat(l.seats), wide = (seats * p.suit + (seats - 1) * p.gap) * s.k
-            plan.suit = p.suit * s.k * min(1, width / wide, max(0.7, plan.count / (p.count * s.k)))
-            plan.title = title(l.name)
-            plan.members = ruler.members(l.members.map(look.name), from: s.text(p.sub), to: s.low(p.sub), room: width, lines: p.tall ? 3 : 2)
-            let top = p.tall ? plan.suit + 14 * s.k + plan.count * 0.86 : max(plan.suit, plan.count * 1.2)
-            plan.height = top + (14 + 3) * p.space * s.k + plan.title.height + CGFloat(plan.members.lines.count) * plan.members.size * 1.2 + end
-            plan.whole = plan.title.whole
+            let suit = p.suit * s.k * min(1, width / wide, max(0.7, count / (p.count * s.k)))
+            let members = ruler.members(l.members.map(look.name), from: s.text(p.sub), to: s.low(p.sub), room: width, lines: p.tall ? 3 : 2)
+            let top = p.tall ? suit + 14 * s.k + count * 0.86 : max(suit, count * 1.2)
+            var plan = titled(l.name, top + (14 + 3) * p.space * s.k + CGFloat(members.lines.count) * members.size * 1.2 + end)
+            (plan.suit, plan.count, plan.members) = (suit, count, members)
             return plan
         }
     }
