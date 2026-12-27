@@ -318,9 +318,10 @@ hands), and when the bot has not seen the whole hand. Last to play, only
 winners are considered when the trick can be won.
 
 Sampled deals respect shown voids, the forced play under a HI-joker lead, a
-last seat that lost a trick (it held nothing that would have won it), and
-the bids: 5x the deals are drawn and the ones whose hands fit what their
-owners bid (`estimateOwnTricks` within about 0.6 of bid + 0.4) are kept.
+last seat that lost a trick (it held nothing that would have won it), the
+lowest-card reads ("Lowest-card reads" below), and the bids: 5x the deals are
+drawn and the ones whose hands fit what their owners bid (`estimateOwnTricks`
+within about 0.6 of bid + 0.4) are kept.
 
 Measured with a paired harness (each deal set played twice with the seats
 swapped, deals a pure function of seed/game/hand/redeal; ± is a 95% CI over
@@ -495,6 +496,52 @@ the result of 226 of the 2000 deal sets. The soft read moved 0.8% of the
 searched decisions against bots that do play by the read, for no more gain
 against duckers, so it is not used. 0 illegal plays, 0 exceptions, 0 search
 errors in every run.
+
+### Lowest-card reads
+
+A card that follows suit without taking the trick is nearly always its
+player's lowest of the suit: 99.7% of the time for the bots, 99.3% for people
+(137 real games). So the sampled hand of that player holds nothing below it.
+From the 3rd seat on, under an opponent's winning card of the suit, it also
+holds nothing above the winner; a 2nd seat may duck, so it gets the floor only.
+A king under an opponent's ace is then a void. Trump and partner are read too;
+the opponents of a HI-joker lead, who must play their highest trump, are not. A
+player who shows a card outside its window is not read again that hand.
+
+`SEARCH.lowestCardInference` turns it on or off; nine sampled deals in ten
+(`LOWEST_CARD_TRUST`) honour the reads and the rest ignore them. Among four
+Marys that equals reads that always bind (-0.0 ±1.2 points a game). Beside
+players fitted on the real games it gains +2.8 ±1.4 points a game over three
+seatings, where binding reads gain +1.9.
+
+One Mary with such a player as partner against two of them, search only, the
+reads against without on the same deals:
+
+| Players | Deal sets, seed | Win rate | Margin per game |
+|---|---|---|---|
+| typical | 2000, 91002 | +0.7 ±0.9 points | +2.6 ±1.8 |
+| strong | 2000, 91003 | +0.6 ±0.9 points | +2.7 ±1.8 |
+| loose | 2000, 91004 | -0.1 ±0.9 points | +0.8 ±1.8 |
+| all three | 6000 | +0.4 ±0.5 points | +2.0 ±1.0 |
+
+So no gain is shown beside the loosest players. (Strong and loose were planned
+at 1000 deal sets and doubled after a look; at the planned sizes all three
+together give +1.5 ±1.3.)
+
+Paired harness as above, with the reads against without:
+
+| Comparison (Mary pair) | Deal sets, seed | Win rate | Margin per game |
+|---|---|---|---|
+| search only | 2000, 95011 | 50.8% ±0.8 | +4.4 ±1.5 |
+| with the play-outs, as seated live | 1200, 91001 | 51.6% ±1.1 | +4.3 ±2.0 |
+| the same, other deals | 600, 95012 | 50.3% ±1.6 | +3.4 ±3.0 |
+
+The search only: as a void in the rule card's own card view the read adds
+nothing measurable (+0.3 ±0.5), and in the play-outs' deals none either (13
+cards -0.9 ±1.0, 12 cards -0.4 ±1.0 a hand), so both go without. Reading only
+the voids it proves gains about half as much. The search takes the same time
+with it: 7 cards held, mean 8.6 ms a decision both ways. `bidModel.js` is not
+refitted for it.
 
 ## Refit on the combined play (November 2026)
 

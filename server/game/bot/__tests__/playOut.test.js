@@ -8,10 +8,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { makeIo } = require('../../../testUtils/gameDriver');
+const { RANK_VALUES } = require('../../rules');
 const cardMemory = require('../cardMemory');
-const { selectOptimalCard, evaluatePlayOut, getLegalCards } = require('../BotStrategy');
-const { SEARCH, searchCard } = require('../playSearch');
-const { PLAY_OUT, playOutEligible, pickPlayOut } = require('../playOut');
+const { selectOptimalCard, evaluatePlayOut, getLegalCards, estimateOwnTricks } = require('../BotStrategy');
+const { SEARCH, searchCard, readPosition, sampleDeal, pickByBidFit, positionSeed, mulberry32: samplerRng } = require('../playSearch');
+const { PLAY_OUT, playOutEligible, playOutValues, pickPlayOut } = require('../playOut');
 const playOutPool = require('../playOutPool');
 const controller = require('../BotController');
 const BotPlayer = require('../BotPlayer');
@@ -106,6 +107,55 @@ describe('the values', () => {
         const { deck, args } = openingLead(9);
         const text = JSON.stringify(args);
         for (const hidden of deck.slice(13, 52)) expect(text).not.toContain(JSON.stringify(hidden));
+    });
+
+    it('leave the lowest-card reads of the exact search out of the sampled deals', () => {
+        // Seat 1 cashes an ace and every other seat follows with its lowest card
+        const { deck, args } = openingLead(7);
+        const [hand, none, , , trump, , , memory, handSize, context] = args;
+        const value = (card) => RANK_VALUES[card.rank];
+        const lead = hand.find(card => card.rank === 'A' && card.suit !== trump.suit);
+        const after = cardMemory.resetCardMemory();
+        cardMemory.recordCardPlayed(after, lead, 1, trump, 1);
+        for (const seat of [2, 3, 4]) {
+            const follow = deck.slice((seat - 1) * handSize, seat * handSize)
+                .filter(card => card.suit === lead.suit).sort((a, b) => value(a) - value(b))[0];
+            cardMemory.recordCardPlayed(after, follow, seat, trump, 1);
+        }
+        cardMemory.advanceTrick(after);
+        const rest = hand.filter(card => card !== lead);
+        const seen = cardMemory.getMemorySnapshot(after);
+        expect(memory.playedCards).toHaveLength(0);
+        // The hands the play-outs deal, as the rule player of each seat first sees them
+        const dealt = [];
+        const q = {
+            hand: rest, legal: getLegalCards(rest, null, true, trump, false, 1, null), playedCards: none, leadPosition: null,
+            trump, trumpBroken: false, position: 1, memory: seen, handSize, playContext: { ...context, tricks: { team1: 1, team2: 0 } },
+            estimateTricks: (h) => estimateOwnTricks(h, trump, handSize),
+            selectRuleCard: (h, table, leadCard, leadPosition, t, broken, seat) => {
+                if (h.length === rest.length && seat !== 1) {
+                    if (seat === 2) dealt.push({});
+                    dealt[dealt.length - 1][seat] = h;
+                }
+                return null; // the first legal card
+            }
+        };
+        expect(playOutValues(q)).toHaveLength(q.legal.length);
+
+        /** The same deals drawn here, with or without the lowest-card reads. */
+        const expected = (lowestCardInference) => {
+            const pos = readPosition(rest, none, null, trump, 1, seen, handSize, true, lowestCardInference);
+            expect(pos.lowest === null).toBe(!lowestCardInference);
+            const rng = samplerRng(positionSeed(pos, rest, trump, 1, handSize));
+            const deals = [];
+            while (deals.length < PLAY_OUT.samples * PLAY_OUT.oversample) {
+                const deal = sampleDeal(pos, rng);
+                if (deal) deals.push(deal);
+            }
+            return pickByBidFit(deals, PLAY_OUT.samples, pos, q, SEARCH, rng);
+        };
+        expect(dealt.slice(0, PLAY_OUT.samples)).toEqual(expected(false));
+        expect(expected(true)).not.toEqual(expected(false));
     });
 
     it('worked out ahead give the card worked out on the spot', () => {
