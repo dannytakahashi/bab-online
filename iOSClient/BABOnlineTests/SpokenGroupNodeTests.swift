@@ -24,7 +24,7 @@ final class SpokenGroupNodeTests: XCTestCase {
 
     @MainActor func testTheDrawnTextIsNotASecondElement() throws {
         #if os(iOS)
-        try SpriteKitAccessibility.load()
+        try SpriteKitAccessibility.load(for: self)
         #endif
         let (bubble, _) = SKChatBubbleManager.makeBubble("a forty character line that wraps around", maxWidth: 140,
                                                          name: "chat.1", fill: .black, text: .white)

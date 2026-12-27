@@ -346,7 +346,7 @@ final class PolishAccessibilityTests: XCTestCase {
 
     func testDrawingNodesAreNotAccessibilityElements() throws {
         #if os(iOS)
-        try SpriteKitAccessibility.load()
+        try SpriteKitAccessibility.load(for: self)
         #endif
         OpponentHandNode.avatarLoader = StubAvatarLoader()
         let h = ReplayHarness()
@@ -384,7 +384,7 @@ final class PolishAccessibilityTests: XCTestCase {
     /// Every place VoiceOver stops on the table says something, and no drawn text is a stop of its
     /// own (2026-12-27: the dealer's "D" was a silent one).
     func testEveryVoiceOverStopOnTheTableHasWords() throws {
-        try SpriteKitAccessibility.load()
+        try SpriteKitAccessibility.load(for: self)
         OpponentHandNode.avatarLoader = StubAvatarLoader()  // no pictures: the initials are drawn
         let h = ReplayHarness()
         let size = CGSize(width: 440, height: 956)
