@@ -214,6 +214,18 @@ private struct Seats: View {
     }
 }
 
+private extension View {
+    /// Names take a tinted widget's accent colour on iOS. On the Mac they stay with the scores:
+    /// there an accented group or a cut name in a greyed widget is drawn as dim as "Hand 7".
+    func accentedNames() -> some View {
+        #if os(macOS)
+        self
+        #else
+        widgetAccentable()
+        #endif
+    }
+}
+
 private struct Suits: View {
     let look: GamesLook, size: CGFloat, gap: CGFloat
 
@@ -222,9 +234,9 @@ private struct Suits: View {
             ForEach(0..<4, id: \.self) { i in
                 Image(systemName: GamesLook.suitNames[i] + ".fill").resizable().scaledToFit()
                     .frame(width: size, height: size).foregroundStyle(look.suit(i))
+                    .widgetAccentable()
             }
         }
-        .widgetAccentable()
     }
 }
 
@@ -577,7 +589,7 @@ private struct SmallFace: View {
 
     private func nameLine(_ names: [String], _ i: Int, _ s: GamesScale, tail: String = "", whole: Bool = false) -> some View {
         Names(names: names.map(look.name), joint: "/", size: 15, s: s, weight: .semibold, tail: tail, whole: whole)
-            .foregroundStyle(look.side(i)).widgetAccentable().frame(height: s.line(15))
+            .foregroundStyle(look.side(i)).accentedNames().frame(height: s.line(15))
     }
 
     private func number(_ score: Int, _ fit: Fit) -> some View {
@@ -638,7 +650,7 @@ private struct SmallFace: View {
                 if i > 0 { Rectangle().fill(look.line).frame(height: 0.5) }
                 HStack(spacing: 3 * fit.s.k) {
                     Names(names: g.sides[i].names.map(look.name), joint: "/", size: 16, s: fit.s, weight: .semibold)
-                        .foregroundStyle(look.side(i)).widgetAccentable()
+                        .foregroundStyle(look.side(i)).accentedNames()
                     Spacer(minLength: 0)
                     number(g.sides[i].score, fit)
                 }
@@ -732,7 +744,7 @@ private struct MediumFace: View {
                                 Names(names: names, joint: "/", size: 18, s: s, weight: .semibold, whole: true)
                             }
                         }
-                        .foregroundStyle(look.side(i)).widgetAccentable()
+                        .foregroundStyle(look.side(i)).accentedNames()
                         Text(GamesWords.score(g.sides[i].score)).font(s.number(fit.size)).monospacedDigit().foregroundStyle(look.ink)
                             .fixedSize().frame(height: s.digits(fit.size))
                     }
@@ -849,7 +861,7 @@ private struct MediumFace: View {
                         .foregroundStyle(look.side(i)).frame(height: height)
                 }
             }
-            .widgetAccentable()
+            .accentedNames()
             Spacer(minLength: 0)
             if let hand { self.hand(hand, r) }
             ZStack(alignment: .trailing) {
@@ -868,7 +880,7 @@ private struct MediumFace: View {
             ForEach(g.sides.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 0) {
                     Names(names: g.sides[i].names.map(look.name), joint: "/", size: r.head, s: r.s, weight: .semibold).foregroundStyle(look.side(i))
-                        .widgetAccentable().frame(height: r.line)
+                        .accentedNames().frame(height: r.line)
                     Text(GamesWords.score(g.sides[i].score)).font(r.s.font(r.score, .semibold)).monospacedDigit().foregroundStyle(look.ink)
                         .fixedSize().frame(height: r.line)
                 }

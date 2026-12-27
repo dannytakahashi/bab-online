@@ -41,18 +41,18 @@ One widget, "Games" (`GamesWidgetKind.games`; widgets already placed are lost if
 ### Taps
 
 - `GamesLink` URLs (`bab-widget://lobby?id=&host=`, `game`, `tournament`, `open`) are what WidgetKit hands to the containing app. The scheme is registered nowhere (`CFBundleURLTypes` stays absent), so no page and no other iOS app can open one; on the Mac a program running there can hand any app a URL, so a link never does more than a tapped notification does. Anything but the exact form is ignored.
-- `.onOpenURL` on both scenes and `MacAppDelegate.application(_:open:)` call `GamesWidgetTaps.open`. A lobby goes through `NewGameTaps`, as a tapped notification does (`docs/claude/ios-screens.md`, Game notifications). `host` is a person in the lobby, which is how a lobby that has started finds its game. A game or tournament only opens the app.
+- `.onOpenURL` on both scenes and `MacAppDelegate.application(_:open:)` call `GamesWidgetTaps.open`: on the Mac the first gets the click that launches the app, the second every click while it runs, never both. A lobby goes through `NewGameTaps`, as a tapped notification does (`docs/claude/ios-screens.md`, Game notifications). `host` is a person in the lobby, which is how a lobby that has started finds its game. A game or tournament only opens the app.
 - Small and Lock Screen widgets open their one item; medium's rows are links of their own.
 
 ### Looks
 
 - `GamesFace(state:family:look:)` draws a state into the frame it gets, scaled from the 170 pt designs (`GamesScale`: `k` for suits and big scores, `t` for words). Dynamic Type grows the words as far as the frame has room, the suits only where they stay on their line; with large type medium shows two rows and counts the rest. No word is under 11 pt.
-- The felt (`GamesFelt`) is the widget's `containerBackground`. From iOS 26 the system lays white over it (12.5 % at the top to 5 % at the bottom, measured on a simulator's Home Screen, the same in light and dark: `GamesGlass`), so there the felt is drawn that much darker and what is seen is the felt of the design; words keep 4.5:1 on its lightest part as seen. The Mac is taken to do the same; that is not measured. `GamesWidgetPictures` draws the white too, so its pictures look like a Home Screen.
+- The felt (`GamesFelt`) is the widget's `containerBackground`. From iOS 26 the system lays white over it (12.5 % at the top to 5 % at the bottom, measured on a simulator's Home Screen, the same in light and dark: `GamesGlass`), so there the felt is drawn that much darker and what is seen is the felt of the design; words keep 4.5:1 on its lightest part as seen. The Mac does the same (measured on macOS 27.2). `GamesWidgetPictures` draws the white too, so its pictures look like a Home Screen.
 - Seats are suits, filled when taken and hollow when open; three in Get Your Bid. The count is out of the table's seats, and out of the lobby's capacity once more people are in than the table seats.
 - Lobbies with a seat left come first, then full ones, games, tournaments. Small shows the first and counts the rest; medium up to three rows.
 - A game takes the biggest score at which the names still fit (`Fit`): names on one line, then a line each. A long name gets up to 15 % smaller before it is cut, and the slash or comma after it is never cut (`Names`). On small, the line under both teams holds the hand and, at the right, the age, what else is on or who watches: never beside a team's score, where it would read as that team's.
 - The line above the clock names every side, else the first team before both scores, else gives the hand and the scores. In rows the hand number gives way before a name is cut.
-- Tinted and clear widgets and the Lock Screen keep only how solid a thing is: `GamesLook` draws those in white, and names lose the bot's emoji.
+- Tinted and clear widgets and the Lock Screen keep only how solid a thing is: `GamesLook` draws those in white, and names lose the bot's emoji. On the Mac names are not accentable (`accentedNames`): in a greyed widget an accented group or a cut name comes out as dim as secondary text. The suits are accented one by one for the same reason.
 - VoiceOver reads each item as one element (`GamesWords.spoken`).
 
 ### Testing
