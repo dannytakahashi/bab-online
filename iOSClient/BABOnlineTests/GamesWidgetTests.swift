@@ -453,13 +453,16 @@ final class GamesWidgetTests: XCTestCase {
         }
         typealias Shown = GamesWidgetReloader.Shown
         let full = lobby("full", ["1", "2", "3", "4"]), open = lobby("open", ["Zach"])
-        let base = Shown([full, open], [game("a"), game("b")], [])
-        XCTAssertEqual(base.rows.map(\.id), ["open", "full", "a"], "the widget's order, its three rows")
-        XCTAssertEqual(base, Shown([full, open], [game("a", watching: 3), game("b")], []), "who watches")
-        XCTAssertEqual(base, Shown([full, open], [game("a"), game("b", score: 80)], []), "a game that is only counted")
-        XCTAssertNotEqual(base, Shown([full, open], [game("a", score: 80), game("b")], []))
-        XCTAssertNotEqual(base, Shown([full, open], [game("a")], []), "one fewer")
-        XCTAssertNotEqual(base, Shown([open], [game("a"), game("b")], []))
+        // as many games as the largest widget has rows for beside the two lobbies, and one more
+        let rows = GamesFamily.mostRows, more = (1..<rows - 2).map { game("g\($0)") }
+        let base = Shown([full, open], [game("a")] + more + [game("b")], [])
+        XCTAssertEqual(base.rows.map(\.id), ["open", "full", "a"] + more.map(\.id), "the widget's order, as many as any family shows")
+        XCTAssertEqual(base, Shown([full, open], [game("a", watching: 3)] + more + [game("b")], []), "who watches")
+        XCTAssertEqual(base, Shown([full, open], [game("a")] + more + [game("b", score: 80)], []), "a game that is only counted")
+        XCTAssertNotEqual(base, Shown([full, open], [game("a", score: 80)] + more + [game("b")], []))
+        XCTAssertNotEqual(base, Shown([full, open], [game("a")] + more.dropLast() + [game("g\(rows - 3)", score: 80), game("b")], []), "the last row")
+        XCTAssertNotEqual(base, Shown([full, open], [game("a")] + more, []), "one fewer")
+        XCTAssertNotEqual(base, Shown([open], [game("a")] + more + [game("b")], []))
     }
 
     func testTheAppsWaitsAreTheDocuments() {
@@ -560,7 +563,6 @@ final class GamesWidgetTests: XCTestCase {
         XCTAssertEqual(GamesFamily.small.scale(in: GamesFamily.small.design), 1)
         XCTAssertEqual(GamesFamily.small.scale(in: .zero), 1)
         XCTAssertLessThan(GamesFamily.small.scale(in: CGSize(width: 126, height: 126)), 1)
-        XCTAssertEqual([1, 1.14, 1.21, 1.3].map(GamesFamily.mediumRows), [3, 3, 2, 2], "large words get two rows")
         XCTAssertEqual(GamesFace.types(1), [1])
         XCTAssertEqual(GamesFace.types(1.3).first, 1.3)
         XCTAssertEqual(GamesFace.types(1.3).last, 1)
@@ -571,12 +573,452 @@ final class GamesWidgetTests: XCTestCase {
         XCTAssertEqual(GamesScale(k: 1, t: 1.3).low(16), 16 * 0.85, "larger words shrink as far as normal ones before a name is cut")
     }
 
+    func testFewThingsAreBigAndTheRestAreRowsOrCounted() {
+        XCTAssertEqual([1, 1.14, 1.21, 1.3].map(GamesFamily.medium.rows), [3, 3, 2, 2], "large words get fewer rows")
+        XCTAssertEqual([1, 1.14, 1.21, 1.3].map(GamesFamily.large.rows), [7, 7, 5, 5])
+        XCTAssertEqual([1, 1.14, 1.21, 1.3].map(GamesFamily.extraLarge.rows), [14, 14, 10, 10])
+        XCTAssertEqual(GamesFamily.small.rows(type: 1), 1)
+        XCTAssertEqual(GamesFamily.mostRows, 14, "what the app's reloads look at")
+
+        XCTAssertEqual((1...3).map { GamesFamily.large.posters($0)?.map(\.count) }, [[1], [2], nil], "each gets half")
+        XCTAssertEqual((1...5).map { GamesFamily.extraLarge.posters($0)?.map(\.count) }, [[1], [1, 1], [1, 1, 1], [2, 2], nil], "one form for everything on")
+
+        XCTAssertEqual(GamesFamily.large.rowSizes(3).first, .huge, "few rows are roomy")
+        XCTAssertEqual(GamesFamily.large.rowSizes(5).first, .big)
+        for rows in 1...7 { XCTAssertEqual(GamesFamily.large.rowSizes(rows).last, .compact, "\(rows) rows end at the smallest") }
+        XCTAssertEqual(GamesFamily.large.rowSizes(7), [.compact])
+
+        XCTAssertEqual(GamesWords.half("Christopher's Sunday Night Game").count, "Sunday Night Game".count, "the longer of two lines")
+        XCTAssertEqual(GamesWords.half("Friday"), "Friday")
+    }
+
+    // MARK: Large and extra large
+
+    /// The frame inside a widget's margins.
+    private static let narrowest: [(GamesFamily, CGSize)] = [(.large, CGSize(width: 260, height: 279)), (.extraLarge, CGSize(width: 602, height: 274))]
+    private static let types: [DynamicTypeSize] = [.large, .xxLarge, .accessibility3]
+
+    private func scales(_ family: GamesFamily, _ size: CGSize, _ type: DynamicTypeSize = .large) -> [GamesScale] {
+        let k = family.scale(in: size)
+        return GamesFace.types(GamesFamily.typeFactor(type)).map { GamesScale(k: k, t: k * $0) }
+    }
+    private func rows(_ items: [GamesItem], _ family: GamesFamily, _ size: CGSize, _ type: DynamicTypeSize = .large, ruler: GamesRuler = GamesRuler()) -> GamesRows {
+        family.rows(items, in: size, aged: false, scales: scales(family, size, type), look: GamesLook(), ruler: ruler)
+    }
+    private func posters(_ items: [GamesItem], _ family: GamesFamily, _ size: CGSize, _ type: DynamicTypeSize = .large, ruler: GamesRuler = GamesRuler()) -> GamesPosters {
+        family.posters(items, in: size, aged: false, scales: scales(family, size, type), look: GamesLook(), ruler: ruler)
+    }
+    private func several(_ name: String) throws -> [GamesItem] {
+        try XCTUnwrap((GamesWidgetPictures.several + GamesWidgetPictures.states).first { $0.0 == name }?.1.items, name)
+    }
+
+    /// Every item is in one column, in order, or counted at the foot.
+    func testColumnsHoldEveryItemOnce() {
+        for count in 5...16 {
+            let state = GamesWidgetPictures.heaviest(count), items = state.items
+            XCTAssertEqual(items.count, count)
+            for (family, size) in Self.narrowest {
+                for type in Self.types {
+                    let shown = rows(items, family, size, type).plans.count, columns = family.columns(shown)
+                    XCTAssertEqual(shown, min(count, family.rows(type: GamesFamily.typeFactor(type))))
+                    XCTAssertEqual(columns.flatMap { items[$0].map(\.id) }, items.prefix(shown).map(\.id), "\(family), \(count) on")
+                    XCTAssertEqual(columns.count, family == .extraLarge ? 2 : 1)
+                    if columns.count == 2 { XCTAssertTrue((0...1).contains(columns[0].count - columns[1].count), "the first has the odd one") }
+                    XCTAssertEqual(GamesWords.rest(items.dropFirst(shown), full: true), count > shown ? "+\(count - shown) \(count - shown == 1 ? "game" : "games")" : nil)
+                }
+            }
+        }
+        XCTAssertEqual(GamesFamily.extraLarge.columns(7), [0..<4, 4..<7])
+        for family in [GamesFamily.large, .extraLarge] {
+            for count in 1...4 { if let columns = family.posters(count) { XCTAssertEqual(columns.flatMap { $0 }, Array(0..<count)) } }
+        }
+    }
+
+    /// The size SwiftUI gives a view, on a screen of `scale` pixels in a point.
+    private func drawn(_ view: some View, scale: CGFloat = 2) -> CGSize {
+        let renderer = ImageRenderer(content: view.environment(\.displayScale, scale))
+        renderer.scale = scale
+        var size = CGSize.zero
+        renderer.render(rasterizationScale: scale) { asked, _ in size = asked }
+        return size
+    }
+
+    /// The ruler's widths are what SwiftUI draws, to the pixel: one Text, and names of which each
+    /// name, joint and tail is one.
+    func testTheRulerMeasuresWhatIsDrawn() {
+        let weights: [(GamesRuler.Weight, Font.Weight)] = [(.regular, .regular), (.medium, .medium), (.semibold, .semibold)]
+        let long = ["ChristopherBankhead", "WilhelminaVandermeer", "Kimberly", "🤖 Mary", "Ty", "ToddyT", "Bob", "Amy"]
+        let lines: [([String], String, String)] = [(["Gary", "Clara"], "/", ""), (["AnnaT", "Toby"], "/", ""), (["ChristopherBankhead"], "/", "/"), (["Ty", "Viki"], ", ", ",")]
+            + (3...8).flatMap { [(Array(long.prefix($0)), ", ", ""), (Array(long.suffix($0)), ", ", ",")] }
+        for scale: CGFloat in [2, 3] {
+            let ruler = GamesRuler(scale: scale)
+            for size: CGFloat in [11, 12.7, 16, 23.4, 60] {
+                for (weight, font) in weights {
+                    for text in ["🤖 Mary", "−1140", "Zach's Game", "Hand 11", "+4 games"] {
+                        XCTAssertEqual(ruler.width(text, size, weight), drawn(Text(text).font(.system(size: size, weight: font)).fixedSize(), scale: scale).width, accuracy: 0.01, "\(text) at \(size), \(scale)x")
+                        XCTAssertEqual(ruler.width(text, size, weight, mono: true), drawn(Text(text).font(.system(size: size, weight: font)).monospacedDigit().fixedSize(), scale: scale).width, accuracy: 0.01, "\(text), even digits, at \(size), \(scale)x")
+                    }
+                    for (names, joint, tail) in lines {
+                        XCTAssertEqual(ruler.names(names, size, weight, joint: joint, tail: tail), drawn(Names(names: names, joint: joint, size: size, weight: font, tail: tail).fixedSize(), scale: scale).width,
+                                       accuracy: 0.01, "\(names) at \(size), \(scale)x")
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(GamesRuler(bold: true).width("Gary/Clara", 17), GamesRuler().width("Gary/Clara", 17), "Bold Text")
+    }
+
+    /// Random things on, the same in every run: short and long names, narrow and wide scores.
+    private func random(_ count: Int, _ seed: UInt64) -> [GamesItem] {
+        var state = seed &* 0x9E37_79B9_7F4A_7C15 | 1
+        func pick(_ n: Int) -> Int { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return Int(state % UInt64(n)) }
+        let names = ["Al", "Bob", "Viki", "Danny", "🤖 Mary", "Kimberly", "Maximilian", "Bartholomew42", "TheodoreRoosevelt", "ChristopherBankhead", "WilhelminaVandermeer"]
+        let titles = ["Friday", "Zach's Game", "Christopher's Sunday Night Game", "BAB Invitational", "The Thursday Night Back Alley Bridge Get-Together"]
+        func name() -> String { names[pick(names.count)] }
+        func score() -> Int { [7, 42, -14, 142, -114, 215, -340, 1215, -1140][pick(9)] }
+        return (0..<count).map { n in
+            switch pick(6) {
+            case 0: return .lobby(GamesLobby(id: "\(n)", name: titles[pick(5)], seats: 4, capacity: 8, members: (0...pick(8)).map { _ in name() }))
+            case 1: return .tournament(GamesTournament(id: "\(n)", name: titles[pick(5)], phase: "round_active", round: 2, totalRounds: 4, players: 12))
+            case 2, 3: return .game(GamesGame(id: "\(n)", hand: 1 + pick(13), watching: pick(3), sides: (0..<3).map { _ in .init(names: [name()], score: score()) }))
+            default: return .game(GamesGame(id: "\(n)", hand: 1 + pick(13), watching: pick(3), sides: (0..<2).map { _ in .init(names: [name(), name()], score: score()) }))
+            }
+        }
+    }
+
+    /// What a view paints, relative to a box of `size` at its middle.
+    private func ink(_ view: some View, in size: CGSize) throws -> CGRect {
+        let edge: CGFloat = 40, renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height).padding(edge).environment(\.displayScale, 2))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage), width = image.width, height = image.height
+        var alpha = [UInt8](repeating: 0, count: width * height)
+        let context = try XCTUnwrap(CGContext(data: &alpha, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var (left, right, top, bottom) = (width, 0, height, 0)
+        for y in 0..<height { for x in 0..<width where alpha[y * width + x] > 60 { (left, right, top, bottom) = (min(left, x), max(right, x + 1), min(top, y), max(bottom, y + 1)) } }
+        return CGRect(x: CGFloat(left) / 2 - edge, y: CGFloat(top) / 2 - edge, width: CGFloat(right - left) / 2, height: CGFloat(bottom - top) / 2)
+    }
+
+    /// Every poster and row stays in the space it was planned for, and draws whole what was planned
+    /// whole.
+    func testWhatIsDrawnFitsItsPlan() throws {
+        for (family, size) in Self.narrowest + [(.large, CGSize(width: 306, height: 322)), (.extraLarge, CGSize(width: 684, height: 310))] {
+            for type in Self.types {
+                let scales = scales(family, size, type), ruler = GamesRuler()
+                let face = LargeFace(state: .list(GamesList(), readAt: Self.now, aged: false), family: family, look: GamesLook(), scales: scales, frame: size, ruler: ruler)
+                for (seed, count) in [1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 6, 9, 14].enumerated() {
+                    let items = random(count, UInt64(seed + 1)), note = "\(family) \(size.width), \(type), \(count) on, seed \(seed + 1)"
+                    if let columns = family.posters(count) {
+                        let all = posters(items, family, size, type, ruler: ruler), width = face.width(columns.count)
+                        for (n, plan) in all.plans.enumerated() {
+                            let poster = face.poster(items[n], all, n, width: width, readAt: nil).environment(\.dynamicTypeSize, .large)
+                            // a symbol's line is a little higher than its size says
+                            XCTAssertLessThanOrEqual(drawn(poster).height, plan.height * 1.025 + 1, "poster \(n)'s height: \(note)")
+                            XCTAssertLessThanOrEqual(drawn(poster).height, size.height / CGFloat(columns[0].count) + 1.5, "poster \(n)'s space: \(note)")
+                            let box = CGSize(width: width, height: plan.height), ink = try ink(poster, in: box)
+                            XCTAssertTrue(CGRect(origin: .zero, size: box).insetBy(dx: -1, dy: -1).contains(ink), "poster \(n) paints \(ink) of \(box): \(note)")
+                        }
+                    } else {
+                        let all = rows(items, family, size, type, ruler: ruler), box = CGSize(width: all.width, height: all.height)
+                        for (n, plan) in all.plans.enumerated() {
+                            let row = face.row(items[n], all, plan)
+                            if plan.whole, plan.titleLines == 1 { XCTAssertLessThanOrEqual(drawn(row.fixedSize(horizontal: true, vertical: false)).width, all.width + 0.5, "row \(n)'s width: \(note)") }
+                            let ink = try ink(row, in: box)
+                            XCTAssertTrue(CGRect(origin: .zero, size: box).insetBy(dx: -1, dy: -1).contains(ink), "row \(n) paints \(ink) of \(box): \(note)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #if os(iOS)
+    /// Each item is one element that says its own words and opens its own link.
+    func testEachItemSpeaksAndOpensItself() throws {
+        for (family, size) in Self.narrowest {
+            for count in [2, 3, 4, 7, 12] where family == .extraLarge || count < 8 {
+                let items = random(count, UInt64(40 + count))
+                let list = GamesList(lobbies: items.compactMap { if case .lobby(let l) = $0 { return l } else { return nil } },
+                                     games: items.compactMap { if case .game(let g) = $0 { return g } else { return nil } },
+                                     tournaments: items.compactMap { if case .tournament(let t) = $0 { return t } else { return nil } })
+                let state = GamesState.list(list, readAt: Self.now, aged: false)
+                let shown = family.posters(count) != nil ? count : rows(state.items, family, size).plans.count
+                var opened: [URL] = []
+                let host = UIHostingController(rootView: GamesFace(state: state, family: family).frame(width: size.width, height: size.height)
+                    .environment(\.openURL, OpenURLAction { opened.append($0); return .handled }))
+                let window = UIWindow(frame: CGRect(origin: .zero, size: CGSize(width: 700, height: 500)))
+                window.rootViewController = host
+                window.isHidden = false
+                defer { window.isHidden = true }
+                host.view.layoutIfNeeded()
+                pump(0.05)
+                func leaves(_ element: NSObject) -> [NSObject] {
+                    if element.isAccessibilityElement { return [element] }
+                    let inside = element.accessibilityElements?.compactMap { $0 as? NSObject } ?? (element as? UIView)?.subviews ?? []
+                    return inside.flatMap(leaves)
+                }
+                let elements = leaves(host.view)
+                XCTAssertEqual(elements.count, shown + (shown < count ? 1 : 0), "\(family), \(count) on")
+                // two columns are read across
+                for item in state.items.prefix(shown) {
+                    let words = GamesWords.spoken(item), element = try XCTUnwrap(elements.first { $0.accessibilityLabel == words }, words)
+                    opened = []
+                    XCTAssertTrue(element.accessibilityActivate(), words)
+                    XCTAssertEqual(opened, [item.link.url], words)
+                }
+            }
+        }
+    }
+    #endif
+
+    /// A line is never less than a pixel, also on an iPad, which draws widgets smaller than they
+    /// are laid out, and rows start on whole ones.
+    func testLinesAreNeverRoundedAway() {
+        #if os(iOS)
+        XCTAssertGreaterThanOrEqual(Hairline.width * 0.85 * 2, 1)
+        #endif
+        for pixels: CGFloat in [2, 3] {
+            for count in 1...7 {
+                let share = LargeFace.share(309.7, count, pixels: pixels)
+                XCTAssertEqual((share * pixels).rounded(), share * pixels, accuracy: 0.001)
+                XCTAssertGreaterThan(share * CGFloat(count), 309.7 - CGFloat(count) / pixels)
+            }
+        }
+    }
+
+    /// Names get smaller, down to 11 pt, or take a line each before one is cut.
+    func testNamesFitTheNarrowestWidgets() throws {
+        for (family, size) in Self.narrowest {
+            for type in Self.types {
+                for (name, state) in GamesWidgetPictures.states + GamesWidgetPictures.several where !state.items.isEmpty {
+                    let items = state.items, note = "\(name), \(family), \(type)"
+                    if family.posters(items.count) != nil {
+                        for plan in posters(items, family, size, type).plans {
+                            XCTAssertTrue(plan.whole, note)
+                            XCTAssertTrue(plan.name == 0 || plan.name >= GamesScale.least, note)
+                        }
+                    } else {
+                        let rows = rows(items, family, size, type)
+                        for (item, plan) in zip(items, rows.plans) {
+                            XCTAssertTrue(plan.whole, note)
+                            XCTAssertGreaterThanOrEqual(plan.size, GamesScale.least, note)
+                            if case .game = item {} else { XCTAssertGreaterThanOrEqual(plan.size, rows.s.text(rows.size.sub), "a title is no smaller than the line under it: \(note)") }
+                        }
+                    }
+                }
+            }
+        }
+        // two partners of 20 characters in the densest rows there are
+        let sixteen = rows(try several("Sixteen"), .extraLarge, CGSize(width: 602, height: 274))
+        XCTAssertEqual(sixteen.plans.count, 14)
+        XCTAssertTrue(sixteen.plans.allSatisfy(\.whole))
+        // the few with everything 20 characters long
+        for (family, size) in Self.narrowest {
+            for type in Self.types {
+                for count in 1...4 where family.posters(count) != nil {
+                    XCTAssertTrue(posters(GamesWidgetPictures.heaviest(count).items, family, size, type).plans.allSatisfy(\.whole), "\(count) long, \(family), \(type)")
+                }
+            }
+        }
+    }
+
+    func testRowsKeepTheirHandAndTheirForm() throws {
+        let iPhone = CGSize(width: 306, height: 322), iPad = CGSize(width: 684, height: 310)
+        for (family, size) in [(GamesFamily.large, iPhone), (.extraLarge, iPad)] + Self.narrowest {
+            for type in Self.types {
+                for name in ["Three", "Three, long names", "Four", "Four games", "Five", "Six", "Seven"] {
+                    let items = try several(name)
+                    guard family.posters(items.count) == nil, family == .extraLarge || items.count < 6 else { continue }
+                    let games = zip(items, rows(items, family, size, type).plans).filter { if case .game = $0.0 { return true } else { return false } }
+                    XCTAssertEqual(Set(games.map { $0.1.hand == .none }), [false], "\(name), \(family), \(type)")
+                    XCTAssertEqual(Set(games.map { $0.1.hand == .under }).count, 1, "the hand is in one place")
+                }
+            }
+        }
+        // Get Your Bid: a name over its score, however many rows
+        for name in ["Four games", "Six", "Seven", "Ten"] {
+            for (item, plan) in zip(try several(name), rows(try several(name), .large, iPhone).plans) {
+                if case .game(let g) = item, g.sides.count == 3 { XCTAssertNotEqual(plan.form, .lines, name) }
+            }
+        }
+        // three wide scores stay apart, also under short names
+        for type in DynamicTypeSize.allCases {
+            for (family, size) in [(GamesFamily.large, iPhone), (.extraLarge, iPad)] + Self.narrowest {
+                let wide = (0..<(family == .large ? 3 : 6)).map { n in
+                    GamesItem.game(GamesGame(id: "\(n)", hand: 12, sides: zip(["Al", "Bo", "Cy"], [-114, -140, -99]).map { .init(names: [$0], score: $1) }))
+                }
+                let ruler = GamesRuler(), all = rows(wide, family, size, type, ruler: ruler), text = all.s.text(all.size.score), gap = all.size.gap * all.s.k
+                for plan in all.plans where plan.form == .columns {
+                    let hand = plan.hand == .beside ? ruler.width("Hand 12", all.s.text(all.size.sub), .regular, mono: true) + gap : 0
+                    XCTAssertLessThanOrEqual(ruler.width("−140", text) * 3 + gap * 2 + hand, all.width + 0.5, "\(family), \(type)")
+                }
+            }
+        }
+        // a pair breaks after its slash only where it does not fit
+        let long = posters(try several("Two games"), .large, iPhone)
+        XCTAssertEqual(long.plans.map(\.lines), [[1, 1], [2, 1]])
+        XCTAssertEqual(Set(long.plans.map(\.score)).count, 1, "both games' scores are of one size")
+        for (family, size) in [(GamesFamily.large, iPhone), (.extraLarge, iPad)] {
+            for type in Self.types {
+                XCTAssertEqual(Set(posters(try several("Two Get Your Bids"), family, size, type).plans.map(\.list)).count, 1, "both halves have one form")
+                for name in ["Lobby and game", "Lobby and Get Your Bid", "Three", "Four"] {
+                    let items = try several(name)
+                    guard family.posters(items.count) != nil else { continue }
+                    let plans = posters(items, family, size, type).plans
+                    XCTAssertLessThanOrEqual(plans.map(\.count).max() ?? 0, plans.map(\.score).filter { $0 > 0 }.min() ?? 0, "a lobby's count is no larger than the scores next to it")
+                }
+            }
+        }
+    }
+
+    /// A name or a title that no size could hold is cut, and everything else is as big as without it.
+    func testANameTooLongForAnySizeMakesNothingElseSmaller() {
+        func game(_ id: String, _ a: String, score: Int = 142) -> GamesItem {
+            .game(GamesGame(id: id, hand: 7, sides: [.init(names: [a, "Barbara"], score: score), .init(names: ["Danny", "Matt"], score: 97)]))
+        }
+        func lobby(_ name: String) -> GamesItem { .lobby(GamesLobby(id: "l", name: name, members: ["Zach", "Sharon"])) }
+        let wide = String(repeating: "W", count: 20), word = String(repeating: "Invitational", count: 4)
+        let iPhone = CGSize(width: 306, height: 322)
+        for type in Self.types {
+            for (family, size) in [(GamesFamily.large, iPhone)] + Self.narrowest.prefix(1) {
+                let cut = posters([game("1", wide), game("2", "Gary")], family, size, type), long = posters([game("1", "ChristopherBankhead"), game("2", "Gary")], family, size, type)
+                XCTAssertFalse(cut.plans[0].whole)
+                XCTAssertTrue(cut.plans[1].whole)
+                XCTAssertGreaterThanOrEqual(cut.plans[1].score, long.plans[1].score - 0.1, "\(type)")
+                XCTAssertGreaterThanOrEqual(cut.plans[1].name, long.plans[1].name - 0.1, "\(type)")
+                let title = posters([lobby(word), game("2", "Gary")], family, size, type), short = posters([lobby("Friday"), game("2", "Gary")], family, size, type)
+                XCTAssertFalse(title.plans[0].whole)
+                XCTAssertEqual(title.plans[1].score, short.plans[1].score, accuracy: 0.1, "\(type)")
+                // rows
+                let some = rows([game("1", wide + wide), lobby(word), game("2", "Gary"), game("3", "Clara")], family, size, type), all = rows([game("1", "ChristopherBankhead"), lobby("Friday"), game("2", "Gary"), game("3", "Clara")], family, size, type)
+                XCTAssertGreaterThanOrEqual(some.plans[2].size, all.plans[2].size - 0.1, "\(type)")
+            }
+        }
+        // a long title takes two lines where half a widget has room for them
+        XCTAssertEqual(posters([lobby("Christopher Bankhead Sunday Game"), game("2", "Gary")], .large, iPhone).plans[0].title.lines, 2)
+    }
+
+    /// Larger text makes rows larger, never a pair that fits on a line in normal text into two.
+    func testLargerTextBreaksNoPair() {
+        for (family, size) in Self.narrowest + [(.large, CGSize(width: 306, height: 322)), (.extraLarge, CGSize(width: 684, height: 310))] {
+            for seed in 1...60 as ClosedRange<UInt64> {
+                let items = random(family == .large ? 3 : 5, seed), normal = rows(items, family, size)
+                for type in [DynamicTypeSize.xLarge, .xxLarge, .xxxLarge, .accessibility1] {
+                    for (plan, before) in zip(rows(items, family, size, type).plans, normal.plans) {
+                        for (broken, was) in zip(plan.broken, before.broken) where broken { XCTAssertTrue(was, "\(family), \(type), seed \(seed)") }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A widget extension has about 30 MB, half of them taken before it draws. The sizes are found by measuring words and one view is
+    /// built, so the heaviest list costs little more than any other.
+    func testTheHeaviestListsStayWithinTheirBudget() throws {
+        let names = Dictionary(uniqueKeysWithValues: GamesWidgetPictures.states + GamesWidgetPictures.several)
+        let heavy = [1, 2, 3, 4, 5, 7, 10, 14, 16].map { ("\($0) on", GamesWidgetPictures.heaviest($0)) }
+        let some = try ["Widest game", "Get Your Bid, long", "Two games", "Tournament, long names", "Sixteen", "Aged, busy"].map { ($0, try XCTUnwrap(names[$0], $0)) }
+        let small: [(GamesFamily, CGSize)] = [(.small, CGSize(width: 126, height: 126)), (.medium, CGSize(width: 306, height: 126)), (.lock, CGSize(width: 160, height: 72))]
+        // one view takes under 3 here
+        let limit = 4.0
+        var slowest = 0.0, most = 0, heaviest = (0.0, "")
+        _ = ImageRenderer(content: GamesFace(state: heavy[0].1, family: .large).frame(width: 260, height: 279)).cgImage
+        for (family, size) in Self.narrowest + small {
+            for type in Self.types {
+                for (name, state) in heavy + some {
+                    if family == .large || family == .extraLarge {
+                        let ruler = GamesRuler()
+                        if family.posters(state.items.count) != nil { _ = posters(state.items, family, size, type, ruler: ruler) } else { _ = rows(state.items, family, size, type, ruler: ruler) }
+                        most = max(most, ruler.measured)
+                    }
+                    func draw() {
+                        let face = GamesFace(state: state, family: family).frame(width: size.width, height: size.height).environment(\.dynamicTypeSize, type)
+                        XCTAssertNotNil(ImageRenderer(content: face).cgImage)
+                    }
+                    let start = Date()
+                    var peak = Self.megabytes(draw)
+                    slowest = max(slowest, Date().timeIntervalSince(start))
+                    // the app's own threads may have taken some of it
+                    for _ in 0..<2 where peak > limit { peak = min(peak, Self.megabytes(draw)) }
+                    if peak > heaviest.0 { heaviest = (peak, "\(family), \(type), \(name)") }
+                }
+            }
+        }
+        print("heaviest lists: \(most) measurements, \(Int(slowest * 1000)) ms, \(heaviest)")
+        XCTAssertLessThan(most, 800, "words measured for one widget")
+        XCTAssertLessThan(slowest, 1.5, "seconds for one widget")
+        #if os(iOS)
+        XCTAssertLessThan(heaviest.0, limit, "MB more while drawing \(heaviest.1)")
+        #endif
+    }
+
+    /// ViewThatFits builds and keeps all it is given. Medium's games in it took the extension to
+    /// 60 MB, of which this process shows a few: so what may use it is counted.
+    func testOnlySmallThingsAreTriedAsViews() throws {
+        let source = try String(contentsOf: file("iOSClient/BABOnline/GamesWidget/GamesWidgetViews.swift"), encoding: .utf8)
+        func uses(_ text: some StringProtocol, _ name: String) -> Int { text.components(separatedBy: "\(name) {").count + text.components(separatedBy: "\(name)(").count - 2 }
+        func part(_ type: String) throws -> Substring {
+            let start = try XCTUnwrap(source.range(of: "struct \(type)"), type).lowerBound
+            return source[start..<(source[start...].range(of: "\n}\n")?.upperBound ?? source.endIndex)]
+        }
+        XCTAssertEqual(uses(source, "ViewThatFits"), 4, "the Lock Screen's three and Tallest: measure with GamesRuler, then build one view")
+        XCTAssertEqual(try uses(part("Tallest"), "ViewThatFits"), 1)
+        XCTAssertEqual(try uses(part("LockFace"), "ViewThatFits"), 1)
+        XCTAssertEqual(try uses(part("SmallFace"), "Tallest"), 2, "a notice, a lobby or a tournament; never a game")
+        XCTAssertEqual(try uses(part("MediumFace"), "Tallest"), 4, "a notice, rows, a lobby, a tournament; never a game")
+        XCTAssertEqual(try uses(part("LargeFace"), "Tallest"), 1, "a notice")
+    }
+
+    /// How much more memory this process has at once while `work` runs than before it: read all the
+    /// time from another thread, since what the process had at once in its life is far more.
+    private static func megabytes(_ work: () -> Void) -> Double {
+        func footprint() -> Double {
+            var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) { pointer in
+                pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+        }
+        final class Reader: @unchecked Sendable { let lock = NSLock(); var stop = false, most = 0.0 }
+        // what was freed is given back, or a new view would use it unseen
+        malloc_zone_pressure_relief(nil, 0)
+        let before = footprint(), reader = Reader(), ended = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            while !reader.lock.withLock({ reader.stop }) { let now = footprint(); reader.lock.withLock { reader.most = max(reader.most, now) } }
+            ended.signal()
+        }
+        autoreleasepool(invoking: work)
+        reader.lock.withLock { reader.stop = true }
+        ended.wait()
+        return max(reader.most, footprint()) - before
+    }
+
+    /// The system's families, and where a tap between the rows goes.
+    func testTheFamiliesTheWidgetOffers() throws {
+        XCTAssertEqual(GamesFamily(.systemSmall), .small)
+        XCTAssertEqual(GamesFamily(.systemMedium), .medium)
+        XCTAssertEqual(GamesFamily(.systemLarge), .large)
+        XCTAssertEqual(GamesFamily(.systemExtraLarge), .extraLarge)
+        let widget = try String(contentsOf: file("iOSClient/BABOnlineWidget/BABOnlineWidget.swift"), encoding: .utf8)
+        XCTAssertEqual(widget.components(separatedBy: ".systemSmall, .systemMedium, .systemLarge, .systemExtraLarge").count, 3, "iOS and the Mac")
+
+        let states = Dictionary(uniqueKeysWithValues: GamesWidgetPictures.states)
+        let one = try XCTUnwrap(states["Open lobby"]), two = try XCTUnwrap(states["Lobby and game"])
+        for family in [GamesFamily.medium, .large, .extraLarge] {
+            XCTAssertEqual(family.link(one), one.link, "one thing is the whole widget")
+            XCTAssertEqual(family.link(two), .app, "each thing has a link of its own")
+        }
+        for family in [GamesFamily.small, .lock, .inline] { XCTAssertEqual(family.link(two), two.link) }
+    }
+
     /// Every family, look and state draws at every size (the pictures' code, at 1x and unsaved).
     func testEveryStateDraws() throws {
-        for (_, state) in GamesWidgetPictures.states {
+        for (_, state) in GamesWidgetPictures.states + GamesWidgetPictures.several {
             for family in GamesFamily.allCases {
+                let size = family == .lock ? CGSize(width: 126, height: 72) : family == .large ? CGSize(width: 260, height: 279)
+                    : family == .extraLarge ? CGSize(width: 602, height: 274) : CGSize(width: 126, height: 126)
                 for look in GamesLook.Mode.allCases {
-                    let face = GamesFace(state: state, family: family, look: GamesLook(look)).frame(width: 126, height: family == .lock ? 72 : 126)
+                    let face = GamesFace(state: state, family: family, look: GamesLook(look)).frame(width: size.width, height: size.height)
                     XCTAssertNotNil(ImageRenderer(content: face).cgImage)
                 }
             }
@@ -584,7 +1026,7 @@ final class GamesWidgetTests: XCTestCase {
     }
 
     /// TEST_RUNNER_BAB_SHOTS=<folder>: every family and state, at the sizes of an iPhone 17e, an
-    /// iPhone 18 Pro and a Mac.
+    /// iPhone 18 Pro, an iPad Air 11 and a Mac.
     func testWritesWidgetPicturesWhenAsked() throws {
         guard let dir = ProcessInfo.processInfo.environment["BAB_SHOTS"], !dir.isEmpty else { throw XCTSkip("set TEST_RUNNER_BAB_SHOTS to a directory") }
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -677,6 +1119,52 @@ enum GamesWidgetPictures {
         .list(GamesList(lobbies: lobbies, games: games, tournaments: tournaments), readAt: GamesWidgetTests.now, aged: aged)
     }
 
+    /// More things than the smaller widgets have rows for, and pairs: what the large ones show whole.
+    static let several: [(String, GamesState)] = {
+        func game(_ id: String, _ hand: Int, _ a: [String], _ b: [String], _ scores: (Int, Int)) -> GamesGame {
+            GamesGame(id: id, hand: hand, sides: [.init(names: a, score: scores.0), .init(names: b, score: scores.1)])
+        }
+        func solo(_ id: String, _ hand: Int, _ names: [String], _ scores: [Int]) -> GamesGame {
+            GamesGame(id: id, hand: hand, sides: zip(names, scores).map { .init(names: [$0], score: $1) })
+        }
+        let zach = lobby("l1", "Zach's Game", ["Zach", "Sharon"]), friday = lobby("l6", "Friday", ["Zach", "Sharon", "Gary", "Clara", "Viki", "Matt"])
+        let long = lobby("l2", "Christopher's Sunday Night Game", ["ChristopherBankhead", "Barbara", "🤖 Mary"])
+        let solos = lobby("l3", "Get Your Bid", ["Viki"], seats: 3, capacity: 3)
+        let games = [
+            game("g1", 7, ["Gary", "Clara"], ["Danny", "Matt"], (142, 97)), game("g2", 11, ["ChristopherBankhead", "Barbara"], ["Sharon", "🤖 Mary"], (-40, 215)),
+            solo("g3", 3, ["Ann", "Bob", "🤖 Mary"], [12, 5, -14]), game("g4", 4, ["Viki", "Ann"], ["Bob", "June"], (61, 58)),
+            game("g5", 12, ["Walter", "Nora"], ["Hugo", "Ada"], (188, 204)), game("g6", 2, ["Felix", "🤖 Zach"], ["Tom", "Eve"], (25, -10)),
+            solo("g7", 13, ["ChristopherBankhead", "Barbara", "🤖 Mary"], [112, 85, -114]), game("g8", 9, ["Rosa", "Ines"], ["Paul", "Omar"], (130, 91)),
+            game("g9", 5, ["Kim", "Lee"], ["Max", "Ivy"], (77, 64)),
+        ]
+        let tables = [
+            game("c1", 6, ["ChristopherBankhead", "WilhelminaVandermeer"], ["Maximilian", "🤖 Mary"], (101, -72)),
+            game("c2", 6, ["AlexandraConstantine", "Barbara"], ["Sharon", "TheodoreRoosevelt"], (88, 95)), games[0],
+        ]
+        let cup = GamesTournament(id: "t1", name: "BAB Invitational", phase: "round_active", round: 2, totalRounds: 4, players: 12)
+        return [
+            ("Two short games", on([], [games[0], games[3]])), ("Two Get Your Bids", on([], [games[2], games[6]])),
+            ("Three", on([zach], [games[0]], [cup])), ("Three, long names", on([long], Array(games[0...1]))),
+            ("Four", on([zach], [games[0], games[3]], [cup])), ("Four games", on([], [games[0], games[2], games[3], games[4]])),
+            ("Five", on([zach], [games[0], games[1], games[3]], [cup])), ("Six", on([zach, long], Array(games[0...2]), [cup])),
+            ("Seven", on([zach, long], Array(games[0...3]), [cup])), ("Ten", on([zach, long, friday], Array(games[0...5]), [cup])),
+            ("Tournament, long names", on([], tables, [cup])), ("Sixteen", on([zach, long, solos], games + tables.prefix(2) + [game("c3", 1, ["Leo", "Uma"], ["Ned", "Pia"], (3, 8))], [cup])),
+            ("Aged, three", on([zach], [games[0]], [cup], aged: true)), ("Aged, ten", on([zach, long, friday], Array(games[0...5]), [cup], aged: true)),
+        ]
+    }()
+
+    /// `count` things with every name 20 characters long and the widest scores: a lobby, then games
+    /// of two teams and of Get Your Bid in turn.
+    static func heaviest(_ count: Int) -> GamesState {
+        let names = ["ChristopherBankhead", "WilhelminaVandermeer", "AlexandraConstantine", "TheodoreRoosevelt", "MaximilianTheGreatest"].map { String($0.prefix(20)) }
+        let games = (1..<max(count, 1)).map { n in
+            GamesGame(id: "g\(n)", hand: 13, watching: 11, sides: n.isMultiple(of: 2)
+                ? zip(names, [-1140, 1215, 99]).map { .init(names: [$0], score: $1) }
+                : [.init(names: Array(names[0...1]), score: -1140), .init(names: Array(names[2...3]), score: 1215)])
+        }
+        return on([lobby("l1", "Christopher Bankhead Sunday Game", names + names.prefix(3))], games)
+    }
+
     static let states: [(String, GamesState)] = {
         let zach = lobby("l1", "Zach's Game", ["Zach", "Sharon"])
         let long = lobby("l2", "Christopher's Sunday Night Game", ["ChristopherBankhead", "Barbara", "🤖 Mary"])
@@ -705,11 +1193,11 @@ enum GamesWidgetPictures {
         let view: AnyView
 
         init(_ name: String, _ family: GamesFamily, _ width: CGFloat, _ height: CGFloat, columns: Int,
-             look: GamesLook = GamesLook(), type: DynamicTypeSize = .large) {
+             look: GamesLook = GamesLook(), type: DynamicTypeSize = .large, states: [(String, GamesState)] = GamesWidgetPictures.states) {
             self.name = name
             let accessory = family == .lock || family == .inline
             view = AnyView(LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 10), count: columns), spacing: 10) {
-                ForEach(GamesWidgetPictures.states, id: \.0) { name, state in
+                ForEach(states, id: \.0) { name, state in
                     VStack(spacing: 4) {
                         GamesFace(state: state, family: family, look: look).padding(accessory ? 0 : 16)
                             .frame(width: width, height: height)
@@ -724,6 +1212,15 @@ enum GamesWidgetPictures {
         }
     }
 
+    /// The large families' states, a few to a picture: one with all of them is too big to draw.
+    private static func big(_ name: String, _ width: CGFloat, _ height: CGFloat, look: GamesLook = GamesLook(), type: DynamicTypeSize = .large) -> [Board] {
+        let states = GamesWidgetPictures.states + several, wide = width > 500, count = wide ? 8 : 12
+        return stride(from: 0, to: states.count, by: count).enumerated().map { n, first in
+            Board("\(name)-\(n + 1)", wide ? .extraLarge : .large, width, height, columns: wide ? 2 : 4, look: look, type: type,
+                  states: Array(states[first..<min(first + count, states.count)]))
+        }
+    }
+
     static let boards = [
         Board("iphone-17e-small", .small, 158, 158, columns: 7), Board("iphone-17e-medium", .medium, 338, 158, columns: 3),
         Board("iphone-18-pro-small", .small, 164, 164, columns: 7), Board("iphone-18-pro-medium", .medium, 347, 164, columns: 3),
@@ -733,7 +1230,11 @@ enum GamesWidgetPictures {
         Board("tinted-small", .small, 158, 158, columns: 7, look: GamesLook(.accented)), Board("tinted-medium", .medium, 338, 158, columns: 3, look: GamesLook(.accented)),
         Board("large-type-small", .small, 158, 158, columns: 7, type: .accessibility3), Board("large-type-medium", .medium, 338, 158, columns: 3, type: .accessibility3),
         Board("large-type-lock", .lock, 160, 72, columns: 6, look: GamesLook(.vibrant), type: .accessibility3),
-    ]
+    ] + big("iphone-17e-large", 338, 354) + big("iphone-18-pro-large", 347, 365)
+        + big("ipad-air-11-large", 342, 342) + big("ipad-air-11-extra-large", 716, 342) + big("mac-large", 364, 382) + big("mac-extra-large", 752, 382)
+        + big("large-narrowest", 292, 311) + big("extra-large-narrowest", 634, 306)
+        + big("tinted-large", 338, 354, look: GamesLook(.accented)) + big("tinted-extra-large", 716, 342, look: GamesLook(.accented))
+        + big("large-type-large", 338, 354, type: .accessibility3) + big("large-type-extra-large", 716, 342, type: .accessibility3)
 }
 
 /// The felt as it is seen on a Home Screen from iOS 26, under the system's white.

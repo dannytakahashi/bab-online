@@ -49,6 +49,15 @@ enum GamesWords {
         return parts.count == 1 || full ? parts.joined(separator: "  ") : "+\(items.count) more"
     }
 
+    /// The longer line of a name broken into two where they come out most alike.
+    static func half(_ name: String) -> String {
+        let words = name.split(separator: " ")
+        return (0..<max(1, words.count)).map { n in
+            let lines = [words[..<n], words[n...]].map { $0.joined(separator: " ") }
+            return lines[0].count > lines[1].count ? lines[0] : lines[1]
+        }.min { $0.count < $1.count } ?? name
+    }
+
     /// "3:42 PM", in the person's own clock.
     static func time(_ date: Date, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var style = Date.FormatStyle(date: .omitted, time: .shortened)

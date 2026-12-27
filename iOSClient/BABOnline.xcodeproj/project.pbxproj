@@ -73,6 +73,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				GamesWidget/GamesFetch.swift,
+				GamesWidget/GamesLayout.swift,
 				GamesWidget/GamesLink.swift,
 				GamesWidget/GamesList.swift,
 				GamesWidget/GamesLoader.swift,

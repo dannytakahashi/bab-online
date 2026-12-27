@@ -9,11 +9,12 @@ struct BABOnlineWidgetBundle: WidgetBundle {
 }
 
 struct GamesWidget: Widget {
+    /// Extra large is offered on iPad and the Mac only; an iPhone leaves it out by itself.
     private static var families: [WidgetFamily] {
         #if os(iOS)
-        return [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline]
+        return [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryRectangular, .accessoryInline]
         #else
-        return [.systemSmall, .systemMedium]
+        return [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
         #endif
     }
 
@@ -42,8 +43,8 @@ struct GamesWidgetView: View {
     var body: some View {
         GamesFace(state: entry.state, family: GamesFamily(family), look: GamesLook(rendering: mode))
             .containerBackground(for: .widget) { GamesFelt() }
-            // medium's rows have links of their own; a tap between them opens the app
-            .widgetURL((GamesFamily(family) == .medium && entry.state.items.count > 1 ? .app : entry.state.link).url)
+            // several things have links of their own; a tap between them opens the app
+            .widgetURL(GamesFamily(family).link(entry.state).url)
     }
 }
 
