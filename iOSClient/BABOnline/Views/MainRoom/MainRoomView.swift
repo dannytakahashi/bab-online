@@ -119,7 +119,10 @@ private struct MainRoomScreen: View {
         #endif
         .onAppear {
             LobbyEmitter.joinMainRoom()
+            // behind it: a tapped notification's or widget's join waits for this
+            NewGameTaps.shared.mainRoomAppeared()
         }
+        .onDisappear { NewGameTaps.shared.mainRoomDisappeared() }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
                 didEnterBackground = true

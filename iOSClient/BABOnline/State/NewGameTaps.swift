@@ -12,7 +12,9 @@ import Combine
 /// The join never goes out while the app is still coming to the front: it waits until the app is
 /// in front and `settle` has passed, so the foreground's own `joinMainRoom` (MainRoomView after a
 /// background) and connection probe go out first; a `joinMainRoom` after the join would run the
-/// server's Leave flow and take the player back out of the lobby.
+/// server's Leave flow and take the player back out of the lobby. For the same reason it waits
+/// until the main room is on screen (`mainRoomAppeared`): after a cold start the session is back
+/// while the boot splash still covers it, and the room sends its own `joinMainRoom` as it appears.
 /// A join the server refuses (the lobby is gone, private, full or started) stays in the main room
 /// with the toast "That game isn't open anymore." or, when the host's game is listed in progress,
 /// "That game has already started." with Watch (`LobbyEmitter.joinAsSpectator`, the Spectate
@@ -48,15 +50,17 @@ final class NewGameTaps {
     /// The join sent for a tap, waiting for its answer (a refusal is claimed for `answerWindow`).
     private(set) var awaiting: (tap: NewGameTap, at: Date)?
     private var watchers: [AnyCancellable] = []
+    /// Main rooms on screen (one, or two for a moment: a leaving one goes after the next came).
+    private var mainRoomsShown = 0
 
     init() {}
 
     /// Wires the shared instance to the app's state (AppGraph.setupSocket): the place from the
     /// screen and the session gate, re-checked whenever either changes.
     func attach(app: AppState, mainRoom: MainRoomState, socket: SocketService) {
-        place = { [weak app, weak socket] in
-            guard let app, let socket else { return .waiting }
-            return NewGameRoute.place(screen: app.screen, canSend: socket.canSendMainRoomActions)
+        place = { [weak self, weak app, weak socket] in
+            guard let self, let app, let socket else { return .waiting }
+            return NewGameRoute.place(screen: app.screen, canSend: socket.canSendMainRoomActions, isShown: self.mainRoomsShown > 0)
         }
         gamesInProgress = { [weak mainRoom] in mainRoom?.inProgressGames ?? [] }
         socket.claimNewGameJoinError = { [weak self] in self?.claim($0) ?? false }
@@ -85,6 +89,17 @@ final class NewGameTaps {
         case .ignore:
             held = nil
         }
+    }
+
+    /// The main room came on screen and has sent its `joinMainRoom` (MainRoomView's onAppear).
+    func mainRoomAppeared() {
+        mainRoomsShown += 1
+        placeChanged()
+    }
+
+    /// The main room left the screen.
+    func mainRoomDisappeared() {
+        mainRoomsShown = max(0, mainRoomsShown - 1)
     }
 
     /// The app is in front: a held tap may join once `settle` has passed.

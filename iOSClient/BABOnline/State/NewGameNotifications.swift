@@ -41,9 +41,10 @@ struct NewGameTap: Equatable {
 /// Where a tapped newGame notification lands.
 enum NewGameRoute {
     enum Place: Equatable {
-        /// The main room with the session up (`SocketService.canSendMainRoomActions`): Join works.
+        /// The main room on screen with the session up (`SocketService.canSendMainRoomActions`): Join works.
         case mainRoom
-        /// Signed out, still connecting or restoring, or the main room before its session is up.
+        /// Signed out, still connecting or restoring, or the main room before its session is up or
+        /// under the boot splash.
         case waiting
         /// In a lobby, a tournament, at a table or watching one: the tap only opens the app.
         case busy
@@ -59,9 +60,10 @@ enum NewGameRoute {
     /// How long a tap waits for the main room (signed out, connecting).
     static let holdFor: TimeInterval = 600
 
-    static func place(screen: AppState.Screen, canSend: Bool) -> Place {
+    /// `isShown`: the main room is on screen and has sent its own `joinMainRoom`.
+    static func place(screen: AppState.Screen, canSend: Bool, isShown: Bool) -> Place {
         switch screen {
-        case .mainRoom: return canSend ? .mainRoom : .waiting
+        case .mainRoom: return canSend && isShown ? .mainRoom : .waiting
         case .signIn, .register: return .waiting
         case .gameLobby, .tournamentLobby, .game: return .busy
         }

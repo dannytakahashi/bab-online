@@ -55,12 +55,13 @@ final class NewGamePushTests: XCTestCase {
     // MARK: - Where a tap lands
 
     func testPlaces() {
-        XCTAssertEqual(NewGameRoute.place(screen: .mainRoom, canSend: true), .mainRoom)
-        XCTAssertEqual(NewGameRoute.place(screen: .mainRoom, canSend: false), .waiting)
-        XCTAssertEqual(NewGameRoute.place(screen: .signIn, canSend: false), .waiting)
-        XCTAssertEqual(NewGameRoute.place(screen: .register, canSend: false), .waiting)
+        XCTAssertEqual(NewGameRoute.place(screen: .mainRoom, canSend: true, isShown: true), .mainRoom)
+        XCTAssertEqual(NewGameRoute.place(screen: .mainRoom, canSend: true, isShown: false), .waiting, "under the boot splash")
+        XCTAssertEqual(NewGameRoute.place(screen: .mainRoom, canSend: false, isShown: true), .waiting)
+        XCTAssertEqual(NewGameRoute.place(screen: .signIn, canSend: false, isShown: false), .waiting)
+        XCTAssertEqual(NewGameRoute.place(screen: .register, canSend: false, isShown: false), .waiting)
         for screen in [AppState.Screen.gameLobby, .tournamentLobby, .game] {
-            XCTAssertEqual(NewGameRoute.place(screen: screen, canSend: true), .busy, "\(screen)")
+            XCTAssertEqual(NewGameRoute.place(screen: screen, canSend: true, isShown: false), .busy, "\(screen)")
         }
         let tap = NewGameTap(lobbyId: "l", host: "ann")
         XCTAssertEqual(NewGameRoute.decide(tap, at: .mainRoom), .join(tap))
@@ -104,6 +105,32 @@ final class NewGamePushTests: XCTestCase {
 
     private let tap = NewGameTap(lobbyId: "lob-1", host: "ann")
     private let refused: [String: Any] = ["code": "rejected", "message": "Lobby not found", "handler": "joinLobby"]
+
+    /// A cold start: the session is back while the splash still covers the main room. The room
+    /// sends its own joinMainRoom as it appears, which would take the player out of the lobby.
+    func testAColdStartsTapWaitsForTheMainRoomToAppear() {
+        let service = SocketService.shared, claim = service.claimNewGameJoinError
+        let wasReady = service.isSessionReady
+        defer {
+            service.claimNewGameJoinError = claim
+            service.isSessionReady = wasReady
+        }
+        let h = Harness(), t = taps(h), app = AppState()
+        t.attach(app: app, mainRoom: MainRoomState(), socket: service)
+        t.isFront = { true }
+        service.isSessionReady = true
+        app.screen = .mainRoom
+        t.tapped(tap)
+        t.placeChanged()
+        XCTAssertEqual(h.joined, [], "the room is still under the splash")
+        t.mainRoomAppeared()
+        XCTAssertEqual(h.joined, ["lob-1"])
+        // the next main room came before the old one went
+        t.mainRoomAppeared(); t.mainRoomDisappeared()
+        XCTAssertEqual(t.place(), .mainRoom)
+        t.mainRoomDisappeared()
+        XCTAssertEqual(t.place(), .waiting)
+    }
 
     func testInTheMainRoomATapJoinsAtOnce() {
         let h = Harness(); h.place = .mainRoom
