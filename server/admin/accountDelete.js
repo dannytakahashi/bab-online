@@ -33,7 +33,9 @@
  *   - pushDevices (game notifications, server/push/devices.js): every
  *     device row of the name is deleted (no notification goes to it again),
  *     and so is every widgetDevices row (the widgets' push addresses,
- *     server/push/widgetDevices.js);
+ *     server/push/widgetDevices.js); once more after the user document is
+ *     replaced, for a widget or another device that asked meanwhile (a
+ *     player's own delete revokes no session before that);
  *   - the user document itself (password hash, sessions, stats and
  *     botStats (human and bot games) and with them the leaderboard rows, pictures, block list, admin fields),
  *     REPLACED by _id AND name with a name hold (owner 2026-11-15): a
@@ -145,12 +147,15 @@ async function eraseAccount(db, user, { now = new Date(), pullBlocks = true } = 
     }
 
     // Its game-notification devices and its widgets' push addresses
-    for (const coll of ['pushDevices', 'widgetDevices']) {
-        if (!db[coll]) continue;
-        out[coll] = 0;
+    const deleteDevices = async (coll) => {
         for (const name of names) {
             out[coll] += (await db[coll].deleteMany({ username: name }))?.deletedCount || 0;
         }
+    };
+    const deviceColls = ['pushDevices', 'widgetDevices'].filter((coll) => db[coll]);
+    for (const coll of deviceColls) {
+        out[coll] = 0;
+        await deleteDevices(coll);
     }
 
     if (db.gameRecords) {
@@ -218,6 +223,16 @@ async function eraseAccount(db, user, { now = new Date(), pullBlocks = true } = 
         throw new Error(`eraseAccount: "${username}" changed before its document was deleted`);
     }
     out.heldUntil = new Date(now.getTime() + NAME_HOLD_MS);
+    // Rows written since the first pass: the sessions worked until just now
+    // (from here on routes/widget.js takes its own row back). The account is
+    // gone, so a failure is only logged: deleting again is not possible
+    for (const coll of deviceColls) {
+        try {
+            await deleteDevices(coll);
+        } catch (error) {
+            logger.warn('Deleted account: devices added during the deletion not removed', { coll, error: error.message });
+        }
+    }
     // Its tombstones, the old name's redirect among them; for an unfinished
     // rename also the ones still pointing at the old name
     for (const name of names) {

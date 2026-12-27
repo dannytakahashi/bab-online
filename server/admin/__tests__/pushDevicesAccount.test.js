@@ -28,6 +28,30 @@ test('deleting an account deletes its devices and nobody else\'s', async () => {
     expect(await owners(db)).toEqual([['Bea', tok('3')]]);
 });
 
+test('a device that registers while the account is being deleted goes too; if that last cleanup fails, the deletion still stands', async () => {
+    const world = () => createMemoryDb({ users: [{ username: 'Alan' }], gameRecords: [{ team1Players: ['Alan'], team2Players: [] }] });
+    const late = (db) => {
+        const write = db.gameRecords.updateMany.bind(db.gameRecords);
+        jest.spyOn(db.gameRecords, 'updateMany').mockImplementationOnce(async (...args) => {
+            await db.pushDevices.insertOne(device('Alan', '1'));
+            return write(...args);
+        });
+    };
+    const db = world();
+    late(db);
+    expect((await eraseAccount(db, await db.users.findOne({ username: 'Alan' }))).pushDevices).toBe(1);
+    expect(await owners(db)).toEqual([]);
+
+    const flaky = world();
+    late(flaky);
+    const del = flaky.pushDevices.deleteMany.bind(flaky.pushDevices);
+    jest.spyOn(flaky.pushDevices, 'deleteMany').mockImplementationOnce(del).mockRejectedValueOnce(new Error('down'));
+    const warn = jest.spyOn(require('../../utils/logger').logger, 'warn').mockImplementation(() => {});
+    await eraseAccount(flaky, await flaky.users.findOne({ username: 'Alan' }));
+    expect(await flaky.users.findOne({ username: 'Alan' })).toMatchObject({ mergedInto: '[deleted]' });
+    warn.mockRestore();
+});
+
 test('deleting an account with an unfinished rename also deletes the old name\'s devices', async () => {
     const db = createMemoryDb({
         users: [{ username: 'Alan', renamePending: { from: 'alan_old', at: new Date() } }],

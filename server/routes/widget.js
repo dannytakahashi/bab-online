@@ -31,7 +31,10 @@
  *     several devices with several widgets behind one address, all woken by
  *     one push, so it is wide;
  *   - widgetFailedIp, per client address, charged for a 401 only and much
- *     tighter: over it the address is refused before any database read;
+ *     tighter: over it the address is refused before any database read.
+ *     When its map is full of failing addresses, one that is not in it is
+ *     let through (widgetIp still counts it), so a host with many IPv6 /64s
+ *     cannot lock every other widget out;
  *   - widgetAccount, per account, only once the session checked out, so
  *     nobody without it can use up a player's budget.
  * An address that cannot be told (clientIp null) counts under one shared key
@@ -52,6 +55,7 @@ const { createModuleLogger } = require('../utils/logger');
 const widgetList = require('../game/widgetList');
 const devices = require('../push/devices');
 const widgetDevices = require('../push/widgetDevices');
+const widgetPush = require('../push/widgetPush');
 const defaultLimiter = require('../socket/rateLimiter');
 
 const logger = createModuleLogger('widget');
@@ -148,7 +152,10 @@ function createWidgetRouter({ getUsersCollection, getWidgetDevicesCollection = w
             const account = limiter.take('widgetAccount', user.username, now());
             if (!account.ok) return refuse(res, 'slowDown', account.retryAfterMs);
             if (body.push) await notePush(users, user.username, hash, body.push);
-            return res.status(200).json(widgetList.build(user.username, now()));
+            const lists = widgetList.build(user.username, now());
+            // (in the same step: the nudge knows what this widget shows)
+            if (body.push) widgetPush.listsRead(body.push.token.toLowerCase());
+            return res.status(200).json(lists);
         } catch (error) {
             logger.error('Widget list failed', { error: error.message });
             return refuse(res, 'unavailable');

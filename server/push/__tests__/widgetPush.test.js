@@ -162,6 +162,72 @@ describe('when a round goes out', () => {
     });
 });
 
+describe('a widget that read the lists between two rounds', () => {
+    /** The lists: as last sent, then a lobby `read` sees, then as last sent again. */
+    async function thereAndBack(read) {
+        await settled();
+        const alice = user('alice');
+        const bore = user('bore');
+        lobbyOf(alice);
+        await wait(COALESCE);
+        expect(sent).toHaveLength(2);
+        sent.length = 0;
+        lobbyOf(bore);
+        await wait(20000);
+        read();
+        lobbyHandlers.leaveLobby(bore, io);
+        await wait(10000);
+    }
+
+    test('is nudged when the lists went back to the last ones sent; the others are not', async () => {
+        await thereAndBack(() => widgetPush.listsRead(HEX('2')));
+        await wait(GAP);
+        expect(sent.map((s) => s.token)).toEqual(['2']);
+        await wait(10 * GAP);
+        expect(sent).toHaveLength(1);
+        emitLobbiesUpdated(io);
+        expect(widgetPush._isArmed()).toBe(false);
+    });
+
+    test('and is not when it has read them again by then', async () => {
+        await thereAndBack(() => widgetPush.listsRead(HEX('2')));
+        widgetPush.listsRead(HEX('2'));
+        await wait(10 * GAP);
+        expect(sent).toEqual([]);
+    });
+
+    test('a read arms nothing by itself, and never throws', async () => {
+        widgetPush.listsRead(HEX('1'));
+        expect(widgetPush._isArmed()).toBe(false);
+        lobbyOf(user('alice'));
+        jest.spyOn(require('../../game/widgetList'), 'signature').mockImplementationOnce(() => { throw new Error('boom'); });
+        expect(() => widgetPush.listsRead(HEX('1'))).not.toThrow();
+    });
+});
+
+describe('after a restart', () => {
+    test('the first client sends one round, with nothing changed since the boot', async () => {
+        widgetPush.firstClient();
+        await wait(COALESCE);
+        expect(sent).toHaveLength(2);
+        await wait(10 * GAP);
+        expect(sent).toHaveLength(2);
+    });
+
+    test('also when a round went out before it (the widgets may have read the old process then)', async () => {
+        await settled();
+        widgetPush.firstClient();
+        await wait(COALESCE);
+        expect(sent).toHaveLength(2);
+    });
+
+    test('nothing with the nudge off', () => {
+        process.env.WIDGET_PUSH = 'false';
+        widgetPush.firstClient();
+        expect(widgetPush._isArmed()).toBe(false);
+    });
+});
+
 describe('what counts as a change', () => {
     test('a game appearing and ending do; its scores, watchers and hand do not; nor does a lobby\'s or a tournament\'s name', async () => {
         const host = user('alice');
@@ -268,6 +334,56 @@ describe('sending', () => {
             sender.close();
             await new Promise((resolve) => server.close(resolve));
         }
+    });
+
+    const TIMEOUT = { ok: false, status: 0, reason: 'timeout', remove: false };
+
+    test.each([
+        ['no answer', TIMEOUT],
+        ['429', { ok: false, status: 429, reason: 'TooManyRequests', remove: false }],
+        ['503', { ok: false, status: 503, reason: 'ServiceUnavailable', remove: false }],
+    ])('a send that got %s is tried again after the gap, for that widget only', async (_what, failure) => {
+        answer = (row) => (row.token === HEX('1') ? failure : OK);
+        lobbyOf(user('alice'));
+        await wait(COALESCE);
+        expect(sent.map((s) => s.token)).toEqual(['1', '2']);
+        answer = () => OK;
+        await wait(GAP - 1);
+        expect(sent).toHaveLength(2);
+        await wait(1);
+        expect(sent.map((s) => s.token)).toEqual(['1', '2', '1']);
+        await wait(10 * GAP);
+        expect(sent).toHaveLength(3);
+    });
+
+    test('a refusal that trying again cannot change is not tried again', async () => {
+        answer = () => ({ ok: false, status: 403, reason: 'InvalidProviderToken', remove: false });
+        lobbyOf(user('alice'));
+        await wait(10 * GAP);
+        expect(sent).toHaveLength(2);
+    });
+
+    test('an APNs that stays down is given up on until the lists change; then every widget gets its tries again', async () => {
+        answer = () => TIMEOUT;
+        lobbyOf(user('alice'));
+        await wait(20 * GAP);
+        const tries = 1 + widgetPush.MAX_RETRIES;
+        expect(sent).toHaveLength(2 * tries);
+        expect(widgetPush._isArmed()).toBe(false);
+        lobbyOf(user('bea'));
+        await wait(20 * GAP);
+        expect(sent).toHaveLength(4 * tries);
+    });
+
+    test('a list change while a retry waits goes to every widget', async () => {
+        answer = (row) => (row.token === HEX('1') ? TIMEOUT : OK);
+        lobbyOf(user('alice'));
+        await wait(COALESCE);
+        answer = () => OK;
+        sent.length = 0;
+        lobbyOf(user('bea'));
+        await wait(10 * GAP);
+        expect(sent.map((s) => s.token)).toEqual(['1', '2']);
     });
 
     test('a database that is down: tried again after the gap, until it is sent', async () => {

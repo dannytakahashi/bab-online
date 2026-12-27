@@ -2,7 +2,8 @@
  * Deploy measurement in server/socket/index.js: every connection is counted
  * (utils/connectionStats.js, read by the SIGTERM line), gated old iOS
  * builds included, and the process's first connection is logged once with
- * its time. Nothing else about the connection changes.
+ * its time and tells the widget nudge (push/widgetPush.firstClient).
+ * Nothing else about the connection changes.
  */
 
 const { createMemoryDb } = require('../../testUtils/memoryDb');
@@ -18,6 +19,7 @@ jest.mock('../../database', () => ({
 const { setupSocketHandlers } = require('../index');
 const { makeSocket } = require('../../testUtils/gameDriver');
 const { socketLogger } = require('../../utils/logger');
+const widgetPush = require('../../push/widgetPush');
 const connectionStats = require('../../utils/connectionStats');
 
 let n = 0;
@@ -40,6 +42,7 @@ afterEach(() => jest.restoreAllMocks());
 
 test('the first connection is logged once with an ISO time; every connection is counted', () => {
     const info = jest.spyOn(socketLogger, 'info').mockImplementation(() => {});
+    const nudge = jest.spyOn(widgetPush, 'firstClient');
     connect();
     connect();
     connect('BAB%20Online/1 CFNetwork/3896.200.61 Darwin/27.2.0'); // a gated 1.0.0 still counts
@@ -48,4 +51,5 @@ test('the first connection is logged once with an ISO time; every connection is 
     expect(Object.keys(lines[0][1])).toEqual(['at']);
     expect(lines[0][1].at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     expect(connectionStats.connectionStats()).toMatchObject({ connectionsInLast60s: 3, connectionsTotal: 3 });
+    expect(nudge).toHaveBeenCalledTimes(1);
 });

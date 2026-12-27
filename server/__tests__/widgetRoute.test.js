@@ -35,6 +35,8 @@ const { createCompression } = require('../middleware/compression');
 const { createWidgetRouter } = require('../routes/widget');
 const widgetList = require('../game/widgetList');
 const widgetDevices = require('../push/widgetDevices');
+const widgetPush = require('../push/widgetPush');
+const { eraseAccount } = require('../admin/accountDelete');
 const { hashToken, SESSION_TTL_MS, REVOKE_ALL_SESSIONS } = require('../utils/sessionTokens');
 const { makeIo, makeSocket } = require('../testUtils/gameDriver');
 const { startLobbyGame, toBidding } = require('../testUtils/playAgainDriver');
@@ -446,6 +448,26 @@ describe('the limits', () => {
         expect((await ask({ username: 'Zach' })).status).toBe(200);
     });
 
+    test('a map full of failing addresses refuses those only: no other widget is locked out', async () => {
+        const cfg = rateLimiter.buckets.widgetFailedIp;
+        const saved = cfg.maxKeys;
+        cfg.maxKeys = 3;
+        try {
+            for (let i = 0; i < 3; i++) drain('widgetFailedIp', `2001:db8:1:${i}::/64`);
+            expect((await ask({ username: 'Zach' }, { ip: '2001:db8:1:1::9' })).status).toBe(429);
+            expect((await ask({ username: 'Zach' })).status).toBe(200);
+            // a failure there is still a 401, and takes nobody's place
+            expect(await ask({ username: 'nobody' })).toEqual(OUT);
+            expect([...rateLimiter.bucketState.get('widgetFailedIp').keys()]).toEqual([0, 1, 2].map((i) => `2001:db8:1:${i}::/64`));
+            // room again once they have refilled
+            clock += 3600000;
+            expect(await ask({ username: 'nobody' })).toEqual(OUT);
+            expect([...rateLimiter.bucketState.get('widgetFailedIp').keys()]).toEqual([HOME]);
+        } finally {
+            cfg.maxKeys = saved;
+        }
+    });
+
     test('a client cannot pick its address with X-Forwarded-For alone; without a usable one it shares the wide limit only', async () => {
         for (let i = 0; i < rateLimiter.buckets.widgetFailedIp.burst + 1; i++) {
             expect((await ask({ username: 'nobody' }, { ip: null, headers: { 'x-forwarded-for': `198.51.100.${i}` } })).status).toBe(401);
@@ -527,5 +549,31 @@ describe('the widget\'s push address', () => {
         });
         await ask({ username: 'Zach', push: push('a') });
         expect(rows()).toEqual([]);
+    });
+
+    test('a request that lands while the player deletes the account: no row outlives the deletion', async () => {
+        const db = mockDb.current;
+        const write = db.gameRecords.updateMany.bind(db.gameRecords);
+        let during;
+        jest.spyOn(db.gameRecords, 'updateMany').mockImplementationOnce(async (...args) => {
+            during = await ask({ username: 'Zach', push: push('a') });
+            expect(rows()).toHaveLength(1);
+            return write(...args);
+        });
+        const out = await eraseAccount(db, await db.users.findOne({ username: 'Zach' }), { pullBlocks: false });
+        expect(during.status).toBe(200);
+        expect(rows()).toEqual([]);
+        expect(out.widgetDevices).toBe(1);
+        expect(await ask({ username: 'Zach', push: push('a') })).toEqual(OUT);
+        expect(rows()).toEqual([]);
+    });
+
+    test('the nudge hears which push address read the lists, and only after a 200', async () => {
+        const read = jest.spyOn(widgetPush, 'listsRead');
+        await ask({ username: 'Zach' });
+        await ask({ username: 'Zach', push: push('a') }, { auth: 'Bearer wrong' });
+        expect(read).not.toHaveBeenCalled();
+        await ask({ username: 'Zach', push: push('A') });
+        expect(read.mock.calls).toEqual([[hex('a')]]);
     });
 });
