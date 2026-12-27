@@ -536,6 +536,27 @@ describe('searchCard', () => {
             expect(mayHold(second.lowest, 2, '6S 8S AS')).toBe('8S AS');
         });
 
+        test('of two ceilings in a suit the lower one stands', () => {
+            // Seat 2 loses under the bot's 10, later under the bot's king
+            const pos = readAfter('4D 5D', [4, '9S 10S 3S 4S'], [1, 'KC 2C 3C AC'], [4, 'JS KS 5S 6S']);
+            expect(mayHold(pos.lowest, 2, '7S 8S QS AS')).toBe('7S 8S');
+        });
+
+        test('the last-seat reads hold in the same deals', () => {
+            // Seat 4 closes a trick the bot wins with a club: no trump
+            const pos = readAfter('4D 5D 6D', [1, 'KS 7S 5S 3C']);
+            expect(mayHold(pos.lowest, 4, '3H 8H XL 3D')).toBe('3D');
+            expect(mayHold(pos.lowest, 2, '3S 8S')).toBe('8S');
+        });
+
+        test('last-seat reads that leave a hand too few cards are dropped, the lowest-card reads stay', () => {
+            // Seat 4 has only trump left; its 4 under seat 3's 5 would deny it every other one
+            const pos = readAfter('9C 10C', [1, 'KS AS 4S 3C'], [2, 'AC 5C 3D 4C'], [2, '7D 8D 3H 9D'], [4, '6H AH 7H 8H'], [1, 'QD JD 5H 4H']);
+            expect(mayHold(pos.lowest, 4, '9H 10H')).toBe('9H 10H');
+            expect(mayHold(pos.lowest, 2, '10D KD')).toBe('KD');
+            expect(mayHold(pos.others, 2, '10D KD')).toBe('10D KD');
+        });
+
         test('no ceiling when a ruff is winning: the suit could not have won', () => {
             const pos = readAfter('4D 5D 6D', [4, '10S 5H 7S 4S']);
             expect(mayHold(pos.lowest, 2, '6S 8S AS')).toBe('8S AS');

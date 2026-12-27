@@ -514,12 +514,27 @@ Marys that equals reads that always bind (-0.0 ±1.2 points a game). Beside
 players fitted on the real games it gains +2.8 ±1.4 points a game over three
 seatings, where binding reads gain +1.9.
 
+One Mary with such a player as partner against two of them, search only, the
+reads against without on the same deals:
+
+| Players | Deal sets, seed | Win rate | Margin per game |
+|---|---|---|---|
+| typical | 2000, 91002 | +0.7 ±0.9 points | +2.6 ±1.8 |
+| strong | 2000, 91003 | +0.6 ±0.9 points | +2.7 ±1.8 |
+| loose | 2000, 91004 | -0.1 ±0.9 points | +0.8 ±1.8 |
+| all three | 6000 | +0.4 ±0.5 points | +2.0 ±1.0 |
+
+So no gain is shown beside the loosest players. (Strong and loose were planned
+at 1000 deal sets and doubled after a look; at the planned sizes all three
+together give +1.5 ±1.3.)
+
 Paired harness as above, with the reads against without:
 
 | Comparison (Mary pair) | Deal sets, seed | Win rate | Margin per game |
 |---|---|---|---|
 | search only | 2000, 95011 | 50.8% ±0.8 | +4.4 ±1.5 |
-| with the play-outs, as seated live | 600, 95012 | 50.3% ±1.6 | +3.4 ±3.0 |
+| with the play-outs, as seated live | 1200, 91001 | 51.6% ±1.1 | +4.3 ±2.0 |
+| the same, other deals | 600, 95012 | 50.3% ±1.6 | +3.4 ±3.0 |
 
 The search only: as a void in the rule card's own card view the read adds
 nothing measurable (+0.3 ±0.5), and in the play-outs' deals none either (13
