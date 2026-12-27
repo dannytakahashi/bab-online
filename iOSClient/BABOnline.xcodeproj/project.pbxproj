@@ -12,6 +12,7 @@
 		8DC9CDEA789D3F46F57F753A /* v2 in Resources */ = {isa = PBXBuildFile; fileRef = 2BA20620A62B98BCB5D1E377 /* v2 */; };
 		DD000000000000000000000E /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = DD000000000000000000000D /* WebRTC */; };
 		FDC572703109F34CDB93BDCA /* v2 in Resources */ = {isa = PBXBuildFile; fileRef = 2BA20620A62B98BCB5D1E377 /* v2 */; };
+		BB1D6E700000000000000004 /* BABOnlineWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB1D6E700000000000000002 /* BABOnlineWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,13 +30,35 @@
 			remoteGlobalIDString = 2AC5F2EA7EC758EF4B1916F8;
 			remoteInfo = BABOnline;
 		};
+		BB1D6E700000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FC2182A22377A1A66C0AA437 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BB1D6E700000000000000001;
+			remoteInfo = BABOnlineWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		BB1D6E700000000000000003 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BB1D6E700000000000000004 /* BABOnlineWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		2BA20620A62B98BCB5D1E377 /* v2 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = v2; path = ../contract/fixtures/v2; sourceTree = "<group>"; };
 		7F8955A183A4B54328782B3C /* BAB Online.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BAB Online.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		CB6673F173D877D263761CA0 /* BABOnlineTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BABOnlineTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D86098882E56D3227C823026 /* BABOnlineUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BABOnlineUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB1D6E700000000000000002 /* BABOnlineWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BABOnlineWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -45,6 +68,27 @@
 				Info.plist,
 			);
 			target = 2AC5F2EA7EC758EF4B1916F8 /* BABOnline */;
+		};
+		BB1D6E70000000000000000E /* Exceptions for "BABOnline" folder in "BABOnlineWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				GamesWidget/GamesFetch.swift,
+				GamesWidget/GamesLink.swift,
+				GamesWidget/GamesList.swift,
+				GamesWidget/GamesLoader.swift,
+				GamesWidget/GamesWidgetSession.swift,
+				GamesWidget/GamesWidgetViews.swift,
+				GamesWidget/GamesWords.swift,
+				Generated/Theme.swift,
+			);
+			target = BB1D6E700000000000000001 /* BABOnlineWidget */;
+		};
+		BB1D6E70000000000000000F /* Exceptions for "BABOnlineWidget" folder in "BABOnlineWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = BB1D6E700000000000000001 /* BABOnlineWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -58,6 +102,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				CFEA175EBE4D64341E7EA949 /* Exceptions for "BABOnline" folder in "BABOnline" target */,
+				BB1D6E70000000000000000E /* Exceptions for "BABOnline" folder in "BABOnlineWidget" target */,
 			);
 			path = BABOnline;
 			sourceTree = "<group>";
@@ -65,6 +110,14 @@
 		E3DA42946C51C830BFA25C85 /* BABOnlineTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = BABOnlineTests;
+			sourceTree = "<group>";
+		};
+		BB1D6E70000000000000000D /* BABOnlineWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BB1D6E70000000000000000F /* Exceptions for "BABOnlineWidget" folder in "BABOnlineWidget" target */,
+			);
+			path = BABOnlineWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -93,6 +146,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BB1D6E700000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -100,6 +160,7 @@
 			isa = PBXGroup;
 			children = (
 				7E2AB04501AE19CA1AA49906 /* BABOnline */,
+				BB1D6E70000000000000000D /* BABOnlineWidget */,
 				E3DA42946C51C830BFA25C85 /* BABOnlineTests */,
 				775D590CC4D30F0172AC47AE /* BABOnlineUITests */,
 				2BA20620A62B98BCB5D1E377 /* v2 */,
@@ -113,6 +174,7 @@
 				7F8955A183A4B54328782B3C /* BAB Online.app */,
 				CB6673F173D877D263761CA0 /* BABOnlineTests.xctest */,
 				D86098882E56D3227C823026 /* BABOnlineUITests.xctest */,
+				BB1D6E700000000000000002 /* BABOnlineWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -150,10 +212,12 @@
 				62D94D871C0773A659D3DF54 /* Sources */,
 				DDFC3512B19BF4D5E47817EF /* Resources */,
 				6BFE364EE93244104CBB1EFA /* Frameworks */,
+				BB1D6E700000000000000003 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				BB1D6E700000000000000009 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				7E2AB04501AE19CA1AA49906 /* BABOnline */,
@@ -190,6 +254,28 @@
 			productReference = CB6673F173D877D263761CA0 /* BABOnlineTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		BB1D6E700000000000000001 /* BABOnlineWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB1D6E70000000000000000A /* Build configuration list for PBXNativeTarget "BABOnlineWidget" */;
+			buildPhases = (
+				BB1D6E700000000000000005 /* Sources */,
+				BB1D6E700000000000000006 /* Frameworks */,
+				BB1D6E700000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				BB1D6E70000000000000000D /* BABOnlineWidget */,
+			);
+			name = BABOnlineWidget;
+			packageProductDependencies = (
+			);
+			productName = BABOnlineWidget;
+			productReference = BB1D6E700000000000000002 /* BABOnlineWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -204,6 +290,10 @@
 						TestTargetID = 2AC5F2EA7EC758EF4B1916F8;
 					};
 					2AC5F2EA7EC758EF4B1916F8 = {
+						ProvisioningStyle = Automatic;
+					};
+					BB1D6E700000000000000001 = {
+						CreatedOnToolsVersion = 27.3;
 						ProvisioningStyle = Automatic;
 					};
 					BBD38828D56B3437DE82F9E0 = {
@@ -230,6 +320,7 @@
 			projectRoot = "";
 			targets = (
 				2AC5F2EA7EC758EF4B1916F8 /* BABOnline */,
+				BB1D6E700000000000000001 /* BABOnlineWidget */,
 				BBD38828D56B3437DE82F9E0 /* BABOnlineTests */,
 				29A61173821D71C3CF4364EE /* BABOnlineUITests */,
 			);
@@ -261,6 +352,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BB1D6E700000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -285,6 +383,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BB1D6E700000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -297,6 +402,11 @@
 			isa = PBXTargetDependency;
 			target = 2AC5F2EA7EC758EF4B1916F8 /* BABOnline */;
 			targetProxy = 1E9E5C8DB420D382EF978469 /* PBXContainerItemProxy */;
+		};
+		BB1D6E700000000000000009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BB1D6E700000000000000001 /* BABOnlineWidget */;
+			targetProxy = BB1D6E700000000000000008 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -612,6 +722,78 @@
 			};
 			name = Release;
 		};
+		BB1D6E70000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BABOnlineWidget/BABOnlineWidget.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "BABOnlineWidget/BABOnlineWidget-macOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 110;
+				"DEAD_CODE_STRIPPING[sdk=macosx*]" = YES;
+				INFOPLIST_FILE = BABOnlineWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.19;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.bab-online.BABOnline.Widget";
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = "com.bab-online.BABOnline.dev.Widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BB1D6E70000000000000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BABOnlineWidget/BABOnlineWidget.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "BABOnlineWidget/BABOnlineWidget-macOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 110;
+				"DEAD_CODE_STRIPPING[sdk=macosx*]" = YES;
+				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
+				INFOPLIST_FILE = BABOnlineWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.19;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.bab-online.BABOnline.Widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -647,6 +829,15 @@
 			buildConfigurations = (
 				42332E29F8EB40B3FFD63252 /* Debug */,
 				7B27ED57913E33CF637CC34B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BB1D6E70000000000000000A /* Build configuration list for PBXNativeTarget "BABOnlineWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB1D6E70000000000000000B /* Debug */,
+				BB1D6E70000000000000000C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -215,6 +215,7 @@ final class AuthSocketHandler {
                 let username = data["username"] as? String ?? self.authState.username
                 self.authState.username = username
                 self.authState.isAuthenticated = true
+                self.authState.shareWithWidget()
                 self.authState.error = nil
                 self.stopRestoreRetry()
                 if let notice = PasswordResetNotice.text(data["passwordReset"]) { self.authState.accountNotice = notice }

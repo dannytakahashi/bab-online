@@ -20,6 +20,7 @@ on:
     paths:
       - 'iOSClient/**'
       - 'contract/fixtures/**'
+      - 'contract/widget/**'
       - 'client/tokens/**'
       - 'scripts/check-apple-platform.js'
       - '.github/workflows/apple.yml'

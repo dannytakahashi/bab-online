@@ -94,6 +94,11 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         GamePushSettings.shared.registrationFailed(error)
     }
 
+    /// A click on the games widget (`GamesWidgetTaps`; the app opens no other URL).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach { GamesWidgetTaps.open($0) }
+    }
+
     /// Closing the window quits, except in a hosted test run: there is no main window then, and
     /// the windows the unit tests put views in (TestWindow) must not end the run when they go.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Self.underXCTest }

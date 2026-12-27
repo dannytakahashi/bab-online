@@ -8,5 +8,10 @@
 	<array>
 		<string>webcredentials:babonline.io</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(CFBundleIdentifier)</string>
+		<string>$(AppIdentifierPrefix)com.bab-online.shared</string>
+	</array>
 </dict>
 </plist>

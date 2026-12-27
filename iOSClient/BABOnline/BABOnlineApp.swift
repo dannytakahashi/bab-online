@@ -33,6 +33,8 @@ struct BABOnlineApp: App {
                 }
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
+                // a tap on the games widget (GamesLink: WidgetKit opens the app with it)
+                .onOpenURL { GamesWidgetTaps.open($0) }
         }
         #elseif os(macOS)
         // one main window, never a second: one socket per process means one ContentView (§3.1)
@@ -63,6 +65,9 @@ struct BABOnlineApp: App {
                 }
                 // a profile sheet of the screen that went away no longer holds the Safety alerts back
                 .onChange(of: graph.appState.screen) { _, _ in ProfileSheets.shared.screenChanged() }
+                // a click on the games widget; MacAppDelegate's application(_:open:) hears it
+                // instead when AppKit asks the delegate first
+                .onOpenURL { GamesWidgetTaps.open($0) }
                 #if DEBUG
                 // agents' snapshots: -uiOpenSettings <pane>, -uiOpenWindow <id> (Debug/MacProbes+macOS)
                 .modifier(MacProbeWindows())

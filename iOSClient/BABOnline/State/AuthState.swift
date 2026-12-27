@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Security
 
@@ -30,6 +31,11 @@ final class AuthState: ObservableObject {
         !username.isEmpty && !sessionToken.isEmpty
     }
 
+    /// The games widget's copy of the session (docs/claude/ios-widget.md, Credentials).
+    var widgetSession: GamesWidgetSessionStore = GamesWidgetKeychain()
+    /// After that copy was written or removed (`GamesWidgetReloader`).
+    let widgetSessionChanged = PassthroughSubject<Void, Never>()
+
     init() {
         loadCredentials()
     }
@@ -37,6 +43,15 @@ final class AuthState: ObservableObject {
     func saveCredentials() {
         saveKeychainItem(key: usernameKey, value: username)
         saveKeychainItem(key: sessionTokenKey, value: sessionToken)
+        shareWithWidget()
+    }
+
+    /// Gives the games widget this session, or takes it back when there is none. Also after a
+    /// restore, which saves nothing: a player signed in since before the widget existed gets it.
+    func shareWithWidget() {
+        widgetSession.write(hasStoredSession
+            ? GamesWidgetSession(username: username, sessionToken: sessionToken, server: ServerConfig.baseURL) : nil)
+        widgetSessionChanged.send()
     }
 
     func loadCredentials() {
@@ -54,6 +69,7 @@ final class AuthState: ObservableObject {
 
         username = ""
         sessionToken = ""
+        shareWithWidget()
         isAuthenticated = false
         error = nil
         deleteAccountError = nil

@@ -9,6 +9,7 @@ The committed `iOSClient/BABOnline.xcodeproj` is the only source of project conf
 - `iOSClient/BABOnline/` is a **folder synchronized with the BABOnline target** (Xcode 16 `PBXFileSystemSynchronizedRootGroup`, project format `objectVersion = 77`). To add Swift files, folders or asset catalogs, put them under that folder. They are part of the app with no project-file edit.
 - Every file in that folder becomes a target member by type. `.swift` files are compiled, and anything else (asset catalogs, JSON, images, even a stray `README.md`) is copied into the app bundle. To keep a file out of the target, put it outside `iOSClient/BABOnline/` (like `iOSClient/generate_icon.swift`), or untick its Target Membership in Xcode's File inspector. That adds it to the folder's exception set.
 - `Info.plist` stays in that exception set (`membershipExceptions`), used through `INFOPLIST_FILE`. `BABOnline.entitlements` is used through `CODE_SIGN_ENTITLEMENTS`; Xcode keeps a `.entitlements` file out of the bundle on its own, so it is not in the set.
+- The widget extension `BABOnlineWidget` has its own synchronized folder, `iOSClient/BABOnlineWidget/`, and also compiles the files of `iOSClient/BABOnline/` listed in that folder's exception set for it (`BABOnline/GamesWidget/`, `Generated/Theme.swift`): `docs/claude/ios-widget.md`.
 - Swift packages are pinned in `project.pbxproj`; `Package.resolved` (generated under `BABOnline.xcodeproj/project.xcworkspace/`) is not committed.
 
 ## Tests (BABOnlineTests)
