@@ -249,6 +249,7 @@ struct GamesScale: Equatable {
     /// A big number's line: digits have no descenders, so less than the font's own height.
     func digits(_ size: CGFloat) -> CGFloat { size * k * 0.86 }
     func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: text(size), weight: weight) }
+    /// A big score: its digits as wide as they are, so "215" holds together (rows keep them equal, to line up).
     func number(_ size: CGFloat) -> Font { .system(size: size * k, weight: .semibold) }
 }
 
@@ -674,7 +675,7 @@ private struct SmallFace: View {
     }
 
     private func number(_ score: Int, _ fit: Fit) -> some View {
-        Text(GamesWords.score(score)).font(fit.s.number(fit.size)).monospacedDigit().foregroundStyle(look.ink)
+        Text(GamesWords.score(score)).font(fit.s.number(fit.size)).foregroundStyle(look.ink)
             .fixedSize().frame(height: fit.s.digits(fit.size))
     }
 
@@ -826,7 +827,7 @@ private struct MediumFace: View {
                             }
                         }
                         .foregroundStyle(look.side(i)).accentedNames()
-                        Text(GamesWords.score(g.sides[i].score)).font(s.number(fit.size)).monospacedDigit().foregroundStyle(look.ink)
+                        Text(GamesWords.score(g.sides[i].score)).font(s.number(fit.size)).foregroundStyle(look.ink)
                             .fixedSize().frame(height: s.digits(fit.size))
                     }
                     .frame(maxWidth: .infinity)
@@ -1094,7 +1095,7 @@ private struct LargeFace: View {
     }
 
     private func score(_ score: Int, _ size: CGFloat) -> some View {
-        Text(GamesWords.score(score)).font(.system(size: size, weight: .semibold)).monospacedDigit().foregroundStyle(look.ink).fixedSize()
+        Text(GamesWords.score(score)).font(.system(size: size, weight: .semibold)).foregroundStyle(look.ink).fixedSize()
     }
 
     // MARK: Posters
@@ -1108,7 +1109,7 @@ private struct LargeFace: View {
                 if p.tall {
                     // as big as a game's score
                     Seats(lobby: l, look: look, size: plan.suit, gap: plan.suit * p.gap / p.suit, count: nil)
-                    Text(l.countText).font(.system(size: plan.count, weight: .semibold)).monospacedDigit().foregroundStyle(look.ink)
+                    Text(l.countText).font(.system(size: plan.count, weight: .semibold)).foregroundStyle(look.ink)
                         .fixedSize().frame(height: plan.count * 0.86).padding(.top, 14 * s.k)
                 } else {
                     Seats(lobby: l, look: look, size: plan.suit, gap: plan.suit * p.gap / p.suit, count: .system(size: plan.count, weight: .semibold))
