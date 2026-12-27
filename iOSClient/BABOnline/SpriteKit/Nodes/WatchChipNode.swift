@@ -44,7 +44,7 @@ final class WatchChipNode: SKNode {
             return
         }
         eye.position = CGPoint(x: -size.width / 2 + 3 + Self.eyeSize.width / 2, y: 0)
-        let label = SKLabelNode(text: text)
+        let label = DrawnLabelNode(text: text)
         label.role = "watch.count"
         label.fontName = Theme.SK.fontName(.bold)
         label.fontSize = 10

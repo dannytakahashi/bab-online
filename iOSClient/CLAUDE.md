@@ -52,7 +52,7 @@ Elsewhere: wire rules `contract/CLAUDE.md` (the upgrade gate: `contract/CLAUDE.m
 - Seat badges: rules in `State/Table/SeatBadges.swift`; never on my own seat.
 - Over-the-shoulder view: `State/Table/Shoulder.swift` is the only sender of `watchHand`. A watcher's role stays `.spectator` and `holdsSeat` never includes it; play, bid and tutorial actions (`LocalAction.submitPlay` / `.submitBid`, `ActionCoordinator.tutorialOn` / `tutorialOff`) require `viewer.role == .seat`.
 - Seat taps add no node and make none interactive (`TableInput`, `GameSKScene+Input.swift`).
-- SpriteKit VoiceOver: a node group read as one element is a `SpokenGroupNode` (its frame is its children's drawn bounds), and its labels call `hideFromAccessibility()`; otherwise VoiceOver focuses a point and reads each SKLabelNode again.
+- SpriteKit VoiceOver: a node group read as one element is a `SpokenGroupNode` (its frame is its children's drawn bounds), and its labels are `DrawnLabelNode`s that call `hideFromAccessibility()` (a plain SKLabelNode stays an element while VoiceOver is on); otherwise VoiceOver focuses a point and reads each SKLabelNode again.
 
 ## iOS score bar
 

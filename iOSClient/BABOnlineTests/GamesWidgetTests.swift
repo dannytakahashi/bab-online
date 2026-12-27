@@ -735,6 +735,7 @@ final class GamesWidgetTests: XCTestCase {
     #if os(iOS)
     /// Each item is one element that says its own words and opens its own link.
     func testEachItemSpeaksAndOpensItself() throws {
+        try TestAccessibility.switchOn(for: self)
         for (family, size) in Self.narrowest {
             for count in [2, 3, 4, 7, 12] where family == .extraLarge || count < 8 {
                 let items = random(count, UInt64(40 + count))
