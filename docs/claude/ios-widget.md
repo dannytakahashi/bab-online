@@ -4,7 +4,7 @@ Never auto-loaded: open it for the widget extension (`iOSClient/BABOnlineWidget/
 
 ## Games widget
 
-One widget, "Games" (`GamesWidgetKind.games`; widgets already placed are lost if the kind changes): open lobbies, games in progress and tournaments. Families: small and medium everywhere, the Lock Screen's rectangle and line on iOS only.
+One widget, "Games" (`GamesWidgetKind.games`; widgets already placed are lost if the kind changes): open lobbies, games in progress and tournaments. Families: small, medium and large everywhere, extra large on iPad and the Mac (one list for all of iOS: an iPhone leaves it out by itself), the Lock Screen's rectangle and line on iOS only.
 
 ### Target and files
 
@@ -36,27 +36,29 @@ One widget, "Games" (`GamesWidgetKind.games`; widgets already placed are lost if
 ### Refreshes
 
 - From iOS 26 and macOS 26 the server pushes when the list changes: `GamesPushHandler` keeps the token and asks for a reload, and every read sends the token WidgetKit has (`push`, `sandbox` in Debug and `production` in Release, as the app's own registration). Below that the timeline and the app's reloads are all there is.
-- `GamesWidgetReloader` (attached in `AppGraph.setupSocket()`, so never in tests or UI fixtures) asks for a reload 0.5 s after the session's copy changed, 3 s after the main room's lists last changed in a way the widget shows (`Shown`: its first three items and how many of each kind; not who watches), and at once when the app goes to the background. While the app is not in front (a Mac's main room behind other windows) list changes ask at most every 2 minutes, the last one always: only a front app's reloads are free of the system's daily allowance.
+- `GamesWidgetReloader` (attached in `AppGraph.setupSocket()`, so never in tests or UI fixtures) asks for a reload 0.5 s after the session's copy changed, 3 s after the main room's lists last changed in a way the widget shows (`Shown`: as many first items as the largest family has rows, `GamesFamily.mostRows`, and how many of each kind; not who watches), and at once when the app goes to the background. While the app is not in front (a Mac's main room behind other windows) list changes ask at most every 2 minutes, the last one always: only a front app's reloads are free of the system's daily allowance.
 
 ### Taps
 
 - `GamesLink` URLs (`bab-widget://lobby?id=&host=`, `game`, `tournament`, `open`) are what WidgetKit hands to the containing app. The scheme is registered nowhere (`CFBundleURLTypes` stays absent), so no page and no other iOS app can open one; on the Mac a program running there can hand any app a URL, so a link never does more than a tapped notification does. Anything but the exact form is ignored.
 - `.onOpenURL` on both scenes and `MacAppDelegate.application(_:open:)` call `GamesWidgetTaps.open`: on the Mac the first gets the click that launches the app, the second every click while it runs, never both. A lobby goes through `NewGameTaps`, as a tapped notification does (`docs/claude/ios-screens.md`, Game notifications). `host` is a person in the lobby, which is how a lobby that has started finds its game. A game or tournament only opens the app.
-- Small and Lock Screen widgets open their one item; medium's rows are links of their own.
+- Small and Lock Screen widgets open their one item. In medium, large and extra large each of several items is a link of its own, and a tap between them opens the app (`GamesFamily.link`).
 
 ### Looks
 
-- `GamesFace(state:family:look:)` draws a state into the frame it gets, scaled from the 170 pt designs (`GamesScale`: `k` for suits and big scores, `t` for words). Dynamic Type grows the words as far as the frame has room, the suits only where they stay on their line; with large type medium shows two rows and counts the rest. No word is under 11 pt.
+- `GamesFace(state:family:look:)` draws a state into the frame it gets, scaled from the family's design (`GamesFamily.design`; `GamesScale`: `k` for suits and big scores, `t` for words). Dynamic Type grows the words as far as the frame has room, the suits only where they stay on their line; with large type there are fewer rows and more is counted (`GamesFamily.rows`: medium 3 or 2, large 7 or 5, extra large 14 or 10). No word is under 11 pt.
 - The felt (`GamesFelt`) is the widget's `containerBackground`. From iOS 26 the system lays white over it (12.5 % at the top to 5 % at the bottom, measured on a simulator's Home Screen, the same in light and dark: `GamesGlass`), so there the felt is drawn that much darker and what is seen is the felt of the design; words keep 4.5:1 on its lightest part as seen. The Mac does the same (measured on macOS 27.2). `GamesWidgetPictures` draws the white too, so its pictures look like a Home Screen.
 - Seats are suits, filled when taken and hollow when open; three in Get Your Bid. The count is out of the table's seats, and out of the lobby's capacity once more people are in than the table seats.
-- Lobbies with a seat left come first, then full ones, games, tournaments. Small shows the first and counts the rest; medium up to three rows.
+- Lobbies with a seat left come first, then full ones, games, tournaments. Small shows the first and counts the rest.
+- Medium, large and extra large are one view (`WideFace`). Few items are posters (`GamesFamily.posters`): one in medium, up to two in large, up to four in extra large, all trying the same sizes so their scores match. In a tall space (one alone in large, a column of extra large) a game's sides stand one under the other and a lobby's count is as big as a score (`Poster.tall`).
+- More items are rows (`GamesFamily.rowSizes`: the fewer, the bigger), all of one size and height, so what one row's long names need all rows get (`sized`). Extra large has two columns on the same lines; of an odd number up to nine the first item is a poster two rows high, so no place stays empty.
 - A game takes the biggest score at which the names still fit (`Fit`): names on one line, then a line each. A long name gets up to 15 % smaller before it is cut, and the slash or comma after it is never cut (`Names`). On small, the line under both teams holds the hand and, at the right, the age, what else is on or who watches: never beside a team's score, where it would read as that team's.
-- The line above the clock names every side, else the first team before both scores, else gives the hand and the scores. In rows the hand number gives way before a name is cut.
+- The line above the clock names every side, else the first team before both scores, else gives the hand and the scores. In rows the hand number gives way before a name is cut. In large and extra large rows a game's names get smaller together, down to 70 %; with up to four rows two names too long for a line take one each, and a lobby's long name takes two lines where the rows are high enough.
 - Tinted and clear widgets and the Lock Screen keep only how solid a thing is: `GamesLook` draws those in white, and names lose the bot's emoji. On the Mac names are not accentable (`accentedNames`): in a greyed widget an accented group or a cut name comes out as dim as secondary text. The suits are accented one by one for the same reason.
 - VoiceOver reads each item as one element (`GamesWords.spoken`).
 
 ### Testing
 
-- `GamesWidgetTests` covers all of the above without a server. Its pictures: `TEST_RUNNER_BAB_SHOTS=<folder>` with `-only-testing:BABOnlineTests/GamesWidgetTests/testWritesWidgetPicturesWhenAsked` writes every state in every family at the sizes of an iPhone 17e, an iPhone 18 Pro and a Mac, the narrowest widgets, tinted and with large type.
+- `GamesWidgetTests` covers all of the above without a server. Its pictures: `TEST_RUNNER_BAB_SHOTS=<folder>` with `-only-testing:BABOnlineTests/GamesWidgetTests/testWritesWidgetPicturesWhenAsked` writes every state in every family at the sizes of an iPhone 17e, an iPhone 18 Pro, an iPad Air 11 (large and extra large) and a Mac, the narrowest widgets, tinted and with large type. `GamesWidgetPictures.several` adds states with many items for large and extra large.
 - The keychain test needs a signed test host (a simulator run signs one; `CODE_SIGNING_ALLOWED=NO` skips it). An unsigned app gives the widget no session, so it says "Sign in to see games".
 - Signing and profiles for a release: `docs/ios-releases.md`, Archive and upload.
