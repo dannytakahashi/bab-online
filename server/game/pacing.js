@@ -114,6 +114,12 @@ const LEGACY = {
     // Every profile; zero keeps the gap (a window, not a delay)
     NEW_GAME_PUSH_DELAY_MS: 0,
     NEW_GAME_PUSH_GAP_MS: 5 * 60 * 1000,
+    // Widget nudges (server/push/widgetPush.js): how long list changes are
+    // gathered into one round, and the least time between two rounds (the
+    // last state is always sent, at the gap's end). Every profile; zero
+    // keeps the gap (a window, not a delay)
+    WIDGET_PUSH_COALESCE_MS: 3000,
+    WIDGET_PUSH_GAP_MS: 2 * 60 * 1000,
 };
 
 /**
@@ -325,6 +331,7 @@ const ZERO = Object.fromEntries(Object.entries(LEGACY).map(([k, v]) => [k, Array
 ZERO.AMBIENT_CHECK_MS = 1;
 ZERO.AMBIENT_IDLE_MS = LEGACY.AMBIENT_IDLE_MS;
 ZERO.NEW_GAME_PUSH_GAP_MS = LEGACY.NEW_GAME_PUSH_GAP_MS;
+ZERO.WIDGET_PUSH_GAP_MS = LEGACY.WIDGET_PUSH_GAP_MS;
 
 const PROFILES = {
     standard: STANDARD,

@@ -127,7 +127,8 @@ function adminDb() {
         passwordResets: database.getPasswordResetsCollection?.(),
         adminAudit: database.getAdminAuditCollection?.(),
         tournamentRecords: database.getTournamentRecordsCollection?.(),
-        pushDevices: database.getPushDevicesCollection?.()
+        pushDevices: database.getPushDevicesCollection?.(),
+        widgetDevices: database.getWidgetDevicesCollection?.()
     };
 }
 
@@ -629,10 +630,20 @@ const RUN = {
                 logger.warn('Sign out everywhere: push devices not removed', { error: error.message });
             }
         }
+        // Its widgets' push addresses too: a widget that is still signed in
+        // (the owner's, once they sign in again) sends its own again
+        let widgetDevices = 0;
+        if (db.widgetDevices) {
+            try {
+                widgetDevices = await removeAccountDevices(db.widgetDevices, username);
+            } catch (error) {
+                logger.warn('Sign out everywhere: widget devices not removed', { error: error.message });
+            }
+        }
         return {
             reply: { username, revokedSessions, disconnected },
             target: username,
-            detail: `${revokedSessions} saved session(s) revoked, ${disconnected} live connection(s) signed out${revokedLinks ? `; ${revokedLinks} open reset link(s) cancelled` : ''}${pushDevices ? `; ${pushDevices} notification device(s) removed` : ''}`
+            detail: `${revokedSessions} saved session(s) revoked, ${disconnected} live connection(s) signed out${revokedLinks ? `; ${revokedLinks} open reset link(s) cancelled` : ''}${pushDevices ? `; ${pushDevices} notification device(s) removed` : ''}${widgetDevices ? `; ${widgetDevices} widget device(s) removed` : ''}`
         };
     },
 

@@ -11,6 +11,7 @@ The per-device Settings switch "Notify me when someone starts a game" (off by de
 - `server/push/newGamePush.js`: the trigger and the rules (its header is the spec). `mainRoomHandlers.createLobby` calls `lobbyCreated(io, lobby)` after its own emits (nothing on the wire changes). The decision runs on the next timer tick after createLobby's emits (`pacing().NEW_GAME_PUSH_DELAY_MS`, 0 in every profile), on a `safeTimeout` that is unref'd, so a lobby made private (web: only after creation), filled or started later has already been announced.
 - `server/push/apns.js`: node `http2` + an ES256 provider JWT (`server/push/jwt.js`, cached 50 min); one HTTP/2 session per origin. `server/push/fcm.js`: an RS256 assertion for an OAuth2 access token (cached until a minute before expiry), then FCM HTTP v1 `messages:send` with global `fetch`. Both resolve `{ok, status, reason, remove}` and never throw (FCM's `reason` is the FcmError `errorCode`, such as UNREGISTERED, when the answer has one, else the error status).
 - `server/push/config.js`: the environment (below), read per call; the senders are built once.
+- The widget nudge (`server/push/widgetPush.js`, `apns.js` kind `widgets`, `WIDGET_PUSH`) shares the APNs sender and nothing else: `docs/claude/server-widget.md`.
 
 ## The rules at send time
 

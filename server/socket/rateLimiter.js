@@ -278,7 +278,19 @@ class RateLimiter {
             //   again in a minute". A press reaches only the account's own
             //   devices, so this guards APNs / FCM cost and the provider
             //   token's standing
-            testPushAccount: { burst: 5, perHour: 300, maxKeys: 10000 }
+            testPushAccount: { burst: 5, perHour: 300, maxKeys: 10000 },
+            // - widgetIp / widgetFailedIp / widgetAccount: the widget's
+            //   POST /api/widget/games (routes/widget.js says which request
+            //   charges which). Every widget of every device asks on its
+            //   own, all at once after a nudge (at most one per 2 min), and
+            //   again when the app reloads them: about 40 requests at once
+            //   for a home of ten devices with four widgets each, and 1200
+            //   an hour. A 401 is a signed-out widget (two an hour each) or
+            //   somebody guessing, which a uuid makes hopeless; the tight
+            //   limit is for the database reads
+            widgetIp: { burst: 300, perHour: 3600, maxKeys: 10000 },
+            widgetFailedIp: { burst: 30, perHour: 60, maxKeys: 10000 },
+            widgetAccount: { burst: 120, perHour: 1200, maxKeys: 10000 }
         };
         // bucket name -> Map<key, {tokens, at}>
         this.bucketState = new Map();

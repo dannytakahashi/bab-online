@@ -181,6 +181,7 @@ The `docs/claude/server-*.md` files below never load on their own: open the one 
 | Tournament server notices | `docs/claude/server-tournaments.md`, Tournament server notices |
 | Tournament voice, deploy survival | `docs/claude/server-tournaments.md`, Voice and deploy survival (pointers) |
 | Game notifications (push) | `docs/claude/server-push.md` |
+| The widget: `POST /api/widget/games`, `widgetDevices`, the nudge (`push/widgetPush.js`, called first in `emitLobbiesUpdated`) | `docs/claude/server-widget.md` |
 | Get Your Bid: the mode and its rules (three seats, exact-bid scoring, the Forbidden Bid, all zeros played) | `docs/claude/server-gyb.md`, The mode and its rules |
 | Get Your Bid: one engine, one flag | `docs/claude/server-gyb.md`, One engine, one flag |
 | Get Your Bid: rules functions and state | `docs/claude/server-gyb.md`, Rules functions and state |

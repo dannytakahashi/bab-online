@@ -45,6 +45,8 @@
  *   users.adminSetBy          who made someone an admin
  *   pushDevices               game-notification devices (server/push/
  *                             devices.js): moved to the new name
+ *   widgetDevices             the widgets' push addresses (server/push/
+ *                             widgetDevices.js): moved, updatedAt kept
  *   tournamentRecords         the tournament history (players, winners,
  *                             scoreboard usernames, the Cut for a buck
  *                             participants and winner, the host:
@@ -207,6 +209,10 @@ async function renameEverywhere(db, from, to, { selfId, now = new Date() }) {
     // Game-notification devices follow the account
     if (db.pushDevices) {
         out.pushDevices = (await db.pushDevices.updateMany({ username: from }, { $set: { username: to, updatedAt: now } }))?.modifiedCount || 0;
+    }
+    // And its widgets' push addresses (updatedAt is only the widget's to set)
+    if (db.widgetDevices) {
+        out.widgetDevices = (await db.widgetDevices.updateMany({ username: from }, { $set: { username: to } }))?.modifiedCount || 0;
     }
     return out;
 }

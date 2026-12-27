@@ -52,16 +52,21 @@ async function register(coll, { username, platform, token, environment, build, c
         if (error?.code !== 11000) throw error;
         await coll.updateOne({ token }, { $set: set });
     }
-    // Keep the newest MAX_DEVICES_PER_USER for the account
+    const pruned = await keepNewest(coll, username, MAX_DEVICES_PER_USER);
+    return { moved: Boolean(before && before.username !== username), pruned };
+}
+
+/** Keep the account's `max` most recently updated rows (push/widgetDevices.js too). @returns {Promise<number>} removed */
+async function keepNewest(coll, username, max) {
     const rows = await coll.find({ username }, { projection: { token: 1, updatedAt: 1 } }).toArray();
     let pruned = 0;
-    if (rows.length > MAX_DEVICES_PER_USER) {
+    if (rows.length > max) {
         rows.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-        for (const row of rows.slice(MAX_DEVICES_PER_USER)) {
+        for (const row of rows.slice(max)) {
             pruned += (await coll.deleteOne({ token: row.token, username }))?.deletedCount || 0;
         }
     }
-    return { moved: Boolean(before && before.username !== username), pruned };
+    return pruned;
 }
 
 /** Remove `token` if it is `username`'s. @returns {Promise<boolean>} removed */
@@ -102,4 +107,4 @@ async function removeAccount(coll, username) {
     return (await coll.deleteMany({ username }))?.deletedCount || 0;
 }
 
-module.exports = { collection, register, unregister, removeToken, candidates, ofAccount, removeAccount, SEND_PROJECTION, MAX_DEVICES_PER_USER };
+module.exports = { collection, register, keepNewest, unregister, removeToken, candidates, ofAccount, removeAccount, SEND_PROJECTION, MAX_DEVICES_PER_USER };

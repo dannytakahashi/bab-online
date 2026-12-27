@@ -1192,7 +1192,8 @@ async function eraseOwnAccount(io, usersCollection, user, current, username) {
         reports: database.getReportsCollection?.(),
         passwordResets: database.getPasswordResetsCollection?.(),
         tournamentRecords: database.getTournamentRecordsCollection?.(),
-        pushDevices: database.getPushDevicesCollection?.()
+        pushDevices: database.getPushDevicesCollection?.(),
+        widgetDevices: database.getWidgetDevicesCollection?.()
     };
     const erased = await eraseAccount(db, { _id: user._id, username }, { pullBlocks: false });
     await forgetAccount(io, db, username, erased);

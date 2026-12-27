@@ -121,7 +121,7 @@ async function mapLimit(items, limit, fn) {
     return out;
 }
 
-/** A lobby that would still exist after a deploy is never one (lobbies are not handed off). */
+/** Has a graceful shutdown begun (lobbies are not handed off; push/widgetPush.js asks too)? */
 function shuttingDown() {
     try {
         return require('../utils/shutdown').isShuttingDown() === true;
@@ -266,6 +266,6 @@ function _resetForTests() {
 }
 
 module.exports = {
-    lobbyCreated, sendForLobby, logStatus, isOnline, senders, mapLimit, PLATFORM_SENDER, SEND_CONCURRENCY,
+    lobbyCreated, sendForLobby, logStatus, isOnline, senders, mapLimit, shuttingDown, PLATFORM_SENDER, SEND_CONCURRENCY,
     _pending: pending, _lastSent: lastSent, _setSendersForTests, _resetForTests
 };

@@ -3,6 +3,7 @@ const { MongoClient } = require("mongodb");
 const { dbLogger } = require("./utils/logger");
 
 const { dbNameFrom, uriPathDb } = require("./config/dbName");
+const { TTL_SEC: WIDGET_DEVICE_TTL_SEC } = require("./push/widgetDevices");
 
 const mongoURI = process.env.MONGO_URI || 'mongodb://localhost:27017';
 // DB_NAME, else 'babonline' (server/config/dbName.js); never MONGO_URI's path.
@@ -21,6 +22,8 @@ let tournamentRecordsCollection;
 // Game notifications (2026-12-17): one row per opted-in device
 // (server/push/devices.js)
 let pushDevicesCollection;
+// The widgets' push addresses (server/push/widgetDevices.js)
+let widgetDevicesCollection;
 // Whether gameRecords has its UNIQUE gameId index (ensureGameIdIndex may
 // have fallen back to a non-unique one): null until probed. /health
 // persist.uniqueGameIdIndex; a precondition for LIVE_PERSIST=on
@@ -104,6 +107,7 @@ async function connectDB() {
     serverInstancesCollection = db.collection("serverInstances");
     tournamentRecordsCollection = db.collection("tournamentRecords");
     pushDevicesCollection = db.collection("pushDevices");
+    widgetDevicesCollection = db.collection("widgetDevices");
     resolveReady();
 
     try {
@@ -156,7 +160,8 @@ async function ensureIndexes({
     liveTournaments = liveTournamentsCollection,
     serverInstances = serverInstancesCollection,
     tournamentRecords = tournamentRecordsCollection,
-    pushDevices = pushDevicesCollection
+    pushDevices = pushDevicesCollection,
+    widgetDevices = widgetDevicesCollection
 } = {}) {
     return Promise.allSettled([
         safeIndex(gameRecords, { completedAt: -1 }, {}, 'gameRecords.completedAt_-1'),
@@ -190,7 +195,8 @@ async function ensureIndexes({
         ...adminIndexes({ users, passwordResets, adminAudit }),
         ...liveIndexes({ liveGames, liveTournaments, serverInstances }),
         ...tournamentRecordIndexes(tournamentRecords),
-        ...pushDeviceIndexes(pushDevices)
+        ...pushDeviceIndexes(pushDevices),
+        ...widgetDeviceIndexes(widgetDevices)
     ]);
 }
 
@@ -224,6 +230,21 @@ function pushDeviceIndexes(pushDevices) {
     return [
         safeIndex(pushDevices, { token: 1 }, { unique: true }, 'pushDevices.token_1'),
         safeIndex(pushDevices, { username: 1 }, {}, 'pushDevices.username_1')
+    ];
+}
+
+/**
+ * The widgets' push addresses (widgetDevices, server/push/widgetDevices.js):
+ * the same two, and a TTL: a widget refreshes its row daily while it is
+ * there, so one that was removed or signed out is gone two weeks later.
+ * A caller that did not pass the collection (tests) is skipped.
+ */
+function widgetDeviceIndexes(widgetDevices) {
+    if (!widgetDevices) return [];
+    return [
+        safeIndex(widgetDevices, { token: 1 }, { unique: true }, 'widgetDevices.token_1'),
+        safeIndex(widgetDevices, { username: 1 }, {}, 'widgetDevices.username_1'),
+        safeIndex(widgetDevices, { updatedAt: 1 }, { expireAfterSeconds: WIDGET_DEVICE_TTL_SEC }, 'widgetDevices.updatedAt_1 (TTL)')
     ];
 }
 
@@ -405,6 +426,7 @@ module.exports = {
     getServerInstancesCollection: () => serverInstancesCollection,
     getTournamentRecordsCollection: () => tournamentRecordsCollection,
     getPushDevicesCollection: () => pushDevicesCollection,
+    getWidgetDevicesCollection: () => widgetDevicesCollection,
     getGameIdIndexUnique: () => gameIdIndexUnique,
     probeGameIdIndex,
     LIVE_INSTANCE_TTL_SEC

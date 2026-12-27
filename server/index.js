@@ -40,6 +40,7 @@ const { mountStatic } = require('./staticAssets');
 const { createCompression } = require('./middleware/compression');
 const { cspMiddleware, createHstsMiddleware } = require('./middleware/csp');
 const { createPasswordResetRouter } = require('./routes/passwordReset');
+const { createWidgetRouter } = require('./routes/widget');
 const database = require('./database');
 const { signOutUser } = require('./socket/authHandlers');
 
@@ -77,6 +78,9 @@ app.use(createPasswordResetRouter({
     getIo: () => ioServer,
     signOutUser
 }));
+
+// The iOS / Mac widget's lists: POST /api/widget/games (routes/widget.js)
+app.use(createWidgetRouter({ getUsersCollection }));
 
 // Static files: the page (no-cache), hashed bundles and versioned avatar
 // art (immutable), the client (server/staticAssets.js)
@@ -119,6 +123,8 @@ function start() {
         // Game notifications (server/push/): one line saying whether APNs
         // and FCM are configured and NEW_GAME_PUSH, never a key or token
         require('./push/newGamePush').logStatus();
+        // The widgets' nudge (WIDGET_PUSH), the same credentials
+        require('./push/widgetPush').logStatus();
         console.log('Server started successfully on port 3000');
         // The deploy healthcheck probes PORT (the service sets PORT=3000,
         // .railway/railway.ts); if they ever differ, every deploy fails it
