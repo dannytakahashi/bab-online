@@ -1677,112 +1677,112 @@
       "data": {
         "scoreboard": [
           {
-            "username": "T8_u1",
-            "totalScore": 726,
-            "roundScores": [
-              412,
-              314
-            ],
-            "roundDetails": [
-              {
-                "roundNumber": 1,
-                "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 3,
-                "teamScore": 412,
-                "oppScore": 286,
-                "partner": "T8_u4"
-              },
-              {
-                "roundNumber": 2,
-                "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 3,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u2"
-              }
-            ]
-          },
-          {
             "username": "T8_u4",
-            "totalScore": 674,
+            "totalScore": 650,
             "roundScores": [
-              412,
-              262
+              352,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 1,
-                "teamScore": 412,
-                "oppScore": 286,
+                "teamScore": 352,
+                "oppScore": 275,
                 "partner": "T8_u1"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 2,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u3"
               }
             ]
           },
           {
-            "username": "T8_u2",
-            "totalScore": 600,
+            "username": "T8_u1",
+            "totalScore": 627,
             "roundScores": [
-              286,
-              314
+              352,
+              275
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 4,
-                "teamScore": 286,
-                "oppScore": 412,
-                "partner": "T8_u3"
+                "position": 3,
+                "teamScore": 352,
+                "oppScore": 275,
+                "partner": "T8_u4"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 1,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u1"
+                "position": 3,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u2"
               }
             ]
           },
           {
             "username": "T8_u3",
-            "totalScore": 548,
+            "totalScore": 573,
             "roundScores": [
-              286,
-              262
+              275,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 2,
-                "teamScore": 286,
-                "oppScore": 412,
+                "teamScore": 275,
+                "oppScore": 352,
                 "partner": "T8_u2"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 4,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u4"
+              }
+            ]
+          },
+          {
+            "username": "T8_u2",
+            "totalScore": 550,
+            "roundScores": [
+              275,
+              275
+            ],
+            "roundDetails": [
+              {
+                "roundNumber": 1,
+                "gameId": "00000000-0000-4000-8000-000000000002",
+                "position": 4,
+                "teamScore": 275,
+                "oppScore": 352,
+                "partner": "T8_u3"
+              },
+              {
+                "roundNumber": 2,
+                "gameId": "00000000-0000-4000-8000-000000000007",
+                "position": 1,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u1"
               }
             ]
           }
         ],
         "winners": [
-          "T8_u1"
+          "T8_u4"
         ],
         "cutForABuck": {
           "winner": "T8_u2",
@@ -1880,106 +1880,106 @@
         "messages": [],
         "scoreboard": [
           {
-            "username": "T8_u1",
-            "totalScore": 726,
-            "roundScores": [
-              412,
-              314
-            ],
-            "roundDetails": [
-              {
-                "roundNumber": 1,
-                "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 3,
-                "teamScore": 412,
-                "oppScore": 286,
-                "partner": "T8_u4"
-              },
-              {
-                "roundNumber": 2,
-                "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 3,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u2"
-              }
-            ]
-          },
-          {
             "username": "T8_u4",
-            "totalScore": 674,
+            "totalScore": 650,
             "roundScores": [
-              412,
-              262
+              352,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 1,
-                "teamScore": 412,
-                "oppScore": 286,
+                "teamScore": 352,
+                "oppScore": 275,
                 "partner": "T8_u1"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 2,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u3"
               }
             ]
           },
           {
-            "username": "T8_u2",
-            "totalScore": 600,
+            "username": "T8_u1",
+            "totalScore": 627,
             "roundScores": [
-              286,
-              314
+              352,
+              275
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 4,
-                "teamScore": 286,
-                "oppScore": 412,
-                "partner": "T8_u3"
+                "position": 3,
+                "teamScore": 352,
+                "oppScore": 275,
+                "partner": "T8_u4"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 1,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u1"
+                "position": 3,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u2"
               }
             ]
           },
           {
             "username": "T8_u3",
-            "totalScore": 548,
+            "totalScore": 573,
             "roundScores": [
-              286,
-              262
+              275,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 2,
-                "teamScore": 286,
-                "oppScore": 412,
+                "teamScore": 275,
+                "oppScore": 352,
                 "partner": "T8_u2"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 4,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u4"
+              }
+            ]
+          },
+          {
+            "username": "T8_u2",
+            "totalScore": 550,
+            "roundScores": [
+              275,
+              275
+            ],
+            "roundDetails": [
+              {
+                "roundNumber": 1,
+                "gameId": "00000000-0000-4000-8000-000000000002",
+                "position": 4,
+                "teamScore": 275,
+                "oppScore": 352,
+                "partner": "T8_u3"
+              },
+              {
+                "roundNumber": 2,
+                "gameId": "00000000-0000-4000-8000-000000000007",
+                "position": 1,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u1"
               }
             ]
           }
@@ -2155,106 +2155,106 @@
         "messages": [],
         "scoreboard": [
           {
-            "username": "T8_u1",
-            "totalScore": 726,
-            "roundScores": [
-              412,
-              314
-            ],
-            "roundDetails": [
-              {
-                "roundNumber": 1,
-                "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 3,
-                "teamScore": 412,
-                "oppScore": 286,
-                "partner": "T8_u4"
-              },
-              {
-                "roundNumber": 2,
-                "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 3,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u2"
-              }
-            ]
-          },
-          {
             "username": "T8_u4",
-            "totalScore": 674,
+            "totalScore": 650,
             "roundScores": [
-              412,
-              262
+              352,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 1,
-                "teamScore": 412,
-                "oppScore": 286,
+                "teamScore": 352,
+                "oppScore": 275,
                 "partner": "T8_u1"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 2,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u3"
               }
             ]
           },
           {
-            "username": "T8_u2",
-            "totalScore": 600,
+            "username": "T8_u1",
+            "totalScore": 627,
             "roundScores": [
-              286,
-              314
+              352,
+              275
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 4,
-                "teamScore": 286,
-                "oppScore": 412,
-                "partner": "T8_u3"
+                "position": 3,
+                "teamScore": 352,
+                "oppScore": 275,
+                "partner": "T8_u4"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 1,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u1"
+                "position": 3,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u2"
               }
             ]
           },
           {
             "username": "T8_u3",
-            "totalScore": 548,
+            "totalScore": 573,
             "roundScores": [
-              286,
-              262
+              275,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 2,
-                "teamScore": 286,
-                "oppScore": 412,
+                "teamScore": 275,
+                "oppScore": 352,
                 "partner": "T8_u2"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 4,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u4"
+              }
+            ]
+          },
+          {
+            "username": "T8_u2",
+            "totalScore": 550,
+            "roundScores": [
+              275,
+              275
+            ],
+            "roundDetails": [
+              {
+                "roundNumber": 1,
+                "gameId": "00000000-0000-4000-8000-000000000002",
+                "position": 4,
+                "teamScore": 275,
+                "oppScore": 352,
+                "partner": "T8_u3"
+              },
+              {
+                "roundNumber": 2,
+                "gameId": "00000000-0000-4000-8000-000000000007",
+                "position": 1,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u1"
               }
             ]
           }
@@ -2361,106 +2361,106 @@
         "messages": [],
         "scoreboard": [
           {
-            "username": "T8_u1",
-            "totalScore": 726,
-            "roundScores": [
-              412,
-              314
-            ],
-            "roundDetails": [
-              {
-                "roundNumber": 1,
-                "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 3,
-                "teamScore": 412,
-                "oppScore": 286,
-                "partner": "T8_u4"
-              },
-              {
-                "roundNumber": 2,
-                "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 3,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u2"
-              }
-            ]
-          },
-          {
             "username": "T8_u4",
-            "totalScore": 674,
+            "totalScore": 650,
             "roundScores": [
-              412,
-              262
+              352,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 1,
-                "teamScore": 412,
-                "oppScore": 286,
+                "teamScore": 352,
+                "oppScore": 275,
                 "partner": "T8_u1"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 2,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u3"
               }
             ]
           },
           {
-            "username": "T8_u2",
-            "totalScore": 600,
+            "username": "T8_u1",
+            "totalScore": 627,
             "roundScores": [
-              286,
-              314
+              352,
+              275
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
-                "position": 4,
-                "teamScore": 286,
-                "oppScore": 412,
-                "partner": "T8_u3"
+                "position": 3,
+                "teamScore": 352,
+                "oppScore": 275,
+                "partner": "T8_u4"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
-                "position": 1,
-                "teamScore": 314,
-                "oppScore": 262,
-                "partner": "T8_u1"
+                "position": 3,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u2"
               }
             ]
           },
           {
             "username": "T8_u3",
-            "totalScore": 548,
+            "totalScore": 573,
             "roundScores": [
-              286,
-              262
+              275,
+              298
             ],
             "roundDetails": [
               {
                 "roundNumber": 1,
                 "gameId": "00000000-0000-4000-8000-000000000002",
                 "position": 2,
-                "teamScore": 286,
-                "oppScore": 412,
+                "teamScore": 275,
+                "oppScore": 352,
                 "partner": "T8_u2"
               },
               {
                 "roundNumber": 2,
                 "gameId": "00000000-0000-4000-8000-000000000007",
                 "position": 4,
-                "teamScore": 262,
-                "oppScore": 314,
+                "teamScore": 298,
+                "oppScore": 275,
                 "partner": "T8_u4"
+              }
+            ]
+          },
+          {
+            "username": "T8_u2",
+            "totalScore": 550,
+            "roundScores": [
+              275,
+              275
+            ],
+            "roundDetails": [
+              {
+                "roundNumber": 1,
+                "gameId": "00000000-0000-4000-8000-000000000002",
+                "position": 4,
+                "teamScore": 275,
+                "oppScore": 352,
+                "partner": "T8_u3"
+              },
+              {
+                "roundNumber": 2,
+                "gameId": "00000000-0000-4000-8000-000000000007",
+                "position": 1,
+                "teamScore": 275,
+                "oppScore": 298,
+                "partner": "T8_u1"
               }
             ]
           }
@@ -2481,7 +2481,7 @@
         "creatorUsername": "T8_u1",
         "creatorSocketId": "sock9",
         "winners": [
-          "T8_u1"
+          "T8_u4"
         ],
         "cutForABuck": {
           "winner": "T8_u2",
@@ -2541,7 +2541,7 @@
         "username": "System",
         "message": "Round 1: everyone tied on 2s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269641000,
+        "timestamp": 1767269646000,
         "system": true,
         "type": "system"
       }
@@ -2553,7 +2553,7 @@
         "username": "System",
         "message": "Round 2: everyone tied on 3s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269645000,
+        "timestamp": 1767269650000,
         "system": true,
         "type": "system"
       }
@@ -2565,7 +2565,7 @@
         "username": "System",
         "message": "Round 3: everyone tied on 4s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269649000,
+        "timestamp": 1767269654000,
         "system": true,
         "type": "system"
       }
@@ -2577,7 +2577,7 @@
         "username": "System",
         "message": "Round 4: everyone tied on 5s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269653000,
+        "timestamp": 1767269658000,
         "system": true,
         "type": "system"
       }
@@ -2589,7 +2589,7 @@
         "username": "System",
         "message": "Round 5: everyone tied on 6s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269657000,
+        "timestamp": 1767269662000,
         "system": true,
         "type": "system"
       }
@@ -2601,7 +2601,7 @@
         "username": "System",
         "message": "Round 6: everyone tied on 7s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269661000,
+        "timestamp": 1767269666000,
         "system": true,
         "type": "system"
       }
@@ -2613,7 +2613,7 @@
         "username": "System",
         "message": "Round 7: everyone tied on 8s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269665000,
+        "timestamp": 1767269670000,
         "system": true,
         "type": "system"
       }
@@ -2625,7 +2625,7 @@
         "username": "System",
         "message": "Round 8: everyone tied on 9s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269669000,
+        "timestamp": 1767269674000,
         "system": true,
         "type": "system"
       }
@@ -2637,7 +2637,7 @@
         "username": "System",
         "message": "Round 9: everyone tied on 10s, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269673000,
+        "timestamp": 1767269678000,
         "system": true,
         "type": "system"
       }
@@ -2649,7 +2649,7 @@
         "username": "System",
         "message": "Round 10: everyone tied on jacks, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269677000,
+        "timestamp": 1767269682000,
         "system": true,
         "type": "system"
       }
@@ -2661,7 +2661,7 @@
         "username": "System",
         "message": "Round 11: everyone tied on queens, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269681000,
+        "timestamp": 1767269686000,
         "system": true,
         "type": "system"
       }
@@ -2673,7 +2673,7 @@
         "username": "System",
         "message": "Round 12: everyone tied on kings, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269685000,
+        "timestamp": 1767269690000,
         "system": true,
         "type": "system"
       }
@@ -2685,7 +2685,7 @@
         "username": "System",
         "message": "Round 13: everyone tied on aces, so draw again.",
         "isSpectator": false,
-        "timestamp": 1767269689000,
+        "timestamp": 1767269694000,
         "system": true,
         "type": "system"
       }
@@ -2697,7 +2697,7 @@
         "username": "System",
         "message": "Reshuffling: the deck ran out.",
         "isSpectator": false,
-        "timestamp": 1767269693000,
+        "timestamp": 1767269698000,
         "system": true,
         "type": "system"
       }
@@ -2709,7 +2709,7 @@
         "username": "System",
         "message": "Round 14: T8_u1 4♥, T8_u2 K♠, T8_u3 J♠, T8_u4 4♠. T8_u1 and T8_u4 are out.",
         "isSpectator": false,
-        "timestamp": 1767269693000,
+        "timestamp": 1767269698000,
         "system": true,
         "type": "system"
       }
@@ -2721,7 +2721,7 @@
         "username": "System",
         "message": "Round 15: T8_u2 Q♦, T8_u3 2♠. T8_u3 is out.",
         "isSpectator": false,
-        "timestamp": 1767269697000,
+        "timestamp": 1767269702000,
         "system": true,
         "type": "system"
       }

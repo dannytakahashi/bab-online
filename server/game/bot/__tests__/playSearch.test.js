@@ -477,6 +477,193 @@ describe('searchCard', () => {
         if (found !== null) expect(hand).toContain(found);
     });
 
+    describe('lowest-card reads', () => {
+        const none = [undefined, undefined, undefined, undefined];
+        const trump = card('hearts', '2');
+
+        /** '10S', 'KH', 'XH' (HI joker), 'XL' (LO joker) */
+        const parse = (t) => t[0] === 'X'
+            ? card('joker', t === 'XH' ? 'HI' : 'LO')
+            : card({ S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' }[t.slice(-1)], t.slice(0, -1));
+        const cards = (text) => text.split(' ').map(parse);
+
+        /** Tricks as [who led, 'four cards in play order']. */
+        const remember = (...tricks) => ({
+            trickIndex: tricks.length,
+            playedCards: tricks.flatMap(([lead, text], trickIndex) => cards(text).map((c, i) => (
+                { ...c, position: ((lead - 1 + i) % 4) + 1, trickIndex, isLead: i === 0 }
+            )))
+        });
+
+        /** Seat 1 (the bot) to lead after these tricks, lowest-card reads on. */
+        const readAfter = (handText, ...tricks) => {
+            const hand = cards(handText);
+            const pos = readPosition(hand, none, null, trump, 1, remember(...tricks), hand.length + tricks.length, true, true);
+            expect(pos).not.toBeNull();
+            return pos;
+        };
+
+        /** Which of these cards may the hand of `seat` hold in this list of hands? */
+        const mayHold = (list, seat, text) => text.split(' ').filter(t => list.find(o => o.pos === seat).allowed.has(code(parse(t)))).join(' ');
+
+        test('floor: a player who follows without taking the trick holds nothing lower in the suit', () => {
+            const pos = readAfter('4D 5D 6D', [1, 'KS 7S 5S 9S']);
+            expect(mayHold(pos.lowest, 2, '3S 6S 8S')).toBe('8S');
+            expect(mayHold(pos.lowest, 3, '3S 4S 6S 8S')).toBe('6S 8S'); // partner's too
+            expect(mayHold(pos.lowest, 4, '3S 8S 10S')).toBe('10S');
+            // Other suits stay open, and the plain lists know nothing of it
+            expect(mayHold(pos.lowest, 2, '2C 3H 3D')).toBe('2C 3H 3D');
+            expect(mayHold(pos.others, 2, '3S 6S 8S')).toBe('3S 6S 8S');
+        });
+
+        test('no floor for a card that takes the trick, a ruff or a discard', () => {
+            const pos = readAfter('4D 5D', [4, '9S 3S 10S JS'], [1, 'QC AC 6H 8D'], [1, 'JC 4C 7D 2S']);
+            expect(mayHold(pos.lowest, 2, '4S 5S KS')).toBe('4S 5S KS'); // the 10 took over the trick
+            expect(mayHold(pos.lowest, 3, '4S QS 3H 3D')).toBe('4S QS 3H 3D'); // so did the jack; then a ruff, then a discard
+            expect(mayHold(pos.lowest, 4, '4S 3D')).toBe('4S 3D'); // led the 9, then discarded
+            expect(mayHold(pos.lowest, 2, '3C 5C')).toBe('5C'); // the one losing follow
+        });
+
+        test('ceiling: from the 3rd seat on, nothing above an opponent\'s winning card', () => {
+            // The bot's king wins: seat 2 plays third, seat 3 last
+            const third = readAfter('4D 5D 6D', [4, '10S KS 7S 4S']);
+            expect(mayHold(third.lowest, 2, '6S 8S QS AS')).toBe('8S QS');
+            expect(mayHold(third.others, 2, 'AS')).toBe('AS');
+            // Under partner's winner there is only the floor
+            expect(mayHold(third.lowest, 3, '3S 8S AS')).toBe('8S AS');
+            // A 2nd seat may duck: only the floor
+            const second = readAfter('4D 5D 6D', [1, 'KS 7S 5S 4S']);
+            expect(mayHold(second.lowest, 2, '6S 8S AS')).toBe('8S AS');
+        });
+
+        test('of two ceilings in a suit the lower one stands', () => {
+            // Seat 2 loses under the bot's 10, later under the bot's king
+            const pos = readAfter('4D 5D', [4, '9S 10S 3S 4S'], [1, 'KC 2C 3C AC'], [4, 'JS KS 5S 6S']);
+            expect(mayHold(pos.lowest, 2, '7S 8S QS AS')).toBe('7S 8S');
+        });
+
+        test('the last-seat reads hold in the same deals', () => {
+            // Seat 4 closes a trick the bot wins with a club: no trump
+            const pos = readAfter('4D 5D 6D', [1, 'KS 7S 5S 3C']);
+            expect(mayHold(pos.lowest, 4, '3H 8H XL 3D')).toBe('3D');
+            expect(mayHold(pos.lowest, 2, '3S 8S')).toBe('8S');
+        });
+
+        test('last-seat reads that leave a hand too few cards are dropped, the lowest-card reads stay', () => {
+            // Seat 4 has only trump left; its 4 under seat 3's 5 would deny it every other one
+            const pos = readAfter('9C 10C', [1, 'KS AS 4S 3C'], [2, 'AC 5C 3D 4C'], [2, '7D 8D 3H 9D'], [4, '6H AH 7H 8H'], [1, 'QD JD 5H 4H']);
+            expect(mayHold(pos.lowest, 4, '9H 10H')).toBe('9H 10H');
+            expect(mayHold(pos.lowest, 2, '10D KD')).toBe('KD');
+            expect(mayHold(pos.others, 2, '10D KD')).toBe('10D KD');
+        });
+
+        test('no ceiling when a ruff is winning: the suit could not have won', () => {
+            const pos = readAfter('4D 5D 6D', [4, '10S 5H 7S 4S']);
+            expect(mayHold(pos.lowest, 2, '6S 8S AS')).toBe('8S AS');
+        });
+
+        test('a king under the ace is a void', () => {
+            const pos = readAfter('4D 5D 6D', [4, '10S AS KS 4S']);
+            expect(mayHold(pos.lowest, 2, '2S 3S 5S 9S JS QS')).toBe('');
+        });
+
+        test('trump is read like any suit', () => {
+            const pos = readAfter('4D 5D 6D', [4, '8H XL 5H 6H']);
+            expect(mayHold(pos.lowest, 2, '3H 4H 7H AH XH')).toBe('7H AH');
+            expect(mayHold(pos.lowest, 3, '3H 7H XH')).toBe('7H XH');
+        });
+
+        test('a HI-joker lead forces its opponents\' highest trump: no floor for them, one for the partner', () => {
+            const pos = readAfter('4D 5D 6D', [1, 'XH 9H 6H 7H']);
+            expect(mayHold(pos.lowest, 2, '3H 5H 8H 10H')).toBe('3H 5H 8H');
+            expect(mayHold(pos.lowest, 4, '3H 5H 8H')).toBe('3H 5H');
+            expect(mayHold(pos.lowest, 3, '3H 5H 8H XL')).toBe('8H XL');
+        });
+
+        test('the cards on the table are read too', () => {
+            const hand = cards('4D 5D 6D');
+            const pos = readPosition(hand, [undefined, card('spades', 'K'), card('spades', '7'), card('spades', '9')], 2, trump, 1, remember(), 3, true, true);
+            expect(mayHold(pos.lowest, 3, '6S 8S AS')).toBe('8S AS');
+            expect(mayHold(pos.lowest, 4, '8S 10S AS')).toBe('10S AS');
+        });
+
+        test('a player who shows a card outside its window is not read again this hand', () => {
+            const pos = readAfter('4D 5D', [1, 'KS 9S 5S 3S'], [1, 'QS 6S 7S 8S'], [1, 'KC 9C 5C 3C']);
+            expect(mayHold(pos.lowest, 2, '4S 10S AS 2C 6C AC')).toBe('4S 10S AS 2C 6C AC');
+            // The others still are
+            expect(mayHold(pos.lowest, 3, '4S 10S 4C 6C')).toBe('10S 6C');
+            // Above the ceiling counts as well: seat 2 had the ace after all
+            const above = readAfter('4D 5D 6D', [4, '10S KS 7S 4S'], [1, 'QS AS 8S 9S']);
+            expect(mayHold(above.lowest, 2, '3S 5S JS')).toBe('3S 5S JS');
+        });
+
+        test('nine sampled deals in ten honour the reads, the rest ignore them', () => {
+            const pos = readAfter('4D 5D 6D', [1, 'KS 9S 8S 3S']);
+            const broken = (p) => {
+                const rng = mulberry32(5);
+                let n = 0;
+                for (let i = 0; i < 6000; i++) {
+                    if (sampleDeal(p, rng)[2].some(c => c.suit === 'spades' && rules.RANK_VALUES[c.rank] < 9)) n++;
+                }
+                return n;
+            };
+            const plain = broken({ ...pos, lowest: null });
+            expect(plain).toBeGreaterThan(1000);
+            expect(broken(pos) / plain).toBeGreaterThan(0.07);
+            expect(broken(pos) / plain).toBeLessThan(0.13);
+        });
+
+        test('a draw the reads dead-end is dealt without them', () => {
+            const pos = readAfter('4D 5D 6D', [1, 'KS 9S 8S 3S']);
+            const dead = { ...pos, lowest: pos.lowest.map(o => ({ ...o, allowed: new Set() })) };
+            expect(sampleDeal({ ...dead, others: dead.lowest }, () => 0.5)).toBeNull();
+            const rng = mulberry32(6);
+            for (let i = 0; i < 100; i++) expect(sampleDeal(dead, rng)).not.toBeNull();
+        });
+
+        test('reads that leave a hand too few cards are dropped: the search deals as without them', () => {
+            // Seat 4 is void in three suits and played the queen of diamonds
+            // under the ace, but two more diamonds must be in its hand and only
+            // the king is above the queen
+            const tricks = [[1, 'AS 3S 4S 5D'], [1, 'AC 3C 4C 6D'], [1, 'AH 3H 4H 7D'], [1, 'AD 2D 3D QD']];
+            const pos = readAfter('KS 9C', ...tricks);
+            expect(pos.lowest).toBeNull();
+            const hand = cards('KS 9C');
+            const search = (lowestCardInference) => {
+                const stats = { detail: true };
+                const found = searchCard({
+                    hand, legal: hand, ruleCard: hand[1], playedCards: none, leadPosition: null, trump, trumpBroken: true, position: 1,
+                    memory: remember(...tricks), handSize: 6, options: { lowestCardInference }, stats,
+                    playContext: { playerBids: ['3', '1', '1', '0'], bids: { team1: 4, team2: 1 }, tricks: { team1: 4, team2: 0 }, team1Mult: 1, team2Mult: 1 }
+                });
+                return { found, stats };
+            };
+            expect(search(true).stats.samples).toBeGreaterThanOrEqual(SEARCH.minSamples);
+            expect(search(true)).toEqual(search(false));
+        });
+
+        test('with nothing to read, or the setting off, deals are what they were', () => {
+            expect(readAfter('4D 5D 6D').lowest).toBeNull();
+            const hand = cards('4D 5D 6D');
+            const memory = remember([1, 'KS 9S 8S 3S']);
+            // Off is the default of readPosition: the play-outs' sampler
+            expect(readPosition(hand, none, null, trump, 1, memory, 4).lowest).toBeNull();
+            const totals = (options) => {
+                const stats = { detail: true };
+                searchCard({
+                    hand: cards('4D QS 6D'), legal: cards('4D QS 6D'), ruleCard: card('diamonds', '4'), playedCards: none, leadPosition: null,
+                    trump, trumpBroken: false, position: 1, memory, handSize: 4, options, stats,
+                    playContext: { playerBids: ['1', '1', '1', '1'], bids: { team1: 2, team2: 2 }, tricks: { team1: 1, team2: 0 }, team1Mult: 1, team2Mult: 1 }
+                });
+                return stats.totals;
+            };
+            // On is the default of the search
+            expect(SEARCH.lowestCardInference).toBe(true);
+            expect(totals()).toEqual(totals({ lowestCardInference: true }));
+            expect(totals()).not.toEqual(totals({ lowestCardInference: false }));
+        });
+    });
+
     test('teamScore follows the rules', () => {
         expect(teamScore(3, 1, 3)).toBe(30);
         expect(teamScore(3, 1, 5)).toBe(32);

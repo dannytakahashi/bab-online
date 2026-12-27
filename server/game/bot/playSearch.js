@@ -3,11 +3,12 @@
  *
  * When few cards remain, the bot samples full deals of the unseen cards
  * ("determinizations") consistent with everything it has observed (its own
- * hand, every card played, shown voids, HI-joker forced plays, and loosely
- * the bids), solves each sampled deal exactly (double dummy), and plays the
- * card with the best average hand score (own team's points minus the
- * opponents'). Outside its scope, or whenever anything about the position is
- * unclear, it returns null and the caller keeps the rule-based card.
+ * hand, every card played, shown voids, HI-joker forced plays, the reads of
+ * what players chose to play, and loosely the bids), solves each sampled deal
+ * exactly (double dummy), and plays the card with the best average hand score
+ * (own team's points minus the opponents'). Outside its scope, or whenever
+ * anything about the position is unclear, it returns null and the caller keeps
+ * the rule-based card.
  *
  * Determinism: the sampler is seeded from the position itself and the effort
  * limit is a node count, never a clock, so a decision is a pure function of
@@ -41,6 +42,10 @@ const SEARCH = {
     /** Read a last seat that lost a trick as holding nothing that could win it
      *  (until that player shows otherwise; see readPosition). */
     lastSeatInference: true,
+    /** Read a card that follows suit without taking the trick as its player's
+     *  lowest of the suit (until that player shows otherwise; see
+     *  readPosition). Not in the play-outs, which gain nothing from it. */
+    lowestCardInference: true,
     /** Tricks a bidder typically expects beyond its bid. */
     bidOffset: 0.4,
     /** Diagnostics: set to an array to collect [cards held, cards on table,
@@ -51,6 +56,10 @@ const SEARCH = {
 /** The solver's masks hold 32 live cards: 8 a seat. A higher `maxCards` would
  *  silently drop cards, so searchCard never goes past this. */
 const SOLVER_MAX_CARDS = 8;
+
+/** Share of the sampled deals that honour the lowest-card reads. Players keep
+ *  to them nearly always, not always: the rest of the deals ignore them. */
+const LOWEST_CARD_TRUST = 0.9;
 
 const SUIT_ID = { spades: 0, hearts: 1, diamonds: 2, clubs: 3 };
 const SUITS = ['spades', 'hearts', 'diamonds', 'clubs'];
@@ -419,12 +428,13 @@ function teamScore(bid, mult, tricks) {
 }
 
 /**
- * Everything the bot knows about the unseen cards.
+ * Everything the bot knows about the unseen cards. The reads (what a player's
+ * choices suggest, beyond what the rules prove) are optional.
  * @returns {Object|null} null when the memory does not cover the whole hand
  *   (a gap or a contradiction; a bot seated mid-hand gets the hand replayed
  *   by createSeatBot), so the caller must not search
  */
-function readPosition(hand, playedCards, leadPosition, trump, position, memory, handSize, lastSeatInference = true) {
+function readPosition(hand, playedCards, leadPosition, trump, position, memory, handSize, lastSeatInference = true, lowestCardInference = false) {
     const noTrump = trump.suit === 'joker';
     const trumpSuitId = noTrump ? 4 : SUIT_ID[trump.suit];
 
@@ -458,6 +468,40 @@ function readPosition(hand, playedCards, leadPosition, trump, position, memory, 
     const read = [null, [99, 99, 99, 99, 99], [99, 99, 99, 99, 99], [99, 99, 99, 99, 99], [99, 99, 99, 99, 99]];
     const ducked = [null, false, false, false, false];
     const playedBy = [null, [], [], [], []];
+
+    // The lowest-card reads: a player who follows suit without taking the
+    // trick plays its lowest card of the suit (floor), and under an opponent's
+    // winning card of the suit it also has nothing above the winner (ceiling;
+    // from the 3rd seat on, since a 2nd seat may duck). A card outside this
+    // window lifts that player's reads, and it is not read again this hand.
+    const floorOf = [null, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
+    const ceilingOf = [null, [99, 99, 99, 99, 99], [99, 99, 99, 99, 99], [99, 99, 99, 99, 99], [99, 99, 99, 99, 99]];
+    const strayed = [null, false, false, false, false];
+
+    const noteLowest = (entries, leadEntry) => {
+        const ls = suitOf(leadEntry, trumpSuitId);
+        const seat = (e) => (e.position - leadEntry.position + 4) % 4;
+        let top = leadEntry;
+        for (const e of entries.slice().sort((a, b) => seat(a) - seat(b))) {
+            const p = e.position;
+            const s = suitOf(e, trumpSuitId);
+            const r = RANK_VALUES[e.rank];
+            if (r < floorOf[p][s] || r > ceilingOf[p][s]) {
+                floorOf[p] = [0, 0, 0, 0, 0];
+                ceilingOf[p] = [99, 99, 99, 99, 99];
+                strayed[p] = true;
+            }
+            if (e === leadEntry) continue;
+            if (beats(e, top, leadEntry, trumpSuitId)) { top = e; continue; }
+            if (s !== ls || p === position || strayed[p]) continue;
+            // A HI-joker lead forces its opponents' highest trump, not their lowest
+            if (leadEntry.rank === 'HI' && ((p ^ leadEntry.position) & 1)) continue;
+            floorOf[p][s] = r;
+            if (seat(e) >= 2 && ((p ^ top.position) & 1) && suitOf(top, trumpSuitId) === ls) {
+                ceilingOf[p][s] = min(ceilingOf[p][s], RANK_VALUES[top.rank]);
+            }
+        }
+    };
 
     const noteTrick = (entries, leadEntry) => {
         const ls = suitOf(leadEntry, trumpSuitId);
@@ -516,12 +560,14 @@ function readPosition(hand, playedCards, leadPosition, trump, position, memory, 
             const leadEntry = entries.find(e => e.isLead);
             if (!leadEntry) return null;
             noteTrick(entries, leadEntry);
+            if (lowestCardInference) noteLowest(entries, leadEntry);
         }
     }
     if (pastCards !== 4 * (handSize - hand.length)) return null;
     if (table.length > 0) {
         const entries = table.map(t => ({ suit: t.card.suit, rank: t.card.rank, position: t.owner }));
         noteTrick(entries, entries[0]);
+        if (lowestCardInference) noteLowest(entries, entries[0]);
     }
 
     // Unseen cards: either in another hand or never dealt
@@ -538,8 +584,9 @@ function readPosition(hand, playedCards, leadPosition, trump, position, memory, 
     }
 
     // The hands to deal: `strict` honours the last-seat reads, `loose` only
-    // the rules (null when the rules leave a hand too few cards)
-    const dealTo = (withReads) => {
+    // the rules (null when the rules leave a hand too few cards), `lowest`
+    // the lowest-card reads as well
+    const dealTo = (withReads, withLowest = false) => {
         const list = [];
         for (let i = 1; i <= 3; i++) {
             const pos = ((position - 1 + i) % 4) + 1;
@@ -549,6 +596,7 @@ function readPosition(hand, playedCards, leadPosition, trump, position, memory, 
                 if (voidIn[pos][s]) return false;
                 const r = RANK_VALUES[c.rank];
                 if (r > cap[pos][s] || (withReads && r > read[pos][s])) return false;
+                if (withLowest && (r < floorOf[pos][s] || r > ceilingOf[pos][s])) return false;
                 return true;
             });
             if (allowed.length < need) return null;
@@ -564,19 +612,35 @@ function readPosition(hand, playedCards, leadPosition, trump, position, memory, 
     const strict = anyRead ? dealTo(true) : loose;
     // Reads that leave a hand too few cards are wrong: deal without them.
     // `loose` stays for the caller when the reads let too few deals through.
-    return { trumpSuitId, table, unseen, others: strict || loose, loose: strict && strict !== loose ? loose : null, playedBy };
+    // `lowest` is null when there is nothing to read or it cannot be dealt.
+    const anyLowest = floorOf.some(f => f !== null && f.some(v => v > 0));
+    const lowest = anyLowest ? dealTo(true, true) || dealTo(false, true) : null;
+    return { trumpSuitId, table, unseen, others: strict || loose, loose: strict && strict !== loose ? loose : null, lowest, playedBy };
 }
 
-/** One sampled deal of the unseen cards, or null if the draw dead-ends. */
+/**
+ * One sampled deal of the unseen cards, or null if the draw dead-ends. With
+ * lowest-card reads most deals honour them; a draw they dead-end is dealt
+ * again without them, so they never thin the sample.
+ */
 function sampleDeal(pos, rng) {
-    const pool = pos.unseen.slice();
+    if (pos.lowest && rng() < LOWEST_CARD_TRUST) {
+        const deal = dealHands(pos.unseen, pos.lowest, rng);
+        if (deal) return deal;
+    }
+    return dealHands(pos.unseen, pos.others, rng);
+}
+
+/** Deal `unseen` at random to `others` ([{pos, need, allowed}]), or null if it dead-ends. */
+function dealHands(unseen, others, rng) {
+    const pool = unseen.slice();
     for (let i = pool.length - 1; i > 0; i--) {
         const j = floor(rng() * (i + 1));
         const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
     }
     const taken = new Uint8Array(pool.length);
     const hands = {};
-    for (const o of pos.others) {
+    for (const o of others) {
         const h = [];
         for (let i = 0; i < pool.length && h.length < o.need; i++) {
             if (!taken[i] && o.allowed.has(cardCode(pool[i]))) { taken[i] = 1; h.push(pool[i]); }
@@ -637,7 +701,7 @@ function searchCard(q) {
     const leadPosition = isLeading ? position : q.leadPosition;
     if (!leadPosition) return null;
 
-    const pos = readPosition(hand, playedCards, isLeading ? null : leadPosition, trump, position, memory, handSize, opt.lastSeatInference);
+    const pos = readPosition(hand, playedCards, isLeading ? null : leadPosition, trump, position, memory, handSize, opt.lastSeatInference, opt.lowestCardInference);
     if (!pos) return null;
 
     // Contract: score the hand for both teams from our final trick count
