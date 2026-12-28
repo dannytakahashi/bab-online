@@ -35,10 +35,11 @@ enum TournamentRename {
         clipped(draft.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// What Save sends: nil for an empty name or the name as it is.
+    /// What Save sends: nil for an empty name or the name as it is (a default name, "<host>'s
+    /// Tournament", can be longer than a new one may be: its cut is no rename).
     static func toSend(_ draft: String, current: String) -> String? {
         let name = trimmed(draft)
-        return name.isEmpty || name == current ? nil : name
+        return name.isEmpty || name == current || name == trimmed(current) ? nil : name
     }
 
     /// The server's system line (lobbyNaming.renameTournament; fixture mode answers with it).

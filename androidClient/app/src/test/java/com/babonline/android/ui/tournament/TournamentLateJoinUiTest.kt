@@ -338,7 +338,7 @@ class TournamentLateJoinUiTest {
 
         // a long name gives way to the pencil
         val pencil = tagged(activity, "tournament.rename")!!
-        assertTrue("the pencil keeps its room", pencil.boundsInRoot.width >= 36f)
+        assertTrue("the pencil keeps its room", pencil.boundsInRoot.width / activity.resources.displayMetrics.density >= 36f)
         click(pencil)
         assertEquals(state.name, field()!!.config[SemanticsProperties.EditableText].text)
         // the name as it is: the dialog closes and nothing is sent
@@ -349,6 +349,8 @@ class TournamentLateJoinUiTest {
         click(tagged(activity, "tournament.rename")!!)
         type("   ")
         assertTrue("an empty name cannot be saved", tagged(activity, "tournament.rename.save")!!.config.contains(SemanticsProperties.Disabled))
+        type("z".repeat(60))
+        assertEquals("a long paste is cut, not dropped", "z".repeat(50), field()!!.config[SemanticsProperties.EditableText].text)
         type("  Friday night ")
         canSend = false
         frames(8)

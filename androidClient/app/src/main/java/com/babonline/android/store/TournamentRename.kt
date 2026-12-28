@@ -7,9 +7,14 @@ object TournamentRename {
     /** server lobbyNaming.MAX_NAME; Kotlin's length counts as JavaScript's does. */
     const val MAX_LENGTH = 50
 
-    fun trimmed(draft: String): String = draft.trim().take(MAX_LENGTH)
+    /** At most MAX_LENGTH, never half of a surrogate pair. */
+    fun clipped(text: String): String =
+        if (text.length <= MAX_LENGTH) text
+        else text.take(if (text[MAX_LENGTH - 1].isHighSurrogate()) MAX_LENGTH - 1 else MAX_LENGTH)
 
-    /** What Save sends: null for an empty name or the name as it is. */
+    fun trimmed(draft: String): String = clipped(draft.trim())
+
+    /** What Save sends: null for an empty name or the name as it is (or a longer default name's cut). */
     fun toSend(draft: String, current: String): String? =
-        trimmed(draft).takeIf { it.isNotEmpty() && it != current }
+        trimmed(draft).takeIf { it.isNotEmpty() && it != current && it != trimmed(current) }
 }

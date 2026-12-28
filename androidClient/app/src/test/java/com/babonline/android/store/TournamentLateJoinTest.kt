@@ -352,6 +352,9 @@ class TournamentLateJoinTest {
         assertNull(TournamentRename.toSend("  ", "Sunday Cup"))
         assertNull(TournamentRename.toSend(" Sunday Cup ", "Sunday Cup"))
         assertEquals(50, TournamentRename.trimmed("x".repeat(60)).length)
+        assertEquals("never half a character", 49, TournamentRename.clipped("x".repeat(49) + "\uD83C\uDCCF").length)
+        val long = "y".repeat(42) + "'s Tournament"
+        assertNull("a long default name, untouched", TournamentRename.toSend(long, long))
     }
 
     @Test

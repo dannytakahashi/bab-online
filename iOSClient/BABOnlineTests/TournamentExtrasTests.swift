@@ -102,6 +102,8 @@ final class TournamentExtrasTests: XCTestCase {
         XCTAssertEqual(TournamentRename.toSend("  Friday night \n", current: "Sunday Cup"), "Friday night")
         XCTAssertNil(TournamentRename.toSend(" \n ", current: "Sunday Cup"), "an empty name")
         XCTAssertNil(TournamentRename.toSend(" Sunday Cup ", current: "Sunday Cup"), "the same name")
+        let long = String(repeating: "y", count: 42) + "'s Tournament"
+        XCTAssertNil(TournamentRename.toSend(TournamentRename.clipped(long), current: long), "a long default name, untouched")
         // the server counts UTF-16 units (JavaScript's length) and refuses the 51st
         XCTAssertEqual(TournamentRename.clipped(String(repeating: "x", count: 60)).count, 50)
         XCTAssertEqual(TournamentRename.clipped(String(repeating: "x", count: 50)).count, 50)

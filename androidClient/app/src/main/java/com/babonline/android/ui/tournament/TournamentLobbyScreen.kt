@@ -414,7 +414,9 @@ private fun TournamentRenameDialog(
         text = {
             OutlinedTextField(
                 value = field,
-                onValueChange = { if (it.text.length <= TournamentRename.MAX_LENGTH) field = it },
+                onValueChange = {
+                    field = if (it.text.length <= TournamentRename.MAX_LENGTH) it else it.copy(text = TournamentRename.clipped(it.text))
+                },
                 label = { Text("Name") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
