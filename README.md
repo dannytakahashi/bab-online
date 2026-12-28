@@ -449,7 +449,7 @@ Create a tournament from the main room to compete across 1 to 5 rounds (the host
 7. After the last round, the player with the highest cumulative score wins (ties produce co-winners)
 8. Then **Cut for a buck**: everyone still connected draws a card each round and the lowest is out (suits don't count, ties all go out, a full tie redraws) until one player is left. It does not change who won the tournament (see [docs/RULES.md](docs/RULES.md))
 
-Your round score is your team's final score in that round's game. If you miss a round, you score that round's lowest. If you disconnect after the tournament has begun, your scores are kept and you rejoin when you reconnect; before it begins, disconnecting takes you out, but you can join again. From the tournament lobby you can **Watch** the tables still playing. Final standings stay up for about 10 minutes, and profiles keep your tournament results.
+Your round score is your team's final score in that round's game. If you sit a round out, you score that round's lowest; if you arrive late, each round you missed gets a random score from the middle of that round (the best and worst 20% left out). If you disconnect after the tournament has begun, your scores are kept and you rejoin when you reconnect; before it begins, disconnecting takes you out, but you can join again. From the tournament lobby you can **Watch** the tables still playing. Final standings stay up for about 10 minutes, and profiles keep your tournament results.
 
 ### Stats, records and skill rating
 

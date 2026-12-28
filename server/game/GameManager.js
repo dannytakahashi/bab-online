@@ -2006,7 +2006,7 @@ class GameManager {
         }
 
         // Someone new, also while its rounds are played (owner 2026-12-26):
-        // the rounds they missed count as each round's lowest score
+        // each round they missed gets a random middle score of that round
         // (scoreRoundsBefore), and the ready deadline keeps a newcomer who
         // never readies from holding up the next round.
         if (!tournament.acceptsPlayers()) {
@@ -2023,7 +2023,7 @@ class GameManager {
         tournament.removeSpectator(socketId);
         tournament.addPlayer(socketId, user.username, null);
         if (late) {
-            tournament.scoreRoundsBefore();
+            tournament.scoreRoundsBefore(user.username);
             // Everybody else gone, the host too: somebody here can go on
             tournament.recoverCreatorIfDisconnected();
         }

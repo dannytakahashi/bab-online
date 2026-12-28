@@ -118,16 +118,20 @@ const SERVER = path.join(__dirname, '../../..');
 // dropped and gets the role back): the release before drops the extra key
 // (whoever covers keeps the role), and a v2 doc without it restores here as
 // nobody away.
+// Tournament v2 re-pinned on 2026-12-27 for a member's lateThrough (the last
+// round that began before they arrived): the release before drops it (that
+// round then counts as its lowest score), and a v2 doc without it restores
+// here as nobody late.
 const PINNED = {
     game: { 1: '53c0d6fe0850bbdc', 2: 'b185d520afa14216', 3: '5e8e78be24f6e784' },
-    tournament: { 1: 'a116c48a7c168758', 2: '02ff2090d9a28671' },
+    tournament: { 1: 'a116c48a7c168758', 2: 'f05dbdd1566ad200' },
 };
 
 // sha256 of the encoding shape (docShape / tournamentDocShape below,
 // collected over every doc of the coverage runs), per codec version
 const PINNED_SHAPE = {
     game: { 1: '26ba3747585567ba', 2: '8ff2c04e4dd526ac', 3: '7c5551dde8b98158' },
-    tournament: { 1: '7429f2b6873ce9b9', 2: '9dbda06cf15b5c2d' },
+    tournament: { 1: '7429f2b6873ce9b9', 2: 'd8113f76f093e945' },
 };
 
 const hash = (o) => crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16);

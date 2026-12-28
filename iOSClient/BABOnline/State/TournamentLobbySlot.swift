@@ -166,7 +166,7 @@ struct TournamentLobbySlot: Equatable {
         static let joinSeat = "You take over a bot's seat right away."
         static let joinNextRound = "Every seat is taken. You play from the next round."
         static let joinLastRound = "Every seat is taken, and this is the last round."
-        static let missedRounds = "A round you missed counts as that round's lowest score."
+        static let missedRounds = "A round you missed gets a random middle score from that round."
         static let sittingOut = "You are sitting this round out."
 
         static func players(_ n: Int) -> String { n == 1 ? "1 player" : "\(n) players" }

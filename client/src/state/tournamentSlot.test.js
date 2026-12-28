@@ -15,7 +15,7 @@ describe('the tournament lobby slot (as iOS TournamentLobbySlot)', () => {
     const table = (botCount, status = 'active') => ({ gameId: 'g', humanPlayers: ['kim'], botCount, status });
     const join = (o) => slot({ isSpectator: true, ...o });
     expect(join({})).toEqual({ action: SLOT.JOIN, label: 'Join Tournament', caption: null });
-    expect(join({ phase: 'between_rounds' }).caption).toBe("A round you missed counts as that round's lowest score.");
+    expect(join({ phase: 'between_rounds' }).caption).toBe("A round you missed gets a random middle score from that round.");
     const round = { phase: 'round_active', currentRound: 2, totalRounds: 4 };
     expect(join(round)).toEqual({ action: SLOT.JOIN, label: 'Join Tournament', caption: null });
     expect(join({ ...round, activeGames: [table(1)] }).caption).toBe("You take over a bot's seat right away.");

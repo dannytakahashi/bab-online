@@ -63,7 +63,7 @@ describe('late arrivals', () => {
     updateTournamentActiveGames([table(['bob', 'cat', 'dee'], 0)], socket);
     expect(caption()).toBe('Every seat is taken, and this is the last round.');
     setTournamentPhase('between_rounds');
-    expect(caption()).toBe("A round you missed counts as that round's lowest score.");
+    expect(caption()).toBe("A round you missed gets a random middle score from that round.");
     setTournamentPhase('complete');
     expect(document.getElementById('tournamentButtonRow').hidden).toBe(true);
   });

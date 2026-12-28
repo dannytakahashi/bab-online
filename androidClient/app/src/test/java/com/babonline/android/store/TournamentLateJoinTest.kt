@@ -73,7 +73,7 @@ class TournamentLateJoinTest {
             TournamentLobbySlot.Slot(
                 TournamentLobbySlot.Action.JOIN,
                 "Join Tournament",
-                "A round you missed counts as that round's lowest score.",
+                "A round you missed gets a random middle score from that round.",
             ),
             TournamentLobbySlot.lateSlot("between_rounds", true, emptyList(), "zoe", 1, 4),
         )
@@ -525,7 +525,7 @@ class TournamentLateJoinTest {
             TournamentLobbySlot.Slot(
                 TournamentLobbySlot.Action.JOIN,
                 "Join Tournament",
-                "A round you missed counts as that round's lowest score.",
+                "A round you missed gets a random middle score from that round.",
             ),
             TournamentLobbySlot.compute(svc.store.tournament.value, "zoe"),
         )

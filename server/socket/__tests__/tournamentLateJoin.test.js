@@ -19,6 +19,7 @@ const tournamentHandlers = require('../tournamentHandlers');
 const chatHandlers = require('../chatHandlers');
 const reconnectHandlers = require('../reconnectHandlers');
 const lateJoin = require('../tournamentLateJoin');
+const { teamScores } = require('../../game/missedRoundScore');
 const profileHandlers = require('../profileHandlers');
 const gameHandlers = require('../gameHandlers');
 const clientInfo = require('../clientInfo');
@@ -248,7 +249,7 @@ describe('when there is no seat yet, or none at all', () => {
         expect(seatOf(g, 'Mona').fromBot).toBe(true);
     });
 
-    test('full tables: told so, not seated, and the round counts as its lowest score', async () => {
+    test('full tables: told so, not seated, and the round gets one of its scores', async () => {
         const ctx = await setupTournament(4);
         await playing(ctx);
         const mona = late(ctx);
@@ -256,8 +257,9 @@ describe('when there is no seat yet, or none at all', () => {
         expect(gameManager.playerGames.has(mona.id)).toBe(false);
         expect(linesTo(ctx.log, mona)).toContain(LINES.full);
         await finishRound(ctx);
-        const scores = nameOf(mona) && ctx.usernames.map((u) => ctx.t.scoreboard[u].roundScores[0]);
-        expect(ctx.t.scoreboard.Mona.roundScores).toEqual([Math.min(...scores)]);
+        expect(ctx.t.getPlayerByUsername('Mona').lateThrough).toBe(1);
+        expect(ctx.t.scoreboard.Mona.roundScores).toHaveLength(1);
+        expect(teamScores(ctx.t.scoreboard, 1)).toContain(ctx.t.scoreboard.Mona.roundScores[0]);
         expect(ctx.t.scoreboard.Mona.roundDetails[0].missed).toBe(true);
     });
 });
@@ -267,10 +269,12 @@ describe('between rounds', () => {
         const ctx = await setupTournament(4);
         await playing(ctx);
         await finishRound(ctx);
-        const lowest = Math.min(...ctx.usernames.map((u) => ctx.t.scoreboard[u].roundScores[0]));
+        const scores = teamScores(ctx.t.scoreboard, 1);
         const mona = late(ctx);
         await join(ctx, mona);
-        expect(to(ctx.log, mona, 'tournamentJoined')[0].scoreboard.find((r) => r.username === 'Mona').roundScores).toEqual([lowest]);
+        const sent = to(ctx.log, mona, 'tournamentJoined')[0].scoreboard.find((r) => r.username === 'Mona').roundScores;
+        expect(sent).toHaveLength(1);
+        expect(scores).toContain(sent[0]);
         expect(linesTo(ctx.log, mona)).toContain(LINES.missed);
         expect(ctx.log.some((l) => l.to === ctx.t.roomName && l.event === 'tournamentMessage' && l.data.message === LINES.joined('Mona'))).toBe(true);
         expect(ctx.t.allPlayersReady()).toBe(false);
@@ -281,7 +285,7 @@ describe('between rounds', () => {
         expect(liveTables(ctx.t).some((g) => seatOf(g, 'Mona'))).toBe(true);
     });
 
-    test('several missed rounds each get their own lowest score', async () => {
+    test('several missed rounds each get a score of their own round', async () => {
         const ctx = await setupTournament(4);
         let mona;
         await playTournament(ctx, {
@@ -289,9 +293,10 @@ describe('between rounds', () => {
                 if (r !== 3) return;
                 mona = late(ctx);
                 await join(ctx, mona);
-                const low = (i) => Math.min(...ctx.usernames.map((u) => ctx.t.scoreboard[u].roundScores[i]));
-                expect(ctx.t.scoreboard.Mona.roundScores).toEqual([low(0), low(1)]);
-                expect(ctx.t.scoreboard.Mona.totalScore).toBe(low(0) + low(1));
+                const mine = ctx.t.scoreboard.Mona.roundScores;
+                expect(mine).toHaveLength(2);
+                mine.forEach((score, i) => expect(teamScores(ctx.t.scoreboard, i + 1)).toContain(score));
+                expect(ctx.t.scoreboard.Mona.totalScore).toBe(mine[0] + mine[1]);
                 ctx.sockets.push(mona);
             },
         });
@@ -476,11 +481,11 @@ describe('what a reconnect, a leave or a look at the cards must not give', () =>
         await join(ctx, again);
         expect(row().roundScores).toHaveLength(1);
         expect(row().roundScores[0]).toBeLessThan(-3000);
-        // It is their own score: whoever missed the round gets the lowest of the others
+        // It is their own score: whoever arrives late gets one of the others'
         const mona = late(ctx);
         await join(ctx, mona);
         const others = ctx.usernames.filter((u) => u !== name).map((u) => ctx.t.scoreboard[u].roundScores[0]);
-        expect(ctx.t.scoreboard.Mona.roundScores).toEqual([Math.min(...others)]);
+        expect(others).toContain(ctx.t.scoreboard.Mona.roundScores[0]);
     });
 });
 

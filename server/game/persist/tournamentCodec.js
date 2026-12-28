@@ -9,7 +9,9 @@
  *   name, creatorUsername, createdAt, phase ('starting', a round start in
  *   flight, is saved as 'lobby' before round 1 and 'between_rounds' after
  *   one: the start is rolled back), currentRound, totalRounds,
- *   players [{username, pic}] in Map order (transferCreator walks it),
+ *   players [{username, pic, lateThrough}] in Map order (transferCreator
+ *   walks it; lateThrough, 2026-12-27: a late arrival's, else null, and
+ *   an older doc has none),
  *   scoreboard (roundScores, roundDetails with their missed / aborted /
  *   left flags), rounds [{roundNumber, games: [[gameId, {humanPlayers,
  *   botCount, status, teams}]], completedGames: [gameId]}], messages (all chat,
@@ -74,7 +76,7 @@ const SAVED = deepFreeze({
         // The dropped host who gets the role back (2026-12-25; optional)
         'hostAway'
     ],
-    player: ['username', 'pic'],
+    player: ['username', 'pic', 'lateThrough'],
     round: ['roundNumber', 'games', 'completedGames'],
     // teams (2026-11-24, partner rotation: tournamentPartners.js): optional,
     // null when the entry has none; an older doc without it restores
@@ -229,7 +231,9 @@ function serialize(t, { getGame = defaultGetGame } = {}) {
         phase,
         currentRound: t.currentRound,
         totalRounds: t.totalRounds,
-        players: Array.from(t.players.values(), (p) => ({ username: p.username, pic: json(p.pic ?? null) })),
+        players: Array.from(t.players.values(), (p) => ({
+            username: p.username, pic: json(p.pic ?? null), lateThrough: p.lateThrough ?? null
+        })),
         scoreboard: json(t.scoreboard) || {},
         rounds: t.rounds.map((r) => ({
             roundNumber: r.roundNumber,
@@ -292,7 +296,10 @@ function hydrate(doc) {
     t.totalRounds = s.totalRounds ?? TournamentState.DEFAULT_ROUNDS;
     members.forEach((p) => {
         const id = restoredMemberId(doc.tournamentId, p.username);
-        t.players.set(id, { username: p.username, pic: p.pic ?? null, ready: false, connected: false });
+        t.players.set(id, {
+            username: p.username, pic: p.pic ?? null, ready: false, connected: false,
+            ...(Number.isInteger(p.lateThrough) ? { lateThrough: p.lateThrough } : {})
+        });
         if (p.username === s.creatorUsername) t.createdBy = id;
     });
     t.scoreboard = json(s.scoreboard) || {};
