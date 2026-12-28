@@ -5,7 +5,7 @@
  * A finished table: every current member at it scores their team's final
  * score. Somebody who left the tournament meanwhile scores min(final, 0), as
  * at an aborted table: they may join again as a late arrival, and without a
- * score of their own they would get the round's lowest one instead of it.
+ * score of their own they would get one of the others' instead of it.
  *
  * An aborted table (owner 2026-11-15): the team's running score at the
  * abort, except that a member who LEFT (seat `gone`: /leave, or a draw-phase

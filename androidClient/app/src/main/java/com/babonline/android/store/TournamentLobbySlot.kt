@@ -40,7 +40,7 @@ object TournamentLobbySlot {
         const val JOIN_SEAT = "You take over a bot's seat right away."
         const val JOIN_NEXT_ROUND = "Every seat is taken. You play from the next round."
         const val JOIN_LAST_ROUND = "Every seat is taken, and this is the last round."
-        const val MISSED_ROUNDS = "A round you missed counts as that round's lowest score."
+        const val MISSED_ROUNDS = "A round you missed gets a random middle score from that round."
         const val SITTING_OUT = "You are sitting this round out."
 
         const val LEAVE_SPECTATOR = "You go back to the main room."

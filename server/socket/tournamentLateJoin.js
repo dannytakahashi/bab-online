@@ -1,7 +1,8 @@
 /**
  * Late arrivals at a running tournament (owner 2026-12-26): somebody new may
- * join until its rounds are over (TournamentState.acceptsPlayers). The rounds
- * they missed count as each round's lowest score (scoreRoundsBefore), and
+ * join until its rounds are over (TournamentState.acceptsPlayers). Each round
+ * they missed gets a random score of that round, the best and worst fifth
+ * left out (scoreRoundsBefore, game/missedRoundScore.js), and
  * while a round is played they take a bot's seat over at one of its tables,
  * when there is one: `takeSeat`, then seatLifecycle.takeBotSeat. The seat's
  * team score is theirs.
@@ -40,7 +41,7 @@ const COMMAND = '/join';
 
 const LINES = Object.freeze({
     joined: (name) => `${name} joined the tournament.`,
-    missed: 'Each round you missed counts as that round\'s lowest score.',
+    missed: 'Each round you missed gets a random score from that round, leaving out the highest and lowest.',
     full: 'Every seat is taken this round. You play from the next round.',
     nextHand: 'You have seen cards at that table, so you take the bot\'s seat when the next hand is dealt.',
     fullLast: 'Every seat is taken, and this is the last round.',

@@ -33,7 +33,7 @@ export const SLOT_COPY = {
   joinSeat: "You take over a bot's seat right away.",
   joinNextRound: 'Every seat is taken. You play from the next round.',
   joinLastRound: 'Every seat is taken, and this is the last round.',
-  missedRounds: "A round you missed counts as that round's lowest score.",
+  missedRounds: "A round you missed gets a random middle score from that round.",
   sittingOut: 'You are sitting this round out.',
 };
 

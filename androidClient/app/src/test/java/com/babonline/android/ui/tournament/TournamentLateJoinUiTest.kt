@@ -277,7 +277,7 @@ class TournamentLateJoinUiTest {
         state = state.copy(isSpectator = true, phase = "between_rounds", activeGames = emptyList())
         frames(8)
         assertEquals("Join Tournament", nodeText(tagged(activity, "tournament.actionButton")))
-        assertEquals("A round you missed counts as that round's lowest score.", nodeText(tagged(activity, "tournament.actionCaption")))
+        assertEquals("A round you missed gets a random middle score from that round.", nodeText(tagged(activity, "tournament.actionCaption")))
 
         state = state.copy(isSpectator = false)
         frames(8)

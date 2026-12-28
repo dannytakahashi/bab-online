@@ -59,8 +59,8 @@ struct TournamentScoreEntry: Identifiable, Equatable {
 
 /// A round score that did not come from a finished table (`roundDetails` flags, all
 /// additive and optional): the table was aborted (everyone at it scores the running
-/// score), this player left it (min(running, 0)), or the player missed the round (the
-/// round's lowest score).
+/// score), this player left it (min(running, 0)), or the player missed the round (a
+/// score of that round's: a random middle one for a late arrival, else the lowest).
 enum TournamentRoundFlag: String, Equatable, CaseIterable {
     case aborted, left, missed
 
@@ -85,7 +85,7 @@ enum TournamentRoundFlag: String, Equatable, CaseIterable {
         switch self {
         case .aborted: return "table ended early"
         case .left: return "left the table"
-        case .missed: return "sat out (round\u{2019}s lowest score)"
+        case .missed: return "sat out"
         }
     }
 

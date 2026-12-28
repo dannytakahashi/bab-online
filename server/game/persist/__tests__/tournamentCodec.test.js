@@ -129,7 +129,7 @@ describe('round trips', () => {
             { username: 'bob', message: 'thanks', isSpectator: false, timestamp: NOW },
         ]);
         expect(doc.state.players).toEqual([
-            { username: 'alice', pic: null }, { username: 'bob', pic: null }, { username: 'cy', pic: null },
+            { username: 'alice', pic: null, lateThrough: null }, { username: 'bob', pic: null, lateThrough: null }, { username: 'cy', pic: null, lateThrough: null },
         ]);
         expectSame(t, restored);
         expect(restored.createdAt).toBe(t.createdAt);

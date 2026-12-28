@@ -11,6 +11,7 @@ const { v4: uuidv4 } = require('uuid');
 const { safeTimeout } = require('../utils/safeTimer');
 // The persist store's change hook (persist/hooks.js, through _changed)
 const persistHooks = require('./persist/hooks');
+const { drawScore, lowestScore } = require('./missedRoundScore');
 
 class TournamentState {
     constructor(tournamentId, name, creatorSocketId, creatorUsername) {
@@ -40,7 +41,8 @@ class TournamentState {
         // The host picks 1 to 5 in the lobby (setTotalRounds, 2026-11-25)
         this.totalRounds = TournamentState.DEFAULT_ROUNDS;
 
-        // Players: socketId → { username, pic, ready }
+        // Players: socketId → { username, pic, ready, connected, lateThrough? }
+        // (lateThrough: the last round that began before they arrived, scoreRoundsBefore)
         this.players = new Map();
         this.readyPlayers = new Set();
 
@@ -552,14 +554,20 @@ class TournamentState {
     }
 
     /**
-     * A newcomer to a running tournament (owner 2026-12-26): each round
-     * already played counts as that round's lowest score, as for a member
-     * who missed it (scoreMissedRound). Rounds in order: a later score would
-     * pad an earlier one with 0.
+     * `username` arrived at a running tournament (owner 2026-12-26): each
+     * round already played gets a score now (scoreMissedRound). Somebody with
+     * no score yet is a late arrival for the round being played or started
+     * too, should they get no seat in it; somebody who played, left and is
+     * back is not, or leaving would beat a bad round to come. Rounds in
+     * order: a later score would pad an earlier one with 0.
      */
-    scoreRoundsBefore() {
+    scoreRoundsBefore(username) {
         // 'starting' and 'between_rounds': every round in the list is over
         const played = this.phase === 'round_active' ? this.rounds.slice(0, -1) : this.rounds;
+        const player = this.getPlayerByUsername(username);
+        if (player && this.scoreboard[username].roundScores.length === 0) {
+            this.players.get(player.socketId).lateThrough = this.phase === 'between_rounds' ? played.length : played.length + 1;
+        }
         for (const round of played) this.scoreMissedRound(round.roundNumber);
     }
 
@@ -692,25 +700,20 @@ class TournamentState {
     }
 
     /**
-     * Owner 2026-11-15: a member with no score for `roundNumber` (sat out,
-     * disconnected, at no table) scores the round's lowest recorded score,
-     * 0 when nobody scored. So sitting out never beats playing. The score of
-     * somebody who left a table that was then played out is theirs alone
-     * (tournamentScoring): it is not a table's score.
+     * A score for every member without one for `roundNumber` (`missed: true`):
+     * a random middle score when it began before they arrived (lateThrough),
+     * the round's lowest when they sat it out (missedRoundScore.js). Drawn
+     * once: it stays on their row, also when they leave and join again.
      */
     scoreMissedRound(roundNumber) {
         const idx = roundNumber - 1;
         if (idx < 0) return;
-        const leftBehind = (e) => e.roundDetails.some((d) => d.roundNumber === roundNumber && d.left && !d.aborted);
-        const recorded = Object.values(this.scoreboard)
-            .filter(e => !leftBehind(e))
-            .map(e => e.roundScores[idx])
-            .filter(v => typeof v === 'number');
-        const lowest = recorded.length > 0 ? Math.min(...recorded) : 0;
         for (const [, player] of this.players) {
             const entry = this.scoreboard[player.username];
             if (entry && typeof entry.roundScores[idx] === 'number') continue;
-            this.recordPlayerRoundScore(player.username, { roundNumber, teamScore: lowest, missed: true });
+            const score = roundNumber <= (player.lateThrough ?? 0) ? drawScore : lowestScore;
+            const teamScore = score(this.scoreboard, roundNumber);
+            this.recordPlayerRoundScore(player.username, { roundNumber, teamScore, missed: true });
         }
     }
 

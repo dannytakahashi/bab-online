@@ -232,7 +232,7 @@ final class TournamentLobbySlotTests: XCTestCase {
     func testASpectatorMayJoinUntilTheRoundsAreOver() {
         XCTAssertEqual(late("lobby", spectator: true), TournamentLobbySlot(primary: .join))
         XCTAssertEqual(late("between_rounds", spectator: true),
-                       TournamentLobbySlot(primary: .join, caption: "A round you missed counts as that round's lowest score."))
+                       TournamentLobbySlot(primary: .join, caption: "A round you missed gets a random middle score from that round."))
         XCTAssertEqual(late("round_active", spectator: true), TournamentLobbySlot(primary: .join), "its tables are not known yet")
         XCTAssertEqual(late("round_active", spectator: true, games: [table(["kim"], bots: 1)])?.caption,
                        "You take over a bot's seat right away.")
