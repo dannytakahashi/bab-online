@@ -316,6 +316,45 @@ class TournamentLateJoinTest {
     }
 
     @Test
+    fun aRenameIsSentAndTheServersNameReachesEveryMember() = runTest {
+        val (svc, transport) = newService(this)
+        transport.fire(
+            SocketEvents.Server.TOURNAMENT_JOINED,
+            JSONObject().put("tournamentId", "t1").put("name", "Sunday Cup").put("phase", "lobby").put("totalRounds", 4),
+        )
+        runCurrent()
+
+        svc.renameTournament("Friday night")
+        assertEquals("Friday night", transport.emitted.last { it.first == SocketEvents.Client.RENAME_TOURNAMENT }.second!!.getString("name"))
+        assertEquals("the title waits for the server's answer", "Sunday Cup", svc.store.tournament.value.name)
+
+        transport.fire(
+            SocketEvents.Server.TOURNAMENT_SETTINGS_UPDATED,
+            JSONObject().put("totalRounds", 4).put("by", "kim").put("name", "Friday night"),
+        )
+        runCurrent()
+        assertEquals("Friday night", svc.store.tournament.value.name)
+
+        // a change of rounds carries no name; an empty or odd one is ignored
+        for (name in listOf(null, "", 7, JSONObject.NULL)) {
+            val rounds = JSONObject().put("totalRounds", 3).put("by", "kim")
+            if (name != null) rounds.put("name", name)
+            transport.fire(SocketEvents.Server.TOURNAMENT_SETTINGS_UPDATED, rounds)
+            runCurrent()
+            assertEquals("Friday night", svc.store.tournament.value.name)
+        }
+        assertEquals(3, svc.store.tournament.value.totalRounds)
+    }
+
+    @Test
+    fun theNameSaveSends() {
+        assertEquals("Friday night", TournamentRename.toSend("  Friday night ", "Sunday Cup"))
+        assertNull(TournamentRename.toSend("  ", "Sunday Cup"))
+        assertNull(TournamentRename.toSend(" Sunday Cup ", "Sunday Cup"))
+        assertEquals(50, TournamentRename.trimmed("x".repeat(60)).length)
+    }
+
+    @Test
     fun joinTournamentSendsSeatTrueOnlyWhenRequestedAndNeverOnReconnect() = runTest {
         val (svc, transport) = newService(this)
 

@@ -1085,7 +1085,7 @@ const s2c = {
         added: ['name'],
         clientReads: reads(W.tour, []),
         emittedFrom: ['server/socket/tournamentHandlers.js:setTournamentRounds', 'server/socket/lobbyNaming.js:renameTournament'],
-        notes: 'New (2026-11-25): the host (by) set the number of rounds (setTournamentRounds), lobby phase only. Web redraws the scoreboard columns, the host\'s Rounds picker and the round line ("Waiting to start · 3 rounds"; ui/screens/TournamentLobby.js setTournamentTotalRounds); iOS from build 41. Shipped iOS builds ignore it and see the system tournamentMessage that follows; their empty lobby scoreboard keeps its columns until round 1\'s tournamentRoundStart (totalRounds) corrects them. Every tournament event and tournamentClientState already carries totalRounds.',
+        notes: 'New (2026-11-25): the host (by) set the number of rounds (setTournamentRounds), lobby phase only. Web redraws the scoreboard columns, the host\'s Rounds picker and the round line ("Waiting to start · 3 rounds"; ui/screens/TournamentLobby.js setTournamentTotalRounds); iOS from build 41. name is there after a rename (renameTournament): the title follows it on the web, and on iOS from build 114 (TournamentState.applyName). Shipped iOS builds ignore it and see the system tournamentMessage that follows; their empty lobby scoreboard keeps its columns until round 1\'s tournamentRoundStart (totalRounds) corrects them. Every tournament event and tournamentClientState already carries totalRounds.',
     },
     onlineList: {
         payload: obj({ onlineCount: int({ minimum: 0 }), onlineUsers: arr(str()) }),

@@ -608,6 +608,8 @@ enum UIFixture {
         case SocketEvents.Client.setTournamentRounds:
             // answered as the server does (UIFixture+Tournament)
             message = tournamentRoundsSent(data)
+        case SocketEvents.Client.renameTournament:
+            message = tournamentRenameSent(data)
         case SocketEvents.Client.tournamentReady, SocketEvents.Client.tournamentUnready,
              SocketEvents.Client.beginTournament, SocketEvents.Client.beginNextRound,
              SocketEvents.Client.cancelTournament, SocketEvents.Client.leaveTournament:

@@ -45,6 +45,8 @@ private struct TournamentLobbyScreen: View {
     /// sheet on macOS: LeaveAlertPresenter says why), and the choice it confirms while it is up.
     @State private var confirmAlert = LeaveAlertPresenter()
     @State private var confirming: TournamentLobbyMenu.Item?
+    /// The host's rename (TournamentRenameAlert).
+    @State private var renaming = false
 
     /// Cut for a buck is on and this app has its state (phase 'cut', the cap sent).
     private var showsCut: Bool { tournamentState.isCutPhase && tournamentState.cut != nil }
@@ -211,6 +213,8 @@ private struct TournamentLobbyScreen: View {
         // the open confirmation follows the lobby: its choice gone -> dropped, its consequence
         // changed -> new words in place
         .onChange(of: confirmContext) { _, context in confirmContextChanged(context) }
+        .modifier(TournamentRenameAlert(isPresented: $renaming, current: tournamentState.name,
+                                        offers: offersRename, canSend: canSendTournamentActions))
         .onDisappear {
             dropConfirm()
             TournamentVoice.lobbyGone(screen: appState.screen, voice: .shared)
@@ -347,7 +351,8 @@ private struct TournamentLobbyScreen: View {
                 } else {
                     MacTournamentLobbyForm(slot: slot, myMark: myMark, canSend: canSendTournamentActions,
                                            showsRoundsPicker: showsRoundsPicker, roundLine: roundIndicator,
-                                           toggleReady: toggleReady, begin: beginRound, join: joinLate)
+                                           toggleReady: toggleReady, begin: beginRound, join: joinLate,
+                                           rename: offersRename ? { renaming = true } : nil)
                 }
             }
                 .frame(maxWidth: hasStandings || showsCut || showsFinal ? .infinity : MacChatInspectorPlace.contentColumnMaxWidth)
@@ -599,6 +604,12 @@ private struct TournamentLobbyScreen: View {
     private var showsRoundsPicker: Bool {
         TournamentRounds.showsPicker(phase: tournamentState.phase, isCreator: isCreator,
                                      isSpectator: tournamentState.isSpectator)
+    }
+
+    /// The host's pencil shows (the lobby phase only).
+    private var offersRename: Bool {
+        TournamentRename.offers(phase: tournamentState.phase, isCreator: isCreator,
+                                isSpectator: tournamentState.isSpectator)
     }
 
     private var roundsPicker: some View {
@@ -989,6 +1000,9 @@ private struct TournamentLobbyScreen: View {
                     .minimumScaleFactor(oneLine ? 0.8 : 1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("tournament.title")
+                if offersRename {
+                    TournamentRenameButton(enabled: canSendTournamentActions) { renaming = true }
+                }
             }
             Text(roundIndicator)
                 .font(.caption)

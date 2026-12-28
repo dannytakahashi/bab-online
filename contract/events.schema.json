@@ -5993,7 +5993,7 @@
       "rateLimit": "renameTournament",
       "sentBy": {
         "web": true,
-        "ios": false
+        "ios": true
       },
       "examples": [
         {
@@ -6012,7 +6012,7 @@
           "name": 7
         }
       ],
-      "notes": "New (2026-12-08, owner; server/socket/lobbyNaming.js; the web only): the tournament host renames it, lobby phase only (trimmed, profanity-filtered). Accepted: tournamentSettingsUpdated {totalRounds, by, name} and an unstored system tournamentMessage \"<host> renamed the tournament to \"<name>\".\" to the room, then lobbiesUpdated; the same name again sends nothing. Refused with serverError: 'Not in a tournament', 'Only the host can rename the tournament', 'The name can only change before the tournament begins', 'The name cannot be empty'. Wrapper limit 10 / 30 s per socket."
+      "notes": "New (2026-12-08, owner; server/socket/lobbyNaming.js; the pencil on the web, and in the apps from iOS build 114, Views/Tournament/TournamentRenameAlert.swift): the tournament host renames it, lobby phase only (trimmed, profanity-filtered). Accepted: tournamentSettingsUpdated {totalRounds, by, name} and an unstored system tournamentMessage \"<host> renamed the tournament to \"<name>\".\" to the room, then lobbiesUpdated; the same name again sends nothing. Refused with serverError: 'Not in a tournament', 'Only the host can rename the tournament', 'The name can only change before the tournament begins', 'The name cannot be empty'. Wrapper limit 10 / 30 s per socket."
     },
     "cutForABuckDraw": {
       "payload": {
@@ -13320,7 +13320,7 @@
         "server/socket/tournamentHandlers.js:setTournamentRounds",
         "server/socket/lobbyNaming.js:renameTournament"
       ],
-      "notes": "New (2026-11-25): the host (by) set the number of rounds (setTournamentRounds), lobby phase only. Web redraws the scoreboard columns, the host's Rounds picker and the round line (\"Waiting to start · 3 rounds\"; ui/screens/TournamentLobby.js setTournamentTotalRounds); iOS from build 41. Shipped iOS builds ignore it and see the system tournamentMessage that follows; their empty lobby scoreboard keeps its columns until round 1's tournamentRoundStart (totalRounds) corrects them. Every tournament event and tournamentClientState already carries totalRounds."
+      "notes": "New (2026-11-25): the host (by) set the number of rounds (setTournamentRounds), lobby phase only. Web redraws the scoreboard columns, the host's Rounds picker and the round line (\"Waiting to start · 3 rounds\"; ui/screens/TournamentLobby.js setTournamentTotalRounds); iOS from build 41. name is there after a rename (renameTournament): the title follows it on the web, and on iOS from build 114 (TournamentState.applyName). Shipped iOS builds ignore it and see the system tournamentMessage that follows; their empty lobby scoreboard keeps its columns until round 1's tournamentRoundStart (totalRounds) corrects them. Every tournament event and tournamentClientState already carries totalRounds."
     },
     "onlineList": {
       "payload": {

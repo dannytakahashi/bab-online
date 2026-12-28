@@ -13,9 +13,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.StopCircle
@@ -25,9 +28,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.babonline.android.model.*
 import com.babonline.android.store.CutOrder
 import com.babonline.android.store.TournamentLobbySlot
+import com.babonline.android.store.TournamentRename
 import com.babonline.android.store.VoiceUiState
 import com.babonline.android.table.CardBackView
 import com.babonline.android.table.PlayingCardView
@@ -62,6 +72,7 @@ fun TournamentLobbyScreen(
     onCancelTournament: () -> Unit,
     onToggleReady: (Boolean) -> Unit,
     onSetRounds: (Int) -> Unit,
+    onRename: (String) -> Unit = {},
     onBegin: () -> Unit,
     onBeginNextRound: () -> Unit,
     onJoinTournament: () -> Unit = {},
@@ -78,11 +89,15 @@ fun TournamentLobbyScreen(
     var draft by remember { mutableStateOf("") }
     var confirmLeaveOpen by remember { mutableStateOf(false) }
     var confirmEndOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember(tournament.tournamentId) { mutableStateOf(false) }
     var lastLateJoinTapMs by remember(tournament.tournamentId) { mutableStateOf<Long?>(null) }
 
     val actionsEnabled = canSendActions && tournament.rejoiningTournamentId == null
     val amHost = tournament.isHost(myUsername)
     val amReady = tournament.myReady(myUsername)
+    // the host, before the tournament begins (the server's rule); the dialog goes with the choice
+    val canRename = tournament.phase == "lobby" && amHost && !tournament.isSpectator
+    LaunchedEffect(canRename) { if (!canRename) renameOpen = false }
     val slot = TournamentLobbySlot.compute(tournament, myUsername)
     val onLateJoinTap: () -> Unit = {
         val now = nowElapsedMs()
@@ -132,7 +147,23 @@ fun TournamentLobbyScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).testTag("tournament.title"),
                             )
+                            if (canRename) {
+                                // a full-size target around a small glyph
+                                IconButton(
+                                    enabled = actionsEnabled,
+                                    onClick = { renameOpen = true },
+                                    modifier = Modifier.size(width = 40.dp, height = 28.dp).testTag("tournament.rename"),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = TournamentRename.TITLE,
+                                        tint = BabPalette.TextSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                         Text(subtitle, color = BabPalette.TextSecondary, fontSize = 12.sp)
                         val voiceBanner = voice.voiceFullNotice ?: voice.tournamentSfuNotice
@@ -328,6 +359,15 @@ fun TournamentLobbyScreen(
         )
     }
 
+    if (renameOpen && canRename) {
+        TournamentRenameDialog(
+            current = tournament.name,
+            enabled = actionsEnabled,
+            onSave = { renameOpen = false; onRename(it) },
+            onDismiss = { renameOpen = false },
+        )
+    }
+
     if (confirmEndOpen) {
         val endMsg = if (tournament.phase == "lobby") {
             "The tournament ends for everyone before it starts."
@@ -351,6 +391,46 @@ fun TournamentLobbyScreen(
             },
         )
     }
+}
+
+/** The host's rename: the name in one field, selected, so typing replaces it. The keyboard's Done saves. */
+@Composable
+private fun TournamentRenameDialog(
+    current: String,
+    enabled: Boolean,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val name = TournamentRename.trimmed(field.text)
+    val canSave = enabled && name.isNotEmpty()
+    val save = { if (canSave) TournamentRename.toSend(field.text, current)?.let(onSave) ?: onDismiss() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BabPalette.Surface1,
+        title = { Text(TournamentRename.TITLE, color = BabPalette.TextPrimary) },
+        text = {
+            OutlinedTextField(
+                value = field,
+                onValueChange = { if (it.text.length <= TournamentRename.MAX_LENGTH) field = it },
+                label = { Text("Name") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("tournament.rename.field"),
+            )
+        },
+        confirmButton = {
+            Button(enabled = canSave, onClick = { save() }, modifier = Modifier.testTag("tournament.rename.save")) {
+                Text("Save", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = BabPalette.TextSecondary) }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

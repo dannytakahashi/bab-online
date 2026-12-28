@@ -822,7 +822,9 @@ class SocketService(
         }
         onJson(s, connGen, SocketEvents.Server.TOURNAMENT_SETTINGS_UPDATED) { obj ->
             store.updateTournament { cur ->
-                cur.copy(totalRounds = obj.optInt("totalRounds", cur.totalRounds))
+                // name: only when the host renamed it (absent from a change of rounds)
+                val renamed = (obj.opt("name") as? String)?.takeIf { it.isNotEmpty() }
+                cur.copy(totalRounds = obj.optInt("totalRounds", cur.totalRounds), name = renamed ?: cur.name)
             }
         }
         onJson(s, connGen, SocketEvents.Server.TOURNAMENT_MESSAGE) { obj ->
@@ -3636,6 +3638,9 @@ class SocketService(
         store.updateTournament { it.copy(totalRounds = clamped) }
         emit(SocketEvents.Client.SET_TOURNAMENT_ROUNDS, JSONObject().put("totalRounds", clamped))
     }
+    /** The host's new name, lobby phase only; the title follows the server's tournamentSettingsUpdated. */
+    fun renameTournament(name: String) =
+        emit(SocketEvents.Client.RENAME_TOURNAMENT, JSONObject().put("name", name))
     fun beginTournament() = emit(SocketEvents.Client.BEGIN_TOURNAMENT, JSONObject())
     fun beginNextRound() = emit(SocketEvents.Client.BEGIN_NEXT_ROUND, JSONObject())
     fun cancelTournament() = emit(SocketEvents.Client.CANCEL_TOURNAMENT, JSONObject())

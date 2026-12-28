@@ -138,6 +138,76 @@ final class TournamentExtrasUITests: XCTestCase {
         app.terminate()
     }
 
+    // MARK: - Rename
+
+    /// The name as this screen shows it: the header's title, or the Mac's Name row.
+    private func shownName(_ app: XCUIApplication) -> String {
+        #if os(macOS)
+        element(app, "tournament.name").shownText
+        #else
+        element(app, "tournament.title").shownText
+        #endif
+    }
+
+    /// The host's pencil (the Mac: the Name row's Rename…): the alert holds the name, typing
+    /// replaces it, Save sends it once and the server's answer changes the lobby. Cancel sends nothing.
+    func testTheHostRenamesTheTournament() {
+        let app = lobby()
+        let rename = element(app, "tournament.rename")
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), "the host's rename")
+        XCTAssertEqual(shownName(app), "Sunday Cup")
+        assertOnScreen(app, rename, "the rename button")
+        shot("rename-host")
+
+        rename.tap()
+        let field = app.textFields["tournament.rename.field"].exists ? app.textFields["tournament.rename.field"] : dialog(app).textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the name's field")
+        XCTAssertEqual(field.value as? String, "Sunday Cup")
+        shot("rename-alert")
+        dialog(app).buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "-", "Cancel sends nothing")
+
+        rename.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))  // the old name is selected
+        field.typeText("Friday night")
+        XCTAssertEqual(field.value as? String, "Friday night", "typing replaces the old name")
+        shot("rename-typed")
+        dialog(app).buttons["Save"].firstMatch.tap()
+        waitFor("the lobby has the new name") { shownName(app) == "Friday night" }
+        XCTAssertTrue(text(app, containing: "renamed the tournament to \"Friday night\".").waitForExistence(timeout: 3), "the server's line")
+        XCTAssertEqual(Fixture.probe(app, "fixture.sent"), "renameTournament:Friday night")
+        shot("rename-done")
+        app.terminate()
+    }
+
+    private func dialog(_ app: XCUIApplication) -> XCUIElement {
+        #if os(macOS)
+        app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
+        #else
+        app.alerts.firstMatch
+        #endif
+    }
+
+    /// A long name gives way to the pencil and the header's controls, never the reverse.
+    func testALongNameLeavesThePencil() {
+        let app = lobby(["-uiTournamentName", "The Fifth Annual Virtual Family Invitational Cup 2"])
+        let rename = element(app, "tournament.rename")
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        XCTAssertTrue(rename.isHittable)
+        assertOnScreen(app, rename, "the rename button")
+        shot("rename-long")
+        app.terminate()
+    }
+
+    /// Only the host renames.
+    func testAMemberCannotRename() {
+        let app = lobby(["-uiHost", "kim"])
+        XCTAssertFalse(element(app, "tournament.rename").exists)
+        app.terminate()
+    }
+
     // MARK: - Voice is full
 
     /// Waiting in line for a full tournament voice room: "Voice is full (20 people)" under the

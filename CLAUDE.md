@@ -72,7 +72,7 @@ bab-online/
 
 **Private lobbies** (web only): `setLobbyPrivate {on, password?}` / `joinPrivateLobby {password}`; the lobby and its game are off every list; the password is never logged and is unique among live private lobbies. `server/CLAUDE.md`, Lobby seats; `docs/claude/server-lobbies.md`, Private lobbies.
 
-**Lobby header and renaming** (web only): `watchOnline {on}` → `onlineList`; `renameLobby` / `renameTournament` (at most 50 characters, profanity-filtered). `docs/claude/server-lobbies.md`, Renaming a lobby and the online list.
+**Lobby header and renaming** (web only, but every client renames a tournament): `watchOnline {on}` → `onlineList`; `renameLobby` / `renameTournament` (at most 50 characters, profanity-filtered). `docs/claude/server-lobbies.md`, Renaming a lobby and the online list.
 
 **Badges**: earned-only: a badge nobody earned is never shown or named (the catalog stays on the server). HUMAN games only, by the leaderboard's rule (exceptions Graduate and Table for One; never Get Your Bid); skill badges count only the player's own bids and cards. Cap `badges`; s2c `badgesAwarded`. Catalog `server/game/badges.js`, art `scripts/build-badges.py` (web, iOS and Android copies); `server/CLAUDE.md`, Badges; `docs/claude/server-records.md`.
 

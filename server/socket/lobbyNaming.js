@@ -1,6 +1,6 @@
 /**
- * Renaming a lobby (owner 2026-12-08; the web only): the host of a game
- * lobby (renameLobby) or of a tournament still in its lobby phase
+ * Renaming a lobby (owner 2026-12-08): the host of a game lobby
+ * (renameLobby; the web only) or of a tournament still in its lobby phase
  * (renameTournament) gives it a new name, profanity-filtered like the name
  * typed at creation.
  *

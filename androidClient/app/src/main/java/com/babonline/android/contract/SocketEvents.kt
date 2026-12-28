@@ -72,6 +72,7 @@ object SocketEvents {
         const val TOURNAMENT_READY = "tournamentReady"
         const val TOURNAMENT_UNREADY = "tournamentUnready"
         const val SET_TOURNAMENT_ROUNDS = "setTournamentRounds"
+        const val RENAME_TOURNAMENT = "renameTournament"
         const val BEGIN_TOURNAMENT = "beginTournament"
         const val BEGIN_NEXT_ROUND = "beginNextRound"
         const val TOURNAMENT_CHAT = "tournamentChat"

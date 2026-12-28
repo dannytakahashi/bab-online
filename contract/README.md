@@ -365,6 +365,9 @@ lobby (2026-11-25; `server/CLAUDE.md`, Tournament lifecycle).
   (their empty lobby scoreboard shows 4 columns until then).
 - Web reads it in the lobby (`TournamentLobby.setTournamentTotalRounds`) and
   sends it from the host's Rounds picker; iOS from build 41.
+- c2s `renameTournament {name}` (1 to 50 characters; host only, lobby phase
+  only) answers with the same `tournamentSettingsUpdated` plus `name`. The
+  web sends and reads it; iOS from build 114.
 
 ## Cut for a buck
 
