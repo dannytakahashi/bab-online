@@ -98,6 +98,7 @@ Newest first. "Still 1.2.x" means the version did not change. The current train 
 
 ### 1.2.19
 
+- **1.2.19 (115)**: archived from release/1.2.19-b115 (the build commit, main f469f763), for iOS 1.2.22 (the version stamped on the command line) and the Mac 1.2.19 (TestFlight). Since 114: the lobby tells a late arrival at a tournament that a missed round gets a random middle score of that round, as the server scores it since then, not its lowest (#725)
 - **1.2.19 (114)**: archived from release/1.2.19-b114 (b6a453fd, main bcf828d4), for iOS 1.2.22 (the version stamped on the command line) and the Mac 1.2.19 (TestFlight). Since 113: the host renames a tournament before it begins (a pencil beside its name; Rename… on the Mac), and a rename from any client shows at once (#723)
 - **1.2.19 (113)**: archived from release/1.2.19-b113 (3d41173b, main 75e084fa), for iOS 1.2.21 in TestFlight, archived again as iOS 1.2.22 for the store (the version stamped on the command line), and the Mac 1.2.19 (TestFlight). Since 112: VoiceOver no longer stops on the dealer's "D", the avatar initials and the watcher count, which said nothing (#720)
 - **1.2.19 (112)**: archived from release/1.2.19-b112 (57f8ed6b, main 28ad653b), for iOS 1.2.21 (the version stamped on the command line) and the Mac 1.2.19 (TestFlight). Since 111: the "Games" widget also comes in large and, on the iPad and the Mac, extra large; every size builds one measured view, which takes far less memory (#716)
