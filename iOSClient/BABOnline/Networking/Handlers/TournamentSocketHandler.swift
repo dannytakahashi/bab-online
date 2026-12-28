@@ -130,14 +130,16 @@ final class TournamentSocketHandler {
         }
     }
 
-    /// tournamentSettingsUpdated {totalRounds, by} (iOS 1.2.7; TournamentRounds): the host set
-    /// the number of rounds in the lobby. The round line, the scoreboard's columns and the host's
-    /// picker follow it; the system line ("kim set the tournament to 3 rounds.") comes as a
-    /// tournamentMessage. Only for a tournament this app is in.
+    /// tournamentSettingsUpdated {totalRounds, by, name?} (TournamentRounds, TournamentRename): the
+    /// host set the number of rounds in the lobby, or renamed the tournament (`name`). The title,
+    /// the round line, the scoreboard's columns and the host's picker follow it; the system line
+    /// ("kim set the tournament to 3 rounds.") comes as a tournamentMessage. Only for a tournament
+    /// this app is in.
     @MainActor
     func handleSettingsUpdated(_ dict: [String: Any]) {
         guard !tournamentState.tournamentId.isEmpty else { return }
         tournamentState.applyTotalRounds(dict["totalRounds"])
+        tournamentState.applyName(dict["name"])
     }
 
     /// tournamentVoiceStatus {admitted, cap} (iOS 1.2.7, the clientHello cap

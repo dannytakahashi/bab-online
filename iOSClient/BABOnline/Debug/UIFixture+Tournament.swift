@@ -10,6 +10,8 @@ import SwiftUI
 ///   server's refusal toast and its count back instead, as a hand-off race would).
 ///   `-uiSettingsFrom <host>:<n>`: 1.5 s after launch that host's tournamentSettingsUpdated
 ///   reaches me (a member), with its system line.
+/// - The host's rename there is shown as `renameTournament:<name>` and answered as the server does.
+///   `-uiTournamentName <name>`: another name than "Sunday Cup".
 /// - `-uiVoiceFull <cap>` on any tournament lobby fixture: the over-cap notice (s2c
 ///   tournamentVoiceStatus {admitted: false, cap}); `-uiVoiceAdmit <seconds>`: then
 ///   `{admitted: true}` that long after launch.
@@ -33,7 +35,7 @@ extension UIFixture {
         let host = UserDefaults.standard.string(forKey: "uiHost") ?? "ivy"
         let names = ["kim", "ivy", "hal", "jon"]
         tournament.tournamentId = "t1"
-        tournament.name = "Sunday Cup"
+        tournament.name = UserDefaults.standard.string(forKey: "uiTournamentName") ?? "Sunday Cup"
         tournament.phase = "lobby"
         tournament.creatorUsername = host
         tournament.totalRounds = TournamentRounds.count(UserDefaults.standard.integer(forKey: "uiRounds"))
@@ -84,6 +86,18 @@ extension UIFixture {
             systemLine(TournamentRounds.changedLine(by: tournament.creatorUsername, to: n), in: tournament)
         }
         return "setTournamentRounds:\(n.map(String.init) ?? "-")"
+    }
+
+    /// renameTournament in fixture mode: the "fixture.sent" entry, answered as the server does (the
+    /// name and the system line 0.3 s later).
+    static func tournamentRenameSent(_ data: [String: Any]) -> String {
+        let name = data["name"] as? String
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard let tournament = fixtureTournament, let name else { return }
+            tournament.applyName(name)
+            systemLine(TournamentRename.changedLine(by: tournament.creatorUsername, to: name), in: tournament)
+        }
+        return "renameTournament:\(name ?? "-")"
     }
 
     /// My username in a tournament lobby fixture (the ready emulation's row).

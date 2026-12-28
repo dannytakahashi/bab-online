@@ -74,6 +74,7 @@ enum SocketEvents {
         static let tournamentReady = "tournamentReady"
         static let tournamentUnready = "tournamentUnready"
         static let setTournamentRounds = "setTournamentRounds"
+        static let renameTournament = "renameTournament"
         static let beginTournament = "beginTournament"
         static let beginNextRound = "beginNextRound"
         static let tournamentChat = "tournamentChat"

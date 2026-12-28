@@ -34,6 +34,11 @@ enum TournamentEmitter {
         socket.emit(SocketEvents.Client.setTournamentRounds, ["totalRounds": totalRounds])
     }
 
+    /// The host's new name (lobby phase only; TournamentRename). Answered as setTournamentRounds.
+    static func renameTournament(_ name: String) {
+        socket.emit(SocketEvents.Client.renameTournament, ["name": name])
+    }
+
     static func beginTournament() {
         socket.emit(SocketEvents.Client.beginTournament)
     }

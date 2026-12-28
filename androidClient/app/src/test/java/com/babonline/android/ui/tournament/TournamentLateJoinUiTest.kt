@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import com.babonline.android.BabApplication
 import com.babonline.android.model.TournamentActiveGame
 import com.babonline.android.model.TournamentPlayer
@@ -290,5 +291,97 @@ class TournamentLateJoinUiTest {
             "Leave dialog should show updated message",
             byText(activity, "You won't be among the winners unless you join again.").isNotEmpty(),
         )
+    }
+
+    @Test
+    fun onlyTheHostRenamesAndOnlyBeforeTheTournamentBegins() {
+        var state by mutableStateOf(
+            TournamentState(
+                tournamentId = "t1",
+                name = "The Fifth Annual Virtual Family Invitational Cup 2",
+                phase = "lobby",
+                players = listOf(TournamentPlayer("s1", "ann", ready = false, connected = true, isCreator = true)),
+                creatorUsername = "ann",
+            ),
+        )
+        var canSend by mutableStateOf(true)
+        val renames = mutableListOf<String>()
+        val activity = showNarrow {
+            TournamentLobbyScreen(
+                tournament = state,
+                myUsername = "ann",
+                canSendActions = canSend,
+                blockedUsers = emptySet(),
+                voice = VoiceUiState(),
+                onLeave = {},
+                onCancelTournament = {},
+                onToggleReady = {},
+                onSetRounds = {},
+                onRename = { renames += it },
+                onBegin = {},
+                onBeginNextRound = {},
+                onSpectateGame = {},
+                onCutDraw = { _, _ -> },
+                onSendChat = {},
+                onToggleVoiceMute = {},
+                onOpenVoicePanel = {},
+                onInspectUser = {},
+                onReportUser = { _, _ -> },
+                onBlockUser = {},
+            )
+        }
+        fun field() = tagged(activity, "tournament.rename.field")
+        fun type(text: String) {
+            field()!!.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+            frames(8)
+        }
+
+        // a long name gives way to the pencil
+        val pencil = tagged(activity, "tournament.rename")!!
+        assertTrue("the pencil keeps its room", pencil.boundsInRoot.width / activity.resources.displayMetrics.density >= 36f)
+        click(pencil)
+        assertEquals(state.name, field()!!.config[SemanticsProperties.EditableText].text)
+        // the name as it is: the dialog closes and nothing is sent
+        click(tagged(activity, "tournament.rename.save")!!)
+        assertNull(field())
+        assertTrue(renames.isEmpty())
+
+        click(tagged(activity, "tournament.rename")!!)
+        type("   ")
+        assertTrue("an empty name cannot be saved", tagged(activity, "tournament.rename.save")!!.config.contains(SemanticsProperties.Disabled))
+        type("z".repeat(60))
+        assertEquals("a long paste is cut, not dropped", "z".repeat(50), field()!!.config[SemanticsProperties.EditableText].text)
+        type("  Friday night ")
+        canSend = false
+        frames(8)
+        assertTrue("Save waits for the connection", tagged(activity, "tournament.rename.save")!!.config.contains(SemanticsProperties.Disabled))
+        canSend = true
+        frames(8)
+        click(tagged(activity, "tournament.rename.save")!!)
+        assertEquals(listOf("Friday night"), renames)
+        assertNull(field())
+
+        // the tournament begins under the open dialog: it goes, and so does the pencil
+        click(tagged(activity, "tournament.rename")!!)
+        assertNotNull(field())
+        state = state.copy(phase = "round_active")
+        frames(8)
+        assertNull(field())
+        assertNull(tagged(activity, "tournament.rename"))
+
+        // back in a lobby the dialog stays closed; another host: no pencil
+        state = state.copy(phase = "lobby")
+        frames(8)
+        assertNotNull(tagged(activity, "tournament.rename"))
+        assertNull(field())
+        state = state.copy(
+            creatorUsername = "ben",
+            players = listOf(
+                TournamentPlayer("s1", "ann", ready = false, connected = true),
+                TournamentPlayer("s2", "ben", ready = false, connected = true, isCreator = true),
+            ),
+        )
+        frames(8)
+        assertNull(tagged(activity, "tournament.rename"))
     }
 }

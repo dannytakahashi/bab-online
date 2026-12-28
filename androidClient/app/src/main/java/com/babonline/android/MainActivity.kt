@@ -490,6 +490,7 @@ private fun BabAppRoot(
                     onCancelTournament = { socketService.cancelTournament() },
                     onToggleReady = { socketService.setTournamentReady(it) },
                     onSetRounds = { socketService.setTournamentRounds(it) },
+                    onRename = { socketService.renameTournament(it) },
                     onBegin = { socketService.beginTournament() },
                     onBeginNextRound = { socketService.beginNextRound() },
                     onJoinTournament = {

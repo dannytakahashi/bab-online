@@ -13,7 +13,7 @@ Never auto-loaded: open it for `socket/tournamentHandlers.js` and `TournamentSta
 ## Renaming a tournament
 
 - c2s `renameTournament {name}` (`server/socket/lobbyNaming.js`; Joi string 1..50, rate limit 10 / 30 s; name cleaned as for `renameLobby`): the creator only, lobby phase only (serverError 'Not in a tournament' / 'Only the host can rename the tournament' / 'The name can only change before the tournament begins' / 'The name cannot be empty').
-- Writes `t.name` + `t._changed?.()` (the tournament codec saves `name`), broadcasts `tournamentSettingsUpdated {totalRounds, by, name}` (`name` additive: older iOS reads totalRounds and keeps the old title) and the unstored system line '<host> renamed the tournament to "<name>".', then `lobbiesUpdated`; the same name again sends nothing.
+- Writes `t.name` + `t._changed?.()` (the tournament codec saves `name`), broadcasts `tournamentSettingsUpdated {totalRounds, by, name}` (`name` additive: an iOS or Mac build before 114 reads totalRounds and keeps the old title) and the unstored system line '<host> renamed the tournament to "<name>".', then `lobbiesUpdated`; the same name again sends nothing.
 - Tests: `server/socket/__tests__/lobbyNaming.test.js`.
 
 ## Start generation and the round start

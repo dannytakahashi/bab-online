@@ -87,6 +87,13 @@ final class TournamentState: ObservableObject {
         return true
     }
 
+    /// A rename from tournamentSettingsUpdated (`name`, absent from a change of rounds and from an
+    /// older server: kept).
+    func applyName(_ any: Any?) {
+        guard let new = any as? String, !new.isEmpty, new != name else { return }
+        name = new
+    }
+
     /// The tournament is in Cut for a buck (this app sent the cap, so the server says 'cut').
     var isCutPhase: Bool { phase == CutForABuck.phase }
 

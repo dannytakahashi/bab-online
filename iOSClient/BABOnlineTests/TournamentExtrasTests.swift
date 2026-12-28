@@ -87,7 +87,50 @@ final class TournamentExtrasTests: XCTestCase {
         XCTAssertEqual(state.totalRounds, 4)
     }
 
+    // MARK: - Rename
+
+    func testTheHostRenamesBeforeTheTournamentBegins() {
+        XCTAssertTrue(TournamentRename.offers(phase: "lobby", isCreator: true, isSpectator: false))
+        XCTAssertFalse(TournamentRename.offers(phase: "lobby", isCreator: false, isSpectator: false))
+        XCTAssertFalse(TournamentRename.offers(phase: "lobby", isCreator: true, isSpectator: true))
+        for phase in ["starting", "round_active", "between_rounds", "cut", "complete"] {
+            XCTAssertFalse(TournamentRename.offers(phase: phase, isCreator: true, isSpectator: false), phase)
+        }
+    }
+
+    func testTheNameSaveSends() {
+        XCTAssertEqual(TournamentRename.toSend("  Friday night \n", current: "Sunday Cup"), "Friday night")
+        XCTAssertNil(TournamentRename.toSend(" \n ", current: "Sunday Cup"), "an empty name")
+        XCTAssertNil(TournamentRename.toSend(" Sunday Cup ", current: "Sunday Cup"), "the same name")
+        let long = String(repeating: "y", count: 42) + "'s Tournament"
+        XCTAssertNil(TournamentRename.toSend(TournamentRename.clipped(long), current: long), "a long default name, untouched")
+        // the server counts UTF-16 units (JavaScript's length) and refuses the 51st
+        XCTAssertEqual(TournamentRename.clipped(String(repeating: "x", count: 60)).count, 50)
+        XCTAssertEqual(TournamentRename.clipped(String(repeating: "x", count: 50)).count, 50)
+        XCTAssertEqual(TournamentRename.clipped(String(repeating: "\u{1F0CF}", count: 30)).utf16.count, 50)
+        let edge = String(repeating: "x", count: 49) + "\u{1F0CF}"
+        XCTAssertEqual(TournamentRename.clipped(edge), String(repeating: "x", count: 49), "never half a character")
+    }
+
+    func testARenameReachesEveryMember() {
+        let state = TournamentState()
+        let h = handler(state)
+        h.handleSettingsUpdated(["totalRounds": 4, "by": "kim", "name": "Late"])
+        XCTAssertEqual(state.name, "", "in no tournament: nothing")
+        state.loadFromServerState(["tournamentId": "t1", "name": "Sunday Cup", "phase": "lobby", "totalRounds": 3])
+        h.handleSettingsUpdated(["totalRounds": 3, "by": "kim", "name": "Friday night"])
+        XCTAssertEqual(state.name, "Friday night")
+        XCTAssertEqual(state.totalRounds, 3)
+        // a change of rounds carries no name; odd values are ignored
+        h.handleSettingsUpdated(["totalRounds": 5, "by": "kim"])
+        h.handleSettingsUpdated(["totalRounds": 5, "by": "kim", "name": ""])
+        h.handleSettingsUpdated(["totalRounds": 5, "by": "kim", "name": 7])
+        XCTAssertEqual(state.name, "Friday night")
+        XCTAssertEqual(state.totalRounds, 5)
+    }
+
     func testTheContractListsTheEventsForSwift() {
+        XCTAssertEqual(SocketEvents.Client.renameTournament, "renameTournament")
         XCTAssertEqual(SocketEvents.Client.setTournamentRounds, "setTournamentRounds")
         XCTAssertEqual(SocketEvents.Server.tournamentSettingsUpdated, "tournamentSettingsUpdated")
         XCTAssertEqual(SocketEvents.Server.tournamentVoiceStatus, "tournamentVoiceStatus")

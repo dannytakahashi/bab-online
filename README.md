@@ -442,7 +442,7 @@ Create a tournament from the main room to compete across 1 to 5 rounds (the host
 
 1. Click **New Game → Tournament** — opens a tournament lobby (unbounded player count)
 2. Other players click **Join** on the tournament listing in the main room (joining is only open before the tournament starts)
-3. The host picks the number of rounds (1 to 5) and, on the web, can rename the tournament; all players ready up, then the host clicks **Begin Tournament**
+3. The host picks the number of rounds (1 to 5) and can rename the tournament (the pencil beside its name; **Rename…** on the Mac); all players ready up, then the host clicks **Begin Tournament**
 4. Players are divided into tables of 4 (bots fill empty seats). Partners rotate, so you play with the same partner twice only when it can't be avoided, and everyone sees the pairings
 5. Play a normal game — when it ends, click **Return to Tournament** to see the scoreboard
 6. Ready up again for the next round; after 2 minutes the host can start without players who are not ready, who sit that round out

@@ -53,6 +53,8 @@ struct MacTournamentLobbyForm: View {
     let toggleReady: () -> Void
     let begin: () -> Void
     let join: () -> Void
+    /// The host's rename (nil: not offered).
+    let rename: (() -> Void)?
 
     /// The form's whole height: never taller than its content, so the slot sits right under it
     /// (the game lobby's MacGameLobbyForm).
@@ -108,10 +110,28 @@ struct MacTournamentLobbyForm: View {
 
     // MARK: - Sections
 
-    /// The round line ("Waiting to start · 4 rounds", `tournament.roundLine`), the host's Rounds
+    /// The host's name row in the lobby phase (`tournament.name`, Rename… `tournament.rename`), the
+    /// round line ("Waiting to start · 4 rounds", `tournament.roundLine`), the host's Rounds
     /// picker in the lobby phase (`tournament.rounds`), and the over-cap voice notice.
     private var statusSection: some View {
         Section {
+            if let rename {
+                LabeledContent(TournamentRename.field) {
+                    HStack(spacing: Theme.Space.s3) {
+                        Text(tournamentState.name)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(tournamentState.name)
+                            .accessibilityIdentifier("tournament.name")
+                        Button("Rename\u{2026}", action: rename)
+                            .fixedSize()
+                            .disabled(!canSend)
+                            .accessibilityLabel(TournamentRename.title)
+                            .accessibilityIdentifier("tournament.rename")
+                            .help("Give the tournament another name")
+                    }
+                }
+            }
             LabeledContent(MacTournamentRules.statusLabel) {
                 Text(roundLine)
                     .multilineTextAlignment(.trailing)

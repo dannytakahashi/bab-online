@@ -462,6 +462,7 @@
           "tournamentReady",
           "tournamentUnready",
           "setTournamentRounds",
+          "renameTournament",
           "beginTournament",
           "beginNextRound",
           "tournamentChat",
@@ -739,7 +740,6 @@
       "joinPrivateLobby": "web only (owner 2026-12-08, private lobbies): no iOS build has the switch or the password prompt",
       "joinPrivateLobbyResponse": "web only (owner 2026-12-08, private lobbies): no iOS build has the switch or the password prompt",
       "renameLobby": "web only (owner 2026-12-08): no iOS build renames a lobby",
-      "renameTournament": "web only (owner 2026-12-08): no iOS build renames a tournament",
       "watchOnline": "web only (owner 2026-12-08, the lobbies' Players button): iOS lobbies have no online list",
       "onlineList": "web only (owner 2026-12-08, the lobbies' Players button): iOS lobbies have no online list"
     }
