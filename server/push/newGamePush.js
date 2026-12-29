@@ -14,7 +14,8 @@
  *     4, or 3 for Get Your Bid);
  *   - its creator is still in it, signed in as a person (never a bot
  *     persona; the demo / ambient games never come from a lobby, and a
- *     lobby marked isDemo is skipped too).
+ *     lobby marked isDemo is skipped too), and is not the App Review account
+ *     (owner 2026-12-28: AMBIENT_CHAT_USERS, default test1).
  * Recipients: every account with a device row except the creator and the
  * lobby's members, minus
  *   - anyone online now: a currentUsers entry whose socket is connected (a
@@ -41,6 +42,7 @@
 const gameManager = require('../game/GameManager');
 const pacing = require('../game/pacing');
 const { isGyb, seatsOf, GYB_CAP } = require('../game/gameMode');
+const { isReviewAccount } = require('../utils/ambientChatUsers');
 const { safeTimeout } = require('../utils/safeTimer');
 const { createModuleLogger } = require('../utils/logger');
 const config = require('./config');
@@ -149,7 +151,7 @@ function lobbyCreated(io, lobby) {
     try {
         if (!lobby?.id || lobby.isDemo) return false;
         const host = lobby.createdBy;
-        if (typeof host !== 'string' || !host || isBotName(host)) return false;
+        if (typeof host !== 'string' || !host || isBotName(host) || isReviewAccount(host)) return false;
         if (!config.enabled()) return false;
         const s = senders();
         if (!s.apns && !s.fcm) return false;
