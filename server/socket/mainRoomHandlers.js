@@ -17,6 +17,7 @@ const gameVoice = require('../voice/gameVoice');
 const playAgain = require('./playAgain');
 const tournamentVoice = require('../voice/tournamentVoice');
 const pointerResolve = require('./pointerResolve');
+const { hidesMainRoomChat } = require('../utils/ambientChatUsers');
 const { MODE, GYB_CAP, GYB_UNSUPPORTED, isGyb } = require('../game/gameMode');
 
 /** Did `socket` announce casualSpectators (a lobby of up to 8, spectator voice)? */
@@ -144,7 +145,17 @@ function mainRoomChat(socket, io, data) {
     }
 
     const { filterProfanity } = require('../utils/profanityFilter');
-    const result = gameManager.addMainRoomMessage(socket.id, filterProfanity(message.trim()));
+    const text = filterProfanity(message.trim());
+
+    // The App Review account's lines stay with that account (owner,
+    // 2026-12-28): stored and sent as the ambient bots' lines are
+    const user = gameManager.getUserBySocketId(socket.id);
+    if (user && hidesMainRoomChat(user.username)) {
+        require('../demo/ambientBots').postAmbientChat(io, { username: user.username, message: text, timestamp: Date.now() });
+        return;
+    }
+
+    const result = gameManager.addMainRoomMessage(socket.id, text);
 
     if (!result.success) {
         emitError(socket, { message: result.error }, 'mainRoomChat');
