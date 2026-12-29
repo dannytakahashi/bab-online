@@ -81,6 +81,41 @@ describe('AMBIENT_CHAT_USERS parsing', () => {
     });
 });
 
+describe("the review account's own lines", () => {
+    const TEXT = 'reviewer typing';
+    const linesTo = (to) => log.filter((l) => l.event === 'mainRoomMessage' && l.to === to && l.data.message === TEXT);
+    const has = (messages) => messages.some((m) => m.message === TEXT);
+
+    test('only test1 sees them, live and in the replay', () => {
+        const alice = enter('s-alice', 'alice');
+        const reviewer = enter('s-test1', 'Test1');
+        mainRoomHandlers.mainRoomChat(reviewer, io, { message: ` ${TEXT} ` });
+        const sent = log.filter((l) => l.event === 'mainRoomMessage');
+        expect(sent).toHaveLength(1);
+        expect(sent[0].to).toBe('s-test1');
+        expect(sent[0].data).toEqual({ username: 'Test1', message: TEXT, timestamp: expect.any(Number) });
+        expect(gameManager.mainRoomMessages).toHaveLength(0);
+
+        // someone else's line still reaches the whole room
+        mainRoomHandlers.mainRoomChat(alice, io, { message: 'hi all' });
+        expect(log.filter((l) => l.event === 'mainRoomMessage' && l.to === 'mainRoom').map((l) => l.data.message)).toEqual(['hi all']);
+
+        enter('s-bob', 'bob');
+        expect(lastJoined('s-bob').messages.map((m) => m.message)).toEqual(['hi all']);
+        mainRoomHandlers.joinMainRoom(reviewer, io);
+        expect(lastJoined('s-test1').messages.map((m) => m.message)).toEqual([TEXT, 'hi all']);
+    });
+
+    test.each(['*', 'none', 'alice'])('AMBIENT_CHAT_USERS=%s: test1 writes to the whole room', (value) => {
+        process.env.AMBIENT_CHAT_USERS = value;
+        const reviewer = enter('s-test1', 'test1');
+        mainRoomHandlers.mainRoomChat(reviewer, io, { message: TEXT });
+        expect(linesTo('mainRoom')).toHaveLength(1);
+        enter('s-bob', 'bob');
+        expect(has(lastJoined('s-bob').messages)).toBe(true);
+    });
+});
+
 describe('default audience (test1)', () => {
     test('the mainRoomJoined replay: test1 gets the bot lines merged in time order, others humans only', () => {
         ambient.seedMainRoomChat();

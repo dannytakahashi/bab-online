@@ -350,7 +350,8 @@ class GameManager {
     }
 
     /**
-     * Store an ambient bot's main-room line in its own ring (capped like the
+     * Store an ambient bot's main-room line, or one the App Review account
+     * wrote (hidesMainRoomChat), in its own ring (capped like the
      * human history). The caller sends it live to those who see it.
      */
     addAmbientMainRoomMessage(chatMessage) {
@@ -363,7 +364,7 @@ class GameManager {
 
     /**
      * The main-room chat replay for `username`: the human history, plus the
-     * ambient bots' lines for an AMBIENT_CHAT_USERS account (merged by time,
+     * ambient ring (the bots' lines and those accounts' own) for an AMBIENT_CHAT_USERS account (merged by time,
      * the newest MAX_MAIN_ROOM_MESSAGES, as one shared ring kept before).
      * Everyone else gets exactly the human history, all of it.
      */

@@ -120,8 +120,9 @@ function seedMainRoomChat() {
 }
 
 /**
- * Store a bot line and send it live to the main-room sockets of the
- * AMBIENT_CHAT_USERS accounts only (`*`: the whole room, as before).
+ * Store a bot line (or a line an AMBIENT_CHAT_USERS account wrote:
+ * mainRoomHandlers.mainRoomChat) and send it live to the main-room sockets of
+ * the AMBIENT_CHAT_USERS accounts only (`*`: the whole room, as before).
  * Returns the socket ids it went to (every member for `*`).
  */
 function postAmbientChat(io, chatMessage) {

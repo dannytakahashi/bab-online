@@ -11,6 +11,12 @@
  *   AMBIENT_CHAT_USERS=*                everyone (the behavior before this)
  *   AMBIENT_CHAT_USERS=none             nobody
  *
+ * And the other way round (owner, 2026-12-28: "hide test1's chats from global
+ * chat", the reviewers type in it): what a listed account writes in the main
+ * room is seen only by the listed accounts (hidesMainRoomChat), kept in the
+ * bots' ring. Its writer sees it as sent. With `*` or `none` nothing is
+ * hidden. Lobby, table and tournament chat are never filtered.
+ *
  * One audience for both (the env name is kept for compatibility): the chat
  * lines (seesAmbientChat) and the demo game (seesAmbientGame: listed in
  * mainRoomJoined / lobbiesUpdated, spectatable, counted as demand for it).
@@ -45,11 +51,17 @@ function seesAmbientGame(username, env = process.env) {
     return seesAmbientChat(username, env);
 }
 
+/** Are `username`'s own main-room lines kept from everyone outside the audience? */
+function hidesMainRoomChat(username, env = process.env) {
+    return !ambientChatAudience(env).all && seesAmbientChat(username, env);
+}
+
 module.exports = {
     ambientChatAudience,
     // The same audience under its general name (chat lines and demo game)
     ambientAudience: ambientChatAudience,
     seesAmbientChat,
     seesAmbientGame,
+    hidesMainRoomChat,
     DEFAULT_USERS
 };
