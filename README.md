@@ -370,7 +370,7 @@ The server always listens on port 3000 (`http://localhost:3000`); the `PORT` var
 
 - In production the server can run one bot-vs-bot game (spectatable from the main room) and seeds the global chat with bot-persona messages, so an app reviewer never lands in an empty room. Only the accounts below see either.
 - Control with `AMBIENT_BOTS=true|false` (default: on in production, off in development).
-- The bot chat lines are shown only to the accounts in `AMBIENT_CHAT_USERS` (comma list, ignoring case; default the review account; `*` everyone, `none` nobody); everyone else sees a humans-only main-room chat. What those accounts write in the main room is shown only to them (not with `*` or `none`).
+- The bot chat lines are shown only to the accounts in `AMBIENT_CHAT_USERS` (comma list, ignoring case; default the review account; `*` everyone, `none` nobody); everyone else sees a humans-only main-room chat. What those accounts write in the main room is shown only to them, and a game they start sends no notification (neither applies with `*` or `none`).
 - The bot game follows the same list: only those accounts see it in the games list, can spectate it, or cause one to start (once nobody from the list has been in the main room or watching for 10 minutes, the running game plays to its end and no new one starts).
 
 ## How to Play

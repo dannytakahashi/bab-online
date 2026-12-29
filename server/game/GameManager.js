@@ -351,7 +351,7 @@ class GameManager {
 
     /**
      * Store an ambient bot's main-room line, or one the App Review account
-     * wrote (hidesMainRoomChat), in its own ring (capped like the
+     * wrote (isReviewAccount), in its own ring (capped like the
      * human history). The caller sends it live to those who see it.
      */
     addAmbientMainRoomMessage(chatMessage) {

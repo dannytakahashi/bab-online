@@ -280,6 +280,18 @@ describe('the lobby at send time', () => {
         expect(sent).toEqual([]);
     });
 
+    test('the App Review account (AMBIENT_CHAT_USERS, default test1) notifies nobody', async () => {
+        const reviewer = signIn('Test1');
+        expect(createLobby(reviewer)).toBeTruthy();
+        expect(newGamePush._pending.size).toBe(0);
+        await fire();
+        expect(sent).toEqual([]);
+
+        createLobby(signIn('alice'));
+        await fire();
+        expect(sent.map((n) => [n.username, n.host])).toEqual([['bob', 'alice']]);
+    });
+
     test('a demo lobby and a bot persona host never arm anything', async () => {
         expect(newGamePush.lobbyCreated(io, { id: 'demo-1', createdBy: 'alice', isDemo: true, players: [] })).toBe(false);
         expect(newGamePush.lobbyCreated(io, { id: 'demo-2', createdBy: '🤖 Mary', players: [] })).toBe(false);

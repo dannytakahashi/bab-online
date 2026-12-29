@@ -13,9 +13,10 @@
  *
  * And the other way round (owner, 2026-12-28: "hide test1's chats from global
  * chat", the reviewers type in it): what a listed account writes in the main
- * room is seen only by the listed accounts (hidesMainRoomChat), kept in the
- * bots' ring. Its writer sees it as sent. With `*` or `none` nothing is
- * hidden. Lobby, table and tournament chat are never filtered.
+ * room is seen only by the listed accounts (isReviewAccount), kept in the
+ * bots' ring. Its writer sees it as sent. Nor does a lobby it creates send
+ * the "is starting a game!" notification (server/push/newGamePush.js, owner,
+ * same day). With `*` or `none` neither applies. Lobby, table and tournament chat are never filtered.
  *
  * One audience for both (the env name is kept for compatibility): the chat
  * lines (seesAmbientChat) and the demo game (seesAmbientGame: listed in
@@ -51,8 +52,11 @@ function seesAmbientGame(username, env = process.env) {
     return seesAmbientChat(username, env);
 }
 
-/** Are `username`'s own main-room lines kept from everyone outside the audience? */
-function hidesMainRoomChat(username, env = process.env) {
+/**
+ * Is `username` a listed account, whose main-room lines stay with the audience
+ * and whose lobbies notify nobody?
+ */
+function isReviewAccount(username, env = process.env) {
     return !ambientChatAudience(env).all && seesAmbientChat(username, env);
 }
 
@@ -62,6 +66,6 @@ module.exports = {
     ambientAudience: ambientChatAudience,
     seesAmbientChat,
     seesAmbientGame,
-    hidesMainRoomChat,
+    isReviewAccount,
     DEFAULT_USERS
 };
