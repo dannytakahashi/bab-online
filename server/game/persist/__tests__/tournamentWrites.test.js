@@ -127,7 +127,7 @@ test('4 rounds: after every tournament emit the stored doc catches up to seriali
     expect(db().liveGames.docs).toEqual([]);
 
     // After the results window the tournament is deleted, and its doc
-    await jest.advanceTimersByTimeAsync(11 * 60 * 1000);
+    await jest.advanceTimersByTimeAsync(tournamentHandlers.RESULTS_MAX_MS);
     await h.flushStore(store);
     expect(gameManager.getTournamentById(ctx.t.tournamentId)).toBeFalsy();
     expect(db().liveTournaments.docs).toEqual([]);
