@@ -5,8 +5,8 @@ import SwiftUI
 /// old results overlay (removed after 1.2.7), so the chat and voice stay.
 /// The score winner(s) ("kim wins the tournament!"), the cut's winner when a cut ran ("dan won cut
 /// for a buck"), the players with their chips ("Winner", "Won the cut") and the final scoreboard
-/// (R1..RN, TournamentResultsTable). Return to Main Room and "This lobby stays open for about 10
-/// minutes" are the screen's buttons (TournamentLobbyView).
+/// (R1..RN, TournamentResultsTable). Return to Main Room and the line that says how
+/// long the lobby stays open are the screen's buttons (TournamentLobbyView).
 struct TournamentFinalView: View {
     @EnvironmentObject var tournamentState: TournamentState
     @EnvironmentObject var authState: AuthState

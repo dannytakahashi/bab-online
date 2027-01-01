@@ -576,7 +576,7 @@ export function showTournamentFinal({ scoreboard = lobbyScoreboard, winners = []
   removeRoundsPicker();
   main.classList.remove('has-cut');
   const card = createFinalResultsCard({ scoreboard: lobbyScoreboard, winners, cut, totalRounds, me: lobbyUsername });
-  const note = el('p', { className: 'muted-note final-results__note', text: 'This lobby stays open for about 10 minutes' });
+  const note = el('p', { className: 'muted-note final-results__note', text: 'This lobby stays open while people are here, for up to 2 hours' });
   main.replaceChildren(card, note);
   // the card has the final scoreboard: the right column is the chat's
   showScores(false);

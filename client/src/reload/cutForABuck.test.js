@@ -105,7 +105,7 @@ describe('Cut for a buck on the page', () => {
     expect(chips('bob')).toEqual(['Winner']);
     expect(chips('me')).toEqual(['Won the cut']);
     expect(document.getElementById('tournamentRoundIndicator').textContent).toBe('Final results');
-    expect(document.querySelector('.final-results__note').textContent).toBe('This lobby stays open for about 10 minutes');
+    expect(document.querySelector('.final-results__note').textContent).toBe('This lobby stays open while people are here, for up to 2 hours');
     expect(document.querySelectorAll('#tournamentFinalResults th').length).toBe(4); // #, Player, R1, Total
     expect(page.session.screen).toBe('tournamentLobby');
 

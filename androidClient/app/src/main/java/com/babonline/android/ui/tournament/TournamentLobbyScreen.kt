@@ -882,7 +882,7 @@ private fun TournamentFinalCard(
             ) {
                 Text("Return to Main Room", fontWeight = FontWeight.Bold)
             }
-            Text("This lobby stays open for about 10 minutes", color = BabPalette.TextDim, fontSize = 11.sp)
+            Text("This lobby stays open while people are here, for up to 2 hours", color = BabPalette.TextDim, fontSize = 11.sp)
         }
     }
 }

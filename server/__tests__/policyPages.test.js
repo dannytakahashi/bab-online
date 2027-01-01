@@ -37,7 +37,7 @@ describe('/privacy', () => {
     beforeAll(async () => { html = await page('/privacy'); });
 
     test('shows the effective date', () => {
-        expect(html).toContain('<strong>Last updated:</strong> December 26, 2026');
+        expect(html).toContain('<strong>Last updated:</strong> December 31, 2026');
     });
 
     test('says the /help counts are kept with the game and in its record (server/socket/assistHandlers.js, buildGameEndRecord)', () => {
@@ -112,9 +112,9 @@ describe('/privacy', () => {
 
     test('says what a game in progress keeps, and for how long (deploy survival: liveGames / liveTournaments)', () => {
         // What We Collect
-        expect(html).toContain('<li><strong>Games in progress:</strong> while a game or tournament is running, its state is saved to our database so it can continue after a server update: who is in each seat, each player\'s cards, bids, tricks and scores, how many times each player has used /help, the game log, and its chat (including spectators\' messages), and for a game started from a lobby, the lobby\'s name and the usernames of its members (including members who sat out and watched); for a tournament, from when it is created, also its name, players, scoreboard and chat. It is normally deleted when the game ends, or about 10 minutes after a tournament ends (while its final standings are shown), and always within a day.</li>');
+        expect(html).toContain('<li><strong>Games in progress:</strong> while a game or tournament is running, its state is saved to our database so it can continue after a server update: who is in each seat, each player\'s cards, bids, tricks and scores, how many times each player has used /help, the game log, and its chat (including spectators\' messages), and for a game started from a lobby, the lobby\'s name and the usernames of its members (including members who sat out and watched); for a tournament, from when it is created, also its name, players, scoreboard and chat. It is normally deleted when the game ends, or about 10 minutes after a tournament ends (up to about 2 hours while players stay to look at its final standings), and always within a day.</li>');
         // How Long We Keep It (the TTL: expireAt = createdAt + 24 h)
-        expect(html).toContain('<li><strong>Games in progress:</strong> until the game ends, or about 10 minutes after a tournament ends, and at most one day. Copies in backups expire as described below.</li>');
+        expect(html).toContain('<li><strong>Games in progress:</strong> until the game ends, or about 10 minutes after a tournament ends (up to about 2 hours while players stay to look at the results), and at most one day. Copies in backups expire as described below.</li>');
         expect(html).toContain('reconnecting you to games in progress, including after a server update');
         // Deletion: the chat scrub, and a tournament's standings (a member who
         // left a running one can delete their account: their scoreboard row
@@ -126,7 +126,7 @@ describe('/privacy', () => {
         // the live copy goes ~10 minutes after the end; the record stays as
         // history with "[deleted]" (profileHandlers.recordTournament's
         // renamer, accountDelete's tournamentRecords step)
-        expect(html).toContain('<strong>A tournament you played in</strong> that is still running or has only just ended (also one you left) keeps your username in its saved state while it runs and for about 10 minutes after it ends, while its final standings are shown, then that copy is deleted. Its tournament record shows "[deleted]" instead of your username.');
+        expect(html).toContain('<strong>A tournament you played in</strong> that is still running or has only just ended (also one you left) keeps your username in its saved state while it runs and for about 10 minutes after it ends (up to about 2 hours while players stay to look at its final standings), then that copy is deleted. Its tournament record shows "[deleted]" instead of your username.');
         expect(html).not.toContain('for about 10 minutes after it ends, then it is deleted.');
         // A lobby member who sat out a casual game (an 'extra', watching) can
         // delete their account mid-game (findLiveActivity: entrants, players,
@@ -185,10 +185,10 @@ describe('/support', () => {
         expect(html).toContain('Our server logs record your IP address when you sign in with your password, and our host, Railway, logs the IP address of each connection.');
         expect(html).toContain('your username is replaced with "[deleted]" in game records and tournament records.');
         expect(html).toContain('the record of each tournament you finished (its final standings, winners and cut for a buck result, shown on your profile)');
-        expect(html).toContain('Reports, the admin log, and other players\' block lists keep your username, and so do a tournament still running or only just ended that you played in (in its saved standings, until about 10 minutes after it ends) and a casual game whose lobby you were in but did not play in (until it ends); your chat messages are removed from the saved state of any game or tournament still in progress. The <a href="/privacy">Privacy Policy</a> explains why.');
+        expect(html).toContain('Reports, the admin log, and other players\' block lists keep your username, and so do a tournament still running or only just ended that you played in (in its saved standings, until about 10 minutes after it ends, or up to about 2 hours while players stay to look at the results) and a casual game whose lobby you were in but did not play in (until it ends); your chat messages are removed from the saved state of any game or tournament still in progress. The <a href="/privacy">Privacy Policy</a> explains why.');
         expect(html).not.toMatch(/We only collect your username, a hashed password, and game statistics/);
         // Harmonized with the policy's "Games in progress"
-        expect(html).toContain('While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, for a tournament\'s final standings; within a day at most). Main room and game lobby chat is not saved (a tournament\'s chat is, from when it is created), and voice chat goes directly');
+        expect(html).toContain('While a game or tournament is in progress, its state and chat are saved so it can continue after a server update, and deleted when it ends (about 10 minutes after, or up to about 2 hours while players stay to look at the results, for a tournament\'s final standings; within a day at most). Main room and game lobby chat is not saved (a tournament\'s chat is, from when it is created), and voice chat goes directly');
         // Voice: direct, but a tournament's may use the Cloudflare SFU
         expect(html).toContain('voice chat goes directly between the people in a game\'s voice chat and is never recorded (when needed, Cloudflare relays the encrypted audio and cannot listen to it). Voice in a tournament, in its lobby and at its tables, may instead go through Cloudflare\'s servers, which could technically access it and which see your IP address; we never record that either.');
         // A tournament is saved from creation, its lobby chat included

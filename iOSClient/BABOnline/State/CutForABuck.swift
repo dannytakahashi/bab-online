@@ -325,7 +325,7 @@ enum CutCopy {
     static let turning = "Turning the cards over"
     static let drawACard = "Draw a card"
     static let mainRoomCard = "Cut for a buck!"
-    static let lobbyOpenNote = "This lobby stays open for about 10 minutes"
+    static let lobbyOpenNote = "This lobby stays open while people are here, for up to 2 hours"
 
     private static let rankName: [Rank: String] = [.jack: "jack", .queen: "queen", .king: "king", .ace: "ace", .hi: "HI joker", .lo: "LO joker"]
     private static let rankPluralName: [Rank: String] = [.jack: "jacks", .queen: "queens", .king: "kings", .ace: "aces",

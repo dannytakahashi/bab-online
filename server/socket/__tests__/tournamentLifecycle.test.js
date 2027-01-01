@@ -519,8 +519,8 @@ describe('full tournaments through the real handlers', () => {
             expect(g.handStats.totalHands).toBe(13);
             expect(g.pendingTimerCount).toBe(0);
         }
-        // The results window closes by itself
-        await jest.advanceTimersByTimeAsync(11 * 60 * 1000);
+        // The results window closes by itself, 2 hours on for members who stay
+        await jest.advanceTimersByTimeAsync(tournamentHandlers.RESULTS_MAX_MS);
         expect(gameManager.getTournamentById(ctx.t.tournamentId)).toBeNull();
         expect(errorLogs).toEqual([]);
     }, 120000);

@@ -1439,7 +1439,7 @@ function initializeApp() {
 
   // ---------- Cut for a buck around the lobby (2026-11-25) ----------
   // The final lobby's Return to Main Room routes as the results modal's
-  // Return did (the tournament lingers ~10 min for the others); a ring
+  // Return did (the tournament stays open for the others); a ring
   // avatar's View Profile asks for that profile
   configureTournamentLobby({
     onReturnToMainRoom: () => {

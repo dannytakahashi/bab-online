@@ -271,7 +271,7 @@ final class CutForABuckUITests: XCTestCase {
         XCTAssertEqual(any(app, "results.cut").label, "kim won cut for a buck")
         XCTAssertTrue(any(app, "results.player.kim").label.contains("Won the cut"))
         XCTAssertTrue(any(app, "results.player.ivy").label.contains("Winner"))
-        XCTAssertTrue(app.staticTexts["This lobby stays open for about 10 minutes"].exists)
+        XCTAssertTrue(app.staticTexts["This lobby stays open while people are here, for up to 2 hours"].exists)
         XCTAssertFalse(app.buttons["End Tournament"].exists)
         keep("complete")
         app.buttons["results.return"].tap()

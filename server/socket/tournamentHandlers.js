@@ -1178,8 +1178,15 @@ function returnToTournament(socket, io, data, { resolved = false } = {}) {
 }
 
 // Completed tournaments stay in memory for a grace window so players coming
-// from the game-end screen can still return and see the final standings.
+// from the game-end screen can still return and see the final standings. At
+// its end the lobby stays open, voice and chat too, while a member is still
+// in it (joinMainRoom and a dropped socket both take them out), looked at
+// every RESULTS_CHECK_MS, until RESULTS_MAX_MS after the finish (owner
+// 2026-12-31: people stay to talk).
 const COMPLETED_TOURNAMENT_TTL_MS = 10 * 60 * 1000;
+const RESULTS_CHECK_MS = 60 * 1000;
+const RESULTS_MAX_MS = 2 * 60 * 60 * 1000;
+const RESULTS_CLOSED_LINE = 'This lobby is closed now. You can keep chatting in the main room.';
 const cleanupTimers = new Map(); // tournamentId → timer
 
 function scheduleTournamentCleanup(io, tournamentId, delayMs = COMPLETED_TOURNAMENT_TTL_MS) {
@@ -1191,6 +1198,13 @@ function scheduleTournamentCleanup(io, tournamentId, delayMs = COMPLETED_TOURNAM
         const tournament = gameManager.getTournamentById(tournamentId);
         if (!tournament) return;
 
+        if (tournament.phase === 'complete' && tournament.getConnectedPlayerCount() > 0 &&
+            Date.now() + RESULTS_CHECK_MS <= tournament.completedAt + RESULTS_MAX_MS) {
+            scheduleTournamentCleanup(io, tournamentId, RESULTS_CHECK_MS);
+            return;
+        }
+
+        tournament.broadcast(io, 'tournamentMessage', systemLine(RESULTS_CLOSED_LINE));
         tournamentVoice.closeRoom(io, tournament);
         for (const [playerSocketId] of tournament.players) {
             tournament.leaveRoom(io, playerSocketId);
@@ -1356,5 +1370,7 @@ module.exports = {
     cancelTournamentCleanup,
     handleAbortedTournamentGame,
     scheduleTournamentCleanup,
+    RESULTS_MAX_MS,
+    RESULTS_CLOSED_LINE,
     _resetCleanupTimersForTests
 };

@@ -664,9 +664,13 @@ describe('the tournament room', () => {
         expect(listsTo(ctx, mark, bigHumans[0].id)).toEqual([]);
         expect(roomIds(ctx.t)).toEqual(smallHumans.map((s) => s.id));
         expect(relays(ctx, smallHumans[0], smallHumans[1])).toBe(true);
-        // the results window (10 min) ends: everyone leaves
+        // the results window: open past its 10 minutes while members are in
+        // it, and closed for everyone after 2 hours
+        await jest.advanceTimersByTimeAsync(60 * 60 * 1000);
+        expect(gameManager.getTournamentById(ctx.t.tournamentId)).toBe(ctx.t);
+        expect(relays(ctx, smallHumans[0], smallHumans[1])).toBe(true);
         mark = ctx.log.length;
-        await jest.advanceTimersByTimeAsync(10 * 60 * 1000 + 1000);
+        await jest.advanceTimersByTimeAsync(60 * 60 * 1000 + 1000);
         expect(gameManager.getTournamentById(ctx.t.tournamentId)).toBeNull();
         expect(leftTo(ctx, mark, smallHumans[0].id)).toEqual([smallHumans[1].id]);
         expect(leftTo(ctx, mark, smallHumans[1].id)).toEqual([smallHumans[0].id]);
