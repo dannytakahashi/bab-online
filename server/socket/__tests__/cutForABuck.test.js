@@ -215,6 +215,28 @@ describe('who takes part', () => {
         expect(joined.cut).toMatchObject({ stage: 'gather', candidates: ctx.usernames, round: 0, alive: [], drawn: [] });
     }, 120000);
 
+    test('somebody is disconnected as the last table ends: a 60 s gather that names them, and back after 40 s is in time', async () => {
+        const ctx = await setupCut(5, { rounds: 2 });
+        const gone = ctx.usernames[4];
+        ctx.starting = tournamentHandlers.beginTournament(ctx.sockets[0], ctx.io);
+        await playRoundOut(ctx);
+        // dropped between the rounds: still a member, not in round 2
+        await kill(ctx.io, socketOf(ctx, gone));
+        for (const s of ctx.sockets.slice(0, 4)) tournamentHandlers.tournamentReady(s, ctx.io);
+        ctx.starting = tournamentHandlers.beginNextRound(creatorSocket(ctx), ctx.io);
+        await playRoundOut(ctx);
+        expect(ctx.t.phase).toBe('cut');
+        expect(events(ctx.log, 'cutForABuckStart')[0].data.startsInMs).toBe(60000);
+        expect(roomLines(ctx)).toContain(`Waiting 60 seconds for ${gone} to come back.`);
+        await jest.advanceTimersByTimeAsync(40000);
+        expect(ctx.t.cut.stage).toBe('gather');
+        const back = newUserAs(ctx, gone);
+        await tournamentHandlers.joinTournament(back, ctx.io, { tournamentId: ctx.t.tournamentId });
+        ctx.sockets[4] = back;
+        await toStage(ctx, 'drawing');
+        expect(ctx.t.cut.engine.participants).toContain(gone);
+    }, 120000);
+
     test('a member who sat the last round out takes part', async () => {
         const ctx = await setupCut(3, { rounds: 2 });
         // round 1

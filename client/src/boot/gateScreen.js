@@ -7,15 +7,15 @@
  * - ios: "Get the iPhone app", a plain https link to the App Store page
  *   (iOS opens the App Store app; the page offers "Open" when installed).
  *   Not an imitation of Apple's badge artwork: a kit primary button.
- * - other (Android and other phones, no app): "made for bigger screens",
- *   no store button.
+ * - android: "Get the Android app", the same kind of link to Google Play.
+ * - other (phones with no app): "made for bigger screens", no store button.
  *
  * While the gate is up the page's viewport covers the notch
  * (viewport-fit=cover, safe-area padding in gate.css); the original
  * viewport comes back when it closes, so the app sees today's page.
  */
 import { el } from '../ui/kit/elements.js';
-import { APP_STORE_URL, VARIANT } from './deviceGate.js';
+import { APP_STORE_URL, PLAY_STORE_URL, VARIANT } from './deviceGate.js';
 
 export const GATE_ID = 'phone-gate';
 const ICON_SRC = 'assets/app-icon.webp';
@@ -24,6 +24,12 @@ const COPY = {
   [VARIANT.IOS]: {
     lede: 'Back Alley Bridge plays best in the BAB Online app for iPhone.',
     note: 'Already have it? The App Store will offer to open it.',
+    store: { href: APP_STORE_URL, text: 'Get the iPhone app' },
+  },
+  [VARIANT.ANDROID]: {
+    lede: 'Back Alley Bridge plays best in the BAB Online app for Android.',
+    note: 'Already have it? Google Play will offer to open it.',
+    store: { href: PLAY_STORE_URL, text: 'Get the Android app' },
   },
   [VARIANT.OTHER]: {
     lede: 'BAB Online is made for bigger screens.',
@@ -43,7 +49,7 @@ function coverViewport(doc) {
 /**
  * Show the gate.
  * @param {Object} o
- * @param {'ios'|'other'} o.variant
+ * @param {'ios'|'android'|'other'} o.variant
  * @param {Function} o.onContinue - "Continue in browser anyway"; may return
  *   a promise (the app loading): the gate stays, busy, until it settles,
  *   and comes back usable if it rejects.
@@ -62,11 +68,11 @@ export function showGate({ variant, onContinue, doc = document }) {
     el('h1', { className: 'gate__title', attrs: { id: 'phone-gate-title' }, text: 'BAB Online' }),
     el('p', { className: 'gate__lede', text: copy.lede }),
   ];
-  if (variant === VARIANT.IOS) {
+  if (copy.store) {
     children.push(el('a', {
       className: 'kit-btn kit-btn--primary kit-btn--lg gate__store',
-      attrs: { href: APP_STORE_URL, 'data-gate': 'store' },
-      text: 'Get the iPhone app',
+      attrs: { href: copy.store.href, 'data-gate': 'store' },
+      text: copy.store.text,
     }));
   }
   children.push(el('p', { className: 'gate__note', text: copy.note }));

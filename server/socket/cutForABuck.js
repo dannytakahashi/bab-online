@@ -11,7 +11,9 @@
  *
  *   gather   phase 'cut', cutForABuckStart {candidates, startsInMs,
  *            deckCount}, a system line, lobbiesUpdated; CUT_GATHER_MS
- *            (pacing) for people to come back from their score screens
+ *            (pacing) for people to come back from their score screens, or
+ *            CUT_GATHER_AWAY_MS while a member is disconnected (with a line
+ *            that names them)
  *   begin    the participants are the members connected then (in member
  *            order; sat-out members included); fewer than 2, or none with
  *            the cap: "Not enough players for cut for a buck." and the
@@ -201,13 +203,17 @@ function maybeStart(io, t) {
 }
 
 function startGather(io, t, candidates) {
-    const ms = pacing().CUT_GATHER_MS;
+    // Somebody dropped (a phone that locked while the last table played):
+    // a longer gather, and a line that says who is waited for
+    const away = Array.from(t.players.values(), (p) => p.username).filter((u) => u && !candidates.includes(u));
+    const ms = away.length ? pacing().CUT_GATHER_AWAY_MS : pacing().CUT_GATHER_MS;
     t.phase = 'cut';
     t.completedAt = null;
     t.cut = { stage: 'gather', candidates, engine: null, strikes: {}, lastReveal: null, result: null, endsAt: null, restoreLine: false };
     t._changed();
     t.broadcast(io, 'cutForABuckStart', { candidates: [...candidates], startsInMs: ms, deckCount: DECK_SIZE * decksFor(candidates.length) });
     roomLine(io, t, START_LINE);
+    if (away.length && ms > 0) roomLine(io, t, `Waiting ${Math.round(ms / 1000)} seconds for ${joinNames(away)} to come back.`);
     lifecycle().emitLobbiesUpdated(io);
     arm(io, t, ms, () => beginCut(io, t));
     socketLogger.info('Cut for a buck: gather', { tournamentId: t.tournamentId, candidates: candidates.length });

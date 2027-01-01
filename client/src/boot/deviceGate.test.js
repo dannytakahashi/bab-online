@@ -57,8 +57,8 @@ const DEVICES = {
   'Chrome on iPhone': [device({ ua: UA.iphoneChrome, pointer: 'coarse', hover: 'none', w: 390, h: 844, touch: 5 }), VARIANT.IOS],
   'iPhone requesting the desktop site': [device({ ua: UA.mac, pointer: 'coarse', hover: 'none', w: 390, h: 844, touch: 5 }), VARIANT.IOS],
   'iPod touch': [device({ ua: UA.ipod, pointer: 'coarse', hover: 'none', w: 320, h: 568, touch: 5 }), VARIANT.IOS],
-  'Android phone': [device({ ua: UA.android, pointer: 'coarse', hover: 'none', w: 412, h: 915, touch: 5 }), VARIANT.OTHER],
-  'Android phone landscape': [device({ ua: UA.android, pointer: 'coarse', hover: 'none', w: 915, h: 412, touch: 5 }), VARIANT.OTHER],
+  'Android phone': [device({ ua: UA.android, pointer: 'coarse', hover: 'none', w: 412, h: 915, touch: 5 }), VARIANT.ANDROID],
+  'Android phone landscape': [device({ ua: UA.android, pointer: 'coarse', hover: 'none', w: 915, h: 412, touch: 5 }), VARIANT.ANDROID],
   'Android tablet 600': [device({ ua: UA.androidTablet, pointer: 'coarse', hover: 'none', w: 600, h: 960, touch: 10 }), null],
   'Android tablet 800': [device({ ua: UA.androidTablet, pointer: 'coarse', hover: 'none', w: 800, h: 1280, touch: 10 }), null],
   'iPad mini (744)': [device({ ua: UA.ipad, pointer: 'coarse', hover: 'none', w: 744, h: 1133, touch: 5 }), null],
@@ -115,12 +115,12 @@ describe('the device matrix', () => {
     }
   });
 
-  it('variantFor: iPhone/iPod (or a touch "Macintosh") only', () => {
+  it('variantFor: iPhone/iPod (or a touch "Macintosh"), Android, the rest', () => {
     expect(variantFor({ userAgent: UA.iphone })).toBe(VARIANT.IOS);
     expect(variantFor({ userAgent: UA.ipod })).toBe(VARIANT.IOS);
     expect(variantFor({ userAgent: UA.mac, maxTouchPoints: 5 })).toBe(VARIANT.IOS);
     expect(variantFor({ userAgent: UA.mac, maxTouchPoints: 0 })).toBe(VARIANT.OTHER);
-    expect(variantFor({ userAgent: UA.android })).toBe(VARIANT.OTHER);
+    expect(variantFor({ userAgent: UA.android })).toBe(VARIANT.ANDROID);
     expect(variantFor({})).toBe(VARIANT.OTHER);
   });
 });
@@ -186,6 +186,7 @@ describe('escape hatches and the remembered choice', () => {
     expect(decideBoot({ env: desktop, search: '?gate=1' })).toMatchObject({ gate: true, variant: VARIANT.OTHER });
     expect(decideBoot({ env: phone, search: '?gate=1' })).toMatchObject({ gate: true, variant: VARIANT.IOS });
     expect(decideBoot({ env: desktop, search: '?gate=ios' })).toMatchObject({ gate: true, variant: VARIANT.IOS });
+    expect(decideBoot({ env: desktop, search: '?gate=android' })).toMatchObject({ gate: true, variant: VARIANT.ANDROID });
     expect(decideBoot({ env: phone, search: '?gate=other' })).toMatchObject({ gate: true, variant: VARIANT.OTHER });
   });
 
