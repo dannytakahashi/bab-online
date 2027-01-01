@@ -96,8 +96,9 @@ const LEGACY = {
     // Cut for a buck (2026-11-25, server/socket/cutForABuck.js): the gather
     // after the last table's result (people come back from their score
     // screens), each reveal on screen before the next round opens, and the
-    // winner before tournamentComplete. Every profile but zero (0, 0, 0)
+    // winner before tournamentComplete. Every profile but zero (all 0)
     CUT_GATHER_MS: 15000,
+    CUT_GATHER_AWAY_MS: 60000, // the gather while a member is disconnected
     CUT_REVEAL_MS: 4000,
     CUT_WINNER_MS: 6000,
     AMBIENT_CHECK_MS: 15000,

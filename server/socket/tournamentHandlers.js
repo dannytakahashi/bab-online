@@ -427,7 +427,7 @@ function setTournamentRounds(socket, io, data) {
 /**
  * Begin tournament (round 1) — creator only
  */
-async function beginTournament(socket, io) {
+async function beginTournament(socket, io, { withoutWaiting = false } = {}) {
     const tournament = gameManager.getPlayerTournament(socket.id);
     if (!tournament) {
         emitError(socket, { message: 'Not in a tournament' }, 'beginTournament');
@@ -444,7 +444,12 @@ async function beginTournament(socket, io) {
         return;
     }
 
-    if (!tournament.allPlayersReady()) {
+    // /start: the host plays, whoever is not ready sits round 1 out
+    // (decided now, before any await)
+    const sitOut = new Set(withoutWaiting ? tournament.notReadyUsernames() : []);
+    sitOut.delete(tournament.players.get(socket.id)?.username);
+
+    if (!withoutWaiting && !tournament.allPlayersReady()) {
         emitError(socket, { message: 'Not all players are ready' }, 'beginTournament');
         return;
     }
@@ -473,7 +478,7 @@ async function beginTournament(socket, io) {
         if (gone.length) await Promise.all(gone.map(u => gameManager.clearActiveTournament(u, tournamentId)));
         if (!tournament.isLive(epoch)) return;
 
-        await startTournamentRound(io, tournament, 1, epoch);
+        await startTournamentRound(io, tournament, 1, epoch, { sitOut });
     } catch (error) {
         if (tournament.phase === 'starting' && tournament.isLive(epoch)) {
             tournament.phase = 'lobby';
@@ -482,6 +487,32 @@ async function beginTournament(socket, io) {
         }
         throw error;
     }
+}
+
+const START_COMMAND = '/start';
+const isStartCommand = (message) => typeof message === 'string' && message.trim().toLowerCase() === START_COMMAND;
+
+/**
+ * The host's chat line /start, in the lobby phase: begin round 1 with the
+ * host and whoever is ready. Nobody can be removed from a lobby, so one
+ * member who joined and walked away would otherwise hold everybody up (the
+ * ready deadline runs only between rounds). A member left out stays in the
+ * tournament, like one who sits a later round out. A command, never chat,
+ * so that it works in every client; refusals are private lines.
+ */
+async function startCommand(socket, io, tournament) {
+    const tell = (line) => socket.emit('tournamentMessage', liveness.systemLine(line));
+    if (tournament.createdBy !== socket.id) return tell('Only the host can use /start.');
+    if (tournament.phase !== 'lobby') return tell('/start is for the first round. Use the Begin button for the next ones.');
+    const host = tournament.players.get(socket.id)?.username;
+    const waiting = tournament.notReadyUsernames().filter((name) => name !== host);
+    const others = Array.from(tournament.players.values()).filter((p) => p.connected !== false && p.username !== host).length;
+    if (others > 0 && waiting.length === others) return tell('Nobody else is ready yet.');
+    if (waiting.length) {
+        tournament.broadcast(io, 'tournamentMessage', liveness.systemLine(
+            `${host} started without waiting for ${require('./cutForABuck').joinNames(waiting)}.`));
+    }
+    await beginTournament(socket, io, { withoutWaiting: true });
 }
 
 /**
@@ -867,6 +898,12 @@ function tournamentChat(socket, io, data) {
     if (user && lateJoin.isCommand(message)) {
         lateJoin.command(io, foundTournament, socket, user.username).catch((err) =>
             socketLogger.error('/join failed', { tournamentId: foundTournament.tournamentId, error: err.message, stack: err.stack }));
+        return;
+    }
+    // So is /start: the host begins round 1 without waiting for everyone
+    if (user && isStartCommand(message)) {
+        startCommand(socket, io, foundTournament).catch((err) =>
+            socketLogger.error('/start failed', { tournamentId: foundTournament.tournamentId, error: err.message, stack: err.stack }));
         return;
     }
     const chatMessage = foundTournament.addMessage(

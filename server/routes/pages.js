@@ -114,6 +114,27 @@ router.get('/support', (req, res) => {
         </details>
 
         <details>
+            <summary>How do I join a tournament?</summary>
+            <ol>
+                <li>Sign in and look in the main room: the tournament is listed there once the host has made it. Open it and join.</li>
+                <li>Tap <strong>Ready</strong>. The first round begins when everyone is ready, and you tap Ready again before each round.</li>
+                <li>Keep the app open and the screen on while you wait. If your phone or tablet locks, you drop out of the room: open the app, join again if you need to, and tap Ready again.</li>
+            </ol>
+            <p>Arriving late? You can still join. You take a bot's seat if there is one, or play from the next round, and each round you missed gets a random score from that round, leaving out the highest and lowest.</p>
+        </details>
+
+        <details>
+            <summary>How does voice chat work?</summary>
+            <p>Tap the microphone in a lobby or at a table, and allow the microphone when your device asks. In a tournament you talk with everyone while you wait, and with your own table (and anyone watching it) during a round. If you said no to the microphone before, turn it back on for BAB Online in your device's settings, or in your browser's settings for babonline.io.</p>
+            <p>Sitting in the same room as another player? Use headphones, or keep only one microphone on, so that you don't hear an echo.</p>
+        </details>
+
+        <details>
+            <summary>I forgot my password</summary>
+            <p>Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> with your username and we'll send you a link to choose a new one. The link works for 24 hours. Capital letters count in your username and your password. After several wrong tries, sign-in is blocked for 15 minutes, so wait a little and try again.</p>
+        </details>
+
+        <details>
             <summary>I'm having connection issues</summary>
             <p>If you're getting disconnected or can't join a game:</p>
             <ol>

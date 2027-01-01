@@ -386,7 +386,7 @@ lifecycle "Cut for a buck"; `server/socket/cutForABuck.js`, the pure engine
   1.2.6, no Ready or Begin, no overlay), and the main-room summary (one copy
   for everyone) says `'round_active'` plus the additive `cut: true`.
 - Events, all to `tournament:<id>`, unsequenced: `cutForABuckStart
-  {candidates, startsInMs, deckCount}` (the 15 s gather) -> per round
+  {candidates, startsInMs, deckCount}` (the gather: 15 s, 60 s while a member is disconnected) -> per round
   `cutForABuckRound {round, participants, alive, deckCount, reshuffled,
   closesInMs}`, `cutForABuckDrew {round, username, slot, auto}` per draw
   (never the card), `cutForABuckLeft {round, username, alive, freedSlot?}`

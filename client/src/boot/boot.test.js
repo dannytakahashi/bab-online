@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { runBoot, startApp, FALLBACK_ID, RELOAD_KEY, RELOAD_WINDOW_MS, reloadedRecently } from './boot.js';
 import { showGate, GATE_ID } from './gateScreen.js';
-import { _resetPageChoice, CONTINUE_KEY, APP_STORE_URL, VARIANT } from './deviceGate.js';
+import { _resetPageChoice, CONTINUE_KEY, APP_STORE_URL, PLAY_STORE_URL, VARIANT } from './deviceGate.js';
 import { focusables } from '../ui/kit/modal.js';
 import { readClientFile } from '../testing/files.js';
 
@@ -227,7 +227,7 @@ describe('runBoot', () => {
     win.screen = { width: 344, height: 882 }; // the cover screen
     const app = { startApp: vi.fn() };
     const loadApp = vi.fn(async () => app);
-    expect(runBoot({ win, loadApp })).toMatchObject({ gated: true, variant: VARIANT.OTHER });
+    expect(runBoot({ win, loadApp })).toMatchObject({ gated: true, variant: VARIANT.ANDROID });
 
     // rotating the cover screen: same short side, still a phone
     win.screen = { width: 882, height: 344 };
@@ -349,7 +349,18 @@ describe('the gate screen', () => {
     expect(document.activeElement).toBe(store);
   });
 
-  it('Android and other phones: "made for bigger screens", no store button', () => {
+  it('android: the same screen with a link to Google Play', () => {
+    showGate({ variant: VARIANT.ANDROID, onContinue: () => {} });
+    const root = gate();
+    expect(root.dataset.variant).toBe('android');
+    const store = root.querySelector('[data-gate="store"]');
+    expect(store.getAttribute('href')).toBe(PLAY_STORE_URL);
+    expect(store.textContent).toBe('Get the Android app');
+    expect(root.textContent).not.toMatch(/App Store|bigger screens/);
+    expect(focusables(root)).toEqual([store, root.querySelector('[data-gate="continue"]')]);
+  });
+
+  it('phones with no app: "made for bigger screens", no store button', () => {
     showGate({ variant: VARIANT.OTHER, onContinue: () => {} });
     const root = gate();
     expect(root.dataset.variant).toBe('other');

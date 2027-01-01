@@ -1,6 +1,6 @@
 /**
  * Phone gate (web roadmap item 19, owner decision 2026-11-11): phones get
- * the native iOS app (or, without one, a "bigger screens" note) instead of
+ * their native app (iPhone and Android; else a "bigger screens" note) instead of
  * the web client, which has no phone layout. Pure detection and decision;
  * the screen is gateScreen.js and the boot order is boot.js.
  *
@@ -18,7 +18,7 @@
  * - "Continue in browser anyway" on the gate, remembered on the device
  *   (localStorage CONTINUE_KEY; if storage throws, for this page only);
  * - `?web=1` does the same from a link (support, testing);
- * - `?gate=1` shows the gate on any device (`?gate=ios` / `?gate=other`
+ * - `?gate=1` shows the gate on any device (`?gate=ios` / `android` / `other`
  *   pick the variant), ignoring a remembered choice.
  */
 
@@ -42,7 +42,10 @@ export const PHONE_MAX_SHORT_SIDE = 600;
 /** localStorage key of the remembered "Continue in browser anyway". */
 export const CONTINUE_KEY = 'bab.phoneGate.continue';
 
-export const VARIANT = Object.freeze({ IOS: 'ios', OTHER: 'other' });
+// The same address as server/routes/site.js PLAY_STORE_URL
+export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.babonline.android';
+
+export const VARIANT = Object.freeze({ IOS: 'ios', ANDROID: 'android', OTHER: 'other' });
 
 /** "Continue" chosen on this page when storage threw (page lifetime only). */
 let continuedThisPage = false;
@@ -103,9 +106,10 @@ export function isIOSPhoneUA({ userAgent = '', maxTouchPoints = 0 } = {}) {
   return /Macintosh/.test(ua) && Number(maxTouchPoints) > 1;
 }
 
-/** The gate variant for this device: the App Store screen or "bigger screens". */
+/** The gate variant for this device: its store's screen, or "bigger screens". */
 export function variantFor(env = {}) {
-  return isIOSPhoneUA(env) ? VARIANT.IOS : VARIANT.OTHER;
+  if (isIOSPhoneUA(env)) return VARIANT.IOS;
+  return /Android/.test(String(env.userAgent || '')) ? VARIANT.ANDROID : VARIANT.OTHER;
 }
 
 /** The remembered "Continue in browser anyway" (storage that throws: false). */
@@ -161,7 +165,7 @@ export function decideBoot({ env = {}, search = '', storage = null } = {}) {
     return { gate: false, reason: 'param-web' };
   }
   const forced = params.get('gate');
-  if (forced === '1' || forced === VARIANT.IOS || forced === VARIANT.OTHER) {
+  if (forced === '1' || Object.values(VARIANT).includes(forced)) {
     const variant = forced === '1' ? variantFor(env) : forced;
     return { gate: true, variant, reason: 'param-gate' };
   }
